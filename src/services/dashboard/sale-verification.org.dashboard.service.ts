@@ -16,6 +16,7 @@ import {
   cobrosDelProtocolo,
   efectivoManualEditable,
 } from '../shared/cobroDelProtocolo'
+import { errorDePaquete } from '../creditPacks/erroresDelPaquete'
 import { exchangeProtectedPayments, paymentProtectedByExchange } from '../exchanges/exchangeMarks'
 import { claseDeEstado, computeOrderBalance } from '../shared/orderBalance'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '../shared/paymentShiftClaim'
@@ -960,6 +961,11 @@ export async function getOrgStructure(orgId: string): Promise<OrgStructure> {
   }
 }
 
+// Los reportes por persona sueltan el hilo cada tantos grupos: Node atiende de uno en uno y, sin esto, 50,000 grupos lo
+// retienen más de 50 ms (D7, 9-dic). Con el volumen de hoy (~1,085 grupos) no llega a soltar ni una vez.
+const GRUPOS_POR_TURNO = 5_000
+const soltarElHilo = () => new Promise<void>(resolve => setImmediate(resolve))
+
 export async function getSalesBySupervisor(
   orgId: string,
   range: AggregationRange,
@@ -995,7 +1001,8 @@ export async function getSalesBySupervisor(
   ])
 
   const map = new Map<string, { name: string; byWeek: Record<string, number>; byMonth: Record<string, number> }>()
-  for (const r of grouped) {
+  for (const [i, r] of grouped.entries()) {
+    if (i > 0 && i % GRUPOS_POR_TURNO === 0) await soltarElHilo()
     const supervisor = plantilla.supervisorDeLaVenta(r.staff_id ?? null, r.venue_id)
     const key = supervisor?.id ?? 'unassigned'
     const name = supervisor?.name ?? 'Sin supervisor'
@@ -1069,7 +1076,8 @@ export async function getSalesByPromoterWeekly(
     string,
     { staffId: string; promoterName: string; venueId: string; venueName: string; byWeek: Record<string, number> }
   >()
-  for (const r of grouped) {
+  for (const [i, r] of grouped.entries()) {
+    if (i > 0 && i % GRUPOS_POR_TURNO === 0) await soltarElHilo()
     // Sin promotor o sin tienda no se puede atribuir la venta: se descarta, igual que antes.
     if (!r.staff_id || !r.venue_id) continue
     const key = `${r.staff_id}|${r.venue_id}`
@@ -1518,9 +1526,9 @@ async function cuentaQueSigueAlCobro(tx: Prisma.TransactionClient, paymentId: st
     ...(orden && claseDeEstado(orden.status) === 'CANCELADA' ? ['la cuenta está cancelada'] : []),
     ...(cobro.status !== 'COMPLETED' || cobro.type === 'REFUND' ? ['el cobro no es un cobro completado'] : []),
     ...(!sinImporte(cobro.tipAmount) || (orden && !sinImporte(orden.tipAmount)) ? ['tiene propina'] : []),
-    ...(orden && !articulo ? ['no tiene exactamente un artículo'] : []),
+    ...(orden && !articulo ? ['no tiene exactamente un producto'] : []),
     ...(articulo && (articulo.quantity !== 1 || articulo.weightQuantity != null || articulo._count.modifiers > 0)
-      ? ['el artículo lleva cantidad, peso o modificadores']
+      ? ['el producto lleva cantidad, peso o modificadores']
       : []),
     ...(orden && (!sinImporte(orden.discountAmount) || (articulo && !sinImporte(articulo.discountAmount))) ? ['tiene descuento'] : []),
     ...(orden && (!sinImporte(orden.taxAmount) || (articulo && !sinImporte(articulo.taxAmount))) ? ['tiene IVA aparte'] : []),
@@ -1529,7 +1537,7 @@ async function cuentaQueSigueAlCobro(tx: Prisma.TransactionClient, paymentId: st
   ]
   if (motivos.length > 0 || !orden || !articulo) {
     const err = createServiceError(
-      `El importe de esta venta no se puede corregir aquí porque ${motivos.join(', ')}. Aquí sólo se corrigen ventas de un artículo con un solo cobro.`,
+      `El importe de esta venta no se puede corregir aquí porque ${motivos.join(', ')}. Aquí sólo se corrigen ventas de un producto con un solo cobro.`,
       409,
     ) as ServiceError & { code?: string; details?: Record<string, unknown> }
     err.code = 'SALE_AMOUNT_NOT_SIMPLE'
@@ -1633,7 +1641,7 @@ export async function editOrgSaleVerification(
 
   if (!existing) throw createServiceError('Venta no encontrada', 404)
   if (existing.venue?.organizationId !== orgId) {
-    throw createServiceError('La venta no pertenece a esta organización', 403)
+    throw createServiceError('La venta no pertenece a este negocio', 403)
   }
 
   const before = {
@@ -1669,6 +1677,13 @@ export async function editOrgSaleVerification(
   }
 
   const { sv: updated, statusBefore } = await prisma.$transaction(async tx => {
+    // hz:433063d4:D18: la venta que trae un paquete no se edita desde aquí (ni importe, ni forma, ni nada): su dinero está apartado.
+    const conPaquete = await tx.orderItem.findFirst({
+      where: { creditPackId: { not: null }, order: { venueId: existing.venueId, payments: { some: { id: existing.paymentId } } } },
+      select: { id: true },
+    })
+    if (conPaquete) throw errorDePaquete('PACK_IN_SALE_LOCKED')
+
     // 1. Payment (monto / forma de pago). Only rewrite `method` when the user
     // actually changed the payment-form bucket — otherwise an unrelated edit would
     // silently flip e.g. DEBIT_CARD → CREDIT_CARD (both render as "Tarjeta").
@@ -1886,7 +1901,7 @@ export async function setOrgSaleVerificationNumbers(
 ) {
   // Apagado ⇒ 403 antes que cualquier otra cosa (regla de todo el número de vinculación).
   if (!(await isLinkingNumberEnabledForOrg(orgId))) {
-    throw new ForbiddenError('El número de vinculación no está activo en esta organización', 'LINKING_NUMBER_DISABLED')
+    throw new ForbiddenError('El número de vinculación no está activo en este negocio', 'LINKING_NUMBER_DISABLED')
   }
   const fields = (
     [
@@ -1915,7 +1930,7 @@ export async function setOrgSaleVerificationNumbers(
     `
     if (!sv) throw createServiceError('Venta no encontrada', 404)
     const venue = await tx.venue.findUnique({ where: { id: sv.venueId }, select: { organizationId: true } })
-    if (venue?.organizationId !== orgId) throw createServiceError('La venta no pertenece a esta organización', 403)
+    if (venue?.organizationId !== orgId) throw createServiceError('La venta no pertenece a este negocio', 403)
     if (!sv.isPortabilidad && fields.some(f => f.field === 'portedNumber')) {
       throw new BadRequestError('Esta venta no es de portabilidad: no lleva número portado', 'NOT_PORTABILIDAD')
     }

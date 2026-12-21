@@ -1,19 +1,23 @@
-import { Router } from 'express'
+import { Router, type Request, type RequestHandler } from 'express'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
 import { checkPermission } from '@/middlewares/checkPermission.middleware'
+import { conAutorizacionAtada } from '@/middlewares/conAutorizacionAtada.middleware'
+import { llaveDeFolio, llaveDeGuardado, llaveDeYaLlego, type AccionDeFolio } from '@/services/online-ordering/llavesDeAutorizacion'
+import { cuentaPagadaDelPedido } from '@/services/online-ordering/folios.service'
 import { validateRequest } from '@/middlewares/validation'
 import * as ctrl from '@/controllers/mobile/onlineOrders.mobile.controller'
 import { getOnlineOrderHandler } from '@/controllers/dashboard/onlineOrdering.dashboard.controller'
 import {
-  acceptSchema,
-  cancelarGuardadoSchema,
+  acceptConPinSchema,
+  accionConPinSchema,
+  cancelarGuardadoConPinSchema,
   deliveryCashSchema,
   inboxSchema,
   orderActionSchema,
   pauseSchema,
-  rejectSchema,
+  rejectConPinSchema,
   toPaySchema,
-  yaLlegoSchema,
+  yaLlegoConPinSchema,
 } from '@/schemas/online-ordering.schema'
 
 const router = Router({ mergeParams: true })
@@ -47,64 +51,80 @@ router.get(
 router.post('/pause', authenticateTokenMiddleware, validateRequest(pauseSchema), checkPermission('online-orders:pause'), ctrl.pause)
 // F12 4b: «Ya llegó» convierte un pedido guardado en su folio de pagar en caja. Abre la cuenta del folio, así que pide lo mismo que
 // cobrarlo (`payments:create` y `orders:update`); sin candado de plan en la ruta (el servicio decide «no se puede pasar a cuenta»).
+// Permisos 4e-1 (hz:1c2e2347:D7): o el PIN de un gerente atado a ESE guardado, su tope y los beneficios que se quitan (la misma llave
+// que la TPV, `onlineOrders.tpv.routes.ts`).
 router.post(
   '/guardados/:guardadoId/ya-llego',
   authenticateTokenMiddleware,
-  validateRequest(yaLlegoSchema),
-  checkPermission('payments:create'),
-  checkPermission('orders:update'),
+  validateRequest(yaLlegoConPinSchema),
+  conAutorizacionAtada(['payments:create', 'orders:update'], req =>
+    llaveDeYaLlego(req.params.guardadoId, req.body.totalAceptado, req.body.quitarBeneficios),
+  ),
   ctrl.yaLlego,
 )
-// Pedir sin caja prendida: cancelar un pedido guardado, con el mismo permiso que cancelar un folio sin pagar.
+// Pedir sin caja prendida: cancelar un pedido guardado, con el mismo permiso que cancelar un folio sin pagar (o el PIN de un gerente).
 router.post(
   '/guardados/:guardadoId/cancel',
   authenticateTokenMiddleware,
-  validateRequest(cancelarGuardadoSchema),
-  checkPermission('orders:cancel-unpaid'),
+  validateRequest(cancelarGuardadoConPinSchema),
+  conAutorizacionAtada(['orders:cancel-unpaid'], req => llaveDeGuardado(req.params.guardadoId)),
   ctrl.cancelarGuardado,
 )
 
-router.post('/:orderId/accept', authenticateTokenMiddleware, validateRequest(acceptSchema), checkPermission('orders:update'), ctrl.accept)
-router.post('/:orderId/reject', authenticateTokenMiddleware, validateRequest(rejectSchema), checkPermission('orders:update'), ctrl.reject)
+// Permisos 4e-1 (hz:1c2e2347:D7): «Aceptar», «Rechazar», «Listo», «Entregado» y «Cancelar folio», con el permiso o con el PIN de un gerente
+// atado a ESE folio y ESA acción (las mismas llaves que la TPV). Sin `autorizacion`, la misma cadena de `checkPermission` de hoy.
+const folio = (accion: AccionDeFolio) => (req: Request) => llaveDeFolio(accion, req.params.orderId)
+router.post(
+  '/:orderId/accept',
+  authenticateTokenMiddleware,
+  validateRequest(acceptConPinSchema),
+  conAutorizacionAtada(['orders:update'], folio('aceptar')),
+  ctrl.accept,
+)
+router.post(
+  '/:orderId/reject',
+  authenticateTokenMiddleware,
+  validateRequest(rejectConPinSchema),
+  conAutorizacionAtada(['orders:update'], folio('rechazar')),
+  ctrl.reject,
+)
 router.post(
   '/:orderId/ready',
   authenticateTokenMiddleware,
-  validateRequest(orderActionSchema),
-  checkPermission('orders:update'),
+  validateRequest(accionConPinSchema),
+  conAutorizacionAtada(['orders:update'], folio('listo')),
   ctrl.ready,
 )
 router.post(
   '/:orderId/delivered',
   authenticateTokenMiddleware,
-  validateRequest(orderActionSchema),
-  checkPermission('orders:update'),
+  validateRequest(accionConPinSchema),
+  conAutorizacionAtada(['orders:update'], folio('entregado')),
   ctrl.delivered,
 )
 // R15: cancelar exige el permiso de la terminal, como `DELETE /mobile/venues/:venueId/orders/:orderId`.
 router.post(
   '/:orderId/cancel',
   authenticateTokenMiddleware,
-  validateRequest(orderActionSchema),
-  checkPermission('orders:cancel-unpaid'),
+  validateRequest(accionConPinSchema),
+  conAutorizacionAtada(['orders:cancel-unpaid'], folio('cancelar')),
   ctrl.cancel,
 )
 
 // Impresión de la comanda (cabecera `x-device-id`). El aparato lo dice el cliente, así que el permiso va atado al `:venueId`
 // de la ruta. La llave es `Order.id`: con el `onlineOrderId` el reclamo daría `claimed: false` siempre y nadie imprimiría.
 // `confirm` con `ok: false` = ya estaba sellada o este aparato perdió el reclamo; NO significa «reimprime».
-router.post(
-  '/:orderId/print/claim',
-  authenticateTokenMiddleware,
-  validateRequest(orderActionSchema),
-  checkPermission('orders:update'),
-  ctrl.printClaim,
-)
-router.post(
-  '/:orderId/print/confirm',
-  authenticateTokenMiddleware,
-  validateRequest(orderActionSchema),
-  checkPermission('orders:update'),
-  ctrl.printConfirm,
-)
+// hz:1c2e2347:D5: la comanda sale sola al cobrar el folio (la caja). Si el pedido ya está pagado, basta poder cobrar: la cajera con un
+// puesto sin «orders:update» recibía 403 y la cocina no se enteraba. Lo que no está pagado sigue pidiendo «orders:update».
+const puedeImprimirComanda = checkPermission('orders:update', {
+  otroPermiso: { permiso: 'payments:create', basta: (req, venueId) => cuentaPagadaDelPedido(venueId, req.params.orderId) },
+})
+// Permisos 4e-1 (hz:1c2e2347:D7): la caja que aceptó con el PIN de un gerente imprime la comanda de ESE pedido con ese mismo PIN, sólo si
+// ya se gastó en su aceptación (nunca se gasta aquí). Sin `autorizacion` (una app vieja, «Reimprimir»), `puedeImprimirComanda` tal cual.
+const comandaConElPinDeAceptar = conAutorizacionAtada(['orders:update'], folio('aceptar'), { soloAplicada: true })
+const puedeImprimir: RequestHandler = (req, res, next) =>
+  typeof req.body?.autorizacion === 'string' ? comandaConElPinDeAceptar(req, res, next) : puedeImprimirComanda(req, res, next)
+router.post('/:orderId/print/claim', authenticateTokenMiddleware, validateRequest(accionConPinSchema), puedeImprimir, ctrl.printClaim)
+router.post('/:orderId/print/confirm', authenticateTokenMiddleware, validateRequest(accionConPinSchema), puedeImprimir, ctrl.printConfirm)
 
 export default router

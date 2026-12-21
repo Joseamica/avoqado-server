@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
@@ -187,7 +188,7 @@ async function accesoEnLaFecha(db: Prisma.TransactionClient, venueId: string, co
 async function perdidasAlTerminar(
   db: Prisma.TransactionClient,
   venueId: string,
-  contract: { id: string; planTier: string | null; featureCodes: string[]; createdAt: Date; paidThrough: Date },
+  contract: { id: string; planTier: string | null; planId: string | null; featureCodes: string[]; createdAt: Date; paidThrough: Date },
   r: Repartos,
 ) {
   const sigue = new Set([...(await accesoEnLaFecha(db, venueId, contract.id, contract.paidThrough, r)), ...FREE_TIER_CODES])
@@ -489,14 +490,20 @@ export async function cancelHybridContract(venueId: string, contractId: string, 
         where: { purchaseId_step: { purchaseId: contract.purchaseId, step: createStep } },
         data: { resultHash: hybridScheduleReceipt(configured) },
       })
+      // E5: el conciliador retoma con `quotedById`, que en el cobro al vencer puede ser 'SYSTEM' (sin persona). E6: un MASTER_ADMIN
+      // queda en `data.unknownStaffId`.
+      const actor = normalizeLegacyActivityActor(staffId, {
+        cancelAt: new Date(request.effectiveAt * 1000).toISOString(),
+        ...(request.cancellation ?? {}),
+      })
       await tx.activityLog.create({
         data: {
           venueId,
-          staffId,
+          staffId: actor.staffId,
           entity: 'HybridContract',
           entityId: contractId,
           action: 'HYBRID_RENEWAL_CANCELLED',
-          data: { cancelAt: new Date(request.effectiveAt * 1000).toISOString(), ...(request.cancellation ?? {}) },
+          data: actor.data,
         },
       })
       return {

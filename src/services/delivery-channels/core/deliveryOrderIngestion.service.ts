@@ -3,6 +3,7 @@ import { withDeadlockRetry } from '../../../utils/serializableRetry'
 import logger from '../../../config/logger'
 import {
   DeliveryChannelLink,
+  DeliveryProvider,
   Order,
   OrderAcceptanceMode,
   OrderStatus,
@@ -20,7 +21,7 @@ import { socketManager } from '../../../communication/sockets/managers/socketMan
 import { SocketEventType } from '../../../communication/sockets/types'
 import { dispatchOrderStatus } from './statusDispatcher.service'
 import { applySalePosting, createSalePostingInTx } from '../../inventory/inventoryPosting.service'
-import { activarSobresDeCuentaPagadaEnTx } from '../../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../../creditPacks/entregaDelFolio'
 import { NormalizedDeliveryOrder } from './types'
 import { assertDeliveryMoneyInvariants } from './money'
 import { computeTenderCommission } from '../../dashboard/tenderType.dashboard.service'
@@ -139,8 +140,22 @@ const SKU_RENGLON_ENVIO = 'delivery-envio'
  * `delivery-envio` (y lleve existencias) no se toma ni se toca.
  */
 const ID_PROPIO_ENVIO = 'AVOQADO:ENVIO_DE_REPARTO'
-/** Clave SAT «Servicios de envío» y unidad «Unidad de servicio»: el envío se factura como servicio. */
-const SAT_ENVIO = { satProductKey: '78102203', satUnitKey: 'E48' }
+/**
+ * Clave SAT 90101800 «Servicios de comida para llevar y a domicilio» y unidad E48 «Unidad de servicio», la misma que el concepto
+ * «Cargos del pedido a domicilio» de Uber (cfdi.service). Antes era 78102203, que en el catálogo del SAT es envío de correo
+ * (hz:a0119304:D1); la migración 20261217180000 corrige los productos «Envío» ya creados.
+ */
+const SAT_ENVIO = { satProductKey: '90101800', satUnitKey: 'E48' }
+/** La de antes: 78102203 «Servicios de envío, recogida o entrega de correo». */
+const SAT_ENVIO_VIEJA = '78102203'
+
+/**
+ * hz:9509ef76:D1 (Codex r1 #1): los canales cuyos cargos del comercio (bolsa, envío propio, pedido pequeño) están documentados como
+ * ingreso del negocio. Sólo ellos llenan `deliveryFeeAmount`, que la factura timbra como «Cargos del pedido a domicilio». Deliverect
+ * suma `serviceCharge + deliveryCost` sin confirmar que se los liquide al comercio (su traductor dice «REVALIDAR EN STAGING»): con 0
+ * su factura sigue detenida por no cuadrar, como antes, en vez de facturar un envío que pudo quedarse la plataforma. Rappi manda 0.
+ */
+const CARGOS_QUE_FACTURA_EL_NEGOCIO: ReadonlySet<DeliveryProvider> = new Set<DeliveryProvider>([DeliveryProvider.UBER_EATS])
 
 /**
  * El producto «Envío» del venue: se busca por su marca propia; si no existe se crea inactivo, SIN inventario y con la clave SAT de
@@ -148,10 +163,17 @@ const SAT_ENVIO = { satProductKey: '78102203', satUnitKey: 'E48' }
  * producto, uno libre derivado.
  */
 async function resolverProductoDeEnvio(tx: Prisma.TransactionClient, venueId: string, precio: string): Promise<string> {
-  const buscar = () => tx.product.findFirst({ where: { venueId, externalId: ID_PROPIO_ENVIO }, select: { id: true } })
+  const buscar = () =>
+    tx.product.findFirst({
+      where: { venueId, externalId: ID_PROPIO_ENVIO },
+      select: { id: true, satProductKey: true, productGroupId: true },
+    })
   // Nace sin inventario (`trackInventory: false`); si el dueño lo activa a mano después, es decisión suya.
   const existente = await buscar()
-  if (existente) return existente.id
+  if (existente) {
+    await corregirClaveDeCorreo(tx, venueId, existente)
+    return existente.id
+  }
   await assertLegacyCatalogGovernanceForVenue(tx, {
     venueId,
     operation: 'CREATE',
@@ -191,6 +213,36 @@ async function resolverProductoDeEnvio(tx: Prisma.TransactionClient, venueId: st
     actor: { type: 'SERVICE', servicePrincipalId: 'DELIVERY_INGESTION' },
   })
   return created.id
+}
+
+/**
+ * hz:a0119304:D1 (Codex r1 #2): un «Envío» con la clave de correo de antes pasa a la buena al volver a usarse. Cubre el que el
+ * SERVIDOR anterior creó mientras se publicaba éste (después de la migración 20261217180000). Si el dueño lo metió en una familia, la
+ * clave es de la familia (el disparador de variantes no deja cambiarla aquí) y se respeta; si lo ligó al catálogo maestro, la clave la
+ * publica el catálogo y tampoco se toca. Igual que en la migración.
+ */
+async function corregirClaveDeCorreo(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  envio: { id: string; satProductKey: string | null; productGroupId: string | null },
+): Promise<void> {
+  if (envio.satProductKey !== SAT_ENVIO_VIEJA || envio.productGroupId) return
+  // Condicionada a lo que se leyó (Codex r2): si otra ingesta ya lo corrigió o el dueño lo agrupó en medio, no escribe ni registra.
+  const { count } = await tx.product.updateMany({
+    where: { id: envio.id, satProductKey: SAT_ENVIO_VIEJA, productGroupId: null, catalogVenueBindings: { none: {} } },
+    data: { satProductKey: SAT_ENVIO.satProductKey },
+  })
+  if (count !== 1) return
+  await tx.activityLog.create({
+    data: {
+      venueId,
+      staffId: null,
+      action: 'DELIVERY_SHIPPING_PRODUCT_SAT_KEY_FIXED',
+      entity: 'Product',
+      entityId: envio.id,
+      data: { from: SAT_ENVIO_VIEJA, to: SAT_ENVIO.satProductKey },
+    },
+  })
 }
 
 /**
@@ -266,7 +318,7 @@ export async function ingestDeliveryOrder(
       venueId: venue.id,
       provider: link.provider,
       tenderTypeId: tender.id,
-      accion: 'configúrala en Ajustes → Tipos de pago (el comercio negocia su % con el proveedor)',
+      accion: 'configúrala en Ajustes → Formas de pago (el comercio negocia su % con el proveedor)',
     })
   }
 
@@ -341,6 +393,9 @@ export async function ingestDeliveryOrder(
             contratoDePrecio: 'IVA_INCLUIDO',
             discountAmount: descuento,
             tipAmount: tip,
+            // hz:9509ef76:D1: los cargos del comercio (bolsa, envío propio) del COBRO viven en su columna; la factura los lee de
+            // aquí. Sólo de los canales donde son del negocio; la reingesta y el reprecio no la mueven.
+            deliveryFeeAmount: CARGOS_QUE_FACTURA_EL_NEGOCIO.has(link.provider) ? merchantFees : new Prisma.Decimal(0),
             total,
             // Partial payment tracking: cuánto liquidó la plataforma vs. cuánto queda por
             // cobrar en persona (efectivo contra entrega).
@@ -528,7 +583,7 @@ export async function ingestDeliveryOrder(
             })
             postingState.id = posting?.id ?? null
             // R8: un pedido de reparto pagado activa los sobres que tuviera (hoy ninguno: sus renglones vienen del catálogo).
-            await activarSobresDeCuentaPagadaEnTx(tx, {
+            await alQuedarPagadaEnTx(tx, {
               venueId: venue.id,
               orderId: order.id,
               staffId: null,

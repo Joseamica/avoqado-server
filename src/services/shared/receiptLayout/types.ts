@@ -60,6 +60,8 @@ export interface ReceiptSale {
    */
   taxCents: number
   discountCents: number | null
+  /** Aditivo (hz:a029cb6b:D28): el nombre de cada descuento o premio. Sólo se pinta si suma EXACTO `discountCents` (`renderTotals`). */
+  discounts?: { name: string; cents: number }[] | null
   tipCents: number | null
   /** Cargo por servicio de la venta. Se imprime cuando existe: es parte de la suma del ticket (regla de cuadre). */
   serviceChargeCents?: number | null
@@ -82,6 +84,8 @@ export interface ReceiptFiscalEmisor {
   rfc: string
   lugarExpedicion: string | null
   merchantAccountIds: string[]
+  /** D3: «<clave> <nombre>» del c_RegimenFiscal, listo para imprimir. Opcional: un servidor viejo no lo manda. */
+  regimenFiscal?: string | null
 }
 
 /** Lo que del venue necesita el ticket: viaja en receiptInfo (spec § 5.6 y 7.3). */

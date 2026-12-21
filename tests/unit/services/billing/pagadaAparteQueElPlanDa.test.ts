@@ -53,7 +53,7 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { detectarPagadaAparte, detectarPagadaAparteDespues } from '@/services/billing/pagadaAparteQueElPlanDa'
 import { PagadaAparteJob } from '@/jobs/pagada-aparte.job'
-import { REPARTOS_V1, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
+import { funcionesClasicas, REPARTOS_V1, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
 import type { ObligacionViva, Proyeccion } from '@/services/access/obligacionesDeCobro'
 
 const filasDePlan = (prisma as any).venueFeature.findMany as jest.Mock
@@ -64,17 +64,17 @@ const V3 = { ...REPARTO_V1, PRO: [...REPARTO_V1.PRO, 'CFDI', 'INVENTORY_TRACKING
 const CON_V3: Repartos = {
   vigente: 3,
   versiones: [
-    { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
-    { numero: 2, publicadaEn: new Date('2026-12-01T00:00:00Z'), reparto: REPARTO_V1 },
-    { numero: 3, publicadaEn: new Date('2026-12-10T00:00:00Z'), reparto: V3 },
+    { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
+    { numero: 2, publicadaEn: new Date('2026-12-01T00:00:00Z'), ...funcionesClasicas(REPARTO_V1) },
+    { numero: 3, publicadaEn: new Date('2026-12-10T00:00:00Z'), ...funcionesClasicas(V3) },
   ],
 }
 /** Con el interruptor apagado una publicación sólo puede cambiar precios: toda versión trae la lista de la v1. */
 const SOLO_PRECIOS: Repartos = {
   vigente: 2,
   versiones: [
-    { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
-    { numero: 2, publicadaEn: new Date('2026-12-01T00:00:00Z'), reparto: REPARTO_V1 },
+    { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
+    { numero: 2, publicadaEn: new Date('2026-12-01T00:00:00Z'), ...funcionesClasicas(REPARTO_V1) },
   ],
 }
 

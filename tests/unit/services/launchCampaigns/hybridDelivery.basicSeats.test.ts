@@ -7,6 +7,12 @@ import { prismaMock } from '../../../__helpers__/setup'
 
 const retrieveSub = jest.fn()
 const retrieveInvoice = jest.fn()
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
 jest.mock('@/services/stripe.service', () => ({
   stripe: {
     subscriptions: { retrieve: (...a: unknown[]) => retrieveSub(...a) },
@@ -23,11 +29,11 @@ jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   executeSeatReconciliation: (...a: unknown[]) => execute(...a),
 }))
 const settle = jest.fn()
-const restore = jest.fn()
+const settleBasic = jest.fn()
 jest.mock('@/services/launchCampaigns/hybridSeats', () => ({
   settleSeatsAfterHybridDelivery: (...a: unknown[]) => settle(...a),
   unsettledCheckoutSeatChoice: jest.fn().mockResolvedValue(undefined),
-  restoreBasicSeats: (...a: unknown[]) => restore(...a),
+  settleBasicSeats: (...a: unknown[]) => settleBasic(...a),
 }))
 const revisarPagadaAparte = jest.fn()
 jest.mock('@/services/billing/pagadaAparteQueElPlanDa', () => ({
@@ -109,7 +115,7 @@ function arrange(definition: object, planTier: string | null = null) {
   retrieveInvoice.mockResolvedValue(invoice)
   execute.mockReset().mockResolvedValue(3)
   settle.mockReset().mockResolvedValue(undefined)
-  restore.mockReset().mockResolvedValue(3)
+  settleBasic.mockReset().mockResolvedValue(3)
 }
 
 describe('la entrega mueve al equipo de un Plan Básico', () => {
@@ -129,7 +135,7 @@ describe('la entrega mueve al equipo de un Plan Básico', () => {
       expect.objectContaining({ where: { venueId: 'venue', paymentPeriodId: 'period', revokedAt: null } }),
     )
     expect(execute).toHaveBeenCalledWith('venue')
-    expect(restore).not.toHaveBeenCalled()
+    expect(settleBasic).not.toHaveBeenCalled()
   })
 
   it('cada factura pagada del Básico que se entrega (no sólo la primera) regresa al equipo; el sello SEATS sigue sólo en la primera', async () => {
@@ -137,7 +143,7 @@ describe('la entrega mueve al equipo de un Plan Básico', () => {
     retrieveSub.mockResolvedValue(sub('active'))
     funding.mockResolvedValue({ funded: '578.84', refunded: '0', disputed: false, impaired: false, creditLoss: '0' })
     await expect(reconcileHybridInvoice('venue', 'purchase', 'in_renewal')).resolves.toMatchObject({ status: 'ACTIVE' })
-    expect(restore).toHaveBeenCalledWith('venue')
+    expect(settleBasic).toHaveBeenCalledWith('venue')
     expect(settle).not.toHaveBeenCalled()
     expect(execute).not.toHaveBeenCalled()
   })
@@ -151,7 +157,7 @@ describe('la entrega mueve al equipo de un Plan Básico', () => {
     await reconcileHybridInvoice('venue', 'purchase', 'in_renewal')
     retrieveSub.mockResolvedValue(sub('canceled'))
     await reconcileHybridInvoice('venue', 'purchase', 'in_renewal')
-    expect(restore).not.toHaveBeenCalled()
+    expect(settleBasic).not.toHaveBeenCalled()
     expect(execute).not.toHaveBeenCalled()
   })
 
@@ -185,5 +191,117 @@ describe('la red al final (Task 23b)', () => {
     await reconcileHybridInvoice('venue', 'purchase', 'in_first')
 
     expect(revisarPagadaAparte).not.toHaveBeenCalled()
+  })
+})
+
+describe('revertidoAt: la evidencia de un periodo revertido (planes libres B1)', () => {
+  const reembolsado = () =>
+    funding.mockResolvedValue({ funded: '578.84', refunded: '578.84', disputed: false, impaired: false, creditLoss: '0' })
+  const pagada = () => funding.mockResolvedValue({ funded: '578.84', refunded: '0', disputed: false, impaired: false, creditLoss: '0' })
+  const escritura = () => prismaMock.hybridPaymentPeriod.upsert.mock.calls.at(-1)![0] as any
+
+  beforeEach(() => {
+    prismaMock.hybridPaymentPeriod.upsert.mockClear()
+    arrange(featuresDefinition)
+    retrieveSub.mockResolvedValue(sub('active'))
+  })
+
+  it('un reembolso total de un periodo ya entregado lo marca en la misma escritura de la transacción que revoca', async () => {
+    reembolsado()
+    prismaMock.hybridPaymentPeriod.findUnique.mockResolvedValue({ ...period, revertidoAt: null })
+    // Cada $transaction lleva su número (1 = el candado de la entrega, 2 = la entrega): ¿en cuál ocurre cada escritura?
+    let abiertas = 0
+    let actual = 0
+    const en: Record<string, number> = {}
+    prismaMock.$transaction.mockImplementation(async (fn: any) => {
+      const antes = actual
+      actual = ++abiertas
+      try {
+        return await fn(prismaMock)
+      } finally {
+        actual = antes
+      }
+    })
+    prismaMock.hybridPaymentPeriod.upsert.mockImplementation((async () => ((en.periodo = actual), period)) as any)
+    prismaMock.capabilityGrant.updateMany.mockImplementation((async () => ((en.revoca = actual), { count: 1 })) as any)
+    await expect(reconcileHybridInvoice('venue', 'purchase', 'in_renewal')).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+    expect(escritura().update.revertidoAt).toBeInstanceOf(Date)
+    expect(prismaMock.capabilityGrant.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { venueId: 'venue', paymentPeriodId: 'period', revokedAt: null } }),
+    )
+    expect(en).toEqual({ periodo: 2, revoca: 2 })
+  })
+
+  it('un periodo que se escribe ya inválido nace con revertidoAt', async () => {
+    reembolsado()
+    // La composición sale del periodo (primera lectura); dentro de la transacción la fila todavía no existe (segunda).
+    prismaMock.hybridPaymentPeriod.findUnique.mockResolvedValueOnce(period).mockResolvedValueOnce(null)
+    await reconcileHybridInvoice('venue', 'purchase', 'in_renewal')
+    expect(escritura().create.revertidoAt).toBeInstanceOf(Date)
+  })
+
+  it('sigue sellado con su PRIMERA fecha mientras el periodo siga inválido', async () => {
+    reembolsado()
+    const primera = new Date('2026-01-01T00:00:00Z')
+    prismaMock.hybridPaymentPeriod.findUnique.mockResolvedValue({ ...period, revertidoAt: primera })
+    await reconcileHybridInvoice('venue', 'purchase', 'in_renewal')
+    expect(escritura().update.revertidoAt).toEqual(primera)
+  })
+
+  it('una disputa ganada después lo vuelve null, en la misma escritura que restaura las concesiones', async () => {
+    pagada()
+    prismaMock.hybridPaymentPeriod.findUnique.mockResolvedValue({
+      ...period,
+      disputed: true,
+      revertidoAt: new Date('2026-01-01T00:00:00Z'),
+    })
+    await expect(reconcileHybridInvoice('venue', 'purchase', 'in_renewal')).resolves.toMatchObject({ status: 'ACTIVE' })
+    expect(escritura().update.revertidoAt).toBeNull()
+    expect(prismaMock.capabilityGrant.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ paymentPeriodId: 'period', revokedAt: { not: null } }),
+        data: { revokedAt: null },
+      }),
+    )
+  })
+
+  // Ola r9 (F): lo decide el contrato, no el interruptor. Un contrato clásico (sin `planId`) queda como develop con el interruptor
+  // apagado o prendido: el sello se escribe, pero no restaura por sí solo. El contrato v2 que sí restaura lo prueba entregaV2.
+  it.each([false, true])(
+    '🔴 REGRESIÓN: contrato clásico, interruptor %s: ese periodo sellado que vuelve a ser válido NO restaura (como develop)',
+    async listos => {
+      mockListos = listos
+      try {
+        pagada()
+        prismaMock.hybridPaymentPeriod.findUnique.mockResolvedValue({ ...period, revertidoAt: new Date('2026-01-01T00:00:00Z') })
+        prismaMock.capabilityGrant.updateMany.mockClear()
+        await expect(reconcileHybridInvoice('venue', 'purchase', 'in_renewal')).resolves.toMatchObject({ status: 'ACTIVE' })
+        expect(escritura().update.revertidoAt).toBeNull()
+        expect(prismaMock.capabilityGrant.updateMany).not.toHaveBeenCalledWith(
+          expect.objectContaining({ where: expect.objectContaining({ revokedAt: { not: null } }) }),
+        )
+      } finally {
+        mockListos = false
+      }
+    },
+  )
+
+  it('regresión: un periodo válido sin sello ni disputa no restaura nada', async () => {
+    pagada()
+    prismaMock.hybridPaymentPeriod.findUnique.mockResolvedValue({ ...period, revertidoAt: null })
+    prismaMock.capabilityGrant.updateMany.mockClear()
+    await reconcileHybridInvoice('venue', 'purchase', 'in_renewal')
+    expect(prismaMock.capabilityGrant.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ revokedAt: { not: null } }) }),
+    )
+  })
+
+  it('regresión: un periodo pagado y válido nace y sigue sin sello', async () => {
+    pagada()
+    // La composición sale del periodo (primera lectura); dentro de la transacción la fila todavía no existe (segunda).
+    prismaMock.hybridPaymentPeriod.findUnique.mockResolvedValueOnce(period).mockResolvedValueOnce(null)
+    await reconcileHybridInvoice('venue', 'purchase', 'in_renewal')
+    expect(escritura().create.revertidoAt).toBeNull()
+    expect(escritura().update.revertidoAt).toBeNull()
   })
 })

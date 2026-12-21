@@ -6,7 +6,9 @@
  * así que un escritor nunca decide con la fila heredada y escribe encima de la ya convertida. Las lecturas (ACCESS SHARE) no
  * chocan con ninguno. Los cruces se fuerzan reteniendo una transacción y se COMPRUEBAN en `pg_stat_activity`, no por tiempos.
  *
- * No toca la marca global (`PlatformSettings.listasExactasDesde`): convertir la fila basta para ver la relectura bajo el candado.
+ * Desde la fase 3c la base no acepta heredadas y la marca global (`PlatformSettings.listasExactasDesde`) ya viene puesta:
+ * `pisoAntesDe3c` quita el CHECK y la marca al empezar el archivo y los devuelve al terminar, así que exige una base propia del
+ * proceso (`CI_DB_POR_PROCESO=1`, como el CI y la nube, o `PERMISOS_F3_BASE_PROPIA=1`); sin ella se salta con aviso.
  */
 import '../../__helpers__/integration-setup'
 import prisma from '@/utils/prismaClient'
@@ -15,11 +17,20 @@ import { Prisma, StaffRole } from '@prisma/client'
 import { candadoDelPuesto } from '@/lib/permisosDelRol'
 import { deleteRolePermissions, updateRolePermissions } from '@/services/dashboard/rolePermission.service'
 import { aTiempo, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
+import { BASE_PROPIA, pisoAntesDe3c } from '@tests/__helpers__/pisoAntesDe3c'
 
 const sello = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 let orgId: string | undefined
 let venueId: string | undefined
 let staffId: string | undefined
+let restaurarPiso: (() => Promise<void>) | undefined
+
+if (!BASE_PROPIA)
+  console.warn(
+    '⏭️  corteDeUnSoloPaso: SALTADA. Necesita filas heredadas, que desde la fase 3c sólo caben quitando el CHECK: córrela con una ' +
+      'base propia del proceso (CI_DB_POR_PROCESO=1 o PERMISOS_F3_BASE_PROPIA=1).',
+  )
+const describir = BASE_PROPIA ? describe : describe.skip
 
 /** Una transacción que corre `cuerpo`, avisa su pid y se queda con sus candados hasta `soltar()`. Con tope: nunca se cuelga. */
 function retener(cuerpo: (tx: Prisma.TransactionClient) => Promise<unknown>) {
@@ -61,6 +72,8 @@ async function filaHeredada() {
 }
 
 beforeAll(async () => {
+  if (!BASE_PROPIA) return
+  restaurarPiso = await pisoAntesDe3c(prisma)
   orgId = (
     await prisma.organization.create({
       data: { name: `ITEST Corte ${sello}`, email: `itest-corte-${sello}@test.com`, phone: '5550000000' },
@@ -74,21 +87,30 @@ beforeAll(async () => {
   staffId = (await prisma.staff.create({ data: { email: `itest-corte-${sello}@example.test`, firstName: 'Corte', lastName: 'Prueba' } })).id
 })
 
-beforeEach(filaHeredada)
-
-afterAll(async () => {
-  // 🔴 Sin fixture no se limpia NADA: un filtro con venueId undefined borraría tablas enteras.
-  if (venueId) {
-    await prisma.venueRolePermission.deleteMany({ where: { venueId } })
-    await prisma.activityLog.deleteMany({ where: { venueId } })
-    await prisma.venue.deleteMany({ where: { id: venueId } })
-  }
-  if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
-  if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } })
-  await prisma.$disconnect()
+beforeEach(async () => {
+  if (BASE_PROPIA) await filaHeredada()
 })
 
-describe('el corte en un solo paso (Postgres real)', () => {
+afterAll(async () => {
+  try {
+    // 🔴 Sin fixture no se limpia NADA: un filtro con venueId undefined borraría tablas enteras.
+    if (venueId) {
+      await prisma.venueRolePermission.deleteMany({ where: { venueId } })
+      await prisma.activityLog.deleteMany({ where: { venueId } })
+      await prisma.venue.deleteMany({ where: { id: venueId } })
+    }
+    if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
+    if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } })
+  } finally {
+    try {
+      await restaurarPiso?.()
+    } finally {
+      await prisma.$disconnect()
+    }
+  }
+})
+
+describir('el corte en un solo paso (Postgres real)', () => {
   it('🔴 un escritor con el candado del puesto tomado detiene el LOCK EXCLUSIVE del script hasta que termina', async () => {
     const escritor = retener(tx => candadoDelPuesto(tx, venueId!, StaffRole.WAITER))
     let script: Promise<unknown> | undefined

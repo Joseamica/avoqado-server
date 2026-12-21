@@ -24,7 +24,7 @@ export const assignSerialsSchema = z.object({
             .min(1, 'Debes asignar al menos una unidad'),
         }),
       )
-      .min(1, 'Debes asignar al menos un item'),
+      .min(1, 'Debes asignar al menos un producto'),
   }),
 })
 

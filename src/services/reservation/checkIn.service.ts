@@ -15,17 +15,33 @@
  * Antes (reservation.dashboard.service.ts checkInReservation): sólo CONFIRMED→CHECKED_IN,
  * no idempotente, la orden se creaba en otra tx y el error se tragaba sin rastro.
  */
+import { laCitaEsta } from '@/services/reservation/estadoDeCita'
 import { Prisma, ReservationCheckInMethod, ReservationStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { ConflictError, NotFoundError, ValidationError } from '@/errors/AppError'
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
-import { RESERVATION_INCLUDE } from '@/services/dashboard/reservation.dashboard.service'
+import { RESERVATION_INCLUDE, reservaCambiada } from '@/services/dashboard/reservation.dashboard.service'
 import { resolveServicesMany } from '@/services/reservation/reservation-services.resolver'
-import { createOrderFromReservation } from '@/services/reservation/createOrderFromReservation'
+import {
+  abrirCuentaDeLaLlegadaEnTx,
+  cuentaUnidaDeLaLlegada,
+  cuentaVivaDeLaLlegada,
+  textoDeCuentaUnida,
+} from '@/services/reservation/createOrderFromReservation'
+import { ensureReservationPrepaymentTender } from '@/services/reservation/reservationPrepaymentTender'
 import { type TxConReintento, withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { onVenueCheckIn } from '@/services/aggregators/core/visitHook'
+import { revertirSelloDeLlegadaEnTx } from '@/services/wallet/selloDeLlegada.service'
+import {
+  isReservationPrepaymentTenderKind,
+  PREFIJO_DEL_DESHACER_DEL_ANTICIPO,
+  whereCuentaNoAnuladaPorElDeshacer,
+} from '@/services/reservation/reservationPrepaymentPredicates'
+import { centavosYaDevueltos } from '@/services/shared/devueltoDeUnCobro'
+import { aCentavos } from '@/services/shared/repartoDescuento'
+import { candadoDeFichaEnTx } from '@/services/customer/fichaVigente'
 
 /**
  * Quién hace el check-in. NO lleva organizationId: el ActivityLog se estampa con la
@@ -157,33 +173,38 @@ export class ClaseCanceladaError extends ConflictError {
   }
 }
 
-/** La reserva cambió de clase entre la lectura y el candado: la transacción se deshace y `enTxDelKiosco` vuelve a empezar. */
-export class ReservaMovidaError extends Error {}
-
 /**
  * Candados del kiosco en el MISMO orden que la cancelación de la clase (clase → reservas): la fila de `ClassSession`
  * `FOR SHARE` y después la de `Reservation` `FOR UPDATE`. Al revés, un kiosco y una cancelación a la vez se bloquean
- * cruzados. La clase se lee sin candado para saber cuál bloquear; si con la reserva ya bloqueada resulta otra (la
- * movieron), `ReservaMovidaError`. Repetirlo en la misma transacción no hace daño (los candados ya son suyos).
+ * cruzados. La clase se lee sin candado para saber cuál bloquear: una reserva nunca cambia de clase (cambiar de clase es
+ * cancelar y reservar otra, hz:ea4f509b:D2). Repetirlo en la misma transacción no hace daño (los candados ya son suyos).
  */
 export async function bloquearClaseYReserva(
   tx: Prisma.TransactionClient,
   venueId: string,
   reservationId: string,
+  /**
+   * hz:ea4f509b:D2 (Codex r3 #2): «Sí llegó» le devuelve su lugar a una reserva: toma la clase en exclusiva y la ESCRIBE (sin cambiar
+   * nada), como un alta. Un alta o un cambio de clase que la esperaba ya no sigue con su foto de antes: su transacción serializable
+   * falla y se repite viendo el lugar devuelto. Un candado de lectura sólo ordenaba los «Sí llegó» entre sí.
+   */
+  opciones: { escribirClase?: boolean } = {},
 ): Promise<{ classSessionId: string | null }> {
   const leida = await tx.reservation.findFirst({ where: { id: reservationId, venueId }, select: { classSessionId: true } })
   if (!leida) throw new NotFoundError('Reservacion no encontrada')
   const classSessionId = leida.classSessionId ?? null
   let claseCancelada = false
   if (classSessionId) {
-    const [clase] = await tx.$queryRaw<{ status: string }[]>`
-      SELECT status FROM "ClassSession" WHERE id = ${classSessionId} FOR SHARE`
+    const [clase] = opciones.escribirClase
+      ? await tx.$queryRaw<{ status: string }[]>`
+          UPDATE "ClassSession" SET "updatedAt" = "updatedAt" WHERE id = ${classSessionId} RETURNING status`
+      : await tx.$queryRaw<{ status: string }[]>`
+          SELECT status FROM "ClassSession" WHERE id = ${classSessionId} FOR SHARE`
     claseCancelada = clase?.status === 'CANCELLED'
   }
-  const [fila] = await tx.$queryRaw<{ classSessionId: string | null; status: string }[]>`
-    SELECT "classSessionId", status FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
+  const [fila] = await tx.$queryRaw<{ status: string }[]>`
+    SELECT status FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
   if (!fila) throw new NotFoundError('Reservacion no encontrada')
-  if ((fila.classSessionId ?? null) !== classSessionId) throw new ReservaMovidaError()
   // Sólo una llegada NUEVA a una clase cancelada es 409. Quien YA llegó (recepción la registró antes de cancelar) sigue
   // recibiendo «ya registrada», como antes de D1: si no, la llegada sin red de un kiosco viejo caía en los rechazos del
   // gerente aunque la asistencia estuviera (Codex, apps viejas r4 #1, antes de publicar #673).
@@ -191,23 +212,13 @@ export async function bloquearClaseYReserva(
   return { classSessionId }
 }
 
-/** Vueltas extra cuando la reserva se movió de clase a media transacción; después, 409. */
-const VUELTAS_SI_SE_MOVIO = 3
-
 /**
- * La transacción del kiosco: si la reserva se movió de clase (`ReservaMovidaError`), empieza otra vez desde cero. Abre con
- * `withDeadlockRetry` (la misma llamada a `$transaction` de antes) porque el código bloquea la ficha `Customer` (S5b): un
- * bloqueo mutuo también se repite completo. Por eso los cuerpos no tienen efectos fuera de la base.
+ * La transacción del kiosco. Abre con `withDeadlockRetry` (la misma llamada a `$transaction` de antes) porque el código bloquea
+ * la ficha `Customer` (S5b), y «Sí llegó» escribe la clase (hz:ea4f509b:D2): un bloqueo mutuo se repite completo. Por eso los
+ * cuerpos no tienen efectos fuera de la base.
  */
 export async function enTxDelKiosco<T>(fn: (tx: TxConReintento) => Promise<T>): Promise<T> {
-  for (let vuelta = 0; ; vuelta++) {
-    try {
-      return await withDeadlockRetry(tx => fn(tx), { etiqueta: 'enTxDelKiosco' })
-    } catch (err) {
-      if (!(err instanceof ReservaMovidaError)) throw err
-      if (vuelta >= VUELTAS_SI_SE_MOVIO) throw new ConflictError('La reservación cambió. Intenta otra vez.', RESERVATION_NOT_CHECKINABLE)
-    }
-  }
+  return withDeadlockRetry(tx => fn(tx), { etiqueta: 'enTxDelKiosco' })
 }
 
 export interface CheckInResult<R = any> {
@@ -229,9 +240,15 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
   // 🔴 Codex r5 #1: el candado de la fila PRIMERO. Leer, decidir y reescribir el statusLog es un leer-modificar-escribir: sin
   // candado, un QR y un «deshacer» que pasaran entre la lectura y el CAS dejaban volver a marcar la llegada deshecha y
   // borraban esos movimientos de la historia. El mismo orden que `undoNoShow` (candado de la reserva primero).
-  // hz:d46b99a0:D1 — el kiosco toma antes la clase, como la cancelación (clase → reserva), y no registra en una cancelada.
-  if (cmd.source === 'KIOSK') await bloquearClaseYReserva(tx, cmd.venueId, cmd.reservationId)
-  else await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${cmd.reservationId} AND "venueId" = ${cmd.venueId} FOR UPDATE`
+  // hz:d46b99a0:D1 — se toma antes la clase, como la cancelación (clase → reserva), y no se registra una llegada nueva en una
+  // cancelada. Desde la fase 3 de la tarjeta de sellos (hz:ca384958:D4, r4 #2) vale para toda fuente, no sólo el kiosco: así
+  // toda llegada marcada es de una clase vigente. Salvo el PASE: ya tomó la reserva `FOR UPDATE` (visit.service.ts) y pedir la
+  // clase después quedaría reserva → clase, al revés que «Cancelar clase»; bajo ese candado sólo liga reservas vivas.
+  if (cmd.source === 'PASS') {
+    await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${cmd.reservationId} AND "venueId" = ${cmd.venueId} FOR UPDATE`
+  } else {
+    await bloquearClaseYReserva(tx, cmd.venueId, cmd.reservationId)
+  }
   const current = await tx.reservation.findFirst({ where: { id: cmd.reservationId, venueId: cmd.venueId } })
   if (!current) throw new NotFoundError('Reservacion no encontrada')
 
@@ -240,9 +257,12 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
   if (cmd.opId && Array.isArray(current.statusLog) && (current.statusLog as StatusLogEntry[]).some(e => e?.opId === cmd.opId)) {
     return finish(tx, cmd, 'ALREADY_CHECKED_IN')
   }
+  // hz:ea4f509b:D2 (7-dic): una reserva cambiada de clase ya no admite llegada; quien la tenía abierta (panel, POS, lista del
+  // kiosco) recibe 409 RESERVATION_CHANGED con la vigente, en vez del genérico «ya no admite check-in».
+  if (current.changedToReservationId) throw await reservaCambiada(cmd.venueId, cmd.reservationId, tx)
   const decision = decideCheckIn(current.status)
   if (decision === 'NOT_CHECKINABLE') {
-    throw new ConflictError(`La reservacion esta en estado ${current.status} y ya no admite check-in`, RESERVATION_NOT_CHECKINABLE)
+    throw new ConflictError(`No se puede marcar la llegada: ${laCitaEsta(current.status)}.`, RESERVATION_NOT_CHECKINABLE)
   }
   if (decision === 'ALREADY') {
     return finish(tx, cmd, 'ALREADY_CHECKED_IN')
@@ -285,6 +305,11 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
     data: {
       status: 'CHECKED_IN',
       checkedInAt: cmd.now,
+      // Tarjeta de sellos (hz:ca384958:D4): la marca que procesa el barrido; sin cliente no hay a quién sellar. La hora del
+      // SERVIDOR sólo la ordena en la fila; su identidad es la generación, que sube aquí mismo (código r3 #2: no depende del reloj).
+      stampEligibleAt: current.customerId ? new Date() : null,
+      stampProcessedAt: null,
+      stampGeneration: { increment: 1 },
       statusLog: statusLog as unknown as Prisma.InputJsonValue,
       checkInMethod: metodo.checkInMethod,
       checkedInByStaffId: metodo.checkedInByStaffId,
@@ -338,6 +363,13 @@ export interface CheckInAndOpenOrderResponse {
   orderId: string | null
   orderCreated: boolean
   orderError?: typeof ORDER_CREATION_FAILED
+  /**
+   * hz:ea4f509b:D6 (B): `applied` = esta llamada registró la llegada (el POS imprime la comanda); `already` = ya estaba.
+   * Entre cualquier número de llaves, personas o tablets, sólo UNA recibe `applied` (el CAS de [checkInReservation]). La
+   * repetición con la misma `Idempotency-Key` devuelve la respuesta guardada del primer intento (`applied`): la primera se
+   * perdió y nadie imprimió (el POS no imprime dos veces la misma llave).
+   */
+  outcome: 'applied' | 'already'
 }
 
 /**
@@ -360,21 +392,66 @@ export async function checkInReservationAndOpenOrder(cmd: CheckInCommand): Promi
   return abrirOrdenTrasLlegada(cmd, result)
 }
 
-/** Lo que corre DESPUÉS de la transacción de la llegada: la orden TPV (o la viva), fuera de la tx. */
+/**
+ * Lo que corre DESPUÉS de la transacción de la llegada: la orden TPV (o la viva), fuera de la tx.
+ * hz:ea4f509b:D6 (Codex A3 #4): la llegada ya quedó guardada, así que nada de aquí la vuelve un error. Si truena (la consulta de
+ * pases, releer la cuenta), contesta la llegada sin cuenta: un 500 borraría la llave y su repetición diría «already» sin comanda.
+ */
 export async function abrirOrdenTrasLlegada(cmd: CheckInCommand, result: CheckInResult): Promise<CheckInAndOpenOrderResponse> {
+  try {
+    return await abrirOrden(cmd, result)
+  } catch (err: any) {
+    logger.error(`[CHECK_IN] after check-in of reservation ${cmd.reservationId}: ${err?.message}`, { source: cmd.source })
+    return {
+      ...result.reservation,
+      services: result.services,
+      orderId: null,
+      orderCreated: false,
+      orderError: ORDER_CREATION_FAILED,
+      outcome: result.outcome === 'CHECKED_IN' ? 'applied' : 'already',
+    }
+  }
+}
+
+/** ¿La llegada guardada sólo registró asistencia? Sólo la lista y el código del kiosco abren cuenta (QR y teléfono no; la corrección
+ *  de un «No asistió» tampoco, aunque lleve el método de la lista). Sin reserva, también: el kiosco no abre nada. */
+async function llegadaSinIntentoDeCuenta(reservationId: string, venueId: string): Promise<boolean> {
+  const r = await prisma.reservation.findFirst({
+    where: { id: reservationId, venueId },
+    select: { checkInMethod: true, noShowCorrection: { select: { id: true } } },
+  })
+  return !r || r.noShowCorrection != null || (r.checkInMethod !== 'KIOSK_LIST' && r.checkInMethod !== 'KIOSK_CODE')
+}
+
+async function abrirOrden(cmd: CheckInCommand, result: CheckInResult): Promise<CheckInAndOpenOrderResponse> {
+  const outcome = result.outcome === 'CHECKED_IN' ? 'applied' : 'already'
   // Conector de pases: la visita la paga el agregador; abrir una orden al precio de lista le cobraría al socio algo
   // que ya está pagado (spec §7). Misma respuesta plana, sin orden y sin error.
   const passBooking = await prisma.aggregatorBooking.findUnique({ where: { reservationId: cmd.reservationId }, select: { id: true } })
-  if (passBooking) return { ...result.reservation, services: result.services, orderId: null, orderCreated: false }
+  if (passBooking) return { ...result.reservation, services: result.services, orderId: null, orderCreated: false, outcome }
 
   // 0.e — el kiosco reenvía su toque (cola sin red, doble toque). Ya registrada ⇒ se devuelve la orden viva y NUNCA se
   // abre otra: si la del primer toque se canceló, reabrirla sería cobrarle a la persona algo que el negocio ya anuló.
-  if (cmd.source === 'KIOSK' && result.outcome === 'ALREADY_CHECKED_IN') {
-    const alive = await prisma.order.findFirst({
-      where: { reservationId: cmd.reservationId, venueId: cmd.venueId, status: { notIn: ['CANCELLED', 'DELETED'] } },
-      select: { id: true },
-    })
-    return { ...result.reservation, services: result.services, orderId: alive?.id ?? null, orderCreated: false }
+  // hz:ea4f509b:D6 (B): igual para RECEPCIÓN (otra tablet, otro toque): si ya hubo cuenta, no se reabre. Sólo se intenta
+  // otra vez la que nunca nació (su primer intento falló).
+  // hz:a3cf9914:D27: primero «¿ya hubo cuenta?» y DESPUÉS «¿cuál sigue viva?». Leídas al revés, la cuenta del ganador podía
+  // guardarse entre las dos lecturas y el perdedor contestaba «ya hubo cuenta» con orderId null.
+  // Codex c1 #5 (hz:fa9494ad:D14): el kiosco también reintenta la que nunca nació; antes contestaba «ya llegaste» sin cuenta para siempre.
+  // Codex c2 #2: pero sólo la de una llegada que SÍ intentó abrirla (su lista o su código). La que sólo registró asistencia (QR,
+  // teléfono, la corrección de un «No asistió») nunca abre cuenta desde el kiosco: se trata como «ya hubo cuenta», como antes de c1 #5.
+  // Codex c4 #2: la cuenta que anuló «Deshacer llegada» es de la llegada anterior: no cuenta, y el reintento abre la de la vigente.
+  if (result.outcome === 'ALREADY_CHECKED_IN') {
+    const yaHuboCuenta =
+      (await prisma.order.findFirst({
+        where: { reservationId: cmd.reservationId, venueId: cmd.venueId, ...whereCuentaNoAnuladaPorElDeshacer(cmd.venueId) },
+        select: { id: true },
+      })) != null ||
+      (cmd.source === 'KIOSK' && (await llegadaSinIntentoDeCuenta(cmd.reservationId, cmd.venueId)))
+    if (yaHuboCuenta) {
+      // hz:e1c9f36f:D3: si su cuenta se juntó con otra, contesta con la que la recibió.
+      const viva = await cuentaVivaDeLaLlegada(prisma, { reservationId: cmd.reservationId, venueId: cmd.venueId })
+      return { ...result.reservation, services: result.services, orderId: viva, orderCreated: false, outcome }
+    }
   }
 
   let orderId: string | null = null
@@ -382,14 +459,29 @@ export async function abrirOrdenTrasLlegada(cmd: CheckInCommand, result: CheckIn
   let orderError: typeof ORDER_CREATION_FAILED | undefined
 
   try {
+    // hz:fa9494ad:D14: el anticipo pagado en línea entra a la cuenta como un pago «Pagado en línea». Su medio se asegura AQUÍ, fuera
+    // de la transacción que abre la cuenta (crear una fila de catálogo dentro la haría chocar con otra llegada del mismo negocio).
+    // Si no se puede asegurar, cae al catch: la cuenta no nace sin su anticipo y el siguiente toque lo intenta otra vez.
+    const conAnticipo = await prisma.reservation.findFirst({
+      where: { id: cmd.reservationId, venueId: cmd.venueId, depositStatus: 'PAID' },
+      select: { id: true },
+    })
+    if (conAnticipo) await ensureReservationPrepaymentTender(prisma, cmd.venueId)
     const created = await withSerializableRetry(
       tx =>
-        createOrderFromReservation(tx, {
+        abrirCuentaDeLaLlegadaEnTx(tx, {
           reservationId: cmd.reservationId,
           venueId: cmd.venueId,
           createdByStaffId: cmd.actor.type === 'HUMAN' ? cmd.actor.staffId : null,
+          noReabrirAnulada: result.outcome === 'ALREADY_CHECKED_IN',
         }),
-      { timeoutMs: ORDER_LOCK_WAIT_BUDGET.timeout, maxWaitMs: ORDER_LOCK_WAIT_BUDGET.maxWait },
+      // El cierre de la cuenta (`settleStandalonePaymentInTx`) exige una transacción que también repite un interbloqueo.
+      {
+        timeoutMs: ORDER_LOCK_WAIT_BUDGET.timeout,
+        maxWaitMs: ORDER_LOCK_WAIT_BUDGET.maxWait,
+        reintentarInterbloqueo: true,
+        etiqueta: 'abrirOrden',
+      },
     )
     orderId = created?.orderId ?? null
     orderCreated = created?.created ?? false
@@ -397,11 +489,9 @@ export async function abrirOrdenTrasLlegada(cmd: CheckInCommand, result: CheckIn
     // P2002 sobre el índice parcial de reservationId = perdimos la carrera contra otro
     // check-in que ya abrió la orden: releer la viva y devolverla (no es un error).
     if (err?.code === 'P2002' && String(err?.meta?.target ?? '').includes('reservationId')) {
-      const alive = await prisma.order.findFirst({
-        where: { reservationId: cmd.reservationId, venueId: cmd.venueId, status: { notIn: ['CANCELLED', 'DELETED'] } },
-        select: { id: true },
-      })
-      orderId = alive?.id ?? null
+      // hz:e1c9f36f:D3: la ganadora pudo juntarse con otra en la ventana: se contesta con la que la recibió.
+      const alive = await cuentaVivaDeLaLlegada(prisma, { reservationId: cmd.reservationId, venueId: cmd.venueId })
+      orderId = alive
       orderCreated = false
       if (!alive) {
         // Chocamos con el índice pero la orden ganadora ya no está viva (se canceló en la
@@ -439,6 +529,7 @@ export async function abrirOrdenTrasLlegada(cmd: CheckInCommand, result: CheckIn
     orderId,
     orderCreated,
     ...(orderError ? { orderError } : {}),
+    outcome,
   }
 }
 
@@ -470,8 +561,19 @@ export interface UndoCheckInResult<R = any> {
  * 🔴 Se planta cuando el check-in abrió una orden y esa orden YA se cobró: revertir dejaría
  * un cobro colgando de una reserva que afirma que nadie vino. Ese caso lo resuelve un
  * reembolso, no un undo — y el error lo dice en vez de romper el cuadre en silencio.
+ *
+ * hz:fa9494ad:D14: el anticipo «Pagado en línea» que la llegada aplicó a su cuenta NO frena: se anula sin mover dinero y la cuenta
+ * se cancela en la misma transacción (`anularAnticipoDeLaLlegadaEnTx`); el depósito sigue pagado en la reserva.
  */
-export async function undoCheckIn(tx: Prisma.TransactionClient, cmd: UndoCheckInCommand): Promise<UndoCheckInResult> {
+export async function undoCheckIn(
+  tx: Prisma.TransactionClient,
+  cmd: UndoCheckInCommand,
+  /** hz:fa9494ad:D14: la MISMA transacción, abierta con reintento. Sin ella, una llegada con anticipo se rechaza como hoy. */
+  conReintento?: TxConReintento,
+): Promise<UndoCheckInResult> {
+  // Codex c1 #1: el MISMO candado de la fila de la reserva que la apertura de su cuenta (`abrirCuentaDeLaLlegadaEnTx`), antes de leer
+  // nada: el estado, las cuentas y los cobros de abajo ya ven la cuenta (y su anticipo) que esa apertura acaba de guardar.
+  await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${cmd.reservationId} AND "venueId" = ${cmd.venueId} FOR UPDATE`
   const current = await tx.reservation.findFirst({ where: { id: cmd.reservationId, venueId: cmd.venueId } })
   if (!current) throw new NotFoundError('Reservacion no encontrada')
 
@@ -481,10 +583,7 @@ export async function undoCheckIn(tx: Prisma.TransactionClient, cmd: UndoCheckIn
       const reservation = await tx.reservation.findUniqueOrThrow({ where: { id: cmd.reservationId }, include: RESERVATION_INCLUDE })
       return { outcome: 'ALREADY_UNDONE', reservation }
     }
-    throw new ConflictError(
-      `La reservacion esta en estado ${current.status}: deshacer el check-in ya no aplica`,
-      CHECK_IN_UNDO_NOT_APPLICABLE,
-    )
+    throw new ConflictError(`No se puede deshacer la llegada: ${laCitaEsta(current.status)}.`, CHECK_IN_UNDO_NOT_APPLICABLE)
   }
 
   // 🔴 D4: una llegada que corrigió un «No asistió» ya re-descontó la clase. Si volviera a CONFIRMED, una cancelación o
@@ -493,17 +592,23 @@ export async function undoCheckIn(tx: Prisma.TransactionClient, cmd: UndoCheckIn
     throw new ConflictError('Esta llegada corrigió un “No asistió”; no se puede deshacer el check-in.', CHECK_IN_UNDO_NOT_APPLICABLE)
   }
 
-  // 🔴 Dinero primero: si la orden del check-in ya cobró, esto no se deshace.
-  const orders = await tx.order.findMany({
-    where: { reservationId: cmd.reservationId, venueId: cmd.venueId },
-    select: { id: true, payments: { where: { status: 'COMPLETED' }, select: { id: true } } },
-  })
-  const paid = orders.find(o => o.payments.length > 0)
-  if (paid) {
+  // 🔴 Dinero primero: si la orden del check-in ya cobró, esto no se deshace. hz:fa9494ad:D14: el anticipo «Pagado en línea» no es
+  // un cobro de la llegada (se anula abajo, sin mover dinero), y un cobro real ya devuelto completo tampoco frena.
+  const cobros = await cobrosDeLaLlegada(tx, cmd)
+  const anticipo = cobros.anticipos[0]
+  if (cobros.cobroVivo) throw cobroRegistrado(cobros.cobroVivo)
+  // Sin transacción con reintento (el rechazo de un pase) o con dos anticipos (no debería existir): el rechazo de siempre.
+  if (anticipo && (!conReintento || cobros.anticipos.length > 1)) throw cobroRegistrado(anticipo.orderId)
+  // hz:e1c9f36f:D3: si su cuenta ya se juntó con otra, el servicio se cobra allá. Deshacer dejaría ese cobro colgando de una cita «sin
+  // llegada», y la llegada siguiente abría otra cuenta: la misma cita cobrada dos veces.
+  const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId: cmd.reservationId, venueId: cmd.venueId })
+  if (unida) {
     throw new ConflictError(
-      'Esta reservacion ya tiene un cobro registrado: para revertirla hay que reembolsar, no deshacer el check-in',
-      CHECK_IN_UNDO_HAS_PAYMENT,
-      { orderId: paid.id },
+      textoDeCuentaUnida(unida.destino, { siSeCobraAhi: 'no se puede deshacer la llegada', siNo: 'no se puede deshacer la llegada' }),
+      CHECK_IN_UNDO_NOT_APPLICABLE,
+      {
+        orderId: unida.destino?.id ?? null,
+      },
     )
   }
 
@@ -531,6 +636,8 @@ export async function undoCheckIn(tx: Prisma.TransactionClient, cmd: UndoCheckIn
       checkedInAt: null,
       checkInMethod: null,
       checkedInByStaffId: null,
+      // Tarjeta de sellos (hz:ca384958:D4): sin llegada no hay sello que dar; el barrido ya no la toma.
+      stampEligibleAt: null,
       statusLog: statusLog as unknown as Prisma.InputJsonValue,
     },
   })
@@ -538,6 +645,9 @@ export async function undoCheckIn(tx: Prisma.TransactionClient, cmd: UndoCheckIn
     const reread = await tx.reservation.findUniqueOrThrow({ where: { id: cmd.reservationId }, select: { status: true } })
     throw new ConflictError(`La reservacion cambio a ${reread.status} mientras se deshacia el check-in`, CHECK_IN_UNDO_NOT_APPLICABLE)
   }
+
+  // Después del CAS: reserva → cuenta → cobro, el mismo orden que la llegada (que crea la cuenta tras su CAS).
+  if (anticipo && conReintento) await anularAnticipoDeLaLlegadaEnTx(conReintento, cmd, anticipo)
 
   const organizationId = await venueOrganizationId(tx, cmd.venueId)
   await tx.activityLog.create({
@@ -555,4 +665,187 @@ export async function undoCheckIn(tx: Prisma.TransactionClient, cmd: UndoCheckIn
 
   const reservation = await tx.reservation.findUniqueOrThrow({ where: { id: cmd.reservationId }, include: RESERVATION_INCLUDE })
   return { outcome: 'UNDONE', reservation }
+}
+
+const cobroRegistrado = (orderId: string) =>
+  new ConflictError(
+    'Esta reservacion ya tiene un cobro registrado: para revertirla hay que reembolsar, no deshacer el check-in',
+    CHECK_IN_UNDO_HAS_PAYMENT,
+    { orderId },
+  )
+
+type AnticipoDeLaLlegada = { orderId: string; paymentId: string; orderStatus: string }
+
+/**
+ * hz:fa9494ad:D14 · Los cobros de las cuentas de la llegada, separados en lo que frena y el anticipo que se anula.
+ * - Un cobro real frena salvo que sus devoluciones lo cubran completo (las filas REFUND de la misma cuenta y el acumulado del cobro).
+ *   Sin importe legible frena: nunca se da por devuelto lo que no se puede medir.
+ * - El anticipo «Pagado en línea» con algo por anular es `anticipos`; uno ya anulado (un reintento) ya no cuenta.
+ */
+async function cobrosDeLaLlegada(
+  tx: Prisma.TransactionClient,
+  cmd: UndoCheckInCommand,
+): Promise<{ cobroVivo?: string; anticipos: AnticipoDeLaLlegada[] }> {
+  const orders = await tx.order.findMany({
+    where: { reservationId: cmd.reservationId, venueId: cmd.venueId },
+    select: {
+      id: true,
+      status: true,
+      payments: {
+        where: { status: 'COMPLETED' },
+        select: {
+          id: true,
+          type: true,
+          status: true,
+          amount: true,
+          tipAmount: true,
+          processorData: true,
+          tenderType: { select: { systemKind: true } },
+        },
+      },
+    },
+  })
+  const anticipos: AnticipoDeLaLlegada[] = []
+  for (const order of orders) {
+    const devoluciones = order.payments.filter(p => p.type === 'REFUND')
+    for (const p of order.payments) {
+      if (p.type === 'REFUND') continue
+      const total = aCentavos(p.amount) + aCentavos(p.tipAmount)
+      const filas = devoluciones.filter(r => (r.processorData as { originalPaymentId?: unknown } | null)?.originalPaymentId === p.id)
+      const pendiente = total - centavosYaDevueltos({ processorData: p.processorData, filas })
+      if (total > 0 && pendiente <= 0) continue
+      if (!isReservationPrepaymentTenderKind(p.tenderType?.systemKind)) return { cobroVivo: order.id, anticipos }
+      anticipos.push({ orderId: order.id, paymentId: p.id, orderStatus: order.status })
+    }
+  }
+  return { anticipos }
+}
+
+/**
+ * hz:fa9494ad:D14 · Anula el anticipo «Pagado en línea» que la llegada aplicó a su cuenta y cancela esa cuenta, en la transacción del
+ * deshacer. El dinero no sale ni toca caja: una devolución `INHERIT_ORIGINAL` del cobro (sin turno, `EXTERNAL_RECORDED`) que revierte sus
+ * efectos (comisión, lealtad, referidos), y el depósito sigue PAGADO en la reserva (cancelarla lo devuelve como hoy). Cualquier rechazo
+ * de aquí revierte todo, también el CAS de la reserva. Molde: `returnGiftBalanceAndCancelOrder`.
+ */
+async function anularAnticipoDeLaLlegadaEnTx(tx: TxConReintento, cmd: UndoCheckInCommand, anticipo: AnticipoDeLaLlegada): Promise<void> {
+  const { venueId } = cmd
+  const { orderId, paymentId } = anticipo
+  const staffId = cmd.actor.type === 'HUMAN' ? cmd.actor.staffId : null
+  const { cuentasDeSusComandas, retirarComandasDeVentaAnulada } = await import('@/services/kds/kitchenTicketAuthoring.service')
+  const { lockTableOrderScope } = await import('@/services/shared/tableOrderLock')
+  const { assertNoLiveTerminalCharge, devolverCanjesDeVentaAnuladaEnTx } = await import('@/services/shared/orderCancelGuard')
+  const { bloquearCobroParaReembolso, writeRefundInTx } = await import('@/services/shared/writeRefundInTx')
+  const { enqueueRefundPaymentEffectsInTx } = await import('@/services/tpv/paymentEffects.service')
+  const { reverseSalePostingEnTx } = await import('@/services/inventory/reverseSalePosting.service')
+  const { reconcileTableAfterOrderRemovedInTransaction } = await import('@/services/tpv/table.tpv.service')
+
+  const kdsOrderIds = await cuentasDeSusComandas(tx, venueId, orderId)
+  const scope = await lockTableOrderScope(tx, { venueId, orderIds: [orderId], kdsOrderIds })
+  // Bajo el candado de la cuenta se relee: un cobro que entró entre la lectura y el candado frena.
+  const bajoCandado = await cobrosDeLaLlegada(tx, cmd)
+  const mismo = bajoCandado.anticipos.length === 1 && bajoCandado.anticipos[0].paymentId === paymentId
+  if (bajoCandado.cobroVivo || !mismo || bajoCandado.anticipos[0].orderStatus === 'CANCELLED')
+    throw cobroRegistrado(bajoCandado.cobroVivo ?? orderId)
+  // Lo que todavía no es dinero firme o ya se facturó frena igual que un cobro: un cobro por confirmar y una factura viva.
+  const enCurso = await tx.payment.count({ where: { venueId, orderId, status: { in: ['PENDING', 'PROCESSING'] } } })
+  const facturas = await tx.cfdi.count({
+    where: { venueId, orderId, status: { notIn: ['CANCELLED', 'VALIDATION_FAILED', 'STAMP_FAILED'] } },
+  })
+  const enGlobal = await tx.cfdiGlobalOrden.count({ where: { orderId, cfdi: { venueId } } })
+  if (enCurso > 0 || facturas > 0 || enGlobal > 0) throw cobroRegistrado(orderId)
+
+  const motivo = 'Se deshizo la llegada'
+  await retirarComandasDeVentaAnulada(tx, venueId, orderId, { staffId: staffId ?? undefined, reason: motivo })
+  await assertNoLiveTerminalCharge(tx, { venueId, orderId })
+  // Antes del cobro (Order → Customer/StampReward → Payment). Con un canje en una cuenta pagada lanza: se rechaza todo.
+  await devolverCanjesDeVentaAnuladaEnTx(tx, { venueId, orderId, staffId, camino: 'undoCheckIn' })
+
+  const bloqueado = await bloquearCobroParaReembolso(tx, { venueId, paymentId, expectedOrderId: orderId })
+  const ventaCents = Math.max(0, aCentavos(bloqueado.original.amount) - bloqueado.refundedSalesCents)
+  const propinaCents = Math.max(0, aCentavos(bloqueado.original.tipAmount) - bloqueado.refundedTipsCents)
+  const { refundPaymentId } = await writeRefundInTx(tx, {
+    originalPaymentId: paymentId,
+    venueId,
+    salesRefundCents: ventaCents,
+    tipRefundCents: propinaCents,
+    refundedItems: [],
+    reason: 'CANCELLED_ORDER',
+    note: 'Anticipo pagado en línea anulado al deshacer la llegada',
+    staffId,
+    idempotencyKey: `${PREFIJO_DEL_DESHACER_DEL_ANTICIPO}${orderId}`,
+    tenderCommission: 'NONE',
+    shift: 'INHERIT_ORIGINAL',
+    provenance: 'MANUAL',
+    bloqueado,
+    // hz:fa9494ad:D14 (Codex c4 #1): con la cuenta todavía debiendo, el anticipo anulado vuelve a deberse (D19), así lo pagado queda
+    // en 0. Sin esto, un efectivo de la cola sin red que llega DESPUÉS reabría la cuenta y la cerraba «Pagada» contando el anticipo
+    // que ya no está ($880 con $300 de anticipo y $580 reales). Una cuenta que el anticipo cubría entera (PAID) no reabre nada.
+    reabreSaldo: true,
+    skipNegativeCostObligation: true,
+    viaReserva: true,
+  })
+  await enqueueRefundPaymentEffectsInTx(tx, refundPaymentId, paymentId)
+  // La cuenta nunca se consumió: lo que la llegada descontó del inventario regresa (es una cancelación, no un reembolso).
+  // ponytail: si el lote con importe cambia un costo, sus recetas no se recalculan aquí (la transacción es de quien llama).
+  const inventario = await reverseSalePostingEnTx(tx, { venueId, orderId, reason: motivo, staffId })
+
+  await tx.order.update({
+    where: { id: orderId, venueId },
+    data: { status: 'CANCELLED', kitchenPendingAt: null, version: { increment: 1 } },
+    select: { tableId: true },
+  })
+  await reconcileTableAfterOrderRemovedInTransaction(tx, scope, orderId)
+  await tx.activityLog.create({
+    data: {
+      ...activityActorFields(cmd.actor, await venueOrganizationId(tx, venueId)),
+      venueId,
+      action: 'RESERVATION_DEPOSIT_UNAPPLIED',
+      entity: 'Order',
+      entityId: orderId,
+      data: {
+        reservationId: cmd.reservationId,
+        paymentId,
+        refundPaymentId,
+        amount: ((ventaCents + propinaCents) / 100).toFixed(2),
+        inventario: inventario.outcome,
+      },
+    },
+  })
+}
+
+/**
+ * Deshacer la llegada y, si dio su sello, quitarlo en la MISMA operación (tarjeta de sellos, fase 3, hz:ca384958:D4). Es lo que
+ * usan el panel y el MCP; el rechazo de un pase sigue con `undoCheckIn` (la reserva de un pase nunca sella).
+ *
+ * Orden de candados: el del cliente de la reserva PRIMERO (como `grantStamp`), luego la fila de la reserva (el CAS de
+ * `undoCheckIn`) y al final el núcleo de reversa. Tomarlo aunque todavía no se vea un sello cierra la carrera con el barrido: si va
+ * a medio sellar, esto espera su commit y ve el EARN; si lo tiene esto, el barrido salta la llegada (nunca espera).
+ * Quien llama abre la transacción con `withDeadlockRetry` y `PRESUPUESTO_DEL_SELLO`.
+ */
+export async function undoCheckInConSello(tx: TxConReintento, cmd: UndoCheckInCommand): Promise<UndoCheckInResult> {
+  const antes = await tx.reservation.findFirst({ where: { id: cmd.reservationId, venueId: cmd.venueId }, select: { customerId: true } })
+  // hz:95925cb6:D13: si la ficha se juntó con otra mientras se esperaba, la reserva ya es de la que quedó: ése es el candado.
+  const cliente = antes?.customerId ? (await candadoDeFichaEnTx(tx, cmd.venueId, antes.customerId)).id : null
+
+  const result = await undoCheckIn(tx, cmd, tx)
+  if (result.outcome !== 'UNDONE') return result
+  // Tras el CAS la fila es nuestra: si el cliente cambió antes de él, el candado que se tomó no era el suyo.
+  if ((result.reservation.customerId ?? null) !== cliente)
+    throw new ConflictError('La reserva cambió de cliente; vuelve a intentar.', CHECK_IN_UNDO_NOT_APPLICABLE)
+
+  const revertido = await revertirSelloDeLlegadaEnTx(tx, { venueId: cmd.venueId, reservationId: cmd.reservationId, actor: cmd.actor })
+  if (revertido && revertido.quitados > 0) {
+    // Quitar un sello SÍ se registra (como la devolución): es lo que alguien va a mirar cuando la clienta reclame.
+    await tx.activityLog.create({
+      data: {
+        ...activityActorFields(cmd.actor, await venueOrganizationId(tx, cmd.venueId)),
+        venueId: cmd.venueId,
+        action: 'STAMP_REVERSED',
+        entity: 'StampCard',
+        entityId: revertido.stampCardId,
+        data: { reservationId: cmd.reservationId, quantity: revertido.quitados, motivo: 'Se deshizo la llegada' },
+      },
+    })
+  }
+  return result
 }

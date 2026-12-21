@@ -6,10 +6,12 @@ category: caja
 task: faltante-o-sobrante-del-corte
 requiredPermissions:
   - payments:read
+  - cash-drawer:pos-section
+  - payments:create
 money: true
 sourceRepo: avoqado-android
-sourceRef: c7169469e9aac681501990daecf167c4e7578e2b
-deviceTested: 2026-11-18
+sourceRef: 1a387141c74d7460ff32c7d9d376864be8260ace
+deviceTested: 2026-12-17
 keywords:
   - faltante
   - sobrante
@@ -20,24 +22,29 @@ keywords:
   - no cuadra la caja
   - sobrante igual al gasto
   - fondo para mañana
+  - ingresos y egresos
+  - retiro no registrado
+  - entrada no registrada
 ---
 
 ## Antes de empezar
 
-*Caja* en *Más* es para cajero, gerente, administrador y dueño. El *Efectivo esperado* es el *Monto inicial* más las *Ventas en efectivo* y los *Ingresos (pay-in)*, menos los *Egresos (pay-out)* y los *Reembolsos en efectivo*; lo cobrado con tarjeta no entra. El *Sobrante* o *Faltante* es el *Conteo real* menos el *Efectivo esperado*.
+*Caja* en *Más* sale a quien su puesto le da «Usar «Caja» y «Cierre del día» en el punto de venta» (de fábrica: cajero, gerente, administrador y dueño). El *Efectivo esperado* es el *Monto inicial* más las *Ventas en efectivo* y las *Entradas de efectivo*, menos los *Retiros de efectivo* y los *Reembolsos en efectivo*; lo cobrado con tarjeta no entra. El *Sobrante* o *Faltante* es el *Conteo real* menos el *Efectivo esperado*.
 
 ## Pasos
 
 1. En *Más*, toca *Caja* y luego *Historial*.
-2. Toca el turno para abrir su *Corte de caja*.
+2. Toca el corte que quieres revisar para abrir su *Corte de caja*.
 3. Revisa el *Conteo real*: es lo que se escribió al cerrar, y debe ser lo que quedó dentro del cajón con el fondo, no el efectivo cobrado ni lo que se retiró.
 4. Para tenerlo en papel, toca *Imprimir corte*.
 
 ## Problemas frecuentes
 
 - Si al cerrar se dejó fondo para mañana, el *Conteo real* es todo lo que había antes de retirar, y debajo salen *Fondo para mañana* y *Retiro calculado*.
-- Si aparece «¿Contaste lo que quedó dentro del cajón?» al cerrar, lo escrito es igual a lo que se acaba de retirar o al efectivo cobrado en el turno: con *Volver a contar* se corrige antes de cerrar.
+- Si aparece «¿Contaste lo que quedó dentro del cajón?» al cerrar, lo escrito es igual a lo que se acaba de retirar o al efectivo cobrado en esa caja: con *Volver a contar* se corrige antes de cerrar.
 - Si al cerrar con *Dejar fondo para mañana* dice «Escribiste $…, que es justo el fondo.», se escribió sólo el fondo: cuenta todo el cajón, también la venta del día, y el POS dice cuánto retirar.
+- Si en el panel está prendido *Corte que cuadra con el banco*, los cobros salen separados en *Lo deposita Avoqado* y *Otras formas de pago* (desde la versión 2.25.81); eso no cambia el *Efectivo esperado* ni el faltante.
+- Si en *Movimientos* hay un renglón en gris y tachado, *Entrada no registrada* o *Retiro no registrado*, se hizo sin internet y el sistema no lo aceptó al volver: no cuenta en el *Efectivo esperado*. Si ese dinero sí entró o salió del cajón, la entrada sale como *Sobrante* y el retiro como *Faltante* (desde la versión 2.25.81; antes el aparato lo seguía contando y su corte no coincidía con el del panel).
 
 ## Sin internet
 

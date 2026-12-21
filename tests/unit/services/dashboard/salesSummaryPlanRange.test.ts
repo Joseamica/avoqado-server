@@ -90,3 +90,15 @@ describe('rangoBloqueadoPorPlan · día de negocio a la 1:30 a. m.', () => {
     await expect(rangoBloqueadoPorPlan('v1', '2026-12-05T10:00:00.000Z', '2026-12-07T05:59:59.999Z')).resolves.toBe(true)
   })
 })
+
+// Ola r8 (H): el módulo carga sin llamar a otro módulo. Con `RESPUESTA_RANGO_FUERA_DEL_PLAN` calculando `nombreDeGratis(null)` al
+// cargar, una prueba que simula `nombresDeLosPlanes` sin esa función tumbaba la carga de las rutas del panel
+// (activate-plan.sinTarjeta.api). El texto se arma al responder (`respuestaRangoFueraDelPlan`), nunca al cargar.
+describe('salesSummaryPlanRange · carga', () => {
+  it('🔴 carga aunque `nombresDeLosPlanes` no traiga nada (no lo llama al cargar)', () => {
+    jest.isolateModules(() => {
+      jest.doMock('@/services/billing/nombresDeLosPlanes', () => ({}))
+      expect(() => require('@/services/dashboard/salesSummaryPlanRange')).not.toThrow()
+    })
+  })
+})

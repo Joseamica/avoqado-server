@@ -433,7 +433,8 @@ async function sembrar() {
     await prisma.order.update({ where: { id: orderId }, data: { createdAt: cuando } })
   }
   const movil = (items: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}) =>
-    crearEnMovil(venueId, { staffId: ana, items, source: 'AVOQADO_ANDROID', ...extra } as never)
+    // D6 · B: la sesión tiene `discounts:apply` (el escritor juzga el descuento de cuenta).
+    crearEnMovil(venueId, { staffId: ana, items, source: 'AVOQADO_ANDROID', descuentoConPermisoPropio: true, ...extra } as never)
 
   // V0 · efectivo con propina de $10.
   const v0 = await ventaDeCafe([CUENTA.v0])

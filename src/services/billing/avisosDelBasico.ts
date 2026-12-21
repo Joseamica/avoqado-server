@@ -25,6 +25,7 @@ import { TIPO_AVISOS_SIN_COBRO } from '@/services/notifications/avisosSinCobro'
 import { descuentoDelPlan } from './descuentoDelPlan'
 import { versionQueCobra } from './planOffer'
 import { nombresDeLosPlanes } from './nombresDeLosPlanes'
+import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
 import type { getPublicBasicPlan } from '@/services/launchCampaigns/hybridCampaign.service'
 import { isLastDiscountedPeriod, type SuscripcionConDescuento } from './ultimoPeriodoConDescuento'
 
@@ -231,7 +232,12 @@ export async function avisarPlanTerminado(sub: Stripe.Subscription): Promise<boo
     const endedAt = new Date((sub as unknown as { ended_at: number }).ended_at * 1000)
     const vf = await prisma.venueFeature.findFirst({
       where: { stripeSubscriptionId: sub.id, feature: { code: 'PLAN_PRO' } },
-      select: { id: true, venueId: true, renewalReminderSentAt: true, venue: { select: { slug: true, status: true } } },
+      select: {
+        id: true,
+        venueId: true,
+        renewalReminderSentAt: true,
+        venue: { select: { slug: true, status: true, conContratosNuevos: true } },
+      },
     })
     if (!vf || !OPERATIONAL_VENUE_STATUSES.includes(vf.venue.status)) return false
     // R19: «¿ya salió?» lo dice SÓLO el registro durable del envío, nunca el sello (que es apenas el apartado).
@@ -256,6 +262,10 @@ export async function avisarPlanTerminado(sub: Stripe.Subscription): Promise<boo
       }),
     ])
     if (otraFila > 0 || otroContrato > 0) return false
+    // Ola r8 (D, Codex coherencia r6 #2): tampoco si manda un plan nuevo (el estado común): uno regalado (contrato local) o comprado con
+    // tarjeta. Ola r9 (B, Codex r7 #2): lo decide la marca de contratos nuevos del negocio, no el interruptor; sin ella, como develop.
+    if (vf.venue.conContratosNuevos && ['LOCAL', 'HIBRIDO'].includes((await estadoDelPlan(vf.venueId, new Date())).manda.fuente))
+      return false
 
     const target = await resolvePlanNotificationTarget(vf.venueId)
     if (!target.email) {

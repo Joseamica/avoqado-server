@@ -45,6 +45,7 @@ import {
   shouldIncludeLegacyPayments,
   filterLegacyRowsByMethodSource,
 } from '../legacy/qrPayments.legacy.service'
+import { sqlPaymentIsNotReservationPrepayment } from '../reservation/reservationPrepaymentMarks'
 
 /** Los filtros que hoy aplica `Payments.tsx` en el navegador, encima del listado. */
 export interface PaymentClientFilters {
@@ -249,20 +250,26 @@ type GroupRow = {
 /**
  * UNA pasada sobre los pagos del alcance: los agregados "de las pestañas" y los "de las
  * tarjetas" salen del mismo escaneo con `FILTER (WHERE …)`. Sin filtros del cliente el
- * segundo juego es idéntico al primero (el FILTER es `TRUE`).
+ * segundo juego es idéntico al primero, salvo «Pagado en línea» (abajo).
+ *
+ * hz:fa9494ad:D14: el anticipo de una reserva aplicado a su cuenta, y su reverso, son renglones
+ * de la lista (la cajera los ve en la cuenta), pero ese dinero no se movió ese día. Las pestañas
+ * los cuentan, para cuadrar con la lista; las tarjetas de dinero no. Por eso `filteredTotal`
+ * puede ser menor que el conteo del listado con los mismos filtros.
  */
 async function groupPayments(
   scope: Prisma.Sql,
   clientScope: Prisma.Sql,
 ): Promise<{ groups: PaymentSummaryGroup[]; filteredGroups: PaymentSummaryGroup[] }> {
+  const deTarjetas = Prisma.sql`(${clientScope}) AND ${sqlPaymentIsNotReservationPrepayment('p')}`
   const rows = await prisma.$queryRaw<GroupRow[]>`
     SELECT p."status"::text AS "status", p."type"::text AS "type",
            COUNT(*)::int AS "count",
            COALESCE(SUM(p."amount"), 0) AS "amount",
            COALESCE(SUM(p."tipAmount"), 0) AS "tipAmount",
-           COUNT(*) FILTER (WHERE ${clientScope})::int AS "fcount",
-           COALESCE(SUM(p."amount") FILTER (WHERE ${clientScope}), 0) AS "famount",
-           COALESCE(SUM(p."tipAmount") FILTER (WHERE ${clientScope}), 0) AS "ftipAmount"
+           COUNT(*) FILTER (WHERE ${deTarjetas})::int AS "fcount",
+           COALESCE(SUM(p."amount") FILTER (WHERE ${deTarjetas}), 0) AS "famount",
+           COALESCE(SUM(p."tipAmount") FILTER (WHERE ${deTarjetas}), 0) AS "ftipAmount"
     FROM "Payment" p
     WHERE ${scope}
     GROUP BY p."status", p."type"
@@ -326,12 +333,11 @@ async function foldLegacyPages(
     rows => {
       const legacy = filterLegacyRowsByMethodSource(rows, legacyFilter)
       groups = foldRowsIntoGroups(groups, legacy)
-      filteredGroups = withClient
-        ? foldRowsIntoGroups(
-            filteredGroups,
-            legacy.filter(row => paymentRowPassesClientFilters(row, client)),
-          )
-        : groups
+      // hz:fa9494ad:D14: sin filtros del cliente las tarjetas tampoco son las pestañas (no llevan «Pagado en línea»).
+      filteredGroups = foldRowsIntoGroups(
+        filteredGroups,
+        withClient ? legacy.filter(row => paymentRowPassesClientFilters(row, client)) : legacy,
+      )
     },
   )
   return { groups, filteredGroups, legacyUnavailable: unavailable }
@@ -342,7 +348,7 @@ export async function getPaymentsSummary(
   filters?: PaymentFilters,
   client?: PaymentClientFilters,
 ): Promise<PaymentsSummary> {
-  if (!venueId) throw new NotFoundError('Venue ID es requerido')
+  if (!venueId) throw new NotFoundError('El ID de la sucursal es requerido')
   filters = await conAparatosResueltos(venueId, filters)
 
   const withClient = hasClientFilters(client)
@@ -387,7 +393,7 @@ const uniqSorted = (values: Array<string | null | undefined>): string[] =>
  * y dos búsquedas por id para los nombres — no cinco escaneos en paralelo.
  */
 export async function getPaymentFilterOptions(venueId: string): Promise<PaymentFilterOptions> {
-  if (!venueId) throw new NotFoundError('Venue ID es requerido')
+  if (!venueId) throw new NotFoundError('El ID de la sucursal es requerido')
   const scope = paymentsSqlScope(venueId)
 
   const [facets] = await prisma.$queryRaw<

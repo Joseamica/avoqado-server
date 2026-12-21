@@ -56,6 +56,7 @@ function cuenta(renglones: Renglon[]) {
         }
         return filas.map(comoFila)
       }),
+      count: jest.fn(async () => 0),
       update: jest.fn(async ({ where, data }: any) => {
         const r = renglones.find(x => x.id === where.id)!
         Object.assign(r, { isCortesia: data.isCortesia, total: data.total })
@@ -64,6 +65,10 @@ function cuenta(renglones: Renglon[]) {
     },
     orderDiscount: { findMany: jest.fn().mockResolvedValue([]) },
     orderServiceCharge: { findMany: jest.fn().mockResolvedValue([]) },
+    // Sin cobros registrados ni terminal cobrando esta cuenta (D1/D3 «como Square»).
+    payment: { groupBy: jest.fn().mockResolvedValue([]) },
+    terminalPaymentRequest: { findFirst: jest.fn().mockResolvedValue(null) },
+    activityLog: { count: jest.fn().mockResolvedValue(0) },
   }
   return { tx, renglones }
 }
@@ -86,6 +91,8 @@ describe('compWholeOrderInTransaction · soloRenglones (D15)', () => {
     expect(r.items.map(i => i.id).sort()).toEqual(['r-agua', 'r-tacos'])
     expect(renglones.find(x => x.id === 'r-ronda')).toMatchObject({ isCortesia: false, total: 200 })
     expect(r.totals.total).toBe(200)
+    // hz:433063d4:D18: con la lista también se salta el renglón de un paquete (se cobra a su precio).
+    expect(tx.orderItem.findMany.mock.calls[0][0].where).toMatchObject({ orderId: 'o1', isCortesia: false, creditPackId: null })
     // El recorte de descuentos dirigidos se limita a lo que se regala.
     expect((recortarDescuentosDeRenglones as jest.Mock).mock.calls[0][2].renglones.sort()).toEqual(['r-agua', 'r-tacos'])
   })
@@ -120,11 +127,11 @@ describe('compWholeOrderInTransaction · soloRenglones (D15)', () => {
     const r = await compWholeOrderInTransaction(tx as any, BASE)
 
     expect(r.compedAmount).toBe(500)
-    expect(tx.orderItem.findMany.mock.calls[0][0].where).toEqual({ orderId: 'o1', isCortesia: false })
+    expect(tx.orderItem.findMany.mock.calls[0][0].where).toEqual({ orderId: 'o1', isCortesia: false, creditPackId: null })
   })
 
   it('regresión: sin la lista y sin platillos, el mismo rechazo de hoy', async () => {
     const { tx } = cuenta([{ id: 'r-cafe', externalId: null, total: 40, isCortesia: true }])
-    await expect(compWholeOrderInTransaction(tx as any, BASE)).rejects.toThrow('La cuenta no tiene artículos por dar de cortesía')
+    await expect(compWholeOrderInTransaction(tx as any, BASE)).rejects.toThrow('La cuenta no tiene productos por dar de cortesía')
   })
 })

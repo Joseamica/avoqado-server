@@ -7,7 +7,7 @@ import { PIN_REGEX, PIN_ERROR_MESSAGE } from './common/pin.schema'
 // SECURITY: Longer PINs are more secure (10 digits = 10 billion combinations)
 export const pinLoginSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   body: z.object({
     pin: z
@@ -38,7 +38,7 @@ export const logoutSchema = z.object({
 
 export const venueIdParamSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
 })
 
@@ -50,7 +50,7 @@ export const serialNumberParamSchema = z.object({
 
 export const orderParamsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del order debe ser un CUID válido.' }),
   }),
 })
@@ -58,7 +58,7 @@ export const orderParamsSchema = z.object({
 // Payments schemas
 export const paymentsQuerySchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   query: z.object({
     pageSize: z.string().optional().default('10'),
@@ -76,7 +76,7 @@ export const paymentsQuerySchema = z.object({
 // Shifts schemas
 export const shiftQuerySchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   query: z.object({
     pos_name: z.string().optional(),
@@ -86,7 +86,7 @@ export const shiftQuerySchema = z.object({
 /** D24: GET /tpv/venues/:venueId/shift/identity?known=<shiftId>. */
 export const shiftIdentityQuerySchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   query: z.object({
     known: z.string().cuid({ message: 'La caja conocida debe ser un CUID válido.' }).optional(),
@@ -95,7 +95,7 @@ export const shiftIdentityQuerySchema = z.object({
 
 export const shiftsQuerySchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   query: z.object({
     pageSize: z.string().optional().default('10'),
@@ -108,7 +108,7 @@ export const shiftsQuerySchema = z.object({
 
 export const shiftsSummaryQuerySchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   query: z.object({
     staffId: z.string().optional(),
@@ -120,21 +120,21 @@ export const shiftsSummaryQuerySchema = z.object({
 // Payment recording schemas
 export const recordPaymentParamsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del order debe ser un CUID válido.' }),
   }),
 })
 
 export const recordFastPaymentParamsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
 })
 
 // Schema for send receipt endpoint
 export const sendReceiptParamsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     paymentId: z.string().cuid({ message: 'El ID del payment debe ser un CUID válido.' }),
   }),
 })
@@ -153,7 +153,7 @@ export const sendWhatsAppReceiptBodySchema = z.object({
 
 /** Los campos del cuerpo de un cobro de `/tpv/…` y `/mobile/…/fast`. Las reglas entre campos van en `conReglasDelCobro`. */
 const recordPaymentBodyFields = z.object({
-  venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+  venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   amount: z.number().int().nonnegative({ message: 'El monto debe ser un número entero no negativo (en centavos).' }),
   tip: z.number().int().min(0, { message: 'La propina debe ser un número entero no negativo (en centavos).' }),
   status: z.enum(['COMPLETED', 'PENDING', 'FAILED', 'PROCESSING', 'REFUNDED'], { message: 'Estado de pago inválido.' }),
@@ -167,7 +167,7 @@ const recordPaymentBodyFields = z.object({
   // congelada, no el cliente. El refine de abajo exige exactamente uno de los dos.
   method: z
     .enum(['CASH', 'CREDIT_CARD', 'DEBIT_CARD', 'DIGITAL_WALLET', 'BANK_TRANSFER', 'OTHER'], {
-      message: 'Método de pago inválido.',
+      message: 'Forma de pago inválida.',
     })
     .optional(),
 
@@ -175,10 +175,10 @@ const recordPaymentBodyFields = z.object({
   // Viaja SOLO la referencia {id, revisión}: comisión, cajón y forma SAT los
   // resuelve el server desde `VenueTenderTypeRevision`, para que editar el
   // catálogo mañana NO reinterprete un cobro de hoy.
-  tenderTypeId: z.string().cuid({ message: 'El ID del tipo de pago debe ser un CUID válido.' }).optional(),
+  tenderTypeId: z.string().cuid({ message: 'El ID de la forma de pago debe ser un CUID válido.' }).optional(),
   // La revisión que el cajero tenía enfrente. Sin ella la referencia no es
   // verificable y el server no podría congelar la semántica correcta.
-  tenderRevision: z.number().int().nonnegative({ message: 'La versión del tipo de pago debe ser un entero no negativo.' }).optional(),
+  tenderRevision: z.number().int().nonnegative({ message: 'La versión de la forma de pago debe ser un entero no negativo.' }).optional(),
   // 🔴 "Esta venta YA OCURRIÓ y viene de mi cola offline."
   //
   // Sólo lo manda la cola de reintentos del POS, nunca un cobro en vivo. Cambia una
@@ -200,8 +200,9 @@ const recordPaymentBodyFields = z.object({
   // dejarla fuera de turno (visible), nunca rechazarla. El `shiftId` que la terminal ya manda sigue sin declararse.
   shiftIdDeLaVenta: z.string().max(64, { message: 'El turno de la venta es demasiado largo.' }).nullish(),
   // S3 «Efectivo sin red en el turno correcto»: la caja que el POS (ANDROID/iOS) tenía abierta al cobrar; la manda su cola al
-  // reproducir una venta rápida por `/mobile/…/fast`. El servicio la convierte en el turno de la venta (liga 1:1 caja↔turno) y sólo
-  // la usa con `isOfflineReplay === true`. Misma forma que `shiftIdDeLaVenta`; sin declararla, `validateRequest` la borraría.
+  // reproducir una venta rápida por `/mobile/…/fast`, y desde vc-r7 #2 también el primer envío en línea. El servicio la convierte en el
+  // turno de la venta (liga 1:1 caja↔turno) y su efectivo va a ESA caja, o aparte si ya la firmaron. Misma forma que
+  // `shiftIdDeLaVenta`; sin declararla, `validateRequest` la borraría.
   // Este esquema también valida `/tpv/orders/:o` (`recordOrderPayment`), donde se IGNORA a propósito: la TPV no tiene caja y
   // manda `shiftIdDeLaVenta`. Sólo la lee `recordFastPayment` (la venta rápida del POS por `/mobile/…/fast`).
   cashDrawerSessionId: z.string().max(64, { message: 'La caja de la venta es demasiado larga.' }).nullish(),
@@ -422,7 +423,7 @@ function conReglasDelCobro<T extends typeof recordPaymentBodyFields>(campos: T) 
         if (tieneTender && data.method != null) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: 'No envíes method junto con tenderTypeId: el tipo de pago del catálogo ya define el método.',
+            message: 'No envíes method junto con tenderTypeId: la forma de pago del catálogo ya define el método.',
             path: ['method'],
           })
         }
@@ -430,7 +431,7 @@ function conReglasDelCobro<T extends typeof recordPaymentBodyFields>(campos: T) 
         if (!tieneTender && data.method == null) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: 'Método de pago inválido.',
+            message: 'Forma de pago inválida.',
             path: ['method'],
           })
         }
@@ -440,7 +441,7 @@ function conReglasDelCobro<T extends typeof recordPaymentBodyFields>(campos: T) 
         if (tieneTender && data.tenderRevision == null) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: 'Falta la versión del tipo de pago (tenderRevision).',
+            message: 'Falta la versión de la forma de pago (tenderRevision).',
             path: ['tenderRevision'],
           })
         }
@@ -448,7 +449,7 @@ function conReglasDelCobro<T extends typeof recordPaymentBodyFields>(campos: T) 
         if (!tieneTender && data.tenderRevision != null) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: 'tenderRevision sin tenderTypeId no identifica ningún tipo de pago.',
+            message: 'tenderRevision sin tenderTypeId no identifica ninguna forma de pago.',
             path: ['tenderTypeId'],
           })
         }
@@ -481,7 +482,7 @@ export const recordMobileFastPaymentBodySchema = z.object({
 // Payment routing schemas
 export const paymentRouteSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   body: z.object({
     amount: z.number().int().positive({ message: 'El monto debe ser un número entero positivo (en centavos).' }),
@@ -494,13 +495,13 @@ export const paymentRouteSchema = z.object({
 // Table management schemas
 export const tableParamsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
 })
 
 export const assignTableSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   body: z.object({
     tableId: z.string().cuid({ message: 'El ID de la mesa debe ser un CUID válido.' }),
@@ -511,7 +512,7 @@ export const assignTableSchema = z.object({
 
 export const clearTableSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     tableId: z.string().cuid({ message: 'El ID de la mesa debe ser un CUID válido.' }),
   }),
 })
@@ -519,7 +520,7 @@ export const clearTableSchema = z.object({
 // Order item management schemas
 export const addOrderItemsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   body: z.object({
@@ -550,7 +551,7 @@ export const addOrderItemsSchema = z.object({
           externalId: z.string().max(120, { message: 'El identificador externo es demasiado largo.' }).optional().nullable(),
         }),
       )
-      .min(1, { message: 'Debe proporcionar al menos un ítem.' }),
+      .min(1, { message: 'Debe proporcionar al menos un producto.' }),
     version: z.number().int().nonnegative({ message: 'La versión debe ser un entero no negativo.' }),
   }),
 })
@@ -561,7 +562,7 @@ export const addOrderItemsSchema = z.object({
 const createOrderWithItemsItemSchema = z
   .object({
     productId: existingId('El ID del producto no es válido.').optional().nullable(),
-    name: z.string().min(1, { message: 'El nombre del ítem custom es requerido.' }).optional().nullable(),
+    name: z.string().min(1, { message: 'El nombre del producto personalizado es requerido.' }).optional().nullable(),
     quantity: z.number().int().positive({ message: 'La cantidad debe ser un entero positivo.' }),
     unitPrice: z.number().nonnegative({ message: 'El precio unitario debe ser un número no negativo en pesos.' }).optional().nullable(),
     modifierIds: z.array(z.string().cuid({ message: 'Los IDs de modificadores deben ser CUIDs válidos.' })).default([]),
@@ -571,7 +572,7 @@ const createOrderWithItemsItemSchema = z
     itemDiscountId: z.string().cuid({ message: 'El ID del descuento debe ser un CUID válido.' }).optional().nullable(),
   })
   .refine(data => !!data.productId || (!!data.name && data.unitPrice != null), {
-    message: 'Cada ítem debe tener productId o name + unitPrice.',
+    message: 'Cada producto debe tener productId o name + unitPrice.',
     path: ['productId'],
   })
   .refine(data => !data.isCortesia || !!data.cortesiaReason?.trim(), {
@@ -579,17 +580,17 @@ const createOrderWithItemsItemSchema = z
     path: ['cortesiaReason'],
   })
   .refine(data => !(data.isCortesia && data.itemDiscountId), {
-    message: 'Un ítem no puede tener cortesía y descuento al mismo tiempo.',
+    message: 'Un producto no puede tener cortesía y descuento al mismo tiempo.',
     path: ['itemDiscountId'],
   })
 
 export const createOrderWithItemsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   body: z
     .object({
-      items: z.array(createOrderWithItemsItemSchema).min(1, { message: 'Debe proporcionar al menos un ítem.' }),
+      items: z.array(createOrderWithItemsItemSchema).min(1, { message: 'Debe proporcionar al menos un producto.' }),
       staffId: z.string().cuid({ message: 'El ID del staff debe ser un CUID válido.' }),
       orderType: z.enum(['DINE_IN', 'TAKEOUT', 'DELIVERY', 'PICKUP']).default('TAKEOUT'),
       source: z.string().default('TPV'),
@@ -643,16 +644,16 @@ export const createOrderWithItemsSchema = z.object({
 /** hz:e82938e1:D36: retirar la venta de Cobrar que nunca se intentó cobrar. Sin cuerpo: el staff y la terminal salen del token. */
 export const retirarVentaSinCobroSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
 })
 
 export const removeOrderItemSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
-    itemId: z.string().cuid({ message: 'El ID del ítem debe ser un CUID válido.' }),
+    itemId: z.string().cuid({ message: 'El ID del producto debe ser un CUID válido.' }),
   }),
   query: z.object({
     version: z.string().regex(/^\d+$/, { message: 'La versión debe ser un número entero.' }).transform(Number),
@@ -662,7 +663,7 @@ export const removeOrderItemSchema = z.object({
 // Guest information management schemas
 export const updateGuestInfoSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   body: z.object({
@@ -681,7 +682,7 @@ export const updateGuestInfoSchema = z.object({
 // Order-Customer relationship schemas (multi-customer support)
 export const addOrderCustomerSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   body: z.object({
@@ -691,7 +692,7 @@ export const addOrderCustomerSchema = z.object({
 
 export const removeOrderCustomerSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
     customerId: z.string().cuid({ message: 'El ID del cliente debe ser un CUID válido.' }),
   }),
@@ -699,7 +700,7 @@ export const removeOrderCustomerSchema = z.object({
 
 export const createAndAddCustomerSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   body: z
@@ -719,12 +720,12 @@ export const createAndAddCustomerSchema = z.object({
 // Order action schemas (comp, void, discount)
 export const compItemsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   body: z.object({
     itemIds: z
-      .array(z.string().cuid({ message: 'Los IDs de ítems deben ser CUIDs válidos.' }))
+      .array(z.string().cuid({ message: 'Los IDs de productos deben ser CUIDs válidos.' }))
       .default([])
       .describe('Array vacío = comp entire order'),
     reason: z.string().min(1, { message: 'La razón es requerida.' }),
@@ -735,13 +736,13 @@ export const compItemsSchema = z.object({
 
 export const voidItemsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   body: z.object({
     itemIds: z
-      .array(z.string().cuid({ message: 'Los IDs de ítems deben ser CUIDs válidos.' }))
-      .min(1, { message: 'Debe proporcionar al menos un ítem para anular.' }),
+      .array(z.string().cuid({ message: 'Los IDs de productos deben ser CUIDs válidos.' }))
+      .min(1, { message: 'Elige al menos un producto para cancelar.' }),
     reason: z.string().min(1, { message: 'La razón es requerida.' }),
     staffId: z.string().cuid({ message: 'El ID del staff debe ser un CUID válido.' }),
     expectedVersion: z.number().int().nonnegative({ message: 'La versión debe ser un entero no negativo.' }),
@@ -750,7 +751,7 @@ export const voidItemsSchema = z.object({
 
 export const applyDiscountSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   body: z
@@ -760,7 +761,7 @@ export const applyDiscountSchema = z.object({
       reason: z.string().optional(),
       staffId: z.string().cuid({ message: 'El ID del staff debe ser un CUID válido.' }),
       itemIds: z
-        .array(z.string().cuid({ message: 'Los IDs de ítems deben ser CUIDs válidos.' }))
+        .array(z.string().cuid({ message: 'Los IDs de productos deben ser CUIDs válidos.' }))
         .optional()
         .nullable(),
       expectedVersion: z.number().int().nonnegative({ message: 'La versión debe ser un entero no negativo.' }),
@@ -786,7 +787,7 @@ export const applyDiscountSchema = z.object({
 
 export const getAvailableDiscountsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   query: z.object({
@@ -796,14 +797,14 @@ export const getAvailableDiscountsSchema = z.object({
 
 export const applyAutomaticDiscountsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
 })
 
 export const applyPredefinedDiscountSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   body: z.object({
@@ -814,7 +815,7 @@ export const applyPredefinedDiscountSchema = z.object({
 
 export const applyManualDiscountSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   body: z
@@ -842,7 +843,7 @@ export const applyManualDiscountSchema = z.object({
 
 export const applyCouponCodeSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   body: z.object({
@@ -855,7 +856,7 @@ export const applyCouponCodeSchema = z.object({
 
 export const validateCouponSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   body: z.object({
     couponCode: z
@@ -869,7 +870,7 @@ export const validateCouponSchema = z.object({
 
 export const removeOrderDiscountSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
     discountId: z.string().cuid({ message: 'El ID del descuento debe ser un CUID válido.' }),
   }),
@@ -877,7 +878,7 @@ export const removeOrderDiscountSchema = z.object({
 
 export const getOrderDiscountsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
 })
@@ -901,7 +902,7 @@ const scannedProductSchema = z.object({
 /** Schema for creating a sale verification */
 export const createSaleVerificationSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   body: z.object({
     paymentId: z.string().cuid({ message: 'El ID del pago debe ser un CUID válido.' }),
@@ -917,7 +918,7 @@ export const createSaleVerificationSchema = z.object({
 /** Schema for listing sale verifications */
 export const listSaleVerificationsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   query: z.object({
     pageSize: z.string().optional().default('20'),
@@ -932,7 +933,7 @@ export const listSaleVerificationsSchema = z.object({
 /** Schema for getting a single verification */
 export const getSaleVerificationSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     verificationId: z.string().cuid({ message: 'El ID de la verificación debe ser un CUID válido.' }),
   }),
 })
@@ -1084,7 +1085,7 @@ export const tpvFeedbackSchema = z.object({
 /** Schema for initiating a crypto payment */
 export const initiateCryptoPaymentSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   body: z.object({
     idempotencyKey: z
@@ -1105,7 +1106,7 @@ export const initiateCryptoPaymentSchema = z.object({
 /** Schema for cancelling a crypto payment */
 export const cancelCryptoPaymentSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   body: z
     .object({
@@ -1121,14 +1122,14 @@ export const cancelCryptoPaymentSchema = z.object({
 /** Schema for getting crypto payment status */
 export const getCryptoPaymentStatusSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     requestId: z.string().min(1, { message: 'El requestId de B4Bit es requerido.' }),
   }),
 })
 
 export const getCryptoOperationSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     idempotencyKey: z.string().regex(/^c[a-z0-9]{24}$/, 'La operación debe ser un cuid v1 válido'),
   }),
 })

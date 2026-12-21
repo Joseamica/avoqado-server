@@ -6,6 +6,7 @@ import { LoginDto, RequestPasswordResetDto, ResetPasswordDto } from '../../schem
 import { StaffRole, InvitationStatus, AuthMethod } from '@prisma/client'
 import * as jwtService from '../../jwt.service'
 import { SELECT_FILA_DE_ROL, efectivosDeFilaParaLaSesionDelPanel } from '../../lib/permisosDelRol'
+import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
 import logger from '@/config/logger'
 import { esDuenoDeLaOrganizacion, getPrimaryOrganizationId } from '../staffOrganization.service'
 import { OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
@@ -111,7 +112,7 @@ async function handleMasterTotpLogin(totpCode: string, rememberMe?: boolean) {
   })
 
   if (!firstVenue) {
-    throw new AuthenticationError('No hay venues disponibles en el sistema')
+    throw new AuthenticationError('No hay sucursales disponibles en el sistema')
   }
 
   // Generate JWT tokens with SUPERADMIN role
@@ -446,7 +447,7 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
     }
 
     // Not OWNER, no pending invitations, no venue access → error
-    throw new ForbiddenError('No tienes acceso a ningún establecimiento', 'NO_VENUE_ACCESS')
+    throw new ForbiddenError('No tienes acceso a ninguna sucursal', 'NO_VENUE_ACCESS')
   }
 
   // 4. Generar tokens con el venue seleccionado (derive orgId from venue)
@@ -542,8 +543,8 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
       let permissions: string[]
 
       if (sv.permissionSet) {
-        // Permission set assigned: use its permissions directly
-        permissions = sv.permissionSet.permissions
+        // Conjunto de Permisos: su lista exacta, con la misma función con la que autoriza el servidor (hz:58b9ff48:D2)
+        permissions = resolveStaffVenuePermissions(sv)
       } else {
         // No permission set: use role-based resolution
         // Por el lector único: una lista exacta se lee como es; una fila heredada, como siempre (ver la función).
@@ -628,7 +629,7 @@ export async function switchVenueForStaff(
   })
 
   if (!targetVenue) {
-    throw new ForbiddenError('El establecimiento solicitado no existe.')
+    throw new ForbiddenError('La sucursal solicitada no existe.')
   }
 
   // Security Enhancement: Verify venue is operational before allowing switch
@@ -640,7 +641,7 @@ export async function switchVenueForStaff(
       targetVenueId,
       venueStatus: targetVenue.status,
     })
-    throw new ForbiddenError('El establecimiento no está operacional. Contacta a soporte para más información.')
+    throw new ForbiddenError('La sucursal no está operacional. Contacta a soporte para más información.')
   }
 
   // Si es SUPERADMIN, permitir acceso a cualquier venue
@@ -664,7 +665,7 @@ export async function switchVenueForStaff(
     })
 
     if (!staffVenueAccess) {
-      throw new ForbiddenError('No tienes acceso a este establecimiento o el acceso está inactivo.')
+      throw new ForbiddenError('No tienes acceso a esta sucursal o el acceso está inactivo.')
     }
 
     roleInNewVenue = staffVenueAccess.role

@@ -59,9 +59,25 @@ export function pagadoQueCubreSql(alias = 'o'): string {
  * Va CLAMPADO: un `taxAmount` negativo (`estimateAverageTaxRate` lo deja así sobre una orden
  * con IVA incluido) nunca baja lo que la cuenta debe — ésa era la cortesía total que salía
  * como SOBREPAGO de $300 con $0 cobrados.
+ *
+ * 🔴 Un pedido de PLATAFORMA (`esDeUnaPlataformaSql`) debe además los CARGOS DEL COMERCIO (bolsa, envío como cargo;
+ * `merchantFees`), que no vivían en ninguna columna (hz:d9cc7052:D1): cada pedido de Uber con cargos, cobrado completo, salía como
+ * SOBREPAGO y abría un «Cobro de más» falso por el importe de los cargos. Su base es la mayor entre la de columnas y lo que la
+ * PLATAFORMA liquidó: su cobro (`source = DELIVERY_PLATFORM`, que sólo escribe la ingesta, una vez, con venta + cargos −
+ * promoción y la propina aparte) menos sus ajustes (`PROVIDER_ADJUSTMENT`, que bajan el bloque). Otra devolución (un contracargo de
+ * Uber, una del panel; heredan `source = DELIVERY_PLATFORM`) no baja lo que el pedido valía (Codex r2 #1). No se lee `Order.total`: el cobro de la caja lo
+ * reescribe con `computeOrderBalance` (mercancía + propinas, sin los cargos) y la ingesta vieja de Uber lo guardaba con la
+ * propina (Codex r1 #1 y #3). Rappi 2b en efectivo no trae cargos y su base sigue siendo la de columnas.
+ * ponytail: un pedido con cargos POR COBRAR en efectivo (Uber no los manda; un Deliverect sin verificar sí) no los tiene en
+ * ningún cobro de la plataforma: su base sigue siendo la de columnas. La ingesta y el reprecio ya guardan `merchantFees` en
+ * `deliveryFeeAmount` (hz:9509ef76:D1, para la factura); sumarlo aquí falta, y antes hay que medir si hay pedidos viejos con esa
+ * columna escrita por otro camino.
  */
 export function baseQueDebeCubrirseSql(alias = 'o'): string {
-  return `GREATEST(0, ${alias}.subtotal - COALESCE(${alias}."discountAmount", 0)) + COALESCE(${alias}."serviceChargeAmount", 0) + GREATEST(0, COALESCE(${alias}."taxAmount", 0))`
+  const o = alias
+  const deColumnas = `GREATEST(0, ${o}.subtotal - COALESCE(${o}."discountAmount", 0)) + COALESCE(${o}."serviceChargeAmount", 0) + GREATEST(0, COALESCE(${o}."taxAmount", 0))`
+  const liquidadoPorLaPlataforma = `(SELECT COALESCE(SUM(CASE WHEN pl.type = 'REFUND' THEN -ABS(pl.amount) ELSE pl.amount END), 0) FROM "Payment" pl WHERE pl."orderId" = ${o}.id AND pl.status = 'COMPLETED' AND (CASE WHEN pl.type = 'REFUND' THEN pl."processorData"->>'provenance' = 'PROVIDER_ADJUSTMENT' ELSE pl.source = 'DELIVERY_PLATFORM' END))`
+  return `(CASE WHEN ${esDeUnaPlataformaSql(o)} THEN GREATEST(${deColumnas}, ${liquidadoPorLaPlataforma}) ELSE ${deColumnas} END)`
 }
 
 /**
@@ -115,8 +131,8 @@ export function criterioPagadaPeroAbiertaSql(alias = 'o'): string {
  * escribe `originSystem = DELIVERY_PLATFORM` (`deliveryOrderIngestion.service.ts`; la ingesta vieja de Uber hacía lo mismo).
  *
  * Su `Order.total` es el BLOQUE del proveedor —venta + cargos del comercio (el envío del repartidor propio, los cargos de Uber)
- * − descuento, sin la propina (`deliveryReconciliation.service.ts#reprecio`)— y esos cargos no viven en ninguna columna que lea
- * `baseQueDebeCubrirseSql`. El reparador del cobro (`reconcileOrderFromPayments`) reescribe el total con
+ * − descuento, sin la propina (`deliveryReconciliation.service.ts#reprecio`)— y esos cargos no viven en ninguna columna:
+ * `baseQueDebeCubrirseSql` los lee del cobro de la plataforma (hz:d9cc7052:D1). El reparador del cobro (`reconcileOrderFromPayments`) reescribe el total con
  * `subtotal − descuento + cargo por servicio + propina`: a un Rappi de 20 + 35 de envío + 20 de propina le dejaba 40 en vez de
  * 55 y denunciaba un sobrepago de $35 que no existe (Codex b1 #1, Rappi fase 2; a Uber le pasaba igual con sus cargos). El
  * dinero de estas órdenes lo cuida el núcleo de reparto: el barrido NUNCA lo recalcula.

@@ -11,6 +11,7 @@ import * as deliverySummaryService from '../../services/delivery-channels/core/d
 import * as connectIntentService from '../../services/delivery-channels/core/deliveryConnectIntent.service'
 import { ponerProductoEnCanales } from '../../services/delivery-channels/core/productoEnCanales.service'
 import { desconectarTiendaRappi } from '../../services/delivery-channels/providers/rappi/rappi.desconectar'
+import { assertVenueSalesEnabled } from '../../services/venueSalesGuard'
 
 /** GET /venues/:venueId/channels */
 export async function listChannels(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -28,6 +29,8 @@ export async function createChannel(req: Request, res: Response, next: NextFunct
   try {
     const { venueId } = req.params
     const { userId } = (req as any).authContext
+    // hz:ddfcd1d0:D5 (Codex r3 #2): un almacén o una sucursal con las ventas apagadas no conecta canales de delivery.
+    await assertVenueSalesEnabled(venueId)
     const result = await deliveryChannelLinkService.createChannelLink(venueId, req.body, userId)
     res.status(201).json({ success: true, data: result })
   } catch (error) {
@@ -144,6 +147,7 @@ export const getUberConnectUrl = async (req: Request, res: Response, next: NextF
   try {
     const { venueId } = req.params
     const { userId } = (req as any).authContext
+    await assertVenueSalesEnabled(venueId) // hz:ddfcd1d0:D5: ni el enlace para conectar Uber
     const base = env.UBER_OAUTH_REDIRECT_BASE || `${req.protocol}://${req.get('host')}`
     // 🔴 El enlace lleva una INTENCIÓN firmada (spec §4.1), nunca el `venueId` suelto: con el
     // venue en la URL pública cualquiera podía conectar tiendas a un negocio ajeno.
@@ -169,6 +173,7 @@ export const getRappiConnectUrl = async (req: Request, res: Response, next: Next
   try {
     const { venueId } = req.params
     const { userId } = (req as any).authContext
+    await assertVenueSalesEnabled(venueId) // hz:ddfcd1d0:D5: ni el enlace para conectar Rappi
     // Primero la configuración ENTERA (retorno, host y webhooks): sin ella el enlace truena en `/start`, o
     // peor, Rappi aprovisiona la tienda y ésta no recibe pedidos. Nada se crea si falta algo.
     const { preflightSelfOnboardingRappi } = await import('../../services/delivery-channels/providers/rappi/rappi.client')

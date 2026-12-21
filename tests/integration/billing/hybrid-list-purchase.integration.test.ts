@@ -142,7 +142,7 @@ function raceAfterInLockRead(act: () => Promise<unknown>) {
           return typeof value === 'function' ? value.bind(target) : value
         },
       })
-      return create(client, inventory)
+      return create(client, inventory, false) // sin la marca: como el negocio de estas pruebas
     })
   })
 }

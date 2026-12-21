@@ -36,6 +36,8 @@ function opaqueSecret(): string {
 export async function issueApplePass(venueId: string, customerId: string) {
   const existing = await prisma.walletPass.findFirst({
     where: { venueId, customerId, platform: WalletPlatform.APPLE, active: true },
+    // hz:95925cb6:D13: tras juntar dos fichas puede haber dos pases de la misma plataforma; siempre el mismo, el más viejo.
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   })
   if (existing) {
     return {
@@ -43,6 +45,7 @@ export async function issueApplePass(venueId: string, customerId: string) {
       serialNumber: existing.serialNumber,
       qrToken: existing.qrToken,
       authToken: existing.authToken,
+      customerId: existing.customerId,
     }
   }
 
@@ -64,6 +67,8 @@ export async function issueApplePass(venueId: string, customerId: string) {
     serialNumber: created.serialNumber,
     qrToken: created.qrToken,
     authToken: created.authToken,
+    // hz:95925cb6:D13: la dueña que GUARDÓ la base (la que quedó, si la junta terminó en este segundo).
+    customerId: created.customerId,
   }
 }
 

@@ -1,0 +1,1273 @@
+/**
+ * Planes libres E3, contra Postgres: entregar un plan v2 comprado con tarjeta por la compra híbrida de hoy. Se corren el
+ * aprovisionador (`provisionHybridPurchase`: crea el contrato) y la entrega (`reconcileHybridInvoice`) reales; sólo Stripe se simula.
+ *
+ * - El contrato copia `planId`, `ofertaNumero` y `seatCap`; sus concesiones duran el periodo + 3 días y pasan el trigger
+ *   `hybrid_grant_origin_guard` (mensual y anual).
+ * - La primera entrega termina la PRUEBA (no una CORTESIA), termina el contrato v2 cuya suscripción Stripe ya canceló, reemplaza el
+ *   apunte de otro plan o deja HECHO el suyo, sube `revisionDeTarjeta`, escribe `Venue.planTier` y recorta con «quién se queda».
+ * - Stripe cancela en sus 3 días: el acceso sigue hasta el fin de la gracia. Factura pagada de una suscripción ya cancelada: se entrega.
+ * - E9: tras «Quitar tarjeta» en los 3 días (renovación anulada, suscripción cancelada), el aviso `customer.subscription.deleted` no
+ *   termina el plan: sigue hasta el fin de la gracia (lo corta el barrido).
+ * - El webhook repetido no entrega dos veces.
+ */
+import { Prisma } from '@prisma/client'
+import prisma from '@/utils/prismaClient'
+const subscriptions = new Map<string, any>()
+const invoices = new Map<string, any>()
+const payments = new Map<string, any[]>()
+let mockSiguiente: string | undefined
+jest.mock('@/services/stripe.service', () => ({
+  stripe: {
+    subscriptions: {
+      retrieve: jest.fn(async (id: string) => {
+        const sub = subscriptions.get(id)
+        if (!sub) throw Object.assign(new Error('No such subscription'), { code: 'resource_missing' })
+        return sub
+      }),
+      list: jest.fn(async () => ({ data: [], has_more: false })),
+      create: jest.fn(async () => subscriptions.get(mockSiguiente!)),
+    },
+    invoices: { retrieve: jest.fn(async (id: string) => invoices.get(id)) },
+    invoicePayments: {
+      list: jest.fn(async ({ invoice }: { invoice: string }) => ({ has_more: false, data: payments.get(invoice) ?? [] })),
+    },
+    disputes: { list: jest.fn(async () => ({ data: [], has_more: false })) },
+    creditNotes: { list: jest.fn(async () => ({ has_more: false, data: [] })) },
+  },
+  STRIPE_DENTRO_DEL_CANDADO: { timeout: 15000, maxNetworkRetries: 0 },
+  stripeAfirmaQueNoExiste: (e: { code?: string } | null) => e?.code === 'resource_missing',
+}))
+// Ola r6 (B): la marca de «Stripe ya la canceló» sólo con planes libres prendido; el resto del archivo corre apagado, como antes.
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
+// Ola r10 (B): con el interruptor prendido, la v2 vigente (la de la compra); si no, la oferta de verdad (el resto del archivo).
+let mockVigente: unknown = null
+jest.mock('@/services/billing/planOffer', () => {
+  const actual = jest.requireActual('@/services/billing/planOffer')
+  return {
+    ...actual,
+    ofertaVigente: (...a: unknown[]) => (mockVigente ? Promise.resolve(mockVigente) : actual.ofertaVigente(...a)),
+    versionQueCobra: (...a: unknown[]) => (mockVigente ? Promise.resolve(mockVigente) : actual.versionQueCobra(...a)),
+  }
+})
+import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
+import emailService from '@/services/email.service'
+import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
+import * as fundingGraph from '@/services/launchCampaigns/hybridFundingGraph'
+import { handleHybridStripeEvent, reconcileHybridBatch } from '@/services/launchCampaigns/hybridLifecycle.service'
+import * as avisosDelPlan from '@/services/planesLibres/avisosDelPlan.service'
+import { vigilarNegocio } from '@/services/planesLibres/vigilante.service'
+import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
+import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
+import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
+import { crearContratoLocal, sincronizarTierDelNegocio, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
+import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
+import { abrirCasoDeCompraPagadaSinEntregar } from '@/services/planesLibres/barrido.service'
+import { handleStripeWebhookEvent, replayStripeWebhookEvent } from '@/services/stripe.webhook.service'
+
+const stamp = `${Date.now()}${process.pid}`
+const DIA = 86_400_000
+const BASE = 700_000 + ((Date.now() + 23_000) % 90_000)
+const BASICO = ['LOYALTY_PROGRAM', 'RESERVATIONS']
+let n = 0
+const unico = (p: string) => `${p}-e3${stamp}-${++n}`
+const ids = {
+  orgs: [] as string[],
+  venues: [] as string[],
+  staff: [] as string[],
+  versiones: [] as string[],
+  campaigns: [] as string[],
+  publications: [] as string[],
+  purchases: [] as string[],
+  eventos: [] as string[],
+}
+let quien: string
+
+beforeAll(async () => {
+  quien = (await prisma.staff.create({ data: { email: `${unico('qa')}@example.test`, firstName: 'Dueña', lastName: 'E3' } })).id
+  ids.staff.push(quien)
+})
+
+afterAll(async () => {
+  // La compra, la publicación, el periodo y las concesiones híbridas son inmutables por trigger: se borran con los triggers apagados
+  // SÓLO aquí y SÓLO por lo sembrado.
+  await prisma.$transaction(async tx => {
+    await tx.$executeRaw`SET LOCAL session_replication_role = replica`
+    await tx.capabilityGrant.deleteMany({ where: { venueId: { in: ids.venues } } })
+    await tx.hybridContractSelection.deleteMany({ where: { contract: { venueId: { in: ids.venues } } } })
+    await tx.hybridPaymentPeriod.deleteMany({ where: { venueId: { in: ids.venues } } })
+    await tx.hybridBillingOperation.deleteMany({ where: { purchaseId: { in: ids.purchases } } })
+    await tx.hybridContract.deleteMany({ where: { venueId: { in: ids.venues } } })
+    await tx.hybridPurchase.deleteMany({ where: { id: { in: ids.purchases } } })
+    await tx.hybridOfferPublication.deleteMany({ where: { id: { in: ids.publications } } })
+    await tx.hybridCampaign.deleteMany({ where: { id: { in: ids.campaigns } } })
+  })
+  await prisma.activityLog.deleteMany({ where: { venueId: { in: ids.venues } } })
+  await prisma.webhookEvent.deleteMany({ where: { stripeEventId: { in: ids.eventos } } })
+  await prisma.avisoDelPlan.deleteMany({ where: { venueId: { in: ids.venues } } })
+  await prisma.notification.deleteMany({ where: { venueId: { in: ids.venues } } })
+  await prisma.moneyAnomaly.deleteMany({ where: { venueId: { in: ids.venues } } })
+  await prisma.cobroAlVencer.deleteMany({ where: { venueId: { in: ids.venues } } })
+  await prisma.contratoLocal.deleteMany({ where: { venueId: { in: ids.venues } } })
+  await prisma.staffVenue.deleteMany({ where: { venueId: { in: ids.venues } } })
+  await prisma.venue.deleteMany({ where: { id: { in: ids.venues } } })
+  await prisma.organization.deleteMany({ where: { id: { in: ids.orgs } } })
+  await prisma.staff.deleteMany({ where: { id: { in: ids.staff } } })
+  await prisma.planOfferVersion.deleteMany({ where: { id: { in: ids.versiones } } })
+  await prisma.$disconnect()
+})
+
+async function negocio() {
+  const id = unico('neg')
+  const org = await prisma.organization.create({ data: { name: `Org ${id}`, email: `${id}@example.test`, phone: '5550000000' } })
+  const venue = await prisma.venue.create({ data: { organizationId: org.id, name: `Negocio ${id}`, slug: id } })
+  ids.orgs.push(org.id)
+  ids.venues.push(venue.id)
+  return venue.id
+}
+
+/** Una dueña y tres meseros activos; devuelve sus StaffVenue. */
+async function equipo(venueId: string) {
+  const filas: Record<string, string> = {}
+  for (const [nombre, role] of [
+    ['owner', 'OWNER'],
+    ['ana', 'WAITER'],
+    ['beto', 'WAITER'],
+    ['carlos', 'WAITER'],
+  ] as const) {
+    const s = await prisma.staff.create({ data: { email: `${unico(nombre)}@example.test`, firstName: nombre, lastName: 'E3' } })
+    ids.staff.push(s.id)
+    filas[nombre] = (await prisma.staffVenue.create({ data: { venueId, staffId: s.id, role } })).id
+  }
+  return filas
+}
+
+const local = (venueId: string, ofertaNumero: number, o: Partial<NuevoContratoLocal>): NuevoContratoLocal => ({
+  venueId,
+  tipo: 'PRUEBA',
+  planId: 'PRO',
+  ofertaNumero,
+  featureCodes: [...REPARTO_V1.PRO],
+  seatCap: null,
+  startsAt: new Date(Date.now() - 60_000),
+  endsAt: new Date(Date.now() + 20 * DIA),
+  ...o,
+})
+const darLocal = (c: NuevoContratoLocal) =>
+  prisma.$transaction(async tx => {
+    const contrato = await crearContratoLocal(tx, c)
+    await sincronizarTierDelNegocio(tx, c.venueId, new Date(), { conContratoNuevo: true })
+    return contrato
+  })
+
+const apunte = (venueId: string, o: { estado: string; planId: string; publicationId: string }) =>
+  prisma.cobroAlVencer.create({
+    data: {
+      venueId,
+      estado: o.estado,
+      planId: o.planId,
+      publicationId: o.publicationId,
+      intervalo: 'MONTHLY',
+      importeCents: 57884,
+      stripePaymentMethodId: 'pm_test',
+      tarjetaMarca: 'visa',
+      tarjetaUltimos4: '4242',
+      setupIntentId: unico('seti'),
+      revisionDeTarjeta: 0,
+    },
+  })
+
+/**
+ * Una compra ACEPTADA de BASICO_2 (`PLAN:BASICO_2`, o anual) con su versión de la oferta, y su suscripción y primera factura en el
+ * Stripe simulado (pagada o no). Periodo [inicio, fin) en segundos.
+ */
+async function compraDeBasico(
+  venueId: string,
+  o: {
+    anual?: boolean
+    inicio?: number
+    fin?: number
+    pagada?: boolean
+    cobroAlVencerId?: string
+    keep?: string[]
+    /** Ola r8 (B): las funciones del plan (un plan que sólo sube el tope de usuarios no trae ninguna). */
+    funciones?: string[]
+    /** Ola r10 (C): el tope de usuarios del plan (3 por omisión) y las suscripciones que la compra reemplaza. */
+    usuarios?: number
+    replaces?: string[]
+    /** Ola r13 (A): una compra híbrida CLÁSICA (funciones sueltas, sin plan): su contrato no trae `planId`. */
+    clasica?: boolean
+  } = {},
+) {
+  const funciones = o.funciones ?? BASICO
+  const key = unico('hy').replace(/-/g, '')
+  const ahora = Math.floor(Date.now() / 1000)
+  const inicio = o.inicio ?? ahora
+  const fin = o.fin ?? inicio + (o.anual ? 365 : 30) * 86400
+  const centavos = o.anual ? 578840 : 57884
+  const terms = {
+    currency: 'MXN',
+    interval: o.anual ? 'YEARLY' : 'MONTHLY',
+    price: centavos / 100,
+    taxIncluded: true,
+    promotionCycles: null,
+    renewal: { kind: 'SAME_PRICE' },
+  }
+  const definition = o.clasica
+    ? { schemaVersion: 1, kind: 'FEATURES', featureCodes: funciones, terms }
+    : { schemaVersion: 1, kind: 'PLAN', planId: 'BASICO_2', usuarios: o.usuarios ?? 3, terms }
+  const campaign = await prisma.hybridCampaign.create({
+    data: {
+      code: key,
+      slug: key,
+      name: key,
+      draftDefinition: definition,
+      startsAt: new Date(Date.now() - 90 * DIA),
+      endsAt: new Date(Date.now() + 90 * DIA),
+      capacity: 5,
+      audience: 'ALL',
+      createdById: quien,
+    },
+  })
+  ids.campaigns.push(campaign.id)
+  const publication = await prisma.hybridOfferPublication.create({
+    data: {
+      campaignId: campaign.id,
+      version: 1,
+      name: key,
+      definition,
+      definitionHash: 'e'.repeat(64),
+      includedFeatureCodes: funciones,
+      createdById: quien,
+      stripePriceId: `price_${key}`,
+      stripeProductId: `prod_${key}`,
+    },
+  })
+  ids.publications.push(publication.id)
+  const numero = BASE + n
+  const version = await prisma.planOfferVersion.create({
+    data: {
+      status: 'SUPERSEDED',
+      number: numero,
+      definition: definicionV2DePrueba() as object,
+      createdById: 'e3-test',
+      hybridPublicationIds: { [o.anual ? 'BASICO_2:YEARLY' : 'BASICO_2']: publication.id },
+    },
+  })
+  ids.versiones.push(version.id)
+  const line = {
+    publicationId: publication.id,
+    name: key,
+    definitionHash: 'e'.repeat(64),
+    planTier: null,
+    ...(o.clasica ? { kind: 'FEATURES' } : { kind: 'PLAN', planId: 'BASICO_2' }),
+    interval: terms.interval,
+    featureCodes: funciones,
+    terms,
+  }
+  const pesos = (centavos / 100).toFixed(2)
+  const purchase = await prisma.hybridPurchase.create({
+    data: {
+      venueId,
+      quotedById: quien,
+      quote: {
+        schemaVersion: 1,
+        lines: [line],
+        featureCodes: funciones,
+        total: pesos,
+        credit: '0.00',
+        dueNow: pesos,
+        sources: [],
+        replaces: o.replaces ?? [],
+        effectiveAt: ahora,
+        ...(o.keep ? { input: { keepStaffVenueIds: o.keep } } : {}),
+      },
+      quoteHash: key,
+      quoteExpiresAt: new Date(Date.now() + DIA),
+      status: 'ACCEPTED',
+      acceptedAt: new Date(),
+      stripeCustomerId: `cus_${key}`,
+      ...(o.cobroAlVencerId ? { cobroAlVencerId: o.cobroAlVencerId } : {}),
+    },
+  })
+  ids.purchases.push(purchase.id)
+  const pagada = o.pagada ?? true
+  const invoice = {
+    id: `in_${key}`,
+    customer: `cus_${key}`,
+    parent: { subscription_details: { subscription: `sub_${key}` } },
+    status: pagada ? 'paid' : 'open',
+    currency: 'mxn',
+    total: centavos,
+    amount_due: centavos,
+    amount_remaining: pagada ? 0 : centavos,
+    starting_balance: 0,
+    ending_balance: 0,
+    post_payment_credit_notes_amount: 0,
+    hosted_invoice_url: 'https://invoice.stripe.com/i/test',
+    lines: {
+      has_more: false,
+      data: [
+        {
+          id: `il_${key}`,
+          amount: centavos,
+          quantity: 1,
+          pricing: { price_details: { price: `price_${key}` } },
+          parent: { subscription_item_details: { subscription_item: `si_${key}`, proration: false } },
+          period: { start: inicio, end: fin },
+        },
+      ],
+    },
+  }
+  const sub = {
+    id: `sub_${key}`,
+    customer: `cus_${key}`,
+    status: pagada ? 'active' : 'incomplete',
+    metadata: { kind: 'HYBRID_PURCHASE', hybridPurchaseId: purchase.id, venueId, quoteHash: key },
+    schedule: null,
+    items: {
+      has_more: false,
+      data: [{ id: `si_${key}`, price: { id: `price_${key}` }, quantity: 1, current_period_start: inicio, current_period_end: fin }],
+    },
+    latest_invoice: invoice,
+  }
+  subscriptions.set(sub.id, sub)
+  invoices.set(invoice.id, invoice)
+  payments.set(invoice.id, [
+    {
+      status: 'paid',
+      currency: 'mxn',
+      amount_paid: centavos,
+      payment: {
+        type: 'charge',
+        charge: { id: `ch_${key}`, amount: centavos, amount_refunded: 0, currency: 'mxn', paid: true, disputed: false },
+      },
+    },
+  ])
+  mockSiguiente = sub.id
+  return { purchaseId: purchase.id, publicationId: publication.id, numero, invoiceId: invoice.id, sub, fin }
+}
+
+/** El contrato que deja el aprovisionador real. */
+async function aprovisionar(venueId: string, purchaseId: string) {
+  await provisionHybridPurchase(venueId, purchaseId)
+  return prisma.hybridContract.findFirstOrThrow({ where: { purchaseId, venueId } })
+}
+const concesiones = (contractId: string) =>
+  prisma.capabilityGrant.findMany({ where: { contractId }, orderBy: { featureCode: 'asc' }, take: 10 })
+const venue = (id: string) =>
+  prisma.venue.findUniqueOrThrow({ where: { id }, select: { planTier: true, conContratosNuevos: true, revisionDeTarjeta: true } })
+
+describe('E3 · la entrega de BASICO_2', () => {
+  it('mensual, desde una prueba de Pro: contrato con planId/oferta/tope, concesiones hasta el fin + 3 d, la prueba termina, el apunte de otro plan queda REEMPLAZADO, sube la revisión, planTier GRATIS, recorta con «quién se queda»; el webhook repetido no entrega dos veces', async () => {
+    const venueId = await negocio()
+    const team = await equipo(venueId)
+    const c = await compraDeBasico(venueId, { keep: [team.ana, team.beto] })
+    const prueba = await darLocal(local(venueId, c.numero, { tipo: 'PRUEBA', planId: 'PRO' }))
+    const otro = await apunte(venueId, { estado: 'PENDIENTE', planId: 'PRO', publicationId: 'pub_de_otro_plan' })
+    expect((await venue(venueId)).planTier).toBe('PRO')
+    const revisionAntes = (await venue(venueId)).revisionDeTarjeta
+
+    const contrato = await aprovisionar(venueId, c.purchaseId)
+    expect(contrato).toMatchObject({ planId: 'BASICO_2', ofertaNumero: c.numero, seatCap: 3, planTier: null })
+
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    const grants = await concesiones(contrato.id)
+    expect(grants.map(g => g.featureCode)).toEqual(BASICO)
+    for (const g of grants) expect(g.endsAt).toEqual(new Date(c.fin * 1000 + 3 * DIA))
+    expect((await prisma.contratoLocal.findUniqueOrThrow({ where: { id: prueba.id } })).endedAt).not.toBeNull()
+    expect(await prisma.cobroAlVencer.findUniqueOrThrow({ where: { id: otro.id } })).toMatchObject({
+      estado: 'REEMPLAZADO',
+      revision: 2,
+    })
+    const despues = await venue(venueId)
+    expect(despues.planTier).toBe('GRATIS')
+    expect(despues.revisionDeTarjeta).toBe(revisionAntes + 1)
+    const activos = await prisma.staffVenue.findMany({ where: { venueId, active: true }, select: { id: true }, take: 10 })
+    expect(activos.map(a => a.id).sort()).toEqual([team.owner, team.ana, team.beto].sort())
+    expect(await prisma.hybridPurchase.findUniqueOrThrow({ where: { id: c.purchaseId } })).toMatchObject({ status: 'COMPLETED' })
+
+    // El mismo webhook otra vez: nada nuevo.
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    expect(await concesiones(contrato.id)).toHaveLength(2)
+    expect((await venue(venueId)).revisionDeTarjeta).toBe(revisionAntes + 1)
+    expect(await prisma.activityLog.count({ where: { venueId, action: 'PLAN_V2_ENTREGADO' } })).toBe(1)
+  })
+
+  it('anual, desde su apunte: pasa el trigger con el fin + 3 d y el apunte de esta compra queda HECHO', async () => {
+    const venueId = await negocio()
+    // El apunte que lanzó esta compra (E12, con su id).
+    const suyo = await apunte(venueId, { estado: 'COBRANDO', planId: 'BASICO_2', publicationId: 'pub_que_vio' })
+    const precompra = await compraDeBasico(venueId, { anual: true, cobroAlVencerId: suyo.id })
+    const contrato = await aprovisionar(venueId, precompra.purchaseId)
+    expect(contrato).toMatchObject({ planId: 'BASICO_2', ofertaNumero: precompra.numero, seatCap: 3 })
+    await expect(reconcileHybridInvoice(venueId, precompra.purchaseId, precompra.invoiceId)).resolves.toMatchObject({
+      status: 'ACTIVE',
+    })
+    for (const g of await concesiones(contrato.id)) expect(g.endsAt).toEqual(new Date(precompra.fin * 1000 + 3 * DIA))
+    expect(await prisma.cobroAlVencer.findUniqueOrThrow({ where: { id: suyo.id } })).toMatchObject({ estado: 'HECHO', revision: 2 })
+  })
+
+  it('E6 ⚠️1 (R35): «Pagar ahora» paga la factura abierta tras el rechazo del banco: el apunte en FALLO de esta compra queda HECHO', async () => {
+    const venueId = await negocio()
+    const suyo = await apunte(venueId, { estado: 'FALLO', planId: 'BASICO_2', publicationId: 'pub_que_vio' })
+    const precompra = await compraDeBasico(venueId, { cobroAlVencerId: suyo.id })
+    await aprovisionar(venueId, precompra.purchaseId)
+    await expect(reconcileHybridInvoice(venueId, precompra.purchaseId, precompra.invoiceId)).resolves.toMatchObject({
+      status: 'ACTIVE',
+    })
+    expect(await prisma.cobroAlVencer.findUniqueOrThrow({ where: { id: suyo.id } })).toMatchObject({ estado: 'HECHO', revision: 2 })
+  })
+
+  it('Stripe cancela en el día 2 de los 3: el contrato no termina y el acceso sigue hasta el fin de la gracia', async () => {
+    const venueId = await negocio()
+    const ahora = Math.floor(Date.now() / 1000)
+    const c = await compraDeBasico(venueId, { inicio: ahora - 32 * 86400, fin: ahora - 2 * 86400 })
+    const contrato = await aprovisionar(venueId, c.purchaseId)
+    await reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)
+
+    // La renovación no se cobró y la cobranza de Stripe canceló la suscripción.
+    const renovacion = { ...invoices.get(c.invoiceId), id: `${c.invoiceId}_r`, status: 'open', amount_remaining: 57884 }
+    invoices.set(renovacion.id, renovacion)
+    Object.assign(c.sub, { status: 'canceled', latest_invoice: renovacion })
+    // Sus concesiones siguen hasta el fin de la gracia: la respuesta lo dice (no ENDED).
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, renovacion.id)).resolves.toEqual({
+      status: 'GRACE_PERIOD',
+      accessUntil: new Date(c.fin * 1000 + 3 * DIA).toISOString(),
+    })
+
+    expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: contrato.id } })).endedAt).toBeNull()
+    const vivas = await prisma.capabilityGrant.count({
+      where: { contractId: contrato.id, revokedAt: null, startsAt: { lte: new Date() }, endsAt: { gt: new Date() } },
+    })
+    expect(vivas).toBe(2)
+  })
+
+  // Ola r8 (B, Codex b1e r6 #2): un plan v2 que sólo sube el tope de usuarios (sin funciones: sin concesiones). Su renovación se rechaza,
+  // la cobranza de Stripe la cancela en sus 3 días y el aviso `invoice.payment_failed` se pierde. El conciliador completo (el lote) decide
+  // la gracia con sus periodos pagados (el lector común) y recupera el aviso del rechazo. Ola r9 (B): con el interruptor apagado, igual
+  // (hay contrato v2).
+  it('(ola r8, B) plan sin funciones, renovación rechazada y cancelada con el aviso perdido: el conciliador completo recupera el aviso', async () => {
+    const venueId = await negocio()
+    const ahora = Math.floor(Date.now() / 1000)
+    const c = await compraDeBasico(venueId, { inicio: ahora - 32 * 86400, fin: ahora - 2 * 86400, funciones: [] })
+    const contrato = await aprovisionar(venueId, c.purchaseId)
+    await reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)
+    expect(await concesiones(contrato.id)).toEqual([])
+    const base = invoices.get(c.invoiceId)
+    const renovacion = {
+      ...base,
+      id: `${c.invoiceId}_r`,
+      status: 'uncollectible',
+      amount_remaining: 57884,
+      billing_reason: 'subscription_cycle',
+      attempted: true,
+      attempt_count: 4,
+      lines: { has_more: false, data: [{ ...base.lines.data[0], period: { start: c.fin, end: c.fin + 30 * 86400 } }] },
+    }
+    invoices.set(renovacion.id, renovacion)
+    Object.assign(c.sub, { status: 'canceled', latest_invoice: renovacion })
+    await prisma.hybridPurchase.updateMany({
+      where: { id: { in: ids.purchases.filter(id => id !== c.purchaseId) } },
+      data: { nextAttemptAt: new Date(Date.now() + DIA) },
+    })
+    const vencer = () =>
+      prisma.hybridPurchase.update({ where: { id: c.purchaseId }, data: { nextAttemptAt: new Date('2000-01-01T00:00:00Z') } })
+    const aviso = jest.spyOn(avisosDelPlan, 'avisarRenovacionFallida').mockResolvedValue(true)
+    try {
+      await expect(reconcileHybridInvoice(venueId, c.purchaseId, renovacion.id)).resolves.toEqual({
+        status: 'GRACE_PERIOD',
+        accessUntil: new Date(c.fin * 1000 + 3 * DIA).toISOString(),
+      })
+      await vencer()
+      await reconcileHybridBatch()
+      expect(aviso).toHaveBeenCalledTimes(1)
+      expect(aviso).toHaveBeenCalledWith(c.sub.id, expect.any(Date), new Date(c.fin * 1000))
+      // El contrato no termina: lo corta el barrido al fin de la gracia.
+      expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: contrato.id } })).endedAt).toBeNull()
+    } finally {
+      aviso.mockRestore()
+      mockListos = false
+    }
+  })
+
+  it('E9: tras «Quitar tarjeta» en los 3 días, el aviso de la suscripción borrada no termina el plan: sigue hasta el fin de la gracia', async () => {
+    const venueId = await negocio()
+    const ahora = Math.floor(Date.now() / 1000)
+    const c = await compraDeBasico(venueId, { inicio: ahora - 32 * 86400, fin: ahora - 2 * 86400 })
+    const contrato = await aprovisionar(venueId, c.purchaseId)
+    await reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)
+
+    // Lo que deja «Quitar tarjeta» en la gracia: la renovación anulada y la suscripción cancelada (`cerrarLaSuscripcion`).
+    const renovacion = { ...invoices.get(c.invoiceId), id: `${c.invoiceId}_r`, status: 'void', amount_remaining: 0 }
+    invoices.set(renovacion.id, renovacion)
+    Object.assign(c.sub, { status: 'canceled', latest_invoice: renovacion })
+    const evento = { id: unico('evt'), type: 'customer.subscription.deleted', data: { object: c.sub } }
+    await expect(handleHybridStripeEvent(evento as never)).resolves.toBe(true)
+    // Repetido (Stripe reintenta) tampoco.
+    await expect(handleHybridStripeEvent(evento as never)).resolves.toBe(true)
+
+    expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: contrato.id } })).endedAt).toBeNull()
+    const finDeLaGracia = new Date(c.fin * 1000 + 3 * DIA)
+    const vivas = await prisma.capabilityGrant.findMany({
+      where: { contractId: contrato.id, revokedAt: null, startsAt: { lte: new Date() }, endsAt: { gt: new Date() } },
+      select: { endsAt: true },
+      take: 10,
+    })
+    expect(vivas).toHaveLength(2)
+    expect(vivas.every(g => g.endsAt.getTime() === finDeLaGracia.getTime())).toBe(true)
+    expect(await prisma.activityLog.count({ where: { venueId, action: 'HYBRID_ACCESS_ENDED' } })).toBe(0)
+  })
+
+  it('R21: factura pagada de una suscripción que Stripe ya canceló: se entrega', async () => {
+    const venueId = await negocio()
+    const c = await compraDeBasico(venueId)
+    expect((await venue(venueId)).conContratosNuevos).toBe(false)
+    const contrato = await aprovisionar(venueId, c.purchaseId)
+    // Lo marca quien crea el contrato v2, en su misma transacción.
+    expect((await venue(venueId)).conContratosNuevos).toBe(true)
+    c.sub.status = 'canceled'
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    expect(await concesiones(contrato.id)).toHaveLength(2)
+    expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: contrato.id } })).endedAt).toBeNull()
+    expect(await prisma.hybridPurchase.findUniqueOrThrow({ where: { id: c.purchaseId } })).toMatchObject({ status: 'COMPLETED' })
+    // Ola r9 (B): con el interruptor apagado también queda anotada (es un contrato v2).
+    expect(await prisma.hybridBillingOperation.count({ where: { purchaseId: c.purchaseId, step: 'CANCEL_AT_CUT' } })).toBe(1)
+  })
+
+  it('(ola r6, B) R21 con planes libres: la entrega anota que Stripe ya la canceló (su CANCEL_AT_CUT observado), sin llamar a cancelar', async () => {
+    mockListos = true
+    try {
+      const venueId = await negocio()
+      const c = await compraDeBasico(venueId)
+      await aprovisionar(venueId, c.purchaseId)
+      c.sub.status = 'canceled'
+      await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+      expect(
+        await prisma.hybridBillingOperation.findMany({
+          where: { purchaseId: c.purchaseId, step: 'CANCEL_AT_CUT' },
+          select: { status: true, providerId: true },
+          take: 2,
+        }),
+      ).toEqual([{ status: 'OBSERVED', providerId: c.sub.id }])
+      // Repetida (otro aviso de Stripe), la misma fila.
+      await reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)
+      expect(await prisma.hybridBillingOperation.count({ where: { purchaseId: c.purchaseId, step: 'CANCEL_AT_CUT' } })).toBe(1)
+    } finally {
+      mockListos = false
+    }
+  })
+
+  it('(ola r7, A) R21: la marca nace en la transacción de la entrega; si lo que sigue falla, el periodo no queda sin ella', async () => {
+    mockListos = true
+    // Lo que se escribía DESPUÉS de guardar la entrega (fuera de su transacción) se cae justo ahí.
+    const real = prisma.hybridBillingOperation.upsert.bind(prisma.hybridBillingOperation)
+    const caida = jest
+      .spyOn(prisma.hybridBillingOperation, 'upsert')
+      .mockImplementation(((args: any) =>
+        args?.where?.purchaseId_step?.step === 'CANCEL_AT_CUT' ? Promise.reject(new Error('caída')) : real(args)) as any)
+    try {
+      const venueId = await negocio()
+      const c = await compraDeBasico(venueId)
+      await aprovisionar(venueId, c.purchaseId)
+      c.sub.status = 'canceled'
+      await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+      expect(await prisma.hybridPaymentPeriod.count({ where: { stripeInvoiceId: c.invoiceId } })).toBe(1)
+      expect(
+        await prisma.hybridBillingOperation.findMany({
+          where: { purchaseId: c.purchaseId, step: 'CANCEL_AT_CUT' },
+          select: { status: true, providerId: true },
+          take: 2,
+        }),
+      ).toEqual([{ status: 'OBSERVED', providerId: c.sub.id }])
+    } finally {
+      caida.mockRestore()
+      mockListos = false
+    }
+  })
+
+  it('(ola r6, B) REGRESIÓN: una suscripción viva no se anota como cancelada', async () => {
+    mockListos = true
+    try {
+      const venueId = await negocio()
+      const c = await compraDeBasico(venueId)
+      await aprovisionar(venueId, c.purchaseId)
+      await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+      expect(await prisma.hybridBillingOperation.count({ where: { purchaseId: c.purchaseId, step: 'CANCEL_AT_CUT' } })).toBe(0)
+    } finally {
+      mockListos = false
+    }
+  })
+
+  it('el contrato v2 cuya suscripción Stripe ya canceló (en sus 3 días) termina al entregar: el plan pagado manda desde ya', async () => {
+    const venueId = await negocio()
+    const c = await compraDeBasico(venueId)
+    // Un Pro v2 anterior, entregado y vigente, cuya suscripción la cobranza de Stripe ya canceló.
+    const key = unico('viejo').replace(/-/g, '')
+    const vieja = await prisma.hybridPurchase.create({
+      data: {
+        venueId,
+        quotedById: quien,
+        quote: { schemaVersion: 1, featureCodes: [] },
+        quoteHash: key,
+        quoteExpiresAt: new Date(Date.now() + DIA),
+        status: 'COMPLETED',
+        stripeSubscriptionId: `sub_${key}`,
+      },
+    })
+    ids.purchases.push(vieja.id)
+    subscriptions.set(`sub_${key}`, { id: `sub_${key}`, status: 'canceled' })
+    const pro = await prisma.hybridContract.create({
+      data: {
+        venueId,
+        purchaseId: vieja.id,
+        publicationId: c.publicationId,
+        stripeSubscriptionId: `sub_${key}`,
+        stripeItemId: `si_${key}`,
+        featureCodes: [...REPARTO_V1.PRO],
+        planId: 'PRO',
+        ofertaNumero: c.numero,
+        startsAt: new Date(Date.now() - 10 * DIA),
+        paidThrough: new Date(Date.now() + 20 * DIA),
+      },
+    })
+    await prisma.hybridPaymentPeriod.create({
+      data: {
+        venueId,
+        stripeSubscriptionId: `sub_${key}`,
+        stripeInvoiceId: `in_${key}`,
+        startsAt: new Date(Date.now() - 10 * DIA),
+        endsAt: new Date(Date.now() + 20 * DIA),
+        fundedAmount: '999.00',
+        composition: [{ contractId: pro.id, itemId: `si_${key}`, featureCodes: [], amount: '999.00' }],
+      },
+    })
+    await prisma.$transaction(tx => sincronizarTierDelNegocio(tx, venueId, new Date(), { conContratoNuevo: true }))
+    expect((await venue(venueId)).planTier).toBe('PRO')
+
+    await aprovisionar(venueId, c.purchaseId)
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: pro.id } })).endedAt).not.toBeNull()
+    expect((await venue(venueId)).planTier).toBe('GRATIS')
+  })
+
+  // Ola r8 (A, Codex b1e r6 #1): Stripe cobró la renovación del Básico con el aviso perdido, la cobranza ya canceló la suscripción y,
+  // en esa ventana, otro plan terminó el contrato. La entrega de siempre ya no la entrega (el contrato terminó) y el conciliador, que
+  // antes ya no elegía esa compra, abre su caso de dinero (la llave de la factura). Ola r9 (B): con el interruptor apagado, igual.
+  it('(ola r8, A) la renovación cobrada con el aviso perdido de un contrato que otro plan terminó: el conciliador abre su caso de dinero', async () => {
+    const venueId = await negocio()
+    const ahora = Math.floor(Date.now() / 1000)
+    const vieja = await compraDeBasico(venueId, { inicio: ahora - 30 * 86400, fin: ahora - 3600 })
+    const contrato = await aprovisionar(venueId, vieja.purchaseId)
+    await reconcileHybridInvoice(venueId, vieja.purchaseId, vieja.invoiceId)
+    // Stripe cobra la renovación hace 2 h (su aviso se pierde) y la suscripción queda cancelada.
+    const base = invoices.get(vieja.invoiceId)
+    const renovacion = {
+      ...base,
+      id: `${vieja.invoiceId}_r`,
+      status: 'paid',
+      amount_paid: 57884,
+      status_transitions: { paid_at: ahora - 7200 },
+      lines: { has_more: false, data: [{ ...base.lines.data[0], period: { start: vieja.fin, end: vieja.fin + 30 * 86400 } }] },
+    }
+    invoices.set(renovacion.id, renovacion)
+    Object.assign(vieja.sub, { status: 'canceled', latest_invoice: renovacion })
+    // En esa ventana la DUEÑA compra otro plan: su entrega termina el contrato cuya suscripción ya canceló Stripe.
+    const nueva = await compraDeBasico(venueId)
+    await aprovisionar(venueId, nueva.purchaseId)
+    await reconcileHybridInvoice(venueId, nueva.purchaseId, nueva.invoiceId)
+    expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: contrato.id } })).endedAt).not.toBeNull()
+    // El conciliador sólo con la compra vieja vencida (las demás de este archivo, después).
+    await prisma.hybridPurchase.updateMany({
+      where: { id: { in: ids.purchases.filter(id => id !== vieja.purchaseId) } },
+      data: { nextAttemptAt: new Date(Date.now() + DIA) },
+    })
+    const vencer = () =>
+      prisma.hybridPurchase.update({ where: { id: vieja.purchaseId }, data: { nextAttemptAt: new Date('2000-01-01T00:00:00Z') } })
+    const casos = () =>
+      prisma.moneyAnomaly.findMany({ where: { venueId }, select: { category: true, stripeEventId: true, amount: true }, take: 5 })
+
+    // Ola r9 (B): con el interruptor apagado también (hay contrato v2).
+    await vencer()
+    await reconcileHybridBatch()
+    expect(await casos()).toEqual([
+      {
+        category: 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR',
+        stripeEventId: `factura-pagada-sin-entregar:${renovacion.id}`,
+        amount: new Prisma.Decimal('578.84'),
+      },
+    ])
+    // La renovación no se entregó a un contrato terminado.
+    expect(await prisma.hybridPaymentPeriod.count({ where: { stripeInvoiceId: renovacion.id } })).toBe(0)
+    expect((await prisma.hybridPurchase.findUniqueOrThrow({ where: { id: vieja.purchaseId } })).lastIssue).toBe(
+      'HYBRID_DELIVERY_UNVERIFIED',
+    )
+    // Otra vuelta: el mismo caso, ninguno de más.
+    await vencer()
+    await reconcileHybridBatch()
+    expect(await casos()).toHaveLength(1)
+  })
+
+  // Ola r9 (A, Codex b1e r7 #1): Stripe cobra la renovación del Básico y su entrega coincide con otra compra que termina el contrato
+  // (entre la lectura de la entrega y su transacción). La entrega guarda el periodo pagado y sale ENDED sin dar cobertura: en esa misma
+  // transacción abre el caso de dinero de la factura (la llave y la categoría del detector), y uno solo aunque se repita.
+  it('(ola r9, F) con el interruptor apagado, el periodo de un contrato v2 sellado por una devolución que falló vuelve a ser válido y restaura su acceso', async () => {
+    const venueId = await negocio()
+    const c = await compraDeBasico(venueId)
+    const contrato = await aprovisionar(venueId, c.purchaseId)
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    const vivas = async () => (await concesiones(contrato.id)).filter(g => !g.revokedAt).map(g => g.featureCode)
+    const sello = async () => (await prisma.hybridPaymentPeriod.findUniqueOrThrow({ where: { stripeInvoiceId: c.invoiceId } })).revertidoAt
+    expect(await vivas()).toEqual(BASICO)
+    // La devolución total revoca y sella el periodo.
+    const cargo = payments.get(c.invoiceId)![0].payment.charge
+    cargo.amount_refunded = cargo.amount
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+    expect(await vivas()).toEqual([])
+    expect(await sello()).toBeInstanceOf(Date)
+    // La devolución falló: Stripe vuelve a ver el pago entero, sin disputa. El periodo es válido otra vez y la dueña recupera lo que pagó.
+    cargo.amount_refunded = 0
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    expect(await sello()).toBeNull()
+    expect(await vivas()).toEqual(BASICO)
+  })
+
+  it('(ola r9, A) la renovación cobrada que la entrega guarda sin cobertura (su contrato terminó en medio) abre su caso de dinero', async () => {
+    const venueId = await negocio()
+    const ahora = Math.floor(Date.now() / 1000)
+    const c = await compraDeBasico(venueId, { inicio: ahora - 30 * 86400, fin: ahora - 3600 })
+    const contrato = await aprovisionar(venueId, c.purchaseId)
+    await reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)
+    const base = invoices.get(c.invoiceId)
+    const renovacion = {
+      ...base,
+      id: `${c.invoiceId}_r`,
+      amount_paid: 57884,
+      lines: { has_more: false, data: [{ ...base.lines.data[0], period: { start: c.fin, end: c.fin + 30 * 86400 } }] },
+    }
+    invoices.set(renovacion.id, renovacion)
+    const cobro = payments.get(c.invoiceId)![0]
+    payments.set(renovacion.id, [
+      { ...cobro, payment: { ...cobro.payment, charge: { ...cobro.payment.charge, id: `${cobro.payment.charge.id}_r` } } },
+    ])
+    c.sub.latest_invoice = renovacion
+    // Entre la lectura de la entrega y su transacción, otra compra termina el contrato.
+    const real = fundingGraph.hybridFundingReader
+    const lector = jest.spyOn(fundingGraph, 'hybridFundingReader').mockImplementation(v => {
+      const r = real(v)
+      return {
+        ...r,
+        invoice: async (i: any) => {
+          if (i.id === renovacion.id) await prisma.hybridContract.update({ where: { id: contrato.id }, data: { endedAt: new Date() } })
+          return r.invoice(i)
+        },
+      }
+    })
+    try {
+      await expect(reconcileHybridInvoice(venueId, c.purchaseId, renovacion.id)).resolves.toEqual({ status: 'ENDED' })
+    } finally {
+      lector.mockRestore()
+    }
+    expect(await prisma.hybridPaymentPeriod.count({ where: { stripeInvoiceId: renovacion.id } })).toBe(1)
+    const casos = () =>
+      prisma.moneyAnomaly.findMany({ where: { venueId }, select: { category: true, stripeEventId: true, amount: true }, take: 5 })
+    expect(await casos()).toEqual([
+      {
+        category: 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR',
+        stripeEventId: `factura-pagada-sin-entregar:${renovacion.id}`,
+        amount: new Prisma.Decimal('578.84'),
+      },
+    ])
+    // Repetida (el periodo ya existe), el mismo caso; la factura inicial, entregada de verdad, no abre ninguno.
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, renovacion.id)).resolves.toEqual({ status: 'ENDED' })
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toEqual({ status: 'ENDED' })
+    expect(await casos()).toHaveLength(1)
+  })
+
+  // Ola r8 (C, Codex coherencia r6 #1): el FOUNDER regala Premium (sin límite de usuarios) y la DUEÑA compra un Básico de 3 eligiendo
+  // quién se queda. La entrega no recorta (manda la cortesía). Cuando la cortesía vence, el vigilante recorta al tope del Básico con la
+  // elección de esa compra, una vez. Ola r9 (B): con el interruptor apagado o prendido (hay contrato v2).
+  it('(ola r8, C) Básico comprado bajo una cortesía Premium con «quién se queda»: al vencer la cortesía se quedan los que eligió', async () => {
+    const escenario = async () => {
+      const venueId = await negocio()
+      const team = await equipo(venueId)
+      // La regla automática se quedaría con ana y beto (nadie ha entrado: el orden es el de alta); ella eligió a beto y carlos.
+      const c = await compraDeBasico(venueId, { keep: [team.beto, team.carlos] })
+      const cortesia = await darLocal(
+        local(venueId, c.numero, {
+          tipo: 'CORTESIA',
+          planId: 'PREMIUM',
+          featureCodes: [...REPARTO_V1.PREMIUM],
+          startsAt: new Date(Date.now() - 40 * DIA),
+        }),
+      )
+      await aprovisionar(venueId, c.purchaseId)
+      await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+      expect(await prisma.staffVenue.count({ where: { venueId, active: true } })).toBe(4)
+      // La cortesía venció hace 10 días (su gracia y el día de espera del vigilante ya pasaron).
+      const vencio = new Date(Date.now() - 10 * DIA)
+      await prisma.contratoLocal.update({ where: { id: cortesia.id }, data: { endsAt: vencio } })
+      await prisma.capabilityGrant.updateMany({ where: { localContractId: cortesia.id }, data: { endsAt: vencio } })
+      return { venueId, team, c }
+    }
+    const activos = async (venueId: string) =>
+      (await prisma.staffVenue.findMany({ where: { venueId, active: true }, select: { id: true }, take: 10 })).map(a => a.id).sort()
+    const usada = (purchaseId: string) => prisma.hybridBillingOperation.count({ where: { purchaseId, step: 'SELECCION_USADA' } })
+
+    for (const listos of [false, true]) {
+      mockListos = listos
+      try {
+        const on = await escenario()
+        expect(await vigilarNegocio(on.venueId)).toBe(true)
+        expect(await activos(on.venueId)).toEqual([on.team.owner, on.team.beto, on.team.carlos].sort())
+        expect(await usada(on.c.purchaseId)).toBe(1)
+        // Una vez: la DUEÑA vuelve a activar a ana en lugar de carlos y la siguiente pasada no le vuelve a aplicar la elección vieja.
+        await prisma.staffVenue.update({ where: { id: on.team.carlos }, data: { active: false } })
+        await prisma.staffVenue.update({ where: { id: on.team.ana }, data: { active: true } })
+        expect(await vigilarNegocio(on.venueId)).toBe(false)
+        expect(await activos(on.venueId)).toEqual([on.team.owner, on.team.ana, on.team.beto].sort())
+      } finally {
+        mockListos = false
+      }
+    }
+  })
+
+  it('(ola r8, C) la entrega que recorta con «quién se queda» la deja usada (el recorte de después no la vuelve a aplicar)', async () => {
+    mockListos = true
+    try {
+      const venueId = await negocio()
+      const team = await equipo(venueId)
+      const c = await compraDeBasico(venueId, { keep: [team.ana, team.beto] })
+      // Desde una prueba de Pro (sin límite): la entrega baja el tope a 3 y recorta con la elección.
+      await darLocal(local(venueId, c.numero, { tipo: 'PRUEBA', planId: 'PRO' }))
+      await aprovisionar(venueId, c.purchaseId)
+      await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+      expect(await prisma.staffVenue.count({ where: { venueId, active: true } })).toBe(3)
+      expect(await prisma.hybridBillingOperation.count({ where: { purchaseId: c.purchaseId, step: 'SELECCION_USADA' } })).toBe(1)
+    } finally {
+      mockListos = false
+    }
+  })
+
+  // Ola r9 (C, Codex coherencia r7 #1): la DUEÑA está en una prueba Premium (sin límite), el FOUNDER le regaló una cortesía Pro de 5 y
+  // ella compra un Básico de 3 eligiendo a 3. Al entregar termina la prueba y manda la cortesía (5): nadie sale y su elección sigue sin
+  // usar. Al vencer la cortesía manda el Básico y el vigilante deja a los 3 que eligió. Con el interruptor apagado, igual (hay contrato v2).
+  it('(ola r9, C) «quién se queda» se aplica cuando manda el contrato para el que se eligió, no el tope de otro', async () => {
+    const venueId = await negocio()
+    const team = await equipo(venueId)
+    const dani = await prisma.staff.create({ data: { email: `${unico('dani')}@example.test`, firstName: 'dani', lastName: 'E3' } })
+    ids.staff.push(dani.id)
+    await prisma.staffVenue.create({ data: { venueId, staffId: dani.id, role: 'WAITER' } })
+    const c = await compraDeBasico(venueId, { keep: [team.owner, team.beto, team.carlos] })
+    const prueba = await darLocal(
+      local(venueId, c.numero, {
+        tipo: 'PRUEBA',
+        planId: 'PREMIUM',
+        featureCodes: [...REPARTO_V1.PREMIUM],
+        startsAt: new Date(Date.now() - 40 * DIA),
+      }),
+    )
+    const cortesia = await darLocal(local(venueId, c.numero, { tipo: 'CORTESIA', seatCap: 5, startsAt: new Date(Date.now() - 40 * DIA) }))
+    const activos = () => prisma.staffVenue.count({ where: { venueId, active: true } })
+    const usada = () => prisma.hybridBillingOperation.count({ where: { purchaseId: c.purchaseId, step: 'SELECCION_USADA' } })
+    await aprovisionar(venueId, c.purchaseId)
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    expect(await activos()).toBe(5)
+    expect(await usada()).toBe(0)
+    // La cortesía venció hace 10 días, y la prueba terminó entonces (la espera del vigilante ya pasó).
+    const vencio = new Date(Date.now() - 10 * DIA)
+    for (const id of [cortesia.id, prueba.id]) {
+      await prisma.contratoLocal.update({ where: { id }, data: { endsAt: vencio, ...(id === prueba.id ? { endedAt: vencio } : {}) } })
+      await prisma.capabilityGrant.updateMany({ where: { localContractId: id }, data: { endsAt: vencio } })
+    }
+    expect(await vigilarNegocio(venueId)).toBe(true)
+    const quedan = await prisma.staffVenue.findMany({ where: { venueId, active: true }, select: { id: true }, take: 10 })
+    expect(quedan.map(q => q.id).sort()).toEqual([team.owner, team.beto, team.carlos].sort())
+    expect(await usada()).toBe(1)
+  })
+
+  // Ola r9 (Minor 2 de la revisión r8): bajo el Básico con tarjeta, una elección explícita («quién se queda» que llega con la llamada)
+  // gana a la de la compra y también la deja resuelta: un recorte de después sin elección no le aplica la vieja encima.
+  it('(ola r9, C) una elección explícita bajo el plan con tarjeta deja usada la de su compra', async () => {
+    const venueId = await negocio()
+    const team = await equipo(venueId)
+    const c = await compraDeBasico(venueId, { keep: [team.beto, team.carlos] })
+    const cortesia = await darLocal(
+      local(venueId, c.numero, {
+        tipo: 'CORTESIA',
+        planId: 'PREMIUM',
+        featureCodes: [...REPARTO_V1.PREMIUM],
+        startsAt: new Date(Date.now() - 40 * DIA),
+      }),
+    )
+    await aprovisionar(venueId, c.purchaseId)
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    const vencio = new Date(Date.now() - 10 * DIA)
+    await prisma.contratoLocal.update({ where: { id: cortesia.id }, data: { endsAt: vencio } })
+    await prisma.capabilityGrant.updateMany({ where: { localContractId: cortesia.id }, data: { endsAt: vencio } })
+    const activos = async () =>
+      (await prisma.staffVenue.findMany({ where: { venueId, active: true }, select: { id: true }, take: 10 })).map(a => a.id).sort()
+
+    expect(await executeSeatReconciliation(venueId, { keepStaffVenueIds: [team.ana, team.beto] })).toBe(1)
+    expect(await activos()).toEqual([team.owner, team.ana, team.beto].sort())
+    expect(await prisma.hybridBillingOperation.count({ where: { purchaseId: c.purchaseId, step: 'SELECCION_USADA' } })).toBe(1)
+    // Entra alguien más (4 en un tope de 3): el recorte de después usa la regla de siempre, no la elección vieja (que apagaría a ana).
+    const eva = await prisma.staff.create({ data: { email: `${unico('eva')}@example.test`, firstName: 'eva', lastName: 'E3' } })
+    ids.staff.push(eva.id)
+    await prisma.staffVenue.create({ data: { venueId, staffId: eva.id, role: 'WAITER' } })
+    expect(await vigilarNegocio(venueId)).toBe(true)
+    expect(await activos()).toEqual([team.owner, team.ana, team.beto].sort())
+  })
+
+  it('una CORTESIA de un plan mayor NO termina al entregar: sigue ganando por rango', async () => {
+    const venueId = await negocio()
+    const c = await compraDeBasico(venueId)
+    const cortesia = await darLocal(
+      local(venueId, c.numero, { tipo: 'CORTESIA', planId: 'PREMIUM', featureCodes: [...REPARTO_V1.PREMIUM] }),
+    )
+    await aprovisionar(venueId, c.purchaseId)
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    expect((await prisma.contratoLocal.findUniqueOrThrow({ where: { id: cortesia.id } })).endedAt).toBeNull()
+    expect((await venue(venueId)).planTier).toBe('PREMIUM')
+  })
+
+  // Ola r10 (B, Codex b1e r8 #2): el correo «No pudimos cobrar tu tarjeta» ofrece «Pagar ahora» sólo si `pagarAhora` lo acepta, con el
+  // interruptor apagado o prendido; si no, el camino que sí funciona. La renovación abierta (la suscripción sigue viva, su factura abierta)
+  // o cerrada (la cobranza de Stripe la canceló). Se comprueba el botón del correo y lo que pasa al tocarlo.
+  it.each([
+    [false, 'abierta', 'Pagar ahora', /\?accion=pagar-ahora$/],
+    [false, 'cerrada', 'Ver mi plan', /\/subscriptions$/],
+    [true, 'abierta', 'Pagar ahora', /\?accion=pagar-ahora$/],
+    [true, 'cerrada', 'Pagar con tarjeta', /\?accion=tarjeta$/],
+  ])(
+    '(ola r10, B) interruptor %s, renovación %s: el correo ofrece «%s»',
+    async (prendido, renovacion, label, url) => {
+      const venueId = await negocio()
+      const ahora = Math.floor(Date.now() / 1000)
+      const c = await compraDeBasico(venueId, { inicio: ahora - 32 * 86400, fin: ahora - 2 * 86400 })
+      const versionId = ids.versiones[ids.versiones.length - 1]
+      await aprovisionar(venueId, c.purchaseId)
+      await reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)
+      const abierta = renovacion === 'abierta'
+      const base = invoices.get(c.invoiceId)
+      const factura = {
+        ...base,
+        id: `${c.invoiceId}_r`,
+        status: abierta ? 'open' : 'uncollectible',
+        amount_remaining: 57884,
+        billing_reason: 'subscription_cycle',
+        attempted: true,
+        attempt_count: abierta ? 1 : 4,
+        hosted_invoice_url: 'https://invoice.stripe.com/i/renovacion',
+        lines: { has_more: false, data: [{ ...base.lines.data[0], period: { start: c.fin, end: c.fin + 30 * 86400 } }] },
+      }
+      invoices.set(factura.id, factura)
+      payments.set(factura.id, [])
+      Object.assign(c.sub, { status: abierta ? 'past_due' : 'canceled', latest_invoice: factura })
+      await reconcileHybridInvoice(venueId, c.purchaseId, factura.id)
+      // Ola r12 (A): el webhook sólo manda este aviso si la compra híbrida manejó la factura; la de un contrato v2 siempre la maneja.
+      await expect(handleHybridStripeEvent({ type: 'invoice.payment_failed', data: { object: factura } } as never)).resolves.toBe(true)
+
+      mockListos = prendido
+      mockVigente = prendido ? { number: c.numero, versionId, definition: definicionV2DePrueba(), respaldo: false } : null
+      const correo = jest.spyOn(emailService, 'sendAvisoDelPlanEmail').mockResolvedValue(true)
+      try {
+        expect(await avisosDelPlan.avisarRenovacionFallida(c.sub.id, new Date(), new Date(c.fin * 1000))).toBe(true)
+        expect(correo).toHaveBeenCalledTimes(1)
+        expect((correo.mock.calls[0][1] as { botones: unknown[] }).botones).toEqual([{ label, url: expect.stringMatching(url) }])
+        // Lo que pasa al tocar «Pagar ahora»: la factura de la renovación, o el 409 que el correo ya no ofrece.
+        const tocar = pagarAhora(venueId, quien, unico('llave'))
+        if (label === 'Pagar ahora') await expect(tocar).resolves.toEqual({ tipo: 'FACTURA', url: factura.hosted_invoice_url })
+        else await expect(tocar).rejects.toMatchObject({ code: 'SIN_COBRO_PENDIENTE' })
+      } finally {
+        correo.mockRestore()
+        mockListos = false
+        mockVigente = null
+      }
+    },
+    60_000,
+  )
+
+  // Ola r10 (C): la DUEÑA tiene un plan de 5 usuarios, compra otro de 3 que lo reemplaza y elige quién se queda; el banco rechaza la
+  // tarjeta y Stripe deja vencer la compra. Esa elección es de la compra que no se entregó: el plan de 5 sigue y nadie se apaga. (Una
+  // compra entregada sí recorta con su elección: la primera prueba de este bloque.)
+  it('(ola r10, C) una compra v2 que reemplazaba el plan y nunca se pagó no aplica su «quién se queda» al plan que sigue', async () => {
+    const venueId = await negocio()
+    const team = await equipo(venueId)
+    const manda = await compraDeBasico(venueId, { usuarios: 5 })
+    expect(await aprovisionar(venueId, manda.purchaseId)).toMatchObject({ seatCap: 5 })
+    await expect(reconcileHybridInvoice(venueId, manda.purchaseId, manda.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    const todos = [team.owner, team.ana, team.beto, team.carlos].sort()
+    const activos = async () =>
+      (await prisma.staffVenue.findMany({ where: { venueId, active: true }, select: { id: true }, take: 10 })).map(a => a.id).sort()
+    expect(await activos()).toEqual(todos)
+
+    const otra = await compraDeBasico(venueId, { pagada: false, keep: [team.owner, team.ana], replaces: [manda.sub.id] })
+    await aprovisionar(venueId, otra.purchaseId)
+    Object.assign(otra.sub, { status: 'incomplete_expired' })
+    await expect(reconcileHybridInvoice(venueId, otra.purchaseId, otra.invoiceId)).resolves.toEqual({ status: 'ENDED' })
+
+    expect(await activos()).toEqual(todos)
+    expect(await prisma.staffVenue.count({ where: { venueId, deactivatedBySeatCap: true } })).toBe(0)
+  }, 60_000)
+})
+
+/**
+ * Ola r10 (A2, Codex b1e r8 #1 y la duda 2 del reporte r10): UNA regla dice si la factura pagada de un plan v2 quedó cubierta (su periodo
+ * existe y está válido, devuelto entero o en disputa); si no, el caso de dinero de la factura. Un periodo revertido que vuelve a ser
+ * válido (la devolución falló) sólo se restaura si su contrato sigue vivo y ningún otro plan pagado manda; si no, se queda revertido y la
+ * regla abre el caso. La comparten la salida ENDED, la restauración y el detector del barrido.
+ */
+describe('(ola r10, A2) la factura pagada sin cubrir: una sola regla', () => {
+  const casos = (venueId: string) =>
+    prisma.moneyAnomaly.findMany({ where: { venueId }, select: { category: true, stripeEventId: true, amount: true }, take: 5 })
+  const casoDe = (invoiceId: string) => ({
+    category: 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR',
+    stripeEventId: `factura-pagada-sin-entregar:${invoiceId}`,
+    amount: new Prisma.Decimal('578.84'),
+  })
+  /** Stripe la cobró hace 2 h: pasa el margen del detector, que sólo abre el caso de una factura pagada hace más de 1 h. */
+  const cobradaHaceDosHoras = (invoiceId: string) =>
+    Object.assign(invoices.get(invoiceId), { amount_paid: 57884, status_transitions: { paid_at: Math.floor(Date.now() / 1000) - 7200 } })
+  /** Un Básico entregado y luego devuelto entero: su periodo queda sellado y sin concesiones. */
+  async function basicoDevuelto(venueId: string) {
+    const c = await compraDeBasico(venueId)
+    cobradaHaceDosHoras(c.invoiceId)
+    const contrato = await aprovisionar(venueId, c.purchaseId)
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    const cargo = payments.get(c.invoiceId)![0].payment.charge
+    cargo.amount_refunded = cargo.amount
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+    const vivas = async () => (await concesiones(contrato.id)).filter(g => !g.revokedAt).map(g => g.featureCode)
+    const sello = async () => (await prisma.hybridPaymentPeriod.findUniqueOrThrow({ where: { stripeInvoiceId: c.invoiceId } })).revertidoAt
+    return { c, contrato, cargo, vivas, sello }
+  }
+
+  it('camino 1: devolución → otro plan que lo reemplaza → la devolución falla: se queda revertido y abre UN caso', async () => {
+    const venueId = await negocio()
+    const { c, contrato, cargo, vivas, sello } = await basicoDevuelto(venueId)
+    const otro = await compraDeBasico(venueId, { replaces: [c.sub.id] })
+    await aprovisionar(venueId, otro.purchaseId)
+    await expect(reconcileHybridInvoice(venueId, otro.purchaseId, otro.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    Object.assign(c.sub, { status: 'canceled' })
+    expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: contrato.id } })).endedAt).not.toBeNull()
+
+    cargo.amount_refunded = 0
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toEqual({ status: 'ENDED' })
+    expect(await sello()).toBeInstanceOf(Date)
+    expect(await vivas()).toEqual([])
+    expect(await casos(venueId)).toEqual([casoDe(c.invoiceId)])
+    // Otra vuelta (el conciliador la vuelve a visitar): el mismo caso, ninguno de más.
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toEqual({ status: 'ENDED' })
+    expect(await casos(venueId)).toHaveLength(1)
+  }, 60_000)
+
+  it('camino 2: devolución → otro plan pagado SIN reemplazarlo → la devolución falla: no se restaura (no hay doble cobertura) y abre UN caso', async () => {
+    const venueId = await negocio()
+    const { c, contrato, cargo, vivas, sello } = await basicoDevuelto(venueId)
+    const otro = await compraDeBasico(venueId)
+    const suyo = await aprovisionar(venueId, otro.purchaseId)
+    await expect(reconcileHybridInvoice(venueId, otro.purchaseId, otro.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: contrato.id } })).endedAt).toBeNull()
+
+    cargo.amount_refunded = 0
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+    expect(await sello()).toBeInstanceOf(Date)
+    expect(await vivas()).toEqual([])
+    expect(await casos(venueId)).toEqual([casoDe(c.invoiceId)])
+    // El otro plan sigue como estaba.
+    expect((await concesiones(suyo.id)).filter(g => !g.revokedAt).map(g => g.featureCode)).toEqual(BASICO)
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+    expect(await casos(venueId)).toHaveLength(1)
+  }, 60_000)
+
+  it('camino 3 (REGRESIÓN): cambio de plan normal, el Básico entregado y luego reemplazado: su factura está cubierta y no abre nada', async () => {
+    const venueId = await negocio()
+    const c = await compraDeBasico(venueId)
+    cobradaHaceDosHoras(c.invoiceId)
+    await aprovisionar(venueId, c.purchaseId)
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    const otro = await compraDeBasico(venueId, { replaces: [c.sub.id] })
+    await aprovisionar(venueId, otro.purchaseId)
+    await expect(reconcileHybridInvoice(venueId, otro.purchaseId, otro.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    Object.assign(c.sub, { status: 'canceled' })
+
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toEqual({ status: 'ENDED' })
+    expect((await prisma.hybridPaymentPeriod.findUniqueOrThrow({ where: { stripeInvoiceId: c.invoiceId } })).revertidoAt).toBeNull()
+    await abrirCasoDeCompraPagadaSinEntregar(venueId, c.purchaseId, 'PRUEBA')
+    expect(await casos(venueId)).toEqual([])
+  }, 60_000)
+
+  it('(REGRESIÓN) una devolución confirmada no abre nada: ni la entrega tras el reemplazo ni el detector', async () => {
+    const venueId = await negocio()
+    const { c } = await basicoDevuelto(venueId)
+    const otro = await compraDeBasico(venueId, { replaces: [c.sub.id] })
+    await aprovisionar(venueId, otro.purchaseId)
+    await expect(reconcileHybridInvoice(venueId, otro.purchaseId, otro.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    Object.assign(c.sub, { status: 'canceled' })
+
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+    await abrirCasoDeCompraPagadaSinEntregar(venueId, c.purchaseId, 'PRUEBA')
+    expect(await casos(venueId)).toEqual([])
+  }, 60_000)
+
+  it('el detector usa la misma regla: la primera factura devuelta entera de una compra que nunca se entregó no abre caso', async () => {
+    const venueId = await negocio()
+    const c = await compraDeBasico(venueId)
+    invoices.get(c.invoiceId).amount_paid = 57884
+    await aprovisionar(venueId, c.purchaseId)
+    const cargo = payments.get(c.invoiceId)![0].payment.charge
+    cargo.amount_refunded = cargo.amount
+    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+    await prisma.hybridPurchase.update({
+      where: { id: c.purchaseId },
+      data: { initialInvoiceId: c.invoiceId, paymentExpiresAt: new Date(Date.now() - 2 * DIA) },
+    })
+    await abrirCasoDeCompraPagadaSinEntregar(venueId, c.purchaseId, 'PRUEBA')
+    expect(await casos(venueId)).toEqual([])
+  }, 60_000)
+})
+
+// Ola r13 (A, Paso 1 de `direccion.md` «Tras la r11»): el webhook del endpoint de planes llega en 2020-03-02 (sin `parent`) y la
+// compra híbrida sólo lee `parent`. El aviso v2 se decide por el `hybridPurchaseId` de la metadata de la factura, sin consultar la base.
+// Si la consulta v2 cae, el evento queda FAILED y lo vuelve a correr `stripe-webhook-reconciliation`: nada se duplica.
+describe('ola r13 (A) · el aviso v2 del webhook en las dos formas de Stripe y el reintento de un evento FAILED', () => {
+  /** La renovación rechazada (factura abierta, primer intento) de una compra de hace un mes, en el Stripe simulado. */
+  async function renovacionRechazada(venueId: string, clasica: boolean) {
+    const ahora = Math.floor(Date.now() / 1000)
+    const c = await compraDeBasico(venueId, { inicio: ahora - 32 * 86400, fin: ahora - 2 * 86400, clasica })
+    expect((await aprovisionar(venueId, c.purchaseId)).planId).toBe(clasica ? null : 'BASICO_2')
+    await reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)
+    const base = invoices.get(c.invoiceId)
+    const factura = {
+      ...base,
+      id: `${c.invoiceId}_r`,
+      status: 'open',
+      amount_remaining: 57884,
+      billing_reason: 'subscription_cycle',
+      attempted: true,
+      attempt_count: 1,
+      hosted_invoice_url: 'https://invoice.stripe.com/i/renovacion',
+      lines: { has_more: false, data: [{ ...base.lines.data[0], period: { start: c.fin, end: c.fin + 30 * 86400 } }] },
+    }
+    invoices.set(factura.id, factura)
+    payments.set(factura.id, [])
+    Object.assign(c.sub, { status: 'past_due', latest_invoice: factura })
+    return { c, factura }
+  }
+  /** La misma factura como la manda el endpoint de planes (2020-03-02): sin `parent`, con `subscription` y la foto de su metadata. */
+  const enFormaVieja = (factura: any, sub: { id: string; metadata: Record<string, string> }) => {
+    const { lines, ...resto } = factura
+    delete resto.parent
+    return {
+      ...resto,
+      subscription: sub.id,
+      subscription_details: { metadata: { ...sub.metadata } },
+      lines: {
+        has_more: false,
+        data: lines.data.map((l: any) => ({
+          subscription_item: l.parent.subscription_item_details.subscription_item,
+          proration: false,
+          period: l.period,
+          quantity: l.quantity,
+          amount: l.amount,
+        })),
+      },
+    }
+  }
+  const evento = (object: unknown) => {
+    const id = unico('evt').replace(/-/g, '')
+    ids.eventos.push(id)
+    return { id, type: 'invoice.payment_failed', data: { object } } as never
+  }
+  const estado = (stripeEventId: string) => prisma.webhookEvent.findUniqueOrThrow({ where: { stripeEventId } })
+  /** Lo que el negocio recibe: la campana (Notification) y el correo (cualquier envío del servicio de correo). */
+  const avisos = async (venueId: string, correos: jest.SpyInstance[]) => ({
+    campana: await prisma.notification.count({ where: { venueId } }),
+    correo: correos.reduce((suma, espia) => suma + espia.mock.calls.length, 0),
+    filas: await prisma.avisoDelPlan.count({ where: { venueId } }),
+  })
+
+  let caida = false
+  let consultasV2 = 0
+  let espias: jest.SpyInstance[] = []
+  beforeEach(() => {
+    caida = false
+    consultasV2 = 0
+    const leer = prisma.hybridContract.findFirst.bind(prisma.hybridContract)
+    // La consulta v2 del aviso: el contrato v2 vivo de la suscripción (`avisarRenovacionFallida`).
+    const esLaV2 = (a: any) => a?.where?.stripeSubscriptionId && a?.where?.planId?.not === null
+    espias = [
+      jest.spyOn(prisma.hybridContract, 'findFirst').mockImplementation((async (a: any) => {
+        if (esLaV2(a)) {
+          consultasV2 += 1
+          if (caida) throw new Error('la consulta v2 cayó')
+        }
+        return leer(a)
+      }) as never),
+      jest.spyOn(emailService, 'sendAvisoDelPlanEmail').mockResolvedValue(true),
+    ]
+  })
+  afterEach(() => espias.forEach(e => e.mockRestore()))
+  const correos = () => espias.slice(1)
+
+  it.each(['vieja (2020-03-02)', 'nueva (basil)'])(
+    'compra híbrida CLÁSICA, forma %s: la consulta v2 cae → FAILED; el reintento sale SUCCESS y no hay ningún aviso de más (como develop)',
+    async forma => {
+      const venueId = await negocio()
+      await equipo(venueId)
+      const { c, factura } = await renovacionRechazada(venueId, true)
+      const objeto = forma.startsWith('vieja') ? enFormaVieja(factura, c.sub) : factura
+      const antes = await avisos(venueId, correos())
+
+      caida = true
+      const ev = evento(objeto) as unknown as { id: string }
+      await expect(handleStripeWebhookEvent(ev as never)).rejects.toThrow('la consulta v2 cayó')
+      expect(await estado(ev.id)).toMatchObject({ status: 'FAILED', retryCount: 1 })
+
+      caida = false
+      await expect(replayStripeWebhookEvent((await estado(ev.id)).id)).resolves.toEqual({ replayed: true })
+      expect(await estado(ev.id)).toMatchObject({ status: 'SUCCESS' })
+      expect(consultasV2).toBe(2)
+      // Develop no manda ningún aviso por el rechazo de una compra híbrida clásica (la compra híbrida maneja el evento sin avisar, y en la
+      // forma vieja el manejador clásico sale en «Subscription not found»): después de correr dos veces, tampoco aquí.
+      expect(await avisos(venueId, correos())).toEqual(antes)
+      expect(antes).toEqual({ campana: 0, correo: 0, filas: 0 })
+    },
+    60_000,
+  )
+
+  it.each(['vieja (2020-03-02)', 'nueva (basil)'])(
+    'contrato v2 (interruptor apagado), forma %s: la consulta v2 cae → FAILED; el reintento manda UN correo «No pudimos cobrar», y Stripe repitiéndolo no manda otro',
+    async forma => {
+      const venueId = await negocio()
+      await equipo(venueId)
+      const { c, factura } = await renovacionRechazada(venueId, false)
+      const objeto = forma.startsWith('vieja') ? enFormaVieja(factura, c.sub) : factura
+
+      caida = true
+      const ev = evento(objeto) as unknown as { id: string }
+      await expect(handleStripeWebhookEvent(ev as never)).rejects.toThrow('la consulta v2 cayó')
+      expect(await estado(ev.id)).toMatchObject({ status: 'FAILED' })
+      expect(await avisos(venueId, correos())).toEqual({ campana: 0, correo: 0, filas: 0 })
+
+      caida = false
+      await replayStripeWebhookEvent((await estado(ev.id)).id)
+      expect(await estado(ev.id)).toMatchObject({ status: 'SUCCESS' })
+      // El aviso v2 es sólo correo (no lleva campana): uno, con su fila ENVIADO.
+      expect(await avisos(venueId, correos())).toEqual({ campana: 0, correo: 1, filas: 1 })
+      expect(await prisma.avisoDelPlan.findFirstOrThrow({ where: { venueId } })).toMatchObject({ tipo: 'COBRO_FALLIDO', estado: 'ENVIADO' })
+
+      // Stripe entrega «al menos una vez»: el mismo rechazo con otro id de evento no manda otro correo (la llave del aviso).
+      await handleStripeWebhookEvent(evento(objeto))
+      expect(await avisos(venueId, correos())).toEqual({ campana: 0, correo: 1, filas: 1 })
+    },
+    60_000,
+  )
+})

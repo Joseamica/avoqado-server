@@ -19,6 +19,7 @@ import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { terminalPaymentService } from '@/services/terminal-payment.service'
 import { processAngelPayWebhook } from '@/services/tpv/angelpay-webhook.service'
 import { recordFastPayment, recordOrderPayment } from '@/services/tpv/payment.tpv.service'
+import { abrirCasosPorDetectores } from '@/services/moneyCases/casosDelVigilante'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { terminalRegistry } from '@/communication/sockets/terminal-registry'
 import { crearFixture, exigir, exigirBaseDesechable, type Fixture } from './webhookCheckpoint.fixture'
@@ -52,6 +53,7 @@ afterEach(async () => {
   jest.restoreAllMocks()
   await prisma.paymentEffect.deleteMany({ where: { venueId: f.venueId } })
   await prisma.activityLog.deleteMany({ where: { venueId: f.venueId } })
+  await prisma.moneyAnomaly.deleteMany({ where: { venueId: f.venueId } })
   await prisma.posSyncIntent.deleteMany({ where: { venueId: f.venueId } })
   await f.limpiar()
   await prisma.customer.deleteMany({ where: { venueId: f.venueId } })
@@ -473,11 +475,13 @@ describe('D10-B · si después la tarjeta SÍ pasó', () => {
     expect(action).toBe('CONFIRMED')
     await exigirLaAlerta(venta.id, solicitud.requestId, efectivo.paymentId, paymentId!, 'UNKNOWN')
     expect(await fila(solicitud.requestId)).toMatchObject({ closedVia: 'webhook' })
-    expect(
-      await prisma.activityLog.count({
+    const confirmadasPorElWebhook = () =>
+      prisma.activityLog.count({
         where: { venueId: f.venueId, action: 'TERMINAL_PAYMENT_CONFIRMED_BY_WEBHOOK', entityId: solicitud.requestId },
-      }),
-    ).toBe(1)
+      })
+    // El asiento se escribe sin esperarlo (`void logAction`): con la base cargada llega después.
+    await f.esperar(async () => (await confirmadasPorElWebhook()) > 0)
+    expect(await confirmadasPorElWebhook()).toBe(1)
   })
 
   it('la historia completa queda en la bitácora: el efectivo sobre la duda y, después, el sobrepago que nombra a la tarjeta', async () => {
@@ -549,7 +553,8 @@ describe('D10-B · si después la tarjeta SÍ pasó', () => {
 /**
  * D7 (encargo a25cd7): la tarjeta que el banco YA aprobó y que llega tarde, después de que la cajera cobró la venta en efectivo.
  *  · Con cuenta: si la cuenta se cerró como «pago completo» (efectivo) y la tarjeta era «partes iguales» o «por producto», antes había
- *    un 400 y el dinero quedaba sin Payment. Ahora se registra y salta el sobrepago de siempre. Una cuenta abierta sigue como hoy.
+ *    un 400 y el dinero quedaba sin Payment. Ahora se registra y salta el sobrepago de siempre. La cuenta abierta:
+ *    `formasDeDividirDistintas.integration.test.ts`.
  *  · Pago rápido: cada `/fast` es su propia venta; toda tarjeta que llega aprobada tarde (≥ 1 min tras su intento) deja `LATE_CARD_RECORDED` (revisar si se
  *    cobró de otra forma). A propósito no se empareja con el efectivo.
  */
@@ -558,6 +563,8 @@ describe('D7 · la tarjeta ya cobrada que llega tarde nunca se pierde', () => {
     prisma.activityLog.findMany({ where: { venueId: f.venueId, entityId: orderId, action: 'SOBREPAGO_DETECTADO' }, take: 10 })
   const tardias = (paymentId: string) =>
     prisma.activityLog.findMany({ where: { venueId: f.venueId, entityId: paymentId, action: 'LATE_CARD_RECORDED' }, take: 10 })
+  const casos = (paymentId: string) =>
+    prisma.moneyAnomaly.findMany({ where: { category: 'LATE_CARD_RECORDED', stripeEventId: `tarjeta-tardia:${paymentId}` }, take: 10 })
 
   it.each(['EQUALPARTS', 'PERPRODUCT'] as const)(
     'cuenta cerrada en efectivo como pago completo y llega la tarjeta de «%s»: se registra, la cuenta sigue pagada y salta el sobrepago',
@@ -583,59 +590,12 @@ describe('D7 · la tarjeta ya cobrada que llega tarde nunca se pierde', () => {
       )
       expect(lista).toHaveLength(2)
       expect(await orden(venta.id)).toMatchObject({ splitType: 'FULLPAYMENT', paymentStatus: 'PAID' })
-      // Se guarda con la forma de la cuenta (no cambia lo que leen la TPV, el POS ni el DASHBOARD) y sin repartir por producto; la
-      // que mandó la terminal queda aparte como evidencia.
-      const guardada = exigir(prisma.payment.findUnique({ where: { id: tarjeta.id }, include: { allocations: true } }))
-      expect(await guardada).toMatchObject({
-        splitType: 'FULLPAYMENT',
-        posRawData: expect.objectContaining({ splitType: 'FULLPAYMENT', splitTypeDeLaTerminal: splitType }),
-      })
-      expect((await guardada).allocations.every(a => a.orderItemId === null)).toBe(true)
+      // Con la forma que eligió el mesero; la cuenta conserva la suya (hz:59bd10f3:D1).
+      expect(tarjeta.splitType).toBe(splitType)
       expect(await f.esperar(async () => (await sobrepagos(venta.id)).length > 0)).toBe(true)
       expect((await sobrepagos(venta.id))[0].data).toMatchObject({ overpaidBy: 100, wasAlreadyPaid: true, paymentId: tarjeta.id })
     },
   )
-
-  it('cuenta ABIERTA por producto y llega una tarjeta de «partes iguales»: sigue como hoy (400); la excepción es sólo para «pago completo»', async () => {
-    const venta = await f.nuevaVenta(100)
-    await prisma.order.update({ where: { id: venta.id }, data: { splitType: 'PERPRODUCT' } })
-    const renglon = await prisma.orderItem.create({
-      data: {
-        orderId: venta.id,
-        productName: 'Producto D7',
-        quantity: 1,
-        unitPrice: new Prisma.Decimal(50),
-        taxAmount: new Prisma.Decimal(0),
-        total: new Prisma.Decimal(50),
-      },
-    })
-    await expect(
-      recordOrderPayment(
-        f.venueId,
-        venta.id,
-        { ...f.registroDeLaTerminal({ attemptId: randomUUID() }), splitType: 'EQUALPARTS', paidProductsId: [renglon.id], amount: 5000 },
-        f.staffId,
-      ),
-    ).rejects.toThrow(/Cannot use EQUALPARTS/)
-    expect(await cobros(venta.id)).toHaveLength(0)
-    expect(renglon.id).toBeTruthy()
-  })
-
-  it('cuenta «pago completo» con un abono parcial (sigue abierta): la tarjeta por producto sigue como hoy (400)', async () => {
-    const venta = await f.nuevaVenta(100)
-    await efectivoDeLaTerminal(venta.id, randomUUID(), { amount: 6000 })
-    expect(await orden(venta.id)).toMatchObject({ splitType: 'FULLPAYMENT' })
-    expect((await orden(venta.id)).paymentStatus).not.toBe('PAID')
-    await expect(
-      recordOrderPayment(
-        f.venueId,
-        venta.id,
-        { ...f.registroDeLaTerminal({ attemptId: randomUUID() }), splitType: 'PERPRODUCT', amount: 4000 },
-        f.staffId,
-      ),
-    ).rejects.toThrow(/Cannot use PERPRODUCT/)
-    expect(await cobros(venta.id)).toHaveLength(1)
-  })
 
   it('reintentar la misma tarjeta tardía con su llave no crea otro cobro', async () => {
     const venta = await f.nuevaVenta(100)
@@ -647,19 +607,14 @@ describe('D7 · la tarjeta ya cobrada que llega tarde nunca se pierde', () => {
     expect(await cobros(venta.id)).toHaveLength(2)
   })
 
-  it('lo que NO es tarjeta ya cobrada sigue rechazado con la forma de dividir equivocada (efectivo y tarjeta no completada)', async () => {
+  it('el efectivo de «partes iguales» que llega a una cuenta ya pagada también se registra: ya está en el cajón', async () => {
     const venta = await f.nuevaVenta(100)
     await efectivoDeLaTerminal(venta.id)
-    await expect(efectivoDeLaTerminal(venta.id, randomUUID(), { splitType: 'EQUALPARTS' })).rejects.toThrow(/Cannot use EQUALPARTS/)
-    await expect(
-      recordOrderPayment(
-        f.venueId,
-        venta.id,
-        { ...f.registroDeLaTerminal({ attemptId: randomUUID() }), splitType: 'EQUALPARTS', status: 'FAILED' },
-        f.staffId,
-      ),
-    ).rejects.toThrow(/Cannot use EQUALPARTS/)
-    expect(await cobros(venta.id)).toHaveLength(1)
+    const tardio = await efectivoDeLaTerminal(venta.id, randomUUID(), { splitType: 'EQUALPARTS', amount: 5000 })
+    expect(tardio.status).toBe('COMPLETED')
+    expect(await cobros(venta.id)).toHaveLength(2)
+    expect(await orden(venta.id)).toMatchObject({ splitType: 'FULLPAYMENT', paymentStatus: 'PAID' })
+    expect(await f.esperar(async () => (await sobrepagos(venta.id)).length > 0)).toBe(true)
   })
 
   describe('Pago rápido', () => {
@@ -696,6 +651,13 @@ describe('D7 · la tarjeta ya cobrada que llega tarde nunca se pierde', () => {
       // La hora del intento queda con la tarjeta: es lo que deja repetir el aviso tras un reinicio.
       const guardada = await exigir(prisma.payment.findUnique({ where: { id: tarjeta.id } }))
       expect(guardada.processorData).toMatchObject({ intentoAbiertoEn: expect.any(Number) })
+      // Y abre UN caso en la bandeja de casos de dinero, con su negocio, monto (tarjeta + propina), responsable y plazo.
+      const [caso, ...otrosCasos] = await casos(tarjeta.id)
+      expect(otrosCasos).toEqual([])
+      expect(caso).toMatchObject({ venueId: f.venueId, owner: 'Avoqado', resolvedAt: null })
+      expect(caso.amount?.toFixed(2)).toBe(new Prisma.Decimal(tarjeta.amount).plus(tarjeta.tipAmount ?? 0).toFixed(2))
+      expect(caso.dueAt).not.toBeNull()
+      expect(caso.expectedState).toMatchObject({ orderId: tarjeta.orderId })
     })
 
     it('sin aviso: TPV vieja (sin la hora del intento), registro a tiempo, efectivo, u hora ilegible (que tampoco tumba el cobro)', async () => {
@@ -716,6 +678,7 @@ describe('D7 · la tarjeta ya cobrada que llega tarde nunca se pierde', () => {
       for (const p of [vieja, aTiempo, ilegible, efectivo]) {
         expect(p.status).toBe('COMPLETED')
         expect(await tardias(p.id)).toEqual([])
+        expect(await casos(p.id)).toEqual([])
       }
       expect(gritos('🚨 [Tarjeta tardía]')).toEqual([])
     })
@@ -725,6 +688,7 @@ describe('D7 · la tarjeta ya cobrada que llega tarde nunca se pierde', () => {
       const tarjeta = await recordFastPayment(f.venueId, registro, f.staffId)
       expect(await f.esperar(async () => (await tardias(tarjeta.id)).length > 0)).toBe(true)
       await prisma.activityLog.deleteMany({ where: { venueId: f.venueId, action: 'LATE_CARD_RECORDED' } }) // «murió antes»
+      await prisma.moneyAnomaly.deleteMany({ where: { venueId: f.venueId } })
 
       const otra = await recordFastPayment(f.venueId, { ...registro }, f.staffId)
       expect(otra.id).toBe(tarjeta.id)
@@ -732,6 +696,37 @@ describe('D7 · la tarjeta ya cobrada que llega tarde nunca se pierde', () => {
       await recordFastPayment(f.venueId, { ...registro }, f.staffId)
       await darleTiempoAlRastro()
       expect(await tardias(tarjeta.id)).toHaveLength(1)
+      expect(await casos(tarjeta.id)).toHaveLength(1)
+    })
+
+    it('el aviso ya estaba sin caso (servidor de antes de la bandeja, o la bandeja falló): el reintento con su llave abre el caso, UNO', async () => {
+      const registro = { ...f.registroDeLaTerminal({ attemptId: randomUUID() }), edadDelIntentoMs: 5 * 60_000 }
+      const tarjeta = await recordFastPayment(f.venueId, registro, f.staffId)
+      expect(await f.esperar(async () => (await casos(tarjeta.id)).length > 0)).toBe(true)
+      await prisma.moneyAnomaly.deleteMany({ where: { venueId: f.venueId } }) // «el aviso quedó, el caso no»
+
+      await recordFastPayment(f.venueId, { ...registro }, f.staffId)
+      expect(await f.esperar(async () => (await casos(tarjeta.id)).length > 0)).toBe(true)
+      await recordFastPayment(f.venueId, { ...registro }, f.staffId)
+      await darleTiempoAlRastro()
+      expect(await tardias(tarjeta.id)).toHaveLength(1)
+      expect(await casos(tarjeta.id)).toHaveLength(1)
+      expect(gritos('🚨 [Tarjeta tardía]')).toHaveLength(1)
+    })
+
+    it('el aviso quedó sin caso y la TPV ya no reintenta: el vigilante lo abre desde el aviso, UNO, aunque corra dos veces', async () => {
+      const tarjeta = await tarjetaRapida({ edadDelIntentoMs: 5 * 60_000 })
+      expect(await f.esperar(async () => (await casos(tarjeta.id)).length > 0)).toBe(true)
+      await prisma.moneyAnomaly.deleteMany({ where: { venueId: f.venueId } }) // «la bandeja falló y nadie reintentó»
+
+      await abrirCasosPorDetectores([])
+      await abrirCasosPorDetectores([])
+
+      const [caso, ...otros] = await casos(tarjeta.id)
+      expect(otros).toEqual([])
+      expect(caso).toMatchObject({ venueId: f.venueId, owner: 'Avoqado', resolvedAt: null })
+      expect(caso.amount?.toFixed(2)).toBe(new Prisma.Decimal(tarjeta.amount).plus(tarjeta.tipAmount ?? 0).toFixed(2))
+      expect(caso.expectedState).toMatchObject({ orderId: tarjeta.orderId })
     })
 
     it('el primer registro entró en vivo sin edad y la libreta lo reenvía con su llave trayendo la edad: UN aviso', async () => {

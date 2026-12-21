@@ -26,6 +26,7 @@ import {
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { MOTIVO_MODALIDAD_NO_PERMITIDA } from '@/services/fiscal/saldoFiscal'
 import { CAMPOS_DE_LA_REGLA, facturaDeLaVenta, FACTURAS_QUE_CUENTAN_DE_LA_VENTA } from '@/services/fiscal/facturaDeLaVenta'
+import { formaDeLaApp } from '@/services/fiscal/formaDePagoComprobada.service'
 import { motivosQueCierranElQr } from '@/services/fiscal/autofacturaDelTicket'
 
 /**
@@ -494,12 +495,72 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
     },
   )
 
+  // ─── Productos que salen con la clave genérica del SAT (hz:0f68e878:D1, opción C: nada se pone solo) ──────────────────────
+  //
+  // Lectura. Herramienta propia y no un campo de `cfdi_status` (Codex r7 #2): si este conteo se queda sin plazo, sólo falla él, y el
+  // estado de las facturas no se pierde. El mismo dato que el aviso de Facturación del dashboard (`productosSinClaveSat`).
+  server.tool(
+    'products_with_generic_sat_key',
+    "How many ACTIVE MENU products go out with the generic SAT key 01010101 «No existe en el catálogo» on a customer's own invoice (CFDI): no key of their own nor of their category, in a business type whose factory key is the generic one (a restaurant's is 90101500), or 01010101 saved by hand. The global invoice always uses 01010101 and is not what this counts. `total` and `porSucursal`; with venueId, also `enSuFicha` (those with 01010101 written on their own product page, which wins over the category: fixed on each product's page, or on its family's page for a variant such as a size; up to 5 by name), the `categorias` with the most products that inherit it (top 5: fixed once in Menú › Categorías, default SAT key) and the key the venue's business type usually uses (`sugerencia`, only a suggestion). Nothing is set automatically. Not counted: sales without products («Pago rápido», invoiced with 01010101), «Otro importe» lines (invoiced with the business type's factory key) and archived or inactive products. Only venues where you can view invoices and invoicing (CFDI) is active.",
+    {
+      venueId: z
+        .string()
+        .optional()
+        .describe('Focus one venue (must be in your scope) for the detail; omit for the count of all your venues'),
+    },
+    async ({ venueId }) => {
+      guard.venueFilter(venueId)
+      if (venueId) guard.requirePermission('cfdi:view', venueId)
+      // Igual que `cfdi_status`: la facturación es de paga y el MCP no la salta.
+      const entitled = await venuesWithFeatureAccess(scope.allowedVenueIds, 'CFDI')
+      if (venueId && !entitled.has(venueId)) {
+        return text({
+          ok: false,
+          planRequired: true,
+          feature: 'CFDI',
+          error: 'CFDI (facturación) no está activo en este local. Requiere la feature CFDI o un plan Avoqado activo.',
+        })
+      }
+      const venueIds = venueId
+        ? [venueId]
+        : [...entitled].filter(v => {
+            const access = scope.perVenueAccess.get(v)
+            return access && hasPermission(access, 'cfdi:view')
+          })
+      if (venueIds.length === 0) {
+        return text({ ok: false, planRequired: true, feature: 'CFDI', error: 'Ninguno de tus locales tiene CFDI (facturación) activo.' })
+      }
+      const nota =
+        'Es la clave de la factura de un cliente; la factura global siempre usa 01010101. Sólo productos activos del menú. No cuenta ventas sin productos («Pago rápido»: salen con 01010101), renglones de «Otro importe» (salen con la clave de fábrica del giro: 01010101, salvo restaurante) ni productos archivados o inactivos (p. ej. de delivery sin ligar). La clave escrita en la ficha de un producto gana a la de su categoría (en una variante, como una talla, se cambia en la ficha de su familia). Nada se pone solo.'
+      // Import perezoso, como los de arriba. Con venueId, el detalle en UNA foto para que el total y el detalle cuadren (Codex r5 #2);
+      // sin venueId, UNA consulta agrupada para todas las sucursales del alcance.
+      const { conteoSinClaveSatPorSucursal, productosSinClaveSat } = await import('@/services/fiscal/productosSinClaveSat')
+      if (venueId) {
+        const d = await productosSinClaveSat(venueId)
+        return text({
+          total: d.total,
+          porSucursal: [{ venueId, total: d.total }],
+          enSuFicha: d.enSuFicha,
+          categorias: d.categorias,
+          sugerencia: d.sugerencia,
+          nota,
+        })
+      }
+      const porSucursal = await conteoSinClaveSatPorSucursal(venueIds)
+      return text({
+        total: [...porSucursal.values()].reduce((a, n) => a + n, 0),
+        porSucursal: [...porSucursal].map(([vId, total]) => ({ venueId: vId, total })),
+        nota,
+      })
+    },
+  )
+
   // ─── ¿Esta venta ya está facturada? (28-oct-2026, «Nueva factura» en Facturas del dashboard) ──────────────────────────────
   //
   // Lectura. La regla es la del candado de emisión (`facturaDeLaVenta.ts`), la misma que marca el buscador del dashboard.
   server.tool(
     'order_invoice_status',
-    'Is this sale already invoiced (CFDI)? Find ONE sale by its human order number (e.g. ORD-5454) or its internal id and say whether it already has its own invoice. `estado`: VIGENTE = it has a current individual invoice (issuing another one is refused); EN_CANCELACION = the cancellation of its invoice was requested and only a new issuing attempt confirms with the SAT whether it can be invoiced again; SIN_FACTURA = no current individual invoice (being inside a global invoice does not prevent invoicing it). When there is an invoice it returns its folio, UUID, recipient and total in pesos. Only venues where you can view invoices and invoicing (CFDI) is active. If several sales match, ask which venue or sale; never pick the newest automatically.',
+    "Is this sale already invoiced (CFDI)? Find ONE sale by its human order number (e.g. ORD-5454) or its internal id and say whether it already has its own invoice. `estado`: VIGENTE = it has a current individual invoice (issuing another one is refused); EN_CANCELACION = the cancellation of its invoice was requested and only a new issuing attempt confirms with the SAT whether it can be invoiced again; SIN_FACTURA = no current individual invoice (being inside a global invoice does not prevent invoicing it). When there is an invoice it returns its folio, UUID, recipient and total in pesos. Only venues where you can view invoices and invoicing (CFDI) is active. If several sales match, ask which venue or sale; never pick the newest automatically. `factura.formaDePago`: the SAT payment method the current invoice actually carries. `pagadoEnApp`: when a delivery app (Rappi, Uber Eats, DiDi Food) charged the sale, the SAT payment method a NEW invoice or a replacement of this sale would carry — 31 «Intermediario de pagos» by default; 04 or 28 once the owner verified the card with the customer's receipt (that change is made in the dashboard, Facturar or Sustituir). When it differs from the current invoice, `pagadoEnApp.aviso` says so: the current invoice does not change until it is replaced.",
     {
       venueId: z.string().optional().describe('Focus one venue (must be in your scope); ask for it when several sales match'),
       orderNumber: z.string().optional().describe('The human order number shown on receipts/screens (e.g. ORD-5454) — case-insensitive'),
@@ -560,6 +621,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
               receptorRfc: true,
               totalCents: true,
               stampedAt: true,
+              formaPago: true,
             },
           },
         },
@@ -599,6 +661,8 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           'La cancelación de su factura está pedida. Si el SAT ya la aceptó, se puede volver a facturar: al intentarlo, el sistema lo confirma.',
         SIN_FACTURA: 'La venta no tiene factura individual vigente: se puede facturar desde Facturas › Nueva factura o desde Pedidos.',
       }[estado]
+      // hz:9509ef76:D2: con qué forma sale la factura de lo que cobró una app (sólo lectura; cambiarla pide el comprobante y va en el panel).
+      const app = await formaDeLaApp(venta.venueId, venta.id)
       return text({
         found: true,
         orderId: venta.id,
@@ -619,6 +683,20 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
               receptorRfc: factura.receptorRfc,
               totalMxn: (factura.totalCents ?? 0) / 100,
               timbrada: factura.stampedAt ? formatInTimeZone(factura.stampedAt, tz, 'yyyy-MM-dd HH:mm') : null,
+              formaDePago: factura.formaPago ?? null,
+            }
+          : null,
+        // Codex código r1 #5: la de la PRÓXIMA factura (o la sustituta); la vigente no cambia hasta sustituirla.
+        pagadoEnApp: app
+          ? {
+              app: app.app,
+              formaDePago: app.clave,
+              nombre: { '04': 'Tarjeta de crédito', '28': 'Tarjeta de débito', '31': 'Intermediario de pagos' }[app.clave] ?? app.clave,
+              ...(factura?.formaPago && factura.formaPago !== app.clave
+                ? {
+                    aviso: `La factura vigente salió con ${factura.formaPago}. Para que diga ${app.clave} hay que sustituirla en Facturas.`,
+                  }
+                : {}),
             }
           : null,
       })

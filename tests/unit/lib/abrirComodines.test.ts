@@ -5,7 +5,14 @@
  */
 import { StaffRole } from '@prisma/client'
 import { expandWildcards } from '@/lib/permissions'
-import { abrirComodines, efectivosDeFila, listaDeLaTpv, permisosConocidos, type FilaDeRol } from '@/lib/permisosDelRol'
+import {
+  abrirComodines,
+  conNombresViejosDeLaTerminal,
+  efectivosDeFila,
+  listaDeLaTpv,
+  permisosConocidos,
+  type FilaDeRol,
+} from '@/lib/permisosDelRol'
 
 const exacta = (exactPermissions: string[]): FilaDeRol => ({
   permissions: [],
@@ -85,10 +92,12 @@ describe('listaDeLaTpv', () => {
   })
 
   it('los nombres que piden las versiones admitidas de la TPV llegan literales', () => {
+    // Lo que la ruta le manda a la terminal: la lista y, desde 4d, el nombre viejo de la cortesía si trae `orders:comp`.
+    const aLaTpv = (role: StaffRole, fila: FilaDeRol) => conNombresViejosDeLaTerminal(listaDeLaTpv(role, fila))
     for (const nombre of NOMBRES_DE_LA_TPV) {
       const accion = nombre.split(':')[1]
-      expect(listaDeLaTpv(StaffRole.WAITER, exacta([`*:${accion}`]))).toContain(nombre)
+      expect(aLaTpv(StaffRole.WAITER, exacta([`*:${accion}`]))).toContain(nombre)
     }
-    expect(listaDeLaTpv(StaffRole.OWNER, exacta(['*:*']))).toEqual(expect.arrayContaining(NOMBRES_DE_LA_TPV))
+    expect(aLaTpv(StaffRole.OWNER, exacta(['*:*']))).toEqual(expect.arrayContaining(NOMBRES_DE_LA_TPV))
   })
 })

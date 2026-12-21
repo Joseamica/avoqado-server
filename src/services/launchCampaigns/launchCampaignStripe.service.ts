@@ -18,6 +18,7 @@ import { ConflictError, NotFoundError } from '../../errors/AppError'
 import { logAction } from '../dashboard/activity-log.service'
 import { planLookupKey, stripeAfirmaQueNoExiste } from '../stripe.service'
 import { ofertaVigente, precioDeLaOferta, tomarCandadoDeLaOferta, versionQueCobra, type PlanPagado } from '../billing/planOffer'
+import { planDeLaOferta } from '../billing/planOfferV2'
 import { computeCouponAmountOff, ivaBreakdownIsExact, promoPeriodTotalCents, splitIvaInclusive } from './launchOfferMath'
 import { LAUNCH_CAMPAIGN_SELECT, LaunchCampaignRow } from './launchCampaign.service'
 import { priceTransaction } from './hybridProduct'
@@ -200,9 +201,10 @@ async function ofertaParaActivar(db: Prisma.TransactionClient | typeof prisma, p
     )
   }
   const vigente = await ofertaVigente(db)
-  if (!vigente.definition[planTier].onSale) {
+  const plan = planDeLaOferta(vigente.definition, planTier)
+  if (plan.estado !== 'EN_VENTA') {
     throw new ConflictError(
-      `El plan ${vigente.definition[planTier].displayName} no está a la venta. Ponlo a la venta en «Planes» antes de activar esta campaña.`,
+      `El plan ${plan.displayName} no está a la venta. Ponlo a la venta en «Planes» antes de activar esta campaña.`,
       'PLAN_NOT_ON_SALE',
       { planTier },
     )

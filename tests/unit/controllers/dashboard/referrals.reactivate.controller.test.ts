@@ -111,6 +111,7 @@ describe('generateCustomerCodeHandler', () => {
     p.customer.findUnique.mockResolvedValueOnce({
       id: 'cust-1',
       venueId: 'venue-1',
+      active: true,
       referralCode: null,
       firstName: 'Ana',
       lastName: null,
@@ -126,7 +127,7 @@ describe('generateCustomerCodeHandler', () => {
     await generateCustomerCodeHandler(req, res, jest.fn() as unknown as NextFunction)
 
     expect(p.customer.updateMany).toHaveBeenCalledWith({
-      where: { id: 'cust-1', referralCode: null },
+      where: { id: 'cust-1', referralCode: null, active: true },
       data: { referralCode: 'NUEVO-123' },
     })
     expect(p.customer.update).not.toHaveBeenCalled()
@@ -142,5 +143,26 @@ describe('generateCustomerCodeHandler', () => {
 
     expect(p.customer.update).not.toHaveBeenCalled()
     expect(res.json).toHaveBeenCalledWith({ referralCode: 'DEL-REPARTO-9' })
+  })
+
+  // hz:575c6f3a:D1: una ficha eliminada soltó su código; no se le emite otro.
+  it('a una ficha eliminada no le da código', async () => {
+    p.customer.findUnique.mockReset()
+    p.customer.findUnique.mockResolvedValueOnce({
+      id: 'cust-1',
+      venueId: 'venue-1',
+      active: false,
+      referralCode: null,
+      firstName: 'Ana',
+      lastName: null,
+      venue: { name: 'Mi Negocio' },
+    })
+    p.customer.updateMany.mockClear()
+    const res = makeRes()
+
+    await generateCustomerCodeHandler(req, res, jest.fn() as unknown as NextFunction)
+
+    expect(res.status).toHaveBeenCalledWith(404)
+    expect(p.customer.updateMany).not.toHaveBeenCalled()
   })
 })

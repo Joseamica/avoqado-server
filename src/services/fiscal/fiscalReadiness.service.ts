@@ -165,12 +165,12 @@ export function assembleReadiness(
   // 4. Código postal del local (lugar de expedición / receptor de nómina).
   checks.push(
     input.venueZipCode
-      ? { key: 'cp', label: 'Código postal del local', status: 'ok', detail: `CP ${input.venueZipCode}.` }
+      ? { key: 'cp', label: 'Código postal de la sucursal', status: 'ok', detail: `CP ${input.venueZipCode}.` }
       : {
           key: 'cp',
-          label: 'Código postal del local',
+          label: 'Código postal de la sucursal',
           status: 'warn',
-          detail: 'Captura el código postal del local; sin él los recibos de nómina usan 00000.',
+          detail: 'Captura el código postal de la sucursal; sin él los recibos de nómina usan 00000.',
         },
   )
 

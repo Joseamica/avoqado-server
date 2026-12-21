@@ -23,7 +23,7 @@ async function resolveStaffVenueId(venueId: string, userId: string): Promise<str
     where: { staffId_venueId: { staffId: userId, venueId } },
     select: { id: true },
   })
-  if (!sv) throw new Error('Staff no encontrado en este venue')
+  if (!sv) throw new Error('Staff no encontrado en esta sucursal')
   return sv.id
 }
 
@@ -64,7 +64,7 @@ export const getBalance = async (req: Request, res: Response, next: NextFunction
 export const sellPack = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, packId } = req.params
-    const { customerId, note, deliveryKey, saleProof, cobradoEnOrden } = req.body
+    const { customerId, note, deliveryKey, saleProof, cobradoEnOrden, soldByStaffId } = req.body
 
     if (!customerId) {
       return res.status(400).json({ success: false, message: 'customerId es requerido' })
@@ -81,8 +81,8 @@ export const sellPack = async (req: Request, res: Response, next: NextFunction) 
 
     const staffVenueId = await resolveStaffVenueId(venueId, req.authContext?.userId || '')
     // El monto ya NO viaja en el body: lo pone el servidor con el precio de lista.
-    // Para una venta con descuento real está el otro carril — se registra el cobro y
-    // se acredita con `fulfillCreditPackPurchaseFromPayment`, que toma el monto del cobro.
+    // Para una venta con descuento real está el otro carril: el paquete va como renglón de la
+    // cuenta y se entrega al cobrarla (`creditPacksOnPaidOrder`), con el importe de ese renglón.
     // La foto sólo cuenta con llave: sin llave, un reintento crearía otra compra por lo vendido hace días.
     const foto = deliveryKey ? leerFotoDelPaquete(saleProof) : null
     const purchase = await creditPackService.sellPackInPerson(venueId, packId, customerId, staffVenueId, {
@@ -90,6 +90,8 @@ export const sellPack = async (req: Request, res: Response, next: NextFunction) 
       deliveryKey,
       foto,
       cobradoEnOrden,
+      // hz:1f4cd856:D1: opcional, sólo un registro. Uno ilegible se ignora en vez de un 400: no puede atorar un paquete ya cobrado.
+      soldByStaffId: typeof soldByStaffId === 'string' && /^[\w-]{1,64}$/.test(soldByStaffId) ? soldByStaffId : undefined,
     })
     return res.status(201).json({ success: true, purchase })
   } catch (error) {

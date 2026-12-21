@@ -1,6 +1,5 @@
 import type { PermissionSet, StaffRole } from '@prisma/client'
-import { resolvePermissions } from './permissions'
-import { efectivosDeFila, type FilaDeRol } from './permisosDelRol'
+import { efectivosDeFila, SIN_PERMISOS, type FilaDeRol } from './permisosDelRol'
 
 /**
  * Resolves effective permissions for a staff member.
@@ -21,8 +20,9 @@ export function getEffectivePermissions(
  * Los permisos EFECTIVOS de una persona en un local, ya resueltos.
  *
  * Es la regla completa en un solo lugar: si tiene un Conjunto de Permisos
- * asignado, mandan sus permisos; si no, los del rol con lo que el local le
- * agregó y le quitó. En los dos casos se expanden las dependencias implícitas.
+ * asignado, manda su lista TAL CUAL (lista exacta, hz:58b9ff48:D2: sin sumarle
+ * dependencias que el dueño no ve marcadas); si no, la del puesto (`efectivosDeFila`).
+ * Vacío viaja como `SIN_PERMISOS`: las apps leen `[]` como «el servidor no mandó lista».
  *
  * 🔴 Existe porque la MISMA regla estaba escrita tres veces —el middleware de
  * autorización, el endpoint de la terminal y el login móvil— y la del login
@@ -38,7 +38,10 @@ export function resolveStaffVenuePermissions(
   filaDelRol?: FilaDeRol | null,
 ): string[] {
   if (staffVenue.permissionSetId && staffVenue.permissionSet) {
-    return Array.from(resolvePermissions(staffVenue.permissionSet.permissions))
+    const lista = staffVenue.permissionSet.permissions
+    // `*:*` ya lo concede todo; junto a otros comodines, la marca blanca dejaría pasar el suelto (Codex código r2 #3, hz:58b9ff48:D2).
+    if (lista.includes('*:*')) return ['*:*']
+    return lista.length > 0 ? [...lista] : [SIN_PERMISOS]
   }
 
   return efectivosDeFila(staffVenue.role, filaDelRol)

@@ -9,6 +9,7 @@ import {
   resetVenuePlanSnapshotsForTests,
 } from '@/services/customer-display/venuePlanSnapshot'
 import { readEntitlements } from '@/services/customer-display/customerDisplayDesign.service'
+import { fingerprintOf } from '@/services/customer-display/canonicalHash'
 
 jest.mock('@/services/access/basePlan.service', () => ({
   getVenuePlanInfo: jest.fn(),
@@ -174,6 +175,31 @@ describe('planFingerprintPart — la parte ESTABLE del plan (R2)', () => {
     expect(planFingerprintPart(otraHora)).toEqual(planFingerprintPart(base))
     expect(planFingerprintPart(otroOrden)).toEqual(planFingerprintPart(base))
     expect(planFingerprintPart(conCodigoNuevo)).not.toEqual(planFingerprintPart(base))
+  })
+
+  it('A7: con una v2 el plan, su nombre, la escalera y el plan de cada función entran a la huella; con la v1 la huella no cambia', () => {
+    const base = {
+      planInfo: { tier: 'PRO' as const, grandfathered: false, exempt: false },
+      grants: { CUSTOMER_DISPLAY_PROMOS: true, PROMOTIONS: true },
+      entitlements: { slides: true, promotionCards: true },
+      calculadoEn: 0,
+    }
+    const huella = (planInfo: object) =>
+      fingerprintOf(planFingerprintPart({ ...base, planInfo: { ...base.planInfo, ...planInfo } } as never))
+    const v2 = {
+      planId: 'PRO',
+      planName: 'Pro',
+      planLadder: [
+        { id: 'FREE', nombre: 'Gratis', rango: 0 },
+        { id: 'PRO', nombre: 'Pro', rango: 2 },
+      ],
+      planFeaturePlans: { RESERVATIONS: 'PRO', LOYALTY_PROGRAM: 'PRO' },
+    }
+    expect(huella({ planId: undefined, planName: undefined })).toBe(huella({}))
+    expect(huella(v2)).not.toBe(huella({}))
+    expect(huella({ ...v2, planName: 'Pro Max' })).not.toBe(huella(v2))
+    expect(huella({ ...v2, planFeaturePlans: { LOYALTY_PROGRAM: 'PRO', RESERVATIONS: 'PRO' } })).toBe(huella(v2))
+    expect(huella({ ...v2, planFeaturePlans: { RESERVATIONS: 'BASICO_2', LOYALTY_PROGRAM: 'PRO' } })).not.toBe(huella(v2))
   })
 
   it('un plan sin los campos nuevos (doble viejo, o servidor a medio desplegar) no truena', async () => {

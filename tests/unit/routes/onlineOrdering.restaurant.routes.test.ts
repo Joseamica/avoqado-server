@@ -22,17 +22,24 @@ jest.mock('@/middlewares/validation', () => ({
 }))
 jest.mock('@/middlewares/checkPermission.middleware', () => ({
   __esModule: true,
-  checkPermission: (perm: string) => (req: any, res: any, next: any) => {
-    req.perms = [...(req.perms ?? []), perm]
-    // Con `x-test-permisos` decide el `hasPermission` REAL para un rol a la medida (VIEWER + esa lista): 403 si no alcanza.
-    const lista = req.headers['x-test-permisos']
-    if (typeof lista === 'string') {
-      const { hasPermission } = jest.requireActual('@/lib/permissions')
-      if (!hasPermission('VIEWER', lista.split(',').filter(Boolean), perm))
-        return res.status(403).json({ error: 'Forbidden', required: perm })
-    }
-    next()
-  },
+  checkPermission:
+    (perm: string, opciones: any = {}) =>
+    async (req: any, res: any, next: any) => {
+      req.perms = [...(req.perms ?? []), perm]
+      // Con `x-test-permisos` decide el `hasPermission` REAL para un rol a la medida (VIEWER + esa lista): 403 si no alcanza.
+      const lista = req.headers['x-test-permisos']
+      if (typeof lista === 'string') {
+        const { hasPermission } = jest.requireActual('@/lib/permissions')
+        const permisos = lista.split(',').filter(Boolean)
+        // hz:1c2e2347:D5: el `otroPermiso` de la ruta, como el middleware real (su `basta` es el de la ruta, sin simular).
+        const otro = opciones.otroPermiso
+        const bastaOtro = async () =>
+          !!otro && hasPermission('VIEWER', permisos, otro.permiso) && (await otro.basta(req, req.params.venueId))
+        if (!hasPermission('VIEWER', permisos, perm) && !(await bastaOtro()))
+          return res.status(403).json({ error: 'Forbidden', required: perm })
+      }
+      next()
+    },
 }))
 jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({
   __esModule: true,
@@ -108,21 +115,54 @@ const P = '/d/venues/v1/online-ordering'
 describe('API del restaurante: permiso, candado de plan y esquema por ruta', () => {
   it('cancelar exige orders:cancel-unpaid en las apps (R15)', async () => {
     const r = await request(app).post(`${M}/ord1/cancel`)
-    expect(r.body).toEqual({ perms: ['orders:cancel-unpaid'], plans: [], schemas: ['orderActionSchema'] })
+    // Permisos 4e-1 (hz:1c2e2347:D7): el POS acepta además el PIN de un gerente (`autorizacion`); sin él, el mismo permiso.
+    expect(r.body).toEqual({ perms: ['orders:cancel-unpaid'], plans: [], schemas: ['accionConPinSchema'] })
   })
 
   it('aceptar, rechazar, listo, entregado e imprimir usan orders:update, sin candado de plan, cada una con su esquema', async () => {
+    // Permisos 4e-1 (hz:1c2e2347:D7): en el POS los seis aceptan el PIN de un gerente (`autorizacion`); sin él, el mismo permiso.
     const casos: Array<[string, string]> = [
-      ['ord1/accept', 'acceptSchema'],
-      ['ord1/reject', 'rejectSchema'],
-      ['ord1/ready', 'orderActionSchema'],
-      ['ord1/delivered', 'orderActionSchema'],
-      ['ord1/print/claim', 'orderActionSchema'],
-      ['ord1/print/confirm', 'orderActionSchema'],
+      ['ord1/accept', 'acceptConPinSchema'],
+      ['ord1/reject', 'rejectConPinSchema'],
+      ['ord1/ready', 'accionConPinSchema'],
+      ['ord1/delivered', 'accionConPinSchema'],
+      ['ord1/print/claim', 'accionConPinSchema'],
+      ['ord1/print/confirm', 'accionConPinSchema'],
     ]
     for (const [path, schema] of casos) {
       const r = await request(app).post(`${M}/${path}`)
       expect({ path, ...r.body }).toEqual({ path, perms: ['orders:update'], plans: [], schemas: [schema] })
+    }
+  })
+
+  it('hz:1c2e2347:D5: la cajera que cobra sin «orders:update» imprime la comanda de un pedido YA PAGADO, en el POS y en la TPV', async () => {
+    prismaMock.onlineOrder.count.mockResolvedValue(1)
+    for (const base of [M, T]) {
+      for (const path of ['ord1/print/claim', 'ord1/print/confirm']) {
+        const r = await request(app).post(`${base}/${path}`).set('x-test-permisos', 'payments:create')
+        expect({ base, path, status: r.status }).toEqual({ base, path, status: 200 })
+      }
+    }
+    // La pregunta es por ESTE pedido de ESTA sucursal y por la cuenta saldada.
+    const { CUENTA_SALDADA } = jest.requireActual('@/services/shared/cuentaCancelada')
+    expect(prismaMock.onlineOrder.count).toHaveBeenCalledWith({ where: { venueId: 'v1', orderId: 'ord1', order: CUENTA_SALDADA } })
+  })
+
+  it('hz:1c2e2347:D5: si el pedido NO está pagado, poder cobrar no alcanza; ver los pedidos tampoco; aceptar sigue con orders:update', async () => {
+    prismaMock.onlineOrder.count.mockResolvedValue(0)
+    for (const base of [M, T]) {
+      for (const path of ['ord1/print/claim', 'ord1/print/confirm']) {
+        const cobrar = await request(app).post(`${base}/${path}`).set('x-test-permisos', 'payments:create')
+        expect({ base, path, status: cobrar.status }).toEqual({ base, path, status: 403 })
+      }
+      prismaMock.onlineOrder.count.mockResolvedValue(1)
+      for (const path of ['ord1/print/claim', 'ord1/print/confirm']) {
+        const ver = await request(app).post(`${base}/${path}`).set('x-test-permisos', 'orders:read')
+        expect({ base, path, status: ver.status }).toEqual({ base, path, status: 403 })
+      }
+      const aceptar = await request(app).post(`${base}/ord1/accept`).set('x-test-permisos', 'payments:create')
+      expect({ base, status: aceptar.status }).toEqual({ base, status: 403 })
+      prismaMock.onlineOrder.count.mockResolvedValue(0)
     }
   })
 
@@ -151,9 +191,10 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
     const casos: Array<['get' | 'post', string, string, string]> = [
       ['get', 'to-pay', 'orders:read', 'toPaySchema'],
       ['post', 'ord1/accept', 'orders:update', 'acceptSchema'],
-      ['post', 'ord1/ready', 'orders:update', 'orderActionSchema'],
-      ['post', 'ord1/delivered', 'orders:update', 'orderActionSchema'],
-      ['post', 'ord1/cancel', 'orders:cancel-unpaid', 'orderActionSchema'],
+      // 4d-2: los tres aceptan el PIN de un gerente (`autorizacion`); sin él, los mismos permisos.
+      ['post', 'ord1/ready', 'orders:update', 'accionConPinSchema'],
+      ['post', 'ord1/delivered', 'orders:update', 'accionConPinSchema'],
+      ['post', 'ord1/cancel', 'orders:cancel-unpaid', 'accionConPinSchema'],
       ['post', 'ord1/print/claim', 'orders:update', 'orderActionSchema'],
       ['post', 'ord1/print/confirm', 'orders:update', 'orderActionSchema'],
     ]
@@ -203,9 +244,10 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
   })
 
   it('F12 4b: «Ya llegó» en el POS y en la TPV pide payments:create Y orders:update (los de cobrar un folio), con yaLlegoSchema y sin plan', async () => {
-    const esperado = { perms: ['payments:create', 'orders:update'], plans: [], schemas: ['yaLlegoSchema'] }
-    expect((await request(app).post(`${M}/guardados/g1/ya-llego`)).body).toEqual(esperado)
-    expect((await request(app).post(`${T}/guardados/g1/ya-llego`)).body).toEqual(esperado)
+    const esperado = { perms: ['payments:create', 'orders:update'], plans: [] }
+    // 4d-2 y Permisos 4e-1 (hz:1c2e2347:D7): la TPV y el POS aceptan además el PIN de un gerente (`autorizacion`).
+    expect((await request(app).post(`${M}/guardados/g1/ya-llego`)).body).toEqual({ ...esperado, schemas: ['yaLlegoConPinSchema'] })
+    expect((await request(app).post(`${T}/guardados/g1/ya-llego`)).body).toEqual({ ...esperado, schemas: ['yaLlegoConPinSchema'] })
   })
 
   it('F12 4b: «Ya llegó» con sólo uno de los dos permisos ⇒ 403 con el que falta; con los dos, 200; la TPV de otra sucursal ⇒ 403', async () => {
@@ -222,8 +264,17 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
 
   it('pedir sin caja prendida: cancelar un guardado pide orders:cancel-unpaid en el POS, la TPV y el panel, con su esquema y sin plan', async () => {
     const esperado = { perms: ['orders:cancel-unpaid'], plans: [], schemas: ['cancelarGuardadoSchema'] }
-    expect((await request(app).post(`${M}/guardados/g1/cancel`)).body).toEqual({ ...esperado, puerta: 'CAJA' })
-    expect((await request(app).post(`${T}/guardados/g1/cancel`)).body).toEqual({ ...esperado, puerta: 'CAJA' })
+    // Permisos 4e-1 (hz:1c2e2347:D7): el POS, como la TPV, acepta el PIN de un gerente; el panel no.
+    expect((await request(app).post(`${M}/guardados/g1/cancel`)).body).toEqual({
+      ...esperado,
+      schemas: ['cancelarGuardadoConPinSchema'],
+      puerta: 'CAJA',
+    })
+    expect((await request(app).post(`${T}/guardados/g1/cancel`)).body).toEqual({
+      ...esperado,
+      schemas: ['cancelarGuardadoConPinSchema'],
+      puerta: 'CAJA',
+    })
     expect((await request(app).post(`${P}/guardados/g1/cancel`)).body).toEqual({ ...esperado, puerta: 'PANEL' })
   })
 

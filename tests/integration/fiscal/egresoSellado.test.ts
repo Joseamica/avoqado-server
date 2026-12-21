@@ -1312,7 +1312,7 @@ describe('egreso con entrada congelada', () => {
 
     expect((await devolver(p1.id, a.id)).amount).toBe(100)
     await expect(devolver(p2.id, a.id)).rejects.toThrow(
-      'Este artículo («A») ya se devolvió en otro cobro de la misma cuenta; quedan 0 de 1 por devolver.',
+      'Este producto («A») ya se devolvió en otro cobro de la misma cuenta; quedan 0 de 1 por devolver.',
     )
     expect((await devolver(p2.id, b.id)).amount).toBe(100)
     const devoluciones = await prisma.payment.findMany({ where: { orderId: o.id, type: 'REFUND' }, select: { amount: true } })

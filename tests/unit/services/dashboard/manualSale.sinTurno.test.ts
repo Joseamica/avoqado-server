@@ -137,7 +137,7 @@ describe('createOneManualSale — la venta importada NO se ata al turno abierto 
       require('path').join(__dirname, '../../../../src/services/dashboard/manualSale.service.ts'),
       'utf8',
     )
-    expect(fuente).not.toMatch(/turnoAbiertoDelNegocio/)
+    expect(fuente).not.toMatch(/turnoAbiertoDe(lNegocio|LaCaja)/)
     // Y el porqué sigue escrito junto al `create`, que es donde lo va a leer quien lo cambie.
     expect(fuente).toMatch(/NO se estampa `shiftId`, y es DELIBERADO/)
   })

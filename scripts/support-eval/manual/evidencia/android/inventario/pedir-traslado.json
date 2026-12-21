@@ -1,0 +1,141 @@
+{
+  "pagina": "android/inventario/pedir-traslado",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a",
+  "version": "rama feat/permisos-4c-secciones en 88ce27e9 (sale en 2.25.81 o después)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt",
+      "linea": 348,
+      "cita": "text = \"Inventario\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
+      "linea": 85,
+      "cita": "INTER_VENUE(\"Traslados\"),"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 135,
+      "cita": "PrimaryButton(text = \"Nueva solicitud\", onClick = { viewModel.openCreate() })"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 540,
+      "cita": "Text(\"Sucursal de origen\", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 578,
+      "cita": "Text(\"Del origen\", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 585,
+      "cita": "Text(\"Entra como\", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 595,
+      "cita": "label = { Text(\"Cantidad\") },"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 563,
+      "cita": "Text(\"Agregar\")"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 613,
+      "cita": "text = \"Enviar solicitud\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
+      "linea": 386,
+      "cita": "mutate(\"Solicitud enviada\") { api.create(input) }"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "inventory-transfers:read",
+      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
+      "linea": 1890
+    },
+    {
+      "permiso": "inventory-transfers:request",
+      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
+      "linea": 1902
+    },
+    {
+      "permiso": "inventory:pos-section",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 79
+    },
+    {
+      "permiso": "inventory:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 79
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "INVENTORY_TRACKING",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt",
+      "linea": 592
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "Cualquier fallo sólo enseña el error; no hay cola",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
+      "linea": 418
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "«No tienes otra sucursal accesible»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 544
+    },
+    {
+      "ruta": "Los insumos del origen se piden con tu acceso a esa sucursal",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
+      "linea": 338
+    },
+    {
+      "ruta": "«…la misma unidad base»",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
+      "linea": 272
+    },
+    {
+      "ruta": "«<insumo> está repetido…»",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
+      "linea": 538
+    },
+    {
+      "ruta": "Crear no lleva llave: reenviar crea otra solicitud",
+      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
+      "linea": 1904
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 18,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

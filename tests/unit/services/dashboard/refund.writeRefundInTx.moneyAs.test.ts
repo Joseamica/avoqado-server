@@ -264,6 +264,8 @@ describe('writeRefundInTx — semántica de dinero explícita y marca del cambio
         source: 'TPV',
         status: 'COMPLETED',
         type: PaymentType.REFUND,
+        // v12.1 B2: sin gaveta abierta al guardarlo, NINGUNA (= la regla de hoy, no «sin corte»).
+        posRawData: { cajaAlGuardar: 'NINGUNA' },
         processor: 'dashboard',
         processorData: {
           originalPaymentId: ORIGINAL,
@@ -354,7 +356,7 @@ describe('writeRefundInTx — semántica de dinero explícita y marca del cambio
         exchangeMark: { exchangeId: EXCHANGE, role: 'CREDIT', rootPaymentId: ORIGINAL },
       }),
     )
-    expect(r).toEqual({ refundPaymentId: REFUND, replay: false })
+    expect(r).toEqual({ refundPaymentId: REFUND, replay: false, caja: { tipo: 'PRINCIPAL' } })
     const fila = filaCreada()
     expect(fila.amount.isZero()).toBe(true)
     expect(fila.processorData).toMatchObject({ amountCents: 0, refundedItems: [{ orderItemId: ORDER_ITEM, quantity: 1, amountCents: 0 }] })
@@ -491,7 +493,7 @@ describe('issueRefund — por artículos y de $0, por el camino de siempre', () 
 
     await expect(
       issueRefund({ venueId: VENUE, paymentId: PAYMENT_2, items: [{ orderItemId: A }], reason: 'RETURNED_GOODS' }),
-    ).rejects.toThrow('Este artículo («A») ya se devolvió en otro cobro de la misma cuenta; quedan 0 de 1 por devolver.')
+    ).rejects.toThrow('Este producto («A») ya se devolvió en otro cobro de la misma cuenta; quedan 0 de 1 por devolver.')
     expect(prismaMock.payment.create).not.toHaveBeenCalled()
 
     // La lectura que hizo `issueRefund` es, texto y valores, la de `refundedItemsOfOrder`.

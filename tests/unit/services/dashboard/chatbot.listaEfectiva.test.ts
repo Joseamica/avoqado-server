@@ -68,7 +68,9 @@ describe('chatbot: lista exacta', () => {
     expect(tiene({ permissions: access.corePermissions }, COTIZAR)).toBe(true)
   })
 
-  it('un Conjunto en marca blanca con Inventario restringido contesta igual que hoy', async () => {
+  // hz:58b9ff48:D2: un Conjunto también es lista exacta. Antes «Crear pedidos» le daba al asistente «Crear cotizaciones» sin que el
+  // dueño lo viera marcado; ahora contesta lo mismo que el panel.
+  it('🔴 un Conjunto en marca blanca con Inventario restringido: el asistente no le suma cotizaciones', async () => {
     conjunto = ['orders:create', 'orders:read']
     marcaBlanca = {
       enabled: true,
@@ -76,10 +78,10 @@ describe('chatbot: lista exacta', () => {
     }
     fila = exacta(['orders:read']) // aunque haya fila exacta, manda el Conjunto
     const access = await getUserAccess('u', 'v')
-    expect(access.listaExacta).toBe(false)
+    expect(access.listaExacta).toBe(true)
     const ctx = { permissions: access.corePermissions, permissionsAreExact: access.listaExacta }
     expect(tiene(ctx, COTIZAR)).toBe(evaluatePermissionList(access.corePermissions, COTIZAR))
-    expect(tiene(ctx, COTIZAR)).toBe(true)
+    expect(tiene(ctx, COTIZAR)).toBe(false)
   })
 
   it('para los 9 puestos de fábrica, el resultado es el mismo que antes', async () => {

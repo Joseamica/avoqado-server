@@ -439,10 +439,15 @@ export async function checkInByIdentifier(args: {
   const display = displayDe(reservation)
 
   // Con `opId`: el recibo va primero, en la transacción de la llegada. Sin `opId` (en vivo): nada.
-  const conRecibo = async <T>(tx: Prisma.TransactionClient, fn: () => Promise<T>): Promise<T> => {
+  const conRecibo = async <T>(
+    tx: Prisma.TransactionClient,
+    fn: () => Promise<T>,
+    opciones: { escribirClase?: boolean } = {},
+  ): Promise<T> => {
     // hz:d46b99a0:D1 — clase → reserva ANTES de cualquier otro candado de esta transacción (el de abajo y el de la operación),
-    // en el orden de la cancelación de la clase. Una clase cancelada sale 409 aquí.
-    await bloquearClaseYReserva(tx, args.venueId, reservation.id)
+    // en el orden de la cancelación de la clase. Una clase cancelada sale 409 aquí. Si lo de adentro escribe la clase (corregir un «No
+    // asistió»), se toma en exclusiva desde aquí: pedirla compartida y luego exclusiva cruza a dos kioscos (hz:ea4f509b:D2, Codex r4 #6).
+    await bloquearClaseYReserva(tx, args.venueId, reservation.id, opciones)
     // Codex r1 #2: entre buscar y escribir, recepción pudo corregir el teléfono de ESTA reserva. Con la fila bloqueada (el mismo
     // candado que toma el check-in, y primero, como `undoNoShow`) se vuelve a comparar; si ya no es el tecleado, no se marca.
     if (phoneTail) {
@@ -494,17 +499,20 @@ export async function checkInByIdentifier(args: {
     let undone
     try {
       undone = await enTxDelKiosco(tx =>
-        conRecibo(tx, () =>
-          undoNoShow(tx, {
-            reservationId: reservation.id,
-            venueId: args.venueId,
-            actor,
-            source: 'KIOSK',
-            now: args.now,
-            arrivedAt: at,
-            method: 'PHONE',
-            opId: args.opId,
-          }),
+        conRecibo(
+          tx,
+          () =>
+            undoNoShow(tx, {
+              reservationId: reservation.id,
+              venueId: args.venueId,
+              actor,
+              source: 'KIOSK',
+              now: args.now,
+              arrivedAt: at,
+              method: 'PHONE',
+              opId: args.opId,
+            }),
+          { escribirClase: true },
         ),
       )
     } catch (err) {

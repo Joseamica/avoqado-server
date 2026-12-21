@@ -89,7 +89,8 @@ jest.mock('@/utils/prismaClient', () => {
     ),
     terminalPaymentRequest: { findFirst: jest.fn(async () => null) },
     // Auditoría Fable 11-sep (P2-8): voidItems relee lo cobrado (Payment registrados) bajo el candado.
-    payment: { aggregate: jest.fn(async () => ({ _sum: { amount: null, tipAmount: null } })) },
+    // D1 (hz:bfdfe409:D1): el descuento también lee los cobros agrupados (`payment.groupBy`) para saber si hay abono: aquí ninguno.
+    payment: { aggregate: jest.fn(async () => ({ _sum: { amount: null, tipAmount: null } })), groupBy: jest.fn(async () => []) },
     // Codex 3.6 (S5): anular TODOS los platos retira de la pantalla de cocina las comandas pendientes de la venta.
     kdsOrderItem: { findMany: jest.fn(async () => []), deleteMany: jest.fn() },
     kdsOrder: { findMany: jest.fn(async () => []), deleteMany: jest.fn(), updateMany: jest.fn(async () => ({ count: 0 })) },

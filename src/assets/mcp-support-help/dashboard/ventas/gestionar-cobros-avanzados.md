@@ -44,7 +44,7 @@ Antes de cambiar cualquier configuración, identifica si el objetivo es activar 
 
 ## Problemas frecuentes
 
-Si una ruta te redirige o no aparece en el menú, revisa rol, permisos, KYC y si la función está activa para el local. Si una cuenta de cobro aparece incompleta, no la des por buena sin validar con soporte. Con una regla, si ninguna cuenta la cumple, la terminal muestra todas con un aviso: una regla nunca bloquea una venta. Si una disputa no tiene evidencia suficiente, recopila recibo, orden, fecha, monto y comprobante de entrega o consumo antes de responder.
+Si una ruta te redirige o no aparece en el menú, revisa rol, permisos, KYC y si la función está activa para el local. Si una cuenta de cobro aparece incompleta, no la des por buena sin validar con soporte. Con una regla, si ninguna cuenta la cumple, la terminal muestra todas con un aviso: una regla nunca bloquea una venta. Si una disputa no tiene evidencia suficiente, recopila ticket, folio de la venta, fecha, monto y comprobante de entrega o consumo antes de responder.
 
 ## Qué datos tener listos
 

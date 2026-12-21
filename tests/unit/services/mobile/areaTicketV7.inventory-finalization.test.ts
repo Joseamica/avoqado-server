@@ -57,7 +57,7 @@ describe('AreaTicket v7 inventory finalization', () => {
     primePaidCheckout()
   })
 
-  it('rechaza atómicamente una línea NONE cuando no hay stock libre al finalizar', async () => {
+  it('🔴 D16 (hz:ddfcd1d0:D16): una línea por piezas sin existencia libre se cobra y queda en negativo, como una venta normal', async () => {
     prismaMock.orderItem.findMany.mockResolvedValue([
       {
         id: 'item-none',
@@ -76,21 +76,30 @@ describe('AreaTicket v7 inventory finalization', () => {
       },
     ])
     prismaMock.$queryRaw.mockImplementation(async (query: unknown) => {
-      if (sqlText(query).includes('FROM "Inventory"')) {
+      const sql = sqlText(query)
+      if (sql.includes('UPDATE "Inventory"')) {
+        return [{ id: 'inventory-none', currentStock: new Prisma.Decimal('-1.000'), previousStock: new Prisma.Decimal('1.000') }]
+      }
+      if (sql.includes('FROM "Inventory"')) {
         return [{ id: 'inventory-none', currentStock: new Prisma.Decimal('1.000') }]
       }
       return []
     })
 
-    await expect(finalize()).rejects.toMatchObject({ code: 'AREA_TICKET_INSUFFICIENT_STOCK' })
+    await expect(finalize()).resolves.toBeDefined()
 
-    expect(prismaMock.inventoryMovement.create).not.toHaveBeenCalled()
-    expect(prismaMock.areaTicketCheckoutSession.update).not.toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ status: AreaTicketCheckoutStatus.PAID }) }),
-    )
+    expect(prismaMock.inventoryMovement.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        inventoryId: 'inventory-none',
+        type: 'SALE',
+        quantity: new Prisma.Decimal(2).neg(),
+        previousStock: new Prisma.Decimal('1.000'),
+        newStock: new Prisma.Decimal('-1.000'),
+      }),
+    })
   })
 
-  it('hz:ddfcd1d0:D14: con la existencia en negativo el aviso dice «Disponible: 0.000», nunca un número negativo', async () => {
+  it('D16: con la existencia ya en negativo, se cobra igual y baja más (antes: 409 «Disponible: 0.000»)', async () => {
     prismaMock.orderItem.findMany.mockResolvedValue([
       {
         id: 'item-none',
@@ -109,19 +118,23 @@ describe('AreaTicket v7 inventory finalization', () => {
       },
     ])
     prismaMock.$queryRaw.mockImplementation(async (query: unknown) => {
-      if (sqlText(query).includes('FROM "Inventory"')) {
+      const sql = sqlText(query)
+      if (sql.includes('UPDATE "Inventory"')) {
+        return [{ id: 'inventory-none', currentStock: new Prisma.Decimal('-5.000'), previousStock: new Prisma.Decimal('-3.000') }]
+      }
+      if (sql.includes('FROM "Inventory"')) {
         return [{ id: 'inventory-none', currentStock: new Prisma.Decimal('-3.000') }]
       }
       return []
     })
 
-    await expect(finalize()).rejects.toMatchObject({
-      code: 'AREA_TICKET_INSUFFICIENT_STOCK',
-      message: expect.stringContaining('Disponible: 0.000; requerida: 2.000.'),
+    await expect(finalize()).resolves.toBeDefined()
+    expect(prismaMock.inventoryMovement.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ previousStock: new Prisma.Decimal('-3.000'), newStock: new Prisma.Decimal('-5.000') }),
     })
   })
 
-  it('protege reservas ACTIVE de otros vales cuando una línea normal comparte inventario', async () => {
+  it('D16: una línea normal que comparte inventario con apartados de otros vales se cobra (lo apartado ya no la frena)', async () => {
     const currentReservation = {
       id: 'reservation-current',
       areaTicketLineId: 'line-held',
@@ -181,13 +194,16 @@ describe('AreaTicket v7 inventory finalization', () => {
         ]
       }
       if (sql.includes('FROM "Inventory"')) {
-        // Hay 8 físicas, pero 4 pertenecen a otro vale: sólo 4 están libres.
+        // Hay 8 físicas y 4 pertenecen a otro vale: antes frenaba (sólo 4 libres para 5). Desde D16 se resta y ese vale, al cobrarse,
+        // también restará aunque ya no alcance: nada frena después del dinero.
         return [{ id: 'inventory-shared', currentStock: new Prisma.Decimal('8.000') }]
       }
       return []
     })
 
-    await expect(finalize()).rejects.toMatchObject({ code: 'AREA_TICKET_INSUFFICIENT_STOCK' })
+    await expect(finalize()).resolves.toBeDefined()
+    // El apartado propio (2) y la línea normal (5) dejan su salida.
+    expect(prismaMock.inventoryMovement.create).toHaveBeenCalledTimes(2)
   })
 
   it('bloquea la unión de reservas y líneas normales en un único orden determinista', async () => {

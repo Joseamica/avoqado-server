@@ -827,7 +827,8 @@ describe('costo de lo que regresa al almacén por un reembolso (hz:fadcb147:D30)
       include: { batch: true },
     })
     expect(regreso.costImpact?.toString()).toBe('30.005')
-    expect(regreso.batch?.costPerUnit.toString()).toBe('10.0017')
+    // El lote guarda el costo por unidad con 8 decimales (hz:ca369b5a:D1; antes 10.0017)
+    expect(regreso.batch?.costPerUnit.toString()).toBe('10.00166667')
     expect((await costo()) - base).toBe(0)
   })
 

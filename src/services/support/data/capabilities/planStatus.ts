@@ -1,4 +1,4 @@
-import { getPlanState, nombresDeLosPlanesDeTuPlan } from '@/services/dashboard/planState.service'
+import { getPlanState, nombresDeLosPlanesDeTuPlan, planesLibresPrendidos } from '@/services/dashboard/planState.service'
 import type { DataCapability } from '../catalog'
 import { renderPlan, type PlanData } from '../planText'
 
@@ -32,11 +32,23 @@ export const planStatus: DataCapability<Record<string, never>, PlanData> = {
   params: () => ({ ok: true, value: {} }),
   read: async scope => {
     // B4 (final, S3): el estado y los nombres se leen en paralelo (el nombre nunca falla: sin versión, el de hoy).
-    const [state, nombres] = await Promise.all([
-      getPlanState(scope.venueId, { skipPauseOffer: true, stripeTimeoutMs: STRIPE_TIMEOUT_MS }),
+    // Ola r3 #8: con planes libres, también lo de la tarjeta de «Tu plan» (una renovación que no se pudo cobrar), del mismo lector.
+    // Ola r6 (F): lo nuevo, con la puerta de los botones de «Tu plan» (el interruptor y una v2 vigente); si no, la lectura de hoy.
+    const [{ planesLibres, state }, nombres] = await Promise.all([
+      planesLibresPrendidos().then(async planesLibres => ({
+        planesLibres,
+        state: await getPlanState(scope.venueId, {
+          skipPauseOffer: true,
+          stripeTimeoutMs: STRIPE_TIMEOUT_MS,
+          degradar: true,
+          // Apagado o con la v1, `undefined`: la lectura de hoy.
+          conBotones: planesLibres || undefined,
+        }),
+      })),
       nombresDeLosPlanesDeTuPlan(),
     ])
-    return { ...state, nombres }
+    // Coherencia B1 r1 #4: con planes libres, el plan local que manda se dice por su nombre; si no, el texto de hoy.
+    return { ...state, nombres, ...(planesLibres ? { planesLibres: true as const } : {}) }
   },
   render: (scope, _params, state) => renderPlan(scope, state),
 }

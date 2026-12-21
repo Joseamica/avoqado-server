@@ -170,6 +170,35 @@ describe('decidirPromoDeLaVentaEnTx (Postgres real)', () => {
     expect(d!.montoQueCalifica.toFixed(2)).toBe('30.00')
   })
 
+  it.each([
+    ['por producto', (p: { categoryId: string; productId: string }) => ({ productIds: [p.productId] })],
+    ['por categoría', (p: { categoryId: string; productId: string }) => ({ categoryIds: [p.categoryId] })],
+  ])(
+    'hz:433063d4:D18 · promo %s: un paquete en la misma venta no baja el monto que califica (el monto tampoco lo trae)',
+    async (_n, filtro) => {
+      const { venueId, customerId } = await negocio()
+      const shake = await categoriaYProducto(venueId, 'Bebidas', 'Shake')
+      const pan = await categoriaYProducto(venueId, 'Postres', 'Pan')
+      const pack = await prisma.creditPack.create({ data: { venueId, name: '10 clases', price: 1000 } })
+      await promo(venueId, filtro(shake))
+      const renglones: Renglon[] = [
+        { productId: shake.productId, categoryName: 'Bebidas', quantity: 1, unitPrice: 100, total: 100 },
+        { productId: pan.productId, categoryName: 'Postres', quantity: 1, unitPrice: 50, total: 50 },
+      ]
+      const soldAt = new Date('2026-11-12T18:00:00Z')
+      try {
+        for (const extra of [[], [{ productName: '10 clases', quantity: 1, unitPrice: 1000, total: 1000, creditPackId: pack.id }]]) {
+          const orderId = await venta(venueId, customerId, [...renglones, ...extra])
+          const d = await decidir({ venueId, customerId, orderId, soldAt, amount: 150 })
+          expect(d!.montoQueCalifica.toFixed(2)).toBe('100.00')
+        }
+      } finally {
+        await prisma.orderItem.deleteMany({ where: { creditPackId: pack.id } })
+        await prisma.creditPack.delete({ where: { id: pack.id } })
+      }
+    },
+  )
+
   it('promo de categoría: califica por la categoría ACTUAL del producto y por el nombre guardado en el renglón', async () => {
     const { venueId, customerId } = await negocio()
     const cafe = await categoriaYProducto(venueId, 'Bebidas', 'Café')

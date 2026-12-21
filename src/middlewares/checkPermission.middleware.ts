@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
-import { OrgRole, StaffRole, PermissionSet } from '@prisma/client'
+import { OrgRole, StaffRole, PermissionSet, Prisma } from '@prisma/client'
 import { evaluatePermissionList } from '@/lib/permissions'
-import { SELECT_FILA_DE_ROL, filaConcede } from '@/lib/permisosDelRol'
+import { SELECT_FILA_DE_ROL, filaConcede, type FilaDeRol } from '@/lib/permisosDelRol'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { enrichContext, getContext } from '@/observability/executionContext'
@@ -137,8 +137,9 @@ export async function resolveUserRoleForVenue(params: {
    * tengas a mano — ver el porqué del costo abajo.
    */
   req?: Request
+  db?: Prisma.TransactionClient
 }): Promise<ResolvedUserRole> {
-  const { userId, targetVenueId, tokenVenueId, tokenRole, req } = params
+  const { userId, targetVenueId, tokenVenueId, tokenRole, req, db = prisma } = params
 
   // 🔴 AQUÍ HABÍA UN ATAJO Y ERA UN HUECO DE SEGURIDAD (P1, auditoría 2026-08-18).
   //
@@ -170,23 +171,37 @@ export async function resolveUserRoleForVenue(params: {
   // observador de aparatos cuando el cliente aborta, Codex R4-1) comparten una sola ida a la base.
   const enMemoria = req?.__avqRoleCache?.get(memoKey)
   if (enMemoria) return enMemoria
-  const resolucion = resolverRolEnLaBase(userId, targetVenueId)
+  const resolucion = resolverRolEnLaBase(userId, targetVenueId, db)
   if (req) (req.__avqRoleCache ??= new Map()).set(memoKey, resolucion)
   void tokenVenueId
   void tokenRole
   return resolucion
 }
 
+/** La precedencia de `resolveUserRoleForVenue` (fila OWNER/SUPERADMIN → dueño de la org → fila activa), pura: la reusa el equipo de la org. */
+export function roleFromMemberships(
+  staffVenue: { active: boolean; role: StaffRole; permissionSetId: string | null; permissionSet: PermissionSet | null } | null,
+  orgOwner: boolean,
+): ResolvedUserRole {
+  const permissionSet = staffVenue?.permissionSetId ? staffVenue.permissionSet : null
+  if (staffVenue?.active && (staffVenue.role === StaffRole.OWNER || staffVenue.role === StaffRole.SUPERADMIN)) {
+    return { role: staffVenue.role, source: 'staffVenue', permissionSet }
+  }
+  if (orgOwner) return { role: StaffRole.OWNER, source: 'orgOwner', permissionSet }
+  if (staffVenue?.active) return { role: staffVenue.role, source: 'staffVenue', permissionSet }
+  return { role: null, source: 'none' }
+}
+
 /** La consulta real de `resolveUserRoleForVenue`, sin memoria: la persona activa, su fila en la sucursal o dueño de la org. */
-async function resolverRolEnLaBase(userId: string, targetVenueId: string): Promise<ResolvedUserRole> {
+async function resolverRolEnLaBase(userId: string, targetVenueId: string, db: Prisma.TransactionClient): Promise<ResolvedUserRole> {
   // 🔴 H2 (Codex, 2ª pasada): la PERSONA tiene que seguir activa. Antes sólo se miraba su fila en
   // la sucursal: dar de baja la cuenta (Staff.active=false) no le quitaba el rol, cobros incluidos.
-  const persona = await prisma.staff.findUnique({ where: { id: userId }, select: { active: true } })
+  const persona = await db.staff.findUnique({ where: { id: userId }, select: { active: true } })
   if (!persona?.active) {
     return { role: null, source: 'none' }
   }
 
-  const staffVenue = await prisma.staffVenue.findUnique({
+  const staffVenue = await db.staffVenue.findUnique({
     where: {
       staffId_venueId: {
         staffId: userId,
@@ -203,7 +218,7 @@ async function resolverRolEnLaBase(userId: string, targetVenueId: string): Promi
 
   // Una fila OWNER (o superadmin) ya es lo más alto: no hace falta preguntar por la organización (ni pagar consultas).
   if (staffVenue?.active && (staffVenue.role === StaffRole.OWNER || staffVenue.role === StaffRole.SUPERADMIN)) {
-    return { role: staffVenue.role, source: 'staffVenue', permissionSet: staffVenue.permissionSetId ? staffVenue.permissionSet : null }
+    return roleFromMemberships(staffVenue, false)
   }
 
   // 🔴 El DUEÑO DE LA ORGANIZACIÓN manda sobre una fila MENOR en la sucursal (P2-6, Codex, 15-oct). Antes la
@@ -217,17 +232,15 @@ async function resolverRolEnLaBase(userId: string, targetVenueId: string): Promi
   // consulta (la relación va en el `where`, que Prisma resuelve dentro del mismo SQL). Fijado en
   // tests/unit/middlewares/resolveUserRole.costoPorRol.test.ts.
   if (staffVenue?.active) {
-    const duena = await prisma.staffOrganization.findFirst({
+    const duena = await db.staffOrganization.findFirst({
       where: { staffId: userId, role: OrgRole.OWNER, isActive: true, organization: { venues: { some: { id: targetVenueId } } } },
       select: { id: true },
     })
-    return duena
-      ? { role: StaffRole.OWNER, source: 'orgOwner', permissionSet: staffVenue.permissionSetId ? staffVenue.permissionSet : null }
-      : { role: staffVenue.role, source: 'staffVenue', permissionSet: staffVenue.permissionSetId ? staffVenue.permissionSet : null }
+    return roleFromMemberships(staffVenue, !!duena)
   }
 
   // Sin fila activa: el respaldo de siempre (dueño de la org del venue).
-  const targetVenue = await prisma.venue.findUnique({
+  const targetVenue = await db.venue.findUnique({
     where: { id: targetVenueId },
     select: { organizationId: true },
   })
@@ -236,7 +249,7 @@ async function resolverRolEnLaBase(userId: string, targetVenueId: string): Promi
     return { role: null, source: 'none' }
   }
 
-  const orgMembership = await prisma.staffOrganization.findUnique({
+  const orgMembership = await db.staffOrganization.findUnique({
     where: {
       staffId_organizationId: {
         staffId: userId,
@@ -249,16 +262,8 @@ async function resolverRolEnLaBase(userId: string, targetVenueId: string): Promi
     },
   })
 
-  if (orgMembership?.isActive && orgMembership.role === OrgRole.OWNER) {
-    return {
-      role: StaffRole.OWNER,
-      source: 'orgOwner',
-      // Igual que `getUserAccess`: el Conjunto de Permisos de su fila (aunque esté apagada) manda.
-      permissionSet: staffVenue?.permissionSetId ? staffVenue.permissionSet : null,
-    }
-  }
-
-  return { role: null, source: 'none' }
+  // An organization owner keeps the permission set of their venue row even when that row is inactive.
+  return roleFromMemberships(staffVenue, !!orgMembership?.isActive && orgMembership.role === OrgRole.OWNER)
 }
 
 /**
@@ -266,15 +271,18 @@ async function resolverRolEnLaBase(userId: string, targetVenueId: string): Promi
  * ruta (la ruta de organización sólo ve la org). Misma regla que `checkPermission`: SUPERADMIN activo pasa; si no, el rol de la persona
  * en la sucursal con su lista propia o los permisos del negocio (incluidos los negados). Sin suplantación: un servicio no la ve.
  */
-export async function staffHasPermissionInVenue(p: { staffId: string; venueId: string; permission: string }): Promise<boolean> {
-  const superAdmin = await prisma.staffVenue.findFirst({
+export async function staffHasPermissionInVenue(
+  p: { staffId: string; venueId: string; permission: string | readonly string[] },
+  db: Prisma.TransactionClient = prisma,
+): Promise<boolean> {
+  const superAdmin = await db.staffVenue.findFirst({
     where: { staffId: p.staffId, role: StaffRole.SUPERADMIN, active: true, staff: { active: true } },
     select: { id: true },
   })
   if (superAdmin) return true
-  const { role, permissionSet } = await resolveUserRoleForVenue({ userId: p.staffId, targetVenueId: p.venueId })
+  const { role, permissionSet } = await resolveUserRoleForVenue({ userId: p.staffId, targetVenueId: p.venueId, db })
   if (!role) return false
-  return evaluateRolePermission({ venueId: p.venueId, role, permissionSet, permission: p.permission })
+  return evaluateRolePermission({ venueId: p.venueId, role, permissionSet, permission: p.permission, db })
 }
 
 /**
@@ -286,17 +294,30 @@ export async function evaluateRolePermission(p: {
   venueId: string
   role: StaffRole
   permissionSet?: PermissionSet | null
-  permission: string
+  permission: string | readonly string[]
+  db?: Prisma.TransactionClient
 }): Promise<boolean> {
-  // If a permission set is assigned, evaluate that effective list directly.
-  if (p.permissionSet) return evaluatePermissionList(p.permissionSet.permissions, p.permission)
+  // La fila del rol en el venue, por el lector único (heredada o lista exacta). Con lista propia no hace falta.
+  const fila = p.permissionSet
+    ? null
+    : await (p.db ?? prisma).venueRolePermission.findUnique({
+        where: { venueId_role: { venueId: p.venueId, role: p.role } },
+        select: SELECT_FILA_DE_ROL,
+      })
+  return rolConcede({ role: p.role, permissionSet: p.permissionSet, fila, permission: p.permission })
+}
 
-  // La fila del rol en el venue, por el lector único (heredada o lista exacta).
-  const fila = await prisma.venueRolePermission.findUnique({
-    where: { venueId_role: { venueId: p.venueId, role: p.role } },
-    select: SELECT_FILA_DE_ROL,
-  })
-  return filaConcede(p.role, fila, p.permission)
+/** La decisión de `evaluateRolePermission` con la fila del rol ya leída (pura): la reusa el equipo de la org, que lee todas de una vez. */
+export function rolConcede(p: {
+  role: StaffRole
+  permissionSet?: Pick<PermissionSet, 'permissions'> | null
+  fila: FilaDeRol | null | undefined
+  permission: string | readonly string[]
+}): boolean {
+  const permissions = typeof p.permission === 'string' ? [p.permission] : p.permission
+  const permissionSet = p.permissionSet
+  if (permissionSet) return permissions.every(permission => evaluatePermissionList(permissionSet.permissions, permission))
+  return permissions.every(permission => filaConcede(p.role, p.fila, permission))
 }
 
 /**
@@ -368,7 +389,16 @@ export type ReintentoYaAplicado = (req: Request, venueId: string) => Promise<boo
 
 export const checkPermission = (
   requiredPermission: string,
-  opciones: { tarjetaYaCobrada?: boolean; reintentoYaAplicado?: ReintentoYaAplicado } = {},
+  opciones: {
+    tarjetaYaCobrada?: boolean
+    reintentoYaAplicado?: ReintentoYaAplicado
+    /** Gastar el `X-Permission-Override` también cuando la sesión YA tiene el permiso (ver «Permission granted» abajo): devuelve el
+     *  StaffVenue de la sesión, y sólo se gasta un token que pidió esa persona (`requestedById`); null = no gastar nada. */
+    gastarAutorizacionAunqueTenga?: (req: Request, res: Response) => string | null
+    /** hz:1c2e2347:D5: si falta el permiso, `permiso` basta cuando `basta` lo confirma para ESTA petición (p. ej. la comanda de un
+     *  pedido ya pagado: basta poder cobrarlo). El permiso pedido sigue siendo el de la ruta: superadmin, PIN y bitácora, igual. */
+    otroPermiso?: { permiso: string; basta: (req: Request, venueId: string) => Promise<boolean> }
+  } = {},
 ) => {
   const middleware = async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -391,6 +421,90 @@ export const checkPermission = (
           error: 'Bad Request',
           message: 'Venue ID required',
         })
+      }
+
+      /**
+       * 🔴 PIN de autorización de gerente (`X-Permission-Override`): lo gasta y lo deja en la bitácora. `true` = se gastó uno de
+       * este permiso y `authContext.overrideAuthorizedBy` ya dice quién autorizó.
+       */
+      const gastarAutorizacion = async (userRole: string, requestedById?: string): Promise<boolean> => {
+        // 🔴 PIN de autorización de gerente. Este es el ÚNICO punto de integración
+        // del override: cubre las ~200 rutas con checkPermission de hoy y las que
+        // vengan. Cero cambios por-acción, igual que lo resuelve Square.
+        const overrideToken = PERMISOS_SOLO_DE_LA_SESION.has(requiredPermission) ? undefined : req.headers?.['x-permission-override']
+        if (typeof overrideToken === 'string' && overrideToken.length > 0) {
+          // D4 (Codex r1 #4): una venta puede traer varios tokens separados por coma (cortesía y descuento con aprobación). Cada
+          // token está atado a UN permiso al consumirse, así que esta revisión sólo gasta el suyo y deja los demás para la suya.
+          // Tope de 4: hoy una venta trae a lo más 2; sin tope, un encabezado largo serían cientos de consultas por petición.
+          let consumed: Awaited<ReturnType<typeof consumePermissionOverride>> = null
+          for (const token of overrideToken
+            .split(',')
+            .map(t => t.trim())
+            .filter(Boolean)
+            .slice(0, 4)) {
+            consumed = await consumePermissionOverride({
+              token,
+              venueId,
+              permission: requiredPermission,
+              route: `${req.method} ${rutaSinQuery(req)}`,
+              // Sólo el retiro de caja pone la llave (`ponerLlaveDelRetiro`); en las demás rutas es null.
+              operationKey: (req as any).llaveDeOperacion ?? null,
+              requestedById,
+            })
+            if (consumed) break
+          }
+
+          if (consumed) {
+            ;(req as any).authContext.overrideAuthorizedBy = consumed.authorizedById
+
+            // La acción queda en la bitácora con QUIÉN la autorizó. Es lo que se
+            // lee después por el MCP `get_activity_log`.
+            try {
+              void logAction({
+                staffId: authContext.userId,
+                venueId,
+                action: 'PERMISSION_OVERRIDE_USED',
+                entity: 'permission',
+                entityId: requiredPermission,
+                data: {
+                  permission: requiredPermission,
+                  userRole,
+                  authorizedByStaffVenueId: consumed.authorizedById,
+                  method: req.method,
+                  path: rutaSinQuery(req),
+                },
+                ipAddress: req.ip,
+                userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
+              })
+            } catch (auditErr) {
+              logger.error('checkPermission: audit log construction failed (non-fatal)', auditErr)
+            }
+
+            logger.info(
+              `checkPermission: '${requiredPermission}' autorizado por override (StaffVenue ${consumed.authorizedById}) en venue ${venueId}`,
+            )
+            return true
+          }
+
+          // Token reusado, expirado, de otro permiso o de otro venue. No es un
+          // 500 ni un mensaje distinto: se cae al 403 de siempre y el POS vuelve
+          // a pedir el PIN.
+          try {
+            void logAction({
+              staffId: authContext.userId,
+              venueId,
+              action: 'PERMISSION_OVERRIDE_REJECTED',
+              entity: 'permission',
+              entityId: requiredPermission,
+              data: { permission: requiredPermission, userRole, reason: 'token_invalido_o_consumido' },
+              ipAddress: req.ip,
+              userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
+            })
+          } catch (auditErr) {
+            logger.error('checkPermission: audit log construction failed (non-fatal)', auditErr)
+          }
+        }
+        return false
       }
 
       // Check if user is SUPERADMIN (they have access to ALL venues)
@@ -422,6 +536,8 @@ export const checkPermission = (
         // Expose the effective role for downstream controllers (role assignment /
         // permission editing) — additive, does not affect this authorization.
         ;(req as any).resolvedRole = StaffRole.SUPERADMIN
+        const pidio = opciones.gastarAutorizacionAunqueTenga?.(req, res)
+        if (pidio) await gastarAutorizacion(StaffRole.SUPERADMIN, pidio)
         logger.debug(`checkPermission: SUPERADMIN ${authContext.userId} granted '${requiredPermission}' in venue ${venueId}`)
         return next()
       }
@@ -478,81 +594,9 @@ export const checkPermission = (
       const authorized = await evaluateRolePermission({ venueId, role: userRole, permissionSet, permission: requiredPermission })
 
       if (!authorized) {
-        // 🔴 PIN de autorización de gerente. Este es el ÚNICO punto de integración
-        // del override: cubre las ~200 rutas con checkPermission de hoy y las que
-        // vengan. Cero cambios por-acción, igual que lo resuelve Square.
-        const overrideToken = PERMISOS_SOLO_DE_LA_SESION.has(requiredPermission) ? undefined : req.headers?.['x-permission-override']
-        if (typeof overrideToken === 'string' && overrideToken.length > 0) {
-          // D4 (Codex r1 #4): una venta puede traer varios tokens separados por coma (cortesía y descuento con aprobación). Cada
-          // token está atado a UN permiso al consumirse, así que esta revisión sólo gasta el suyo y deja los demás para la suya.
-          // Tope de 4: hoy una venta trae a lo más 2; sin tope, un encabezado largo serían cientos de consultas por petición.
-          let consumed: Awaited<ReturnType<typeof consumePermissionOverride>> = null
-          for (const token of overrideToken
-            .split(',')
-            .map(t => t.trim())
-            .filter(Boolean)
-            .slice(0, 4)) {
-            consumed = await consumePermissionOverride({
-              token,
-              venueId,
-              permission: requiredPermission,
-              route: `${req.method} ${rutaSinQuery(req)}`,
-              // Sólo el retiro de caja pone la llave (`ponerLlaveDelRetiro`); en las demás rutas es null.
-              operationKey: (req as any).llaveDeOperacion ?? null,
-            })
-            if (consumed) break
-          }
-
-          if (consumed) {
-            ;(req as any).authContext.overrideAuthorizedBy = consumed.authorizedById
-
-            // La acción queda en la bitácora con QUIÉN la autorizó. Es lo que se
-            // lee después por el MCP `get_activity_log`.
-            try {
-              void logAction({
-                staffId: authContext.userId,
-                venueId,
-                action: 'PERMISSION_OVERRIDE_USED',
-                entity: 'permission',
-                entityId: requiredPermission,
-                data: {
-                  permission: requiredPermission,
-                  userRole,
-                  authorizedByStaffVenueId: consumed.authorizedById,
-                  method: req.method,
-                  path: rutaSinQuery(req),
-                },
-                ipAddress: req.ip,
-                userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
-              })
-            } catch (auditErr) {
-              logger.error('checkPermission: audit log construction failed (non-fatal)', auditErr)
-            }
-
-            logger.info(
-              `checkPermission: '${requiredPermission}' autorizado por override (StaffVenue ${consumed.authorizedById}) en venue ${venueId}`,
-            )
-            return next()
-          }
-
-          // Token reusado, expirado, de otro permiso o de otro venue. No es un
-          // 500 ni un mensaje distinto: se cae al 403 de siempre y el POS vuelve
-          // a pedir el PIN.
-          try {
-            void logAction({
-              staffId: authContext.userId,
-              venueId,
-              action: 'PERMISSION_OVERRIDE_REJECTED',
-              entity: 'permission',
-              entityId: requiredPermission,
-              data: { permission: requiredPermission, userRole, reason: 'token_invalido_o_consumido' },
-              ipAddress: req.ip,
-              userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
-            })
-          } catch (auditErr) {
-            logger.error('checkPermission: audit log construction failed (non-fatal)', auditErr)
-          }
-        }
+        // Alta de tu propia huella sin el permiso (Codex windows-arreglos r3 #1): también aquí sólo la autorización que pidió esta
+        // persona. En las demás rutas (y al registrar a otra persona) no hay persona fija: cualquier autorización viva, como siempre.
+        if (await gastarAutorizacion(userRole, opciones.gastarAutorizacionAunqueTenga?.(req, res) ?? undefined)) return next()
 
         // D8: la tarjeta ya cobrada entra; el controlador deja la bitácora y el aviso al dueño (`avisarCobroSinPermiso`).
         if (opciones.tarjetaYaCobrada && esTarjetaYaCobradaEnLaTerminal(req, venueId)) {
@@ -577,6 +621,19 @@ export const checkPermission = (
             })
             return next()
           }
+        }
+
+        if (
+          opciones.otroPermiso &&
+          (await evaluateRolePermission({ venueId, role: userRole, permissionSet, permission: opciones.otroPermiso.permiso })) &&
+          (await opciones.otroPermiso.basta(req, venueId))
+        ) {
+          logger.info(`checkPermission: '${requiredPermission}' faltaba; basta '${opciones.otroPermiso.permiso}' en esta petición`, {
+            venueId,
+            staffId: authContext.userId,
+            userRole,
+          })
+          return next()
         }
 
         logger.warn(
@@ -630,7 +687,12 @@ export const checkPermission = (
         })
       }
 
-      // Permission granted, continue
+      // Permission granted, continue. Una ruta puede pedir que la autorización de OTRO gerente se gaste aunque la sesión ya
+      // tenga el permiso (registrar tu propia huella, hz:45c542ef:D1): así la acción queda a nombre de quien autorizó. Sin una
+      // autorización válida, sigue a nombre de la sesión (y la ruta decide si eso le basta).
+      // Sólo la autorización que pidió ESTA persona (Codex windows-arreglos r2 #6): una pedida desde otra sesión no sirve aquí.
+      const pidio = opciones.gastarAutorizacionAunqueTenga?.(req, res)
+      if (pidio) await gastarAutorizacion(userRole, pidio)
       logger.debug(
         `checkPermission: User ${authContext.userId} (${userRole}) granted '${requiredPermission}' in venue ${venueId} [source=${roleSource}]`,
       )
@@ -649,6 +711,7 @@ export const checkPermission = (
   ;(middleware as any).requiredPermission = requiredPermission
   if (opciones.tarjetaYaCobrada) (middleware as any).tarjetaYaCobrada = true
   if (opciones.reintentoYaAplicado) (middleware as any).reintentoYaAplicado = opciones.reintentoYaAplicado
+  if (opciones.otroPermiso) (middleware as any).otroPermiso = opciones.otroPermiso
   return middleware
 }
 

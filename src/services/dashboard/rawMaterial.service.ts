@@ -2,7 +2,7 @@ import { RawMaterial, RawMaterialMovementType, Prisma, Unit, UnitType, ModifierI
 import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '../../utils/prismaClient'
 import AppError, { BadRequestError, NotFoundError } from '../../errors/AppError'
-import { CreateRawMaterialDto, UpdateRawMaterialDto, AdjustStockDto } from '../../schemas/dashboard/inventory.schema'
+import { COSTO_MAYOR_A_CERO, CreateRawMaterialDto, UpdateRawMaterialDto, AdjustStockDto } from '../../schemas/dashboard/inventory.schema'
 import {
   crearLoteEnTx,
   createStockBatch,
@@ -16,7 +16,10 @@ import { wasteHistoryFields } from './productInventory.service'
 import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializableRetry'
 import { sendLowStockAlertNotification } from './notification.service'
 import { logAction } from './activity-log.service'
+import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
+import { tarifaVigente } from './supplier.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
+import { TEMPERATURA_NO_ES_UNIDAD_DE_INSUMO, esUnidadDeTemperatura } from '../shared/renglonDeCompra'
 import {
   calculateRecipeCostV1,
   describeRecipeCostErrorV1,
@@ -26,6 +29,11 @@ import {
 } from './recipe-cost-calculator'
 import { acquireRecipeCostGraphVenueLockV1, lockRecipeCostGraphsForRawMaterialUpdateV1 } from './recipe-cost-graph-lock'
 import type { PostingFence } from '../inventory/postingFence'
+import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
+import { centavos } from '../inventory/importeDelLote'
+import { modoDeLotesEnTx, repetirSiCambioElModo } from '../inventory/modoDeLotes'
+import { TOPE_DEL_IMPORTE_A_CENTAVOS, cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
+import { claseDeLaVenta, creditoDeVentaNueva, guardarCreditoDelRegreso, ventaDelReembolso } from '../inventory/regresoConImporte'
 
 function calculateRawMaterialRecipeCostV1(
   input: Parameters<typeof calculateRecipeCostV1>[0],
@@ -212,9 +220,8 @@ export async function getRawMaterial(venueId: string, rawMaterialId: string): Pr
         take: 20,
       },
       supplierPricing: {
-        where: {
-          active: true,
-        },
+        // D46: sólo la tarifa vigente. Con una programada también activa, el editor enseñaba al proveedor dos veces (Codex r1 #4).
+        where: tarifaVigente(new Date()),
         include: {
           supplier: true,
         },
@@ -230,6 +237,13 @@ export async function getRawMaterial(venueId: string, rawMaterialId: string): Pr
   return rawMaterial as any
 }
 
+/** El texto del tope del ajuste que agrega; el alta (R12) dice lo mismo. */
+function textoDelTopeDelImporte(cantidad: Decimal.Value, impacto: Decimal): string {
+  return `La cantidad ingresada (${cantidad}) genera un impacto de costo de ${impacto.toFixed(
+    2,
+  )} que excede el máximo permitido. Verifica la cantidad — es posible que tenga ceros de más.`
+}
+
 /**
  * Create a new raw material
  */
@@ -238,6 +252,9 @@ export async function createRawMaterial(
   data: CreateRawMaterialDto,
   actor?: { staffId?: string; source?: string },
 ): Promise<RawMaterial> {
+  // D41 · T0b: un insumo en °C o °F haría que sus compras se conviertan con desplazamiento (10 °C = 50 °F).
+  if (esUnidadDeTemperatura(data.unit)) throw new AppError(TEMPERATURA_NO_ES_UNIDAD_DE_INSUMO, 400)
+
   // Check for duplicate SKU
   const existing = await prisma.rawMaterial.findFirst({
     where: {
@@ -261,6 +278,19 @@ export async function createRawMaterial(
   // the batch/movement left the RM claiming currentStock with no batch to back it
   // (the same atomicity flaw that orphaned a batch in adjustStock, firma #27).
   const { rawMaterial, batch } = await prisma.$transaction(async tx => {
+    // Lotes con importe (hz:77bc0e80:D41): UNA lectura del modo para el lote y su movimiento.
+    const { prendido } = await modoDeLotesEnTx(tx)
+    if (data.currentStock > 0) {
+      // T10, prendido: la existencia inicial con más de 3 decimales, o que vale desde $999,999.995 (R12: a centavos ya es
+      // $1,000,000.00), se rechaza antes de crear nada. Apagado, lo de hoy.
+      rechazarSiExcedeLaPrecision(prendido, data.currentStock, data.name)
+      data = { ...data, currentStock: cantidadDelInventario(prendido, data.currentStock) }
+      if (prendido) {
+        const valor = new Decimal(data.currentStock).mul(data.costPerUnit || 0).abs()
+        if (valor.greaterThanOrEqualTo(TOPE_DEL_IMPORTE_A_CENTAVOS))
+          throw new AppError(textoDelTopeDelImporte(data.currentStock, valor), 400)
+      }
+    }
     const createdRm = await tx.rawMaterial.create({
       data: {
         ...restData,
@@ -273,6 +303,8 @@ export async function createRawMaterial(
 
     let createdBatch: Awaited<ReturnType<typeof createStockBatch>> | null = null
     if (data.currentStock > 0) {
+      // E21 (definitivo): lo que vale la existencia inicial, a centavos. Apagado no se usa.
+      const importe = prendido ? centavos(new Decimal(data.currentStock).mul(data.costPerUnit || 0)) : undefined
       createdBatch = await createStockBatch(
         venueId,
         createdRm.id,
@@ -283,6 +315,8 @@ export async function createRawMaterial(
           receivedDate: new Date(),
           expirationDate:
             data.perishable && data.shelfLifeDays ? new Date(Date.now() + data.shelfLifeDays * 24 * 60 * 60 * 1000) : undefined,
+          prendido,
+          importe,
         },
         actor?.staffId,
         tx,
@@ -299,6 +333,8 @@ export async function createRawMaterial(
           unit,
           previousStock: 0,
           newStock: data.currentStock,
+          // Prendido, la entrada lleva su importe (I1); apagado, sin `costImpact`, como hoy.
+          ...(importe ? { costImpact: importe } : {}),
           reason: 'Initial stock',
           createdBy: actor?.staffId,
         },
@@ -332,7 +368,8 @@ export async function createRawMaterial(
     staffId: actor?.staffId,
     entity: 'RawMaterial',
     entityId: rawMaterial.id,
-    data: { name: rawMaterial.name, ...(actor?.source ? { source: actor.source } : {}) },
+    // El IVA de compra con que nació (D8): sin él, la bitácora no dice de dónde salió el IVA de sus compras.
+    data: { name: rawMaterial.name, ivaCompra: rawMaterial.ivaCompra, ...(actor?.source ? { source: actor.source } : {}) },
   })
 
   return rawMaterial
@@ -363,9 +400,7 @@ export async function updateRawMaterial(
   // La unidad tampoco se escribe: sólo se compara con la guardada (D40, MENSAJE_UNIDAD_FIJA).
   const { currentStock: _stripStock, unit: _unidadPedida, ...safeData } = data as any
 
-  const updateData: any = {
-    ...safeData,
-  }
+  const updateData: any = { ...safeData }
 
   const mutation = await prisma.$transaction(async tx => {
     let lockedRecipeIds: string[] = []
@@ -383,6 +418,11 @@ export async function updateRawMaterial(
         candidates.map(recipe => recipe.id),
         rawMaterialId,
       )
+    } else if (data.producedInHouse !== undefined || data.ivaCompra !== undefined) {
+      // Codex código r1 #7 (hz:ddfcd1d0:D4): quitar «Lo hacemos aquí» decide con el costo guardado; sin el candado de la fila, un
+      // $0 que otra edición escribía al mismo tiempo pasaba con la casilla ya apagada. Con él, las dos se ordenan en la misma fila.
+      // D8 (S3): el IVA de compra también: la versión que pide el MCP y el «antes» de la bitácora se leen con la fila tomada.
+      await tx.$queryRaw`SELECT id FROM "RawMaterial" WHERE id = ${rawMaterialId} AND "venueId" = ${venueId} FOR UPDATE`
     }
 
     // WHY: This live read follows the target RM UPDATE lock whenever a cost is
@@ -394,19 +434,42 @@ export async function updateRawMaterial(
     if (data.unit !== undefined && data.unit !== existing.unit) {
       throw new AppError(MENSAJE_UNIDAD_FIJA, 409, true, 'UNIDAD_FIJA', { unidad: existing.unit })
     }
-    const costChanging = data.costPerUnit !== undefined && !new Decimal(data.costPerUnit).equals(existing.costPerUnit)
+    // Costo $0 sólo con «Lo hacemos aquí» (hz:ddfcd1d0:D4), decidido con lo guardado. Sólo si la petición toca el costo o la
+    // casilla: un insumo viejo que ya estaba en $0 se sigue pudiendo renombrar.
+    if (data.costPerUnit !== undefined || data.producedInHouse !== undefined) {
+      const costoFinal = data.costPerUnit !== undefined ? new Decimal(data.costPerUnit) : new Decimal(existing.costPerUnit)
+      if (costoFinal.lessThanOrEqualTo(0) && !(data.producedInHouse ?? existing.producedInHouse)) {
+        throw new AppError(COSTO_MAYOR_A_CERO, 400, true, 'COST_REQUIRED')
+      }
+    }
+    // Con los decimales que se guardan: 0.123456789 queda 0.12345679 y, si eso ya tiene, el costo no cambia.
+    const costChanging =
+      data.costPerUnit !== undefined &&
+      !new Decimal(data.costPerUnit).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD).equals(existing.costPerUnit)
     const updated = await tx.rawMaterial.update({
       where: { id: rawMaterialId, venueId, deletedAt: null, ...(expectedUpdatedAt ? { updatedAt: new Date(expectedUpdatedAt) } : {}) },
-      data: updateData,
+      // El promedio es el espejo del costo vigente (D10): una edición a mano también lo mueve (Codex D1 código r2 #7), pero sólo si
+      // el costo cambia de verdad (r3 #6): un panel abierto antes de una compra manda el costo que traía y regresaba el promedio.
+      data: costChanging ? { ...updateData, avgCostPerUnit: data.costPerUnit } : updateData,
     })
 
     if (costChanging) {
       recomputedRecipes = await recomputeRecipesUsingRawMaterial(tx, venueId, rawMaterialId, lockedRecipeIds)
     }
 
-    return { rawMaterial: updated, costChanging, oldCost: existing.costPerUnit, recomputedRecipes }
+    // D8: el IVA de compra sólo cuenta como cambio si el valor es otro; las órdenes ya guardadas no se tocan (cada renglón
+    // guarda el suyo).
+    const ivaCompraChanging = data.ivaCompra !== undefined && data.ivaCompra !== existing.ivaCompra
+    return {
+      rawMaterial: updated,
+      costChanging,
+      oldCost: existing.costPerUnit,
+      recomputedRecipes,
+      ivaCompraChanging,
+      oldIvaCompra: existing.ivaCompra,
+    }
   })
-  const { rawMaterial, costChanging, oldCost, recomputedRecipes } = mutation
+  const { rawMaterial, costChanging, oldCost, recomputedRecipes, ivaCompraChanging, oldIvaCompra } = mutation
 
   if (recomputedRecipes.length > 0) {
     // WHY: The operational activity log uses the global best-effort logger, so
@@ -438,6 +501,9 @@ export async function updateRawMaterial(
       costChanged: costChanging,
       oldCostPerUnit: costChanging ? oldCost.toNumber() : undefined,
       newCostPerUnit: costChanging ? rawMaterial.costPerUnit.toNumber() : undefined,
+      ivaCompraChanged: ivaCompraChanging,
+      oldIvaCompra: ivaCompraChanging ? oldIvaCompra : undefined,
+      newIvaCompra: ivaCompraChanging ? rawMaterial.ivaCompra : undefined,
     },
   })
 
@@ -570,14 +636,37 @@ export async function deleteRawMaterial(venueId: string, rawMaterialId: string, 
     )
   }
 
-  // Soft delete: set deletedAt timestamp instead of actually deleting
-  await prisma.rawMaterial.update({
-    where: { id: rawMaterialId },
-    data: {
-      deletedAt: new Date(),
-      deletedBy: staffId,
-      active: false, // Also mark as inactive
-    },
+  // hz:e178c47d:D1: con una compra en camino, borrarlo escondía la mercancía al recibirla (el saldo y su costo quedaban en un insumo
+  // que ya no se ve). «Abierta» es la misma que el aviso de «ya pedido». Se importa al usarse: ese módulo carga el de compras.
+  // Codex r1 #2: el insumo se bloquea ANTES de mirar las compras y el borrado va en la misma transacción. Toda recepción de compra
+  // toma ese candado y relee el borrado (`crearLoteEnTx`, `applyItemReceiveStatusInTx`): la que ganó ya se ve aquí; la que llega
+  // después espera y contesta 409.
+  const { pedidoEnOrdenesAbiertas } = await import('./purchaseOrderOnOrder.service')
+  await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "RawMaterial" WHERE id = ${rawMaterialId} AND "venueId" = ${venueId} FOR UPDATE`
+    const enCamino = (await pedidoEnOrdenesAbiertas(venueId, { rawMaterialIds: [rawMaterialId] }, tx))[0]
+    if (enCamino && enCamino.totalDeOrdenes > 0) {
+      // Una orden puede traerlo en dos unidades (dos filas, mismo folio): el aviso no repite folios y el resto cuenta órdenes (r1 #6).
+      const folios = [...new Set(enCamino.ordenes.map(o => o.orderNumber))]
+      const resto = enCamino.totalDeOrdenes - folios.length
+      const donde =
+        enCamino.totalDeOrdenes === 1
+          ? `viene en la orden ${folios[0]} (${etiquetaDelEstadoDeLaOrden(enCamino.ordenes[0].status)})`
+          : `viene en ${enCamino.totalDeOrdenes} órdenes abiertas (${folios.join(', ')}${resto > 0 ? ` y ${resto} más` : ''})`
+      throw new BadRequestError(
+        `No se puede borrar «${existing.name}»: ${donde}. Recíbela, márcalo «No se tramitará» o quítalo de la orden antes de borrarlo.`,
+      )
+    }
+
+    // Soft delete: set deletedAt timestamp instead of actually deleting
+    await tx.rawMaterial.update({
+      where: { id: rawMaterialId },
+      data: {
+        deletedAt: new Date(),
+        deletedBy: staffId,
+        active: false, // Also mark as inactive
+      },
+    })
   })
 
   logAction({
@@ -669,7 +758,11 @@ export async function reactivateRawMaterial(venueId: string, rawMaterialId: stri
  * `regreso`: lo que regresa por un reembolso con «Reabastecer» (`restockItem`). Entra en un lote al costo con que salió por su
  * renglón (no al de hoy) y el movimiento queda ligado a la línea del vale CUSTOMER_RETURN: el costo de ventas sólo lo suma (D33).
  */
-export async function adjustStock(
+export function adjustStock(...a: Parameters<typeof ajustarUnaVez>): Promise<RawMaterial> {
+  return repetirSiCambioElModo(() => ajustarUnaVez(...a))
+}
+
+async function ajustarUnaVez(
   venueId: string,
   rawMaterialId: string,
   data: AdjustStockDto,
@@ -680,6 +773,9 @@ export async function adjustStock(
   if (movementType === RawMaterialMovementType.TRANSFER_OUT || movementType === RawMaterialMovementType.TRANSFER_IN) {
     throw new AppError('Los movimientos de traslado solo pueden generarse desde el flujo de traslados entre sucursales', 400)
   }
+  // Lotes con importe (hz:77bc0e80:D41): con este modo se revisan decimales y topes ANTES de abrir la transacción. La transacción (la
+  // salida FIFO, o la entrada de abajo) lo compara con el suyo: si ya es otro, no escribe nada y se empieza de nuevo.
+  const { prendido: revisar } = await modoDeLotesEnTx(prisma)
   const rawMaterial = await prisma.rawMaterial.findFirst({
     where: { id: rawMaterialId, venueId },
   })
@@ -687,6 +783,9 @@ export async function adjustStock(
   if (!rawMaterial) {
     throw new AppError(INSUMO_NO_ENCONTRADO, 404)
   }
+  // T10, prendido: más de 3 decimales se rechaza antes de escribir (la existencia guarda 3 y redondearía en silencio).
+  rechazarSiExcedeLaPrecision(revisar, data.quantity, rawMaterial.name)
+  data = { ...data, quantity: cantidadDelInventario(revisar, data.quantity) }
 
   const previousStock = rawMaterial.currentStock
   const newStock = previousStock.add(data.quantity)
@@ -712,6 +811,7 @@ export async function adjustStock(
       reason: data.reason,
       reference: data.reference,
       createdBy: staffId,
+      alRevisar: revisar,
     })
 
     // Fetch updated raw material
@@ -728,14 +828,10 @@ export async function adjustStock(
     // (Same unit here → createStockBatch does not re-normalize the cost, so this
     // projection matches the movement's costImpact exactly.)
     // Un regreso no entra al costo de hoy (D33): su tope lo pone la columna dentro de la transacción (Codex D33 código r1 #8).
+    // Prendido el importe nace a centavos: desde $999,999.995 ya es $1,000,000.00 y no cabe (T10, Codex plan r3 #8).
     const projectedCostImpact = rawMaterial.costPerUnit.mul(data.quantity).abs()
-    if (!regreso && projectedCostImpact.greaterThanOrEqualTo(1_000_000)) {
-      throw new AppError(
-        `La cantidad ingresada (${data.quantity}) genera un impacto de costo de ${projectedCostImpact.toFixed(
-          2,
-        )} que excede el máximo permitido. Verifica la cantidad — es posible que tenga ceros de más.`,
-        400,
-      )
+    if (!regreso && projectedCostImpact.greaterThanOrEqualTo(revisar ? TOPE_DEL_IMPORTE_A_CENTAVOS : 1_000_000)) {
+      throw new AppError(textoDelTopeDelImporte(data.quantity, projectedCostImpact), 400)
     }
 
     // Create the batch, update currentStock and record the movement atomically.
@@ -744,17 +840,38 @@ export async function adjustStock(
     // Un cruce con una venta del mismo insumo (40P01) repite la transacción completa (hz:a66e7173:D1): sólo escribe en la base.
     const { batch, updated } = await withDeadlockRetry(
       async tx => {
-        // Un regreso se valúa con el insumo ya bloqueado: dos reembolsos del mismo renglón no acreditan dos veces (D33).
-        if (regreso) await leerSaldoConCandado(tx, venueId, rawMaterialId)
-        const costoDelRegreso = regreso
-          ? await valorDelRegreso(tx, {
-              venueId,
-              orderId: regreso.orderId,
-              orderItemId: regreso.orderItemId,
-              cantidad: data.quantity,
-              articulo: { rawMaterialId },
-            })
-          : null
+        const { prendido, loadedAt } = await modoDeLotesEnTx(tx, revisar)
+        // E15/E16, prendido: el ajuste que agrega por un reembolso (con renglón, o sin él con la referencia del reembolso) es un
+        // regreso de esa venta. Apagado no se busca nada: es lo de hoy.
+        const ventaDelRegreso =
+          prendido && loadedAt && data.type === RawMaterialMovementType.ADJUSTMENT
+            ? (regreso?.orderId ?? (data.reference ? await ventaDelReembolso(tx, venueId, data.reference) : null))
+            : null
+        // Un regreso se valúa con el insumo ya bloqueado (el candado de D14, el mismo que toma el lote): dos reembolsos del mismo
+        // renglón no acreditan dos veces (D33), ni dos regresos de la misma venta pasan de su fondo (E15/E16).
+        if (regreso || ventaDelRegreso) await leerSaldoConCandado(tx, venueId, rawMaterialId)
+        // La venta nueva tiene una sola autoridad, su fondo; la de antes de la carga sigue con la regla de hoy.
+        const credito =
+          ventaDelRegreso && loadedAt && (await claseDeLaVenta(tx, { venueId, orderId: ventaDelRegreso, loadedAt })) === 'NUEVA'
+            ? await creditoDeVentaNueva(tx, { venueId, orderId: ventaDelRegreso, rawMaterialId, cantidad: data.quantity })
+            : null
+        const costoDelRegreso =
+          regreso && !credito
+            ? await valorDelRegreso(tx, {
+                venueId,
+                orderId: regreso.orderId,
+                orderItemId: regreso.orderItemId,
+                cantidad: data.quantity,
+                articulo: { rawMaterialId },
+              })
+            : null
+        // E14 (definitivo): el ajuste que agrega vale lo que hoy dice su movimiento, a centavos. Un regreso de una venta de antes
+        // nace con su valor de hoy a centavos (D33: el de su renglón; D30: el costo vigente); el de una venta nueva, con su crédito.
+        const importe = credito
+          ? credito.importe
+          : prendido
+            ? centavos(costoDelRegreso ? costoDelRegreso.valor : rawMaterial.costPerUnit.mul(data.quantity))
+            : undefined
         const created = await crearLoteEnTx(
           venueId,
           rawMaterialId,
@@ -767,6 +884,8 @@ export async function adjustStock(
               rawMaterial.perishable && rawMaterial.shelfLifeDays
                 ? new Date(Date.now() + rawMaterial.shelfLifeDays * 24 * 60 * 60 * 1000)
                 : undefined,
+            prendido,
+            importe,
           },
           tx,
         )
@@ -792,7 +911,7 @@ export async function adjustStock(
         const newStockAtomic = updatedRm.currentStock
         const previousStockAtomic = newStockAtomic.sub(data.quantity)
 
-        await tx.rawMaterialMovement.create({
+        const movimiento = await tx.rawMaterialMovement.create({
           data: {
             rawMaterialId,
             venueId,
@@ -802,13 +921,20 @@ export async function adjustStock(
             unit: rawMaterial.unit,
             previousStock: previousStockAtomic,
             newStock: newStockAtomic,
-            costImpact: costoDelRegreso ? costoDelRegreso.valor : created.costPerUnit.mul(data.quantity),
+            // Prendido, la entrada lleva su importe (I1); apagado, el de hoy, sin redondear. El D33 de una venta de antes lleva su
+            // valor a 4 decimales, como hoy: es lo que suma el lector de hoy.
+            costImpact: credito
+              ? credito.importe
+              : costoDelRegreso
+                ? costoDelRegreso.valor
+                : (importe ?? created.costPerUnit.mul(data.quantity)),
             reason: data.reason || `Entrada manual (lote ${created.batchNumber})`,
             reference: data.reference,
             postingLineId: regreso?.postingLineId,
             createdBy: staffId,
           },
         })
+        if (credito) await guardarCreditoDelRegreso(tx, movimiento.id, credito)
 
         return { batch: created, updated: updatedRm }
       },

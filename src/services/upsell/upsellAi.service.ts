@@ -128,7 +128,7 @@ async function acquireLease(venueId: string, now: Date): Promise<string> {
       select: { id: true },
     })
     if (running) {
-      throw new UpsellAiError('Ya hay una generación en curso para este local.', 'ALREADY_RUNNING', 409)
+      throw new UpsellAiError('Ya hay una generación en curso para esta sucursal.', 'ALREADY_RUNNING', 409)
     }
 
     const last = await tx.upsellAiRun.findFirst({

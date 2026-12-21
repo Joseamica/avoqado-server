@@ -149,6 +149,7 @@ describe('precio que vio el cliente — la orden contra Postgres', () => {
       // A: precio válido (lo que muestra la tablet es lo de hoy).
       A = resultado(
         createOrderWithItems(venueId, {
+          descuentoConPermisoPropio: true,
           staffId,
           externalId: K,
           tableId,
@@ -162,6 +163,7 @@ describe('precio que vio el cliente — la orden contra Postgres', () => {
       // B: la MISMA venta reintentada por la cola, con un catálogo de hace 4 días y un precio menor. Sola sería 409.
       B = resultado(
         createOrderWithItems(venueId, {
+          descuentoConPermisoPropio: true,
           staffId,
           externalId: K,
           tableId,
@@ -194,6 +196,7 @@ describe('precio que vio el cliente — la orden contra Postgres', () => {
     await prisma.product.update({ where: { id: p.id }, data: { price: new Prisma.Decimal(80) } })
 
     const orden = await createOrderWithItems(venueId, {
+      descuentoConPermisoPropio: true,
       staffId,
       externalId: `venta-${randomUUID()}`,
       source: 'AVOQADO_ANDROID',
@@ -228,6 +231,7 @@ describe('precio que vio el cliente — la orden contra Postgres', () => {
     ])
 
     const orden = await createOrderWithItems(venueId, {
+      descuentoConPermisoPropio: true,
       staffId,
       externalId: `venta-${randomUUID()}`,
       source: 'AVOQADO_ANDROID',
@@ -343,10 +347,17 @@ describe('precio que vio el cliente — la orden contra Postgres', () => {
     }
 
     await expect(
-      createOrderWithItems(venueId, { staffId, externalId: `venta-${randomUUID()}`, source: 'AVOQADO_ANDROID', items: [linea] } as any),
+      createOrderWithItems(venueId, {
+        descuentoConPermisoPropio: true,
+        staffId,
+        externalId: `venta-${randomUUID()}`,
+        source: 'AVOQADO_ANDROID',
+        items: [linea],
+      } as any),
     ).rejects.toMatchObject({ statusCode: 409, code: 'ORDER_PRICE_CHANGED' })
 
     const deLaCola = await createOrderWithItems(venueId, {
+      descuentoConPermisoPropio: true,
       staffId,
       externalId: `venta-${randomUUID()}`,
       source: 'AVOQADO_ANDROID',

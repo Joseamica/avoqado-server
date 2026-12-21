@@ -1,9 +1,9 @@
-import { type Prisma, StaffRole } from '@prisma/client'
+import { type Prisma, type PrismaClient, StaffRole } from '@prisma/client'
 import { loQueNecesita, losQueLoNecesitan } from './dependenciasDelEditor'
 import {
   DEFAULT_PERMISSIONS,
   PERMISSION_DEPENDENCIES,
-  evaluatePermissionList,
+  concedeConDependencias,
   expandWildcards,
   getAllIndividualPermissions,
   getAllValidPermissions,
@@ -38,8 +38,9 @@ export interface FilaDeRol {
 
 /**
  * ¿Ya se guarda la lista exacta desde el editor (`cambios`)? Sí desde que el script de la fase 3 convirtió todos los puestos y
- * puso `PlatformSettings.listasExactasDesde` (marca de un solo sentido: nada más la escribe). Se lee en CADA guardado, dentro de
- * la transacción del escritor y DESPUÉS de `candadoDelPuesto`: así espera al paso del script y lee la marca ya confirmada.
+ * puso `PlatformSettings.listasExactasDesde` (marca de un solo sentido: sólo la escriben ese script y, donde faltaba, la migración
+ * de la fase 3c, que valida que no queda ninguna heredada). Se lee en CADA guardado, dentro de la transacción del escritor y
+ * DESPUÉS de `candadoDelPuesto`: así espera al paso del script y lee la marca ya confirmada.
  */
 export async function escrituraAbierta(tx: Prisma.TransactionClient): Promise<boolean> {
   const fila = await tx.platformSettings.findUnique({ where: { id: 'default' }, select: { listasExactasDesde: true } })
@@ -63,11 +64,20 @@ export const SIN_PERMISOS = 'sin-permisos:ninguno'
 export const MARCA_DE_SALUD = { listasExactas: 1 } as const
 
 /**
+ * Sin casilla hasta que exista la función (hz:30cef9bc:D1, 18-dic-2026): nada ejecuta las reglas de comandos programados ni de
+ * geovallas y no hay pantalla. Sus rutas los siguen pidiendo; sólo llegan por comodín (`tpv:*` del ADMIN, `*:*`). No son
+ * «sensibles» al guardar o restablecer un puesto: como casillas nunca lo fueron, y lo que no se ve no puede frenar al dueño.
+ */
+export const SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION = ['tpv:command:schedule', 'tpv:command:geofence'] as const
+
+/**
  * Permisos que alguna ruta exige y que no están en el catálogo, la fábrica ni las dependencias: sólo llegan por un comodín
  * (`orders:*`, `*:*`). Al abrir un comodín para quitarle una pieza hay que conocerlos o se perderían con ella (A-2: el ADMIN
  * perdía `orders:delete`). `tests/unit/architecture/lectorUnicoDeRoles.test.ts` falla si una ruta exige uno que no se conozca.
  */
 export const PERMISOS_FUERA_DEL_CATALOGO = [
+  // La cortesía de las terminales instaladas: sigue a `orders:comp` (`conNombresViejosDeLaTerminal`, 4d). No es casilla y no se guarda.
+  'tpv-orders:comp',
   'system:manage',
   'system:config',
   'system:test',
@@ -82,6 +92,7 @@ export const PERMISOS_FUERA_DEL_CATALOGO = [
   'tpv-commands:read',
   'tpv-commands:schedule',
   'tpv-commands:geofence',
+  ...SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION,
   'delivery-channels:connect',
   // Los pide una ruta y sólo llegan por fábrica, dependencia o comodín (Codex v6-r2 #12).
   'venues:manage',
@@ -145,6 +156,20 @@ export async function candadoDelPuesto(tx: Prisma.TransactionClient, venueId: st
   await candadosDePuestos(tx, [venueId], role)
 }
 
+/**
+ * Una lectura que espera a los guardados de los puestos que YA están escribiendo (Codex r19 #6): toma y suelta el candado compartido
+ * de cada puesto en su propia transacción, antes de la foto. Así «Recargar» tras una respuesta perdida no enseña lo de antes mientras
+ * ese guardado sigue en curso. No estorba a otras lecturas; sólo espera a un escritor que ya tiene el candado.
+ */
+export async function esperarEscritoresDePuestos(cliente: Pick<PrismaClient, '$transaction'>, venueId: string): Promise<void> {
+  const llaves = Object.values(StaffRole)
+    .map(r => `puesto:${venueId}:${r}`)
+    .sort()
+  await cliente.$transaction(
+    tx => tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext(llave)) FROM unnest(${llaves}::text[]) AS llave ORDER BY llave`,
+  )
+}
+
 /** Los candados de varios puestos en UNA consulta y en orden estable (para no trabarse con otro escritor ni con el reloj). */
 export async function candadosDePuestos(tx: Prisma.TransactionClient, venueIds: readonly string[], role: StaffRole): Promise<void> {
   const llaves = [...new Set(venueIds)].sort().map(v => `puesto:${v}:${role}`)
@@ -201,7 +226,7 @@ export function filaComoListaExacta(fila: FilaDeRol, lista: string[]): FilaDeRol
  */
 export function filaConcedeElCatalogoDeSucursal(role: StaffRole, fila: FilaDeRol | null | undefined, permiso: string): boolean {
   if (!fila) return role !== StaffRole.SUPERADMIN && filaConcede(role, null, permiso)
-  if (!esListaExacta(fila)) return evaluatePermissionList(fila.permissions, permiso) && filaConcede(role, fila, permiso)
+  if (!esListaExacta(fila)) return concedeConDependencias(fila.permissions, permiso) && filaConcede(role, fila, permiso)
   return role === StaffRole.SUPERADMIN ? nombraLaCasillaDelCatalogo(fila.exactPermissions, permiso) : filaConcede(role, fila, permiso)
 }
 
@@ -222,9 +247,34 @@ export function nombraLaCasillaDelCatalogo(lista: Iterable<string>, permiso: str
  */
 export function listaDeLaTpv(role: StaffRole, fila: FilaDeRol | null | undefined): string[] {
   const efectivos = efectivosDeFila(role, fila)
-  const deAccion = esListaExacta(fila) ? efectivos.filter(p => p.startsWith('*:') && p !== '*:*') : []
-  if (deAccion.length === 0) return expandWildcards(efectivos)
-  return [...new Set([...expandWildcards(efectivos).filter(p => !deAccion.includes(p)), ...abrirComodines(deAccion)])].sort()
+  return esListaExacta(fila) ? literalesDeListaExacta(efectivos) : expandWildcards(efectivos)
+}
+
+/** Una lista exacta (puesto o Conjunto de Permisos) en nombres literales para la TPV: `expandWildcards` y cada `*:acción` abierto. */
+export function literalesDeListaExacta(lista: string[]): string[] {
+  const deAccion = lista.filter(p => p.startsWith('*:') && p !== '*:*')
+  if (deAccion.length === 0) return expandWildcards(lista)
+  return [...new Set([...expandWildcards(lista).filter(p => !deAccion.includes(p)), ...abrirComodines(deAccion)])].sort()
+}
+
+/**
+ * Nombres que sólo buscan las terminales ya instaladas, cada uno con el de su ruta (4d, hz:a3cf9914:D28). La TPV nueva, el POS
+ * y la ruta piden el de la derecha; la TPV instalada, el de la izquierda. El de la izquierda ya no concede nada y ningún
+ * escritor lo guarda (opción 3 del founder, 15-dic): `sinNombresQueNoSeGuardan` lo quita de toda lista antes de escribirla, y
+ * sólo se genera en la lista que baja a la terminal, con la MISMA decisión que la ruta. Las filas que ya lo traen lo pierden al
+ * guardarse; la limpieza de las demás y el candado de la base van en la fase 6 (D29), cuando ya no corra un servidor que lo
+ * mande guardado a la terminal (Codex 4d código r4 #2).
+ */
+const NOMBRE_VIEJO_DE_LA_TERMINAL: Readonly<Record<string, string>> = { 'tpv-orders:comp': 'orders:comp' }
+export const NOMBRES_QUE_NO_SE_GUARDAN: readonly string[] = Object.keys(NOMBRE_VIEJO_DE_LA_TERMINAL)
+
+/** La lista sin los nombres que sólo genera la terminal: lo que se guarda (y con lo que se compara lo guardado). */
+export const sinNombresQueNoSeGuardan = (lista: readonly string[]): string[] => lista.filter(p => !NOMBRES_QUE_NO_SE_GUARDAN.includes(p))
+
+/** La lista que baja a la terminal: trae el nombre viejo si, y sólo si, la lista concede el de la ruta (comodines incluidos). */
+export function conNombresViejosDeLaTerminal(lista: string[]): string[] {
+  const sinViejos = sinNombresQueNoSeGuardan(lista)
+  return [...sinViejos, ...NOMBRES_QUE_NO_SE_GUARDAN.filter(viejo => permissionListGrants(sinViejos, NOMBRE_VIEJO_DE_LA_TERMINAL[viejo]))]
 }
 
 let recursos: string[] | null = null
@@ -313,7 +363,8 @@ export function listaTrasCambios(
 
   quitarDeLista(s, cambios.desmarcar)
 
-  const queda = [...s]
+  // Ni «Todos los permisos» apagado ni un comodín abierto guardan el nombre viejo de la terminal (Codex 4d código r4 #1).
+  const queda = sinNombresQueNoSeGuardan([...s])
   for (const y of cambios.desmarcar) {
     const x = losQueLoNecesitan(y).find(x => permissionListGrants(queda, x) && !(daba(x) && !daba(y)))
     if (x) return { error: 'PERMISO_NECESARIO', permiso: y, loNecesita: x }

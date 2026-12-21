@@ -4,7 +4,9 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { armarBloqueDelAparato, type BloqueDelAparato } from './customerDisplayMobile.service'
 import { SCREEN_LOCK_TERMINAL_TYPES } from '../device-capabilities.service'
+import { cajaParaLaApp } from '../shared/cajaDelAparato'
 import {
+  CAJA_DEL_APARATO_SELECT,
   SCREEN_LOCK_SELECT,
   SETTINGS_DEVICE_SELECT,
   bloqueoDeLaHuella,
@@ -31,6 +33,7 @@ export const SETTINGS_BINDING_SELECT = {
   customerDisplayDesignVersion: true,
   ...SETTINGS_DEVICE_SELECT,
   ...SCREEN_LOCK_SELECT,
+  ...CAJA_DEL_APARATO_SELECT, // varias cajas: la caja de la ficha entra a la huella sólo para apps nuevas, igual que en el poll
 } satisfies Prisma.TerminalSelect
 export type SettingsBinding = Prisma.TerminalGetPayload<{ select: typeof SETTINGS_BINDING_SELECT }>
 
@@ -77,7 +80,13 @@ export async function readSettingsFingerprint(
     const fuente = await leerFuenteDeAjustes(venueId, binding)
     const [firmas, plan] = await Promise.all([readVenueSignatures(venueId), readVenuePlanSnapshot(venueId)])
     const bloqueo = bloqueoDeLaHuella(binding, pin ?? undefined)
-    return { binding, fingerprint: firmas ? settingsFingerprint({ fuente, venue: firmas, plan, bloqueo }) : null, bindingStatus: 'ok', pin }
+    const caja = cajaParaLaApp(binding)
+    return {
+      binding,
+      fingerprint: firmas ? settingsFingerprint({ fuente, venue: firmas, plan, bloqueo, caja }) : null,
+      bindingStatus: 'ok',
+      pin,
+    }
   } catch (error) {
     logger.warn('[pantalla-del-cliente] /settings sale sin huella', { venueId, error: mensaje(error) })
     return { binding, fingerprint: null, bindingStatus: 'ok', pin }

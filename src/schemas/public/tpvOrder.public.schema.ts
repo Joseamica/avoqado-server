@@ -30,9 +30,9 @@ export const assignSerialsPublicSchema = z.object({
                 serial: z.string().min(1, 'El número de serie es obligatorio'),
               }),
             )
-            .min(1, 'Mínimo una unidad por item'),
+            .min(1, 'Mínimo una unidad por producto'),
         }),
       )
-      .min(1, 'Mínimo un item'),
+      .min(1, 'Mínimo un producto'),
   }),
 })

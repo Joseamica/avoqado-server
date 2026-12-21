@@ -84,7 +84,7 @@ describe('getAuthStatus', () => {
     await getAuthStatus(request(generateAccessToken('staff-1', 'org-1', 'venue-1', StaffRole.OWNER)), res)
 
     expect(mockedMotivo).toHaveBeenCalledWith('staff-1', expect.any(Number))
-    expect(staffMock.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'staff-1' } }))
+    expect(staffMock.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'staff-1', active: true } }))
   })
 
   it('🔴 Codex S2: an MCP token (same signing key) is NOT a dashboard session', async () => {

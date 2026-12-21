@@ -6,7 +6,7 @@ category: personal
 task: cambiar-de-usuario
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: e6e784f02cb513a3863df00231eebefc214471c0
+sourceRef: 81dcf3b7ffb7d8dc98210be534cca3a1d95f4346
 keywords:
   - cambiar usuario
   - cambiar de cajero
@@ -15,6 +15,13 @@ keywords:
   - cerrar sesión
   - le cambié el rol
   - se cerró la sesión
+  - cambiar de usuario con la huella
+  - pon tu dedo o escribe tu PIN
+  - mi propio PIN
+  - se borró mi venta al cambiar usuario
+  - venta a medias al cambiar de usuario
+  - carrito guardado que nadie guardó
+  - venta a medias
 ---
 
 ## Antes de empezar
@@ -25,16 +32,22 @@ Lo que se ve y se puede hacer en la computadora depende de quién entró. Cambia
 
 1. En *Más*, toca *Cambiar usuario*.
 2. Que la persona que va a usar la computadora teclee su PIN y toque *Cambiar*. Si entra, la computadora queda con su nombre, su rol y sus permisos, y las ventas salen a su nombre.
-3. Si cambiaste el rol de alguien en el panel, que vuelva a entrar con *Cambiar usuario* y su PIN para que la computadora tome el rol nuevo.
-4. Para salir del todo, toca *Cerrar sesión*.
+3. Si arriba del teclado dice «Pon tu dedo o escribe tu PIN», la persona también puede poner su dedo registrado en el lector: entra sola, sin teclear ni tocar *Cambiar*.
+4. Si cambiaste el rol de alguien en el panel, que vuelva a entrar con *Cambiar usuario* y su PIN para que la computadora tome el rol nuevo.
+5. Para salir del todo, toca *Cerrar sesión*.
 
 ## Problemas frecuentes
 
 - Si aparece «PIN incorrecto», vuelve a teclearlo.
+- Desde la versión 2.25.81, si tecleas tu propio PIN (eres la misma persona que ya estaba) con una venta a medias en pantalla, la venta no se borra: se queda con el vendedor que ya tenía. La siguiente venta ya sale a nombre de quien entró. En una versión anterior la venta sí se borra: cóbrala o toca *Guardar carrito* antes de cambiar de usuario, y actualiza la app.
+- Desde la versión 2.25.82, si entra OTRA persona con su PIN y había una venta a medias en *Cobrar*, la venta no se pierde: queda en *Carritos guardados* y sale «La venta de $X que estaba en «Cobrar» quedó en «Carritos guardados».». Para seguirla, en *Cobrar* abre *Atajos* › *Carritos guardados* y toca *Restaurar*.
+- Si al tocar *Cambiar usuario* sale «Venta a medias · Esta venta ya tiene un cobro parcial: cobra primero su saldo pendiente…», la venta ya tiene una parte cobrada: cobra el saldo pendiente en *Cobrar* y luego cambia de usuario.
 - Si aparece «Demasiados intentos. Espera unos minutos o inicia sesión con tu contraseña.», espera o entra con correo y contraseña.
 - Si aparece «Esta sesión ya se cerró (por ejemplo, desde el panel). Vuelve a iniciar sesión.», el aparato se cerró desde el panel o en otro lado: entra con tu correo y tu contraseña.
-- Si aparece «Hay 1 operación sin enviar…» o «… operaciones sin enviar…», todavía no se puede cambiar de usuario. Ese número también cuenta operaciones que el servidor rechazó: ésas no se mandan solas, salen en *Operaciones por revisar* y las resuelve un gerente; no las repitas.
+- Si con el dedo sale «Hola, {nombre}. Primera vez con tu huella en esta caja: escribe tu PIN», teclea tu PIN una vez y toca *Cambiar*: desde ahí tu dedo entra solo en esta computadora.
+- Si aparece «No pude usar tu huella: escribe tu PIN», cambiaron tu PIN o quitaron tu huella: teclea tu PIN de ahora.
+- Si aparece «Hay 1 operación sin enviar…» o «… operaciones sin enviar…», todavía no se puede cambiar de usuario. Espera a que se manden solas. Lo que el servidor rechazó no cuenta en ese número ni impide cambiar de usuario: sale en *Operaciones por revisar* y lo resuelve un gerente; no lo repitas.
 
 ## Sin internet
 
-- Si aparece «Sin conexión. Para cambiar de usuario necesitas internet.», vuelve a intentarlo cuando haya conexión.
+- Si aparece «Sin conexión. Para cambiar de usuario necesitas internet.», vuelve a intentarlo cuando haya conexión. Con el dedo pasa lo mismo: también necesita internet.

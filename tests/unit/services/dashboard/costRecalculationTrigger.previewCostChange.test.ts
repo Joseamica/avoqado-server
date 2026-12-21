@@ -261,8 +261,8 @@ describe('previewCostChange — por porción y con el calculador canónico (D17)
     expect(row.costImpact).toBeCloseTo(1, 6)
   })
 
-  it('redondea la propuesta a los 4 decimales que se guardan (Codex r2 #3)', async () => {
-    // 50 g por porción, $0.0001/mg; proponer $0.000149/mg se guardaría como $0.0001: sin aumento.
+  it('redondea la propuesta a los 8 decimales que se guardan (Codex r2 #3; hz:ca369b5a:D1)', async () => {
+    // 50 g por porción, $0.0001/mg; proponer $0.000100004/mg se guardaría como $0.00010000: sin aumento.
     mockRawMaterial('0.0001', Unit.MILLIGRAM)
     ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([
       recipe({
@@ -273,7 +273,7 @@ describe('previewCostChange — por porción y con el calculador canónico (D17)
       }),
     ])
 
-    const result = await previewCostChange(HARINA, 0.000149)
+    const result = await previewCostChange(HARINA, 0.000100004)
     const [row] = result.affectedRecipes
 
     expect(result.rawMaterial.proposedNewCost).toBe(0.0001)

@@ -1,5 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import { venueStartOfDay, venueEndOfDay, parseDbDateRange } from '@/utils/datetime'
@@ -16,7 +16,7 @@ import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { getVenueCategoryMix, getVenueChartData } from '../chartData'
-import { dondeHoraRealEntre } from '@/services/shared/horaRealDelAparato'
+import { dondeHoraRealEntre, sqlRangoHoraRealSql } from '@/services/shared/horaRealDelAparato'
 import {
   aggregateGiftCardLoads,
   aggregatePaymentsByMethod,
@@ -25,6 +25,11 @@ import {
   type AnalyticsProcessorTips,
 } from '@/services/legacy/mergedPayments.service'
 import { WHERE_CUENTA_DE_TARJETAS_PAGADA, WHERE_ORDEN_DE_TARJETAS, WHERE_ORDEN_SIN_TARJETAS } from '@/services/giftCards/giftCardMarks'
+import {
+  WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT,
+  sqlPaymentIsReservationPrepayment,
+} from '@/services/reservation/reservationPrepaymentMarks'
+import { sqlCuentaQueEsVenta } from '@/services/dashboard/salesSummaryPoblacion'
 import { planGateMessage } from '../planGate'
 import {
   areaDeLaCategoria,
@@ -421,7 +426,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
   server.tool(
     'daily_sales',
-    'Sales for a local calendar day across your venues (or one venue). Each venue is evaluated in its own timezone, so an all-venues total does not shift Cancún/Tijuana edge-of-day payments into the wrong day. Returns completed-payment count, gross total, and a breakdown by payment method, type (REGULAR/FAST), and merchant account (card money by merchantAccountId; cash excluded). Defaults to today; pass venueId to focus one venue (must be in your scope). Gift cards: payments that SELL gift cards are not sales — they are left out of gross/byMethod/byType and reported in giftCardLoads (paid gift-card sales, net of cancellations); byMerchantAccount is card money, so a gift card sold by card stays in it; payments made WITH gift-card balance appear in byMethod as GIFT_CARD (never mixed into OTHER).',
+    'Sales for a local calendar day across your venues (or one venue). Each venue is evaluated in its own timezone, so an all-venues total does not shift Cancún/Tijuana edge-of-day payments into the wrong day. Returns completed-payment count, gross total, and a breakdown by payment method, type (REGULAR/FAST), and merchant account (card money by merchantAccountId; cash excluded). Defaults to today; pass venueId to focus one venue (must be in your scope). Gift cards: payments that SELL gift cards are not sales — they are left out of gross/byMethod/byType and reported in giftCardLoads (paid gift-card sales, net of cancellations); byMerchantAccount is card money, so a gift card sold by card stays in it; payments made WITH gift-card balance appear in byMethod as GIFT_CARD (never mixed into OTHER). Reservation prepayments: what a guest paid online when booking is applied to the bill when they arrive; it is not money received that day, so it is left out of gross/byMethod/byType/completedCount and reported in reservationPrepaymentsApplied, only for bills already fully paid (a bill that still owes is not a sale yet; sales of the day = gross + reservationPrepaymentsApplied, like the dashboard sales summary); undoing an arrival is not a refund and is left out too.',
     {
       venueId: z.string().optional().describe('Focus one venue (must be in your scope); omit for all your venues'),
       date: isoVenueDay().optional().describe("ISO date YYYY-MM-DD; defaults to today, evaluated independently in each venue's timezone"),
@@ -479,10 +484,16 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
       // Tarjetas de regalo (spec §7): lo cargado en tarjetas no es venta; va en `giftCardLoads`. Tres consultas en paralelo, nunca
       // una por sucursal: las ventas; las cargas (cuentas de tarjetas PAGADAS, r1 M-1); y el dinero de cuentas de tarjetas que cayó en
       // un comercio (r1, Fix 1): `byMerchantAccount` es dinero por comercio y tiene que cuadrar con su depósito.
-      const [groups, cargas, dineroDeTarjetasPorComercio] = await Promise.all([
+      // hz:fa9494ad:D14 (Codex c2 #6): «Pagado en línea» (lo que la clienta pagó al reservar, aplicado al llegar) y su reverso al
+      // deshacer la llegada no son dinero del día: fuera de lo cobrado, como el Resumen de ventas; lo aplicado va aparte
+      // (`reservationPrepaymentsApplied`), para que la venta del día = lo cobrado + lo aplicado. c3 #4: sólo de cuentas que YA son
+      // venta, con la misma bandera del panel (`sqlCuentaQueEsVenta`): una cuenta que todavía debe va a «Sin cobrar», no a ventas.
+      const [groups, cargas, dineroDeTarjetasPorComercio, anticipos] = await Promise.all([
         prisma.payment.groupBy({
           by: ['venueId', 'method', 'type', 'merchantAccountId', 'tenderTypeId'],
-          where: { AND: [paymentWhere, { status: 'COMPLETED', order: WHERE_ORDEN_SIN_TARJETAS }] },
+          where: {
+            AND: [paymentWhere, { status: 'COMPLETED', order: WHERE_ORDEN_SIN_TARJETAS }, WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
+          },
           _sum: { amount: true, tipAmount: true },
           _count: { _all: true },
         }),
@@ -496,6 +507,16 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
           where: { AND: [paymentWhere, { status: 'COMPLETED', merchantAccountId: { not: null }, order: WHERE_ORDEN_DE_TARJETAS }] },
           _sum: { amount: true, tipAmount: true },
         }),
+        prisma.$queryRaw<Array<{ venueId: string; aplicado: Prisma.Decimal | number | null }>>(Prisma.sql`
+          SELECT p."venueId", SUM(p.amount) AS aplicado
+          FROM "Payment" p JOIN "Order" o ON o.id = p."orderId"
+          WHERE p.status = 'COMPLETED' AND ${sqlPaymentIsReservationPrepayment('p')}
+            AND (${Prisma.join(
+              windows.map(w => Prisma.sql`(p."venueId" = ${w.venueId} AND ${sqlRangoHoraRealSql('p', w.start, w.end)})`),
+              ' OR ',
+            )})
+            AND o.status NOT IN ('CANCELLED', 'DELETED') AND ${Prisma.raw(sqlCuentaQueEsVenta('o'))}
+          GROUP BY p."venueId"`),
       ])
       const tendersDeSaldo = await tendersDeSaldoDeRegalo(groups.map(g => g.tenderTypeId))
       const rows = groups.map(group => ({
@@ -515,6 +536,11 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
         const moneda = currencies.get(c.venueId) ?? 'UNKNOWN'
         cargasPorMoneda.set(moneda, (cargasPorMoneda.get(moneda) ?? 0) + Number(c._sum.amount ?? 0))
       }
+      const anticiposPorMoneda = new Map<string, number>()
+      for (const a of anticipos) {
+        const moneda = currencies.get(a.venueId) ?? 'UNKNOWN'
+        anticiposPorMoneda.set(moneda, (anticiposPorMoneda.get(moneda) ?? 0) + Number(a.aplicado ?? 0))
+      }
       // El dinero de tarjetas vendidas con tarjeta bancaria, sumado al de su comercio (con propina, como `summarizeSales`). Lo pagado
       // con saldo nunca llega aquí: no tiene comercio.
       const conDineroDeTarjetas = (porComercio: Record<string, number>, moneda?: string): Record<string, number> => {
@@ -532,6 +558,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
           ...deLaMoneda,
           byMerchantAccount: conDineroDeTarjetas(deLaMoneda.byMerchantAccount, currency),
           giftCardLoads: round2(cargasPorMoneda.get(currency) ?? 0),
+          reservationPrepaymentsApplied: round2(anticiposPorMoneda.get(currency) ?? 0),
         }
       })
       const summary = summarizeSales(rows)
@@ -565,6 +592,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
         },
         ...summary,
         giftCardLoads: round2([...cargasPorMoneda.values()].reduce((s, n) => s + n, 0)),
+        reservationPrepaymentsApplied: round2([...anticiposPorMoneda.values()].reduce((s, n) => s + n, 0)),
         currency: mixedCurrencies ? null : (totalsByCurrency[0]?.currency ?? null),
         totalsByCurrency,
         ...(mixedCurrencies
@@ -574,6 +602,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
               byType: null,
               byMerchantAccount: null,
               giftCardLoads: null,
+              reservationPrepaymentsApplied: null,
               currencyNote:
                 'Monedas distintas: los importes están separados en totalsByCurrency; no se suman ni se convierten automáticamente.',
             }

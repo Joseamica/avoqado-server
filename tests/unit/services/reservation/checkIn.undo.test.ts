@@ -35,12 +35,13 @@ describe('Fase 5 · deshacer el check-in', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'res-1' }]),
       reservation: {
         findFirst: jest.fn().mockResolvedValue({ ...base }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findUniqueOrThrow: jest.fn().mockResolvedValue({ ...base, status: 'CONFIRMED' }),
       },
-      order: { findMany: jest.fn().mockResolvedValue([]) },
+      order: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
       venue: { findUniqueOrThrow: jest.fn().mockResolvedValue({ organizationId: 'org-1' }) },
       activityLog: { create: jest.fn().mockResolvedValue({}) },
       reservationNoShowCorrection: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -109,6 +110,14 @@ describe('Fase 5 · deshacer el check-in', () => {
       status: 'CHECKED_IN',
       noShowCorrection: { is: null },
     })
+  })
+
+  it('🔴 sellos (hz:ca384958:D4): el MISMO CAS borra la marca del sello de la llegada, así el barrido ya no la sella', async () => {
+    const { undoCheckIn } = await import('@/services/reservation/checkIn.service')
+
+    await undoCheckIn(tx, cmd())
+
+    expect(tx.reservation.updateMany.mock.calls[0][0].data).toMatchObject({ checkedInAt: null, stampEligibleAt: null })
   })
 
   it('🔴 D4 · una llegada que corrigió un «No asistió» no se deshace (la clase se devolvería dos veces)', async () => {

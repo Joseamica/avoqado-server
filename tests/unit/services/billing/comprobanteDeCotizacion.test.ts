@@ -135,4 +135,34 @@ describe('comprobante de cotización', () => {
       )
     })
   })
+  describe('A7: la liga de un plan OCULTO viaja firmada', () => {
+    it('sin liga, el cuerpo firmado es el de siempre (sin la llave l) y no devuelve ligaToken', () => {
+      const token = firmarCotizacion(c, T0)
+      const cuerpo = JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString('utf-8'))
+      expect(Object.keys(cuerpo)).toEqual(['f', 'p', 'n', 't', 'i', 'c', 'm', 'e', 's', 'a'])
+      expect(verificarCotizacion(token, 'org:o1', T0)).not.toHaveProperty('ligaToken')
+    })
+
+    it('con liga: ida y vuelta la conserva, y cambiarla rompe la firma', () => {
+      const token = firmarCotizacion({ ...c, ligaToken: 'liga_de_pro_1234567890' }, T0)
+      expect(verificarCotizacion(token, 'org:o1', T0)).toEqual({ ...c, ligaToken: 'liga_de_pro_1234567890', issuedAt: T0 })
+      const [b64, firma] = token.split('.')
+      const cuerpo = JSON.parse(Buffer.from(b64, 'base64url').toString('utf-8'))
+      const otro = Buffer.from(JSON.stringify({ ...cuerpo, l: 'otra_liga_000000000000' })).toString('base64url')
+      expect(() => verificarCotizacion(`${otro}.${firma}`, 'org:o1', T0)).toThrow(expect.objectContaining({ code: 'QUOTE_INVALID' }))
+    })
+
+    it.each([
+      ['vacía', ''],
+      ['de otro tipo', 5],
+      ['demasiado larga', 'x'.repeat(65)],
+    ])('una liga firmada %s → 400 QUOTE_INVALID', (_n, l) => {
+      const b64 = Buffer.from(
+        JSON.stringify({ f: 1, p: 'plan-quote', n: 2, t: 'PRO', i: 'monthly', c: 0, m: 115884, e: null, s: T0.getTime(), a: 'org:o1', l }),
+      ).toString('base64url')
+      const key = crypto.createHmac('sha256', ACCESS_TOKEN_SECRET).update('avoqado-plan-quote-v1').digest()
+      const token = `${b64}.${crypto.createHmac('sha256', key).update(b64).digest('base64url')}`
+      expect(() => verificarCotizacion(token, 'org:o1', T0)).toThrow(expect.objectContaining({ statusCode: 400, code: 'QUOTE_INVALID' }))
+    })
+  })
 })

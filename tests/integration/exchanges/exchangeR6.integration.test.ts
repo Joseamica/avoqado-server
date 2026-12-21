@@ -13,10 +13,11 @@ import { returnGiftBalanceAndCancelOrder } from '@/services/mobile/order.mobile.
 import { bloquearLoteConOriginales } from '@/services/shared/candadosDelLote'
 import * as protocolo from '@/services/shared/cobroDelProtocolo'
 import * as ledger from '@/services/giftCards/giftCardLedger'
-import { seedClothingSale } from './seedExchange'
+import { medirTablasDeVentas, seedClothingSale } from './seedExchange'
 import { sembrarVentaDeTarjetas, crearCobroConSaldoEnTx } from '../giftCards/sembrarTarjetasDeRegalo'
 import { planear, procesarEfectos, netoVivo, type MundoComisiones } from '../commission/_mundoComisiones'
 import type { TxConReintento } from '@/utils/serializableRetry'
+import { enEspera } from '../../__helpers__/candadosDePostgres'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAndStoreReceipt: jest.fn(async () => undefined) }))
@@ -615,21 +616,25 @@ it.each([50, 51])('bounds the complete ancestor scope before any Order lock (%i 
     },
     { timeout: 15000 },
   )
+  // Con las tablas medidas antes de esta carga, Postgres cruza todos los pagos contra todos y la consulta del candado se pasa de 60 s.
+  await medirTablasDeVentas()
   const before = await prisma.order.findMany({ where: { venueId: s.venueId }, orderBy: { id: 'asc' } })
   // El mismo tiempo que producción le da a toda transacción que llama a lockExistingOrderForPayment (no los 5 s de Prisma): en un
   // runner del CI congelado esta prueba llegó a 9 s mientras la de 51 órdenes tardó 1 s en la misma corrida (hz:e81bf885:D3).
-  const work = prisma.$transaction(async tx => {
-    let ok: boolean
-    try {
-      ok = await lockExistingOrderForPayment(tx, { venueId: s.venueId, orderId: s.order.id })
-    } catch (e) {
-      // La transacción rechazada aún está abierta: otra conexión puede reclamar TODAS las órdenes sin esperar.
-      await prisma.$transaction(t => t.$queryRaw`SELECT id FROM "Order" WHERE "venueId" = ${s.venueId} ORDER BY id FOR UPDATE NOWAIT`)
-      throw e
-    }
-    await tx.order.update({ where: { id: s.order.id }, data: { version: { increment: 1 } } })
-    return ok
-  }, ORDER_LOCK_WAIT_BUDGET)
+  const work = enEspera(
+    prisma.$transaction(async tx => {
+      let ok: boolean
+      try {
+        ok = await lockExistingOrderForPayment(tx, { venueId: s.venueId, orderId: s.order.id })
+      } catch (e) {
+        // La transacción rechazada aún está abierta: otra conexión puede reclamar TODAS las órdenes sin esperar.
+        await prisma.$transaction(t => t.$queryRaw`SELECT id FROM "Order" WHERE "venueId" = ${s.venueId} ORDER BY id FOR UPDATE NOWAIT`)
+        throw e
+      }
+      await tx.order.update({ where: { id: s.order.id }, data: { version: { increment: 1 } } })
+      return ok
+    }, ORDER_LOCK_WAIT_BUDGET),
+  )
   if (count === 51) {
     await expect(work).rejects.toMatchObject({ statusCode: 409, code: 'ORDER_LOCK_SCOPE_TOO_LARGE' })
     expect(await prisma.order.findMany({ where: { venueId: s.venueId }, orderBy: { id: 'asc' } })).toEqual(before)

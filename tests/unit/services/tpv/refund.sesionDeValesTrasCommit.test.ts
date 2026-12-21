@@ -8,8 +8,15 @@ jest.mock('@/config/logger', () => ({
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
-jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
-jest.mock('@/services/shared/cashDrawerPosting', () => ({ postCashRefundToDrawer: jest.fn().mockResolvedValue('POSTED') }))
+const mockBroadcast = jest.fn()
+jest.mock('@/communication/sockets', () => ({
+  __esModule: true,
+  default: { getBroadcastingService: () => ({ broadcastToVenue: mockBroadcast }) },
+}))
+jest.mock('@/services/shared/cashDrawerPosting', () => ({
+  postCashRefundToDrawer: jest.fn().mockResolvedValue('POSTED'),
+  marcaDeLaCajaAlGuardar: jest.fn().mockResolvedValue({ cajaAlGuardar: 'NINGUNA' }),
+}))
 jest.mock('@/services/shared/saldoReabiertoAlReembolsar', () => ({
   ...jest.requireActual('@/services/shared/saldoReabiertoAlReembolsar'),
   fijarSaldoReabiertoEnTx: jest.fn(),
@@ -100,5 +107,27 @@ describe('recordRefund · la sesión de vales tomada se sube tras el commit (D64
 
     expect(fijarSaldoReabiertoEnTx).toHaveBeenCalled()
     expect(subirVersionDeValesTrasCommit).not.toHaveBeenCalled()
+  })
+})
+
+describe('recordRefund · un abono devuelto le avisa al plano de mesas (hz:d9cc7052:D2)', () => {
+  const avisos = () => mockBroadcast.mock.calls.filter(([, evento]) => evento === 'order_updated')
+
+  it('vuelve a deberse: sale order_updated con el id de la cuenta', async () => {
+    armar()
+    ;(fijarSaldoReabiertoEnTx as jest.Mock).mockResolvedValue(reabre({}))
+
+    await refundService.recordRefund(VENUE, cuerpo, 'staff-1').catch(() => {})
+
+    expect(avisos()).toEqual([[VENUE, 'order_updated', { orderId: 'order-1' }]])
+  })
+
+  it('no reabre nada (venta ya pagada): la cuenta no cambió, no avisa', async () => {
+    armar()
+    ;(fijarSaldoReabiertoEnTx as jest.Mock).mockResolvedValue({ reabre: false })
+
+    await refundService.recordRefund(VENUE, cuerpo, 'staff-1').catch(() => {})
+
+    expect(avisos()).toEqual([])
   })
 })

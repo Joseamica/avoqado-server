@@ -18,6 +18,7 @@ import {
   ofertaDeRespaldo,
   ofertaPorId,
   ofertaPorNumero,
+  ofertasPorNumeros,
   ofertaVigente,
   numeroDeLaVigente,
   planOfferDefinition,
@@ -26,6 +27,7 @@ import {
   priceIdVigente,
   problemasDeLaOferta,
   ranurasQueCambian,
+  soloV1,
   tomarCandadoDeLaOferta,
   versionQueCobra,
   type PlanOfferInput,
@@ -96,7 +98,7 @@ describe('ofertaVigente', () => {
     prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv1aaaaaaaaaaaaaaaaaaaaaa', 1, versionUno()) as never)
     const r = await ofertaVigente()
     expect(r).toMatchObject({ number: 1, versionId: 'cv1aaaaaaaaaaaaaaaaaaaaaa', respaldo: false })
-    expect(r.definition.PRO.monthly.stripePriceId).toBe('price_v1_pro_m')
+    expect(soloV1(r.definition).PRO.monthly.stripePriceId).toBe('price_v1_pro_m')
     // Una sola lectura (sin caché): el puntero y su versión vigente juntos.
     expect(prismaMock.planOfferPointer.findUnique).toHaveBeenCalledTimes(1)
     expect(prismaMock.planOfferPointer.findUnique.mock.calls[0][0].where).toEqual({ id: 'vigente' })
@@ -261,6 +263,32 @@ describe('ofertaPorNumero', () => {
     await expect(ofertaPorNumero(3)).rejects.toMatchObject({ statusCode: 404, code: 'PLAN_OFFER_NOT_FOUND' })
     prismaMock.planOfferVersion.findFirst.mockResolvedValueOnce({ id: 'cv2', number: 2, status: 'SUPERSEDED', definition: {} } as never)
     await expect(ofertaPorNumero(2)).rejects.toMatchObject({ statusCode: 503, code: 'PLAN_NOT_CONFIGURED' })
+  })
+})
+
+describe('ofertasPorNumeros (ola 9: el lector por lotes)', () => {
+  it('UNA consulta con tope para varios números; la inexistente y la rota no salen; sin números, ninguna consulta', async () => {
+    const d = definicionDePrueba({ ids: idsDeLaVersion('v2') })
+    prismaMock.planOfferVersion.findMany.mockReset()
+    expect((await ofertasPorNumeros([])).size).toBe(0)
+    expect(prismaMock.planOfferVersion.findMany).not.toHaveBeenCalled()
+
+    prismaMock.planOfferVersion.findMany.mockResolvedValueOnce([
+      { id: 'cv2', number: 2, definition: d },
+      { id: 'cv4', number: 4, definition: {} }, // rota
+    ] as never)
+    const r = await ofertasPorNumeros([2, 2, 3, 4])
+    expect([...r.keys()]).toEqual([2])
+    expect(r.get(2)).toEqual(d)
+    expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledTimes(1)
+    const args = prismaMock.planOfferVersion.findMany.mock.calls[0][0] as { where: unknown; take: number }
+    expect(args.where).toEqual({ number: { in: [2, 3, 4] }, status: { in: ['PUBLISHED', 'SUPERSEDED'] } })
+    expect(args.take).toBe(3)
+  })
+
+  it('un error de la consulta sale tal cual (quien llama decide)', async () => {
+    prismaMock.planOfferVersion.findMany.mockRejectedValueOnce(new Error('sin base'))
+    await expect(ofertasPorNumeros([2])).rejects.toThrow('sin base')
   })
 })
 

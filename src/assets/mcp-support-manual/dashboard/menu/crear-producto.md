@@ -9,13 +9,14 @@ requiredPermissions:
   - menu:create
   - inventory:update
 sourceRepo: avoqado-web-dashboard
-sourceRef: 9559e3e796228346a7788dd67ef436a76900f01a
+sourceRef: fc7ad7c84b91b22b4549d21a4786d3f3be045c83
 browserTested: 2026-11-24
 keywords:
   - dar de alta un producto
   - agregar producto
   - nuevo producto
   - agregar platillo
+  - marca del producto
   - no me deja contar piezas
   - inventario sale bloqueado
   - no tengo acceso al inventario
@@ -28,8 +29,8 @@ Para guardar un producto nuevo necesitas permiso para crear productos y para edi
 ## Pasos
 
 1. En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Productos* y toca *Nuevo producto*.
-2. Elige el tipo de artículo y toca *Siguiente*.
-3. Escribe el *Nombre del Producto* y el *Precio* y, si aparece, elige la *Categoría*.
+2. Elige el tipo de producto y toca *Siguiente*.
+3. Escribe el *Nombre del Producto* y el *Precio* y, si aparece, elige la *Categoría*. Si quieres, en *Marca* elige una de tu negocio o escribe una nueva (por ejemplo Sabritas).
 4. Para llevar piezas, toca *Inventario* (o búscalo en *Más opciones*; lo digital y las donaciones no llevan), deja *Seguimiento de Cantidad* y escribe *Stock Inicial* y *Costo por Unidad* (por peso: *Costo por kilo*).
 5. Toca *Finalizar*.
 

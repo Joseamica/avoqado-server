@@ -10,11 +10,14 @@ import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { logAction } from '../../services/dashboard/activity-log.service'
 import {
+  CajaNoAbiertaParaCerrarError,
+  CierreSinQuienLoPideError,
   createPermissionOverride,
   OverrideDisabledError,
   OverrideInsufficientError,
   OverrideInvalidPinError,
 } from '../../services/mobile/permission-override.mobile.service'
+import { huellaDelCuerpo, marcarSiElPinAcerto } from '../../services/mobile/dactilar/pinDeLaHuella'
 
 /**
  * @route POST /api/v1/mobile/venues/:venueId/permission-overrides
@@ -35,7 +38,15 @@ export const createOverride = async (req: Request, res: Response, next: NextFunc
       requestedById = requester?.id ?? null
     }
 
-    const result = await createPermissionOverride({ venueId, pin, permission, requestedById, operationKey: operationKey ?? null })
+    const result = await createPermissionOverride({
+      venueId,
+      pin,
+      permission,
+      requestedById,
+      operationKey: operationKey ?? null,
+      // Huella en lugar del PIN (hz:45c542ef:D1): null = lo de siempre. El esquema ya validó la forma.
+      huella: huellaDelCuerpo(req.body),
+    })
 
     logger.info('Override de permiso concedido', {
       venueId,
@@ -58,6 +69,13 @@ export const createOverride = async (req: Request, res: Response, next: NextFunc
     // incorrecto". 403 con código propio para que el POS lo distinga.
     if (error instanceof OverrideDisabledError) {
       return res.status(403).json({ success: false, code: 'OVERRIDE_DISABLED', message: error.message })
+    }
+    // 4d-3: el PIN de «Cerrar caja» se revisa contra la caja ANTES que el código; no es un PIN malo.
+    if (error instanceof CajaNoAbiertaParaCerrarError) {
+      return res.status(409).json({ success: false, code: error.code, message: error.message })
+    }
+    if (error instanceof CierreSinQuienLoPideError) {
+      return res.status(400).json({ success: false, code: error.code, message: error.message })
     }
     if (error instanceof OverrideInvalidPinError) {
       return res.status(401).json({ success: false, code: 'OVERRIDE_INVALID_PIN', message: error.message })
@@ -85,6 +103,8 @@ export const createOverride = async (req: Request, res: Response, next: NextFunc
 
       return res.status(403).json({ success: false, code: 'OVERRIDE_INSUFFICIENT', message: error.message })
     }
+    // Un rechazo de huella con el PIN correcto no gasta intento: el limitador lo devuelve.
+    marcarSiElPinAcerto(res, error)
     return next(error)
   }
 }

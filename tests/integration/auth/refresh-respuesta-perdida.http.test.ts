@@ -99,7 +99,8 @@ it('la respuesta se perdió: R0 tardío → 200 con refresh NUEVO que sirve; S p
   const tardia = await renovar(r0)
   expect({ status: tardia.status, body: tardia.body }).toEqual({
     status: 200,
-    body: { success: true, accessToken: expect.any(String), refreshToken: expect.any(String) },
+    // hz:ddfcd1d0:D5: campo nuevo y opcional con la marca de venta de cada sucursal; lo de siempre no cambia.
+    body: { success: true, accessToken: expect.any(String), refreshToken: expect.any(String), marcasDeSucursal: expect.any(Array) },
   })
   const n: string = tardia.body.refreshToken
   expect(n).not.toBe(r0)

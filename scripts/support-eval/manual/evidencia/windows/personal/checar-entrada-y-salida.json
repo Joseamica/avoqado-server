@@ -1,8 +1,8 @@
 {
   "pagina": "windows/personal/checar-entrada-y-salida",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb",
-  "version": "2.25.41-escritorio",
+  "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b",
+  "version": "rama feat/huella-dactilar-windows en 8a85b302 (árbol 2.25.74, sin publicar; la huella sale en 2.25.75 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -19,115 +19,139 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 723,
+      "linea": 758,
       "cita": "label = \"Reloj checador\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 724,
+      "linea": 759,
       "cita": "onClick = { showTimeClock = true },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 203,
+      "linea": 217,
       "cita": "text = \"Reloj checador\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 212,
+      "linea": 247,
       "cita": "maxLength = 10,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 213,
+      "linea": 248,
       "cita": "minLength = 4,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 244,
+      "linea": 281,
       "cita": "text = \"Identificar\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 259,
+      "linea": 283,
       "cita": "enabled = pin.length in 4..10,"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/EscuchaDelDedo.kt",
+      "linea": 42,
+      "cita": "PON_TU_DEDO(\"Pon tu dedo o escribe tu PIN\"),"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
+      "linea": 238,
+      "cita": "TecladoConHuella("
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
+      "linea": 240,
+      "cita": "alDedo = { dedo -> dedo.alTeclado(isLoading, enviarPin) { checador.recordar(it) } },"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/TecladoConHuella.kt",
+      "linea": 146,
+      "cita": "is DelDedo.MandarPin -> enviarPin(pin, this)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 369,
+      "linea": 393,
       "cita": "if (!staff.clockedIn) {"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 371,
+      "linea": 395,
       "cita": "text = \"Entrada\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 389,
+      "linea": 416,
       "cita": "text = \"Iniciar descanso\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 391,
+      "linea": 418,
       "cita": "currentScreen = TimeClockScreen.BREAK_SELECTION"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 456,
+      "linea": 528,
       "cita": "text = \"Tipo de descanso\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 468,
+      "linea": 540,
       "cita": "text = \"${breakType.duration} ${breakType.name}\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 397,
+      "linea": 424,
       "cita": "text = \"Terminar descanso\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 414,
+      "linea": 438,
       "cita": "text = \"Salida\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 158,
+      "linea": 174,
       "cita": "text = \"Listo, ${staffData?.name ?: \"compañero\"}\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 377,
-      "cita": "onSuccess = { acuse = \"Entrada registrada a las ${horaActual()}.\" },"
+      "linea": 405,
+      "cita": ".onSuccess { acuse = \"Entrada registrada a las ${horaActual()}.\" }"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 425,
+      "linea": 448,
       "cita": "acuse = \"Salida registrada a las ${horaActual()}.$trabajado\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 172,
+      "linea": 188,
       "cita": "text = \"Entendido\","
     }
   ],
@@ -137,29 +161,29 @@
     {
       "afirmacion": "Si aparece «Sin conexión. El reloj necesita internet…»: un error de red en cualquier acción del reloj",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/data/TimeEntryRepository.kt",
-      "linea": 140
+      "linea": 166
     },
     {
       "afirmacion": "Si aparece el aviso: sale para UnknownHost/Connect/SocketTimeout/IOException (la petición pudo llegar o no)",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/data/TimeEntryRepository.kt",
-      "linea": 137
+      "linea": 163
     },
     {
       "afirmacion": "Si aparece el aviso: identificarse otra vez lee del servidor si la entrada quedó",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 249
+      "linea": 232
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: «Reloj checador» se puede esconder en «Personalizar menú» de esta computadora",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 720
+      "linea": 755
     },
     {
       "ruta": "Antes: la entrada «Personalizar menú» de Más",
-      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1989
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 187
     },
     {
       "ruta": "Antes: lo que se esconde en «Personalizar menú» se guarda en las preferencias del equipo",
@@ -199,17 +223,42 @@
     {
       "ruta": "Problema: otra persona identificada → Cambiar usuario",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 448
+      "linea": 466
     },
     {
       "ruta": "Problema: el estado dice si ya hay entrada («Trabajando» / «Entrada: hh:mm»)",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 294
+      "linea": 318
     },
     {
       "ruta": "Problema: hora de la entrada abierta",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 319
+      "linea": 343
+    },
+    {
+      "ruta": "Si aparece: «Hola, {nombre}. Primera vez con tu huella en esta caja: escribe tu PIN»",
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/TecladoConHuella.kt",
+      "linea": 153
+    },
+    {
+      "ruta": "Tras la «Primera vez», «Identificar» manda lo tecleado con ese dedo",
+      "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
+      "linea": 236
+    },
+    {
+      "ruta": "Si aparece «No pude usar tu huella»: el reloj vuelve al teclado y olvida ese PIN",
+      "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/EstadoDelChecador.kt",
+      "linea": 86
+    },
+    {
+      "ruta": "Si aparece: «No pude usar tu huella: escribe tu PIN» (PIN cambiado o huella quitada)",
+      "archivo": "avoqado-server/src/services/mobile/dactilar/plantillaDactilar.service.ts",
+      "linea": 59
+    },
+    {
+      "ruta": "La línea del dedo sale sólo con el lector listo, la caja activada y huellas en la sucursal",
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/EscuchaDelDedo.kt",
+      "linea": 108
     }
   ],
   "aparato": {

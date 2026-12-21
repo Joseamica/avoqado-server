@@ -5,6 +5,7 @@ import logger from '../../config/logger'
 import { toLegacyProductPayload } from '../../utils/legacyProductPayload'
 import { resolveLegacyCatalogActor } from '../../services/master-catalog/catalogGovernance.service'
 import { estadoIvaPorProducto } from '../../services/fiscal/encendidoIva.service'
+import { marcasDelNegocio } from '../../services/menus/marcaDelProducto'
 import { Prisma } from '@prisma/client'
 import {
   catalogoMovilCacheado,
@@ -176,6 +177,18 @@ export const createProductHandler = async (req: Request, res: Response, next: Ne
 export const getIvaPorProductoHandler = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     res.status(200).json({ data: await estadoIvaPorProducto(req.params.venueId, new Date(), { conRevision: false }) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * Las marcas del negocio (hz:5fad4f26:D18) para el selector «Marca» de la ficha del producto: una por marca (sin repetir formas que
+ * sólo cambian en mayúsculas, acentos o espacios), con cuántos productos vivos la llevan.
+ */
+export const getProductBrandsHandler = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    res.status(200).json({ data: await marcasDelNegocio(req.params.venueId) })
   } catch (error) {
     next(error)
   }

@@ -128,4 +128,28 @@ describe('venta de $100 PAID con su cobro en efectivo', () => {
     await deletePayment(venueId, fallido.id)
     expect(await prisma.payment.findUnique({ where: { id: fallido.id } })).toBeNull()
   })
+
+  // hz:46220f3c:D1 — la base ya no guarda un pago negativo que no sea devolución: el panel lo dice en llano antes (400, no 500).
+  it.each([{ amount: -1 }, { tipAmount: -0.01 }])('un cobro pendiente no acepta %o: 400 en llano y la fila no cambia', async cambio => {
+    const { order } = await ventaPagada()
+    const pendiente = await prisma.payment.create({
+      data: {
+        venueId,
+        orderId: order.id,
+        amount: 100,
+        tipAmount: 5,
+        method: 'CASH',
+        status: 'PENDING',
+        feePercentage: 0,
+        feeAmount: 0,
+        netAmount: 100,
+      },
+    })
+    await expect(updatePayment(venueId, pendiente.id, cambio as never)).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'PAYMENT_NEGATIVE_AMOUNT',
+    })
+    const releido = await prisma.payment.findUniqueOrThrow({ where: { id: pendiente.id } })
+    expect([releido.amount.toFixed(2), releido.tipAmount.toFixed(2)]).toEqual(['100.00', '5.00'])
+  })
 })

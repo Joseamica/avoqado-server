@@ -21,6 +21,8 @@ const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
     'cada mensaje corre con conNegocio en support/worker.service; delivery.integration prueba rechazo demo incluso tras esperar el transporte y batch.test comprueba contextos independientes',
   'support-notices.job.ts':
     'avisa al equipo de Avoqado (SUPPORT_HANDOFF_EMAIL_TO), y cada aviso corre con conNegocio(row.venueId) en support/notices.service (la prueba de abajo lo exige)',
+  'purchase-order-dispatch.job.ts':
+    'el mensajero fija la sucursal antes del envío en autoReorderDispatch.service (cubierto por la prueba de abajo)',
   'giftCardDelivery.job.ts': 'cada entrega corre con conNegocio(e.venueId) en giftCardDelivery.service (la prueba de abajo lo exige)',
   'announcementEmail.job.ts':
     'cada correo de anuncio se manda con conNegocio(d.venueId) en announcementEmail.service y salta DEMO antes de reservar (la prueba de abajo lo exige)',
@@ -30,6 +32,8 @@ const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
   'blumon-webhook-reconciliation.job.ts':
     'avisos de Blumon TPV: el demo no tiene terminal ni cuenta de cobro (capa 1), y el aviso del motor (avisoDelMotor) exige la cuenta que la sucursal le entrega a su terminal; sólo avisa por socket y push, nunca por correo',
   'campaign-sender.job.ts': 'sólo manda lo que se publicó (bloqueado en el demo, capa 1) o encoló cumpleaños (sólo negocios ACTIVE)',
+  'cash-drawer-reconciler.job.ts':
+    'los avisos de caja se entregan con conNegocio(fila.venueId) en avisosDeCaja.entregar (la prueba de abajo lo exige)',
   'cfdiGlobal.job.ts': 'el correo de la factura pasa por cfdiEmail.enviar, que revisa el negocio de la factura (capa 2)',
   'cfdiReconcile.job.ts': 'el correo de la factura pasa por cfdiEmail.enviar, que revisa el negocio de la factura (capa 2)',
   'crm-daily-digest.job.ts':
@@ -38,6 +42,8 @@ const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
     'campañas de plataforma de Avoqado: CLIENTES y USUARIOS sólo leen negocios reales (REAL_VENUE_SQL deja fuera LIVE_DEMO y demoExpiresAt); PROSPECTOS sólo a quien marcó la casilla de la landing',
   'crm-gmail-replies.job.ts':
     'no manda nada: busca en «Enviados» y lee respuestas del Gmail de cada vendedor de Avoqado; el uno a uno sólo lo manda un vendedor desde la ficha',
+  'meta-conversiones.job.ts':
+    'no le escribe a personas: avisa a Meta (Conversions API) los hitos de altas propias, y su consulta deja fuera toda organización con un negocio LIVE_DEMO',
   'crm-sweep.job.ts':
     'sólo avisa al equipo de ventas de Avoqado (quien tiene crm:editar) de un prospecto de la landing; nunca escribe a personas de un negocio',
   'customer-approval-outbox.job.ts': 'cada fila corre con conNegocio en customerApprovalOutbox.service',
@@ -50,13 +56,18 @@ const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
   'plan-access-reconciliation.job.ts': 'planes de Stripe; el demo no puede contratar (capa 1)',
   'plan-offer-rename.job.ts':
     'no manda nada ni lee negocios: renombra los dos productos de Stripe de los planes de Avoqado (llega a stripe.service, que importa el correo)',
+  'conciliar-prepagos.job.ts':
+    'no manda nada: lee las facturas pagadas de Stripe y abre casos en la bandeja de casos de dinero de Avoqado (llega a stripe.service, que importa el correo)',
+  'planes-libres-vigilante.job.ts':
+    'el barrido sólo deja su PASO_A_GRATIS PENDIENTE; los avisos salen por mandarAviso con conNegocio(venueId) (la prueba de abajo lo exige); el vigilante no manda nada',
   'plan-renewal-reminder.job.ts': 'planes de Stripe; el demo no puede contratar (capa 1)',
   'plan-winback.job.ts': 'planes de Stripe; el demo no puede contratar (capa 1)',
   'platform-charge-digest.job.ts':
     'sólo le escribe a jose@avoqado.io (el founder) lo que los clientes le deben a Avoqado por «Por cobrar»; nunca a personas de un negocio',
   'reservation-deposit-reconciliation.job.ts': 'depósitos con Stripe Connect; el demo no tiene cuenta de cobro (capa 1)',
   'shopify-worker.job.ts': 'Shopify; conectarlo está bloqueado en el demo (capa 1 y shopify.connect.service)',
-  'stripe-webhook-reconciliation.job.ts': 'eventos de Stripe de suscripciones; el demo no puede contratar (capa 1)',
+  'stripe-webhook-reconciliation.job.ts':
+    'eventos de Stripe de suscripciones; el demo no puede contratar (capa 1). El correo del cobro al vencer (Planes libres E5) sale por mandarAviso, con conNegocio(venueId)',
   'subscription-cancellation.job.ts': 'planes de Stripe; el demo no puede contratar (capa 1)',
   'terminal-payment-watchdog.job.ts': 'cobros en terminal; el demo no tiene terminales (la TPV queda fuera)',
   'tpv-order-expiry.job.ts': 'compras de terminales; el demo no puede comprar (capa 1)',
@@ -121,6 +132,11 @@ describe('candado demo: jobs que pueden mandar mensajes', () => {
   })
 })
 
+it('el correo de compras usa el negocio del despacho incluso si lo despierta el job', () => {
+  const servicio = sinComentarios(fs.readFileSync(path.join(JOBS, '../services/dashboard/autoReorderDispatch.service.ts'), 'utf8'))
+  expect(servicio).toMatch(/conNegocio\(venueId, \(\) =>\s*emailService\.sendEmailWithResult/)
+})
+
 it('las tarjetas de regalo se entregan con el negocio de cada tarjeta en el contexto (la venta está permitida en el demo)', () => {
   const servicio = sinComentarios(fs.readFileSync(path.join(JOBS, '../services/giftCards/giftCardDelivery.service.ts'), 'utf8'))
   expect(servicio).toMatch(/conNegocio\(e\.venueId, \(\) => entregarUna\(/)
@@ -134,4 +150,14 @@ it('los correos de anuncios se mandan con el negocio de cada fila en el contexto
 it('los avisos de soporte salen con el negocio de origen de cada aviso en el contexto', () => {
   const servicio = sinComentarios(fs.readFileSync(path.join(JOBS, '../services/support/notices.service.ts'), 'utf8'))
   expect(servicio).toMatch(/conNegocio\(row\.venueId \?\? null, \(\) => sendOne\(row,/)
+})
+
+it('los avisos del plan (planes libres) se mandan con el negocio de cada aviso en el contexto', () => {
+  const servicio = sinComentarios(fs.readFileSync(path.join(JOBS, '../services/planesLibres/avisosDelPlan.service.ts'), 'utf8'))
+  expect(servicio).toMatch(/conNegocio\(venueId, \(\) =>\s*emailService\.sendAvisoDelPlanEmail\(/)
+})
+
+it('los avisos de caja (conciliador de caja) se entregan con el negocio de cada aviso en el contexto', () => {
+  const servicio = sinComentarios(fs.readFileSync(path.join(JOBS, '../services/shared/avisosDeCaja.ts'), 'utf8'))
+  expect(servicio).toMatch(/conNegocio\(fila\.venueId, \(\) => entregarNotificacion\(/)
 })

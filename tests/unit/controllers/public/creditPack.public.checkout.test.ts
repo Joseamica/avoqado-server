@@ -5,7 +5,9 @@ jest.mock('@/utils/prismaClient', () => ({
   default: { venue: { findFirst: jest.fn().mockResolvedValue({ id: 'v1', name: 'Estudio', slug: 'estudio' }) } },
 }))
 jest.mock('@/services/dashboard/creditPack.public.service', () => ({
-  createCheckoutSession: jest.fn().mockResolvedValue({ checkoutUrl: 'https://checkout.stripe.com/cs_1', sessionId: 'cs_1', expiresAt: null }),
+  createCheckoutSession: jest
+    .fn()
+    .mockResolvedValue({ checkoutUrl: 'https://checkout.stripe.com/cs_1', sessionId: 'cs_1', expiresAt: null }),
 }))
 
 import { createCheckout } from '@/controllers/public/creditPack.public.controller'
@@ -42,7 +44,9 @@ describe('createCheckout — teléfono (D655)', () => {
   it('invitada sin teléfono: «El teléfono es requerido» y no se toca Stripe', async () => {
     for (const phone of [undefined, '']) {
       const { next } = await comprar({ email: 'maria@x.com', ...(phone === undefined ? {} : { phone }) })
-      expect((next as jest.Mock).mock.calls[0][0]).toEqual(expect.objectContaining({ message: 'El teléfono es requerido', statusCode: 400 }))
+      expect((next as jest.Mock).mock.calls[0][0]).toEqual(
+        expect.objectContaining({ message: 'El teléfono es requerido', statusCode: 400 }),
+      )
     }
     expect(createCheckoutSession).not.toHaveBeenCalled()
   })
@@ -52,6 +56,20 @@ describe('createCheckout — teléfono (D655)', () => {
     expect(next).not.toHaveBeenCalled()
     expect(createCheckoutSession).toHaveBeenCalledWith('v1', 'p1', undefined, '+525511111111', 'https://x/ok', 'https://x/no', {
       customerId: null,
+    })
+  })
+})
+
+describe('createCheckout — lo que la página enseñó (hz:79185340:D6)', () => {
+  beforeEach(() => jest.clearAllMocks())
+
+  it('pasa shown (con startsOnFirstClass) al mismo cotejo del kiosco', async () => {
+    const shown = { priceCents: 100000, validityDays: 30, startsOnFirstClass: true }
+    const { next } = await comprar({ phone: '+525511111111', shown })
+    expect(next).not.toHaveBeenCalled()
+    expect(createCheckoutSession).toHaveBeenCalledWith('v1', 'p1', undefined, '+525511111111', 'https://x/ok', 'https://x/no', {
+      customerId: null,
+      shown,
     })
   })
 })

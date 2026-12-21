@@ -9,6 +9,9 @@ jest.mock('@/services/dashboard/reservationSettings.service', () => ({
 jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
   __esModule: true,
   RESERVATION_INCLUDE: { customer: true },
+  reservaCambiada: jest.fn(async () =>
+    Object.assign(new Error('La reserva cambió: ahora es Yoga…'), { statusCode: 409, code: 'RESERVATION_CHANGED' }),
+  ),
 }))
 
 import {
@@ -19,6 +22,7 @@ import {
   type CheckInActor,
 } from '@/services/reservation/checkIn.service'
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
+import { reservaCambiada } from '@/services/dashboard/reservation.dashboard.service'
 
 /**
  * Fase 0.C — check-in PURO (spec §0.C, tests 1-5, 7-8, 11-15, 19).
@@ -141,9 +145,38 @@ describe('checkInReservation (puro, dentro de tx)', () => {
     expect(tx.activityLog.create).not.toHaveBeenCalled()
   })
 
+  // Tarjeta de sellos, fase 3 (hz:ca384958:D4, S4): toda llegada deja la marca que procesa el barrido de sellos.
+  it('S4 (código r2 #2): el CAS deja la marca del sello con la hora del SERVIDOR al escribir (su identidad), no la del toque; stampProcessedAt en null', async () => {
+    const tx = mkTx({ status: 'CONFIRMED', customerId: 'cust-1' })
+    const antes = Date.now()
+    await checkInReservation(tx, base)
+    const { data } = tx.reservation.updateMany.mock.calls[0][0]
+    expect(data).toEqual(expect.objectContaining({ checkedInAt: NOW, stampProcessedAt: null }))
+    // El kiosco puede reenviar el MISMO toque tras «deshacer»: la llegada repite `checkedInAt`, pero no su marca.
+    expect(data.stampEligibleAt).toBeInstanceOf(Date)
+    expect(data.stampEligibleAt.getTime()).toBeGreaterThanOrEqual(antes)
+    expect(data.stampEligibleAt.getTime()).toBeLessThanOrEqual(Date.now())
+  })
+
+  it('S4: sin cliente no hay a quién sellar: stampEligibleAt null (y stampProcessedAt null)', async () => {
+    const tx = mkTx({ status: 'CONFIRMED', customerId: null })
+    await checkInReservation(tx, base)
+    const { data } = tx.reservation.updateMany.mock.calls[0][0]
+    expect(data).toEqual(expect.objectContaining({ stampEligibleAt: null, stampProcessedAt: null }))
+  })
+
   it('test 4: NO_SHOW → 409 RESERVATION_NOT_CHECKINABLE, sin escribir', async () => {
     const tx = mkTx({ status: 'NO_SHOW' })
     await expect(checkInReservation(tx, base)).rejects.toMatchObject({ statusCode: 409, code: 'RESERVATION_NOT_CHECKINABLE' })
+    expect(tx.reservation.updateMany).not.toHaveBeenCalled()
+  })
+
+  // hz:ea4f509b:D2 (dirección del founder, 7-dic): RECEPCIÓN con la ficha de antes toca «Check-in» en una reserva que la clienta
+  // ya cambió de clase ⇒ 409 RESERVATION_CHANGED con la vigente (no el genérico «ya no admite check-in»), sin escribir.
+  it('reserva cambiada de clase → 409 RESERVATION_CHANGED con la vigente, sin escribir', async () => {
+    const tx = mkTx({ status: 'CANCELLED', changedToReservationId: 'res-2' })
+    await expect(checkInReservation(tx, base)).rejects.toMatchObject({ statusCode: 409, code: 'RESERVATION_CHANGED' })
+    expect(reservaCambiada).toHaveBeenCalledWith('v1', 'res-1', tx)
     expect(tx.reservation.updateMany).not.toHaveBeenCalled()
   })
 

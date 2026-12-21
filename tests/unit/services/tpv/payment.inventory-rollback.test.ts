@@ -296,6 +296,7 @@ beforeEach(() => {
       exchange: { findUnique: jest.fn().mockResolvedValue(null) },
       commissionCalculation: { findMany: jest.fn().mockResolvedValue([]), create: jest.fn() },
       $executeRawUnsafe: jest.fn().mockResolvedValue(0),
+      $executeRaw: jest.fn().mockResolvedValue(0),
       // `findMany`: el candado del toque repetido en efectivo relee los cobros COMPLETED de la
       // orden DENTRO de la tx. `[]` queda COHERENTE con el `count: 0` de al lado —contestan la
       // misma pregunta— y deja el candado inerte aquí; se prueba en `payment.cash-duplicado`.

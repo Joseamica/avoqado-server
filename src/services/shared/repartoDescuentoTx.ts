@@ -9,14 +9,17 @@ import type { TxConReintento } from '@/utils/serializableRetry'
 import {
   aCentavos,
   comoJson,
+  capacidadRestante,
   cuentaLlena,
   impuestoQueSeLlevan,
+  importesDeLasFilas,
   leerReparto,
   mismoReparto,
   nuevoRepartoDirigido,
   recorteDeFila,
   reduccionDeImpuestoCobrado,
   reduccionesQueNoVuelven,
+  regaladoPorRenglon,
   repartosDeLaOrden,
   type FilaParaReparto,
   type RenglonParaReparto,
@@ -32,6 +35,8 @@ export const RENGLON_PARA_REPARTO_SELECT = {
   taxAmount: true,
   productId: true,
   product: { select: { categoryId: true } },
+  // hz:433063d4:D18: el renglón del paquete no recibe descuento de cuenta (`baseSinPaquete.ts`).
+  creditPackId: true,
 } as const satisfies Prisma.OrderItemSelect
 
 /**
@@ -98,6 +103,17 @@ export function renglonesParaReparto(tx: Prisma.TransactionClient, orderId: stri
 /** Las filas de descuento de UNA orden, bajo el candado de quien llama. */
 export function filasDeLaOrden(tx: Prisma.TransactionClient, orderId: string) {
   return tx.orderDiscount.findMany({ where: { orderId } })
+}
+
+/**
+ * D16 (Codex r6 #1): lo que el recálculo (`recalculateOrderTotals`) mediría de la cuenta —subtotal de los renglones y descuento con
+ * la regla de `importesDeLasFilas`—, SIN escribir ni sincronizar repartos. La compra mínima de la cortesía sin tope se mide con esto
+ * antes de regalar: recalcular ahí desligaba un % por categoría que la cortesía todavía tenía que retirar.
+ */
+export async function medirCuentaSinEscribir(tx: Prisma.TransactionClient, orderId: string) {
+  const renglones = await renglonesParaReparto(tx, orderId)
+  const { descuento } = importesDeLasFilas(renglones, await filasDeLaOrden(tx, orderId))
+  return { renglones, subtotal: renglones.reduce((s, r) => s + Number(r.total), 0), descuento }
 }
 
 /**
@@ -271,7 +287,7 @@ export async function retirarImpuestoDeRenglones(
   const heredadas = reduccionesQueNoVuelven(orden.contratoDePrecio, filas)
   if (heredadas.length > 0) {
     throw new BadRequestError(
-      'Esta cuenta tiene un descuento que restó IVA con la regla anterior. Quita primero ese descuento (su IVA regresa a la cuenta) y vuelve a quitar el artículo.',
+      'Esta cuenta tiene un descuento que restó IVA con la regla anterior. Quita primero ese descuento (su IVA regresa a la cuenta) y vuelve a quitar el producto.',
       'DESCUENTO_CON_IVA_ANTERIOR',
       { descuentos: heredadas.map(f => ({ id: f.id, name: f.name })) },
     )
@@ -320,7 +336,12 @@ export async function recortarDescuentosDeRenglones(
   // si le queda un renglón que valga algo.
   const vivos = await renglonesParaReparto(tx, orderId)
   const filas = await filasDeLaOrden(tx, orderId)
-  const contexto = { vivos, cuentaLlena: cuentaLlena(vivos, filas) }
+  // D5 (hz:518a5782): y el lugar que le queda a cada renglón, para saber si el ámbito de un % está lleno aunque la cuenta no.
+  const contexto = {
+    vivos,
+    cuentaLlena: cuentaLlena(vivos, filas),
+    ambito: { capacidad: capacidadRestante(vivos, filas), fuera: regaladoPorRenglon(vivos, filas) },
+  }
   const decisiones = filas
     .map(fila => ({ fila, recorte: recorteDeFila(fila, cambian, contexto) }))
     .filter(d => d.recorte.accion !== 'NADA')

@@ -49,8 +49,10 @@ import {
   CancelCommandBody,
   RetryCommandBody,
 } from '../../schemas/dashboard/tpv-command.schema'
-import { TpvCommandType } from '@prisma/client'
+import { GeofenceRule, Prisma, TpvCommandType } from '@prisma/client'
 import { esBorradoDeFabrica, exigirPermisoDeBorradoDeFabrica } from '../../middlewares/soloElDuenoBorraDeFabrica.middleware'
+import { exigirPermisoDelTipoDeComando } from '../../middlewares/permisoDelTipoDeComando.middleware'
+import { logAction } from '../../services/dashboard/activity-log.service'
 
 // ==========================================
 // COMMAND OPERATIONS
@@ -290,6 +292,15 @@ export async function cancelCommand(
     }
 
     await tpvCommandExecutionService.cancelCommand(commandId, userId, req.body.reason)
+    // hz:cf054374:D3: cancelar, reintentar y editar o borrar un programado o una geovalla también quedan en la bitácora.
+    void logAction({
+      staffId: userId,
+      venueId,
+      action: 'TPV_COMMAND_CANCELLED',
+      entity: 'Terminal',
+      entityId: command.terminalId,
+      data: { command: command.commandType, reason: req.body.reason },
+    })
 
     res.status(200).json({
       success: true,
@@ -336,6 +347,8 @@ export async function retryCommand(
 
     // 🔴 Re-armar un borrado de fábrica es VOLVER a mandarlo: exige el mismo permiso del dueño que mandarlo.
     if (esBorradoDeFabrica(command.commandType)) await exigirPermisoDeBorradoDeFabrica(req, venueId)
+    // …y cualquier otro tipo, la casilla que pide al mandarlo (hz:30cef9bc:D2).
+    await exigirPermisoDelTipoDeComando(req, venueId, command.commandType, ['tpv-commands:write'])
 
     // 🔴 La autorización de arriba es contra el venue DEL COMANDO; la entrega va a la terminal donde esté HOY. Si la
     // terminal se trasladó a otro negocio, reintentar mandaría el comando (un borrado de fábrica incluido) a una
@@ -365,6 +378,14 @@ export async function retryCommand(
     await tpvCommandExecutionService.sendCommandToTerminal(commandId)
     const updatedCommand = await prisma.tpvCommandQueue.findUnique({ where: { id: commandId } })
     if (updatedCommand?.status === 'CANCELLED') throw new ConflictError(MENSAJE_TERMINAL_TRASLADADA, 'TERMINAL_MOVED')
+    void logAction({
+      staffId: userId,
+      venueId,
+      action: 'TPV_COMMAND_RETRIED',
+      entity: 'Terminal',
+      entityId: command.terminalId,
+      data: { command: command.commandType },
+    })
 
     res.status(200).json({
       success: true,
@@ -560,6 +581,14 @@ export async function cancelBulkOperation(
         completedAt: new Date(),
       },
     })
+    void logAction({
+      staffId: userId,
+      venueId,
+      action: 'TPV_BULK_OPERATION_CANCELLED',
+      entity: 'BulkCommandOperation',
+      entityId: operationId,
+      data: { command: operation.commandType, bulk: true, reason: req.body.reason },
+    })
 
     res.status(200).json({
       success: true,
@@ -624,6 +653,23 @@ export async function getScheduledCommands(
 }
 
 /**
+ * hz:58b9ff48:D1 (Codex r1 #2): una regla (programado, geovalla) sólo apunta a terminales de SU sucursal, como el envío en lote
+ * (`executeBulkCommand`). Sin terminales, la regla es para todas las de la sucursal.
+ */
+/** Quién hizo el cambio, para la bitácora; sin sesión queda sin persona (las rutas ya exigen sesión). */
+function quienLoHizo(req: Request<any, any, any, any>): string | null {
+  const authContext = (req as any).authContext
+  return authContext?.userId || authContext?.staffId || null
+}
+
+async function exigirTerminalesDeLaSucursal(venueId: string, terminalIds: string[] | undefined): Promise<void> {
+  const ids = [...new Set(terminalIds ?? [])]
+  if (ids.length === 0) return
+  const propias = await prisma.terminal.count({ where: { id: { in: ids }, venueId } })
+  if (propias !== ids.length) throw new BadRequestError('Alguna terminal no existe o no es de esta sucursal')
+}
+
+/**
  * Create a scheduled command
  * @permission tpv-command:schedule:create
  */
@@ -641,6 +687,8 @@ export async function createScheduledCommand(
       throw new BadRequestError('User authentication required')
     }
 
+    await exigirTerminalesDeLaSucursal(venueId, req.body.terminalIds)
+
     const schedule = await prisma.scheduledCommand.create({
       data: {
         venueId,
@@ -655,6 +703,18 @@ export async function createScheduledCommand(
         expiresAt: req.body.recurrenceEndDate,
         createdBy: userId,
         enabled: true,
+      },
+    })
+    // hz:ca1aa9d3:D1: el alta de un programado y de una geovalla queda en la bitácora del dueño, no sólo en su tabla.
+    void logAction({
+      staffId: userId,
+      venueId,
+      action: 'TPV_SCHEDULED_COMMAND_CREATED',
+      entity: 'ScheduledCommand',
+      entityId: schedule.id,
+      data: {
+        command: req.body.commandType,
+        name: req.body.name,
       },
     })
 
@@ -724,6 +784,14 @@ export async function updateScheduledCommand(
         updatedAt: new Date(),
       },
     })
+    void logAction({
+      staffId: quienLoHizo(req),
+      venueId,
+      action: 'TPV_SCHEDULED_COMMAND_UPDATED',
+      entity: 'ScheduledCommand',
+      entityId: scheduleId,
+      data: { command: schedule.commandType, name: schedule.name },
+    })
 
     res.status(200).json({
       success: true,
@@ -755,8 +823,17 @@ export async function deleteScheduledCommand(
       throw new NotFoundError(`Scheduled command ${scheduleId} not found`)
     }
 
-    await prisma.scheduledCommand.delete({
+    // Lo que de verdad se borró (no la lectura de antes): si otro lo renombró entre las dos, la bitácora dice el nombre final.
+    const deleted = await prisma.scheduledCommand.delete({
       where: { id: scheduleId },
+    })
+    void logAction({
+      staffId: quienLoHizo(req),
+      venueId,
+      action: 'TPV_SCHEDULED_COMMAND_DELETED',
+      entity: 'ScheduledCommand',
+      entityId: scheduleId,
+      data: { command: deleted.commandType, name: deleted.name },
     })
 
     res.status(200).json({
@@ -833,6 +910,8 @@ export async function createGeofenceRule(
       throw new BadRequestError('User authentication required')
     }
 
+    await exigirTerminalesDeLaSucursal(venueId, req.body.terminalIds)
+
     const rule = await prisma.geofenceRule.create({
       data: {
         venueId,
@@ -842,12 +921,25 @@ export async function createGeofenceRule(
         centerLng: req.body.longitude,
         radiusMeters: req.body.radiusMeters,
         terminalId: req.body.terminalIds?.[0] || null, // Single terminal or null for all
-        onEnter: req.body.triggerType === 'ENTER' ? (req.body.action as any) : undefined,
+        onEnter: req.body.triggerType === 'ENTER' ? req.body.action : undefined,
         onEnterPayload: req.body.triggerType === 'ENTER' ? req.body.payload : undefined,
-        onExit: req.body.triggerType === 'EXIT' ? (req.body.action as any) : undefined,
+        onExit: req.body.triggerType === 'EXIT' ? req.body.action : undefined,
         onExitPayload: req.body.triggerType === 'EXIT' ? req.body.payload : undefined,
         enabled: req.body.active ?? true,
         createdBy: userId,
+      },
+    })
+    void logAction({
+      staffId: userId,
+      venueId,
+      action: 'TPV_GEOFENCE_RULE_CREATED',
+      entity: 'GeofenceRule',
+      entityId: rule.id,
+      data: {
+        name: req.body.name,
+        radiusMeters: req.body.radiusMeters,
+        triggerType: req.body.triggerType,
+        command: req.body.action,
       },
     })
 
@@ -886,6 +978,42 @@ export async function getGeofenceRule(req: Request<{ venueId: string; ruleId: st
 }
 
 /**
+ * Traduce lo que manda el dashboard a las columnas de la regla, igual que al crear (hz:1d254750:D1). Antes se esparcía
+ * el cuerpo tal cual y Prisma tronaba con 500 por campos que la regla no tiene (latitude, action, active…).
+ * La regla guarda UNA orden: al entrar (onEnter) o al salir (onExit). Cambiar el disparador mueve la orden al otro lado.
+ */
+export function cambiosDeLaGeovalla(
+  existing: Pick<GeofenceRule, 'onEnter' | 'onEnterPayload' | 'onExit' | 'onExitPayload'>,
+  body: UpdateGeofenceRuleBody,
+): Prisma.GeofenceRuleUncheckedUpdateInput {
+  const data: Prisma.GeofenceRuleUncheckedUpdateInput = {
+    name: body.name,
+    description: body.description,
+    centerLat: body.latitude,
+    centerLng: body.longitude,
+    radiusMeters: body.radiusMeters,
+    enabled: body.active,
+  }
+  if (body.terminalIds !== undefined) data.terminalId = body.terminalIds[0] ?? null
+
+  if (body.triggerType === undefined && body.action === undefined && body.payload === undefined) return data
+
+  const disparador = body.triggerType ?? (existing.onExit ? 'EXIT' : existing.onEnter ? 'ENTER' : undefined)
+  if (!disparador) throw new BadRequestError('Indica el disparador de la geovalla (triggerType: ENTER o EXIT)')
+  const accion = body.action ?? existing.onEnter ?? existing.onExit
+  if (!accion) throw new BadRequestError('Indica la acción de la geovalla (action)')
+  const payloadAnterior = existing.onEnter ? existing.onEnterPayload : existing.onExitPayload
+  const payload = body.payload === undefined ? payloadAnterior : body.payload
+  const json = payload == null ? Prisma.DbNull : (payload as Prisma.InputJsonValue)
+
+  data.onEnter = disparador === 'ENTER' ? accion : null
+  data.onEnterPayload = disparador === 'ENTER' ? json : Prisma.DbNull
+  data.onExit = disparador === 'EXIT' ? accion : null
+  data.onExitPayload = disparador === 'EXIT' ? json : Prisma.DbNull
+  return data
+}
+
+/**
  * Update geofence rule
  * @permission tpv-command:geofence:update
  */
@@ -906,12 +1034,19 @@ export async function updateGeofenceRule(
       throw new NotFoundError(`Geofence rule ${ruleId} not found`)
     }
 
+    await exigirTerminalesDeLaSucursal(venueId, req.body.terminalIds)
+
     const rule = await prisma.geofenceRule.update({
       where: { id: ruleId },
-      data: {
-        ...req.body,
-        updatedAt: new Date(),
-      },
+      data: cambiosDeLaGeovalla(existing, req.body),
+    })
+    void logAction({
+      staffId: quienLoHizo(req),
+      venueId,
+      action: 'TPV_GEOFENCE_RULE_UPDATED',
+      entity: 'GeofenceRule',
+      entityId: ruleId,
+      data: { name: rule.name },
     })
 
     res.status(200).json({
@@ -944,8 +1079,16 @@ export async function deleteGeofenceRule(
       throw new NotFoundError(`Geofence rule ${ruleId} not found`)
     }
 
-    await prisma.geofenceRule.delete({
+    const deleted = await prisma.geofenceRule.delete({
       where: { id: ruleId },
+    })
+    void logAction({
+      staffId: quienLoHizo(req),
+      venueId,
+      action: 'TPV_GEOFENCE_RULE_DELETED',
+      entity: 'GeofenceRule',
+      entityId: ruleId,
+      data: { name: deleted.name },
     })
 
     res.status(200).json({

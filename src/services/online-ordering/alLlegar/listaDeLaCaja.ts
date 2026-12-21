@@ -64,7 +64,7 @@ export async function renglonesDeGuardados(
 ): Promise<RenglonDelGuardado[][]> {
   const porGuardado = requests.map(r => (r as unknown as PedidoGuardadoRequest).items ?? [])
   const items = porGuardado.flat()
-  const productIds = [...new Set(items.map(i => i.productId))]
+  const productIds = [...new Set(items.flatMap(i => (i.productId ? [i.productId] : [])))]
   const modifierIds = [...new Set(items.flatMap(i => (i.modifiers ?? []).map(m => m.modifierId)))]
   const [productos, extras] = await Promise.all([
     productIds.length
@@ -81,7 +81,7 @@ export async function renglonesDeGuardados(
   const nombre = new Map<string, string>([...productos, ...extras].map(x => [x.id, x.name]))
   return porGuardado.map(lista =>
     lista.map(i => ({
-      name: nombre.get(i.productId) ?? null,
+      name: i.productId ? (nombre.get(i.productId) ?? null) : null,
       quantity: i.quantity,
       note: i.note ?? null,
       modifiers: (i.modifiers ?? []).map(m => ({ name: nombre.get(m.modifierId) ?? null, quantity: m.quantity ?? 1 })),

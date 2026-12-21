@@ -338,7 +338,7 @@ import prisma from '@/utils/prismaClient'
 import { AltasAMedioPagoJob } from '@/jobs/altas-a-medio-pago.job'
 import { cerrarAltaSinNavegador } from '@/services/onboarding/planActivation.service'
 import { ofertaDeRespaldo } from '@/services/billing/planOffer'
-import { definicionDePrueba, idsDeLaVersion } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion } from '@tests/__helpers__/planOfferFixtures'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { terminarAltaCobrada, terminarAltaCobradaSinRomper } from '@/services/onboarding/terminarAltaCobrada'
 
@@ -375,6 +375,7 @@ const version = (prefijo: string, netoProM: number, trialDays: number): Def =>
 
 /** Los cuatro precios de una versión en el almacén de Stripe (activos, del producto de su plan, con el IVA incluido). */
 function registrarPrecios(d: Def) {
+  if ((d as unknown as DefV2).schemaVersion === 2) return registrarPreciosV2(d as unknown as DefV2)
   for (const tier of ['PRO', 'PREMIUM'] as const)
     for (const interval of ['monthly', 'annual'] as const) {
       const ranura = d[tier][interval]
@@ -386,6 +387,27 @@ function registrarPrecios(d: Def) {
         currency: 'mxn',
         unit_amount: ranura.grossCents,
         product: productos[tier],
+        lookup_key: null,
+        tax_behavior: 'inclusive',
+        recurring: { interval: interval === 'annual' ? 'year' : 'month', interval_count: 1 },
+      }
+    }
+}
+
+type DefV2 = ReturnType<typeof definicionV2DePrueba>
+/** A7: los precios de una v2 (schemaVersion 2) en el almacén; Pro y Premium con el producto de su plan, los demás con uno propio. */
+function registrarPreciosV2(d: DefV2) {
+  for (const plan of d.planes)
+    for (const interval of ['monthly', 'annual'] as const) {
+      const ranura = 'monthly' in plan ? plan[interval] : undefined
+      if (!ranura?.stripePriceId) continue
+      mockAlmacen.precios[ranura.stripePriceId] = {
+        id: ranura.stripePriceId,
+        object: 'price',
+        active: true,
+        currency: 'mxn',
+        unit_amount: ranura.grossCents,
+        product: productos[plan.id as 'PRO' | 'PREMIUM'] ?? `prod_alta_${plan.id.toLowerCase()}_${stamp}`,
         lookup_key: null,
         tax_behavior: 'inclusive',
         recurring: { interval: interval === 'annual' ? 'year' : 'month', interval_count: 1 },
@@ -782,6 +804,96 @@ describe('el alta cita su versión y la recuperación cierra con su suscripción
     expect(leido.status).toBe(200)
     expect(leido.body.progress.v2SetupData.plan.offer).toEqual({ kind: 'STANDARD', expectedFirstChargeCents: 0 })
     expect(JSON.stringify(leido.body.progress.v2SetupData)).not.toContain('quoteToken')
+  })
+})
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Planes libres A7: un plan OCULTO de una v2 (schemaVersion 2) se vende en el alta sólo con su liga
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe('A7: la liga de un plan OCULTO en el alta, por HTTP (Postgres real, interruptor de planes libres apagado)', () => {
+  const LIGA = 'ligaDeProVigente_00001'
+  const LIGA_ROTADA = 'ligaDeProRotada_000002'
+  /** Una v2 con Pro mensual a $799 + IVA (otro precio que la v1) en `estado`; OCULTO con su `liga`. */
+  async function publicarV2(number: number, estado: 'EN_VENTA' | 'OCULTO' | 'RETIRADO', liga?: string) {
+    const d = definicionV2DePrueba()
+    const pro = d.planes.find(p => p.id === 'PRO') as DefV2['planes'][number] & { ligaToken?: string; monthly: object }
+    pro.estado = estado
+    pro.monthly = { netCents: 79900, grossCents: PRO_M_V2, stripePriceId: 'price_v2_pro_m' }
+    if (liga) pro.ligaToken = liga
+    await publicar(number, d)
+  }
+  const progresoCon = (liga?: string) =>
+    request(app)
+      .get(`/api/v1/onboarding/organizations/${negocio().orgId}/progress`)
+      .query(liga ? { liga } : {})
+      .set(autorizado())
+  const proDe = (r: request.Response) => r.body.progress.planQuote.oferta.planes.PRO
+  const fueraDeVenta = { code: 'PLAN_FUERA_DE_VENTA', message: 'Este plan no está disponible por ahora. Escríbenos' }
+  const sinCobrarNada = async () => {
+    expect(Object.keys(mockAlmacen.subs)).toHaveLength(0)
+    expect(mockAlmacen.creates).toHaveLength(0)
+    expect(await elAlta()).toMatchObject({ planActivationStatus: 'NONE', planStripeSubscriptionId: null })
+  }
+
+  it('🔴 Pro OCULTO: sin liga o con una rotada no se ofrece; con SU liga se cotiza al precio de la v2 y se activa (200), y ni la liga ni el comprobante quedan en el progreso', async () => {
+    await publicar(1, ofertaDeRespaldo())
+    await publicarV2(2, 'OCULTO', LIGA)
+
+    const sinLiga = await progresoCon()
+    expect(proDe(sinLiga)).toMatchObject({ onSale: false, monthly: null, annual: null })
+    expect(proDe(await progresoCon(LIGA_ROTADA))).toMatchObject({ onSale: false, monthly: null, annual: null })
+    const conLiga = await progresoCon(LIGA)
+    expect(conLiga.status).toBe(200)
+    // Codex código r3 #5 (spec §3.6): la respuesta con la cotización firmada nunca va a una caché; sin liga, tampoco.
+    expect(conLiga.headers['cache-control']).toBe('no-store')
+    expect(sinLiga.headers['cache-control']).toBe('no-store')
+    expect(proDe(conLiga).onSale).toBe(true)
+    const opcion = proDe(conLiga).monthly
+    expect(opcion).toMatchObject({ precioCents: PRO_M_V2, firstChargeCents: 0, quoteToken: expect.any(String) })
+
+    const r = await activar(cuerpoDe(opcion))
+
+    expect(r.status).toBe(200)
+    expect(r.body.data).toMatchObject({ status: 'ACTIVE', tier: 'PRO', interval: 'monthly' })
+    const subs = Object.values(mockAlmacen.subs) as Array<{ id: string; precioId: string; metadata: Record<string, string> }>
+    expect(subs).toHaveLength(1)
+    expect(subs[0].precioId).toBe('price_v2_pro_m')
+    expect(subs[0].metadata).toMatchObject({ planOfferVersion: '2' })
+    const guardado = JSON.stringify(await elAlta())
+    expect(guardado).not.toContain(LIGA)
+    expect(guardado).not.toContain(opcion.quoteToken)
+    expect(JSON.stringify(mockAlmacen.creates)).not.toContain(LIGA)
+  })
+
+  it('🔴 Pro RETIRADO no se ofrece ni con una liga; un comprobante sin liga de cuando Pro estaba en venta → 409 PLAN_FUERA_DE_VENTA cuando Pro pasa a OCULTO', async () => {
+    await publicar(1, ofertaDeRespaldo())
+    await publicarV2(2, 'RETIRADO')
+    expect(proDe(await progresoCon(LIGA))).toMatchObject({ onSale: false, monthly: null, annual: null })
+
+    await publicarV2(3, 'EN_VENTA')
+    const opcion = proDe(await progresoCon()).monthly
+    expect(opcion).toMatchObject({ precioCents: PRO_M_V2, quoteToken: expect.any(String) })
+    await publicarV2(4, 'OCULTO', LIGA)
+
+    const r = await activar(cuerpoDe(opcion))
+
+    expect(r.status).toBe(409)
+    expect(r.body).toMatchObject(fueraDeVenta)
+    await sinCobrarNada()
+  })
+
+  it('🔴 la liga rota (ocultar otra vez) → el comprobante firmado con la liga vieja da 409 PLAN_FUERA_DE_VENTA', async () => {
+    await publicar(1, ofertaDeRespaldo())
+    await publicarV2(2, 'OCULTO', LIGA)
+    const opcion = proDe(await progresoCon(LIGA)).monthly
+    await publicarV2(3, 'OCULTO', LIGA_ROTADA)
+
+    const r = await activar(cuerpoDe(opcion))
+
+    expect(r.status).toBe(409)
+    expect(r.body).toMatchObject(fueraDeVenta)
+    await sinCobrarNada()
   })
 })
 

@@ -33,6 +33,7 @@ import {
   listWasteReports,
   wasteLedgerSql,
 } from '@/services/shared/inventoryWasteRead.service'
+import { listaExacta } from '../../__helpers__/listaExacta'
 
 // Aquí logWaste, la anulación (voidWasteKey) y los lectores (catálogo, totales, desglose y
 // lista de folios); los choques con caducidad, conteo y venta entran con sus tareas.
@@ -1163,8 +1164,8 @@ test('🔴 con log-waste QUITADO por el venue: el gerente anula por inventory:ad
 
   await prisma.venueRolePermission.createMany({
     data: [
-      { venueId, role: 'MANAGER', permissions: [], deniedPermissions: ['inventory:log-waste'], modifiedBy: staffId },
-      { venueId, role: 'WAITER', permissions: [], deniedPermissions: ['inventory:log-waste'], modifiedBy: staffId },
+      { venueId, role: 'MANAGER', ...listaExacta('MANAGER', [], ['inventory:log-waste']), modifiedBy: staffId },
+      { venueId, role: 'WAITER', ...listaExacta('WAITER', [], ['inventory:log-waste']), modifiedBy: staffId },
     ],
   })
   try {
@@ -1757,9 +1758,9 @@ test('los permisos previos a la activación son EXACTAMENTE los de getUserAccess
     await prisma.staffVenue.create({ data: { staffId: owner.id, venueId, role: 'OWNER', active: true } })
     // (b) Override del rol con adiciones Y exclusiones. Desde Task 7 log-waste es de fábrica en WAITER,
     // así que la adición es otro permiso que el mesero no trae (`reports:read`), para que la rama
-    // aditiva del override siga ejercitada.
+    // aditiva del override siga ejercitada. Desde la fase 3c de permisos se guarda como su lista exacta equivalente.
     await prisma.venueRolePermission.create({
-      data: { venueId, role: 'WAITER', permissions: ['reports:read'], deniedPermissions: ['reviews:read'], modifiedBy: staffId },
+      data: { venueId, role: 'WAITER', ...listaExacta('WAITER', ['reports:read'], ['reviews:read']), modifiedBy: staffId },
     })
     // (c) Conjunto de permisos: manda sobre el rol.
     const set = await prisma.permissionSet.create({

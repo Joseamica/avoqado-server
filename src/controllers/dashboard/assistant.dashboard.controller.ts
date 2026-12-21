@@ -13,6 +13,7 @@ import { UnauthorizedError, ForbiddenError, NotFoundError } from '../../errors/A
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
 import { SqlValidationService } from '../../services/dashboard/sql-validation.service'
+import { rolVigente } from '../../services/access/rolVigente'
 
 const aiLearningService = new AILearningService()
 
@@ -63,7 +64,7 @@ export const processAssistantQuery = async (req: AuthenticatedRequest, res: Resp
           expectedSlug: venueRecord?.slug,
           receivedSlug: venueSlug,
         })
-        throw new ForbiddenError('El venue seleccionado no coincide con tu sesión activa.')
+        throw new ForbiddenError('La sucursal seleccionada no coincide con tu sesión activa.')
       }
     }
 
@@ -276,10 +277,16 @@ export const submitFeedback = async (req: AuthenticatedRequest, res: Response, n
         ownerVenueId: trainingData.venueId,
         userId: req.authContext.userId,
       })
-      throw new ForbiddenError('No tienes permisos para enviar feedback sobre conversaciones de otro venue.')
+      throw new ForbiddenError('No tienes permisos para enviar feedback sobre conversaciones de otra sucursal.')
     }
 
-    const isPrivilegedForSqlCorrection = ['SUPERADMIN', 'ADMIN', 'MANAGER'].includes(req.authContext.role)
+    // hz:0817eb11:D6: ADMIN y GERENTE siguen decidiendo por el token, como antes. Sólo el SUPERADMIN del token (que dura 24 h) se
+    // confirma en la base: si ya no lo es, cuenta su puesto de hoy (quien pasó a ADMIN o GERENTE conserva el permiso).
+    let isPrivilegedForSqlCorrection = ['ADMIN', 'MANAGER'].includes(req.authContext.role)
+    if (!isPrivilegedForSqlCorrection && req.authContext.role === 'SUPERADMIN') {
+      const puestoVigente = await rolVigente(req.authContext)
+      isPrivilegedForSqlCorrection = !!puestoVigente && ['SUPERADMIN', 'ADMIN', 'MANAGER'].includes(puestoVigente)
+    }
     const safeCorrectedSql = isPrivilegedForSqlCorrection ? correctedSql : undefined
 
     if (correctedSql && !isPrivilegedForSqlCorrection) {

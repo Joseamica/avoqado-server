@@ -164,7 +164,11 @@ function fakeTeamTables() {
       create: jest.fn(async ({ data }: any) => (teamRow = { organizationId: data.organizationId, venueId: data.venueId })),
     },
     organization: { create: jest.fn(async ({ data }: any) => ({ id: ORG_ID, ...data })) },
-    venue: { create: jest.fn(async ({ data }: any) => (venueRow = { id: VENUE_ID, ...data })) },
+    // El tope se cuenta por la misma conexión que el candado (hz:fcd47470:D2).
+    venueFeature: prismaMock.venueFeature,
+    capabilityGrant: prismaMock.capabilityGrant,
+    hybridContract: prismaMock.hybridContract,
+    venue: { findUnique: prismaMock.venue.findUnique, create: jest.fn(async ({ data }: any) => (venueRow = { id: VENUE_ID, ...data })) },
     // The real invitation counts and inserts its row inside its own transaction (seat-cap lock, final review #8): same tables.
     invitation: prismaMock.invitation,
     staffVenue: prismaMock.staffVenue,
@@ -802,7 +806,7 @@ describe('removeTeamMember', () => {
     // The seat gives its PIN back: @@unique([venueId, pin]) counts inactive seats, so a kept PIN could never be reused.
     expect(tx.staffVenue.updateMany).toHaveBeenCalledWith({
       where: { staffId: SELLER_ID, venueId: VENUE_ID, active: true },
-      data: { active: false, endDate: expect.any(Date), pin: null },
+      data: { active: false, endDate: expect.any(Date), pin: null, deactivatedBySeatCap: false },
     })
     expect(tx.crmAccount.updateManyAndReturn).toHaveBeenCalledWith({
       where: { ownerStaffId: SELLER_ID, stage: { kind: 'ABIERTA' } },

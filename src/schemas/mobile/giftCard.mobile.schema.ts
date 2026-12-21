@@ -3,6 +3,7 @@
  * nueva que el servidor puede mandar campos que éste todavía no conoce (se ignoran). Montos en PESOS, nunca centavos.
  */
 import { z } from 'zod'
+import { cajaDelCobroSchema } from '../../services/shared/cajaDelCobro'
 import { MAX_SOBRES_POR_CUENTA } from '@/services/giftCards/giftCardLimits'
 import { PAGE_TOKEN_RE } from '@/services/giftCards/giftCardProof'
 import type { GiftCardErrorCode } from '@/services/giftCards/giftCardErrors'
@@ -15,6 +16,8 @@ import {
   pesosPositivos,
   venueParams,
 } from '../common/giftCard.common.schema'
+// Permisos 4e-2 (hz:1c2e2347:D7): «Regresar el saldo y cancelar» con el PIN del gerente (sólo lo usa el POS).
+export { operationKeyOnOrderConPinSchema } from '../common/giftCard.common.schema'
 
 /** El mismo que valida A5 (`createGiftCardOrder`): 10 a 15 dígitos, con `+` opcional, sin espacios. */
 const TELEFONO = /^\+?\d{10,15}$/
@@ -157,6 +160,7 @@ export const payGiftCardSchema = z.object({
     amount: pesosPositivos('el monto'),
     tip: pesos('la propina').optional(),
     ...segunElAparato,
+    cajaDelCobro: cajaDelCobroSchema.optional(),
   }),
   query: z.any().optional(),
 })
@@ -179,6 +183,7 @@ export const payNewOrderSchema = z.object({
       amount: pesosPositivos('el monto'),
       tip: pesos('la propina').optional(),
       ...segunElAparato,
+      cajaDelCobro: cajaDelCobroSchema.optional(),
     })
     .passthrough()
     .superRefine((b, ctx) => {

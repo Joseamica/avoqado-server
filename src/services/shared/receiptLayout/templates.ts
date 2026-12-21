@@ -43,7 +43,7 @@ export const CANONICAL_LAYOUT: Block[] = parse([
   { type: 'qr' },
   { type: 'fiscalNotice' },
   sep,
-  { type: 'text', lines: ['Gracias por su compra'] },
+  { type: 'text', lines: ['Gracias por tu compra'] },
   { type: 'reference' },
   { type: 'signature' },
 ])

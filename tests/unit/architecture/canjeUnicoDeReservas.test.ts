@@ -47,3 +47,97 @@ describe('D679 · sólo tres lugares bajan el saldo de un paquete', () => {
     }
   })
 })
+
+/**
+ * hz:79185340:D6 · vigencia desde la primera clase: la fecha de un paquete así sigue a sus usos, y la escribe SÓLO `recalcularVigencia`
+ * (`src/services/credits/vigenciaDesdePrimeraClase.ts`). Por eso cada archivo que escribe un movimiento `REDEEM` o `REFUND` de crédito la
+ * llama en la misma transacción, después de escribirlo, y cuántos escribe cada uno queda fijo: uno nuevo pone esto en rojo.
+ */
+const ESCRITORES: Record<string, number> = {
+  'services/reservation/creditRedemption.service.ts': 1, // el canje de una reserva
+  'services/reservation/undoNoShow.service.ts': 1, // «Sí llegó» vuelve a cobrar
+  'services/dashboard/creditPack.dashboard.service.ts': 2, // el canje a mano + el reembolso de la compra entera
+  'services/dashboard/creditPack.public.service.ts': 2, // la devolución de una reserva (y la marca de 0 de un Ilimitado)
+  'services/creditPacks/puertaDelPaquete.ts': 1, // el retiro del paquete de un folio: la compra entera
+}
+/** Sólo devuelven la compra ENTERA, que queda `REFUNDED`: `recalcularVigencia` la salta, así que no hay fecha que mover. */
+const DEVUELVEN_LA_COMPRA_ENTERA = new Set(['services/creditPacks/puertaDelPaquete.ts'])
+
+const ESCRIBE =
+  /\bcreditTransaction\s*\.\s*(?:create|createMany|createManyAndReturn|upsert)\s*\(|\bcreditTransactions\s*:\s*\{\s*(?:create|createMany|connectOrCreate|upsert)\b|INSERT\s+INTO\s+"?CreditTransaction\b/gi
+const NO_MUEVEN_LA_FECHA = new Set(['PURCHASE', 'ADJUST', 'EXPIRE'])
+const LLAMA = /\brecalcularVigencia(?:DeReservas)?\s*\(/
+
+/** El texto entre el paréntesis o la llave que abre en `desde` y el que lo cierra. */
+function bloque(texto: string, desde: number): string {
+  const abre = texto[desde]
+  const cierra = abre === '(' ? ')' : '}'
+  let nivel = 0
+  for (let i = desde; i < texto.length; i++) {
+    if (texto[i] === abre) nivel++
+    else if (texto[i] === cierra && --nivel === 0) return texto.slice(desde, i + 1)
+  }
+  return texto.slice(desde)
+}
+
+/** Cuántos movimientos de crédito que pueden mover la fecha escribe un archivo (un `type` que no se lee como literal, cuenta). */
+function escritores(texto: string): number {
+  let total = 0
+  for (const m of texto.matchAll(ESCRIBE)) {
+    if (/^INSERT/i.test(m[0])) {
+      total++
+      continue
+    }
+    // El argumento de la llamada, o el `{ create… }` de una escritura anidada.
+    const abre = m.index! + (m[0].endsWith('(') ? m[0].length - 1 : m[0].indexOf('{'))
+    const tipo = /\btype\s*:\s*(?:'(\w+)'|CreditTransactionType\.(\w+))/.exec(bloque(texto, abre))
+    if (!NO_MUEVEN_LA_FECHA.has(tipo?.[1] ?? tipo?.[2] ?? '')) total++
+  }
+  return total
+}
+
+describe('hz:79185340:D6 · quien escribe un REDEEM o un REFUND de crédito recalcula la vigencia', () => {
+  it('el detector cuenta REDEEM, REFUND y un tipo que no se lee; no PURCHASE ni ADJUST', () => {
+    expect(escritores(`await tx.creditTransaction.create({ data: { type: 'REDEEM', quantity: -1 } })`)).toBe(1)
+    expect(escritores(`await conexion.creditTransaction.createMany({ data: xs.map(x => ({ type: 'REFUND' as const })) })`)).toBe(1)
+    expect(escritores(`tx.creditTransaction.create({ data: { type: tipo, reason: 'x (y)' } })`)).toBe(1)
+    expect(escritores(`tx.creditTransaction.create({ data: { type: CreditTransactionType.REFUND } })`)).toBe(1)
+    expect(escritores(`customer.update({ data: { creditTransactions: { create: { type: 'REDEEM' } } } })`)).toBe(1)
+    expect(escritores('tx.$executeRaw`INSERT INTO "CreditTransaction" (id) VALUES (1)`')).toBe(1)
+    expect(escritores(`tx.creditTransaction.create({ data: { type: 'PURCHASE', quantity: 5 } })`)).toBe(0)
+    expect(escritores(`tx.creditTransaction.create({ data: { type: CreditTransactionType.ADJUST } })`)).toBe(0)
+    expect(escritores(`tx.creditTransaction.findMany({ where: { type: 'REDEEM' } })`)).toBe(0)
+    expect(escritores(`include: { creditTransactions: { where: { type: 'REDEEM' }, take: 1 } }`)).toBe(0)
+  })
+
+  it('los archivos de src/ que los escriben, y cuántos, son exactamente los de la lista', () => {
+    const encontrados: Record<string, number> = {}
+    for (const f of archivos(SRC)) {
+      const n = escritores(fs.readFileSync(f, 'utf8'))
+      if (n > 0) encontrados[path.relative(SRC, f).split(path.sep).join('/')] = n
+    }
+    const problemas = [...new Set([...Object.keys(encontrados), ...Object.keys(ESCRITORES)])]
+      .filter(f => encontrados[f] !== ESCRITORES[f])
+      .map(
+        f =>
+          `${f}: escribe ${encontrados[f] ?? 0} REDEEM/REFUND de crédito y la lista dice ${ESCRITORES[f] ?? 0}. Si es un escritor nuevo, ` +
+          'llama a recalcularVigencia (src/services/credits/vigenciaDesdePrimeraClase.ts) en la misma transacción, después de escribirlo, ' +
+          'con las compras que tocó, y actualiza ESCRITORES.',
+      )
+    expect(problemas).toEqual([])
+  })
+
+  it('cada uno llama a recalcularVigencia (salvo el que sólo devuelve la compra entera)', () => {
+    const sinLlamar = Object.keys(ESCRITORES)
+      .filter(f => !DEVUELVEN_LA_COMPRA_ENTERA.has(f))
+      .filter(f => !LLAMA.test(fs.readFileSync(path.join(SRC, f), 'utf8')))
+      .map(f => `${f}: escribe REDEEM/REFUND de crédito y no llama a recalcularVigencia en la misma transacción.`)
+    expect(sinLlamar).toEqual([])
+  })
+
+  it('la excepción es real: el retiro del folio deja la compra REFUNDED', () => {
+    for (const f of DEVUELVEN_LA_COMPRA_ENTERA) {
+      expect(fs.readFileSync(path.join(SRC, f), 'utf8')).toMatch(/creditPackPurchase\.update\(\{[^}]*\}, data: \{ status: 'REFUNDED'/)
+    }
+  })
+})

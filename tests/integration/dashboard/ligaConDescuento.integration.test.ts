@@ -301,8 +301,15 @@ describe('T6 · la venta de una liga con descuento guarda su descuento', () => {
       const { orden, liga, sessionId } = await ligaPagada('stripe', { productos: true, descuento: true })
       await prisma.payment.update({ where: { id: orden.payments[0].id }, data: { receiptUrl: 'https://example.test/recibo' } })
       await sendPaymentLinkReceiptEmail(liga.shortCode, sessionId, w.emailCliente)
-      const datos = enviar.mock.calls[0][1] as { subtotal?: number; discountAmount?: number; tipAmount?: number; totalAmount: number }
+      const datos = enviar.mock.calls[0][1] as {
+        subtotal?: number
+        discountAmount?: number
+        discounts?: { name: string; amount: number }[]
+        tipAmount?: number
+        totalAmount: number
+      }
       expect([datos.subtotal, datos.discountAmount, datos.tipAmount, datos.totalAmount]).toEqual([1000, 150, 50, 900])
+      expect(datos.discounts).toEqual([{ name: 'Promo 15', amount: 150 }])
     } finally {
       enviar.mockRestore()
     }

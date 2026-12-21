@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express'
 import * as reservationService from '../../services/dashboard/reservation.dashboard.service'
-import { checkInReservationAndOpenOrder, deriveCheckInSource, undoCheckIn } from '../../services/reservation/checkIn.service'
+import { checkInReservationAndOpenOrder, deriveCheckInSource, undoCheckInConSello } from '../../services/reservation/checkIn.service'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
 import { getReservationSettings, isStaffAware, updateReservationSettings } from '../../services/dashboard/reservationSettings.service'
 import * as reservationBrandingService from '../../services/dashboard/reservationBranding.service'
@@ -8,12 +8,15 @@ import * as staffScheduleService from '../../services/dashboard/staffSchedule.se
 import * as productStaffService from '../../services/dashboard/productStaff.service'
 import { canVenueChargeOnline } from '../../services/payments/ecommerceCapability'
 import prisma from '../../utils/prismaClient'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
+import { PRESUPUESTO_DEL_SELLO } from '../../services/wallet/stampLedger.service'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { fromZonedTime } from 'date-fns-tz'
 import { DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { normalizeBookedProductIds, reservationBookedProductIds } from '../../services/reservation/resolveAppointmentWindow'
 import { previewUndoNoShow, resolveNoShowCorrection, undoNoShow } from '../../services/reservation/undoNoShow.service'
 import { afterNoShowCorrection } from '../../services/reservation/noShowNotices.service'
+import { noEsElReciboFinal } from '../../middlewares/simCustodyIdempotency.middleware'
 
 // ==========================================
 // RESERVATION DASHBOARD CONTROLLER
@@ -22,7 +25,7 @@ import { afterNoShowCorrection } from '../../services/reservation/noShowNotices.
 function resolveVenueId(req: Request): string {
   const venueId = req.params.venueId
   if (!venueId) {
-    throw new BadRequestError('Venue ID requerido en la ruta')
+    throw new BadRequestError('Falta el ID de la sucursal en la ruta')
   }
   return venueId
 }
@@ -88,7 +91,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
   try {
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
-    const { windowSemantics, allowOverCapacity, ...reservationInput } = req.body
+    const { windowSemantics, allowOverCapacity, checkDuplicates, allowDuplicate, ...reservationInput } = req.body
 
     const reservation = await reservationService.createReservation(
       venueId,
@@ -97,6 +100,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
         writeOrigin: 'DASHBOARD',
         ...(windowSemantics === 'base' ? { windowSemantics } : {}),
         ...(allowOverCapacity === true ? { allowOverCapacity: true } : {}),
+        ...(checkDuplicates === true ? { checkDuplicates: true } : {}),
+        ...(allowDuplicate === true ? { allowDuplicate: true } : {}),
       },
       userId,
     )
@@ -254,8 +259,11 @@ export async function deleteReservation(req: Request, res: Response, next: NextF
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     const { id } = req.params
+    // La razón que tecleó el personal (panel o POS). Las apps ya publicadas pueden no mandar nada: se acepta cualquier cuerpo y una
+    // razón demasiado larga se recorta, para que cancelar nunca falle por una nota.
+    const razon = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 1000) : ''
 
-    const reservation = await reservationService.cancelReservation(venueId, id, userId, 'Cancelada por staff')
+    const reservation = await reservationService.cancelReservation(venueId, id, userId, razon || 'Cancelada por staff')
     res.json(reservation)
   } catch (error) {
     next(error)
@@ -300,15 +308,18 @@ export async function undoReservationCheckIn(req: Request, res: Response, next: 
     const { id } = req.params
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 280) : undefined
 
-    const result = await prisma.$transaction(tx =>
-      undoCheckIn(tx, {
-        reservationId: id,
-        venueId,
-        actor: { type: 'HUMAN', staffId: userId },
-        source: deriveCheckInSource(req.headers['x-device-platform']),
-        now: new Date(),
-        reason,
-      }),
+    // Tarjeta de sellos (hz:ca384958:D4): si la llegada dio su sello, se quita en la misma operación.
+    const result = await withDeadlockRetry(
+      tx =>
+        undoCheckInConSello(tx, {
+          reservationId: id,
+          venueId,
+          actor: { type: 'HUMAN', staffId: userId },
+          source: deriveCheckInSource(req.headers['x-device-platform']),
+          now: new Date(),
+          reason,
+        }),
+      { etiqueta: 'undoCheckIn', ...PRESUPUESTO_DEL_SELLO },
     )
     res.json(result)
   } catch (error) {
@@ -329,6 +340,9 @@ export async function checkInReservation(req: Request, res: Response, next: Next
       source: deriveCheckInSource(req.headers['x-device-platform']),
       now: new Date(),
     })
+    // Codex c2 #4 (hz:fa9494ad:D14): la llegada entró pero su cuenta no se abrió: el reintento con la misma llave debe volver a
+    // intentarla, no repetir esta respuesta.
+    if (result.orderError) noEsElReciboFinal(res)
     res.json(result)
   } catch (error) {
     next(error)
@@ -415,6 +429,32 @@ export async function resolveReservationNoShowCorrection(req: Request, res: Resp
     const { userId } = (req as any).authContext
     const source = deriveCheckInSource(req.headers['x-device-platform'])
     res.json(await resolveNoShowCorrection(resolveVenueId(req), req.params.id, userId, req.body?.note || undefined, source))
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /venues/:venueId/reservations/:id/reschedule-class — cambia una reserva de clase a otra clase del mismo servicio: cancela la
+ * vieja y reserva la nueva en un paso, y responde la NUEVA (hz:ea4f509b:D2). Mismo permiso que «Reagendar».
+ */
+export async function rescheduleClassReservation(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venueId = resolveVenueId(req)
+    const { userId } = (req as any).authContext
+    const { classSessionId, spotIds, expectedStartsAt, changeKey } = req.body
+    const reservation = await reservationService.rescheduleClassReservation({
+      venueId,
+      reservationId: req.params.id,
+      newClassSessionId: classSessionId,
+      newSpotIds: spotIds,
+      rescheduledBy: userId,
+      audiencia: 'PERSONAL',
+      // Codex r5 #6: la hora de la clase que enseñó el panel al elegirla.
+      startsAtEsperado: expectedStartsAt ? new Date(expectedStartsAt) : undefined,
+      llaveDelCambio: changeKey,
+    })
+    res.json(reservation)
   } catch (error) {
     next(error)
   }

@@ -98,7 +98,13 @@ import {
 import { standardPlanQuote } from '@/services/access/planPricing.constants'
 import { standardFirstChargeCents } from '@/services/launchCampaigns/launchOfferMath'
 import { prismaMock } from '@tests/__helpers__/setup'
-import { comprobanteDePrueba, definicionDePrueba, idsDeLaVersion, punteroA } from '@tests/__helpers__/planOfferFixtures'
+import {
+  comprobanteDePrueba,
+  definicionDePrueba,
+  definicionV2DePrueba,
+  idsDeLaVersion,
+  punteroA,
+} from '@tests/__helpers__/planOfferFixtures'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import logger from '@/config/logger'
 import { inspect } from 'util'
@@ -293,6 +299,7 @@ beforeEach(() => {
     organization: { email: 'o@x.com', name: 'Org' },
   } as never)
   prismaMock.venue.update.mockResolvedValue({} as never)
+  prismaMock.venue.updateMany.mockResolvedValue({ count: 1 } as never)
   prismaMock.onboardingProgress.updateMany.mockResolvedValue({ count: 1 } as never)
   prismaMock.launchCampaign.updateMany.mockResolvedValue({ count: 1 } as never)
   prismaMock.launchCampaignRedemption.findFirst.mockResolvedValue(null as never)
@@ -360,7 +367,10 @@ describe('camino feliz con campaña', () => {
 
   it('🔴 el local queda con su tier, NUNCA en TRIAL', async () => {
     await activatePlan({ ...BASE, offer: OFERTA_LAUNCH })
-    expect(prismaMock.venue.update).toHaveBeenCalledWith({ where: { id: 'venue-1' }, data: { planTier: 'PRO' } })
+    expect(prismaMock.venue.updateMany).toHaveBeenCalledWith({
+      where: { id: 'venue-1', conContratosNuevos: false },
+      data: { planTier: 'PRO' },
+    })
   })
 
   it('🔴 `plan` se guarda en la RAÍZ de v2SetupData (es lo que parseV2Plan busca primero), sin reescribir el formulario', async () => {
@@ -410,6 +420,30 @@ describe('camino feliz con campaña', () => {
     })
     await activatePlan({ ...BASE, offer: OFERTA_LAUNCH })
     expect(mockSubCreate.mock.calls[0][0].description).toMatch(/^Plan Avoqado Plus/)
+  })
+
+  it('Planes libres (A1): con una v2 vigente, la campaña lleva el nombre de Pro de la v2 («Plan Avoqado Pro Max»)', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[2].displayName = 'Pro Max'
+    prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv4', 4, d) as never)
+    prismaMock.feature.findFirst.mockResolvedValue({
+      id: 'feat-pro',
+      code: 'PLAN_PRO',
+      monthlyPrice: 999,
+      stripeProductId: 'prod_pro',
+    } as never)
+    mockPriceRetrieve.mockResolvedValue({
+      id: 'price_v2_pro_m',
+      active: true,
+      currency: 'mxn',
+      unit_amount: LISTA,
+      tax_behavior: 'inclusive',
+      product: 'prod_pro',
+      recurring: { interval: 'month' },
+    })
+    await activatePlan({ ...BASE, offer: OFERTA_LAUNCH })
+    expect(mockSubCreate.mock.calls[0][0]).toMatchObject({ items: [{ price: 'price_v2_pro_m' }] })
+    expect(mockSubCreate.mock.calls[0][0].description).toMatch(/^Plan Avoqado Pro Max/)
   })
 
   it('sin versión, la campaña deja la descripción de hoy («Plan Avoqado Pro»)', async () => {
@@ -792,7 +826,9 @@ describe('recuperación de un intento desconocido', () => {
     const cierre = prismaMock.onboardingProgress.updateMany.mock.calls.find((c: any[]) => c[0]?.data?.planActivationStatus === 'ACTIVE')
     expect(cierre).toBeDefined()
     expect(planDelCierre()).toMatchObject({ tier: 'PREMIUM', offer: { kind: 'STANDARD' } })
-    expect(prismaMock.venue.update).toHaveBeenCalledWith(expect.objectContaining({ data: { planTier: 'PREMIUM' } }))
+    expect(prismaMock.venue.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ conContratosNuevos: false }), data: { planTier: 'PREMIUM' } }),
+    )
     // …el lugar de la oferta se libera, y la bitácora dice lo que pasó (nunca «campaña canjeada»).
     expect(prismaMock.launchCampaignRedemption.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ status: 'RELEASED' }) }),
@@ -2108,7 +2144,9 @@ describe('la recuperación honra lo que SE COBRÓ, no lo que pide el reintento',
     // Se entrega la suscripción COBRADA (sin pasarle el tier pedido)…
     expect(mockEntregar).toHaveBeenCalledWith({ venueId: 'venue-1', subscriptionId: 'sub_buena', detectedBy: 'onboarding.activatePlan' })
     // …y el negocio queda con el tier CONCEDIDO, no con el que pide el reintento.
-    expect(prismaMock.venue.update).toHaveBeenCalledWith(expect.objectContaining({ data: { planTier: 'PREMIUM' } }))
+    expect(prismaMock.venue.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ conContratosNuevos: false }), data: { planTier: 'PREMIUM' } }),
+    )
   })
 
   it('🔴 26-sep: un reintento «Pagar hoy» (cupón INTRO) sobre un cobro de Premium SIN cupón entrega lo cobrado, no 409', async () => {
@@ -2521,8 +2559,11 @@ describe('🔴 R13: lo que se guarda es lo COBRADO, no lo que pide el reintento'
     // Lo que se cobró es PRO: eso es lo que se guarda, se responde y se le pone al negocio — nunca el PREMIUM del
     // formulario. El guard anterior sólo detenía `active`/`trialing`, así que este `past_due` pasaba y mentía.
     expect(r.tier).toBe('PRO')
-    expect(prismaMock.venue.update).toHaveBeenCalledWith({ where: { id: 'venue-1' }, data: { planTier: 'PRO' } })
-    expect(prismaMock.venue.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: { planTier: 'PREMIUM' } }))
+    expect(prismaMock.venue.updateMany).toHaveBeenCalledWith({
+      where: { id: 'venue-1', conContratosNuevos: false },
+      data: { planTier: 'PRO' },
+    })
+    expect(prismaMock.venue.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({ data: { planTier: 'PREMIUM' } }))
     const cierre = (prismaMock.onboardingProgress.updateMany as jest.Mock).mock.calls.find(
       (c: any[]) => c[0]?.data?.planActivationStatus === 'ACTIVE',
     )
@@ -2818,6 +2859,7 @@ describe('🔴 D2: el banco pide autenticar el primer cobro (primer pedido)', ()
     expect(bajada).toBeUndefined()
     expect(mockEntregar).not.toHaveBeenCalled()
     expect(prismaMock.venue.update).not.toHaveBeenCalled()
+    expect(prismaMock.venue.updateMany).not.toHaveBeenCalled()
   })
 
   it('🔴 el id de la suscripción incompleta queda guardado en cuanto existe', async () => {
@@ -2936,6 +2978,7 @@ describe('🔴 D2: el banco pide autenticar el primer cobro (primer pedido)', ()
     expect(conEstado('ACTIVE')).toEqual([])
     expect(redencionCon('APPLIED')).toEqual([])
     expect(prismaMock.venue.update).not.toHaveBeenCalled()
+    expect(prismaMock.venue.updateMany).not.toHaveBeenCalled()
   })
 
   it('🔴 un intento nuevo desde DECLINED nace sin el id del anterior, en el MISMO CAS de la toma', async () => {

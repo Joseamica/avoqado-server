@@ -8,6 +8,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { esErrorTransitorio } from '@/services/shared/erroresTransitorios'
+import { CUENTA_CON_COBRO_SIN_DIVIDIR, CUENTA_CON_COBRO_SIN_SEPARAR } from '@/services/shared/cuentaConAbono'
 import { prismaMock } from '../../../__helpers__/setup'
 import {
   updateOrderDetails,
@@ -165,7 +166,25 @@ const writers = {
   applyPromotion: () => promotionService.applyPromotionToOrder(promoParams),
   removePromotion: () => promotionService.removePromotionFromOrder({ venueId: 'venue', orderId: 'order', orderPromotionId: 'op' }),
   redeemPoints: () => redeemPointsToOrder('venue', 'order', 'customer', 1000, 'staff'),
-  redeemStamp: () => stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff' }),
+  redeemStamp: () => (
+    filasVivas(), stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff', origen: { tipo: 'PANEL' } })
+  ),
+}
+
+/**
+ * D1 (hz:6d7988af, dirección A): el canje mide cuánto BAJÓ la cuenta con el recálculo real y, si no bajó, se deshace. El doble genérico
+ * devuelve `[]` en cada `findMany` de filas (el recálculo nunca veía la del premio); aquí las filas que se crean en la tx entran al
+ * recálculo, como en Postgres.
+ */
+function filasVivas() {
+  const filas: any[] = []
+  tx.orderDiscount.findMany.mockImplementation(async () => filas.map(f => ({ ...f })))
+  tx.orderDiscount.create.mockImplementation(async ({ data }: any) => {
+    const fila = { id: data.id ?? 'od-new', createdAt: new Date(filas.length), appliedToItemIds: [], discountId: null, ...data }
+    filas.push({ ...fila, value: Number(data.value), amount: Number(data.amount) })
+    return fila
+  })
+  tx.orderDiscount.update.mockImplementation(async ({ where, data }: any) => Object.assign(filas.find(f => f.id === where.id) ?? {}, data))
 }
 type Writer = keyof typeof writers
 const ALL = Object.keys(writers) as Writer[]
@@ -181,7 +200,8 @@ const LOCKED_REMAINING: Record<Writer, number> = {
   applyPromotion: 123,
   removePromotion: 123,
   redeemPoints: 143,
-  redeemStamp: 143,
+  // D1 (dirección A): sus filas sí entran al recálculo (`filasVivas`): 150 − ($20 históricos + premio de $50) − 7.
+  redeemStamp: 73,
 }
 const PAID_MESSAGE: Record<Writer, string> = {
   applyDiscount: 'No se puede descontar una orden ya pagada',
@@ -198,7 +218,7 @@ const NOT_FOUND_MESSAGE: Record<Writer, string> = {
   removeDiscount: 'Order not found',
   split: 'Order not found',
   splitBySeat: 'Order not found',
-  applyPromotion: 'No encontramos esa cuenta en este establecimiento.',
+  applyPromotion: 'No encontramos esa cuenta en esta sucursal.',
   removePromotion: 'No encontramos esa promoción en la cuenta.',
   redeemPoints: 'Orden no encontrada',
   redeemStamp: 'Orden no encontrada',
@@ -237,6 +257,9 @@ beforeEach(() => {
     }),
     ...Object.fromEntries(MODELS.map(name => [name, model()])),
   }
+  // D1 (hz:bfdfe409:D1): «¿tiene abono?» lee los cobros registrados de la cuenta y el cerco de la terminal su solicitud; aquí ninguno.
+  tx.payment = { ...(tx.payment ?? model()), groupBy: jest.fn().mockResolvedValue([]) }
+  tx.terminalPaymentRequest = { ...(tx.terminalPaymentRequest ?? model()), findFirst: jest.fn().mockResolvedValue(null) }
   // Scope B's two snapshots contain only bounded topology, never economic fields.
   tx.order.findMany.mockResolvedValue([{ id: 'order', tableId: 't1', status: 'PENDING', paymentStatus: 'PENDING', createdAt: new Date(0) }])
   tx.table.findMany.mockResolvedValue([{ id: 't1', number: '1', status: 'OCCUPIED', currentOrderId: 'order' }])
@@ -401,7 +424,9 @@ describe('locked mobile writers', () => {
       // candado de la cuenta. Tampoco es un candado de la cuenta.
       const sqlDe = (call: any[]) => (Array.isArray(call[0]) ? call[0].join('?') : (call[0]?.sql ?? ''))
       const esDelContador = (call: any[]) => sqlDe(call).includes('pg_advisory_xact_lock') || sqlDe(call).includes('FROM "Discount"')
-      const deLaCuenta = raw.filter((call: any[]) => !esDelPremio(call) && !esDelContador(call))
+      // hz:575c6f3a:D1: canjear un premio revisa bajo candado que la clienta siga viva (su fila `Customer`). Tampoco es de la cuenta.
+      const esDeLaFicha = (call: any[]) => sqlDe(call).includes('FROM "Customer"')
+      const deLaCuenta = raw.filter((call: any[]) => !esDelPremio(call) && !esDelContador(call) && !esDeLaFicha(call))
       expect(
         deLaCuenta.map((call: any[]) => (Array.isArray(call[0]) ? Prisma.sql(call[0], ...call.slice(1)).values : call[0].values)),
       ).toEqual([['order', 'venue']])
@@ -425,6 +450,32 @@ describe('locked mobile writers', () => {
     expect(committed).toBe(false)
     expect(txWrites()).toEqual([])
     expect(logAction).not.toHaveBeenCalled()
+  })
+
+  // hz:26a49023:D7: con un abono la cuenta todavía debe: no «ya pagada». Sin consulta nueva en el rechazo (Codex r1 #3: una consulta
+  // que se vence ahí volvía RETRY en la cola un rechazo definitivo).
+  it.each([
+    ['split', CUENTA_CON_COBRO_SIN_SEPARAR],
+    ['splitBySeat', CUENTA_CON_COBRO_SIN_DIVIDIR],
+  ] as const)('%s con un abono (PARTIAL) dice «ya tiene un cobro registrado», no consulta cobros y no escribe', async (name, texto) => {
+    tx.order.findFirst.mockResolvedValue({ ...ORDER, paymentStatus: 'PARTIAL', paidAmount: 20 })
+
+    const error = await writers[name]().catch((e: unknown) => e)
+    expect(error).toMatchObject({ statusCode: 400, message: texto })
+    expect((error as Error).message).not.toMatch(/ya pagada/)
+    expect(tx.payment.groupBy).not.toHaveBeenCalled()
+    expect(committed).toBe(false)
+    expect(txWrites()).toEqual([])
+  })
+
+  it.each([
+    ['split', CUENTA_CON_COBRO_SIN_SEPARAR],
+    ['splitBySeat', CUENTA_CON_COBRO_SIN_DIVIDIR],
+  ] as const)('%s con un cobro registrado y la cabecera en PENDING dice «ya tiene un cobro registrado»', async (name, texto) => {
+    tx.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 20, tipAmount: 0 } }])
+
+    await expect(writers[name]()).rejects.toMatchObject({ statusCode: 400, message: texto })
+    expect(txWrites()).toEqual([])
   })
 
   it.each(ALL)('%s treats an Order the lock cannot see (missing/other venue) as not found and writes nothing', async name => {
@@ -455,7 +506,7 @@ describe('writer-specific fresh decisions', () => {
 
     await applyOrderDiscount('venue', 'order', 'disc', 'staff')
 
-    expect(tx.discount.findFirst).toHaveBeenCalledWith({ where: { id: 'disc', venueId: 'venue' } })
+    expect(tx.discount.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'disc', venueId: 'venue' } }))
     // 10 % of 150 = 15, but only 150 − 145 = 5 is still discountable on the locked photo.
     expect(tx.orderDiscount.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ amount: 5 }) }))
   })
@@ -518,7 +569,11 @@ describe('writer-specific fresh decisions', () => {
       async ({ data }: any) => (creada = { id: 'od-new', createdAt: new Date(0), appliedToItemIds: [], ...data }),
     )
     tx.orderDiscount.findMany.mockImplementation(async () => (creada ? [creada] : []))
-    await applyOrderDiscount('venue', 'order', 'disc', 'staff')
+    // hz:a3cf9914:D18: un descuento que vale $0 ya no se «aplica»: tras el recálculo se rechaza con el motivo y Postgres deshace la
+    // fila y el uso (la vuelta atrás se prueba en topeDeUsos.descuentoDeCuenta).
+    await expect(applyOrderDiscount('venue', 'order', 'disc', 'staff')).rejects.toThrow(
+      'El descuento "Diez" no rebaja nada en esta cuenta, así que no se aplicó',
+    )
     expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({ amount: 0, reparto: { alcance: 'CUENTA', tope: 0 } })
   })
 
@@ -638,7 +693,7 @@ describe('writer-specific fresh decisions', () => {
     tx.order.findFirst.mockResolvedValue({ ...ORDER, items: [{ id: 'i1', orderPromotionId: null, seat: 1 }] })
 
     await expect(splitOrderItems('venue', 'order', ['i1'], 'staff')).rejects.toThrow(
-      'Debe quedar al menos un artículo en la cuenta original',
+      'Debe quedar al menos un producto en la cuenta original',
     )
     expect(txWrites()).toEqual([])
   })
@@ -750,6 +805,38 @@ describe('writer-specific fresh decisions', () => {
     expect(prismaMock.orderPromotion.findUnique).not.toHaveBeenCalled()
   })
 
+  // D1 (hz:bfdfe409:D1, Codex r6 #1): el canje de puntos decide el abono por los cobros registrados, como el saldo; no por la cabecera.
+  it('🔴 D1: redeemPoints no gasta puntos en una cuenta con la cabecera en PENDING pero con un cobro registrado', async () => {
+    tx.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 50, tipAmount: 0 } }])
+    tx.customer.findUniqueOrThrow.mockResolvedValue({ loyaltyPoints: 4500 })
+
+    await expect(redeemPointsToOrder('venue', 'order', 'customer', 1000, 'staff')).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'CUENTA_CON_ABONO',
+      message: 'Esta cuenta ya tiene un pago: los puntos se canjean antes de cobrar. Para canjearlos ahora, primero devuelve el pago.',
+    })
+    // hz:26a49023:D1: con lo que la tablet enseñó, sigue siendo el 409 del candado (con su código), no el del abono.
+    await expect(redeemPointsToOrder('venue', 'order', 'customer', 1000, 'staff', { monto: 10 })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'LOYALTY_OFFER_CHANGED',
+      message:
+        'La cuenta cambió: Esta cuenta ya tiene un pago: los puntos se canjean antes de cobrar. Para canjearlos ahora, primero devuelve el pago.',
+    })
+    expect(tx.customer.updateMany).not.toHaveBeenCalled()
+    expect(tx.orderDiscount.create).not.toHaveBeenCalled()
+  })
+
+  it('🔴 D1: redeemPoints sí entra con el abono devuelto completo (el reembolso reabrió la cuenta y sigue en PARTIAL)', async () => {
+    tx.order.findFirst.mockResolvedValue({ ...ORDER, paymentStatus: 'PARTIAL', paidAmount: 0 })
+    tx.payment.groupBy.mockResolvedValue([
+      { type: 'REGULAR', _sum: { amount: 50, tipAmount: 0 } },
+      { type: 'REFUND', _sum: { amount: -50, tipAmount: 0, reopenedAmount: 50, reopenedTipAmount: 0 } },
+    ])
+    tx.customer.findUniqueOrThrow.mockResolvedValue({ loyaltyPoints: 4500 })
+
+    await expect(redeemPointsToOrder('venue', 'order', 'customer', 1000, 'staff')).resolves.toMatchObject({ pointsRedeemed: 1000 })
+  })
+
   it('redeemPoints caps from the locked base and burns with the customer CAS after the Order lock', async () => {
     tx.order.findFirst.mockResolvedValue({ ...ORDER, subtotal: 25, discountAmount: 20 })
     tx.customer.findUniqueOrThrow.mockResolvedValue({ loyaltyPoints: 4500 })
@@ -796,8 +883,9 @@ describe('writer-specific fresh decisions', () => {
 
   it('redeemStamp FREE_PRODUCT gives one piece of the LOCKED line that gives the customer the most (P11) and burns after the Order lock', async () => {
     tx.stampReward.findFirst.mockResolvedValue({ ...REWARD, rewardType: 'FREE_PRODUCT', rewardValue: null })
+    filasVivas()
 
-    const result = await stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff' })
+    const result = await stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff', origen: { tipo: 'PANEL' } })
 
     // Locked lines are 100 and 50; the base is 150 − 20 = 130, so the whole 100 is given.
     expect(result.discountAmount).toBe(100)
@@ -814,6 +902,7 @@ describe('writer-specific fresh decisions', () => {
         taxAmount: true,
         productId: true,
         product: { select: { categoryId: true } },
+        creditPackId: true,
         unitPrice: true,
         quantity: true,
         weightQuantity: true,
@@ -845,7 +934,9 @@ describe('writer-specific fresh decisions', () => {
   it('redeemStamp losing the reward CAS creates no discount and no totals', async () => {
     tx.stampReward.updateMany.mockResolvedValue({ count: 0 })
 
-    await expect(stampService.redeemStampReward('venue', 'order', 'rw')).rejects.toThrow('Este premio ya fue canjeado.')
+    await expect(stampService.redeemStampReward('venue', 'order', 'rw', { origen: { tipo: 'PANEL' } })).rejects.toThrow(
+      'Este premio ya fue canjeado.',
+    )
     expect(tx.orderDiscount.create).not.toHaveBeenCalled()
     expect(tx.order.update).not.toHaveBeenCalled()
   })
@@ -855,19 +946,21 @@ describe('writer-specific fresh decisions', () => {
     expect(tx.orderDiscount.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         loyaltyTransactionId: 'lt-new',
-        reparto: { v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones: {} },
+        reparto: { v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones: {}, sobreLoRebajado: true },
       }),
     })
   })
   it('redeemStamp FREE_PRODUCT: la fila va DIRIGIDA al renglón premiado', async () => {
     cuentaSana()
+    filasVivas()
     tx.stampReward.findFirst.mockResolvedValue({ ...REWARD, rewardType: 'FREE_PRODUCT', rewardValue: null })
-    await stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff' })
+    await stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff', origen: { tipo: 'PANEL' } })
     expect(tx.orderDiscount.create.mock.calls[0][0].data.reparto).toEqual({
       v: 1,
       alcance: 'DIRIGIDO',
       conPromociones: null,
       espejo: false,
+      regalo: true,
       renglones: { i1: 10000 },
     })
   })
@@ -878,7 +971,9 @@ describe('writer-specific fresh decisions', () => {
       { id: 'zz', total: 50, discountAmount: 0, orderPromotionId: null, unitPrice: 50 },
       { id: 'aa', total: 50, discountAmount: 0, orderPromotionId: null, unitPrice: 50 },
     ])
-    expect((await stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff' })).discountAmount).toBe(50)
+    expect(
+      (await stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff', origen: { tipo: 'PANEL' } })).discountAmount,
+    ).toBe(50)
     expect(tx.orderDiscount.create.mock.calls[0][0].data.reparto).toMatchObject({ alcance: 'DIRIGIDO', renglones: { aa: 5000 } })
   })
 })
@@ -965,7 +1060,7 @@ describe('P11 — el premio «producto gratis» regala UNA pieza del artículo q
     createdAt: new Date(0),
     reparto: { v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones },
   })
-  const canjear = () => stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff' })
+  const canjear = () => stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff', origen: { tipo: 'PANEL' } })
   const cabeceraEscrita = () => tx.order.update.mock.calls.at(-1)[0].data
 
   it('🔴 P11 antes/después: cortesía del móvil de $200 + $100 + $50 ⇒ premio $100, cuenta $50 (hoy $150 y la cuenta en $0)', async () => {
@@ -1041,6 +1136,8 @@ describe('createOrderWithItems writes the sale money inside its creation transac
     items: [{ productId: 'p1', quantity: 1 }, { promotionRef: { promotionId: 'promo', promotionInstanceId: 'uuid-1', selections: [] } }],
     discount: 2000,
     tip: 500,
+    // D6 · B: la sesión tiene `discounts:apply` (el escritor juzga el descuento de cuenta).
+    descuentoConPermisoPropio: true,
   } as any
   let apply: jest.SpyInstance
   let committedAtApply: boolean[]
@@ -1110,7 +1207,16 @@ describe('createOrderWithItems writes the sale money inside its creation transac
     })
     expect(tx.orderDiscount.update).toHaveBeenCalledWith({
       where: { id: 'od-1' },
-      data: { reparto: { v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones: { line: 1053, combo: 947 } } },
+      data: {
+        reparto: {
+          v: 1,
+          alcance: 'CUENTA',
+          conPromociones: true,
+          espejo: false,
+          renglones: { line: 1053, combo: 947 },
+          sobreLoRebajado: true,
+        },
+      },
     })
     expect(tx.orderDiscount.update.mock.invocationCallOrder[0]).toBeLessThan(tx.order.update.mock.invocationCallOrder[0])
     // D6: el descuento de cuenta deja su rastro en la MISMA transacción, antes del commit.
@@ -1123,7 +1229,12 @@ describe('createOrderWithItems writes the sale money inside its creation transac
     tx.order.create.mockResolvedValue({ ...CREATED, subtotal: new Prisma.Decimal(0), items: [] })
     tx.order.findFirst.mockResolvedValue({ subtotal: new Prisma.Decimal(90), serviceChargeAmount: new Prisma.Decimal(0), paidAmount: 0 })
     tx.orderItem.findMany.mockResolvedValue([{ id: 'combo', total: 90, discountAmount: 10, orderPromotionId: 'op' }])
-    await createOrderWithItems('venue', { staffId: 'staff', items: [input.items[1]], discount: 2000 } as any)
+    await createOrderWithItems('venue', {
+      descuentoConPermisoPropio: true,
+      staffId: 'staff',
+      items: [input.items[1]],
+      discount: 2000,
+    } as any)
     expect(tx.orderDiscount.create).toHaveBeenCalledTimes(1)
     expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({ amount: new Prisma.Decimal(20) })
     expect(tx.orderDiscount.update).toHaveBeenCalledWith({
@@ -1139,7 +1250,9 @@ describe('createOrderWithItems writes the sale money inside its creation transac
     apply.mockRejectedValue(new Error('Esa promoción no está publicada.'))
     prismaMock.order.findUnique.mockResolvedValueOnce(null) // idempotency pre-check for the externalId
 
-    await expect(createOrderWithItems('venue', { ...input, externalId: 'ticket-1' })).rejects.toThrow('Esa promoción no está publicada.')
+    await expect(createOrderWithItems('venue', { descuentoConPermisoPropio: true, ...input, externalId: 'ticket-1' })).rejects.toThrow(
+      'Esa promoción no está publicada.',
+    )
 
     expect(committed).toBe(false)
     expect(prismaMock.order.update).not.toHaveBeenCalled()
@@ -1155,10 +1268,13 @@ describe('createOrderWithItems writes the sale money inside its creation transac
     })
     prismaMock.order.findUnique.mockResolvedValueOnce({ ...CREATED, total: new Prisma.Decimal(165) })
 
-    const result = await createOrderWithItems('venue', { ...input, stampRewardId: 'rw' })
+    const result = await createOrderWithItems('venue', { descuentoConPermisoPropio: true, ...input, stampRewardId: 'rw' })
 
-    // Tarjeta de sellos fase 1: sin la marca `stampRewardPartsAware`, el canje calcula como hoy (`COMO_HOY`).
-    expect(redeem).toHaveBeenCalledWith('venue', 'order-new', 'rw', { staffId: 'staff', calculo: 'COMO_HOY' })
+    // Sin la marca `stampRewardPartsAware`, la caja vieja (calcula como hoy); S4: sin método inmediato, nunca combo.
+    expect(redeem).toHaveBeenCalledWith('venue', 'order-new', 'rw', {
+      staffId: 'staff',
+      origen: { tipo: 'CAJA', partesAware: false, comboAware: false, replica: false, cobroDelMomento: false },
+    })
     expect(committedAtRedeem).toEqual([true])
     expect(result.stampReward).toEqual({ applied: true, discountAmount: 10, rewardLabel: 'Café' })
     redeem.mockRestore()
@@ -1269,6 +1385,7 @@ describe('Task5 details and assignment transaction capture', () => {
     expect(r).toEqual({
       data: { name: null, notes: 'Keep', covers: 2, customerId: null, orderType: 'DINE_IN' },
       affectedServiceChargeIds: [],
+      descuentosQuitados: [], // hz:1b1ff063:D1: sin cambio de clienta no se quita nada
     })
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.order.findFirst.mock.invocationCallOrder[0])

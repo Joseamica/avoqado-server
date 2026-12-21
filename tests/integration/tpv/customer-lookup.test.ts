@@ -10,6 +10,7 @@
 import '../../__helpers__/integration-setup'
 import prisma from '@/utils/prismaClient'
 import * as customerTpvService from '@/services/tpv/customer.tpv.service'
+import * as orderTpvService from '@/services/tpv/order.tpv.service'
 
 describe('TPV Customer Lookup - Integration Tests', () => {
   let testVenueId: string
@@ -233,6 +234,49 @@ describe('TPV Customer Lookup - Integration Tests', () => {
       expect(results).toHaveLength(0)
     })
 
+    // hz:575c6f3a:D3: el teléfono GUARDADO con espacios, guiones o «+52» también se encuentra tecleado junto (la regla del panel).
+    it('encuentra una ficha guardada con espacios o «+52» tecleando el número de otra forma (hz:575c6f3a:D3)', async () => {
+      const guardadas = await Promise.all([
+        prisma.customer.create({ data: { venueId: testVenueId, firstName: 'ConEspacios', phone: '55 5444 3322' } }),
+        prisma.customer.create({ data: { venueId: testVenueId, firstName: 'ConLada', phone: '+52 (55) 5777-1100' } }),
+      ])
+      const nombres = (r: { firstName: string | null }[]) => r.map(c => c.firstName)
+      try {
+        expect(nombres(await customerTpvService.searchCustomers(testVenueId, '5554443322'))).toEqual(['ConEspacios'])
+        expect(nombres(await customerTpvService.searchCustomers(testVenueId, '+52 555 444 3322'))).toEqual(['ConEspacios'])
+        expect(nombres(await customerTpvService.searchCustomers(testVenueId, '5557771100'))).toEqual(['ConLada'])
+        expect(nombres(await customerTpvService.findCustomerByPhone(testVenueId, '5554443322'))).toEqual(['ConEspacios'])
+        expect(nombres(await customerTpvService.findCustomerByPhone(testVenueId, '55 5777 1100'))).toEqual(['ConLada'])
+        // Lo de siempre sigue igual: un pedazo del número y una búsqueda corta.
+        expect(nombres(await customerTpvService.searchCustomers(testVenueId, '5444'))).toEqual(['ConEspacios'])
+        expect(nombres(await customerTpvService.findCustomerByPhone(testVenueId, '555', 10))).toEqual(
+          expect.arrayContaining(['María', 'Carlos']),
+        )
+      } finally {
+        await prisma.customer.deleteMany({ where: { id: { in: guardadas.map(g => g.id) } } })
+      }
+    })
+
+    // hz:575c6f3a:D3 (Codex r1 H2): con más de 5000 coincidencias, la clienta frecuente y ANTIGUA sigue saliendo primero.
+    it('con más de 5000 coincidencias del número, sale primero la de más visitas aunque sea la más antigua (hz:575c6f3a:D3)', async () => {
+      const frecuente = await prisma.customer.create({
+        data: { venueId: testVenueId, firstName: 'Frecuente', phone: '55 7777 8888', totalVisits: 99 },
+      })
+      await prisma.customer.createMany({
+        data: Array.from({ length: 5002 }, (_, i) => ({
+          venueId: testVenueId,
+          firstName: 'LoteD3',
+          phone: `557777${String(i).padStart(4, '0')}`,
+        })),
+      })
+      try {
+        expect((await customerTpvService.searchCustomers(testVenueId, '7777', 10))[0].firstName).toBe('Frecuente')
+        expect((await customerTpvService.findCustomerByPhone(testVenueId, '7777', 5))[0].firstName).toBe('Frecuente')
+      } finally {
+        await prisma.customer.deleteMany({ where: { venueId: testVenueId, OR: [{ id: frecuente.id }, { firstName: 'LoteD3' }] } })
+      }
+    })
+
     it('should return results with customer group info', async () => {
       const results = await customerTpvService.searchCustomers(testVenueId, 'María')
 
@@ -339,6 +383,61 @@ describe('TPV Customer Lookup - Integration Tests', () => {
 
       // Cleanup
       await prisma.customer.delete({ where: { id: customer.id } })
+    })
+
+    // hz:575c6f3a:D2: la terminal reconoce el mismo teléfono escrito de otra forma (como el panel y el POS desde D9).
+    it('regresa a la clienta que ya existe aunque la terminal mande el teléfono con «+52» y espacios', async () => {
+      const antes = await prisma.customer.count({ where: { venueId: testVenueId } })
+      const result = await customerTpvService.quickCreateCustomer(testVenueId, { firstName: 'Otra vez', phone: '+52 555 123 4567' })
+
+      expect(result.id).toBe(testCustomerId) // María, guardada como «5551234567»
+      expect(await prisma.customer.count({ where: { venueId: testVenueId } })).toBe(antes)
+    })
+
+    it('regresa a la ficha guardada con espacios cuando la terminal manda los 10 dígitos juntos', async () => {
+      const conEspacios = await prisma.customer.create({ data: { venueId: testVenueId, firstName: 'Espacios', phone: '55 5444 3322' } })
+      try {
+        const result = await customerTpvService.quickCreateCustomer(testVenueId, { phone: '5554443322' })
+        expect(result.id).toBe(conEspacios.id)
+        expect(await prisma.customer.count({ where: { venueId: testVenueId, firstName: null, phone: '5554443322' } })).toBe(0)
+      } finally {
+        await prisma.customer.deleteMany({ where: { venueId: testVenueId, phone: { in: ['55 5444 3322', '5554443322'] } } })
+      }
+    })
+
+    it('unos dígitos sueltos no regresan a otra persona cuyo teléfono los contiene', async () => {
+      const result = await customerTpvService.quickCreateCustomer(testVenueId, { phone: '1234567' })
+      try {
+        expect(result.id).not.toBe(testCustomerId) // María «5551234567» contiene «1234567»
+        expect(result.phone).toBe('1234567')
+      } finally {
+        await prisma.customer.deleteMany({ where: { id: result.id, NOT: { id: testCustomerId } } })
+      }
+    })
+  })
+
+  describe('createAndAddCustomerToOrder (hz:575c6f3a:D2)', () => {
+    it('no crea otra ficha si el teléfono ya es de alguien, escrito de otra forma', async () => {
+      const order = await prisma.order.create({
+        data: {
+          venueId: testVenueId,
+          orderNumber: `TPV-D2-${Date.now()}`,
+          subtotal: 50,
+          taxAmount: 0,
+          total: 50,
+          status: 'PENDING',
+          paymentStatus: 'PENDING',
+        },
+      })
+      try {
+        const antes = await prisma.customer.count({ where: { venueId: testVenueId } })
+        await expect(
+          orderTpvService.createAndAddCustomerToOrder(testVenueId, order.id, { firstName: 'Repetida', phone: '+52 (555) 123-4567' }),
+        ).rejects.toThrow('Ya existe un cliente con ese teléfono')
+        expect(await prisma.customer.count({ where: { venueId: testVenueId } })).toBe(antes)
+      } finally {
+        await prisma.order.delete({ where: { id: order.id } })
+      }
     })
   })
 

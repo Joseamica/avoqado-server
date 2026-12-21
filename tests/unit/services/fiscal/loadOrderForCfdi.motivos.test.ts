@@ -20,6 +20,7 @@ jest.mock('../../../../src/config/logger', () => ({
 
 import prisma from '../../../../src/utils/prismaClient'
 import { loadOrderForCfdiFromDb, type MotivoNoFacturable } from '../../../../src/services/fiscal/cfdi.service'
+import { SELECT_CLAVE_SAT } from '@/services/fiscal/formaDePagoGanadora'
 
 const D = (n: number) => new Prisma.Decimal(n)
 const orderMock = prisma.order.findUnique as jest.Mock
@@ -158,6 +159,215 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
       orderMock.mockResolvedValue(anOrder({ payments: [{ ...transferencia, method: 'OTHER' }] }))
       emisorMock.mockResolvedValue([unEmisor()])
       expect((await cargar()).motivo?.code).toBe('PAGO_SIN_RFC')
+    })
+
+    // hz:e1c9f36f:D4: la pantalla «Formas de pago» promete que, con una forma del SAT asignada, la venta sí se factura.
+    it('🔴 un tipo de pago propio CON forma del SAT (Rappi → 31) y un solo RFC ⇒ se factura con esa forma', async () => {
+      orderMock.mockResolvedValue(anOrder({ payments: [{ ...transferencia, method: 'OTHER', tenderSatFormaPago: '31' }] }))
+      emisorMock.mockResolvedValue([unEmisor()])
+      const { bundle, motivo } = await cargar()
+      expect(motivo).toBeUndefined()
+      expect(bundle).toMatchObject({ paymentMethod: 'OTHER', tenderSatFormaPago: '31', emisor: { id: 'e1' } })
+    })
+
+    const rappi = (satFormaPago: string | null) => ({ tenderType: { name: 'Rappi', systemKind: null, satFormaPago } })
+
+    it('🔴 el cobro nació sin forma pero el dueño ya la eligió en «Formas de pago» ⇒ se factura con la de hoy', async () => {
+      orderMock.mockResolvedValue(anOrder({ payments: [{ ...transferencia, method: 'OTHER', tenderSatFormaPago: null, ...rappi('31') }] }))
+      emisorMock.mockResolvedValue([unEmisor()])
+      expect((await cargar()).bundle).toMatchObject({ paymentMethod: 'OTHER', tenderSatFormaPago: '31' })
+    })
+
+    it('la forma congelada en el cobro manda sobre la que el tipo de pago tiene hoy', async () => {
+      orderMock.mockResolvedValue(anOrder({ payments: [{ ...transferencia, method: 'OTHER', tenderSatFormaPago: '03', ...rappi('31') }] }))
+      emisorMock.mockResolvedValue([unEmisor()])
+      expect((await cargar()).bundle).toMatchObject({ tenderSatFormaPago: '03' })
+    })
+
+    // hz:e1c9f36f:D4: nadie escribe la 31 por el dueño; se LEE así mientras él no elija otra (lo que enseña «Formas de pago» sale de la misma función).
+    it.each([
+      ['rappi', {}, '31'],
+      ['uber eats', {}, '31'],
+      ['didi food', {}, '31'],
+      ['rappi', { satFormaPago: '04' }, '04'],
+    ])('🔴 «%s» %j ⇒ se factura con %s aunque nadie le haya puesto clave', async (normalizedName, cambio, esperada) => {
+      const tenderType = {
+        name: normalizedName,
+        normalizedName,
+        systemKind: null,
+        satFormaPago: null,
+        countsAsPhysicalCash: false,
+        ...cambio,
+      }
+      orderMock.mockResolvedValue(anOrder({ payments: [{ ...transferencia, method: 'OTHER', tenderSatFormaPago: null, tenderType }] }))
+      emisorMock.mockResolvedValue([unEmisor()])
+      expect((await cargar()).bundle).toMatchObject({ paymentMethod: 'OTHER', tenderSatFormaPago: esperada })
+      const select = orderMock.mock.calls[0][0].select.payments.select
+      expect(select).toMatchObject({ tenderCountsAsCash: true, tenderType: { select: SELECT_CLAVE_SAT } })
+    })
+
+    // Codex r6 #3: «Rappi» puesto para billetes (cajón, 01) también lo usa la integración: lo que el cliente pagó en la app salía como efectivo.
+    it.each([
+      ['entra al cajón, con 01', { satFormaPago: '01', countsAsPhysicalCash: true }, 'rappi', '31'],
+      ['trae 01 sin cajón', { satFormaPago: '01' }, 'uber_eats', '31'],
+      ['entra al cajón, sin clave', { countsAsPhysicalCash: true }, 'didi_food', '31'],
+      ['se llama distinto y no tiene clave', { name: 'Rappi pedidos', normalizedName: 'rappi pedidos' }, 'rappi', '31'],
+      ['trae otra clave del dueño', { satFormaPago: '04' }, 'rappi', '04'],
+      ['entra al cajón, con 01, y lo cobró la caja', { satFormaPago: '01', countsAsPhysicalCash: true }, null, '01'],
+    ])('🔴 lo que cobró la app lo dice el cobro y nunca es efectivo: «Rappi» %s', async (_n, cambio, processor, esperada) => {
+      const tenderType = {
+        name: 'Rappi',
+        normalizedName: 'rappi',
+        systemKind: null,
+        satFormaPago: null,
+        countsAsPhysicalCash: false,
+        ...cambio,
+      }
+      orderMock.mockResolvedValue(
+        anOrder({ payments: [{ ...transferencia, method: 'OTHER', processor, tenderSatFormaPago: null, tenderType }] }),
+      )
+      emisorMock.mockResolvedValue([unEmisor()])
+      expect((await cargar()).bundle).toMatchObject({ paymentMethod: 'OTHER', tenderSatFormaPago: esperada })
+      expect(orderMock.mock.calls[0][0].select.payments.select).toMatchObject({ processor: true })
+    })
+
+    it.each([
+      ['entra al cajón hoy', { countsAsPhysicalCash: true }, false],
+      ['entró al cajón cuando se cobró', {}, true],
+      ['entró al cajón cuando se cobró, aunque hoy diga 31', { satFormaPago: '31' }, true],
+      ['no es exactamente la app', { normalizedName: 'rappicard' }, false],
+    ])('🔴 «Rappi» que %s ⇒ no se factura con 31', async (_n, cambio, tenderCountsAsCash) => {
+      const tenderType = {
+        name: 'Rappi',
+        normalizedName: 'rappi',
+        systemKind: null,
+        satFormaPago: null,
+        countsAsPhysicalCash: false,
+        ...cambio,
+      }
+      orderMock.mockResolvedValue(
+        anOrder({ payments: [{ ...transferencia, method: 'OTHER', tenderSatFormaPago: null, tenderCountsAsCash, tenderType }] }),
+      )
+      emisorMock.mockResolvedValue([unEmisor()])
+      expect((await cargar()).motivo?.code).toBe('FORMA_DE_PAGO_SIN_SAT')
+    })
+
+    // Codex r3 #5: la global toma la forma de mayor importe; la individual pedía clave también al abono chico.
+    it.each([
+      ['la app fue más', 80, 20, { tenderSatFormaPago: '31' }],
+      ['el vale fue más', 20, 80, null],
+    ])('🔴 app + vale sin clave, sin terminal (%s) ⇒ sólo se detiene si al de mayor importe le falta', async (_n, app, vale, esperado) => {
+      orderMock.mockResolvedValue(
+        anOrder({
+          payments: [
+            { ...transferencia, method: 'OTHER', amount: D(app), tenderSatFormaPago: null, ...rappi('31') },
+            {
+              ...transferencia,
+              method: 'OTHER',
+              amount: D(vale),
+              tenderSatFormaPago: null,
+              tenderType: { name: 'Vale', systemKind: null, satFormaPago: null },
+            },
+          ],
+        }),
+      )
+      emisorMock.mockResolvedValue([unEmisor()])
+      const { bundle, motivo } = await cargar()
+      if (esperado) expect(bundle).toMatchObject(esperado)
+      else expect(motivo).toMatchObject({ code: 'FORMA_DE_PAGO_SIN_SAT', texto: expect.stringContaining('«Vale»') })
+    })
+
+    // Codex r4 #5: el aviso nombraba el cobro más reciente; configurarlo no destrababa la factura.
+    it.each([
+      ['sin terminal', transferencia],
+      ['con una parte en la terminal (Codex r5 #4)', tarjeta],
+    ])('🔴 con dos tipos sin clave, el aviso nombra al que suma más, no al último que se cobró: %s', async (_n, otro) => {
+      const propio = (name: string, importe: number) => ({
+        ...transferencia,
+        method: 'OTHER',
+        amount: D(importe),
+        tenderSatFormaPago: null,
+        tenderType: { name, systemKind: null, satFormaPago: null },
+      })
+      // Del más reciente al más viejo, como los entrega la consulta. «Uber» suma 60 en dos cobros.
+      orderMock.mockResolvedValue(
+        anOrder({ payments: [propio('Vale', 31), { ...otro, amount: D(25) }, propio('Uber', 30), propio('Uber', 30)] }),
+      )
+      emisorMock.mockResolvedValue([unEmisor()])
+      cfgMock.mockResolvedValue({ facturacionEnabled: true, autofacturaEnabled: true, fiscalEmisor: EMISOR })
+      expect((await cargar()).motivo?.texto).toContain('«Uber»')
+    })
+
+    // Codex r4 #3: el interruptor «Facturar ventas en efectivo» sólo miraba el método CASH; un tipo propio que entra al cajón llega como OTHER.
+    it.each([
+      ['apagado', false, false, 'AUTOFACTURA_NO_DISPONIBLE'],
+      ['apagado, la emite el personal', false, true, undefined],
+      ['prendido', true, false, undefined],
+    ])(
+      '🔴 «Rappi efectivo» (01, entró al cajón) sigue «Facturar ventas en efectivo»: %s',
+      async (_n, invoiceCashSales, permitirEfectivo, code) => {
+        const tenderType = { name: 'Rappi efectivo', systemKind: null, satFormaPago: '01', countsAsPhysicalCash: true }
+        orderMock.mockResolvedValue(
+          anOrder({ payments: [{ ...transferencia, method: 'OTHER', tenderSatFormaPago: '01', tenderCountsAsCash: true, tenderType }] }),
+        )
+        emisorMock.mockResolvedValue([unEmisor({ invoiceCashSales })])
+        expect((await cargar({ permitirEfectivo })).motivo?.code).toBe(code)
+      },
+    )
+
+    it.each([
+      ['Uber', true],
+      ['UBER', true],
+      ['Didi', true],
+      ['Vale de despensa', false],
+      ['Clip', false],
+      ['Rappi efectivo', false],
+    ])('sin forma del SAT, a «%s» se le sugiere la 31: %s (sólo las apps de pedidos cobran por el negocio)', async (name, sugiere) => {
+      const tenderType = { name, systemKind: null, satFormaPago: null }
+      orderMock.mockResolvedValue(anOrder({ payments: [{ ...transferencia, method: 'OTHER', tenderSatFormaPago: null, tenderType }] }))
+      emisorMock.mockResolvedValue([unEmisor()])
+      const { motivo } = await cargar()
+      expect(motivo?.texto).toContain(name)
+      expect(motivo?.texto.includes('«31 — Intermediario de pagos»')).toBe(sugiere)
+    })
+
+    it('🔴 un tipo de pago propio SIN forma del SAT ⇒ dice cuál es y dónde se elige', async () => {
+      orderMock.mockResolvedValue(anOrder({ payments: [{ ...transferencia, method: 'OTHER', tenderSatFormaPago: null, ...rappi(null) }] }))
+      emisorMock.mockResolvedValue([unEmisor()])
+      const { bundle, motivo } = await cargar()
+      expect(bundle).toBeNull()
+      expect(motivo?.code).toBe('FORMA_DE_PAGO_SIN_SAT')
+      expect(motivo?.texto).toContain('«Rappi»')
+      expect(motivo?.texto).toContain('Configuración › Formas de pago')
+      sinEfectivo(motivo)
+    })
+
+    it('🔴 Rappi cobrado en EFECTIVO por el negocio (cobro ligado al tipo «Rappi») ⇒ sigue en efectivo, nunca con la forma del canal', async () => {
+      orderMock.mockResolvedValue(anOrder({ payments: [{ ...efectivo, tenderSatFormaPago: null, ...rappi('31') }] }))
+      emisorMock.mockResolvedValue([unEmisor()])
+      expect((await cargar()).bundle).toMatchObject({ paymentMethod: 'CASH', tenderSatFormaPago: null })
+    })
+
+    it.each([
+      ['la app pagó más', 90, 26, { paymentMethod: 'OTHER', tenderSatFormaPago: '31' }],
+      ['el efectivo fue más', 26, 90, { paymentMethod: 'CASH', tenderSatFormaPago: null }],
+    ])('pedido pagado en parte en la app y en parte en efectivo (%s) ⇒ la forma de mayor importe', async (_n, app, caja, esperado) => {
+      orderMock.mockResolvedValue(
+        anOrder({
+          payments: [
+            { ...efectivo, amount: D(caja) },
+            { ...transferencia, method: 'OTHER', amount: D(app), tenderSatFormaPago: '31', ...rappi('31') },
+          ],
+        }),
+      )
+      emisorMock.mockResolvedValue([unEmisor()])
+      expect((await cargar()).bundle).toMatchObject(esperado)
+    })
+
+    it('un tipo de pago propio CON forma del SAT y dos RFC ⇒ no se adivina', async () => {
+      orderMock.mockResolvedValue(anOrder({ payments: [{ ...transferencia, method: 'OTHER', tenderSatFormaPago: '31' }] }))
+      emisorMock.mockResolvedValue([unEmisor(), unEmisor({ id: 'e2' })])
+      expect((await cargar()).motivo?.code).toBe('VARIOS_RFC')
     })
 
     it('autofactura con efectivo y el interruptor apagado ⇒ motivo que nunca habla de efectivo', async () => {
@@ -304,6 +514,37 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
     })
   })
 
+  // hz:e1c9f36f:D4 (Codex r1 #1): antes ganaba siempre el cobro con comercio, y la global elegía otra forma para la misma venta.
+  describe('un tipo de pago propio junto con la terminal ⇒ la forma de mayor importe, con el RFC del comercio', () => {
+    const uber = (monto: number, satFormaPago: string | null) => ({
+      ...transferencia,
+      method: 'OTHER',
+      amount: D(monto),
+      tenderSatFormaPago: satFormaPago,
+      tenderType: { name: 'Uber Eats', systemKind: null, satFormaPago },
+    })
+    beforeEach(() => cfgMock.mockResolvedValue({ facturacionEnabled: true, autofacturaEnabled: false, fiscalEmisor: EMISOR }))
+
+    it.each([
+      ['🔴 la app fue más', uber(90, '31'), 26, { paymentMethod: 'OTHER', tenderSatFormaPago: '31' }],
+      ['la tarjeta fue más', uber(26, '31'), 90, { paymentMethod: 'CREDIT_CARD', tenderSatFormaPago: null }],
+      ['la tarjeta fue más y al otro le falta su forma', uber(26, null), 90, { paymentMethod: 'CREDIT_CARD', tenderSatFormaPago: null }],
+    ])('%s', async (_n, app, terminal, esperado) => {
+      orderMock.mockResolvedValue(anOrder({ payments: [{ ...tarjeta, amount: D(terminal) }, app] }))
+      const { bundle, motivo } = await cargar()
+      expect(motivo).toBeUndefined()
+      expect(bundle).toMatchObject({ ...esperado, emisor: { id: 'e1' } })
+    })
+
+    it('🔴 la app fue más y le falta su forma ⇒ no se adivina con la tarjeta: dice cuál falta (igual que la global)', async () => {
+      orderMock.mockResolvedValue(anOrder({ payments: [{ ...tarjeta, amount: D(26) }, uber(90, null)] }))
+      const { bundle, motivo } = await cargar()
+      expect(bundle).toBeNull()
+      expect(motivo?.code).toBe('FORMA_DE_PAGO_SIN_SAT')
+      expect(motivo?.texto).toContain('«Uber Eats»')
+    })
+  })
+
   it('Codex r1 #2: OTRO comercio de la cuenta sin configuración ⇒ el bundle sale igual (422 de siempre) y el motivo lo nombra', async () => {
     orderMock.mockResolvedValue(anOrder({ payments: [tarjeta, { ...tarjeta, merchantAccountId: 'm2', amount: D(10) }] }))
     cfgMock.mockImplementation(async (q: any) =>
@@ -339,5 +580,27 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
     cfgMock.mockResolvedValue(null)
     expect(await loadOrderForCfdiFromDb('o1')).toBeNull()
     expect(maMock).not.toHaveBeenCalled()
+  })
+})
+
+// hz:fa9494ad:D14 (hallazgo #11): una cuenta con «Pagado en línea» no se factura todavía. Sin el veto, una cuenta mixta (tarjeta +
+// anticipo) pasaba con el comercio de la tarjeta y facturaba también lo que se pagó en línea, sin un tratamiento fiscal decidido.
+describe('«Pagado en línea» (anticipo de una reserva) ⇒ no se factura todavía', () => {
+  const anticipo = { ...transferencia, method: 'OTHER', amount: D(50), tenderType: { systemKind: 'RESERVATION_PREPAYMENT' } }
+
+  it('🔴 cuenta mixta (tarjeta + anticipo) ⇒ PAGADO_EN_LINEA antes de elegir el comercio', async () => {
+    orderMock.mockResolvedValue(anOrder({ payments: [{ ...tarjeta, amount: D(66) }, anticipo] }))
+    const { bundle, motivo } = await cargar()
+    expect(bundle).toBeNull()
+    expect(motivo?.code).toBe('PAGADO_EN_LINEA')
+    expect(motivo?.texto).toContain('Pagado en línea')
+    sinEfectivo(motivo)
+    expect(cfgMock).not.toHaveBeenCalled()
+  })
+
+  it('sólo el anticipo ⇒ el mismo motivo, no el genérico de «tipo de pago sin RFC»', async () => {
+    orderMock.mockResolvedValue(anOrder({ payments: [{ ...anticipo, amount: D(116) }] }))
+    emisorMock.mockResolvedValue([unEmisor()])
+    expect((await cargar()).motivo?.code).toBe('PAGADO_EN_LINEA')
   })
 })

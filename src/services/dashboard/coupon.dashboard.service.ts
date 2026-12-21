@@ -103,6 +103,8 @@ export interface CouponValidationResult {
       maxDiscountAmount: number | null
       /** D2 (Codex D1 r3 #1): el cupón hereda la «aprobación de gerente» de su descuento. */
       requiresApproval?: boolean
+      /** hz:6bbbf4a8:D1 (Codex r3 #2): una cortesía AUTOMÁTICA canjeada con su código no toca los combos, como en el motor. */
+      isAutomatic?: boolean
     }
   }
   error?: string
@@ -169,7 +171,7 @@ export async function getCouponCodes(
       where,
       skip,
       take: pageSize,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       include: {
         discount: {
           select: {
@@ -310,6 +312,16 @@ const codigoRepetido = (code: string) => new BadRequestError(`Ya existe un cupó
  * @param venueId - Venue ID (multi-tenant filter)
  * @param data - Coupon data
  */
+/**
+ * hz:9520ac8a:D4 · B (Codex B r1 #5, B r3 #2): el premio de referidos es de UNA clienta; un código nuevo sobre él lo podría canjear
+ * cualquiera. Ningún alta administrativa (panel, lote, MCP, POS) le crea cupones; el de un uso lo emite el motor de referidos aparte.
+ */
+export const PREMIO_SIN_CUPON_NUEVO =
+  'Este descuento es el premio de referidos de un cliente: no se le pueden crear cupones nuevos. Su dueño lo usa desde su ficha.'
+export function esPremioDeReferidos(discount: { source: string | null }): boolean {
+  return discount.source === 'REFERRAL_TIER'
+}
+
 export async function createCouponCode(venueId: string, data: CreateCouponCodeRequest) {
   // Verify discount exists and belongs to venue
   const discount = await prisma.discount.findFirst({
@@ -318,6 +330,7 @@ export async function createCouponCode(venueId: string, data: CreateCouponCodeRe
   if (!discount) {
     throw new NotFoundError('El descuento no existe')
   }
+  if (esPremioDeReferidos(discount)) throw new BadRequestError(PREMIO_SIN_CUPON_NUEVO)
   const invalido = validarCambioDeDescuento(null, {
     maxUses: data.maxUses,
     maxUsesPerCustomer: data.maxUsesPerCustomer,
@@ -559,6 +572,7 @@ export async function bulkGenerateCouponCodes(venueId: string, data: BulkGenerat
   if (!discount) {
     throw new NotFoundError('El descuento no existe')
   }
+  if (esPremioDeReferidos(discount)) throw new BadRequestError(PREMIO_SIN_CUPON_NUEVO)
   const invalido = validarCambioDeDescuento(null, {
     maxUses: data.maxUsesPerCode,
     maxUsesPerCustomer: data.maxUsesPerCustomer,
@@ -676,6 +690,7 @@ export async function validateCouponCode(
           maxDiscountAmount: true,
           active: true,
           requiresApproval: true,
+          isAutomatic: true,
           // D5: lo que el cupón hereda del descuento si no trae lo suyo (el esquema: sus campos «override»).
           validFrom: true,
           validUntil: true,
@@ -799,6 +814,7 @@ export async function validateCouponCode(
         scope: coupon.discount.scope,
         maxDiscountAmount: coupon.discount.maxDiscountAmount ? Number(coupon.discount.maxDiscountAmount) : null,
         requiresApproval: coupon.discount.requiresApproval,
+        isAutomatic: coupon.discount.isAutomatic,
       },
     },
   }
@@ -921,7 +937,7 @@ export async function getCouponRedemptions(
       where,
       skip,
       take: pageSize,
-      orderBy: { redeemedAt: 'desc' },
+      orderBy: [{ redeemedAt: 'desc' }, { id: 'desc' }],
       include: {
         couponCode: {
           select: {

@@ -135,14 +135,22 @@ async function main(): Promise<void> {
           ...(venueId ? { venueId } : {}),
           ...(desde ? { startTime: { gte: desde } } : {}),
         },
-        select: { id: true, venueId: true, startTime: true, endTime: true, totalOrders: true, venue: { select: { name: true } } },
+        select: {
+          id: true,
+          venueId: true,
+          cashRegisterId: true,
+          startTime: true,
+          endTime: true,
+          totalOrders: true,
+          venue: { select: { name: true } },
+        },
         orderBy: { id: 'asc' },
         take: PAGINA,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       })
       for (const t of turnos) {
         revisados++
-        const cobros = await readShiftPaymentsForClose(t.venueId, t.id, t.startTime, t.endTime as Date)
+        const cobros = await readShiftPaymentsForClose(t.venueId, t.id, t.startTime, t.endTime as Date, t.cashRegisterId)
         const a = contarOrdenesCobradas(cobros)
         if (a !== t.totalOrders) {
           correcciones.push({ shiftId: t.id, venueId: t.venueId, venueName: t.venue.name, startTime: t.startTime, de: t.totalOrders, a })

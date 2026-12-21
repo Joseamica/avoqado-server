@@ -37,7 +37,6 @@ type Caso = {
 type Orden = { renglones: number[]; componentes: number[][] }
 
 const INSUMO = { inventoryKind: AreaTicketInventoryTarget.RAW_MATERIAL, inventoryId: 'harina' } as const
-const CLAVE = `${INSUMO.inventoryKind}:${INSUMO.inventoryId}`
 const natural = (caso: Caso): Orden => ({
   renglones: caso.renglones.map((_, i) => i),
   componentes: caso.renglones.map(r => r.componentes.map((_, k) => k)),
@@ -67,22 +66,16 @@ const apartadosPropios = (caso: Caso) => caso.renglones.flatMap((r, i) => (r.deV
 /**
  * La liquidación desde D14 (hz:ddfcd1d0:D14; founder, 2-dic: «Sí, que reste»), paso a paso: de un INSUMO sólo rechaza un apartado
  * guardado en 0.000 (`consumeRawMaterialReservation` no deja movimiento); lo que los lotes o la existencia no cubren se resta en
- * negativo, con apartado y sin él (`consumeUnreservedAreaOrderInventory`). Antes de D14 rechazaba por lotes y existencia libre.
+ * negativo, con apartado y sin él (`consumeUnreservedAreaOrderInventory`). Antes de D14 rechazaba por lotes y existencia libre. Desde
+ * D16 lo de por piezas tampoco rechaza (abajo).
  */
 function liquidacionRechaza(caso: Caso, _orden: Orden): boolean {
   return apartadosPropios(caso).some(q => q.lessThanOrEqualTo(0))
 }
 
-/** El freno al armar con la foto, leyendo en `orden`. */
-function armarFrena(caso: Caso, orden: Orden): boolean {
-  const propios = apartadosPropios(caso)
-  const demanda = demandaEnOrden(caso, orden)
-  const foto: FotoParaFrenar = {
-    demands: demanda.isZero() ? [] : [{ ...INSUMO, quantityBaseUnits: demanda, label: 'Harina' }],
-    apartados: propios.map(q => ({ ...INSUMO, quantityBaseUnits: q })),
-    existencia: new Map([[CLAVE, caso.existencia]]),
-    activos: new Map([[CLAVE, propios.reduce((s, q) => s.add(q), D(0)).add(caso.ajeno)]]),
-  }
+/** El freno al armar con la foto (D16: sólo mira los apartados de la sesión; lo que se pide de más se resta en negativo). */
+function armarFrena(caso: Caso, _orden: Orden): boolean {
+  const foto: FotoParaFrenar = { apartados: apartadosPropios(caso).map(q => ({ ...INSUMO, quantityBaseUnits: q })) }
   return frenoAlArmar(foto) !== null
 }
 
@@ -188,12 +181,7 @@ describe('Vales V7 — D5: propiedad «armar frena exactamente cuando la liquida
 
   it('🔴 Codex D14 r4 #2: un vale viejo con 2 extras de 0.4 g que apartó 0.001 kg juntos, con 0.001 kg de existencia ⇒ se cobra', () => {
     // El renglón pide 0.002 kg (0.001 por selección) y su apartado cubre 0.001: el 0.001 sin cubrir ya no frena antes de cobrar.
-    const foto: FotoParaFrenar = {
-      demands: [{ ...INSUMO, quantityBaseUnits: D('0.001'), label: 'Sal' }],
-      apartados: [{ ...INSUMO, quantityBaseUnits: D('0.001') }],
-      existencia: new Map([[CLAVE, D('0.001')]]),
-      activos: new Map([[CLAVE, D('0.001')]]),
-    }
+    const foto: FotoParaFrenar = { apartados: [{ ...INSUMO, quantityBaseUnits: D('0.001') }] }
     expect(frenoAlArmar(foto)).toBeNull()
   })
 
@@ -211,15 +199,11 @@ describe('Vales V7 — D5: propiedad «armar frena exactamente cuando la liquida
     expect(liquidacionRechaza(caso, natural(caso))).toBe(true)
   })
 
-  it('REGRESIÓN: lo de por piezas sigue frenando con la existencia libre (la liquidación lo sigue rechazando)', () => {
+  it('🔴 D16 (hz:ddfcd1d0:D16): lo de por piezas ya no frena, apartado o no (la liquidación lo resta en negativo)', () => {
     const PAPAS = { inventoryKind: AreaTicketInventoryTarget.QUANTITY_INVENTORY, inventoryId: 'papas' } as const
-    const clave = `${PAPAS.inventoryKind}:${PAPAS.inventoryId}`
-    const foto: FotoParaFrenar = {
-      demands: [{ ...PAPAS, quantityBaseUnits: D(2), label: 'Papas' }],
-      apartados: [],
-      existencia: new Map([[clave, D(1)]]),
-      activos: new Map([[clave, D(0)]]),
-    }
-    expect(frenoAlArmar(foto)).toMatchObject({ statusCode: 409, message: expect.stringContaining('Papas') })
+    // Un apartado por piezas que ya no tiene respaldo (otra venta se llevó la existencia): se cobra igual.
+    expect(frenoAlArmar({ apartados: [{ ...PAPAS, quantityBaseUnits: D(2) }] })).toBeNull()
+    // Un apartado por piezas en 0.000 tampoco frena: la liquidación lo resta sin problema.
+    expect(frenoAlArmar({ apartados: [{ ...PAPAS, quantityBaseUnits: D(0) }] })).toBeNull()
   })
 })

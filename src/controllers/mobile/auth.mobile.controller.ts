@@ -171,6 +171,8 @@ export const refresh = async (req: Request, res: Response, next: NextFunction) =
       success: true,
       accessToken: result.accessToken,
       refreshToken: result.refreshToken,
+      // hz:ddfcd1d0:D5 (S12, nuevo y opcional): si cada sucursal de la persona es almacén y si vende. Una app vieja lo ignora.
+      marcasDeSucursal: result.marcasDeSucursal,
     })
   } catch (error) {
     logControllerError('mobile refresh', error)

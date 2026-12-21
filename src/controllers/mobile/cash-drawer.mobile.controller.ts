@@ -10,6 +10,27 @@ import { centavosDelRetiro } from '../../lib/llaveDelRetiro'
 import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { pideDiaDeNegocio } from '../../utils/diaDeNegocio'
 import logger from '../../config/logger'
+import { fotoDeHoy } from '../../services/shared/cajasAbiertasEnMemoria'
+import type { Caja } from '../../services/shared/cajaDelAparato'
+import { aparatoDelPosDe } from '../../utils/aparatoDelPos'
+
+/**
+ * hz:de3ca3e4:D1 (salida A, S3): la foto de HOY de la caja que tocó la operación (abrir, cerrar, el 409), leída después del commit.
+ * Viaja al lado de `data` (aditiva: las apps viejas no la leen). `null` si no se pudo leer: la operación ya guardada sale igual.
+ */
+const fotoDeLaCajaDe = (venueId: string, cashRegisterId: string | null | undefined) => {
+  const caja: Caja = cashRegisterId ? { tipo: 'EXTRA', id: cashRegisterId } : { tipo: 'PRINCIPAL' }
+  return fotoDeHoy(venueId, caja)
+}
+
+/**
+ * hz:de3ca3e4:D1 (v4, r3 #2): la foto de hoy y el número de la operación, al lado de `data`. Abrir y cerrar traen el número de su
+ * propia transacción; lo que no escribe (el reintento de un cierre, el 409) manda el de la foto leída después, o `null`.
+ */
+const fotoYNumero = async (venueId: string, cashRegisterId: string | null | undefined, versionDeLaOperacion?: string | null) => {
+  const fotoDeLaCaja = await fotoDeLaCajaDe(venueId, cashRegisterId)
+  return { fotoDeLaCaja, versionDeLaOperacion: versionDeLaOperacion ?? fotoDeLaCaja?.version ?? null }
+}
 
 /**
  * Get current open cash drawer session
@@ -18,11 +39,23 @@ import logger from '../../config/logger'
 export const getCurrent = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId } = req.params
-    const session = await cashDrawerService.getCurrentSession(venueId, (req as any).puedeVerEsperado === true)
+    const pedida = typeof req.query.caja === 'string' && req.query.caja ? req.query.caja : undefined
+    const [r, aparatosSinConectar] = await Promise.all([
+      cashDrawerService.getCajaActual(venueId, (req as any).puedeVerEsperado === true, pedida),
+      // hz:de3ca3e4:D1 (plan v12 §9, aditivo): las otras cajas POS calladas (60 s – 12 h). Si su lectura falla, sale sin el campo.
+      cashDrawerService.aparatosSinConectar(venueId),
+    ])
 
+    // Varias cajas (Task 8): `data` sigue siendo la sesión abierta o null (lo que leen las apps viejas); lo nuevo viaja al lado.
     return res.json({
       success: true,
-      data: session,
+      data: r.sesion,
+      caja: r.caja,
+      efectivoAntesDeAbrir: r.efectivoAntesDeAbrir,
+      ultimaCerradaId: r.ultimaCerradaId,
+      // S3: la foto de la caja de la MISMA lectura que `data` (nunca se contradicen).
+      fotoDeLaCaja: r.fotoDeLaCaja,
+      ...(aparatosSinConectar ? { aparatosSinConectar } : {}),
     })
   } catch (error) {
     next(error)
@@ -63,7 +96,7 @@ export const openSession = async (req: Request, res: Response, next: NextFunctio
     const staffId = req.authContext?.userId || ''
     // `localId` y `openedAt` son ADITIVOS (Task 8b N1): llave idempotente de la apertura y hora REAL del
     // aparato. Van crudos al servicio, que los valida (400) — igual que `localId` en pay-in/pay-out.
-    const { startingAmount, deviceName, staffName, localId, openedAt } = req.body
+    const { startingAmount, deviceName, staffName, localId, openedAt, cajaId } = req.body
 
     if (startingAmount === undefined || startingAmount === null) {
       return res.status(400).json({ success: false, message: 'startingAmount es requerido' })
@@ -78,12 +111,16 @@ export const openSession = async (req: Request, res: Response, next: NextFunctio
         deviceName,
         localId,
         openedAt,
+        // Varias cajas (aditivo): la caja que se abre; ausente = la principal. Lo valida el servicio (400).
+        cajaId,
       },
       (req as any).puedeVerEsperado === true,
     )
 
     // 201 si esta apertura creó la caja; 200 si era un reintento y la caja YA estaba (ver `idempotentStatus`).
-    return res.status(idempotentStatus(!session.reintento)).json({ success: true, data: session })
+    return res
+      .status(idempotentStatus(!session.reintento))
+      .json({ success: true, data: session, ...(await fotoYNumero(venueId, session.cashRegisterId, session.versionDeLaOperacion)) })
   } catch (error) {
     next(error)
   }
@@ -120,6 +157,8 @@ export const payIn = async (req: Request, res: Response, next: NextFunction) => 
       // na7ab987: quién lo hizo en el aparato (la cola sin red) y la sesión que sube; quién firma lo decide el servicio.
       autorDelAparato: req.body.staffId,
       sid: req.authContext?.sid,
+      // hz:de3ca3e4:D1 (P2): el aparato del POS autenticado que sube el movimiento.
+      aparato: req.authContext ? aparatoDelPosDe(req.authContext, req) : undefined,
     })
 
     return res.status(idempotentStatus(created)).json({ success: true, data: event })
@@ -199,6 +238,8 @@ export const payOut = async (req: Request, res: Response, next: NextFunction) =>
       llegada,
       autorDelAparato: req.body.staffId, // na7ab987, como en pay-in
       sid: req.authContext?.sid,
+      // hz:de3ca3e4:D1 (P2): el aparato del POS autenticado que sube el movimiento.
+      aparato: req.authContext ? aparatoDelPosDe(req.authContext, req) : undefined,
     })
 
     return res.status(idempotentStatus(created)).json({ success: true, data: event, authorizedBy })
@@ -254,7 +295,7 @@ export const closeSession = async (req: Request, res: Response, next: NextFuncti
       logger.info('💵 [CASH-DRAWER] Cierre ya registrado (reintento sin el permiso) — se confirma sin volver a cerrar', {
         sessionId: caja.id,
       })
-      return res.json({ success: true, data: reintento })
+      return res.json({ success: true, data: reintento, ...(await fotoYNumero(venueId, reintento.cashRegisterId)) })
     }
     const staffId = req.authContext?.userId || ''
     const { actualAmount, note, staffName, sessionId, localId } = req.body
@@ -273,12 +314,27 @@ export const closeSession = async (req: Request, res: Response, next: NextFuncti
       localId,
     })
 
-    return res.json({ success: true, data: session })
+    return res.json({
+      success: true,
+      data: session,
+      // El reintento de un cierre ya hecho no escribe: lleva el número de la foto.
+      ...(await fotoYNumero(
+        req.params.venueId,
+        session.cashRegisterId,
+        'versionDeLaOperacion' in session ? session.versionDeLaOperacion : null,
+      )),
+    })
   } catch (error) {
     // hz:de3ca3e4:D1 — la caja la cerró OTRO: el POS lee `code` y `corte` al mismo nivel (sólo llega con `localId`; las apps viejas no lo ven).
     if (error instanceof ConflictError && error.code === 'CAJA_YA_CERRADA') {
-      const { corte } = error.details as { corte: unknown }
-      return res.status(409).json({ success: false, message: error.message, code: error.code, corte })
+      const { corte, cashRegisterId } = error.details as { corte: unknown; cashRegisterId?: string | null }
+      return res.status(409).json({
+        success: false,
+        message: error.message,
+        code: error.code,
+        corte,
+        ...(await fotoYNumero(req.params.venueId, cashRegisterId)),
+      })
     }
     next(error)
   }
@@ -294,7 +350,12 @@ export const getHistory = async (req: Request, res: Response, next: NextFunction
     const page = parseInt(req.query.page as string) || 1
     const pageSize = Math.min(parseInt(req.query.pageSize as string) || 20, 50)
 
-    const result = await cashDrawerService.getHistory(venueId, page, pageSize)
+    // B9 (opcional): `?sesionId=<id>&llegoDespuesCursor=<cursor>` = la página siguiente de «Llegó después» de ESA sesión.
+    const texto = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
+    const result = await cashDrawerService.getHistory(venueId, page, pageSize, {
+      sesionId: texto(req.query.sesionId),
+      llegoDespuesCursor: texto(req.query.llegoDespuesCursor),
+    })
 
     return res.json({ success: true, ...result })
   } catch (error) {
@@ -319,7 +380,9 @@ export const getTenderBreakdown = async (req: Request, res: Response, next: Next
       return res.status(400).json({ success: false, message: 'from/to deben ser fechas ISO válidas' })
     }
 
-    const result = await cashDrawerService.getTenderBreakdown(venueId, from, to)
+    // Varias cajas (D-M17d): con `?sesionId=` el desglose es el de ESA sesión (el corte que se pinta o se reimprime).
+    const sesionId = typeof req.query.sesionId === 'string' && req.query.sesionId ? req.query.sesionId : undefined
+    const result = await cashDrawerService.getTenderBreakdown(venueId, from, to, sesionId)
     return res.json({ success: true, data: result })
   } catch (error) {
     next(error)
@@ -342,7 +405,15 @@ export const syncEvents = async (req: Request, res: Response, next: NextFunction
     const appVersion = (req.headers['x-app-version'] as string | undefined) ?? null
     // El autor autenticado: `/sync` ya no se cree a ciegas el `staffId` del cuerpo.
     const actorStaffId = (req as any).authContext?.userId ?? null
-    const result = await cashDrawerService.syncEvents(venueId, events, appVersion, actorStaffId, (req as any).puedeRetirar === true)
+    const aparato = req.authContext ? aparatoDelPosDe(req.authContext, req) : undefined // hz:de3ca3e4:D1 (P2)
+    const result = await cashDrawerService.syncEvents(
+      venueId,
+      events,
+      appVersion,
+      actorStaffId,
+      (req as any).puedeRetirar === true,
+      aparato,
+    )
 
     return res.json({ success: true, ...result })
   } catch (error) {
@@ -363,6 +434,26 @@ export const getEndOfDay = async (req: Request, res: Response, next: NextFunctio
     // Día de negocio (4:00 a 4:00) sólo si la app lo pide con `diaDeNegocio=1` (hz:117e7d39:D12); las viejas, el de siempre.
     const summary = await getEndOfDaySummary(venueId, undefined, (req as any).puedeVerEsperado === true, pideDiaDeNegocio(req.query))
     return res.json({ success: true, data: summary })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * hz:de3ca3e4:D1 (plan v12 §4, B6): «Efectivo sin corte» de un día de negocio (`?fecha=AAAA-MM-DD`, default hoy), paginado con
+ * `?cursor=` y `?limite=` (máximo 100; lo de más se recorta).
+ */
+export const getEfectivoSinCorte = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { listarEfectivoSinCorte } = await import('../../services/shared/efectivoSinCorte')
+    const q = req.query
+    const texto = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
+    const data = await listarEfectivoSinCorte(req.params.venueId, {
+      fecha: texto(q.fecha),
+      cursor: texto(q.cursor),
+      limite: texto(q.limite) ? Number(q.limite) : undefined,
+    })
+    return res.json({ success: true, data })
   } catch (error) {
     next(error)
   }

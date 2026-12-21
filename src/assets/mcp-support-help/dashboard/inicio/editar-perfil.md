@@ -48,7 +48,7 @@ Si no puedes cambiar el correo, puede estar bloqueado por seguridad o por el pro
 
 ## Diferencia entre perfil y venue
 
-Tu perfil identifica a la persona que usa el Dashboard. El venue representa el local o sucursal. Editar perfil no cambia nombre comercial, dirección, imágenes, documentos fiscales, integraciones ni facturación del local. Para esos cambios usa **Configuración > Información del local**.
+Tu perfil identifica a la persona que usa el Dashboard. El venue representa el local o sucursal. Editar perfil no cambia nombre comercial, dirección, imágenes, documentos fiscales, integraciones ni facturación del local. Para esos cambios usa **Configuración > Información de la sucursal**.
 
 Mantener esta diferencia clara reduce errores: una persona puede tener el mismo perfil en varias sucursales, pero cada sucursal conserva configuración, permisos y datos propios.
 

@@ -23,18 +23,20 @@ jest.mock('@/services/access/basePlan.service', () => {
   return { __esModule: true, ...actual, getVenueBaseTier: (...args: any[]) => mockGetVenueBaseTier(...args) }
 })
 
+const mockReintentarLaDeudaSola = jest.fn()
+const mockAsegurarElCorte = jest.fn()
 const mockApplySubscriptionCoupon = jest.fn()
 const mockPauseSubscriptionCollection = jest.fn()
 const mockRetrievePlanSubscription = jest.fn()
 const mockSetSubscriptionCancelAtPeriodEnd = jest.fn()
-const mockCreateWinbackPromotionCode = jest.fn()
 jest.mock('@/services/stripe.service', () => ({
   __esModule: true,
   applySubscriptionCoupon: (...a: any[]) => mockApplySubscriptionCoupon(...a),
   pauseSubscriptionCollection: (...a: any[]) => mockPauseSubscriptionCollection(...a),
   retrievePlanSubscription: (...a: any[]) => mockRetrievePlanSubscription(...a),
   setSubscriptionCancelAtPeriodEnd: (...a: any[]) => mockSetSubscriptionCancelAtPeriodEnd(...a),
-  createWinbackPromotionCode: (...a: any[]) => mockCreateWinbackPromotionCode(...a),
+  reintentarLaDeudaSola: (...a: any[]) => mockReintentarLaDeudaSola(...a),
+  asegurarElCorteDeLaDeuda: (...a: any[]) => mockAsegurarElCorte(...a),
 }))
 
 // Email + notification: applyRetentionOffer doesn't email, but planState.service imports them
@@ -46,7 +48,7 @@ jest.mock('@/services/access/planNotification.service', () => ({
 }))
 
 import { prismaMock } from '../../__helpers__/setup'
-import { applyRetentionOffer, cancelPlan, RETENTION_DISCOUNT_COUPON } from '@/services/dashboard/planState.service'
+import { applyRetentionOffer, cancelPlan, reactivatePlan, RETENTION_DISCOUNT_COUPON } from '@/services/dashboard/planState.service'
 import { BadRequestError } from '@/errors/AppError'
 import emailService from '@/services/email.service'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
@@ -223,6 +225,80 @@ describe('🔴 N3: la pausa tiene tope', () => {
   })
 })
 
+// Codex cobranza r1 #9: Stripe reintenta el día 8 y le cobraba a quien ya había cancelado; y el correo prometía el periodo sin pagar.
+describe('cancelar debiendo un cobro', () => {
+  const MANANA = new Date(Date.now() + DAY_MS)
+  beforeEach(() => {
+    ;(resolvePlanNotificationTarget as jest.Mock).mockResolvedValue({
+      email: 'owner@x.com',
+      locale: 'es',
+      venueName: 'Bar',
+      ownerName: 'Ana',
+    })
+    mockSetSubscriptionCancelAtPeriodEnd.mockResolvedValue({ id: SUB_ID })
+    mockReintentarLaDeudaSola.mockReset().mockResolvedValue(undefined)
+    mockAsegurarElCorte.mockReset().mockResolvedValue(MANANA)
+    ;(emailService.sendPlanCancellationEmail as jest.Mock).mockClear()
+    mockRetrievePlanSubscription.mockResolvedValue(subSummary({ status: 'past_due' }))
+    prismaMock.venueFeature.findMany.mockResolvedValue([{ ...planProFeature, endDate: MANANA, gracePeriodEndsAt: MANANA }])
+  })
+
+  it('🔴 Stripe deja de intentar lo pendiente ANTES de programar la baja, y el correo dice el fin de su gracia', async () => {
+    await cancelPlan(VENUE_ID)
+    expect(mockReintentarLaDeudaSola).toHaveBeenCalledWith(SUB_ID, false)
+    expect(mockReintentarLaDeudaSola.mock.invocationCallOrder[0]).toBeLessThan(
+      mockSetSubscriptionCancelAtPeriodEnd.mock.invocationCallOrder[0],
+    )
+    expect((emailService.sendPlanCancellationEmail as jest.Mock).mock.calls[0][1]).toMatchObject({ accessUntil: MANANA, owes: true })
+  })
+
+  it('🔴 Codex cobranza r2 #1: sin vencimiento, primero se lo pone; con la gracia ya vencida no sale «Conservarás el acceso»', async () => {
+    prismaMock.venueFeature.findMany.mockResolvedValue([{ ...planProFeature, endDate: null, gracePeriodEndsAt: null }])
+    await cancelPlan(VENUE_ID)
+    expect(mockAsegurarElCorte).toHaveBeenCalledWith(planProFeature.id)
+    expect(mockAsegurarElCorte.mock.invocationCallOrder[0]).toBeLessThan(mockReintentarLaDeudaSola.mock.invocationCallOrder[0])
+    expect((emailService.sendPlanCancellationEmail as jest.Mock).mock.calls[0][1].accessUntil).toEqual(MANANA)
+    ;(emailService.sendPlanCancellationEmail as jest.Mock).mockClear()
+    mockAsegurarElCorte.mockResolvedValue(new Date(Date.now() - DAY_MS))
+    await cancelPlan(VENUE_ID)
+    expect(emailService.sendPlanCancellationEmail).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex cobranza r3 #2: Stripe no contesta si debe → no se cancela a medias ni sale el correo; se repite', async () => {
+    mockRetrievePlanSubscription.mockRejectedValue(new Error('Stripe 503'))
+    await expect(cancelPlan(VENUE_ID)).rejects.toThrow('Stripe 503')
+    expect(mockSetSubscriptionCancelAtPeriodEnd).not.toHaveBeenCalled()
+    expect(emailService.sendPlanCancellationEmail).not.toHaveBeenCalled()
+  })
+
+  it('si Stripe no contesta eso, no se programa nada: se puede repetir', async () => {
+    mockReintentarLaDeudaSola.mockRejectedValue(new Error('Stripe 503'))
+    await expect(cancelPlan(VENUE_ID)).rejects.toThrow('Stripe 503')
+    expect(mockSetSubscriptionCancelAtPeriodEnd).not.toHaveBeenCalled()
+  })
+
+  it('se arrepiente (Reanudar) → Stripe vuelve a intentarlo', async () => {
+    await reactivatePlan(VENUE_ID)
+    expect(mockReintentarLaDeudaSola).toHaveBeenCalledWith(SUB_ID, true)
+  })
+
+  it('REGRESIÓN: al corriente no se toca ninguna factura', async () => {
+    mockRetrievePlanSubscription.mockResolvedValue(subSummary())
+    await cancelPlan(VENUE_ID)
+    expect(mockReintentarLaDeudaSola).not.toHaveBeenCalled()
+  })
+})
+
+// Founder, 21-dic: «que no puedan bypass el pago». Con un cobro fallido, en la gracia todavía hay acceso y se podía pedir la pausa.
+describe('con un cobro fallido no hay oferta para quedarse', () => {
+  it.each(['discount', 'pause'] as const)('🔴 «%s» con la suscripción past_due → la rechaza y no toca Stripe', async oferta => {
+    mockRetrievePlanSubscription.mockResolvedValue(subSummary({ status: 'past_due' }))
+    await expect(applyRetentionOffer(VENUE_ID, oferta)).rejects.toThrow('Tienes un pago pendiente')
+    expect(mockApplySubscriptionCoupon).not.toHaveBeenCalled()
+    expect(mockPauseSubscriptionCollection).not.toHaveBeenCalled()
+  })
+})
+
 // 🔴 Real defect (2026-09-27): when Stripe's period end was unknown, the cancellation email used the WIN-BACK
 // deadline as "you keep access until…" — a made-up date. Unknown stays unknown: the email gets null.
 describe('cancelPlan — the cancellation email never invents the access date', () => {
@@ -234,7 +310,6 @@ describe('cancelPlan — the cancellation email never invents the access date', 
       ownerName: 'Ana',
     })
     mockSetSubscriptionCancelAtPeriodEnd.mockResolvedValue({ id: SUB_ID })
-    mockCreateWinbackPromotionCode.mockResolvedValue({ code: 'WB1', promotionCodeId: 'promo_1' })
   })
 
   it('🔴 unknown period end → accessUntil null, never the win-back deadline', async () => {
@@ -243,6 +318,17 @@ describe('cancelPlan — the cancellation email never invents the access date', 
     await cancelPlan(VENUE_ID)
 
     expect((emailService.sendPlanCancellationEmail as jest.Mock).mock.calls[0][1].accessUntil).toBeNull()
+  })
+
+  const AYER = new Date(Date.now() - DAY_MS)
+  it.each([
+    ['suspendido por falta de pago', { active: false, suspendedAt: AYER }],
+    ['vencida la gracia de su prueba, todavía sin suspender', { endDate: AYER, gracePeriodEndsAt: AYER }],
+  ])('🔴 %s → no se le dice «Conservarás el acceso completo»: sin correo', async (_caso, fila) => {
+    prismaMock.venueFeature.findMany.mockResolvedValue([{ ...planProFeature, ...fila }])
+    await cancelPlan(VENUE_ID)
+    expect(mockSetSubscriptionCancelAtPeriodEnd).toHaveBeenCalled()
+    expect(emailService.sendPlanCancellationEmail).not.toHaveBeenCalled()
   })
 
   it('known period end → that exact date', async () => {

@@ -1,0 +1,104 @@
+{
+  "pagina": "dashboard/inventario/ver-surtido-por-area",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab",
+  "version": "sin publicar; sale con el PR de hz:5e629f81:D4 a develop",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 456,
+      "cita": "title: t('inventory:interVenueTransfers.title', { defaultValue: 'Traslados entre sucursales' }),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1526,
+      "cita": "\"supplied\": \"Surtido por área\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Inventory/InterVenueTransfers/SurtidoPorArea.tsx",
+      "linea": 34,
+      "cita": "queryFn: () => interVenueTransferService.suppliedByArea(venueId!, from, to),"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1688,
+      "cita": "\"hint\": \"Lo que salió de esta sucursal en esos días.\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Inventory/InterVenueTransfers/SurtidoPorArea.tsx",
+      "linea": 86,
+      "cita": "{grupo.destinationVenueName} · {grupo.area ?? t('interVenueTransfers.supplied.noArea')}"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1642,
+      "cita": "\"partialTotal\": \"Total de lo que tiene precio\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "inventory:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 1009
+    },
+    {
+      "permiso": "inventory-transfers:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 1038
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "INVENTORY_TRACKING",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx",
+      "linea": 124
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "«En esos días no salió ningún traslado de esta sucursal.»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1692
+    },
+    {
+      "ruta": "«Una parte salió sin precio»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1691
+    },
+    {
+      "ruta": "«Sin área»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1690
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3013 (SERVIDOR feat/cedis-fase-2-surtir, base desechable av-db-25-cedis2); panel en Vite :5191",
+    "fecha": "2026-12-15",
+    "fotos": [
+      "docs/audit/2026-12-15-cedis-fase-2/full-testing/capturas/14-surtido-por-area.png",
+      "docs/audit/2026-12-15-cedis-fase-2/full-testing/capturas/16-reporte-error.png",
+      "docs/audit/2026-12-15-cedis-fase-2/full-testing/capturas/17-fechas.png",
+      "docs/audit/2026-12-15-cedis-fase-2/full-testing/capturas/44-movil-reporte.png"
+    ],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 18,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

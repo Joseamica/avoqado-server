@@ -16,6 +16,8 @@ jest.mock('stripe', () =>
 
 import { prismaMock } from '../../../__helpers__/setup'
 
+// El candado de ventas por sucursal (hz:ddfcd1d0:D5) no es el objeto de esta suite: se prueba en cedisSinVentas.guardias.test.ts.
+jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
 jest.mock('@/utils/serializableRetry', () => ({
   withSerializableRetry: jest.fn((fn: any) => fn(prismaMock)),
   withDeadlockRetry: jest.fn((fn: any) => fn(prismaMock)),
@@ -116,6 +118,32 @@ describe('fulfillPurchase · recibo aparte de la identidad', () => {
     const busquedas = prismaMock.customer.findUnique.mock.calls.map((c: any[]) => c[0].where)
     expect(busquedas).not.toContainEqual(expect.objectContaining({ venueId_email: expect.anything() }))
     expect(sendEmail).toHaveBeenCalledWith('mama@x.mx', expect.objectContaining({ customerName: 'Cliente' }))
+  })
+
+  it('🔴 D6: el correo de una compra sin estrenar lleva sus días; el de una normal no', async () => {
+    mockStripeCheckoutRetrieve.mockResolvedValue(
+      sesionPagada({ source: 'kiosk', customerId: HIJA, customerPhone: '+525512345678', firstClass: '30' }),
+    )
+    prismaMock.customer.findFirst.mockResolvedValue({ id: HIJA, firstName: 'Ana' } as any)
+    prismaMock.creditPack.findFirst.mockResolvedValue({ ...PACK, validityStartsOnFirstClass: true } as any)
+
+    await fulfillPurchase(SESSION, 'acct_1')
+
+    expect(prismaMock.creditPackPurchase.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ expiresAt: null, daysFromFirstClass: 30 }),
+    })
+    expect(sendEmail).toHaveBeenCalledWith('mama@x.mx', expect.objectContaining({ validUntilIso: null, daysFromFirstClass: 30 }))
+
+    sendEmail.mockClear()
+    armarEntrega()
+    mockStripeCheckoutRetrieve.mockResolvedValue(sesionPagada({ source: 'kiosk', customerId: HIJA, customerPhone: '+525512345678' }))
+    prismaMock.customer.findFirst.mockResolvedValue({ id: HIJA, firstName: 'Ana' } as any)
+
+    await fulfillPurchase(SESSION, 'acct_1')
+
+    const normal = sendEmail.mock.calls[0][1]
+    expect(normal.validUntilIso).toEqual(expect.any(String))
+    expect(normal.daysFromFirstClass ?? null).toBeNull()
   })
 
   it('guarda la moneda del COBRO (la de la sesión), en mayúsculas', async () => {
@@ -251,7 +279,14 @@ describe('fulfillPurchase · foto del recibo (código r1 #16 y r2 #16)', () => {
 
     expect(prismaMock.product.findMany).toHaveBeenCalledWith({
       where: { id: { in: ['prod-1'] }, venueId: VENUE },
-      select: { id: true, name: true },
+      // Codex r3 #2 y r5 #1: ¿se sigue ofreciendo y sigue en el paquete?, en la misma consulta.
+      select: {
+        id: true,
+        name: true,
+        active: true,
+        deletedAt: true,
+        _count: { select: { creditPackItems: { where: { creditPackId: PACK.id } } } },
+      },
       take: 1,
     })
   })
@@ -346,6 +381,18 @@ describe('getKioskPurchaseForPhone (página del celular, contrato §3 + correcci
     )
     // Lee en la cuenta Connect del negocio.
     expect(mockStripeCheckoutRetrieve).toHaveBeenCalledWith(SESSION, undefined, { stripeAccount: 'acct_1' })
+  })
+
+  it('🔴 D6: la compra sin estrenar (sin fecha y con sus días) enseña daysFromFirstClass en la página del celular', async () => {
+    prismaMock.creditPackPurchase.findFirst.mockResolvedValue(compraLocal({ expiresAt: null, daysFromFirstClass: 30 }) as any)
+    mockStripeCheckoutRetrieve.mockResolvedValue(sesion())
+
+    const out = await consultar()
+
+    expect(out.purchase).toMatchObject({ expiresAt: null, daysFromFirstClass: 30, firstName: 'Ana' })
+    expect(prismaMock.creditPackPurchase.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ select: expect.objectContaining({ daysFromFirstClass: true }) }),
+    )
   })
 
   it('🔴 r1 #16: con la foto del recibo, el paquete y las clases salen de la FOTO aunque la dueña los renombre después', async () => {

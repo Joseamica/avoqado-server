@@ -76,7 +76,7 @@ export async function estadoSedes(input: {
   if (todas.length > TOPE_SEDES_CON_MODULO) {
     // Ronda 1 (R2; ruling de B12 #6): un tope de volumen no es un error de quien pregunta ⇒ 409.
     throw new ConflictError(
-      `Esta organización tiene más de ${TOPE_SEDES_CON_MODULO} sedes: no se pueden mostrar todas; contacta a Avoqado.`,
+      `Este negocio tiene más de ${TOPE_SEDES_CON_MODULO} sedes: no se pueden mostrar todas; contacta a Avoqado.`,
       'DEMASIADAS_SEDES',
     )
   }

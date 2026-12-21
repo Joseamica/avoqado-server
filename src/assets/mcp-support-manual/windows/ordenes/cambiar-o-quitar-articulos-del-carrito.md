@@ -1,12 +1,12 @@
 ---
-title: Cambiar o quitar artículos del carrito en el POS Windows
-description: Cambia la cantidad o la nota de un artículo del carrito, quítalo o vacía el carrito antes de cobrar en el POS Windows.
+title: Cambiar o quitar productos del carrito en el POS Windows
+description: Cambia la cantidad o la nota de un producto del carrito, quítalo o vacía el carrito antes de cobrar en el POS Windows.
 product: windows
 category: ordenes
 task: cambiar-o-quitar-articulos-del-carrito
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: 58cc8cbabe4456cf7f493b7c2d1f05eaf100b3b2
+sourceRef: 276b0b523210fe37c2e6826390cc6693dc5b0cb4
 keywords:
   - cambiar cantidad
   - quitar producto del carrito
@@ -16,41 +16,48 @@ keywords:
   - editar la orden
   - dice que tiene tope de usos
   - no se puede poner en un vale
+  - no hay existencia suficiente
   - no hay existencia libre suficiente
-  - no cubren la venta
+  - no se encontró el inventario
   - vale sin existencia
-  - el aviso sigue aunque hay existencia
+  - el inventario quedó en negativo
+  - cobrar vale sin existencia
   - no me deja cobrar el vale
   - error en el pago con vales
   - quitar un producto del vale
   - se borró todo el vale
   - quitar el vale completo
   - quitar vale
+  - eliminar artículo
+  - anular artículos
 ---
 
 ## Antes de empezar
 
-En *Cobrar*, con artículos en el carrito. Si la ventana está angosta, toca antes *Ver carrito*.
+En *Cobrar*, con productos en el carrito. Si la ventana está angosta, toca antes *Ver carrito*.
 
 ## Pasos
 
-1. Toca el artículo en el carrito.
+1. Toca el producto en el carrito.
 2. Cambia la *Cantidad* con − y +.
-3. Para una indicación (sin cebolla, para llevar), toca *Nota del artículo*, escríbela y toca *Guardar nota*.
-4. Para quitarlo, toca *Eliminar artículo*, o arrastra su renglón hacia la izquierda.
+3. Para una indicación (sin cebolla, para llevar), toca *Nota del producto* (en versiones anteriores, *Nota del artículo*), escríbela y toca *Guardar nota*.
+4. Para quitarlo, toca *Quitar producto* (en versiones anteriores, *Eliminar artículo*), o arrastra su renglón hacia la izquierda.
 5. Para quitar todo, toca el botón de tres puntos (*Mas opciones*) arriba del carrito, luego *Vaciar carrito* y *Vaciar*.
 
 ## Problemas frecuentes
 
-- Un artículo de una promoción no se abre: arrástralo hacia la izquierda y toca *Quitar combo* para quitar el combo completo.
-- Un producto que llegó con un vale (con candado) no se abre: para quitarlo, arrástralo hacia la izquierda. Si el vale trae más productos sale «Quitar el vale completo»: quitar uno quita todo el vale. Toca *Quitar vale* para quitarlo, o cierra la ventana para dejarlo; si el cliente sí se lleva alguno, agrégalo a mano. Lo mismo pasa en *Atajos* › *Anular artículos* si marcas sólo una parte de un vale. Un vale de un solo producto se quita sin preguntar. El vale quitado sigue sin cobrar: puedes volver a escanearlo. Esta ventana existe desde la versión 2.25.62; en una versión anterior, arrastrar un producto del vale quita el vale completo sin preguntar (actualiza la app para tener el aviso).
-- En un artículo vendido por peso no sale *Cantidad*: quítalo y vuelve a pesarlo.
+- Un producto de una promoción no se abre: arrástralo hacia la izquierda y toca *Quitar combo* para quitar el combo completo.
+- Un producto que llegó con un vale (con candado) no se abre: para quitarlo, arrástralo hacia la izquierda. Si el vale trae más productos sale «Quitar el vale completo»: quitar uno quita todo el vale. Toca *Quitar vale* para quitarlo, o cierra la ventana para dejarlo; si el cliente sí se lleva alguno, agrégalo a mano. Lo mismo pasa en *Atajos* › *Cancelar productos* si marcas sólo una parte de un vale. Un vale de un solo producto se quita sin preguntar. El vale quitado sigue sin cobrar: puedes volver a escanearlo. Esta ventana existe desde la versión 2.25.62; en una versión anterior, arrastrar un producto del vale quita el vale completo sin preguntar (actualiza la app para tener el aviso).
+- En un producto vendido por peso no sale *Cantidad*: quítalo y vuelve a pesarlo.
 - Si aparece «No se puede vaciar», la venta de vales ya tiene un abono: cobra su saldo pendiente para terminarla.
 - Si aparece «El descuento «…» tiene tope de usos y no se puede poner en un vale: emite el vale sin ese descuento.» o «…no se puede usar en una venta con vales: quítalo de ese producto para cobrar.», quita del carrito el producto que lleva ese descuento y agrégalo otra vez sin él: un descuento con tope de usos no entra en una venta con vales.
-- Si al cobrar una venta con vales aparece «No hay existencia libre suficiente de "…". Disponible: …; requerida: ….», «Los lotes FIFO de "…" no cubren la venta…», «Los lotes FIFO no cubren la reserva del vale.» o «La existencia reservada ya no está disponible.», esa venta no se puede cerrar todavía. Normalmente falta existencia: en una venta con vales todo necesita existencia.
-  - Si salió al confirmar el cobro de una venta sin abonos, no se registró ningún pago y nada llegó a la terminal. Si ya tienes el efectivo en la mano, no quedó registrado: devuélveselo al cliente mientras corriges. Quita o baja la cantidad del producto que se agregó en la caja (o de su extra) y vuelve a cobrar; si pide volver a escanear el vale, escanéalo otra vez.
+- Una venta con vales se cobra aunque un producto marque 0 o menos en inventario: el inventario queda en negativo, como en cualquier venta. Pide a un encargado que registre la entrada cuando llegue la mercancía.
+- Si al emitir un vale aparece «No hay existencia suficiente de "…". Disponible: …; requerida: ….», tu negocio aparta la existencia al emitir el vale: baja la cantidad, o pide a un encargado que registre la entrada en el inventario y vuelve a emitirlo.
+- Si al cobrar una venta con vales aparece «No existe inventario para "…".», «No existe receta para "…".», «No se encontró inventario para "…".», «No se encontró uno de los inventarios de la orden.», «No se encontró el inventario apartado del vale.» o «Los lotes FIFO no cubren la reserva del vale.», esa venta no se puede cerrar todavía: a un producto de la venta le falta su inventario (o su receta) en el panel, por ejemplo porque se lo cambiaron o se lo quitaron después de emitir el vale. «Los lotes FIFO no cubren la reserva del vale.» también sale con un vale emitido antes de una actualización que apartó una cantidad tan chica de un insumo que quedó en cero, aunque nadie haya tocado el panel.
+  - Si salió al confirmar el cobro de una venta sin abonos, no se registró ningún pago y nada llegó a la terminal. Si ya tienes el efectivo en la mano, no quedó registrado: devuélveselo al cliente mientras corriges. Quita el producto que se agregó en la caja (o su extra) y vuelve a cobrar; si pide volver a escanear el vale, escanéalo otra vez.
   - La ventana dice «Error en el pago», pero no se cobró nada. Si tocas «Cancelar», el vale sale del carrito: vuelve a escanearlo después de corregir.
-  - Si falta un producto del vale (su renglón no se puede editar), pide a un encargado que registre la entrada en el inventario y vuelve a cobrar.
-  - Si ya hay existencia y el aviso sigue saliendo con ese vale, escríbenos.
-  - Si la venta ya tenía un abono, lo ya cobrado sigue registrado: no lo cobres otra vez. Cobra sólo el saldo cuando el encargado registre la entrada.
+  - Si en cambio la ventana dice «Este cobro sigue en confirmación. No vuelvas a cobrar; revisa el estado del pago.», la tarjeta del cliente pudo cobrarse: no cobres otra vez ni le pidas otro pago. Pide a un encargado que revise ese pago antes de volver a cobrar la venta; si no se resuelve, escríbenos.
+  - Si es un producto del vale (su renglón no se puede editar), pide a un encargado que revise en el panel el inventario o la receta de ese producto y vuelve a cobrar.
+  - Si el inventario de ese producto está bien y el aviso sigue saliendo con ese vale (por ejemplo, «Los lotes FIFO no cubren la reserva del vale.» de un vale viejo), escríbenos.
+  - Si la venta ya tenía un abono, lo ya cobrado sigue registrado: no lo cobres otra vez. Cobra sólo el saldo cuando el encargado lo corrija.
   - Si el cliente ya había pagado por fuera («Ya pagó de otra forma»), ese pago no quedó registrado: regístralo otra vez después de corregir.

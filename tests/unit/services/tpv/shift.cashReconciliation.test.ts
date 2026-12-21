@@ -13,6 +13,12 @@ jest.mock('@/utils/prismaClient', () => ({
   },
 }))
 
+// Estas pruebas miden el turno sin gaveta: el esperado del cajón (que ahora se lee dentro de la
+// transacción del cierre, Codex vc-r3-final #9) no encuentra ninguna.
+jest.mock('@/services/shared/turnoDeCaja', () => ({
+  ...jest.requireActual('@/services/shared/turnoDeCaja'),
+  esperadoDelCajonAbierto: jest.fn().mockResolvedValue(null),
+}))
 jest.mock('@/config/logger', () => ({
   __esModule: true,
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -157,7 +163,8 @@ describe('closeShiftForVenueWithResult cash reconciliation', () => {
     // 🔴 El `shiftId` del final NO es cosmético (Task 5h): acota la búsqueda a la gaveta de ESTE
     // turno o a una sin ligar, para que la PAX no imprima el arqueo de la gaveta del turno de
     // relevo — que cabe en la misma ventana de tiempo y gana por `openedAt desc`.
-    expect(resolveShiftCashDrawer).toHaveBeenCalledWith(VENUE_ID, shift.startTime, expect.any(Date), false, SHIFT_ID)
+    // Varias cajas (Task 5): también la caja del turno, para que una gaveta sin liga de otra caja no cuente.
+    expect(resolveShiftCashDrawer).toHaveBeenCalledWith(VENUE_ID, shift.startTime, expect.any(Date), false, SHIFT_ID, undefined, undefined)
     // El contrato viejo NO cambia: los mismos tres campos siguen ahí, con los mismos valores.
     expect(result.reconciliation).toMatchObject({ outcome: 'APPLIED', countedCash: '6000.00', cashDifference: '0.00' })
     expect(result.reconciliation.cashDrawer).toMatchObject({

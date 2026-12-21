@@ -745,7 +745,9 @@ function revisarWallet(modulos: Map<string, Modulo>, schema: string): string[] {
         ? ['grantStamp', 'revertirDentroDelCandado', 'adjustStamps']
         : m.archivo.endsWith('/redeemStampReward.service.ts')
           ? ['canjearPremioEnTx', 'refundStampRewardForOrderDiscount']
-          : []
+          : m.archivo.endsWith('/selloDeLlegada.service.ts')
+            ? ['sellarLlegada', 'revertirSelloDeLlegadaEnTx']
+            : []
       if (nombre && mutadores.includes(nombre)) {
         let tiene = false
         const buscar = (a: ts.Node) => {

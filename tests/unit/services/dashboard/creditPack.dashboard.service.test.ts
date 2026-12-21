@@ -13,6 +13,8 @@ const mockStripeInstance = {
 jest.mock('stripe', () => {
   return jest.fn().mockImplementation(() => mockStripeInstance)
 })
+// hz:79185340:D6: la regla de la vigencia vive en su módulo (probada contra la base real); aquí sólo se ve que el canje a mano la llama.
+jest.mock('../../../../src/services/credits/vigenciaDesdePrimeraClase', () => ({ recalcularVigencia: jest.fn(async () => new Map()) }))
 
 import {
   getCreditPacks,
@@ -30,6 +32,7 @@ import { prismaMock } from '../../../__helpers__/setup'
 // Mocked globally in setup.ts — asserting on it verifies the audit dual-write.
 import { logAction } from '../../../../src/services/dashboard/activity-log.service'
 import { BadRequestError, NotFoundError } from '../../../../src/errors/AppError'
+import { recalcularVigencia } from '../../../../src/services/credits/vigenciaDesdePrimeraClase'
 import { CreditPurchaseStatus, CreditTransactionType, Prisma } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 
@@ -124,6 +127,8 @@ describe('Credit Pack Dashboard Service', () => {
     prismaMock.creditItemBalance.updateMany.mockResolvedValue({ count: 1 } as any)
     // clearAllMocks no vacía la fila de mockResolvedValueOnce: sin esto, una relectura que una prueba no consumió se le cuela a la siguiente.
     prismaMock.creditItemBalance.findUnique.mockReset()
+    // hz:433063d4:D18: la compra releída bajo su candado; por default sigue activa.
+    prismaMock.$queryRaw.mockResolvedValue([{ status: CreditPurchaseStatus.ACTIVE }] as any)
   })
 
   // ==========================================
@@ -163,7 +168,16 @@ describe('Credit Pack Dashboard Service', () => {
           items: {
             include: {
               product: {
-                select: { id: true, name: true, type: true, price: true, imageUrl: true },
+                select: {
+                  id: true,
+                  name: true,
+                  type: true,
+                  price: true,
+                  imageUrl: true,
+                  allowCreditRedemption: true,
+                  deletedAt: true,
+                  active: true,
+                },
               },
             },
           },
@@ -333,7 +347,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       await expect(createCreditPack('venue-123', createData)).rejects.toThrow(BadRequestError)
       await expect(createCreditPack('venue-123', createData)).rejects.toThrow(
-        'Uno o mas productos no existen o no estan activos en este venue',
+        'Uno o mas productos no existen o no estan activos en esta sucursal',
       )
     })
 
@@ -616,7 +630,7 @@ describe('Credit Pack Dashboard Service', () => {
         updateCreditPack('venue-123', 'pack-123', {
           items: [{ productId: 'nonexistent', quantity: 5 }],
         }),
-      ).rejects.toThrow('Uno o mas productos no existen o no estan activos en este venue')
+      ).rejects.toThrow('Uno o mas productos no existen o no estan activos en esta sucursal')
     })
 
     it('should not create Stripe price when price does not change', async () => {
@@ -643,6 +657,83 @@ describe('Credit Pack Dashboard Service', () => {
       const updateCall = prismaMock.creditPack.update.mock.calls[0][0]
       expect(updateCall.data.price).toBeInstanceOf(Decimal)
       expect(updateCall.data.price.toNumber()).toBe(750)
+    })
+  })
+
+  // ==========================================
+  // hz:79185340:D6 · «Contar los días desde la primera clase reservada»
+  // ==========================================
+
+  describe('vigencia desde la primera clase (hz:79185340:D6)', () => {
+    const alta = (extra: Record<string, unknown>) =>
+      createCreditPack('venue-123', { name: '10 clases', price: 1000, items: [{ productId: 'product-123', quantity: 10 }], ...extra })
+    const guardado = (fn: jest.Mock) => (fn.mock.calls[0][0] as any).data
+
+    beforeEach(() => {
+      prismaMock.product.findMany.mockResolvedValue([{ id: 'product-123' }])
+      prismaMock.creditPack.create.mockResolvedValue(createMockPack())
+      prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack({ price: new Decimal(1000) }))
+      prismaMock.creditPack.update.mockResolvedValue(createMockPack())
+    })
+    /** Lo que había guardado antes del cambio (lo lee bajo el candado). */
+    const antes = (validityDays: number | null, validityStartsOnFirstClass: boolean) =>
+      prismaMock.creditPack.findUnique.mockResolvedValue({ validityDays, validityStartsOnFirstClass, items: [] } as any)
+
+    it('alta con el interruptor y 30 días → se guarda prendido', async () => {
+      await alta({ validityDays: 30, validityStartsOnFirstClass: true })
+      expect(guardado(prismaMock.creditPack.create)).toMatchObject({ validityDays: 30, validityStartsOnFirstClass: true })
+    })
+
+    it('alta con el interruptor y sin días → se guarda apagado, sin error', async () => {
+      await alta({ validityStartsOnFirstClass: true })
+      expect(guardado(prismaMock.creditPack.create)).toMatchObject({ validityStartsOnFirstClass: false })
+    })
+
+    it('alta sin el campo → apagado, como hoy', async () => {
+      await alta({ validityDays: 30 })
+      expect(guardado(prismaMock.creditPack.create)).toMatchObject({ validityDays: 30, validityStartsOnFirstClass: false })
+    })
+
+    it('edición sin el campo → no lo cambia', async () => {
+      antes(30, true)
+      await updateCreditPack('venue-123', 'pack-123', { name: 'Otro nombre' })
+      expect(guardado(prismaMock.creditPack.update)).not.toHaveProperty('validityStartsOnFirstClass')
+    })
+
+    it('edición que sólo cambia los días (30 → 15) → sigue prendido', async () => {
+      antes(30, true)
+      await updateCreditPack('venue-123', 'pack-123', { validityDays: 15 })
+      expect(guardado(prismaMock.creditPack.update)).toMatchObject({ validityDays: 15, validityStartsOnFirstClass: true })
+    })
+
+    it('🔴 un POS viejo manda validityDays: null sin el interruptor → queda apagado, sin error', async () => {
+      antes(30, true)
+      await updateCreditPack('venue-123', 'pack-123', { validityDays: null })
+      expect(guardado(prismaMock.creditPack.update)).toMatchObject({ validityDays: null, validityStartsOnFirstClass: false })
+    })
+
+    it('prenderlo en un paquete que ya tiene 30 días → prendido; con validityDays: null en la misma edición → apagado', async () => {
+      antes(30, false)
+      await updateCreditPack('venue-123', 'pack-123', { validityStartsOnFirstClass: true })
+      expect(guardado(prismaMock.creditPack.update)).toMatchObject({ validityStartsOnFirstClass: true })
+
+      prismaMock.creditPack.update.mockClear()
+      await updateCreditPack('venue-123', 'pack-123', { validityStartsOnFirstClass: true, validityDays: null })
+      expect(guardado(prismaMock.creditPack.update)).toMatchObject({ validityStartsOnFirstClass: false })
+    })
+
+    it('prenderlo en un paquete sin días → apagado', async () => {
+      antes(null, false)
+      await updateCreditPack('venue-123', 'pack-123', { validityStartsOnFirstClass: true })
+      expect(guardado(prismaMock.creditPack.update)).toMatchObject({ validityStartsOnFirstClass: false })
+    })
+
+    it('apagarlo → apagado; editar el paquete no toca las compras ya vendidas', async () => {
+      antes(30, true)
+      await updateCreditPack('venue-123', 'pack-123', { validityStartsOnFirstClass: false })
+      expect(guardado(prismaMock.creditPack.update)).toMatchObject({ validityStartsOnFirstClass: false })
+      expect(prismaMock.creditPackPurchase.update).not.toHaveBeenCalled()
+      expect(prismaMock.creditPackPurchase.updateMany).not.toHaveBeenCalled()
     })
   })
 
@@ -790,7 +881,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       expect(prismaMock.creditPackPurchase.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          orderBy: { purchasedAt: 'desc' },
+          orderBy: [{ purchasedAt: 'desc' }, { id: 'desc' }],
         }),
       )
     })
@@ -881,7 +972,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       expect(prismaMock.creditTransaction.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         }),
       )
     })
@@ -966,6 +1057,7 @@ describe('Credit Pack Dashboard Service', () => {
           createdById: 'staff-123',
         },
       })
+      expect(recalcularVigencia).toHaveBeenCalledWith(prismaMock, ['purchase-123'])
     })
 
     it('should throw NotFoundError for invalid balance ID', async () => {
@@ -1314,6 +1406,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       prismaMock.creditItemBalance.update.mockResolvedValue({ ...mockBalance, remainingQuantity: 5 })
       prismaMock.creditTransaction.create.mockResolvedValue(createMockTransaction({ type: 'ADJUST', quantity: 5 }))
+      prismaMock.$queryRaw.mockResolvedValue([{ status: CreditPurchaseStatus.EXHAUSTED }] as any)
 
       await adjustItemBalance('venue-123', 'balance-123', 5, 'Devolucion de creditos', 'staff-123')
 
@@ -1578,7 +1671,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       expect(prismaMock.creditPackPurchase.findFirst).toHaveBeenCalledWith({
         where: { id: 'purchase-123', venueId: 'venue-123' },
-        include: { itemBalances: true },
+        include: { itemBalances: true, orderItem: { select: { order: { select: { orderNumber: true } } } } },
       })
     })
 

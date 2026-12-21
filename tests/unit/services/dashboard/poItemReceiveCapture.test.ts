@@ -78,6 +78,7 @@ function makeItem(overrides: Partial<any> = {}) {
     notes: null,
     rawMaterial: {
       id: RM_ID,
+      venueId: VENUE_ID,
       name: 'Tomate',
       unit: 'KILOGRAM',
       currentStock: new Decimal(0),
@@ -142,6 +143,7 @@ describe('applyItemReceiveStatusInTx — PURCHASE_ORDER_ITEM_RECEIVED audit capt
       quantityReceived: new Decimal(5),
       rawMaterial: {
         id: RM_ID,
+        venueId: VENUE_ID,
         name: 'Tomate',
         unit: 'KILOGRAM',
         currentStock: new Decimal(5),
@@ -177,6 +179,8 @@ describe('applyItemReceiveStatusInTx — PURCHASE_ORDER_ITEM_RECEIVED audit capt
       { receiveStatus: PurchaseOrderItemStatus.DAMAGED },
       STAFF_ID,
       asientos,
+      undefined,
+      false,
     )
 
     expect(asientos).toHaveLength(1)
@@ -210,6 +214,8 @@ describe('applyItemReceiveStatusInTx — PURCHASE_ORDER_ITEM_RECEIVED audit capt
       { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 8 },
       STAFF_ID,
       asientos,
+      undefined,
+      false,
     )
 
     expect(asientos).toContainEqual(
@@ -243,6 +249,8 @@ describe('applyItemReceiveStatusInTx — PURCHASE_ORDER_ITEM_RECEIVED audit capt
       { receiveStatus: PurchaseOrderItemStatus.NOT_PROCESSED },
       STAFF_ID,
       asientos,
+      undefined,
+      false,
     )
 
     expect(asientos).toContainEqual(
@@ -269,6 +277,8 @@ describe('applyItemReceiveStatusInTx — PURCHASE_ORDER_ITEM_RECEIVED audit capt
       { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 5 },
       undefined, // sin actor
       asientos,
+      undefined,
+      false,
     )
 
     expect(asientos).toContainEqual(
@@ -294,6 +304,8 @@ describe('applyItemReceiveStatusInTx — PURCHASE_ORDER_ITEM_RECEIVED audit capt
         { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 5 },
         STAFF_ID,
         asientos,
+        undefined,
+        false,
       ),
     ).rejects.toThrow()
 
@@ -319,6 +331,8 @@ describe('applyItemReceiveStatusInTx — PURCHASE_ORDER_ITEM_RECEIVED audit capt
       { receiveStatus: PurchaseOrderItemStatus.NOT_PROCESSED },
       STAFF_ID,
       asientos,
+      undefined,
+      false,
     )
 
     expect(callOrder).toEqual(['update con 0 asientos'])

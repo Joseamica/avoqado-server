@@ -86,6 +86,9 @@ describe('today_overview', () => {
     expect(out.openShifts).toBe(1)
     expect(out.reservationsToday.count).toBe(4)
     expect(out.reservationsToday.next).toMatchObject({ partySize: 2, guest: 'Ana', code: 'XYZ9' })
+    // hz:ea4f509b:D2: el folio que se cambió de clase no cuenta ni sale como «la siguiente»; la alumna cuenta una vez.
+    expect(mockReservationCount.mock.calls[0][0].where).toMatchObject({ changedToReservationId: null })
+    expect(mockReservationFirst.mock.calls[0][0].where).toMatchObject({ changedToReservationId: null })
   })
 
   it('handles an empty venue (no sales, no tabs, no next reservation) without NaN/null crashes', async () => {

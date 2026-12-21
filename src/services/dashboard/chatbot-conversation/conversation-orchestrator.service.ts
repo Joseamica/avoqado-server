@@ -665,7 +665,7 @@ export class ConversationOrchestratorService {
         return this.queryResult(
           step.tool,
           links,
-          links.links.length > 0 ? `Tienes ${links.total} links de pago:\n${list}${more}` : 'No encontré links de pago para este venue.',
+          links.links.length > 0 ? `Tienes ${links.total} links de pago:\n${list}${more}` : 'No encontré links de pago para esta sucursal.',
           links.links.length,
         )
       }
@@ -690,7 +690,7 @@ export class ConversationOrchestratorService {
           summary,
           summary.totalLinks > 0
             ? `Tienes ${summary.totalLinks} links de pago: ${summary.activeLinks} activos y ${summary.pausedLinks} pausados. Han cobrado ${this.money(summary.totalCollected, summary.currency)} en ${summary.paymentCount} pagos y ${summary.checkoutSessionCount} sesiones de checkout.`
-            : 'No encontré links de pago para este venue.',
+            : 'No encontré links de pago para esta sucursal.',
         )
       }
       case 'reservations.summary': {
@@ -808,7 +808,11 @@ export class ConversationOrchestratorService {
             const items = pack.items
               .map(item => (item.unlimited ? `Ilimitado de ${item.productName}` : `${item.quantity} ${item.productName}`))
               .join(', ')
-            const validity = pack.validityDays ? `, vigencia ${pack.validityDays} días` : ''
+            const validity = pack.validityDays
+              ? pack.validityStartsOnFirstClass
+                ? `, vigencia ${pack.validityDays} ${pack.validityDays === 1 ? 'día' : 'días'} desde la primera clase`
+                : `, vigencia ${pack.validityDays} días`
+              : ''
             return `- ${pack.name}: ${pack.active ? 'activo' : 'inactivo'}, ${this.money(pack.price, pack.currency)}, ${pack.purchaseCount} compras${validity}${items ? `; incluye ${items}` : ''}.`
           })
           .join('\n')
@@ -835,7 +839,12 @@ export class ConversationOrchestratorService {
         const list = credits.balances
           .slice(0, this.limit(step, 10))
           .map(item => {
-            const expiration = item.expiresAt ? `, vence ${this.formatDate(item.expiresAt)}` : ''
+            // hz:79185340:D6: sin fecha pero con días, la compra no ha empezado: no es «sin vencimiento».
+            const expiration = item.expiresAt
+              ? `, vence ${this.formatDate(item.expiresAt)}`
+              : item.daysFromFirstClass
+                ? `, empieza en su primera clase · ${item.daysFromFirstClass} ${item.daysFromFirstClass === 1 ? 'día' : 'días'}`
+                : ''
             // D679 (N7): un Ilimitado dice cuánto usó; reembolsado, sólo eso (su saldo quedó en 0 y «usó 99999» mentiría).
             if (item.unlimited) {
               if (item.status === 'REFUNDED') return `- ${item.productName} (${item.packName}): Ilimitado, reembolsado.`
@@ -876,7 +885,7 @@ export class ConversationOrchestratorService {
           team,
           team.members.length > 0
             ? `Tienes ${team.total} miembros en tu equipo:\n${list}${more}`
-            : 'No encontré miembros de equipo para este venue.',
+            : 'No encontré miembros de equipo para esta sucursal.',
           team.members.length,
         )
       }
@@ -1089,7 +1098,7 @@ export class ConversationOrchestratorService {
       return `About ${topic}: ${reason} I can help with data and operations for the current venue.`
     }
 
-    return `Sobre ${topic}: ${reason} Puedo ayudarte con datos y operaciones del venue actual.`
+    return `Sobre ${topic}: ${reason} Puedo ayudarte con datos y operaciones de la sucursal actual.`
   }
 
   private violationTypeForUnsupported(topic: string, reason: string): SecurityViolationType {

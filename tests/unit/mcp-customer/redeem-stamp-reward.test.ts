@@ -27,7 +27,7 @@ jest.mock('@/mcp/guard', () => ({
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
 jest.mock('@/services/wallet/redeemStampReward.service', () => ({
   redeemStampReward: (...a: unknown[]) => mockRedeem(...(a as [])),
-  vistaPreviaDelCanjeEnTx: (...a: unknown[]) => mockVista(...(a as [])),
+  vistaPreviaDelCanje: (...a: unknown[]) => mockVista(...(a as [])),
 }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -54,6 +54,7 @@ const ARGS = { venueId: 'v1', orderId: 'o1', rewardId: 'rw1' }
 const vistaOk = (over: Record<string, unknown> = {}) => ({
   ok: true,
   discountAmount: 45,
+  baja: 45,
   renglonPremiadoId: 'oi-pan',
   reward: PREMIO,
   order: CUENTA,
@@ -100,15 +101,28 @@ describe('redeem_stamp_reward', () => {
     expect(out.message).toContain('descontará $45.00')
     expect(out.message).not.toMatch(/pasaría/)
     // Lo calcula la vista previa del canje, y el renglón se busca en ESA cuenta.
-    expect(mockVista).toHaveBeenCalledWith(expect.anything(), 'v1', 'o1', 'rw1')
+    expect(mockVista).toHaveBeenCalledWith('v1', 'o1', 'rw1')
     expect(mockRenglon.mock.calls[0][0]).toMatchObject({ where: { id: 'oi-pan', orderId: 'o1' } })
     expect(mockRedeem).not.toHaveBeenCalled()
+  })
+
+  it('🔴 D1 · Codex r2 #8 (dirección A): con un 10 % de cuenta el premio de $100 baja la cuenta $90; la vista previa enseña y ata $90 (el canje mismo, deshecho)', async () => {
+    mockRenglon.mockResolvedValue({ productName: 'Pay' })
+    mockVista.mockResolvedValue(vistaOk({ discountAmount: 100, baja: 90, renglonPremiadoId: 'oi-pay' }))
+
+    const out = parse(await call(ARGS))
+
+    // En 7975fe310 decía «descontará $100» y ataba $100: la cuenta bajaba $90 y la confirmación comparaba el premio, no la baja.
+    expect(out.lands).toEqual({ item: 'Pay', discount: 90 })
+    expect(out.expectedDiscount).toBe(90)
+    expect(out.message).toContain('descontará $90.00 (la pieza vale $100.00; el % de la cuenta se recalcula sin ella)')
   })
 
   it('🔴 monto fijo de $100 sobre una base de $40: la vista previa dice $40 (lo que hará el canje), de la cuenta entera', async () => {
     mockVista.mockResolvedValue(
       vistaOk({
         discountAmount: 40,
+        baja: 40,
         renglonPremiadoId: null,
         reward: { ...PREMIO, rewardLabel: '$100 de premio', rewardType: 'FIXED_AMOUNT', rewardValue: 100 },
       }),
@@ -137,6 +151,32 @@ describe('redeem_stamp_reward', () => {
     expect(mockRedeem).not.toHaveBeenCalled()
   })
 
+  it('🔴 S6: la vista previa de un combo enseña sus partes y no ofrece confirmar', async () => {
+    mockVista.mockResolvedValue({ ok: false, error: 'Este premio se canjea en la caja al cobrar', partes: ['Pan', 'Café'] })
+
+    const out = parse(await call(ARGS))
+
+    expect(out).toEqual({ ok: false, error: 'Este premio se canjea en la caja al cobrar', parts: ['Pan', 'Café'] })
+    expect(mockRenglon).not.toHaveBeenCalled()
+    expect(mockRedeem).not.toHaveBeenCalled()
+  })
+
+  it('🔴 S6: confirmar un combo se rechaza con «Este premio se canjea en la caja al cobrar» (lo decide el canje)', async () => {
+    mockRedeem.mockRejectedValue(
+      Object.assign(new Error('Este premio se canjea en la caja al cobrar'), { code: 'STAMP_REWARD_ONLY_AT_CHECKOUT' }),
+    )
+
+    const out = parse(await call({ ...ARGS, confirm: true, expectedDiscount: 45, expectedUpdatedAt: VERSION }))
+
+    expect(out).toEqual({ ok: false, error: 'Este premio se canjea en la caja al cobrar' })
+    expect(mockRedeem.mock.calls[0][3]).toMatchObject({ origen: { tipo: 'MCP' } })
+    expect(mockAudit).not.toHaveBeenCalled()
+  })
+
+  it('la descripción dice que un combo sólo se canjea en la caja al cobrar (S6)', () => {
+    expect(descriptions.get('redeem_stamp_reward')!).toMatch(/combo/i)
+  })
+
   it('con confirm:true canjea con quién lo hizo y el monto que se VIO, y deja su rastro', async () => {
     mockRedeem.mockResolvedValue({ discountAmount: 45, rewardLabel: 'Un café gratis' })
 
@@ -144,7 +184,8 @@ describe('redeem_stamp_reward', () => {
 
     expect(mockRedeem).toHaveBeenCalledWith('v1', 'o1', 'rw1', {
       staffId: 's1',
-      descuentoEsperado: 45,
+      origen: { tipo: 'MCP' },
+      bajaEsperada: 45,
       versionEsperada: new Date(VERSION),
     })
     expect(out).toEqual({ ok: true, applied: 'Un café gratis', discountAmount: 45 })
@@ -158,7 +199,8 @@ describe('redeem_stamp_reward', () => {
 
     expect(mockRedeem).toHaveBeenCalledWith('v1', 'o1', 'rw1', {
       staffId: 's1',
-      descuentoEsperado: 45,
+      origen: { tipo: 'MCP' },
+      bajaEsperada: 45,
       renglonEsperado: 'oi-pan',
       versionEsperada: new Date(VERSION),
     })
@@ -251,7 +293,8 @@ describe('redeem_stamp_reward por el catálogo: el monto que se VIO viaja atado 
     expect(mockRedeem).toHaveBeenCalledTimes(1)
     expect(mockRedeem).toHaveBeenCalledWith('v1', 'o1', 'rw1', {
       staffId: 's1',
-      descuentoEsperado: 45,
+      origen: { tipo: 'MCP' },
+      bajaEsperada: 45,
       renglonEsperado: 'oi-pan',
       versionEsperada: new Date(VERSION),
     })
@@ -282,16 +325,35 @@ describe('redeem_stamp_reward por el catálogo: el monto que se VIO viaja atado 
   })
 
   it('🔴 R6b: premio de toda la cuenta: no hay renglón, pero sí el monto y la versión del premio', async () => {
-    mockVista.mockResolvedValue(vistaOk({ discountAmount: 40, renglonPremiadoId: null }))
+    mockVista.mockResolvedValue(vistaOk({ discountAmount: 40, baja: 40, renglonPremiadoId: null }))
     mockRedeem.mockResolvedValue({ discountAmount: 40, rewardLabel: 'Un café gratis' })
     const vista = await c.call('redeem_stamp_reward', ARGS)
     expect(vista.confirmationArguments).toEqual({ ...ARGS, expectedDiscount: 40, expectedUpdatedAt: VERSION })
     await c.call('redeem_stamp_reward', { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken })
     expect(mockRedeem).toHaveBeenCalledWith('v1', 'o1', 'rw1', {
       staffId: 's1',
-      descuentoEsperado: 40,
+      origen: { tipo: 'MCP' },
+      bajaEsperada: 40,
       versionEsperada: new Date(VERSION),
     })
+  })
+
+  it('🔴 S6: la vista previa de un combo no trae confirmationArguments ni token: no hay qué confirmar', async () => {
+    mockVista.mockResolvedValue({ ok: false, error: 'Este premio se canjea en la caja al cobrar', partes: ['Pan', 'Café'] })
+    const vista = await c.call('redeem_stamp_reward', ARGS)
+    expect(vista).toMatchObject({ ok: false, parts: ['Pan', 'Café'] })
+    expect(vista.confirmationArguments).toBeUndefined()
+    expect(vista.confirmationToken).toBeUndefined()
+  })
+
+  it('S6 · una pieza sigue confirmando con resolvedOrderItemId (regresión)', async () => {
+    mockRenglon.mockResolvedValue({ productName: 'Café' })
+    mockVista.mockResolvedValue(vistaOk({ renglonPremiadoId: 'oi-cafe' }))
+    mockRedeem.mockResolvedValue({ discountAmount: 45, rewardLabel: 'Un café gratis' })
+    const vista = await c.call('redeem_stamp_reward', ARGS)
+    expect(vista.confirmationArguments.resolvedOrderItemId).toBe('oi-cafe')
+    await c.call('redeem_stamp_reward', { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken })
+    expect(mockRedeem.mock.calls[0][3]).toMatchObject({ renglonEsperado: 'oi-cafe', origen: { tipo: 'MCP' } })
   })
 
   it('control: con otro monto el token no vale y no canjea', async () => {

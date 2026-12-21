@@ -1,31 +1,31 @@
 {
   "pagina": "android/impresoras/agregar-y-probar-impresora",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2",
-  "version": "rama feat/ajustes-en-dos-columnas en 40748df7 (árbol 2.25.65, sin publicar; sale en 2.25.66 o después)",
+  "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9",
+  "version": "2.25.80 + develop (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 824,
+      "linea": 834,
       "cita": "label = \"Ajustes\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 826,
+      "linea": 836,
       "cita": "onClick = { abrirAjustes(null) },"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 119,
+      "linea": 148,
       "cita": "seccion = SeccionDeAjustes.HARDWARE,"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 121,
+      "linea": 150,
       "cita": "titulo = \"Impresoras y cajón\","
     },
     {
@@ -43,31 +43,31 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/AjustesScreen.kt",
-      "linea": 471,
+      "linea": 488,
       "cita": "placeholder = \"Buscar ajustes\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 578,
+      "linea": 585,
       "cita": "title = SeccionDeAjustes.HARDWARE.titulo,"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 583,
+      "linea": 590,
       "cita": "label = \"Impresoras y cajón\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 585,
+      "linea": 592,
       "cita": "onClick = { abrirAjustes(IdsDeAjustes.IMPRESORAS) },"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1187,
+      "linea": 1206,
       "cita": "PaginaDeImpresoras(c, viewModel.printerService, printConfig, nombreDelAparato, viewModel.ligaDeImpresorasDelPanel)"
     },
     {
@@ -134,7 +134,7 @@
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/printing/data/model/PrinterModels.kt",
       "linea": 40,
-      "cita": "RECEIPT -> \"Recibos\""
+      "cita": "RECEIPT -> \"Tickets\""
     },
     {
       "paso": 4,
@@ -185,12 +185,12 @@
     {
       "ruta": "Quién: «Ajustes» e «Impresoras y cajón» sin candado de rol",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 821
+      "linea": 831
     },
     {
       "ruta": "Quién: «Impresoras y cajón» directo en Más (Hardware y aparatos), sin candado de rol",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 577
+      "linea": 584
     },
     {
       "ruta": "Problema: estados Responde / No responde / Sin comprobar",
@@ -316,6 +316,31 @@
       "ruta": "Problema ANDROID: la impresora integrada no muestra el ajuste",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt",
       "linea": 404
+    },
+    {
+      "ruta": "Problema: sin estaciones, la comanda sale en la primera de cocina y en las demás con el interruptor prendido",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/data/ComandaPrinter.kt",
+      "linea": 50
+    },
+    {
+      "ruta": "Problema: el aviso dice qué impresora falló",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/data/ComandaPrinter.kt",
+      "linea": 117
+    },
+    {
+      "ruta": "Problema: «El pedido #… no salió en … Revisa la impresora.» (pedido en línea)",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 81
+    },
+    {
+      "ruta": "Problema: «Reimprimir» saca el pedido completo con «REIMPRESIÓN: revisa si ya salió»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 217
+    },
+    {
+      "ruta": "Problema: «Entendido» sólo quita el aviso, que vive en esta caja hasta cerrar la app",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/data/ImpresionDePedidoEnLinea.kt",
+      "linea": 164
     }
   ],
   "aparato": {

@@ -26,12 +26,14 @@ import { NotificationType, Prisma, StaffRole, VenueStatus } from '@prisma/client
 import { lineModifiersSql, lineRevenueAsChargedSql } from '../services/dashboard/lineRevenue'
 import { sqlImpuestoQueSeCobraAparte } from '../services/shared/orderBalance'
 import { sqlOrdenSinTarjetas } from '../services/giftCards/giftCardMarks'
+import { sqlPaymentIsNotReservationPrepayment } from '../services/reservation/reservationPrepaymentMarks'
 import { FRONTEND_URL } from '../config/env'
 import { zonaValida } from '../utils/datetime'
 import { HORA_DE_CORTE, finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '../utils/diaDeNegocio'
 import { addCivilDays } from '../utils/venueDateKeys'
 import { scheduleJob } from '../observability/jobContext'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
+import { SIN_ALMACENES } from '../services/venueSalesGuard'
 
 // ============================================================
 // Types
@@ -197,6 +199,8 @@ export class NightlySalesSummaryJob {
               status: {
                 in: [VenueStatus.ACTIVE, VenueStatus.TRIAL],
               },
+              // hz:ddfcd1d0:D5: un almacén no vende; no se le escribe «hoy vendiste $0».
+              ...SIN_ALMACENES,
             },
             select: {
               id: true,
@@ -745,6 +749,8 @@ export async function getOrderSourcesBreakdown(
     JOIN "Order" o ON o.id = p."orderId"
     WHERE p."venueId" = ${venueId}
       AND p.type = 'REFUND'
+      -- hz:fa9494ad:D14 (Codex c2 #5): the reverse of «Deshacer llegada» returns no money, like the headline.
+      AND ${sqlPaymentIsNotReservationPrepayment('p')}
       AND ${sqlRangoHoraRealSql('p', startDate, endDate)}
       AND o.status NOT IN ('CANCELLED', 'DELETED')
       AND ${sqlOrdenSinTarjetas('o.id')}

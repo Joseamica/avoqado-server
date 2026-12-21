@@ -145,7 +145,7 @@ export async function leerCuentasActuales(
     // con el candado (el traslado lo retiene hasta su commit) y, si cambió, la pantalla tiene que recargar.
     const ahoraEs = await db.venue.findUnique({ where: { id: objetivo.venueId }, select: { organizationId: true } })
     if (ahoraEs?.organizationId !== venue.organizationId) {
-      throw new ConflictError('Este negocio acaba de cambiar de organización. Recarga y vuelve a intentarlo.', POSICION_DESACTUALIZADA)
+      throw new ConflictError('Esta sucursal acaba de cambiar de negocio. Recarga y vuelve a intentarlo.', POSICION_DESACTUALIZADA)
     }
     await db.$queryRaw`SELECT id FROM "VenuePaymentConfig" WHERE "venueId" = ${objetivo.venueId} FOR UPDATE`
     await db.$queryRaw`SELECT id FROM "OrganizationPaymentConfig" WHERE "organizationId" = ${venue.organizationId} FOR UPDATE`

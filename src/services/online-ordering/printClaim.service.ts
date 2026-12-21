@@ -38,6 +38,9 @@ const comandaPendienteWhere = (now: Date) =>
     printedAt: null,
     refundRequestedAt: null,
     refundedAt: null,
+    // hz:433063d4:D18: un folio sólo de paquetes (con renglón de paquete y ninguno que se prepare) no va a cocina. Sin paquete: como hoy.
+    // (`order`, no `NOT` ni `AND`: `claimOnlineOrderPrint` ya pone su propio `NOT` sobre este `where`.)
+    order: { NOT: { AND: [{ items: { some: { creditPackId: { not: null } } } }, { items: { none: { creditPackId: null } } }] } },
     AND: [
       {
         OR: [
@@ -58,6 +61,8 @@ interface PedidoDelPapel {
   notPickedUpAt: Date | null
   refundRequestedAt: Date | null
   refundedAt: Date | null
+  /** hz:433063d4:D18: `false` = folio sólo de paquetes (nada que preparar); el que lo lee sin esto (`undefined`) cuenta como con comanda. */
+  tienePreparables: boolean
 }
 
 /**
@@ -72,6 +77,7 @@ export function comandaAdmitida(o: PedidoDelPapel, now: Date = new Date()): bool
     o.notPickedUpAt != null &&
     o.notPickedUpAt.getTime() >= now.getTime() - NO_LO_RECOGIO_PAPEL_MS
   if (!PRINTABLE.includes(o.status) && !cerradoD661) return false
+  if (o.tienePreparables === false) return false
   return !o.printedAt && !o.refundRequestedAt && !o.refundedAt
 }
 

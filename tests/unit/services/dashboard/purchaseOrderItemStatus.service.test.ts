@@ -23,6 +23,7 @@ jest.mock('@/utils/prismaClient', () => ({
     rawMaterialMovement: { create: jest.fn() },
     $transaction: jest.fn(),
     $queryRaw: jest.fn(),
+    $executeRaw: jest.fn(),
   },
 }))
 
@@ -40,6 +41,7 @@ const mockedPrisma = prisma as unknown as {
   rawMaterialMovement: { create: jest.Mock }
   $transaction: jest.Mock
   $queryRaw: jest.Mock
+  $executeRaw: jest.Mock
 }
 
 const VENUE_ID = 'venue-1'
@@ -60,6 +62,7 @@ function makeItem(overrides: Partial<any> = {}) {
     total: new Decimal(50),
     notes: null,
     rawMaterial: {
+      venueId: VENUE_ID,
       id: RM_ID,
       name: 'Carne',
       unit: 'KILOGRAM',
@@ -87,6 +90,7 @@ function wireTransaction() {
       stockBatch: mockedPrisma.stockBatch,
       rawMaterialMovement: mockedPrisma.rawMaterialMovement,
       $queryRaw: mockedPrisma.$queryRaw,
+      $executeRaw: mockedPrisma.$executeRaw,
     }
     return cb(tx)
   })
@@ -121,6 +125,53 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
   // FORWARD TRANSITIONS
   // ────────────────────────────────────────────────────────────────────────
   describe('Forward: PENDING → RECEIVED', () => {
+    // D41 · T0b (Codex t0b-r6 #1): una orden vieja ligada (por el móvil, antes de d96a403a2) a un insumo de OTRA sucursal.
+    it('un renglón cuyo insumo es de otra sucursal da 409 y no toca saldo, lote ni movimiento', async () => {
+      const item = makeItem()
+      item.rawMaterial = { ...item.rawMaterial, venueId: 'otra-sucursal' } as any
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(item)
+
+      await expect(
+        updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+          quantityReceived: 4,
+        } as any),
+      ).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('otra sucursal') })
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    })
+
+    // hz:e178c47d:D1: el GERENTE borra el insumo con la compra en camino y el COMPRADOR la recibe. Sin freno, el saldo subía
+    // en un insumo que ya no se ve en ningún lado (el costo de esa mercancía quedaba escondido).
+    it('🔴 un insumo borrado mientras tanto da 409 al recibir y no crea lote, saldo ni movimiento', async () => {
+      const vivo = makeItem()
+      const borrado = makeItem()
+      borrado.rawMaterial = { ...borrado.rawMaterial, deletedAt: new Date('2026-12-11T12:00:00Z') } as any
+      // La primera lectura (antes del candado del insumo) lo ve vivo; la relectura con el insumo bloqueado, ya borrado.
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValueOnce(vivo).mockResolvedValue(borrado)
+
+      await expect(
+        updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+          quantityReceived: 4,
+        } as any),
+      ).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('«Carne» se borró del inventario') })
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterialMovement.create).not.toHaveBeenCalled()
+    })
+
+    it('un insumo borrado se puede cerrar como «No recibido» (no entra nada)', async () => {
+      const item = makeItem()
+      item.rawMaterial = { ...item.rawMaterial, deletedAt: new Date('2026-12-11T12:00:00Z') } as any
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(item)
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.NOT_PROCESSED } as any)
+
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    })
+
     // D32: la caducidad del lote son shelfLifeDays × 24 h desde la recepción, sin importar la zona horaria del proceso
     // (con setDate en America/Los_Angeles, cruzar el fin del horario de verano agregaba una hora).
     it('lote perecedero: expirationDate = recepción + shelfLifeDays exactos, también cruzando el cambio de horario', async () => {
@@ -211,7 +262,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
         makeItem({
           unit: 'LITER',
-          rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(0), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Carne',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
         }),
       )
 
@@ -223,12 +282,157 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       ).rejects.toThrow(/incompatible/i)
     })
 
+    // D41 · T0b (hz:77bc0e80:D41): con desplazamiento, 10 °C subían 50 °F y «No recibido» dejaba 32 °F que nadie consumió.
+    it.each([
+      ['CELSIUS', 'FAHRENHEIT'],
+      ['FAHRENHEIT', 'CELSIUS'],
+    ])('rechaza convertir entre temperaturas (%s en un insumo en %s) sin crear lote ni mover saldo', async (unit, rmUnit) => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          unit,
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Agua',
+            unit: rmUnit,
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
+        }),
+      )
+
+      await expect(
+        updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+          quantityReceived: 10,
+        } as any),
+      ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('temperatura') })
+
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    })
+
+    // Codex t0b-r1 #5: un renglón viejo en la MISMA temperatura que su insumo, sin nada recibido, se puede cerrar («Dañado»):
+    // no hay conversión ni lote. Con temperaturas distintas, convertir 0 °C da 32 °F, así que eso sí se rechaza.
+    it('legacy °C en un insumo en °C: «Dañado» sin nada recibido se puede marcar, sin lote ni saldo', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          unit: 'CELSIUS',
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Agua',
+            unit: 'CELSIUS',
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
+        }),
+      )
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any)
+
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.purchaseOrderItem.update).toHaveBeenCalled()
+    })
+
+    // Codex t0b-r2 #1: un insumo viejo en °C (o su compra por reorden, factura XML o presentación) se sigue recibiendo: en la
+    // misma unidad no hay conversión, así que no hay desplazamiento y cantidad × costo cuadra.
+    it('legacy °C en un insumo en °C: «Recibir» 10 entra como siempre, 10 en el lote y en el saldo', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          unit: 'CELSIUS',
+          unitPrice: new Decimal(5),
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Agua',
+            unit: 'CELSIUS',
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
+        }),
+      )
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 10,
+      } as any)
+
+      const batchData = mockedPrisma.stockBatch.create.mock.calls[0][0].data
+      expect(batchData.unit).toBe('CELSIUS')
+      expect(batchData.initialQuantity.toString()).toBe('10')
+      expect(batchData.costPerUnit.toString()).toBe('5')
+      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment.toString()).toBe('10')
+    })
+
+    it('legacy «Caja» (×12) de un insumo viejo en °C entra por su factor: 2 cajas = 24, sin conversión', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          quantityOrdered: new Decimal(5),
+          unit: 'CELSIUS',
+          unitPrice: new Decimal(60),
+          presentationName: 'caja',
+          presentationFactor: new Decimal(12),
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Agua',
+            unit: 'CELSIUS',
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
+        }),
+      )
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 2,
+      } as any)
+
+      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment.toString()).toBe('24')
+    })
+
+    it('°C en un insumo en °F: «Dañado» con 0 también se rechaza (convertir 0 °C da 32 °F)', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          unit: 'CELSIUS',
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Agua',
+            unit: 'FAHRENHEIT',
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
+        }),
+      )
+
+      await expect(
+        updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any),
+      ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('temperatura') })
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    })
+
     it('converts PO unit to RawMaterial unit when receiving 1 KG into a GRAM raw material', async () => {
       mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
         makeItem({
           unit: 'KILOGRAM',
           unitPrice: new Decimal(10), // $10 per KG
-          rawMaterial: { id: RM_ID, name: 'Sal', unit: 'GRAM', currentStock: new Decimal(0), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Sal',
+            unit: 'GRAM',
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
         }),
       )
 
@@ -249,6 +453,39 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       expect(stockUpdate.data.currentStock.increment.toString()).toBe('1000')
     })
 
+    // Codex r6 #3: 0.4 g de un insumo llevado en kilos son 0.0004 kg, y el inventario guarda 3 decimales: la entrega queda en 0.000 kg.
+    // Antes se guardaba el renglón «Recibido 0.4 g» sin lote ni movimiento, la orden podía cerrarse como «Recibida» y la constancia
+    // del número de envío contestaba «ya entró». Ahora se rechaza sin escribir nada.
+    it('🔴 una entrega que al convertir a la unidad del insumo queda en 0 se rechaza sin escribir nada (r6 #3)', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          unit: 'GRAM',
+          quantityOrdered: new Decimal('0.4'),
+          unitPrice: new Decimal(10),
+          rawMaterial: {
+            id: RM_ID,
+            venueId: VENUE_ID,
+            name: 'Azafrán',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
+        }),
+      )
+
+      const error = await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 0.4,
+      } as any).catch(e => e)
+
+      expect(error).toMatchObject({ statusCode: 400 })
+      expect(error.message).toMatch(/Azafrán/)
+      expect(mockedPrisma.purchaseOrderItem.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    })
+
     it('💰 REGRESIÓN: recibe 50 CAJAS (factor 12) como 600 kg a $30/kg, no 50 kg a $360/kg', async () => {
       // Bug real encontrado al abrir la UI: este camino (recepción por renglón,
       // "Recibir todo" y el flujo móvil comparten este núcleo) ignoraba la
@@ -261,7 +498,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
           unitPrice: new Decimal(360), // $360 por CAJA
           presentationName: 'caja',
           presentationFactor: new Decimal(12), // 1 caja = 12 kg
-          rawMaterial: { id: RM_ID, name: 'Piña', unit: 'KILOGRAM', currentStock: new Decimal(20), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Piña',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(20),
+            perishable: false,
+            shelfLifeDays: null,
+          },
         }),
       )
 
@@ -333,7 +578,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         makeItem({
           receiveStatus: PurchaseOrderItemStatus.RECEIVED,
           quantityReceived: new Decimal(4),
-          rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(4), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Carne',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(4),
+            perishable: false,
+            shelfLifeDays: null,
+          },
           batches: [existingBatch],
         }),
       )
@@ -379,7 +632,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
           unitPrice: new Decimal(360),
           presentationName: 'caja',
           presentationFactor: new Decimal(12),
-          rawMaterial: { id: RM_ID, name: 'Piña', unit: 'KILOGRAM', currentStock: new Decimal(12), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Piña',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(12),
+            perishable: false,
+            shelfLifeDays: null,
+          },
           batches: [
             {
               id: 'batch-caja',
@@ -401,12 +662,60 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       expect(movement.costImpact.toString()).toBe('-360') // antes −$4,320: $360 × 12 kg
     })
 
+    // Codex D1 código r2 #2: 1 oz son 28.3495 g y el lote guardó 28.350 (3 decimales). La entrada valió lo pagado ($600); la
+    // corrección restaba precio por gramo × 28.350 = $600.0106. Ahora resta lo pagado por lo que baja en la orden: −$600.
+    it('💰 una onza de $600 recibida en gramos y marcada «Dañado» sale por −$600, lo mismo que entró', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
+        makeItem({
+          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+          quantityOrdered: new Decimal(1),
+          quantityReceived: new Decimal(1),
+          unit: 'OUNCE',
+          unitPrice: new Decimal(600),
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Azafrán',
+            unit: 'GRAM',
+            currentStock: new Decimal('28.350'),
+            perishable: false,
+            shelfLifeDays: null,
+          },
+          batches: [
+            {
+              id: 'batch-onza',
+              initialQuantity: new Decimal('28.350'),
+              remainingQuantity: new Decimal('28.350'),
+              receivedDate: new Date('2026-05-10'),
+              status: BatchStatus.ACTIVE,
+              unit: 'GRAM',
+              depletedAt: null,
+            },
+          ],
+        }),
+      )
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any)
+
+      const movement = mockedPrisma.rawMaterialMovement.create.mock.calls[0][0].data
+      expect(movement.quantity.toString()).toBe('-28.35')
+      expect(new Decimal(movement.costImpact).toDecimalPlaces(4).toString()).toBe('-600')
+    })
+
     it('uses RETURN movement type when going to NOT_PROCESSED', async () => {
       mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
         makeItem({
           receiveStatus: PurchaseOrderItemStatus.RECEIVED,
           quantityReceived: new Decimal(2),
-          rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(2), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Carne',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(2),
+            perishable: false,
+            shelfLifeDays: null,
+          },
           batches: [
             {
               id: 'batch-existing',
@@ -434,7 +743,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         makeItem({
           receiveStatus: PurchaseOrderItemStatus.RECEIVED,
           quantityReceived: new Decimal(4),
-          rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(1), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Carne',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(1),
+            perishable: false,
+            shelfLifeDays: null,
+          },
           batches: [
             {
               id: 'batch-existing',
@@ -468,7 +785,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       makeItem({
         receiveStatus: PurchaseOrderItemStatus.RECEIVED,
         quantityReceived: new Decimal(4),
-        rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(4), perishable: false, shelfLifeDays: null },
+        rawMaterial: {
+          venueId: VENUE_ID,
+          id: RM_ID,
+          name: 'Carne',
+          unit: 'KILOGRAM',
+          currentStock: new Decimal(4),
+          perishable: false,
+          shelfLifeDays: null,
+        },
         batches: [
           {
             id: 'batch-existing',
@@ -546,7 +871,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         makeItem({
           receiveStatus: PurchaseOrderItemStatus.RECEIVED,
           quantityReceived: new Decimal(5),
-          rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(5), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Carne',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(5),
+            perishable: false,
+            shelfLifeDays: null,
+          },
           batches: [
             {
               id: 'batch-existing',
@@ -589,7 +922,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         makeItem({
           receiveStatus: PurchaseOrderItemStatus.RECEIVED,
           quantityReceived: new Decimal(4),
-          rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(4), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Carne',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(4),
+            perishable: false,
+            shelfLifeDays: null,
+          },
           batches: [
             {
               id: 'batch-existing',
@@ -623,7 +964,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       makeItem({
         receiveStatus: PurchaseOrderItemStatus.RECEIVED,
         quantityReceived: new Decimal(5),
-        rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(5), perishable: false, shelfLifeDays: null },
+        rawMaterial: {
+          venueId: VENUE_ID,
+          id: RM_ID,
+          name: 'Carne',
+          unit: 'KILOGRAM',
+          currentStock: new Decimal(5),
+          perishable: false,
+          shelfLifeDays: null,
+        },
         batches: [
           {
             id: 'batch-existing',
@@ -658,7 +1007,11 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
     // Codex r4 #1: la lectura de ANTES del candado veía el lote de 5 retenido (no cuenta); una liberación confirmada en medio lo
     // volvió activo. Con el insumo ya bloqueado, la relectura lo ve y la recepción sólo mete lo que falta.
     const conLoteRetenidoQueSeLibera = () => {
-      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValueOnce(recibido5(BatchStatus.QUARANTINED)).mockResolvedValue(recibido5())
+      // La primera lectura del PUT es «¿ya había entrado mercancía?» (hz:b269897f:D1); luego el renglón y su relectura.
+      mockedPrisma.purchaseOrderItem.findFirst
+        .mockResolvedValueOnce({ id: ITEM_ID })
+        .mockResolvedValueOnce(recibido5(BatchStatus.QUARANTINED))
+        .mockResolvedValue(recibido5())
     }
 
     it('r4 #1 · AMPLIAR a 8 mientras se libera el lote de 5 del renglón mete 3, no 8 (relee los lotes con el insumo bloqueado)', async () => {
@@ -673,7 +1026,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       expect(mockedPrisma.stockBatch.create).toHaveBeenCalledTimes(1)
       // El insumo se bloquea antes de la relectura (orden de una entrada) y los lotes viejos no se apartan.
       const candadoDelInsumo = mockedPrisma.$queryRaw.mock.invocationCallOrder[consultas().findIndex(t => t.includes('"RawMaterial"'))]
-      expect(candadoDelInsumo).toBeLessThan(mockedPrisma.purchaseOrderItem.findFirst.mock.invocationCallOrder[1])
+      expect(candadoDelInsumo).toBeLessThan(mockedPrisma.purchaseOrderItem.findFirst.mock.invocationCallOrder[2])
       expect(apartoLotesDelRenglon()).toBe(false)
     })
 
@@ -716,6 +1069,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
             stockBatch: mockedPrisma.stockBatch,
             rawMaterialMovement: mockedPrisma.rawMaterialMovement,
             $queryRaw: mockedPrisma.$queryRaw,
+            $executeRaw: mockedPrisma.$executeRaw,
           })
         } finally {
           dentro = false
@@ -724,7 +1078,9 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       const lecturasDelEstado: boolean[] = []
       mockedPrisma.purchaseOrder.findUnique.mockImplementation(async () => {
         lecturasDelEstado.push(dentro)
-        return { id: PO_ID, status: 'CONFIRMED', receivedBy: null, receivedDate: null, items: [{ receiveStatus: 'RECEIVED' }] }
+        // El estado sale de las cantidades (hz:b269897f:D1): el renglón llegó completo.
+        const renglon = { receiveStatus: 'RECEIVED', quantityOrdered: new Decimal(5), quantityReceived: new Decimal(5) }
+        return { id: PO_ID, status: 'CONFIRMED', receivedBy: null, receivedDate: null, items: [renglon] }
       })
       const escriturasDelEstado: boolean[] = []
       mockedPrisma.purchaseOrder.update.mockImplementation(async () => {
@@ -759,7 +1115,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       makeItem({
         receiveStatus: PurchaseOrderItemStatus.RECEIVED,
         quantityReceived: new Decimal(5),
-        rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(0), perishable: false, shelfLifeDays: null },
+        rawMaterial: {
+          venueId: VENUE_ID,
+          id: RM_ID,
+          name: 'Carne',
+          unit: 'KILOGRAM',
+          currentStock: new Decimal(0),
+          perishable: false,
+          shelfLifeDays: null,
+        },
         batches,
       })
     const guardar = (quantityReceived: number | undefined, receiveStatus: PurchaseOrderItemStatus = PurchaseOrderItemStatus.RECEIVED) =>
@@ -892,7 +1256,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
           quantityOrdered: new Decimal(100),
           unit: 'GRAM',
           unitPrice: new Decimal('0.60'),
-          rawMaterial: { id: RM_ID, name: 'Harina', unit: 'GRAM', currentStock: new Decimal(100), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Harina',
+            unit: 'GRAM',
+            currentStock: new Decimal(100),
+            perishable: false,
+            shelfLifeDays: null,
+          },
         }),
       )
 
@@ -915,7 +1287,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
           quantityOrdered: new Decimal(1),
           unit: 'KILOGRAM',
           unitPrice: new Decimal(10),
-          rawMaterial: { id: RM_ID, name: 'Harina', unit: 'GRAM', currentStock: new Decimal(0), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Harina',
+            unit: 'GRAM',
+            currentStock: new Decimal(0),
+            perishable: false,
+            shelfLifeDays: null,
+          },
         }),
       )
 
@@ -951,7 +1331,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
 
     // Codex r1 #2: el costo por unidad del insumo es una conversión de precio, no «precio × delta ÷ delta redondeado»: 1 oz a $10
     // es $352.7399/kg (10 ÷ 0.0283495), igual que POST /receive, no $357.1429 (10 ÷ 0.028).
-    it('1 oz a $10 de un insumo en kilos cuesta $352.7399/kg, el mismo número que POST /receive', async () => {
+    it('1 oz a $10 de un insumo en kilos cuesta $352.73990723/kg (8 decimales, hz:ca369b5a:D1), el mismo número que POST /receive', async () => {
       conSaldo(0, 0)
       mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(
         makeItem({
@@ -959,6 +1339,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
           unit: 'OUNCE',
           unitPrice: new Decimal(10),
           rawMaterial: {
+            venueId: VENUE_ID,
             id: RM_ID,
             name: 'Especia',
             unit: 'KILOGRAM',
@@ -974,7 +1355,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         quantityReceived: 1,
       } as any)
 
-      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.costPerUnit.toString()).toBe('352.7399')
+      expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.costPerUnit.toString()).toBe('352.73990723')
     })
 
     // Codex r2 #3: el lote y el kardex de este camino quedan como antes (el kardex guarda lo pagado: 1 oz × $10 = $10).
@@ -986,6 +1367,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
           unit: 'OUNCE',
           unitPrice: new Decimal(10),
           rawMaterial: {
+            venueId: VENUE_ID,
             id: RM_ID,
             name: 'Especia',
             unit: 'KILOGRAM',
@@ -1009,7 +1391,15 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         makeItem({
           receiveStatus: PurchaseOrderItemStatus.RECEIVED,
           quantityReceived: new Decimal(4),
-          rawMaterial: { id: RM_ID, name: 'Carne', unit: 'KILOGRAM', currentStock: new Decimal(4), perishable: false, shelfLifeDays: null },
+          rawMaterial: {
+            venueId: VENUE_ID,
+            id: RM_ID,
+            name: 'Carne',
+            unit: 'KILOGRAM',
+            currentStock: new Decimal(4),
+            perishable: false,
+            shelfLifeDays: null,
+          },
           batches: [
             {
               id: 'b1',
@@ -1027,6 +1417,117 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any)
 
       expect(mockedPrisma.rawMaterial.update.mock.calls[0][0].data).toEqual({ currentStock: { increment: expect.any(Decimal) } })
+    })
+  })
+
+  // hz:b269897f:D1, dirección 1: el PUT del renglón trae lo que vio quien capturó y se compara con el renglón bloqueado.
+  describe('lo que vio quien capturó (quantityReceivedBefore)', () => {
+    const recibido5 = () =>
+      makeItem({
+        quantityReceived: new Decimal(5),
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        batches: [
+          {
+            id: 'b1',
+            initialQuantity: new Decimal(5),
+            remainingQuantity: new Decimal(5),
+            status: BatchStatus.ACTIVE,
+            unit: 'KILOGRAM',
+            depletedAt: null,
+          },
+        ],
+      })
+
+    it('🔴 «Dañado» con «vi 0» después de que otra entrega metió 5: 409 «La orden cambió» y no revierte nada', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(recibido5())
+
+      const error = await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.DAMAGED,
+        quantityReceivedBefore: 0,
+      } as any).catch(e => e)
+
+      expect(error).toMatchObject({ statusCode: 409, code: 'RECEIVE_ORDER_CHANGED' })
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.purchaseOrderItem.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.stockBatch.update).not.toHaveBeenCalled()
+    })
+
+    it('con lo que vio igual al renglón bloqueado, sigue como hoy', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(makeItem())
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 4,
+        quantityReceivedBefore: 0,
+      } as any)
+
+      expect(mockedPrisma.stockBatch.create).toHaveBeenCalledTimes(1)
+    })
+
+    it('🔴 el sello «Recibió»: sin mercancía antes, la primera entrega reemplaza el sello que hubiera', async () => {
+      // La primera lectura es «¿ya había entrado mercancía?» (no); luego el renglón.
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValueOnce(null).mockResolvedValue(makeItem())
+      mockedPrisma.purchaseOrder.findUnique.mockResolvedValue({
+        id: PO_ID,
+        status: 'CONFIRMED',
+        receivedBy: 'staff-sin-mercancia',
+        receivedDate: new Date('2026-08-01T12:00:00.000Z'),
+        items: [{ receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityOrdered: new Decimal(10), quantityReceived: new Decimal(4) }],
+      })
+
+      await updatePurchaseOrderItemStatus(
+        VENUE_ID,
+        PO_ID,
+        ITEM_ID,
+        { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 4 } as any,
+        'staff-1',
+      )
+
+      expect(mockedPrisma.purchaseOrder.update.mock.calls.at(-1)[0].data).toMatchObject({ receivedBy: 'staff-1' })
+    })
+
+    // Codex r5 #1: sin «vi» el PUT se porta como `develop`. La meta es absoluta: otra recepción ya metió los 5 que este cliente
+    // viejo vuelve a guardar, así que no entra nada (ni otro lote ni otro saldo).
+    it('🔴 cliente viejo sin «vi», otra recepción entró antes: 200 sin sumar otra vez (como develop)', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(recibido5())
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 5,
+      } as any)
+
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    })
+
+    // Codex r5 #9: el sello «Recibió» sólo lo pone una operación que metió mercancía en ESA llamada. Marcar «Dañado» un renglón sin
+    // nada recibido, en una orden histórica sin nombre que ya tenía mercancía, no la sella con quien sólo marcó.
+    it('🔴 «Dañado» sin mercancía en una orden histórica sin nombre: no la sella', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(makeItem())
+      mockedPrisma.purchaseOrder.findUnique.mockResolvedValue({
+        id: PO_ID,
+        status: 'PARTIAL',
+        receivedBy: null,
+        receivedDate: null,
+        items: [
+          { receiveStatus: PurchaseOrderItemStatus.DAMAGED, quantityOrdered: new Decimal(10), quantityReceived: new Decimal(0) },
+          { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityOrdered: new Decimal(10), quantityReceived: new Decimal(4) },
+        ],
+      })
+
+      await updatePurchaseOrderItemStatus(
+        VENUE_ID,
+        PO_ID,
+        ITEM_ID,
+        { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any,
+        'staff-que-marco',
+      )
+
+      expect(mockedPrisma.purchaseOrder.update).toHaveBeenCalledTimes(1)
+      expect(mockedPrisma.purchaseOrder.update).toHaveBeenCalledWith({
+        where: { id: PO_ID },
+        data: { status: 'PARTIAL', updatedAt: expect.any(Date) },
+      })
     })
   })
 

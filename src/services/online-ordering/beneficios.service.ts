@@ -26,11 +26,16 @@ import { isDeadlockError, isModelLockTimeoutError, withDeadlockRetry, type TxCon
 import { aplicarDescuentosDelMotorEnTx } from '@/services/dashboard/discountEngine.service'
 import { apartarCupon, bloquearDescuentoDelCupon, cuponDeLaVenta, ligarCupon, montoDelCupon } from '@/services/shared/cuponDeLaVenta'
 import { canjearPremioEnTx, premiosEnLaCuentaEnTx } from '@/services/wallet/redeemStampReward.service'
+import { tieneVariasPartes } from '@/services/wallet/partesDelPremio'
+import { premioEsComboSql } from '@/services/wallet/ventaConCombo'
+import { utcTs } from '@/utils/sqlDates'
 import { puntosQueSeCanjean, redeemPointsToOrderInTransaction } from '@/services/mobile/loyalty.mobile.service'
 import { comoJson, nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
 import { conservarDescuentoHistorico, sincronizarRepartos } from '@/services/shared/repartoDescuentoTx'
+import { CON_PAQUETE, baseDelCanjeDePuntos, baseSinPaqueteDeLaCuentaEnTx } from '@/services/shared/baseSinPaqueteTx'
 import { baseDeCargos, recalcularCargosPorServicio } from '@/services/shared/serviceCharges'
 import { computeStoredOrderTotal } from '@/services/shared/orderBalance'
+import { devolverUsoDelDescuentoEnTx } from '@/services/shared/usoDelDescuento'
 import type { LogActionParams } from '@/services/dashboard/activity-log.service'
 import { crearCuentaDelPedidoEnTx, toQuoteSnapshot } from './order.service'
 import { quoteCart, type CartItemInput, type QuoteResult } from './quote.service'
@@ -207,10 +212,15 @@ async function aplicarCuponEnTx(
       paidAmount: true,
       contratoDePrecio: true,
       status: true,
+      // hz:433063d4:D18: ¿trae paquete? En esta misma consulta: sin paquete, el cupón no lee nada más.
+      _count: CON_PAQUETE,
     },
   })
   if (!order) throw new NotFoundError('Orden no encontrada')
-  const queda = Math.round(Math.max(0, Number(order.subtotal) - Number(order.discountAmount)) * 100) / 100
+  // Con paquete en el folio, el cupón (su mínimo y su monto) se mide sobre lo que no es paquete.
+  const sinPaquete = order._count?.items ? await baseSinPaqueteDeLaCuentaEnTx(tx, c.orderId) : null
+  const hoy = Math.round(Math.max(0, Number(order.subtotal) - Number(order.discountAmount)) * 100) / 100
+  const queda = sinPaquete === null ? hoy : Math.min(hoy, sinPaquete / 100)
   const cupon = await cuponDeLaVenta(tx, c.venueId, c.codigo, queda, c.customerId)
   // R2: lo que en caja pide autorización (aprobación de gerente o el permiso de cortesía) no se aplica desde la tienda: nadie lo autoriza.
   if (cupon.discount.requiresApproval || cupon.discount.type === 'COMP') {
@@ -310,6 +320,8 @@ export async function aplicarBeneficiosEnTx(
    * los puntos). Quien crea el folio la escribe con su `tx`: un intento revertido se lleva sus filas.
    */
   auditorias?: LogActionParams[]
+  /** hz:6d7988af:D8, sólo al cotizar: el cupón quedó en $0 y la cuenta se regresó a antes del motor; hay que cotizar otra vez sin él. */
+  cuponEnCero?: true
 }> {
   const { venueId, orderId, customerId, eleccion } = i
   const simulacion = opciones.tolerante === true
@@ -326,6 +338,9 @@ export async function aplicarBeneficiosEnTx(
         null)
       : null
   if (descuentoDelCupon) await bloquearDescuentoDelCupon(tx, descuentoDelCupon)
+  // hz:6d7988af:D8: al cotizar con cupón, un punto de regreso por si al final queda en $0 (abajo): entonces se cotiza otra vez SIN él.
+  const regresoSinCupon = simulacion && codigo !== null
+  if (regresoSinCupon) await tx.$executeRawUnsafe('SAVEPOINT beneficios_sin_cupon')
 
   const motor = await aplicarDescuentosDelMotorEnTx(tx, {
     venueId,
@@ -372,7 +387,7 @@ export async function aplicarBeneficiosEnTx(
       // hz:be99f328:D42: sólo la tarjeta de sellos; el interruptor de PUNTOS (`active`) no la apaga.
       if (!config?.stampsEnabled) throw new BadRequestError('La tarjeta de sellos no está activa en este negocio.')
       try {
-        return await canjearPremioEnTx(tx, venueId, orderId, premioId)
+        return await canjearPremioEnTx(tx, venueId, orderId, premioId, { origen: { tipo: 'TIENDA' } })
       } catch (error) {
         if (error instanceof AppError && error.code === 'STAMP_REWARD_MISSING_PARTS') sinPieza.texto = error.message
         throw error
@@ -412,9 +427,13 @@ export async function aplicarBeneficiosEnTx(
   // puntos ofrecidos usaría el canje y cuánto bajarían, con su misma regla y la misma base que él lee.
   let puntosUsables: { puntos: number; monto: number } | undefined
   if (simulacion && opciones.puntosOfrecidos && config?.active) {
-    const cuenta = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { subtotal: true, discountAmount: true } })
+    const cuenta = await tx.order.findFirst({
+      where: { id: orderId, venueId },
+      select: { id: true, subtotal: true, discountAmount: true, _count: CON_PAQUETE },
+    })
     if (cuenta) {
-      const base = Math.max(0, Number(cuenta.subtotal) - Number(cuenta.discountAmount || 0))
+      // hz:433063d4:D18: la misma base que el canje (con paquete en el folio, lo que no es paquete).
+      const base = await baseDelCanjeDePuntos(tx, cuenta)
       puntosUsables = puntosQueSeCanjean(opciones.puntosOfrecidos, config.redemptionRate.toNumber(), base)
     }
   }
@@ -433,11 +452,61 @@ export async function aplicarBeneficiosEnTx(
     }
   }
 
+  // 🔴 D7 (hz:6d7988af:D7, Codex compat r5 #1 y D7 r1 #1): una rebaja AUTOMÁTICA (del motor) que al terminar la cadena quedó en $0 —el
+  // premio regaló su pieza, o los puntos y el tope por producto la dejaron sin base— no rebajó nada: se quita y, en estricto, devuelve
+  // el uso que el motor ya le contó (si no, una promoción de «primeros N» pierde un lugar con alguien que no la recibió; la misma regla
+  // que el cupón en $0 de abajo). El contador de esa fila ya está tomado por esta transacción: no abre candados nuevos. La simulación
+  // se deshace entera, así que al cotizar basta con no enseñarla. Una fila en $0 y sin reducción de impuesto no mueve la cabecera ni el
+  // IVA: los totales quedan igual. Mesas la conserva a propósito (quitar el premio la revive); el folio, una vez creado, no la revive.
+  const delMotor = [...new Set(motor.applied.map(d => d.discountId))]
+  const sinImporte = delMotor.length
+    ? await tx.orderDiscount.findMany({
+        where: { orderId, discountId: { in: delMotor }, couponCodeId: null, amount: { lte: 0 }, taxReduction: 0 },
+        select: { id: true, discountId: true },
+        take: delMotor.length,
+      })
+    : []
+  const quitados = new Set<string>()
+  for (const f of sinImporte) {
+    await tx.orderDiscount.delete({ where: { id: f.id } })
+    if (!simulacion) await devolverUsoDelDescuentoEnTx(tx, venueId, f.discountId!)
+    quitados.add(f.discountId!)
+  }
+  // Su «DISCOUNT_APPLIED» del motor tampoco va a la bitácora: esa rebaja no quedó en el folio.
+  const delMotorQuitado = (a: LogActionParams) => {
+    const d = a.data as { discountId?: string; source?: string } | undefined
+    return a.action === 'DISCOUNT_APPLIED' && d?.source === 'catalog' && quitados.has(d.discountId ?? '')
+  }
+  if (quitados.size) auditorias.splice(0, auditorias.length, ...auditorias.filter(a => !delMotorQuitado(a)))
+
+  // 🔴 D1 dirección A (hz:6d7988af:D1, Codex r3 #4): el % del cupón ya no cuenta la pieza que regala el premio, así que puede terminar en
+  // $0. Como la guarda DESCUENTO_SIN_IMPORTE de D18, decide el importe FINAL (al terminar la cadena): un cupón que no rebaja nada no se
+  // aplica, ni aparta ni gasta su uso. Al cotizar va a `descartados` (la tienda dice «Ese cupón no se puede usar en este pedido» y ya no
+  // lo manda) y su fila de $0 no se enseña (la simulación se deshace entera); en estricto, el rechazo de siempre y nada se escribe.
+  // 🔴 hz:6d7988af:D8: al cotizar no basta con esconder su fila: el cupón ya movió lo que el premio eligió (con centavos sobrantes, la pieza
+  // gratis caía en el café y el folio, sin el cupón, la guardaba en el té). Se regresa al punto de antes del motor y se cotiza la cadena
+  // entera sin el cupón: lo mismo que guardará el folio cuando la tienda ya no lo mande.
+  // ponytail: la simulación corre dos veces en este caso (extremadamente raro, dentro del mismo tope de tiempo); si no le alcanza, la
+  // cotización sale sin beneficios como siempre. La segunda vuelta la hace quien cotiza, no esta función (sin llamarse a sí misma: la
+  // guardia de cuentas anuladas no acepta ciclos).
+  if (codigo && !descartados.includes('CUPON')) {
+    const fila = await tx.orderDiscount.findFirst({ where: { orderId, couponCodeId: { not: null } }, select: { id: true, amount: true } })
+    if (fila && new Prisma.Decimal(fila.amount).lte(0)) {
+      if (!simulacion) throw comoNoDisponible(new BadRequestError('Este cupón no rebaja nada en este pedido.'), 'CUPON')
+      await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT beneficios_sin_cupon')
+      await tx.$executeRawUnsafe('RELEASE SAVEPOINT beneficios_sin_cupon')
+      // La cuenta quedó como antes del motor: quien cotiza (`simularLaCadena`) vuelve a correr la cadena sin el cupón.
+      return { total: new Prisma.Decimal(0), aplicados: [], descartados: ['CUPON'], premio: false, cuponEnCero: true }
+    }
+  }
+  if (regresoSinCupon) await tx.$executeRawUnsafe('RELEASE SAVEPOINT beneficios_sin_cupon')
+  const deLaCuenta: Prisma.OrderDiscountWhereInput = { orderId }
+
   const cuenta = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { total: true } })
   if (!cuenta) throw new NotFoundError('Orden no encontrada')
   // r5 #2: nada se trunca en silencio. Una de más dice si el tope se alcanzó; entonces se cuentan todas y la respuesta lo avisa.
   const leidas = await tx.orderDiscount.findMany({
-    where: { orderId },
+    where: deLaCuenta,
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     take: MAX_APLICADOS + 1,
     select: { id: true, name: true, amount: true, couponCodeId: true, loyaltyTransactionId: true },
@@ -445,7 +514,7 @@ export async function aplicarBeneficiosEnTx(
   const filas = leidas.slice(0, MAX_APLICADOS)
   const incompleto =
     leidas.length > MAX_APLICADOS
-      ? { aplicadosCompletos: false as const, aplicadosTotal: await tx.orderDiscount.count({ where: { orderId } }) }
+      ? { aplicadosCompletos: false as const, aplicadosTotal: await tx.orderDiscount.count({ where: deLaCuenta }) }
       : {}
   const filaDelPremio =
     eleccion.premioId && !descartados.includes('PREMIO')
@@ -543,23 +612,27 @@ async function leerOferta(
     status: StampRewardStatus.PENDING,
     OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }],
   }
-  const select = { id: true, rewardLabel: true, rewardType: true } as const
+  // S4 (hz:ca384958:D3): la tienda trata a todo combo como una caja vieja: no se ofrece. Se excluye EN la consulta, antes del tope.
+  // H8 (Codex código r1): hasta 100 candidatos, evaluados con una sola lectura por lote: con 20, el único que aplicaba podía quedar
+  // fuera. ponytail: tope de 100 (el mismo del escaneo); pasado 100, los más nuevos no se OFRECEN hasta cobrar los viejos, pero el
+  // ELEGIDO siempre entra (abajo). Para subirlo, paginar con un cursor (createdAt, id) en vez de crecer el tope.
   // hz:be99f328:D42: el premio de sellos sólo depende de la tarjeta de sellos, no del interruptor de PUNTOS.
-  const filas = config?.stampsEnabled
-    ? await prisma.stampReward.findMany({
-        where: pendienteYVigente,
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        // H8 (Codex código r1): hasta 100 candidatos, evaluados con una sola lectura por lote: con 20, el único que aplicaba podía
-        // quedar fuera. ponytail: tope de 100 (el mismo del escaneo); pasado 100, los más nuevos no se OFRECEN hasta cobrar los viejos,
-        // pero el ELEGIDO siempre entra (abajo). Para subirlo, paginar con un cursor (createdAt, id) en vez de crecer el take.
-        take: 100,
-        select,
-      })
+  const filas: Array<{ id: string; rewardLabel: string; rewardType: StampRewardType }> = config?.stampsEnabled
+    ? await prisma.$queryRaw<Array<{ id: string; rewardLabel: string; rewardType: StampRewardType }>>`
+        SELECT sr.id, sr."rewardLabel", sr."rewardType" FROM "StampReward" sr
+        WHERE sr."venueId" = ${venueId} AND sr."customerId" = ${customerId} AND sr.status = 'PENDING'
+          AND (sr."expiresAt" IS NULL OR sr."expiresAt" > ${utcTs(ahora)})
+          AND NOT (${premioEsComboSql('sr')})
+        ORDER BY sr."createdAt" ASC, sr.id ASC
+        LIMIT 100`
     : []
   // Ronda 3 · R7: si quedaba fuera, la simulación sí lo canjeaba (el total traía el descuento) y `oferta.premio` salía vacío.
   if (config?.stampsEnabled && premioElegidoId && !filas.some(f => f.id === premioElegidoId)) {
-    const elegido = await prisma.stampReward.findFirst({ where: { ...pendienteYVigente, id: premioElegidoId }, select })
-    if (elegido) filas.push(elegido)
+    const elegido = await prisma.stampReward.findFirst({
+      where: { ...pendienteYVigente, id: premioElegidoId },
+      select: { id: true, rewardLabel: true, rewardType: true, parts: true },
+    })
+    if (elegido && !tieneVariasPartes(elegido.parts)) filas.push(elegido)
   }
   const premios: PremioOfrecible[] = filas.map(p => ({ id: p.id, etiqueta: p.rewardLabel, rewardType: p.rewardType }))
 
@@ -644,8 +717,11 @@ class Lugares {
 const lugaresGlobales = new Lugares(() => SIMULACION.global)
 const lugaresPorNegocio = new Map<string, Lugares>()
 
-/** Un lugar del negocio y uno global, con UNA espera total de `esperaPorLugarMs`; `null` si no alcanzó (R5'', R8'''). */
-async function tomarLugar(venueId: string): Promise<(() => void) | null> {
+/**
+ * Un lugar del negocio y uno global, con UNA espera total de `esperaPorLugarMs`; `null` si no alcanzó (R5'', R8'''). También lo toma la
+ * cotización del combo de la caja (hz:ca384958:D3): el mismo cupo para las dos.
+ */
+export async function tomarLugar(venueId: string): Promise<(() => void) | null> {
   if (SIMULACION.global <= 0) return null
   const limite = Date.now() + SIMULACION.esperaPorLugarMs
   let delNegocio = lugaresPorNegocio.get(venueId)
@@ -694,6 +770,12 @@ export function cedeLaSimulacion(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientUnknownRequestError && /code: "(55P03|57014)"/.test(error.message)
 }
 
+/** Cede la simulación, nunca la caja: espera poco un candado y nunca deja una sentencia larga. También la usa la cotización del combo. */
+export async function techosDeLaSimulacionEnTx(tx: Prisma.TransactionClient): Promise<void> {
+  await tx.$executeRaw`SET LOCAL lock_timeout = '200ms'`
+  await tx.$executeRaw`SET LOCAL statement_timeout = '500ms'`
+}
+
 /** El resultado de la simulación viaja como error para que la transacción se deshaga; no es una traba: sale al primer intento. */
 class Simulada extends Error {
   constructor(readonly resultado: Awaited<ReturnType<typeof aplicarBeneficiosEnTx>>) {
@@ -701,7 +783,12 @@ class Simulada extends Error {
   }
 }
 
-type CarritoCotizado = Pick<QuoteResult, 'subtotal' | 'total' | 'lines'>
+/**
+ * hz:433063d4:D18: con `packs`, la cuenta provisional lleva también el renglón del paquete (el mismo `crearCuentaDelPedidoEnTx`, con
+ * `sequence` = `lineIndex`): el total simulado es el real y `aplicados[].lineIndex` apunta al renglón correcto del carrito. Opcional:
+ * la foto de un borrador de tarjeta (`fromQuoteSnapshot`) no lo trae, y un borrador nunca lleva paquete.
+ */
+type CarritoCotizado = Pick<QuoteResult, 'subtotal' | 'total' | 'lines'> & Partial<Pick<QuoteResult, 'packs'>>
 
 /**
  * La SIMULACIÓN (R5'', R9): en una transacción acotada, la cuenta provisional `COTIZACION-<cuid>` (su `FOR KEY SHARE` de la clienta va
@@ -719,9 +806,7 @@ async function simularLaCadena(
   const folio = `COTIZACION-${cuid()}`
   return withDeadlockRetry(
     async tx => {
-      // Cede ella, nunca la caja: espera poco un candado y nunca deja una sentencia larga.
-      await tx.$executeRaw`SET LOCAL lock_timeout = '200ms'`
-      await tx.$executeRaw`SET LOCAL statement_timeout = '500ms'`
+      await techosDeLaSimulacionEnTx(tx)
       const { orderId } = await crearCuentaDelPedidoEnTx(tx, {
         venueId,
         externalId: folio,
@@ -732,9 +817,17 @@ async function simularLaCadena(
         note: null,
         paymentMode: 'PAY_AT_PICKUP',
       })
-      throw new Simulada(
-        await aplicarBeneficiosEnTx(tx, { venueId, orderId, customerId, eleccion }, { tolerante: true, premiosOfrecidos, puntosOfrecidos }),
+      const opciones = { tolerante: true, premiosOfrecidos, puntosOfrecidos } as const
+      const conCupon = await aplicarBeneficiosEnTx(tx, { venueId, orderId, customerId, eleccion }, opciones)
+      if (!conCupon.cuponEnCero) throw new Simulada(conCupon)
+      // hz:6d7988af:D8: el cupón quedó en $0: se cotiza sin él (lo que guardará el folio) y va al final de los descartados, donde iba
+      // antes (Codex D8 r1 #4: el WIDGET enseña el motivo del primero).
+      const sinCupon = await aplicarBeneficiosEnTx(
+        tx,
+        { venueId, orderId, customerId, eleccion: { ...eleccion, cupon: undefined } },
+        opciones,
       )
+      throw new Simulada({ ...sinCupon, descartados: [...sinCupon.descartados, 'CUPON'] })
     },
     { etiqueta: 'simularLaCadena', ...SIMULACION.transaccion },
   ).catch((error: unknown) => {
@@ -776,7 +869,8 @@ export async function cotizarConBeneficios(
   items: CartItemInput[],
   o: { customerId: string | null; eleccion: EleccionDeBeneficios | null; now?: Date },
 ): Promise<QuoteConBeneficios> {
-  const quote = await quoteCart(venueId, items, { now: o.now })
+  // Paquete en el folio: la sesión decide si un paquete se puede cotizar (`PACK_NEEDS_SESSION`).
+  const quote = await quoteCart(venueId, items, { now: o.now, customerId: o.customerId })
   if (!o.customerId || !quote.ok) return quote
   const customerId = o.customerId
 

@@ -1,6 +1,8 @@
 import {
   createCreditPackSchema,
   updateCreditPackSchema,
+  retirePackInFolioSchema,
+  publicCheckoutSchema,
   CREDIT_PACK_BADGE_ICONS,
 } from '../../../../src/schemas/dashboard/creditPack.schema'
 
@@ -36,6 +38,23 @@ describe('renglón Ilimitado (D679)', () => {
 
   it('unlimited que no es booleano se rechaza', () => {
     expect(() => alta([{ productId: 'p1', unlimited: 'si' }])).toThrow()
+  })
+})
+
+// hz:433063d4:D18: el alta de un paquete no tiene tope de servicios; lo que se vende se tiene que poder retirar y devolver.
+describe('las clases que vio la hoja (clasesVistas)', () => {
+  const retirar = (n: number) =>
+    retirePackInFolioSchema.safeParse({
+      body: {
+        idempotencyKey: 'llave-de-prueba',
+        clasesVistas: Array.from({ length: n }, (_, i) => ({ productId: `p${i}`, restantes: 1 })),
+        movimientosVistos: 0,
+        faltanteVistoCents: null,
+      },
+    }).success
+
+  it('un paquete de más de 500 servicios pasa; el tope es 10,000', () => {
+    expect([501, 10_000, 10_001].map(retirar)).toEqual([true, true, false])
   })
 })
 
@@ -78,5 +97,53 @@ describe('destacado del paquete (badgeText / badgeIcon)', () => {
 
   it('un cambio sin esas llaves no las agrega', () => {
     expect(cambio({ name: 'Otro' })).toEqual({ name: 'Otro' })
+  })
+})
+
+// hz:79185340:D6: el interruptor «Contar los días desde la primera clase reservada» y lo que la página enseñó antes de cobrar.
+describe('vigencia desde la primera clase (hz:79185340:D6)', () => {
+  const alta = (extra: Record<string, unknown>) =>
+    createCreditPackSchema.parse({ body: { name: '10 clases', price: 1000, items: [{ productId: 'p1', quantity: 10 }], ...extra } }).body
+  const cambio = (body: Record<string, unknown>) => updateCreditPackSchema.parse({ params: { packId: 'p1' }, body }).body
+
+  it('el alta y el cambio conservan el interruptor', () => {
+    expect(alta({ validityDays: 30, validityStartsOnFirstClass: true })).toMatchObject({ validityStartsOnFirstClass: true })
+    expect(cambio({ validityStartsOnFirstClass: false })).toEqual({ validityStartsOnFirstClass: false })
+  })
+
+  it('sin el campo no lo agrega (un cliente viejo no lo cambia)', () => {
+    expect(cambio({ name: 'Otro' })).toEqual({ name: 'Otro' })
+    expect(alta({ validityDays: 30 })).not.toHaveProperty('validityStartsOnFirstClass')
+  })
+
+  it('un interruptor que no es sí o no se rechaza, en español', () => {
+    expect(() => cambio({ validityStartsOnFirstClass: 'si' })).toThrow('La vigencia desde la primera clase debe ser sí o no')
+  })
+
+  describe('lo que la página enseñó (shown)', () => {
+    const comprar = (shown: unknown) =>
+      publicCheckoutSchema.parse({
+        params: { venueSlug: 'estudio', packId: 'p1' },
+        body: { phone: '+525511111111', successUrl: 'https://x/ok', cancelUrl: 'https://x/no', shown },
+      }).body
+
+    it('lo acepta completo y también sin startsOnFirstClass (widget anterior)', () => {
+      expect(comprar({ priceCents: 100000, validityDays: 30, startsOnFirstClass: true }).shown).toEqual({
+        priceCents: 100000,
+        validityDays: 30,
+        startsOnFirstClass: true,
+      })
+      expect(comprar({ priceCents: 100000, validityDays: null }).shown).toEqual({ priceCents: 100000, validityDays: null })
+      expect(comprar(undefined).shown).toBeUndefined()
+    })
+
+    it.each([
+      ['startsOnFirstClass que no es sí o no', { priceCents: 100000, validityDays: 30, startsOnFirstClass: 'si' }],
+      ['sin precio', { validityDays: 30 }],
+      ['precio con decimales', { priceCents: 1000.5, validityDays: 30 }],
+      ['no es un objeto', 'basura'],
+    ])('mal formado (%s) → se rechaza', (_que, shown) => {
+      expect(() => comprar(shown)).toThrow()
+    })
   })
 })

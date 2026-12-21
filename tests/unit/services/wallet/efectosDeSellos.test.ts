@@ -22,7 +22,7 @@ jest.mock('@/services/wallet/firstStampEmail.service', () => ({
   ),
 }))
 
-import { esperarEfectosDeSellos, grantStamp } from '@/services/wallet/stampLedger.service'
+import { efectosTrasSellar, esperarEfectosDeSellos, grantStamp } from '@/services/wallet/stampLedger.service'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 const CONFIG = {
@@ -81,5 +81,40 @@ describe('esperarEfectosDeSellos', () => {
     const fin = await esperarEfectosDeSellos()
     expect(fin.pendientes).toBe(0)
     expect(fin.avisosFallidos).toBeGreaterThanOrEqual(1)
+  })
+})
+
+describe('efectosTrasSellar (la llegada con paquete, hz:ca384958:D4)', () => {
+  it('con correo: el aviso al pase y el correo del primer sello, con la cartilla que se le pasa', async () => {
+    efectosTrasSellar('v1', 'c1', 'sc9', { correo: true })
+    expect(avisos).toHaveLength(1)
+    expect(correos).toHaveLength(1)
+    const { sendFirstStampEmailIfDue } = jest.requireMock('@/services/wallet/firstStampEmail.service')
+    expect(sendFirstStampEmailIfDue).toHaveBeenLastCalledWith('v1', 'c1', 'sc9')
+    avisos[0].soltar({ notified: 1 })
+    correos[0].soltar()
+    expect((await esperarEfectosDeSellos()).pendientes).toBe(0)
+  })
+
+  it('código r6: regresa una promesa que se cumple cuando terminan el aviso y el correo (la llegada la espera; la venta no)', async () => {
+    let listo = false
+    const p = efectosTrasSellar('v1', 'c1', 'sc9', { correo: true })
+    expect(p).toBeInstanceOf(Promise)
+    void p.then(() => (listo = true))
+    avisos[0].soltar({ notified: 1 })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(listo).toBe(false)
+    correos[0].soltar()
+    await p
+    expect(listo).toBe(true)
+  })
+
+  it('sin correo (volver a marcar la llegada): sólo el aviso al pase', async () => {
+    efectosTrasSellar('v1', 'c1', 'sc9', { correo: false })
+    expect(avisos).toHaveLength(1)
+    expect(correos).toHaveLength(0)
+    avisos[0].soltar({ notified: 1 })
+    expect((await esperarEfectosDeSellos()).pendientes).toBe(0)
   })
 })

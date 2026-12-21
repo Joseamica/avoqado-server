@@ -68,7 +68,13 @@ const lineasCreadas = () => datosDeLaOrden().items.create as Array<{ unitPrice: 
 const rastro = () => (prismaMock.activityLog.create as jest.Mock).mock.calls.map(c => c[0].data)
 
 function crear(extra: Partial<CreateOrderInput>) {
-  return createOrderWithItems('venue-1', { staffId: 'staff-1', source: 'AVOQADO_ANDROID', items: [], ...extra } as CreateOrderInput)
+  return createOrderWithItems('venue-1', {
+    descuentoConPermisoPropio: true,
+    staffId: 'staff-1',
+    source: 'AVOQADO_ANDROID',
+    items: [],
+    ...extra,
+  } as CreateOrderInput)
 }
 
 beforeEach(() => {

@@ -9,11 +9,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Surtir entre sucursales en caja, cono o kilo (hz:5e629f81:D4): `POST .../inventory/inter-venue-transfers` acepta por renglón, opcionales,
+  `presentationName`, `presentationQuantity`, `presentationFactor`, `presentationPrice` y `destinationArea`; el mismo insumo puede repetirse si
+  cambia la presentación o el área. Despachar y recibir aceptan `presentationQuantity` en lugar de `quantity`. El inventario y el costo siguen en
+  la unidad del insumo. Nuevo: `GET .../inter-venue-transfers/:transferId/remission` (PDF, sin valor fiscal), `GET .../inter-venue-transfers/supplied-by-area`,
+  `transferPrice` en las presentaciones y `storageLocation` en el insumo. Quien no manda nada de esto recibe lo mismo que antes.
+- Corte que cuadra con el banco (hz:80ad6cb1:D1): ajuste por sucursal `VenueSettings.corteQueCuadraEnabled` (apagado de fábrica, todos los
+  planes). Prendido, `GET /mobile/.../cash-drawer/tender-breakdown` le manda además al POS `porOrigen` (efectivo, lo que deposita Avoqado y
+  otras formas de pago con su nombre) y la foto al firmar lo guarda. Apagado, la respuesta y la foto son las de antes. La terminal, el panel
+  y el MCP certificado reciben lo mismo de siempre. Tool del MCP libre para verlo y cambiarlo.
 - Facturas de Avoqado (SUPERADMIN): `GET /superadmin/billing/invoices/:id/zip` baja el PDF y el XML en un solo .zip (`<serie><folio>.zip`); `GET /superadmin/billing/sat-catalog?type=product|unit&q=` busca en el catálogo del SAT con la llave de organización del emisor de Avoqado (sin llave guardada, la de pruebas; un fallo de Facturapi sale como 502); `GET /superadmin/billing/invoices` acepta `billingTaxProfileId` opcional (las facturas de un receptor suelto). Todo con `platform-billing:view`.
 - «ZIP del mes» (SUPERADMIN): `GET /superadmin/billing/invoices/month-zip?month=AAAA-MM` baja las facturas timbradas ese mes en hora de México (ingresos y complementos de pago) con su PDF y su XML, en `vigentes/` y `canceladas/`. Hasta 200 por descarga (más: 422 con el motivo). Una que Facturapi no entregue va listada en `NO-SE-PUDIERON-BAJAR.txt` y se cuenta en el encabezado `X-Cfdi-Faltantes` (expuesto en CORS); si no llega ninguna, 502.
 
 ### Fixed
 
+- Mesas (D2): poner o quitar un descuento o un cargo por servicio en una cuenta avisa por el socket (`order_updated` con `orderId`,
+  como una ronda) en cuanto queda guardado: rutas de la TPV y del POS (con y sin llave de operación), la cola sin red y el MCP;
+  también las cortesías del POS, la revisión de una cortesía pendiente, el cargo automático por comensales (al cambiarlos, tras una
+  ronda o al abrir la mesa) y la cuenta destino al fusionar. Una respuesta repetida no avisa otra vez. La
+  lista de Mesas de la TPV se corrige sola aunque el mesero haya regresado antes de que el descuento terminara de guardarse.
 - Logs del sistema (SUPERADMIN, `GET /superadmin/system-logs`): sin fecha, busca en Render sólo las últimas 24 h. Con el filtro «Error» y sin ventana, Render hojeaba todo el historial (3.6–27 s, y el 3-nov 8 fallos seguidos a los 20 s); con 24 h, 0.3–1.4 s medido el 8-nov. La respuesta suma `windowStart` y `olderEndTime` (opcionales) para «Ver anteriores», hasta los ~7 días que guarda Render. Si Render se cuelga, se rinde a los 7 s y reintenta una vez; si sigue, contesta 504 con un mensaje claro antes de los 20 s del navegador. El `limit` se acota a 1–100 también con basura.
 - Cupones al cobrar (D5): `POST /mobile/.../orders` y `POST /tpv/.../orders/with-items` aceptan `couponCode` opcional; el servidor lo valida, calcula el monto y liga la fila. El uso se cuenta al quedar pagada la venta por cualquier camino (`onOrderPaid`) y en el carrito gratis de la terminal. Validar devuelve textos en español; en la terminal, además, `couponId`, `code`, `scope`, `maxDiscountAmount` y `errorCode` opcionales.
 - AngelPay: las respuestas JSON HTTP omiten la clave de firma del webhook, también en cuentas anidadas, sin modificar sus datos persistidos ni las credenciales SDK solicitadas.

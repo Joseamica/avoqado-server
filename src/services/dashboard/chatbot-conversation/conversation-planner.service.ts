@@ -146,10 +146,10 @@ export class ConversationPlannerService {
             id: 'blocked_1',
             kind: 'unsupported',
             topic: 'datos de otro venue',
-            reason: 'El asistente sólo puede operar sobre el venue actual.',
+            reason: 'El asistente sólo puede operar sobre la sucursal actual.',
           },
         ],
-        userFacingSummary: 'Sólo puedo trabajar con el venue actual.',
+        userFacingSummary: 'Sólo puedo trabajar con la sucursal actual.',
         riskLevel: 'high',
       }
     }

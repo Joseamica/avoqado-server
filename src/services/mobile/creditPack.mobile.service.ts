@@ -15,6 +15,9 @@ import logger from '@/config/logger'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import { renglonesVivos, vigenciaAlEntregar } from '@/services/credits/ilimitado'
+import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
+import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
+import { fichaVigenteEnTx, idVigente } from '@/services/customer/fichaVigente'
 
 type PackWithItems = {
   id: string
@@ -22,6 +25,8 @@ type PackWithItems = {
   price: Prisma.Decimal | number
   active: boolean
   validityDays: number | null
+  /** hz:79185340:D6: «Contar los días desde la primera clase reservada» (del catálogo o de la foto). */
+  validityStartsOnFirstClass?: boolean
   maxPerCustomer: number | null
   /** `id` = el `CreditPackItem` del catálogo (POS y kiosco lo mandan). `null` = renglón nacido de la FOTO (0.d). */
   items: { id: string | null; productId: string; quantity: number; unlimited?: boolean }[]
@@ -47,14 +52,19 @@ export async function grantPackInTx(
     customerId: string
     staffId?: string | null
     amountPaid: Prisma.Decimal
-    paymentId?: string | null
     orderItemId?: string | null
     deliveryKey?: string | null
     note?: string
     countSpend?: boolean
+    /** hz:e681e423:D2: ya se cobró (venta del carrito con llave). Pasar el máximo no rechaza: queda escrito en el movimiento. */
+    topeSoloAviso?: boolean
   },
 ) {
-  const { pack, venueId, customerId, staffId, amountPaid, paymentId, orderItemId, deliveryKey, note, countSpend = true } = args
+  const { pack, venueId, staffId, amountPaid, orderItemId, deliveryKey, countSpend = true, topeSoloAviso } = args
+  let { note } = args
+  // hz:95925cb6:D13 (dirección 1; Codex r5 #3): el máximo por clienta se cuenta con las compras de la ficha que quedó.
+  const customerId = (await fichaVigenteEnTx(tx, venueId, args.customerId)).id
+  let sobreElTope: number | undefined
 
   if (pack.maxPerCustomer != null) {
     const priorCount = await tx.creditPackPurchase.count({
@@ -66,13 +76,15 @@ export async function grantPackInTx(
       },
     })
     if (priorCount >= pack.maxPerCustomer) {
-      throw new BadRequestError(`El cliente alcanzó el máximo de ${pack.maxPerCustomer} compra(s) de este paquete`)
+      if (!topeSoloAviso) throw new BadRequestError(`El cliente alcanzó el máximo de ${pack.maxPerCustomer} compra(s) de este paquete`)
+      sobreElTope = pack.maxPerCustomer
+      note = [note, `Ya cobrado: entregado sobre el máximo de ${sobreElTope} por clienta`].filter(Boolean).join(' · ')
     }
   }
 
   // D679 (Codex código r1 #3): un renglón Ilimitado sin vigencia es una lectura partida del paquete; se relee en esta transacción.
-  const validityDays = await vigenciaAlEntregar(tx, pack)
-  const expiresAt = validityDays ? new Date(Date.now() + validityDays * 24 * 60 * 60 * 1000) : null
+  // hz:79185340:D6: con «desde la primera clase» la compra nace sin estrenar (sin fecha, con sus días).
+  const { expiresAt, daysFromFirstClass } = await vigenciaAlEntregar(tx, pack)
 
   const newPurchase = await tx.creditPackPurchase.create({
     data: {
@@ -81,8 +93,8 @@ export async function grantPackInTx(
       creditPackId: pack.id,
       amountPaid,
       expiresAt,
+      ...(daysFromFirstClass ? { daysFromFirstClass } : {}),
       status: CreditPurchaseStatus.ACTIVE,
-      ...(paymentId ? { paymentId } : {}),
       ...(orderItemId ? { orderItemId } : {}),
       ...(deliveryKey ? { deliveryKey } : {}),
     },
@@ -117,18 +129,46 @@ export async function grantPackInTx(
   }
 
   if (countSpend) {
+    // En la ficha donde quedó el paquete: si se juntó con otra, la base lo guardó en la que quedó (hz:95925cb6:D13).
     await tx.customer.update({
-      where: { id: customerId },
+      where: { id: newPurchase.customerId },
       data: { totalSpent: { increment: amountPaid } },
     })
   }
 
-  return newPurchase
+  return sobreElTope ? Object.assign(newPurchase, { sobreElTope }) : newPurchase
+}
+
+/**
+ * hz:1f4cd856:D1 — QUIÉN VENDIÓ. La caja guarda a la persona al cobrar y la entrega puede subir con la sesión de otra (sin red, cambio
+ * por PIN, sesión vencida). Misma regla que abrir y cerrar caja (`abrirTurnoDeCaja`, `resolverQuienCerro`): se le cree al aparato si esa
+ * persona es del equipo ACTIVO de este negocio; si no, queda quien entrega. El permiso ya se revisó sobre la sesión, y nunca rechaza:
+ * el paquete ya se cobró. `nota` es lo que queda en la bitácora, o `null` si no se declaró a nadie o es la misma persona.
+ */
+async function quienVendio(tx: TxConReintento, venueId: string, asignacionDeLaSesion: string, declarado?: string) {
+  if (!declarado) return { asignacion: asignacionDeLaSesion, entrega: null, nota: null }
+  const sesion = await tx.staffVenue.findFirst({ where: { id: asignacionDeLaSesion, venueId }, select: { staffId: true } })
+  if (sesion?.staffId === declarado) return { asignacion: asignacionDeLaSesion, entrega: null, nota: null }
+  const suya = await tx.staffVenue.findUnique({
+    where: { staffId_venueId: { staffId: declarado, venueId } },
+    select: { id: true, active: true, staff: { select: { active: true, firstName: true, lastName: true } } },
+  })
+  const activa = !!suya?.active && suya.staff.active
+  return {
+    asignacion: activa ? suya.id : asignacionDeLaSesion,
+    entrega: sesion?.staffId ?? null,
+    nota: {
+      ...(suya ? { vendio: `${suya.staff.firstName} ${suya.staff.lastName}`.trim() } : {}),
+      vendioId: declarado,
+      quedoASuNombre: activa,
+    },
+  }
 }
 
 const PURCHASE_INCLUDE = {
   creditPack: { select: { name: true } },
   itemBalances: {
+    orderBy: { id: 'asc' },
     include: { product: { select: { id: true, name: true, imageUrl: true } } },
   },
 } as const
@@ -142,7 +182,10 @@ async function compraDeLaLlave(venueId: string, deliveryKey: string, packId: str
     where: { venueId_deliveryKey: { venueId, deliveryKey } },
     include: PURCHASE_INCLUDE,
   })
-  if (compra && (compra.creditPackId !== packId || compra.customerId !== customerId)) {
+  // hz:95925cb6:D13 (dirección 1): si la clienta se juntó con otra, la compra ya es de la que quedó; el reintento con el id viejo
+  // es la MISMA entrega. Se resuelve después de leer la compra: si la compra ya ve la junta, esta lectura también (Codex r4 #5).
+  const deOtraClienta = compra && compra.customerId !== customerId && compra.customerId !== (await idVigente(venueId, customerId))
+  if (compra && (compra.creditPackId !== packId || deOtraClienta)) {
     throw new ConflictError('Esa llave de entrega ya se usó en otra venta')
   }
   return compra
@@ -165,13 +208,25 @@ async function compraDeLaLlave(venueId: string, deliveryKey: string, packId: str
  *
  * Con `foto` (la que firmó este servidor, ver `leerFotoDelPaquete`) se entrega lo VENDIDO aunque el paquete ya cambió o se apagó:
  * el dinero ya entró. El tope por cliente sí se revisa, con el valor vigente: es una regla del negocio, no parte de lo vendido.
+ *
+ * hz:e681e423:D2: lo que YA se cobró en una venta del carrito (`cobradoEnOrden` con llave) se entrega aunque pase el máximo o el
+ * paquete esté apagado, y queda escrito en el movimiento y en la bitácora: el dinero ya entró (el mercado: bloquear ANTES de
+ * cobrar, entregar UNA vez lo cobrado). Sin llave (apps viejas, iOS, MCP) o desde la ficha la regla sigue: ahí la ficha pinta el
+ * paquete en gris antes de cobrar (`packsAtLimit`), y sin llave el máximo es lo único que frena un reintento.
  */
 export async function sellPackInPerson(
   venueId: string,
   packId: string,
   customerId: string,
   staffId: string,
-  opts?: { note?: string; deliveryKey?: string; foto?: CreditPackSnapshot | null; cobradoEnOrden?: boolean },
+  opts?: {
+    note?: string
+    deliveryKey?: string
+    foto?: CreditPackSnapshot | null
+    cobradoEnOrden?: boolean
+    /** `Staff.id` de quien vendió según el aparato; `staffId` es la asignación de la sesión que ENTREGA. Ver `quienVendio`. */
+    soldByStaffId?: string
+  },
 ) {
   const deliveryKey = opts?.deliveryKey
   if (deliveryKey) {
@@ -181,6 +236,11 @@ export async function sellPackInPerson(
       return previa
     }
   }
+  // hz:ddfcd1d0:D5: un almacén (o una sucursal con las ventas apagadas) no vende paquetes. Va después de la llave: el reintento de
+  // una venta YA registrada contesta la misma compra en vez de un 403. Sin excepción para `cobradoEnOrden` (Codex r12 #1): el POS no
+  // manda la orden que la respalda, así que el SERVIDOR no puede comprobar el cobro. La entrega en cola de un paquete ya cobrado no
+  // llega aquí con las ventas apagadas: sólo se apaga una sucursal sin estrenar (`exigirSucursalSinEstrenar`).
+  await assertVenueSalesEnabled(venueId)
 
   const pack = await prisma.creditPack.findUnique({
     where: { id: packId },
@@ -188,9 +248,12 @@ export async function sellPackInPerson(
   })
   if (!pack || pack.venueId !== venueId) throw new NotFoundError('Paquete no encontrado')
   const foto = opts?.foto?.creditPackId === packId ? opts.foto : null
+  const yaCobrado = !!(opts?.cobradoEnOrden && deliveryKey)
+  // Con foto se entrega aunque esté apagado (lo vendido manda, D4); sin foto, sólo si ya se cobró en el carrito. Las dos dejan rastro.
+  const apagado = !pack.active
   if (!foto) {
-    if (!pack.active) throw new BadRequestError('El paquete no está activo')
-    if (pack.items.length === 0) throw new BadRequestError('El paquete no incluye artículos')
+    if (apagado && !yaCobrado) throw new BadRequestError('El paquete no está activo')
+    if (pack.items.length === 0) throw new BadRequestError('El paquete no incluye productos')
   }
 
   const customer = await prisma.customer.findFirst({
@@ -209,9 +272,9 @@ export async function sellPackInPerson(
   // 🔴 El monto lo pone el SERVIDOR, nunca quien llama. Antes venía en el body
   // (`opts.amountPaid`), así que un cliente podía acreditarse un paquete de $1,500
   // declarando que pagó $1 — y `Customer.totalSpent` y los reportes se lo creían.
-  // Para una venta con descuento real existe el otro carril: el cobro se registra
-  // como Payment y se acredita con `fulfillCreditPackPurchaseFromPayment`, que toma
-  // el monto del cobro. La foto también es del servidor: sólo llega aquí si él la firmó.
+  // Para una venta con descuento real existe el otro carril: el paquete va como renglón de la
+  // cuenta y se entrega al cobrarla (`creditPacksOnPaidOrder`), con el importe de ese renglón.
+  // La foto también es del servidor: sólo llega aquí si él la firmó.
   const amountPaid = new Prisma.Decimal(foto?.price ?? pack.price)
   const vendido: PackWithItems = foto
     ? {
@@ -220,6 +283,7 @@ export async function sellPackInPerson(
         price: amountPaid,
         active: true,
         validityDays: foto.validityDays,
+        validityStartsOnFirstClass: foto.validityStartsOnFirstClass === true,
         maxPerCustomer: pack.maxPerCustomer,
         items: foto.items.map(i => ({ id: null, productId: i.productId, quantity: i.quantity, unlimited: i.unlimited === true })),
       }
@@ -228,18 +292,52 @@ export async function sellPackInPerson(
   let purchase
   try {
     purchase = await withDeadlockRetry(
-      async tx =>
-        grantPackInTx(tx, {
+      async tx => {
+        const vendedor = await quienVendio(tx, venueId, staffId, opts?.soldByStaffId)
+        const entregada = await grantPackInTx(tx, {
           pack: vendido,
           venueId,
           customerId,
-          staffId,
+          staffId: vendedor.asignacion,
           amountPaid,
           deliveryKey,
-          note: opts?.note,
+          note: apagado ? [opts?.note, 'Ya cobrado: entregado con el paquete apagado'].filter(Boolean).join(' · ') : opts?.note,
           // 🔴 D17: vendido desde el carrito, el cobro de la orden ya sumó al «Total gastado»; aquí no se repite.
           countSpend: !opts?.cobradoEnOrden,
-        }),
+          topeSoloAviso: yaCobrado,
+        })
+        if (vendedor.nota) {
+          await writeLegacyActivityAuditTx(tx, {
+            action: 'CREDIT_PACK_SALE_DELIVERED_BY_OTHER',
+            entity: 'CreditPackPurchase',
+            entityId: entregada.id,
+            staffId: vendedor.entrega,
+            venueId,
+            data: vendedor.nota,
+          })
+        }
+        const sobreElTope = 'sobreElTope' in entregada ? entregada.sobreElTope : undefined
+        if (sobreElTope || apagado) {
+          // En la MISMA transacción (Codex r2 #5): un reintento sale por la llave antes de llegar aquí, así que una bitácora
+          // escrita después del commit se podía perder para siempre. `staffId` es la asignación; la bitácora guarda a la persona.
+          const persona = await tx.staffVenue.findFirst({ where: { id: staffId, venueId }, select: { staffId: true } })
+          await writeLegacyActivityAuditTx(tx, {
+            action: 'CREDIT_PACK_PAID_DELIVERED_OVER_RULE',
+            entity: 'CreditPackPurchase',
+            entityId: entregada.id,
+            staffId: persona?.staffId ?? null,
+            venueId,
+            data: {
+              packId,
+              customerId,
+              deliveryKey,
+              ...(sobreElTope ? { maximo: sobreElTope } : {}),
+              ...(apagado ? { apagado: true } : {}),
+            },
+          })
+        }
+        return entregada
+      },
       { etiqueta: 'sellPackInPerson', isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     )
   } catch (err) {
@@ -251,79 +349,6 @@ export async function sellPackInPerson(
   }
 
   logger.info('✅ [CREDIT PACK] In-person sale', { purchaseId: purchase.id, venueId, packId, customerId, staffId })
-
-  const enriched = await prisma.creditPackPurchase.findUnique({
-    where: { id: purchase.id },
-    include: PURCHASE_INCLUDE,
-  })
-  return enriched ?? purchase
-}
-
-/**
- * Acredita un paquete DESPUES de un cobro real (POS / terminal PAX / kiosco).
- *
- * Es el gemelo en persona de `fulfillPurchase` (Stripe): allí la idempotencia la da
- * `stripeCheckoutSessionId @unique`; aquí la da `paymentId @unique`. Importa porque el
- * kiosco conserva el mismo `requestId` del PAX tras un timeout y vuelve a preguntar: sin
- * esta llave, el mismo cobro acreditaba el paquete dos veces.
- *
- * El monto sale del COBRO, no de quien llama — así un descuento aplicado en el POS queda
- * reflejado tal cual, sin abrir la puerta a que el body decida cuánto se pagó.
- */
-export async function fulfillCreditPackPurchaseFromPayment(args: {
-  paymentId: string
-  venueId: string
-  packId: string
-  customerId: string
-  staffId?: string | null
-  note?: string
-}) {
-  const { paymentId, venueId, packId, customerId, staffId, note } = args
-
-  // Idempotencia: este cobro ya acreditó su paquete.
-  const already = await prisma.creditPackPurchase.findUnique({ where: { paymentId } })
-  if (already) {
-    logger.info('⏭️ [CREDIT PACK] Cobro ya acreditado', { paymentId, purchaseId: already.id })
-    return already
-  }
-
-  const payment = await prisma.payment.findUnique({
-    where: { id: paymentId },
-    select: { id: true, venueId: true, status: true, amount: true },
-  })
-  if (!payment) throw new NotFoundError('Cobro no encontrado')
-  if (payment.venueId !== venueId) throw new NotFoundError('Cobro no encontrado')
-  if (payment.status !== 'COMPLETED') {
-    throw new BadRequestError('El cobro todavía no está completado')
-  }
-
-  const pack = await prisma.creditPack.findFirst({ where: { id: packId, venueId }, include: { items: true } })
-  if (!pack) throw new NotFoundError('Paquete no encontrado')
-  if (!pack.active) throw new BadRequestError('El paquete no está activo')
-  if (pack.items.length === 0) throw new BadRequestError('El paquete no incluye artículos')
-
-  const customer = await prisma.customer.findFirst({ where: { id: customerId, venueId }, select: { id: true } })
-  if (!customer) throw new NotFoundError('Cliente no encontrado')
-
-  const amountPaid = new Prisma.Decimal(payment.amount)
-
-  let purchase
-  try {
-    purchase = await withDeadlockRetry(
-      async tx => grantPackInTx(tx, { pack: pack as PackWithItems, venueId, customerId, staffId, amountPaid, paymentId, note }),
-      { etiqueta: 'fulfillCreditPackPurchaseFromPayment', isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    )
-  } catch (err) {
-    // Dos llamadas a la vez con el mismo cobro: la unicidad de `paymentId` deja pasar
-    // una sola. La perdedora devuelve la compra que sí quedó, no un error.
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-      const winner = await prisma.creditPackPurchase.findUnique({ where: { paymentId } })
-      if (winner) return winner
-    }
-    throw err
-  }
-
-  logger.info('✅ [CREDIT PACK] Acreditado desde cobro', { purchaseId: purchase.id, paymentId, venueId, packId, customerId })
 
   const enriched = await prisma.creditPackPurchase.findUnique({
     where: { id: purchase.id },
@@ -355,14 +380,48 @@ export async function getCustomerCreditsById(venueId: string, customerId: string
       creditPack: { select: { name: true } },
       itemBalances: {
         where: { remainingQuantity: { gt: 0 } },
+        orderBy: { id: 'asc' },
         include: { product: { select: { id: true, name: true, type: true, imageUrl: true } } },
       },
     },
     orderBy: { expiresAt: 'asc' },
   })
 
-  return {
-    customer,
-    purchases: purchases.filter(p => p.itemBalances.length > 0),
-  }
+  // Si no se puede calcular, el saldo llega igual y dice que el máximo quedó sin revisar (Codex r4 #5): la ficha no deja vender
+  // un paquete con máximo sin saberlo, porque la cajera cobra antes de tocar «Ya cobré». Un servidor viejo no manda ninguno de
+  // los dos campos y la app vende como antes.
+  const packsAtLimit = await paquetesEnSuMaximo(venueId, customerId).catch(err => {
+    logger.warn('[CREDIT PACK] No se pudo calcular packsAtLimit', { venueId, customerId, error: (err as Error).message })
+    return null
+  })
+  const maximo: { packsAtLimit?: string[]; packsAtLimitUnknown?: true } = packsAtLimit ? { packsAtLimit } : { packsAtLimitUnknown: true }
+  return { customer, purchases: purchases.filter(p => p.itemBalances.length > 0), ...maximo }
+}
+
+// ponytail: un negocio con más paquetes con máximo que esto no los revisa: contesta «sin revisar» y la ficha no los vende
+// (el carrito sí). Subir el tope o contar por paquete si algún negocio llega.
+const PAQUETES_CON_MAXIMO_TOPE = 200
+
+/**
+ * hz:e681e423:D2: los paquetes con máximo por clienta que ésta ya alcanzó (sin contar los devueltos, igual que `grantPackInTx`).
+ * La ficha los pinta en gris ANTES de que la cajera cobre. Campo nuevo: las apps viejas lo ignoran. Primero los paquetes CON
+ * máximo del negocio (pocos: ofertas de bienvenida) y sólo de ésos se cuentan sus compras (Codex r2 #7).
+ */
+async function paquetesEnSuMaximo(venueId: string, customerId: string): Promise<string[] | null> {
+  // También los apagados (Codex r4 #4): una caja con la lista vieja todavía puede ofrecerlos.
+  const conMaximo = await prisma.creditPack.findMany({
+    where: { venueId, maxPerCustomer: { not: null } },
+    select: { id: true, maxPerCustomer: true },
+    orderBy: { id: 'asc' },
+    take: PAQUETES_CON_MAXIMO_TOPE + 1,
+  })
+  if (conMaximo.length > PAQUETES_CON_MAXIMO_TOPE) return null
+  if (conMaximo.length === 0) return []
+  const compras = await prisma.creditPackPurchase.groupBy({
+    by: ['creditPackId'],
+    where: { venueId, customerId, creditPackId: { in: conMaximo.map(p => p.id) }, status: { not: CreditPurchaseStatus.REFUNDED } },
+    _count: { _all: true },
+  })
+  const cuantas = new Map(compras.map(c => [c.creditPackId, c._count._all]))
+  return conMaximo.filter(p => (cuantas.get(p.id) ?? 0) >= (p.maxPerCustomer ?? Infinity)).map(p => p.id)
 }

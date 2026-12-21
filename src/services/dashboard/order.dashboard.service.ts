@@ -1,5 +1,6 @@
 import { loadExchangeLinksForOrders } from '../exchanges/exchangeDetail'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
+import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
 import { asegurarCambioDeClienteBajoCandado, esVentaYaCobrada, ventaYaCobradaBajoCandado } from '@/services/shared/ligaDeClienteEnVenta'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '@/services/shared/rappiEfectivoGuard'
 import { assertNotCardOnlineOrderInTx } from '@/services/online-ordering/card/guards'
@@ -8,6 +9,7 @@ import type { CustomerAttributionActor } from '../shared/customerAttributionPoli
 
 import { enqueuePaymentCommissionInTx } from '@/services/tpv/paymentEffects.service'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
+import { assertVenueSalesEnabledInTx } from '../../utils/ventasApagadas'
 import { PaginatedOrdersResponse } from '../../schemas/dashboard/order.schema'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '../../utils/serializableRetry'
@@ -19,15 +21,17 @@ import { logAction } from './activity-log.service'
 import { palabrasDeBusqueda } from './listSummary.shared'
 import { FUERA_LA_CUENTA_UNIDA } from '../shared/cuentaUnida'
 import { applySalePosting, createSalePostingInTx } from '../inventory/inventoryPosting.service'
-import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { avisarEfectivoConTarjetaEnDuda } from '../shared/avisoDeEfectivoConTarjetaEnDuda'
 import { postCashSaleToDrawer } from '../shared/cashDrawerPosting'
+import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
 import {
   ORDER_LOCK_WAIT_BUDGET,
   claimShiftForCapturedPayment,
   lockExistingOrderForPayment,
   recordPendingPaymentShiftReconciliation,
   resolvePaymentShiftReconciliationEnabled,
+  guardarLaCajaDelCobroEnTx,
 } from '../shared/paymentShiftClaim'
 import { countPriorCompletedPayments } from '../shared/priorCompletedPayments'
 import {
@@ -40,6 +44,7 @@ import {
 // misma que usan los cuatro canales de cobro, para que la pantalla no pueda
 // contradecir al saldo persistido.
 import { summarizeRefunds } from '../shared/orderBalance'
+import { sinReversoDelAnticipo } from '../reservation/reservationPrepaymentPredicates'
 import { ORDEN_RECIBO_CANONICO } from '../shared/reciboCanonico'
 import {
   bloquearCuentaParaEditar,
@@ -121,7 +126,7 @@ export async function getOrders(
   options: OrderListOptions = {},
 ): Promise<PaginatedOrdersResponse> {
   if (!venueId) {
-    throw new NotFoundError('Venue ID es requerido')
+    throw new NotFoundError('El ID de la sucursal es requerido')
   }
 
   const skip = (page - 1) * pageSize
@@ -160,7 +165,15 @@ export async function getOrders(
         // pagar por dato que nadie pinta. El array se descarta al serializar.
         payments: {
           where: { status: 'COMPLETED' },
-          select: { amount: true, tipAmount: true, type: true, reopenedAmount: true, reopenedTipAmount: true },
+          select: {
+            amount: true,
+            tipAmount: true,
+            type: true,
+            reopenedAmount: true,
+            reopenedTipAmount: true,
+            // hz:fa9494ad:D14 (c3 #5): el medio distingue el reverso de «Deshacer llegada» de una devolución real.
+            tenderType: { select: { systemKind: true } },
+          },
         },
         // ADITIVO y opt-in — «Nueva factura»: las facturas que deciden si la venta ya está facturada (la regla del candado de
         // emisión, en `facturaDeLaVenta.ts`). Una consulta más por página (`orderId IN (…)`, índice `Cfdi(orderId)`), no N+1;
@@ -183,7 +196,7 @@ export async function getOrders(
     // Los pagos y las facturas se quitan a propósito — se leyeron para calcular el resumen, no
     // para engordar la lista con un array que esta pantalla no usa.
     data: orders.map(({ payments, cfdis, ...rest }: any) => {
-      const refunds = summarizeRefunds(payments ?? [])
+      const refunds = summarizeRefunds(sinReversoDelAnticipo<any>(payments ?? []))
       return {
         ...rest,
         refundState: refunds.refundState,
@@ -443,6 +456,8 @@ export async function getOrderById(venueId: string, orderId: string) {
         // Incluimos los pagos asociados
         include: {
           processedBy: { select: STAFF_PUBLIC_SELECT }, // Y quién procesó cada pago
+          // hz:fa9494ad:D14 (c3 #5): el medio distingue el reverso de «Deshacer llegada» de una devolución real (aditivo).
+          tenderType: { select: { systemKind: true } },
           saleVerification: true, // 📸 PRE-payment verification photos
           receipts: {
             // Drawer only needs metadata, not the full dataSnapshot JSON. Ordenados: receipts[0] es el canónico (plan 7a, T3b m1).
@@ -512,7 +527,8 @@ export async function getOrderById(venueId: string, orderId: string) {
   // canales de cobro, así que la pantalla no puede contradecir al saldo.
   // 🔴 Sólo los COMPLETED: aquí llegan pagos de todos los estados, y un
   // reembolso PENDING/FAILED todavía no sacó dinero de la caja.
-  const refunds = summarizeRefunds((flattened.payments ?? []).filter((p: any) => p.status === 'COMPLETED'))
+  // hz:fa9494ad:D14 (c3 #5): el reverso de «Deshacer llegada» no es «Reembolsado» (sigue en `payments`, el historial).
+  const refunds = summarizeRefunds(sinReversoDelAnticipo<any>((flattened.payments ?? []).filter((p: any) => p.status === 'COMPLETED')))
   return {
     ...flattened,
     exchange: (await loadExchangeLinksForOrders(prisma, venueId, [orderId])).get(orderId),
@@ -592,6 +608,11 @@ function fechaDelFormulario(v: unknown): Date {
     : new Date(v as string | Date)
 }
 
+/** Lo que devuelve el PUT de una cuenta: sus renglones con producto y modificadores (para descontar su inventario). */
+const INCLUIR_EN_LA_RESPUESTA = {
+  items: { include: { product: true, modifiers: { include: { modifier: true } } } },
+} satisfies Prisma.OrderInclude
+
 /**
  * Actualizar una orden.
  * SUPERADMIN puede actualizar más campos que usuarios normales.
@@ -647,6 +668,8 @@ export async function updateOrder(
   const topologyWrite = tableId !== undefined || status !== undefined
   // 🔴 R4-2: tocar el cliente se decide bajo el candado de la venta (como toda escritura de su atribución).
   const tocaCliente = customerId !== undefined
+  // hz:1b1ff063:D1: el módulo se carga ANTES de abrir la transacción (como los demás imports dinámicos de aquí).
+  const cambioDeClienta = tocaCliente ? await import('@/services/mobile/order.mobile.service') : null
   const update = async (client: TxConReintento) => {
     // Con topología, `lockTableOrderScope` ya toma ESTA venta `FOR UPDATE` (más fuerte que el candado de la liga). Sin ella,
     // toda edición de metadatos toma primero el modo débil de la liga, sin ampliar el conjunto topológico.
@@ -829,19 +852,7 @@ export async function updateOrder(
           // cancelada reabierta (regla S1: no vuelve a la cocina). Sólo al ANULAR: otra edición deja la marca de la ronda como estaba.
           ...(cancelando && { kitchenPendingAt: null }),
         },
-        include: {
-          items: {
-            include: {
-              product: true,
-              // ✅ FIX: Include modifiers so we can deduct their inventory
-              modifiers: {
-                include: {
-                  modifier: true,
-                },
-              },
-            },
-          },
-        },
+        include: INCLUIR_EN_LA_RESPUESTA,
       })
     if (cancelando) {
       // hz:e82938e1:D40: como el DELETE, `cancelOrderInTransaction` y «Regresar saldo y cancelar»: la cocina deja de ver la cuenta anulada.
@@ -867,10 +878,26 @@ export async function updateOrder(
     const updatedOrder = await escribir(client)
     // Spec § 5.1.8: cancelar una cuenta de tarjetas sin cobrar desactiva sus sobres PENDING en la misma transacción.
     if (cancelando) await desactivarSobresPendientesDeCuentaEnTx(client, { venueId, orderId, staffId: null })
-    return { updatedOrder, cancelando, valesSoltados }
+    // hz:1b1ff063:D1: la clienta nueva no se queda con lo que sólo era de la anterior (lo mismo que «Cambiar cliente» del POS).
+    const descuentosQuitados =
+      cambioDeClienta && !cancelando && camposEditados.customerId !== currentOrder.customerId
+        ? await cambioDeClienta.quitarDescuentosDeOtraClientaEnTx(
+            client,
+            venueId,
+            orderId,
+            currentOrder.customerId ?? null,
+            camposEditados.customerId ?? null,
+          )
+        : []
+    // Codex D1 r2 #4: si se quitó algo, la respuesta lleva el total ya recalculado, no el de antes del retiro.
+    const respuesta =
+      descuentosQuitados.length > 0
+        ? await client.order.findFirstOrThrow({ where: { id: orderId, venueId }, include: INCLUIR_EN_LA_RESPUESTA })
+        : updatedOrder
+    return { updatedOrder: respuesta, cancelando, valesSoltados, descuentosQuitados }
   }
   // S5b: siempre por withDeadlockRetry, también sin cambio de mesa, estado ni cliente (antes `update(prisma)`, una sola sentencia).
-  const { updatedOrder, cancelando, valesSoltados } = await withDeadlockRetry(update, {
+  const { updatedOrder, cancelando, valesSoltados, descuentosQuitados } = await withDeadlockRetry(update, {
     etiqueta: 'updateOrder',
     timeout: 15_000,
     maxWait: 5_000,
@@ -893,6 +920,10 @@ export async function updateOrder(
     entityId: updatedOrder.id,
     data: { status: updatedOrder.status },
   })
+  if (cambioDeClienta && descuentosQuitados.length > 0) {
+    cambioDeClienta.registrarDescuentosQuitadosPorCambioDeClienta(venueId, orderId, descuentosQuitados, opciones.staffId)
+    avisarQueCambioLaCuenta(venueId, orderId)
+  }
 
   // Cancelada por aquí, igual que por el DELETE: los referidos PENDING se anulan. Después del commit (abre su propia
   // transacción con `Order FOR UPDATE`). Nunca lanza.
@@ -1112,6 +1143,9 @@ export async function settleOrder(
         const vales = await lockAreaTicketCheckoutHierarchy(tx, { venueId, orderId })
         sesionDeValesCerrada = false
         await lockExistingOrderForPayment(tx, { venueId, orderId })
+        // hz:ddfcd1d0:D5 (Codex r7 #2): una sucursal con las ventas apagadas no cobra una cuenta, tampoco desde el panel (como el efectivo del POS,
+        // Codex r3 #1). Bajo el candado de las ventas, después del de la venta: o termina antes del apagado o ya lo lee.
+        await assertVenueSalesEnabledInTx(tx, venueId)
         const fresh = await tx.order.findFirst({
           where: { id: orderId, venueId },
           select: {
@@ -1228,6 +1262,18 @@ export async function settleOrder(
           tipPesos: shiftTip,
           reconciliationEnabled,
         })
+
+        // hz:de3ca3e4:D1 (v12.3 B1): la gaveta abierta de su caja se GUARDA en el pago aquí (ayudante común de los escritores de efectivo):
+        // si alguien firma antes de que se anote el movimiento, entra NORMAL a ese corte.
+        await guardarLaCajaDelCobroEnTx(tx, {
+          venueId,
+          paymentId: settlementPayment.id,
+          caja: { tipo: 'PRINCIPAL' },
+          llegada: settlementPayment.createdAt,
+          horaDelCobro: null,
+          efectivo: paymentCountsAsDrawerCash(settlementPayment),
+        })
+
         // 🔴 S9 v5 (B3): la nota del dinero que entra; «Liquidar» nunca reabre (la cancelada la rechaza arriba).
         await notarDineroEnFolioCerradoEnTx(tx, {
           venueId,
@@ -1257,7 +1303,7 @@ export async function settleOrder(
         })
         postingId = posting?.id ?? null
         // R8 / Review Focus 3: liquidar desde el dashboard activa los sobres de una cuenta de tarjetas en esta transacción.
-        await activarSobresDeCuentaPagadaEnTx(tx, { venueId, orderId, staffId: actorStaffId, items: itemsParaPosting })
+        await alQuedarPagadaEnTx(tx, { venueId, orderId, staffId: actorStaffId, items: itemsParaPosting })
         settlementPaymentId = settlementPayment.id
         // 🔴 R11-8: este vale ya tomó todos los renglones (también los del vale v7): la sesión deja de presentarse cobrable.
         if (vales) sesionDeValesCerrada = await cerrarSesionDeValesAlCerrarLaVenta(tx, vales.session, { venueId, orderId })
@@ -1290,6 +1336,8 @@ export async function settleOrder(
       await postCashSaleToDrawer({
         venueId,
         paymentId: settlementPaymentId,
+        // Varias cajas: la liquidación del panel es un pago nuevo sin aparato, de la principal (D-M15).
+        caja: { tipo: 'PRINCIPAL' },
         orderId,
         status: 'COMPLETED',
         type: 'REGULAR',

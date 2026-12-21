@@ -12,10 +12,11 @@
  */
 import { EntityType, Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
-import { BadRequestError, ForbiddenError, NotFoundError } from '../../errors/AppError'
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import { getBankNameFromCLABE, validateCLABE } from '../../utils/clabeValidator'
 import { logAction } from './activity-log.service'
 import { esSuperadminDeLaSesion } from '../access/rolVigente'
+import { esDuenoDeLaOrgEnSuSesion, exigirSesionDePersona, SesionDelPanel } from '../access/duenoDeEstaOrganizacion'
 import { auditarAccesoNegado } from './accesoNegado'
 import { fusionarV2SetupData } from '../onboarding/onboardingProgress.service'
 
@@ -44,10 +45,16 @@ export interface PaymentActivationProfileInput {
 }
 
 /**
- * OWNER o ADMIN activo de ESE local, o SUPERADMIN. La misma regla que `venueKyc.service.ts`:
+ * OWNER o ADMIN activo de ESE local, el dueño de su organización, o SUPERADMIN. La misma regla que `venueKyc.service.ts`:
  * no se estrena un nombre de permiso, así que no hay nada que espejear en el dashboard.
  */
-export async function assertPaymentActivationAccess(venueId: string, staffId: string, role?: string): Promise<{ organizationId: string }> {
+export async function assertPaymentActivationAccess(
+  venueId: string,
+  staffId: string,
+  role?: string,
+  sesion?: SesionDelPanel,
+): Promise<{ organizationId: string }> {
+  exigirSesionDePersona(sesion) // la CLABE no se ve ni se cambia desde un aparato (hz:9ec1f8a5:D4)
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { id: true, organizationId: true } })
   if (!venue) throw new NotFoundError('No encontramos este negocio')
   // SUPERADMIN sólo si LO ES en la base (Codex ronda 3).
@@ -57,7 +64,8 @@ export async function assertPaymentActivationAccess(venueId: string, staffId: st
     where: { venueId, staffId, active: true, staff: { active: true }, role: { in: ['OWNER', 'ADMIN'] } },
     select: { id: true },
   })
-  if (!asignacion) {
+  // El dueño de la organización sin ficha en esta sucursal también (hz:34572469:D1).
+  if (!asignacion && !(await esDuenoDeLaOrgEnSuSesion({ ...sesion, userId: staffId }, venue.organizationId))) {
     auditarAccesoNegado({
       staffId,
       venueId,
@@ -303,28 +311,37 @@ export async function updatePaymentActivationProfile(
       if (Object.keys(data).length > 0) await tx.venue.update({ where: { id: venueId }, data })
     }
 
-    await fusionarV2SetupData(tx, organizationId, {}, secciones2)
-    await tx.onboardingProgress.update({
-      where: { organizationId },
-      data: {
-        // 🔴 EL ESPEJO. `step8_paymentInfo` es lo que lee la revisión de KYC; sin esta línea, la
-        // CLABE capturada aquí no llega nunca a quien la necesita para dar de alta la cuenta.
-        ...(input.bank
-          ? {
-              step8_paymentInfo: {
-                ...bancoActual,
-                clabe: input.bank.clabe,
-                accountHolder: input.bank.accountHolder,
-                // 🔴 SIEMPRE se escribe, incluso `null`: este espejo describe la cuenta de HOY.
-                // Dejar el banco anterior cuando la CLABE cambió le pondría al revisor el nombre
-                // de OTRO banco encima de la cuenta nueva, que es peor que un hueco.
-                bankName: nombreDelBanco(input.bank),
-                ...(input.bank.accountType ? { accountType: input.bank.accountType } : {}),
-              } as Prisma.InputJsonValue,
-            }
-          : {}),
-      },
-    })
+    // 🔴 Una organización hecha a mano o vieja NO tiene fila de alta (hz:5c80eb2d:D1). La dirección vive en `Venue` y no la
+    // necesita: la fusión toca 0 filas y se sigue. Lo demás vive en la fila de alta, y crearla aquí la haría pasar por un
+    // alta a medias (CRM 🟠, campañas): se rechaza claro y la transacción no deja nada.
+    // ponytail: ninguna pantalla manda razón social, identidad ni CLABE desde el 18-sep (se leen de los documentos); si una
+    // vuelve a mandarlos, decidir dónde viven para una organización sin alta antes de quitar este 409.
+    const filasDeAlta = await fusionarV2SetupData(tx, organizationId, {}, secciones2)
+    if (filasDeAlta === 0 && Object.keys(secciones2).length > 0) {
+      throw new ConflictError(
+        'Este negocio no tiene registro de alta. Guarda la dirección y sube tus documentos: de ahí leemos tus datos fiscales y bancarios.',
+        'ONBOARDING_RECORD_MISSING',
+      )
+    }
+    if (input.bank) {
+      await tx.onboardingProgress.update({
+        where: { organizationId },
+        data: {
+          // 🔴 EL ESPEJO. `step8_paymentInfo` es lo que lee la revisión de KYC; sin esta línea, la
+          // CLABE capturada aquí no llega nunca a quien la necesita para dar de alta la cuenta.
+          step8_paymentInfo: {
+            ...bancoActual,
+            clabe: input.bank.clabe,
+            accountHolder: input.bank.accountHolder,
+            // 🔴 SIEMPRE se escribe, incluso `null`: este espejo describe la cuenta de HOY.
+            // Dejar el banco anterior cuando la CLABE cambió le pondría al revisor el nombre
+            // de OTRO banco encima de la cuenta nueva, que es peor que un hueco.
+            bankName: nombreDelBanco(input.bank),
+            ...(input.bank.accountType ? { accountType: input.bank.accountType } : {}),
+          } as Prisma.InputJsonValue,
+        },
+      })
+    }
   })
 
   // 🔴 La bitácora registra QUÉ SECCIONES se tocaron, nunca los valores: son datos fiscales.

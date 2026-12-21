@@ -24,5 +24,6 @@ keywords:
 
 ## Problemas frecuentes
 
-- «Tu cuenta ya no está activa en este establecimiento.»: pide al administrador del negocio que revise tu acceso.
+- «Tu cuenta ya no está activa en esta sucursal.» (en una versión anterior, «…en este establecimiento.»): pide al administrador del negocio que revise tu acceso.
 - «Este terminal ha sido desactivado.»: la terminal necesita un nuevo código de activación del administrador.
+- «La sucursal … no está habilitada para registrar ventas»: esa sucursal es un almacén o tiene las ventas apagadas, y ahí la terminal no entra. Si sí debe vender, pídele al dueño que prenda «Ventas habilitadas» en el panel.

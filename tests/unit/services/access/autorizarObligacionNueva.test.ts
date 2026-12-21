@@ -43,8 +43,8 @@ jest.mock('@/services/access/repartosDeLaOferta', () => ({
   olvidarRepartos: () => undefined,
 }))
 
-import { autorizarObligacionNueva } from '@/services/access/autorizarObligacionNueva'
-import { REPARTOS_V1, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
+import { autorizarObligacionNueva, hayConfirmacionesAbiertas, esDePlan } from '@/services/access/autorizarObligacionNueva'
+import { funcionesClasicas, REPARTOS_V1, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
 import { ofertaRota } from '@/services/billing/planOffer'
 
 const crear = jest.fn()
@@ -94,6 +94,19 @@ describe('autorizarObligacionNueva', () => {
     }
     await expect(attempt).rejects.toMatchObject({ code: 'ONBOARDING_BILLING_IN_PROGRESS' })
     expect(crear).not.toHaveBeenCalled()
+  })
+  it('🔴 HYBRID: el candado «stripe-obligaciones» va ANTES que el FOR UPDATE de la organización (el orden que la prueba local de B5 copia)', async () => {
+    await correr({ tipo: 'HYBRID', proyecciones: [{ tipo: 'FUNCION', featureCode: 'CFDI' }], reemplaza: [] }).catch(() => undefined)
+    const sentencias = (prismaMock.$queryRaw.mock.calls as unknown[][]).map(c => ({
+      sql: (c[0] as string[]).join('?'),
+      valores: c.slice(1),
+    }))
+    const candado = sentencias.findIndex(x => /pg_try_advisory_xact_lock/.test(x.sql) && x.valores.includes('stripe-obligaciones:cven1'))
+    const organizacion = sentencias.findIndex(x => /"Organization"[\s\S]*FOR UPDATE OF o/.test(x.sql))
+    // Si cambia, cámbialo también en `tests/integration/onboarding/pruebaLocal.integration.test.ts` (aceptacionHibrida) y revisa el
+    // orden de candados de `empezarPruebaLocal` (obligaciones → organización): al revés habría deadlock.
+    expect(candado).toBe(0)
+    expect(organizacion).toBe(1)
   })
   it('blocks legacy checkouts too when a transferred customer balance has been reversed', async () => {
     prismaMock.hybridCreditAllocation.findFirst.mockResolvedValue({ id: 'credit' } as never)
@@ -352,7 +365,22 @@ describe('hybrid durable admission alongside legacy checkout', () => {
   it('passes the lock transaction and observed inventory to a new durable acceptance callback', async () => {
     prismaMock.hybridPurchase.findFirst.mockResolvedValue(null)
     await correr()
-    expect(crear).toHaveBeenCalledWith(prismaMock, expect.objectContaining({ vivas: [] }))
+    // C1 (r19 #2): y, como tercer argumento, la marca del negocio que leyó la barrera.
+    expect(crear).toHaveBeenCalledWith(prismaMock, expect.objectContaining({ vivas: [] }), false)
+  })
+
+  it('(r20 #3, Astra 4) un paquete con tarjeta que trae Inventario y la dueña compra Premium en «Tu plan»: 409 PLAN_ABSORBE_SUELTA con el texto de B, sin crear nada', async () => {
+    mockInventario.mockResolvedValue({
+      vivas: [{ subscriptionId: 'sub_paq', proyecciones: [{ tipo: 'PAQUETE', featureCodes: ['INVENTORY_TRACKING'] }] }],
+      detalle: {},
+      conCambiosProgramados: [],
+    })
+    await expect(correr({ tipo: 'PLAN', tier: 'PREMIUM' })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PLAN_ABSORBE_SUELTA',
+      message: 'Ese plan incluye una función que ya pagas por separado. Escríbenos para hacer el cambio sin cobrarte dos veces.',
+    })
+    expect(crear).not.toHaveBeenCalled()
   })
 
   describe('Task 12a · lo que trae el plan que se compra es la VIGENTE', () => {
@@ -360,15 +388,15 @@ describe('hybrid durable admission alongside legacy checkout', () => {
     const V3: Repartos = {
       vigente: 3,
       versiones: [
-        { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
+        { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
         {
           numero: 3,
           publicadaEn: new Date('2026-11-01T00:00:00Z'),
-          reparto: {
+          ...funcionesClasicas({
             FREE: [],
             PRO: [...REPARTO_V1.PRO.filter(c => c !== 'PROMOTIONS'), 'INVENTORY_TRACKING'],
             PREMIUM: REPARTO_V1.PREMIUM,
-          },
+          }),
         },
       ],
     }
@@ -439,6 +467,142 @@ describe('hybrid durable admission alongside legacy checkout', () => {
       expect(mockListSessions).not.toHaveBeenCalled()
       expect(mockExpire).not.toHaveBeenCalled()
       expect(crear).not.toHaveBeenCalled()
+    })
+  })
+})
+
+describe('Planes libres B4 (E10): nada clásico se vende encima de una obligación local', () => {
+  const DIA = 86_400_000
+  const prueba = { tipo: 'PRUEBA', endsAt: new Date(Date.now() + 20 * DIA), endedAt: null }
+  const yaTerminoSuAlta = { onboardingCompletedAt: new Date(), onboardingProgress: null }
+  // D8 parada 10 (a): la marca del negocio (la pone quien crea un contrato nuevo) viaja en la lectura del alta, que ya se hacía.
+  const marcado = (conContratosNuevos: boolean, organization: object = yaTerminoSuAlta) =>
+    prismaMock.venue.findUnique.mockResolvedValue({ conContratosNuevos, organization } as never)
+  beforeEach(() => marcado(true))
+  afterEach(() => prismaMock.contratoLocal.findMany.mockReset().mockResolvedValue([] as never))
+
+  it('🔴 sin la marca (hoy, todos): ni una consulta de contratos, como develop', async () => {
+    marcado(false)
+    await expect(correr()).resolves.toBe('https://checkout.stripe.com/c/pay/cs_nueva')
+    await expect(correr({ tipo: 'HYBRID', proyecciones: [{ tipo: 'PLAN', tier: 'PRO', featureCodes: [] }], reemplaza: [] })).resolves.toBe(
+      'https://checkout.stripe.com/c/pay/cs_nueva',
+    )
+    expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+  })
+
+  // Codex b1b r30 #2: la consulta de contratos iba ANTES de mirar el plazo del alta; si vencía en ese instante, se cerraba la liga.
+  it('🔴 con el alta confirmando su pago → su 409 de siempre, antes de preguntar por contratos y sin cerrar la liga', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba] as never)
+    marcado(true, {
+      onboardingCompletedAt: null,
+      onboardingProgress: {
+        completedAt: null,
+        planActivationStatus: 'IN_PROGRESS',
+        planActivationLeaseUntil: new Date(Date.now() + 60_000),
+      },
+    })
+    await expect(correr()).rejects.toMatchObject({ statusCode: 409, code: 'ONBOARDING_BILLING_IN_PROGRESS' })
+    expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+    expect(mockListSessions).not.toHaveBeenCalled()
+    expect(mockExpire).not.toHaveBeenCalled()
+  })
+
+  it('Checkout clásico de plan con una PRUEBA local → 409 PLAN_LOCAL_VIGENTE, sin tocar Stripe', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba] as never)
+    await expect(correr()).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_LOCAL_VIGENTE' })
+    expect(mockListSessions).not.toHaveBeenCalled()
+    expect(mockInventario).not.toHaveBeenCalled()
+    expect(crear).not.toHaveBeenCalled()
+  })
+
+  it('PREPAGO local + un cambio de plan clásico (aunque una fila PLAN_PREMIUM gane hoy) → 409; se lee bajo el candado', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([{ ...prueba, tipo: 'PREPAGO' }] as never)
+    await expect(correr({ tipo: 'CAMBIO_DE_PLAN', subscriptionId: 'sub_1', tierDestino: 'PREMIUM' })).rejects.toMatchObject({
+      code: 'PLAN_LOCAL_VIGENTE',
+    })
+    expect(prismaMock.contratoLocal.findMany.mock.invocationCallOrder[0]).toBeGreaterThan(prismaMock.$queryRaw.mock.invocationCallOrder[0])
+    expect(prismaMock.contratoLocal.findMany.mock.calls[0][0]).toMatchObject({ where: { venueId: 'cven1' } })
+  })
+
+  it('una compra HÍBRIDA sin plan (sólo funciones) con una PRUEBA local sí pasa (no pregunta por contratos locales)', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba] as never)
+    await expect(correr({ tipo: 'HYBRID', proyecciones: [], reemplaza: [] })).resolves.toBe('https://checkout.stripe.com/c/pay/cs_nueva')
+    expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+  })
+
+  // D8 (Astra #9, el sentido inverso): una línea de PLAN por tier (una campaña híbrida) no se vende encima de una obligación local.
+  it('🔴 una compra HÍBRIDA con una línea de PLAN y una PRUEBA local → 409 PLAN_LOCAL_VIGENTE, sin tocar Stripe', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba] as never)
+    await expect(
+      correr({ tipo: 'HYBRID', proyecciones: [{ tipo: 'PLAN', tier: 'PRO', featureCodes: [] }], reemplaza: [] }),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_LOCAL_VIGENTE' })
+    expect(mockListSessions).not.toHaveBeenCalled()
+    expect(crear).not.toHaveBeenCalled()
+  })
+
+  // E2 (R31): la línea de un plan v2 (por su id, sin tier) es justo cómo se sale de la prueba con tarjeta. Qué se cobra hoy encima de
+  // un contrato local lo decide `exigirQueSeCobreHoy` de la compra (con la tx, bajo el candado), no este 409 de los caminos clásicos.
+  it('una compra HÍBRIDA con la línea de un plan v2 (planId, sin tier) y una PRUEBA local pasa a crear', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba] as never)
+    await expect(
+      correr({
+        tipo: 'HYBRID',
+        proyecciones: [{ tipo: 'PLAN', tier: null, planId: 'PRO', featureCodes: [] }],
+        reemplaza: [],
+      }),
+    ).resolves.toBe('https://checkout.stripe.com/c/pay/cs_nueva')
+    expect(crear).toHaveBeenCalledTimes(1)
+    expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+  })
+
+  it('REGRESIÓN: la misma compra HÍBRIDA con plan, sin contratos locales (hoy), crea igual que antes', async () => {
+    await expect(correr({ tipo: 'HYBRID', proyecciones: [{ tipo: 'PLAN', tier: 'PRO', featureCodes: [] }], reemplaza: [] })).resolves.toBe(
+      'https://checkout.stripe.com/c/pay/cs_nueva',
+    )
+  })
+
+  it('sin contratos locales, el Checkout clásico crea igual que antes', async () => {
+    await expect(correr()).resolves.toBe('https://checkout.stripe.com/c/pay/cs_nueva')
+    expect(crear).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('C1: la marca para quien crea y leer Stripe sin vencer compras', () => {
+  it('(r19 #2) crear recibe la marca que la barrera ya leyó, sin otra consulta del negocio', async () => {
+    const hibrida = { tipo: 'HYBRID' as const, proyecciones: [{ tipo: 'FUNCION' as const, featureCode: 'CFDI' }], reemplaza: [] }
+    await correr(hibrida)
+    expect(crear).toHaveBeenLastCalledWith(prismaMock, expect.anything(), false)
+    const lecturas = prismaMock.venue.findUnique.mock.calls.length
+
+    prismaMock.venue.findUnique.mockResolvedValue({
+      conContratosNuevos: true,
+      organization: { onboardingCompletedAt: new Date(), onboardingProgress: { completedAt: new Date(), planActivationStatus: 'ACTIVE' } },
+    } as never)
+    await correr(hibrida)
+    expect(crear).toHaveBeenLastCalledWith(prismaMock, expect.anything(), true)
+    expect(prismaMock.venue.findUnique.mock.calls.length).toBe(lecturas * 2)
+  })
+
+  it('hayConfirmacionesAbiertas: sólo cuenta las que `cuales` reconoce y nunca vence nada', async () => {
+    mockListSessions.mockResolvedValue({ data: [{ id: 'cs_funcion', metadata: { kind: 'HYBRID' } }], has_more: false })
+    await expect(hayConfirmacionesAbiertas('cus_1', () => undefined, esDePlan)).resolves.toBe(false)
+    mockListSessions.mockResolvedValue({
+      data: [
+        { id: 'cs_funcion', metadata: { kind: 'HYBRID' } },
+        { id: 'cs_plan', metadata: { kind: 'PLAN_CHECKOUT' } },
+      ],
+      has_more: false,
+    })
+    await expect(hayConfirmacionesAbiertas('cus_1', () => undefined, esDePlan)).resolves.toBe(true)
+    expect(mockListSessions).toHaveBeenCalledWith(expect.objectContaining({ customer: 'cus_1', status: 'open' }), expect.anything())
+    expect(mockExpire).not.toHaveBeenCalled()
+  })
+
+  it('hayConfirmacionesAbiertas: una lista que no cabe en una página es 503, nunca «no hay»', async () => {
+    mockListSessions.mockResolvedValue({ data: [], has_more: true })
+    await expect(hayConfirmacionesAbiertas('cus_1', () => undefined, esDePlan)).rejects.toMatchObject({
+      statusCode: 503,
+      code: 'OBLIGATIONS_UNVERIFIED',
     })
   })
 })

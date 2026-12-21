@@ -89,6 +89,22 @@ describe('addItemsToOrder — comanda de pantalla por ronda', () => {
     expect(ks[0].items).toHaveLength(1)
   })
 
+  it('🔴 D3 (Codex r14 #3): si el servidor se reinició antes de armar la comanda, la réplica de la cola la arma', async () => {
+    const o = await cuentaDeMesa()
+    const ronda = [{ productId: taco, quantity: 2, externalId: 'sync:rk-reinicio:0' } as any]
+    await addItemsToOrder(venueId, o.id, ronda, await version(o.id), true)
+    // El reinicio entre el commit de la ronda y el armado: la marca puesta y la comanda sin armar.
+    await prisma.kdsOrder.deleteMany({ where: { orderId: o.id } })
+    await prisma.order.update({ where: { id: o.id }, data: { kitchenPendingAt: new Date() } })
+    const v = await version(o.id)
+    await addItemsToOrder(venueId, o.id, ronda, v, true)
+    // La réplica no trae nada nuevo: no toca la cuenta, pero la cocina recibe su comanda sin esperar al barrido.
+    expect(await version(o.id)).toBe(v)
+    const ks = await comandas(o.id)
+    expect(ks).toHaveLength(1)
+    expect(ks[0].items.map(i => [i.productName, i.quantity])).toEqual([['Taco', 2]])
+  })
+
   it('dos rondas distintas ⇒ dos comandas', async () => {
     const o = await cuentaDeMesa()
     await addItemsToOrder(venueId, o.id, [{ productId: taco, quantity: 1, externalId: 'sync:rk-3:0' } as any], await version(o.id), true)

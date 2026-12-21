@@ -19,6 +19,7 @@ import {
 } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { aiInput } from '@tests/__helpers__/supportAiInput'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import logger from '@/config/logger'
 import { DEFAULT_PERMISSIONS, expandWildcards, resolvePermissions } from '@/lib/permissions'
 import { legacyPool } from '@/services/legacy/legacyPool'
@@ -116,6 +117,22 @@ function deniedFor(role: StaffRole, keep: string[]): string[] {
   const defaults = DEFAULT_PERMISSIONS[role] ?? []
   const all = new Set([...defaults, ...resolvePermissions(defaults)])
   return [...new Set([...all, ...expandWildcards([...all])])].filter(p => !keep.includes(p))
+}
+
+/**
+ * El permiso de la B es «de hoy» (el día de calendario de la sucursal) y lo sembrado cae en la ventana de hoy (la de calendario o la del
+ * día de negocio, 4:00 a. m.): una prueba que cruce uno de esos cambios a media corrida sale roja sin que nada esté mal (hz:96265c93:D7).
+ */
+export function cambiaElDiaEn(ms: number, now = Date.now()): boolean {
+  const dias = (t: number) =>
+    ['America/Mexico_City', 'America/Cancun']
+      .flatMap(timezone => [venueDayKey(new Date(t), timezone), businessTodayBounds({ timezone, now: new Date(t) }).from.getTime()])
+      .join()
+  return dias(now) !== dias(now + ms)
+}
+/** Antes de cada prueba: si el cambio de día está encima, se espera a que pase (20 s bastan para una prueba y caben en su tiempo límite). */
+export async function esperarElCambioDeDia(): Promise<void> {
+  while (cambiaElDiaEn(20_000)) await new Promise(resolve => setTimeout(resolve, 1_000))
 }
 
 /** Persona MANAGER en sus tres sucursales, con su StaffOrganization MEMBER activa y vínculo vigente; prende soporte, híbrido y B. */
@@ -259,13 +276,14 @@ export async function seedDataFixture(tag: string): Promise<DataFixture> {
           await prisma.staffVenue.update({ where: { staffId_venueId: { staffId, venueId } }, data: { permissionSetId: set.id } })
         } else {
           await prisma.venueRolePermission.create({
-            data: { venueId, role, permissions, deniedPermissions: deniedFor(role, permissions), modifiedBy: staffId },
+            data: { venueId, role, ...listaExacta(role, permissions, deniedFor(role, permissions)), modifiedBy: staffId },
           })
         }
       }
       await setFeatures(features)
     },
     async reset() {
+      await esperarElCambioDeDia()
       await clearSupport()
       await clearPermissions()
       await prisma.staff.update({ where: { id: staffId }, data: { active: true, lastPasswordReset: null, sessionsRevokedAt: null } })

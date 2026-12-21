@@ -10,7 +10,16 @@ import {
 
 import logger from '@/config/logger'
 import AppError, { BadRequestError, ConflictError } from '@/errors/AppError'
-import { CANCELLED_ELSEWHERE, OPEN_ONLINE_STATUSES } from '@/services/online-ordering/constants'
+import {
+  CANCELLED_ELSEWHERE,
+  MAX_CART_LINES,
+  OPEN_ONLINE_STATUSES,
+  estadoDeFolioPagado,
+  tienePreparables,
+  type FolioCambiado,
+} from '@/services/online-ordering/constants'
+import { abrirCasos } from '@/services/moneyCases/abrirCasos'
+import { CON_PAQUETE } from './baseSinPaqueteTx'
 import { FOLIO_PAID_STATUSES, claseDeEstado, estadoAlRecibirDinero, impuestoQueSeCobraAparte } from './orderBalance'
 import { lockExistingOrderForPayment } from './paymentShiftClaim'
 import { bloquearVentaParaLiga } from './ligaDeClienteEnVenta'
@@ -134,7 +143,7 @@ export function assertLlaveEsEsteCobro(
   assertIdempotentPaymentOrder(payment, orderId)
   if (!esCobroCompletadoDeLaOrden(payment, orderId)) {
     throw new ConflictError(
-      'La idempotencyKey ya pertenece a otra operación de esta orden (un intento fallido o una devolución). Genera una llave nueva para este cobro.',
+      'La idempotencyKey ya pertenece a otra operación de esta orden (un intento fallido o un reembolso). Genera una llave nueva para este cobro.',
       'IDEMPOTENCY_KEY_REUSED',
     )
   }
@@ -212,10 +221,45 @@ const LO_QUE_LEE_LA_CONCILIACION = {
   taxAmount: true,
   // Tienda híbrida (T9): un folio (`requiresAcceptance:false`) saldado tarde va a «Por entregar», no a «Entregado».
   onlineOrder: { select: { id: true, status: true, requiresAcceptance: true } },
+  // hz:433063d4:D18: ¿trae paquete? En esta misma consulta; sus renglones sólo los lee `conciliarPedidoEnLinea` si trae.
+  _count: CON_PAQUETE,
   // S9 (P2-5): la cortesía que dejó la anulación de un folio (su beneficio ya regresó a la clienta), para el aviso al gerente. Son las
   // filas de UNA cuenta con ese motivo exacto: una o dos en una venta real.
   orderDiscounts: { where: { isComp: true, compReason: MOTIVO_BENEFICIO_REGRESADO }, select: { amount: true } },
 } satisfies Prisma.OrderSelect
+
+/**
+ * hz:e1c9f36f:D3 · Caso de dinero: entró dinero de una cita que ya tenía OTRA cuenta (o un anticipo en línea sin aplicar), así que el
+ * servicio pudo cobrarse dos veces. Dos orígenes: una venta sin red ya cobrada que se rechaza (no nace) y dinero tardío que revive una
+ * cuenta cancelada de la cita.
+ */
+export const CATEGORIA_DINERO_DE_CITA_CON_CUENTA = 'MONEY_ON_APPOINTMENT_WITH_ANOTHER_ORDER'
+/** hz:539f3754:D1 · Venta de la cola sin red con un carrito armado para otras personas que las de la reserva de hoy. */
+export const CATEGORIA_DINERO_DE_CITA_CON_OTRAS_PERSONAS = 'MONEY_ON_APPOINTMENT_PARTY_SIZE_CHANGED'
+
+/**
+ * hz:e1c9f36f:D3 · La base deja UNA cuenta por reserva, viva o unida a otra (`Order_reservationId_alive_or_merged_key`). Si la cita de
+ * esta cancelada ya tiene la suya, revivir ésta choca y el dinero ya capturado se quedaría sin registrar: revive sin su liga a la cita, y
+ * la bitácora guarda de cuál se soltó. `null` = conserva la suya. Sin candado de la reserva: si la otra cuenta nace en ese mismo
+ * instante, el choque revierte este intento y el reenvío del mismo cobro ya la ve (en la cola es RETRY: `esErrorTransitorio`).
+ */
+async function citaQueYaTieneOtraCuenta(
+  tx: Pick<Prisma.TransactionClient, 'order'>,
+  a: { venueId: string; orderId: string },
+): Promise<{ reservaSoltada: string; cuentaDeLaReserva: string } | null> {
+  const mia = await tx.order.findFirst({ where: { id: a.orderId, venueId: a.venueId }, select: { reservationId: true } })
+  if (!mia?.reservationId) return null
+  const otra = await tx.order.findFirst({
+    where: {
+      venueId: a.venueId,
+      reservationId: mia.reservationId,
+      id: { not: a.orderId },
+      OR: [{ status: { notIn: ['CANCELLED', 'DELETED'] } }, { mergedIntoOrderId: { not: null } }],
+    },
+    select: { id: true },
+  })
+  return otra ? { reservaSoltada: mia.reservationId, cuentaDeLaReserva: otra.id } : null
+}
 
 /**
  * Dinero YA capturado sobre una cancelada ⇒ la saca de CANCELADA según `estadoParaCobrar`, bajo el candado de la orden de quien
@@ -225,7 +269,10 @@ const LO_QUE_LEE_LA_CONCILIACION = {
  * La firma y el retorno no cambian (Codex plan r1 #13: la TPV usa el retorno como estado).
  */
 export async function reabrirSiRecibeDinero(
-  tx: Pick<Prisma.TransactionClient, 'order' | 'activityLog' | 'onlineOrder' | 'staffVenue' | 'notification'>,
+  tx: Pick<
+    Prisma.TransactionClient,
+    'order' | 'orderItem' | 'activityLog' | 'onlineOrder' | 'staffVenue' | 'notification' | 'moneyAnomaly'
+  >,
   a: {
     venueId: string
     orderId: string
@@ -239,14 +286,21 @@ export async function reabrirSiRecibeDinero(
     paymentId?: string | null
     idempotencyKey?: string | null
     staffId?: string | null
+    /**
+     * hz:433063d4:D18: un objeto que quien cobra pasa VACÍO; si la reapertura deja un folio sólo de paquetes «Entregado» lo llena, y
+     * quien cobra lo publica DESPUÉS del commit (`publicarFolioCambiado`). El retorno no cambia.
+     */
+    folioCambiado?: FolioCambiado
   },
 ): Promise<OrderStatus> {
+  if (a.folioCambiado) a.folioCambiado.estado = undefined // un reintento de la transacción vuelve a decidir; nada sobrevive de un intento revertido
   const estado = estadoParaCobrar(a, a.cobrado, a.cubreComoCancelada)
   if (estado === a.status) return estado
+  const soltada = await citaQueYaTieneOtraCuenta(tx, a)
   // La MISMA escritura trae lo que el pedido en línea necesita (sin otra lectura para las cuentas que no son web).
   const reabierta = await tx.order.update({
     where: { id: a.orderId, venueId: a.venueId },
-    data: { status: estado },
+    data: { status: estado, ...(soltada && { reservationId: null }) },
     select: LO_QUE_LEE_LA_CONCILIACION,
   })
   const datos = {
@@ -257,6 +311,7 @@ export async function reabrirSiRecibeDinero(
     paymentId: a.paymentId ?? null,
     idempotencyKey: a.idempotencyKey ?? null,
     cobrado: new Prisma.Decimal(a.cobrado).toFixed(2),
+    ...soltada,
   }
   await tx.activityLog.create({
     data: {
@@ -268,6 +323,22 @@ export async function reabrirSiRecibeDinero(
       data: datos,
     },
   })
+  // hz:e1c9f36f:D3 (Codex r3 #1, #6, #8): el dinero se registra, pero el servicio de la cita quedó en dos cuentas. Con el MISMO `tx`
+  // se abre un caso para que una persona revise si se pagó en las dos y, si es así, devuelva una.
+  if (soltada)
+    await abrirCasos(tx, [
+      {
+        category: CATEGORIA_DINERO_DE_CITA_CON_CUENTA,
+        key: `cita-soltada:${a.orderId}`,
+        venueId: a.venueId,
+        amount: datos.cobrado,
+        reservationId: soltada.reservaSoltada,
+        expectedState: {
+          motivo: `Entró dinero de la cuenta ${reabierta.orderNumber}, que estaba cancelada, y su cita ya tiene otra cuenta: revisa si se cobró dos veces.`,
+        },
+        observedState: { orderId: a.orderId, ...datos },
+      },
+    ])
   logger.warn('🔁 [Cobro capturado] una cuenta CANCELADA recibió dinero ya cobrado y se reabrió', {
     venueId: a.venueId,
     orderId: a.orderId,
@@ -290,7 +361,7 @@ export async function reabrirSiRecibeDinero(
  * llega uno con IVA aparte, «cubre como cancelada» no prueba que cubra viva y el pedido no se completa (se reporta igual).
  */
 async function conciliarPedidoEnLinea(
-  tx: Pick<Prisma.TransactionClient, 'activityLog' | 'onlineOrder' | 'staffVenue' | 'notification'>,
+  tx: Pick<Prisma.TransactionClient, 'activityLog' | 'onlineOrder' | 'orderItem' | 'staffVenue' | 'notification'>,
   a: Parameters<typeof reabrirSiRecibeDinero>[1],
   estado: OrderStatus,
   cuenta: {
@@ -299,6 +370,7 @@ async function conciliarPedidoEnLinea(
     taxAmount: Prisma.Decimal | null
     onlineOrder: { id: string; status: OnlineOrderStatus; requiresAcceptance?: boolean } | null
     orderDiscounts?: Array<{ amount: Prisma.Decimal }>
+    _count: { items: number }
   },
 ): Promise<void> {
   const pedido = cuenta.onlineOrder
@@ -319,6 +391,13 @@ async function conciliarPedidoEnLinea(
   // cobrable ni imprimible en la cocina (`printClaim.service.ts`). Si ya estaba cancelado, no se toca. Un folio que sólo abona sigue
   // cerrado: cuando otro cobro salde la cuenta, `syncPaidClosedFolios` lo pasa a «Por entregar».
   const esFolio = pedido.requiresAcceptance === false
+  // hz:433063d4:D18: «Por entregar» o, si nada se prepara (sólo paquetes), «Entregado». Sin renglón de paquete: `ACCEPTED`, como siempre, y
+  // sin leer sus renglones.
+  const items =
+    esFolio && saldada && cuenta._count?.items !== 0
+      ? await tx.orderItem.findMany({ where: { orderId: a.orderId }, select: { creditPackId: true }, take: 2 * MAX_CART_LINES })
+      : []
+  const estadoDelFolio = estadoDeFolioPagado(items)
   const NO_LO_MUEVE_EL_DINERO: OnlineOrderStatus[] = [
     OnlineOrderStatus.ACCEPTED,
     OnlineOrderStatus.READY,
@@ -339,7 +418,7 @@ async function conciliarPedidoEnLinea(
       ? {
           puedeSalirDe: s => !NO_LO_MUEVE_EL_DINERO.includes(s),
           donde: { requiresAcceptance: false },
-          data: { status: OnlineOrderStatus.ACCEPTED, acceptedAt: ahora },
+          data: { status: estadoDelFolio, acceptedAt: ahora, ...(tienePreparables(items) ? {} : { completedAt: ahora }) },
         }
       : {
           puedeSalirDe: s => s !== OnlineOrderStatus.COMPLETED,
@@ -355,6 +434,10 @@ async function conciliarPedidoEnLinea(
     const cas = await tx.onlineOrder.updateMany({ where: { id: pedido.id, status: pedido.status, ...destino.donde }, data: destino.data })
     if (cas.count === 1) {
       estadoFinal = destino.data.status
+      if (esFolio && saldada && a.folioCambiado && !tienePreparables(items)) {
+        a.folioCambiado.estado = estadoFinal
+        a.folioCambiado.orderNumber = cuenta.orderNumber
+      }
     } else {
       const releido = await tx.onlineOrder.findUnique({ where: { orderId: a.orderId }, select: { id: true, status: true } })
       if (releido) {
@@ -365,7 +448,13 @@ async function conciliarPedidoEnLinea(
             where: { id: releido.id, status: releido.status, ...destino.donde },
             data: destino.data,
           })
-          if (otraVez.count === 1) estadoFinal = destino.data.status
+          if (otraVez.count === 1) {
+            estadoFinal = destino.data.status
+            if (esFolio && saldada && a.folioCambiado && !tienePreparables(items)) {
+              a.folioCambiado.estado = estadoFinal
+              a.folioCambiado.orderNumber = cuenta.orderNumber
+            }
+          }
         }
       }
       if (estadoFinal !== destino.data.status && destino.puedeSalirDe(estadoFinal)) {
@@ -591,7 +680,13 @@ export async function cobradoATiempoEnTx(
 export async function revivirFolioSaldadoEnTx(
   tx: Pick<Prisma.TransactionClient, 'onlineOrder' | 'order' | 'payment'>,
   a: { venueId: string; orderId: string; ahora: Date; marcarCocina?: boolean },
-): Promise<{ onlineOrderId: string; estadoAnterior: OnlineOrderStatus; acceptedAt: Date; cocina: boolean } | null> {
+): Promise<{
+  onlineOrderId: string
+  estadoAnterior: OnlineOrderStatus
+  acceptedAt: Date
+  cocina: boolean
+  estado: OnlineOrderStatus
+} | null> {
   const pedido = await tx.onlineOrder.findFirst({
     where: { orderId: a.orderId, venueId: a.venueId, requiresAcceptance: false, status: { in: FOLIO_CERRADO } },
     select: {
@@ -602,21 +697,25 @@ export async function revivirFolioSaldadoEnTx(
       cancelledAt: true,
       cancelledBy: true,
       rejectedAt: true,
-      order: { select: { loyaltySaleAt: true } },
+      order: { select: { loyaltySaleAt: true, items: { take: 2 * MAX_CART_LINES, select: { creditPackId: true } } } },
     },
   })
   if (!pedido) return null
+  // hz:433063d4:D18: «Por entregar» o, con un folio sólo de paquetes, «Entregado» (sin cocina). Sin renglón de paquete: como siempre.
+  const items = pedido.order?.items ?? []
+  const estado = estadoDeFolioPagado(items)
   const cas = await tx.onlineOrder.updateMany({
     where: { id: pedido.id, status: pedido.status, requiresAcceptance: false, order: CUENTA_SALDADA },
-    data: { status: OnlineOrderStatus.ACCEPTED, acceptedAt: a.ahora },
+    data: { status: estado, acceptedAt: a.ahora, ...(tienePreparables(items) ? {} : { completedAt: a.ahora }) },
   })
   if (cas.count !== 1) return null
   const cocina =
     a.marcarCocina === true &&
+    tienePreparables(items) &&
     (await cobradoATiempoEnTx(tx, { venueId: a.venueId, orderId: a.orderId, folio: pedido, horaDelCobro: pedido.order?.loyaltySaleAt }))
   // La cuenta ya es saldada y viva (el CAS lo exigió bajo el candado): sólo la marca, que limpia el armado o el barrido.
   if (cocina) await tx.order.updateMany({ where: { id: a.orderId, venueId: a.venueId }, data: { kitchenPendingAt: a.ahora } })
-  return { onlineOrderId: pedido.id, estadoAnterior: pedido.status, acceptedAt: a.ahora, cocina }
+  return { onlineOrderId: pedido.id, estadoAnterior: pedido.status, acceptedAt: a.ahora, cocina, estado }
 }
 
 /**

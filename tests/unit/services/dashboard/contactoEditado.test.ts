@@ -19,6 +19,7 @@ jest.mock('@/services/customer/consent.service', () => ({
 const ficha = (o: Record<string, unknown> = {}) => ({
   id: 'c1',
   venueId: 'v1',
+  active: true,
   email: 'ana@ejemplo.mx',
   phone: '+525512345665',
   marketingConsent: false,
@@ -29,6 +30,9 @@ describe('updateCustomer · marca de contacto cambiado por el personal', () => {
   beforeEach(() => {
     prismaMock.customer.findFirst.mockResolvedValueOnce(ficha() as any).mockResolvedValue(null)
     prismaMock.customer.update.mockResolvedValue(ficha() as any)
+    // Nadie más con ese teléfono en otro formato; la ficha, al guardar, sigue activa (hz:575c6f3a:D1).
+    prismaMock.$queryRaw.mockImplementation(((sql: TemplateStringsArray) =>
+      Promise.resolve(sql.join('').includes('FOR NO KEY UPDATE') ? [{ active: true }] : [])) as any)
   })
   const dataEscrita = () => (prismaMock.customer.update.mock.calls[0][0] as any).data
 
@@ -85,8 +89,14 @@ describe('updateReservation · marca de contacto cambiado por el personal', () =
     jest.spyOn(slotHold, 'lockReservationForReschedule').mockResolvedValue(bloqueada as any)
     jest.spyOn(staffAssign, 'assertStaffEligibleForPersistedProducts').mockResolvedValue()
     jest.spyOn(calendarOutbox, 'resolveReservationPushTargets').mockResolvedValue([])
-    jest.spyOn(settings, 'getReservationSettings').mockResolvedValue({ scheduling: { slotIntervalMin: 15, capacityMode: 'pacing' }, publicBooking: { showStaffPicker: false } } as any)
-    prismaMock.reservation.findUnique.mockResolvedValue({ guestName: 'Ana', guestPhone: '+525512345665', guestEmail: 'ana@ejemplo.mx' } as any)
+    jest
+      .spyOn(settings, 'getReservationSettings')
+      .mockResolvedValue({ scheduling: { slotIntervalMin: 15, capacityMode: 'pacing' }, publicBooking: { showStaffPicker: false } } as any)
+    prismaMock.reservation.findUnique.mockResolvedValue({
+      guestName: 'Ana',
+      guestPhone: '+525512345665',
+      guestEmail: 'ana@ejemplo.mx',
+    } as any)
     prismaMock.reservation.update.mockResolvedValue({ id: 'r1', classSessionId: null } as any)
     prismaMock.creditTransaction.findMany.mockResolvedValue([])
   })

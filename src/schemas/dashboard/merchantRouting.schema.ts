@@ -117,7 +117,7 @@ export const upsertMerchantRoutingRuleSchema = z.object({
       conditions: merchantRoutingConditionsSchema,
     })
     .strict(),
-  params: z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough(),
+  params: z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough(),
   query: z.object({}).passthrough().optional(),
 })
 
@@ -126,7 +126,7 @@ export const deleteMerchantRoutingRuleSchema = z.object({
   body: z.object({}).passthrough().optional(),
   params: z
     .object({
-      venueId: z.string().min(1, 'El venue es requerido'),
+      venueId: z.string().min(1, 'La sucursal es requerida'),
       merchantAccountId: z.string().min(1, 'El merchant es requerido'),
     })
     .passthrough(),
@@ -153,7 +153,7 @@ export const merchantEligibilityRequestSchema = z.object({
     .refine(b => (b.lat === undefined) === (b.lng === undefined), {
       message: 'Latitud y longitud deben enviarse juntas',
     }),
-  params: z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough(),
+  params: z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough(),
   query: z.object({}).passthrough().optional(),
 })
 

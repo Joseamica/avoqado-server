@@ -51,6 +51,7 @@ import {
   fakeCapability,
   fakeSupportAi,
   fixtureGuide,
+  cambiaElDiaEn,
   seedDataFixture,
   spyLogger,
   spyQueries,
@@ -259,6 +260,14 @@ async function poisonProblems(fx: CapabilityFixture, f: DataFixture, answer: Ans
 }
 
 describe('the catalog', () => {
+  // hz:96265c93:D7 · horas de México (UTC−6): el permiso cambia a las 00:00 (Cancún a las 23:00) y la ventana del día de negocio a las 4:00 (3:00)
+  it.each<[string, boolean]>([
+    ['2026-12-15T23:59:50-06:00', true],
+    ['2026-12-16T03:59:50-06:00', true],
+    ['2026-12-15T22:59:50-06:00', true],
+    ['2026-12-16T00:00:01-06:00', false],
+    ['2026-12-16T13:00:00-06:00', false],
+  ])('the fixture waits out a change of day: %s → %s', (at, expected) => expect(cambiaElDiaEn(20_000, Date.parse(at))).toBe(expected))
   it('no gate with an activationKey, no capability without permissions, every key is its own', () =>
     expect(catalogFenceProblems(DATA_CAPABILITIES)).toEqual([]))
   it('the fence has teeth', () =>

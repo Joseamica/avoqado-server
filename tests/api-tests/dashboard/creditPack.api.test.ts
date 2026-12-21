@@ -313,7 +313,7 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
       const res = await api().post(BASE).set('Authorization', `Bearer ${token}`).send({ name: 'Pack', price: 100, items: [] })
       expect(res.status).toBe(400)
       expect(res.body).toHaveProperty('message')
-      expect(res.body.message).toMatch(/item/i)
+      expect(res.body.message).toMatch(/producto/i)
     })
 
     it('should return 400 when price is negative', async () => {
@@ -552,7 +552,7 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
       const res = await api().patch(`${BASE}/${PACK_ID}`).set('Authorization', `Bearer ${token}`).send({ items: [] })
       expect(res.status).toBe(400)
       expect(res.body).toHaveProperty('message')
-      expect(res.body.message).toMatch(/item/i)
+      expect(res.body.message).toMatch(/producto/i)
     })
 
     it('should return 400 when items have quantity 0 on update', async () => {
@@ -1273,16 +1273,18 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
   describe('SUPERADMIN role bypass', () => {
     it('should grant access to GET /credit-packs for SUPERADMIN via DB lookup', async () => {
       // SUPERADMIN is detected via prisma.staffVenue.findFirst returning a record
-      prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-superadmin' })
+      // hz:89b928ef:D1: clearCustomPermissions() deja staffVenue.findFirst en null; va ANTES, o la base dice «ya no es SUPERADMIN» (401).
       clearCustomPermissions()
+      prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-superadmin' })
       const token = makeToken('SUPERADMIN')
       const res = await api().get(BASE).set('Authorization', `Bearer ${token}`)
       expect(res.status).toBe(200)
     })
 
     it('should grant access to POST /credit-packs for SUPERADMIN via DB lookup', async () => {
-      prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-superadmin' })
+      // hz:89b928ef:D1: clearCustomPermissions() deja staffVenue.findFirst en null; va ANTES, o la base dice «ya no es SUPERADMIN» (401).
       clearCustomPermissions()
+      prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-superadmin' })
       const token = makeToken('SUPERADMIN')
       const res = await api()
         .post(BASE)
@@ -1296,8 +1298,9 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
     })
 
     it('should grant access to DELETE /credit-packs/:packId for SUPERADMIN via DB lookup', async () => {
-      prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-superadmin' })
+      // hz:89b928ef:D1: clearCustomPermissions() deja staffVenue.findFirst en null; va ANTES, o la base dice «ya no es SUPERADMIN» (401).
       clearCustomPermissions()
+      prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-superadmin' })
       const token = makeToken('SUPERADMIN')
       const res = await api().delete(`${BASE}/${PACK_ID}`).set('Authorization', `Bearer ${token}`)
       expect(res.status).toBe(204)

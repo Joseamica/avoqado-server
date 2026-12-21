@@ -24,7 +24,8 @@ type Suelto = { productId: string; quantity: number; modifierIds?: string[] }
 /**
  * Desde D14 (hz:ddfcd1d0:D14; founder, 2-dic: «Sí, que reste») la LIQUIDACIÓN de una venta ya cobrada resta el insumo aunque no
  * alcance y lo deja en negativo, y el freno al armar dice lo mismo antes de cobrar (Codex D14 r4 #2): las filas de insumo corto se
- * arman. Sólo frena un apartado de insumo guardado en 0.000 (no deja movimiento) y lo de por piezas. `liquidarDesdeD14` queda para
+ * arman. Desde D16 (hz:ddfcd1d0:D16; founder, «aviso») lo de por piezas tampoco frena: se resta y queda en negativo. Sólo frena un
+ * apartado de insumo guardado en 0.000 (no deja movimiento) y una fila de inventario que no existe. `liquidarDesdeD14` queda para
  * una fila cuyo resultado al liquidar sea distinto al de armar.
  */
 type Escena = {
@@ -37,14 +38,6 @@ type Escena = {
 }
 type Caso = { nombre: string; sinApartado?: boolean; preparar: (tag: string) => Promise<Escena> }
 
-const libre = (label: string, disponible: string, requerida: string): Resultado => ({
-  code: 'AREA_TICKET_INSUFFICIENT_STOCK',
-  message: `No hay existencia libre suficiente de "${label}". Disponible: ${disponible}; requerida: ${requerida}.`,
-})
-const RESERVA_SIN_EXISTENCIA: Resultado = {
-  code: 'AREA_TICKET_INVENTORY_FINALIZATION_FAILED',
-  message: 'La existencia reservada ya no está disponible.',
-}
 const RESERVA_SIN_LOTES: Resultado = {
   code: 'AREA_TICKET_INVENTORY_FINALIZATION_FAILED',
   message: 'Los lotes FIFO no cubren la reserva del vale.',
@@ -313,7 +306,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
           vales: [{ productId: jamonId, quantity: '1' }],
           sueltos: [{ productId: papas, quantity: 2 }],
           malo: async () => void (await fijarExistencia(papas, '1')),
-          armar: libre(`Papas ${tag}`, '1.000', '2.000'),
+          armar: { ok: true }, // D16: lo de por piezas se resta en negativo; ni la liquidación ni el freno al armar lo frenan
         }
       },
     },
@@ -354,7 +347,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
           vales: [{ productId: jamonId, quantity: '1' }],
           sueltos: [{ productId: papas, quantity: 2 }],
           malo: async () => void (await fijarExistencia(papas, '3')),
-          armar: libre(`Papas ajenas ${tag}`, '1.000', '2.000'),
+          armar: { ok: true }, // D16: lo de por piezas se resta en negativo; ni la liquidación ni el freno al armar lo frenan
         }
       },
     },
@@ -381,7 +374,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
           vales: [{ productId: papas, quantity: '2' }],
           sueltos: [],
           malo: async () => void (await fijarExistencia(papas, '1')),
-          armar: RESERVA_SIN_EXISTENCIA,
+          armar: { ok: true }, // D16: lo de por piezas se resta en negativo; ni la liquidación ni el freno al armar lo frenan
         }
       },
     },
@@ -486,8 +479,8 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
             await fijarExistencia(papas, '1')
             await fijarLotes(queso, '50')
           },
-          // D14: el apartado del queso se resta aunque sus lotes no alcancen; lo que frena (armar y liquidar) son las papas.
-          armar: libre(`Papas dobles ${tag}`, '1.000', '2.000'),
+          // D14 (queso) y D16 (papas): los dos se restan aunque no alcancen; nada frena.
+          armar: { ok: true },
         }
       },
     },
@@ -500,7 +493,7 @@ describe('Vales V7 — D5: el freno al armar nunca es falso (si armar rechaza, l
           vales: [{ productId: papas, quantity: '2' }],
           sueltos: [],
           malo: async () => void (await fijarExistencia(papas, '1')),
-          armar: libre(`Papas sin apartado ${tag}`, '1.000', '2.000'),
+          armar: { ok: true }, // D16: lo de por piezas se resta en negativo; ni la liquidación ni el freno al armar lo frenan
         }
       },
     },

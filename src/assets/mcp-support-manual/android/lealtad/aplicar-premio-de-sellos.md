@@ -27,7 +27,7 @@ keywords:
 
 ## Antes de empezar
 
-Es en *Cobrar*, con la venta en el carrito. El cliente enseña la tarjeta digital de sellos de su celular. Al escanearla, la venta queda ligada a ese cliente y, al cobrar, la compra le suma su sello (salvo que el negocio limite los sellos por día y ya haya llegado a su tope). El premio necesita internet.
+Es en *Cobrar*, con la venta en el carrito. El cliente enseña la tarjeta digital de sellos de su celular. Al escanearla, la venta queda ligada a ese cliente y, al cobrar, la compra le suma su sello (salvo que el negocio limite los sellos por día y ya haya llegado a su tope). El premio necesita internet. Si no trae su tarjeta, desde la versión 2.25.81 también se puede por nombre: ver «Usar el premio de sellos sin escanear la tarjeta, buscando al cliente por nombre, en el POS Android».
 
 ## Pasos
 

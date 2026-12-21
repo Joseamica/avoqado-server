@@ -193,7 +193,8 @@ describe('invitaciones — vencimiento a 7 días exactos (D32)', () => {
     prismaMock.staffVenue.findUnique.mockResolvedValue({ id: TEAM_MEMBER_ID, active: true } as any)
     prismaMock.invitation.findFirst.mockResolvedValue(null)
     const crear = jest.fn().mockRejectedValue(ALTO)
-    prismaMock.$transaction.mockImplementationOnce((async (cb: any) => cb({ invitation: { create: crear } })) as any)
+    prismaMock.$transaction.mockImplementationOnce((async (cb: any) =>
+      cb({ $queryRaw: async () => [{ id: VENUE_ID }], invitation: { create: crear } })) as any)
 
     await expect(
       inviteTeamMember(VENUE_ID, 'inviter', {
@@ -209,6 +210,8 @@ describe('invitaciones — vencimiento a 7 días exactos (D32)', () => {
 
   it('resendInvitation extiende expiresAt a ahora + 7 días, también cruzando el cambio de horario', async () => {
     prismaMock.invitation.findFirst.mockResolvedValue({ id: 'inv-1', venueId: VENUE_ID, attemptCount: 0 } as any)
+    // La fila que «Reenviar» aparta (hz:6aeee04e:D1): vigente, así que no cuenta el tope.
+    ;(prismaMock.$queryRaw as jest.Mock).mockResolvedValueOnce([{ expiresAt: new Date('2099-01-01'), role: StaffRole.WAITER }])
     prismaMock.invitation.update.mockRejectedValueOnce(ALTO)
 
     await expect(resendInvitation(VENUE_ID, 'inv-1', 'inviter')).rejects.toBe(ALTO)
@@ -370,7 +373,12 @@ describe('hardDeleteTeamMember — future commitment safety', () => {
     expect(lockQuery.sql).toContain('FOR UPDATE')
     expect(lockQuery.sql).not.toMatch(/now\(\)|current_timestamp/i)
     expect(lockQuery.values).toEqual([TEAM_MEMBER_ID, VENUE_ID])
-    expect(prismaMock.staffVenue.findFirst).not.toHaveBeenCalled()
+    // La única otra lectura de fichas: ¿es superadmin en otra sucursal? (hz:4f44541a:D3, Codex r6 #2)
+    expect(prismaMock.staffVenue.findFirst).toHaveBeenCalledTimes(1)
+    expect(prismaMock.staffVenue.findFirst).toHaveBeenCalledWith({
+      where: { staffId: STAFF_ID, role: StaffRole.SUPERADMIN, active: true },
+      select: { id: true },
+    })
     expect(prismaMock.reservation.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -627,6 +635,19 @@ describe('hardDeleteTeamMember — guardas al abrirlo al OWNER', () => {
     expectNoHardDeleteWrites()
   })
 
+  // hz:4f44541a:D3 (Codex r6 #2): una cuenta superadmin de Avoqado con ficha de Mesero aquí. El panel ya esconde el botón;
+  // el SERVIDOR tampoco la borra (se lleva su PIN y su huella de esta tienda).
+  it('no borra la ficha normal de quien es superadmin en otra sucursal', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValueOnce({ id: 'sv-superadmin' } as any)
+
+    await expect(hardDeleteTeamMember(VENUE_ID, TEAM_MEMBER_ID, true)).rejects.toThrow(ConflictError)
+
+    expect(prismaMock.staffVenue.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ staffId: STAFF_ID, role: StaffRole.SUPERADMIN, active: true }) }),
+    )
+    expectNoHardDeleteWrites()
+  })
+
   it('no deja al negocio sin ningún administrador activo', async () => {
     prismaMock.$queryRaw.mockResolvedValue([{ id: TEAM_MEMBER_ID, staffId: STAFF_ID, role: StaffRole.ADMIN }])
     prismaMock.staffVenue.count.mockResolvedValue(0)
@@ -703,7 +724,7 @@ describe('getDeactivationImpact — aviso de custodia al dar de baja', () => {
     prismaMock.staffVenue.findFirst.mockResolvedValue(null)
 
     await expect(getDeactivationImpact(VENUE_ID, TEAM_MEMBER_ID)).rejects.toThrow(NotFoundError)
-    await expect(getDeactivationImpact(VENUE_ID, TEAM_MEMBER_ID)).rejects.toThrow('Miembro del equipo no encontrado en este venue')
+    await expect(getDeactivationImpact(VENUE_ID, TEAM_MEMBER_ID)).rejects.toThrow('Miembro del equipo no encontrado en esta sucursal')
 
     expect(prismaMock.serializedItem.count).not.toHaveBeenCalled()
     expect(prismaMock.saleVerification.count).not.toHaveBeenCalled()

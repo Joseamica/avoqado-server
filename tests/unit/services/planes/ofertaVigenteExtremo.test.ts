@@ -11,7 +11,7 @@ jest.mock('@/services/access/repartosDeLaOferta', () => ({
 import express from 'express'
 import request from 'supertest'
 import { prismaMock } from '@tests/__helpers__/setup'
-import { definicionDePrueba, idsDeLaVersion, punteroA } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion, punteroA } from '@tests/__helpers__/planOfferFixtures'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { getVenuePlanInfo } from '@/services/access/basePlan.service'
 import { listFeatureCatalogVigente } from '@/services/launchCampaigns/featureCatalog.service'
@@ -78,5 +78,50 @@ describe('Task 11 · de punta a punta con la v3', () => {
     const res = await request(app).get('/c?pageSize=100').expect(200)
     expect(tier(res.body.data.items, 'PROMOTIONS')).toBe('PREMIUM')
     expect(tier(res.body.data.items, 'DEVICE_MENUS')).toBeNull()
+  })
+})
+
+describe('A7 · data.plan con una v2 vigente (campos opcionales, nunca se quita uno)', () => {
+  it('con la v1 del editor (esta v3 en forma v1) no aparece ningún campo nuevo', async () => {
+    const info = await getVenuePlanInfo('venue-x')
+    for (const campo of ['planId', 'planName', 'planLadder', 'planFeaturePlans']) expect(info).not.toHaveProperty(campo)
+  })
+
+  it('con una v2: los campos de siempre siguen y se agregan planId, planName, planLadder y planFeaturePlans', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[0].displayName = 'Inicial'
+    pointer.mockResolvedValue(punteroA('ver_v4', 4, d))
+    const info = await getVenuePlanInfo('venue-x')
+    expect(info).toMatchObject({ tier: 'FREE', accessSchemaVersion: 1, planNames: { FREE: 'Inicial', PRO: 'Pro', PREMIUM: 'Premium' } })
+    expect(info.planFeatureTiers).toBeDefined()
+    expect(info.planId).toBe('FREE')
+    expect(info.planName).toBe('Inicial')
+    expect(info.planLadder!.map(p => p.id)).toEqual(['FREE', 'BASICO_2', 'PRO', 'PREMIUM'])
+    expect(info.planFeaturePlans!.RESERVATIONS).toBe('BASICO_2')
+  })
+
+  it('r4 #1: con la v1 del editor lee el puntero de la oferta UNA vez, como en la base (el poll del POS no espera otra lectura)', async () => {
+    for (const o of [{}, { esperarTodasLasRamas: true }]) {
+      pointer.mockClear()
+      await getVenuePlanInfo('venue-x', o)
+      expect(pointer).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('r4 #1: con una v2 también UNA lectura, y los nombres y la escalera salen de esa misma lectura', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[0].displayName = 'Inicial'
+    pointer.mockClear().mockResolvedValueOnce(punteroA('ver_v4', 4, d))
+    const info = await getVenuePlanInfo('venue-x')
+    expect(pointer).toHaveBeenCalledTimes(1)
+    expect(info.planNames!.FREE).toBe('Inicial')
+    expect(info.planName).toBe('Inicial')
+  })
+
+  it('si la oferta no se puede leer, data.plan sale como hoy (sin los campos nuevos) y no truena', async () => {
+    pointer.mockRejectedValue(new Error('base caída'))
+    const info = await getVenuePlanInfo('venue-x')
+    expect(info).not.toHaveProperty('planLadder')
+    expect(info.tier).toBe('FREE')
   })
 })

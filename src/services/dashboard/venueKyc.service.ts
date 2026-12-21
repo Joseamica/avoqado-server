@@ -5,14 +5,26 @@
  */
 
 import prisma from '@/utils/prismaClient'
+import { CON_DOCUMENTOS_KYC } from '@/utils/documentosKyc'
 import logger from '@/config/logger'
 import { uploadFileToStorage, buildStoragePath } from '@/services/storage.service'
 
 import { notifySuperadminsNewKycSubmission } from '@/services/superadmin/kycReview.service'
 import { sendKycDocumentUploadedNotification } from '@/services/resend.service'
 import { BadRequestError, ForbiddenError } from '@/errors/AppError'
+import {
+  esDuenoDeLaOrgEnSuSesion,
+  esSesionDelPanel,
+  exigirSesionDePersona,
+  SesionDelPanel,
+} from '@/services/access/duenoDeEstaOrganizacion'
+import { esSuperadminDeLaSesion } from '@/services/access/rolVigente'
+import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 import { logAction } from './activity-log.service'
 import { auditarAccesoNegado } from './accesoNegado'
+
+/** Lo que la puerta necesita de la sesión para el respaldo «dueño de la organización» (hz:34572469:D1). */
+type SesionDeKyc = SesionDelPanel
 
 interface UploadedFile {
   buffer: Buffer
@@ -54,6 +66,48 @@ const DOCUMENT_KEY_TO_NAME: Record<string, string> = {
 }
 
 /**
+ * ¿Pasa como superadmin? Lo que dice la BASE hoy, no el rol del token (vive 24 h). Una excepción: el acceso de emergencia
+ * (login maestro por TOTP) no es una persona de la base, su usuario es el sintético `MASTER_ADMIN` y nunca tiene fila.
+ */
+async function esSuperadminDeKyc(userId: string, role?: string): Promise<boolean> {
+  if (userId === MASTER_ADMIN_PRINCIPAL_ID && role === 'SUPERADMIN') return true
+  return esSuperadminDeLaSesion({ userId, role })
+}
+
+/**
+ * ¿Puede ver las ligas de los documentos del KYC de esta sucursal? (hz:9ec1f8a5:D2) La misma puerta que subirlos y
+ * enviarlos: superadmin (según la base), dueño o administrador activo de la sucursal, o dueño de su organización, y sólo
+ * desde su sesión del panel. Cualquier otro (mesero, cajera, gerente, una terminal) recibe la ficha sin ellas.
+ */
+export async function puedeVerDocumentosKyc(
+  venueId: string,
+  sesion: (SesionDeKyc & { role?: string }) | undefined | null,
+): Promise<boolean> {
+  const userId = sesion?.userId
+  if (!userId) return false
+  // Un aparato o la ayuda por WhatsApp nunca, aunque diga SUPERADMIN (hz:9ec1f8a5:D4). «Ver como» se niega más abajo.
+  if (sesion?.terminalSerialNumber || sesion?.origen || sesion?.venueId === 'support-personal') return false
+  if (await esSuperadminDeKyc(userId, sesion?.role)) return true
+  // Sólo desde el DASHBOARD de la propia persona: una sesión de aparato por PIN (TPV, POS), «Ver como» o la ayuda por
+  // WhatsApp reciben la ficha sin las ligas aunque sea un ADMIN (Codex r1 de D2).
+  if (!esSesionDelPanel(sesion!)) return false
+  const venue = await prisma.venue.findUnique({
+    where: { id: venueId },
+    select: {
+      organizationId: true,
+      staff: {
+        where: { staffId: userId, role: { in: ['OWNER', 'ADMIN'] }, active: true, staff: { active: true } },
+        select: { id: true },
+        take: 1,
+      },
+    },
+  })
+  if (!venue) return false
+  if (venue.staff.length > 0) return true
+  return esDuenoDeLaOrgEnSuSesion(sesion, venue.organizationId)
+}
+
+/**
  * Upload a single KYC document (auto-save)
  *
  * This saves the document immediately without changing KYC status.
@@ -65,16 +119,25 @@ const DOCUMENT_KEY_TO_NAME: Record<string, string> = {
  * @param file - Uploaded file from multer
  * @param userRole - User's system role (SUPERADMIN bypasses venue staff check)
  */
-export async function uploadSingleKycDocument(venueId: string, userId: string, documentKey: string, file: UploadedFile, userRole?: string) {
+export async function uploadSingleKycDocument(
+  venueId: string,
+  userId: string,
+  documentKey: string,
+  file: UploadedFile,
+  userRole?: string,
+  sesion?: SesionDeKyc,
+) {
   try {
+    exigirSesionDePersona(sesion) // los documentos del KYC no se suben desde un aparato (hz:9ec1f8a5:D4)
     // Validate document key
     const prismaField = DOCUMENT_KEY_TO_PRISMA[documentKey]
     if (!prismaField) {
       throw new BadRequestError(`Invalid document key: ${documentKey}`)
     }
 
-    // SUPERADMIN can upload for any venue
-    const isSuperadmin = userRole === 'SUPERADMIN'
+    // SUPERADMIN can upload for any venue — but «superadmin» is what the DATABASE says today, not the role written in the
+    // token (it lives 24 h): someone whose superadmin was taken away, or who was deactivated, no longer passes (hz:0817eb11:D3).
+    const isSuperadmin = await esSuperadminDeKyc(userId, userRole)
 
     // Get venue with staff assignments (only needed for non-superadmin)
     const venue = await prisma.venue.findUnique({
@@ -87,6 +150,8 @@ export async function uploadSingleKycDocument(venueId: string, userId: string, d
                 staffId: userId,
                 role: { in: ['OWNER', 'ADMIN'] },
                 active: true,
+                // The person must still be active too: a deactivated one keeps their rows (hz:0817eb11:D3)
+                staff: { active: true },
               },
             },
       },
@@ -97,7 +162,11 @@ export async function uploadSingleKycDocument(venueId: string, userId: string, d
     }
 
     // Verify user has permission (superadmin or venue owner/admin)
-    if (!isSuperadmin && (!venue.staff || venue.staff.length === 0)) {
+    if (
+      !isSuperadmin &&
+      (!venue.staff || venue.staff.length === 0) &&
+      !(await esDuenoDeLaOrgEnSuSesion({ ...sesion, userId }, venue.organizationId))
+    ) {
       auditarAccesoNegado({ staffId: userId, venueId, entity: 'kyc', reason: 'UPLOAD_NOT_OWNER_OR_ADMIN' })
       throw new ForbiddenError('Solo el dueño o un administrador de este negocio puede subir sus documentos')
     }
@@ -190,14 +259,16 @@ export async function uploadSingleKycDocument(venueId: string, userId: string, d
  * @param venueId - Venue ID
  * @param userId - User ID (must be venue owner)
  */
-export async function submitKycForReview(venueId: string, userId: string, userRole?: string) {
+export async function submitKycForReview(venueId: string, userId: string, userRole?: string, sesion?: SesionDeKyc) {
   try {
-    // SUPERADMIN can submit for any venue
-    const isSuperadmin = userRole === 'SUPERADMIN'
+    exigirSesionDePersona(sesion) // hz:9ec1f8a5:D4
+    // SUPERADMIN can submit for any venue (read from the database, not the token: hz:0817eb11:D3)
+    const isSuperadmin = await esSuperadminDeKyc(userId, userRole)
 
     // Get venue with staff assignments (only needed for non-superadmin)
     const venue = await prisma.venue.findUnique({
       where: { id: venueId },
+      omit: CON_DOCUMENTOS_KYC, // las ligas del KYC (hz:9ec1f8a5:D2)
       include: {
         staff: isSuperadmin
           ? undefined
@@ -206,6 +277,8 @@ export async function submitKycForReview(venueId: string, userId: string, userRo
                 staffId: userId,
                 role: { in: ['OWNER', 'ADMIN'] },
                 active: true,
+                // The person must still be active too: a deactivated one keeps their rows (hz:0817eb11:D3)
+                staff: { active: true },
               },
             },
       },
@@ -216,7 +289,11 @@ export async function submitKycForReview(venueId: string, userId: string, userRo
     }
 
     // Verify user has permission (superadmin or venue owner/admin)
-    if (!isSuperadmin && (!venue.staff || venue.staff.length === 0)) {
+    if (
+      !isSuperadmin &&
+      (!venue.staff || venue.staff.length === 0) &&
+      !(await esDuenoDeLaOrgEnSuSesion({ ...sesion, userId }, venue.organizationId))
+    ) {
       auditarAccesoNegado({ staffId: userId, venueId, entity: 'kyc', reason: 'SUBMIT_NOT_OWNER_OR_ADMIN' })
       throw new ForbiddenError('Solo el dueño o un administrador de este negocio puede enviar sus documentos a revisión')
     }
@@ -287,8 +364,9 @@ export async function submitKycForReview(venueId: string, userId: string, userRo
  * @param userId - User ID (must be venue owner)
  * @param files - Uploaded files from multer
  */
-export async function resubmitKycDocuments(venueId: string, userId: string, files: Record<string, UploadedFile[]>) {
+export async function resubmitKycDocuments(venueId: string, userId: string, files: Record<string, UploadedFile[]>, sesion?: SesionDeKyc) {
   try {
+    exigirSesionDePersona(sesion) // hz:9ec1f8a5:D4
     // Get venue with staff assignments
     const venue = await prisma.venue.findUnique({
       where: { id: venueId },
@@ -298,6 +376,7 @@ export async function resubmitKycDocuments(venueId: string, userId: string, file
             staffId: userId,
             role: 'OWNER',
             active: true,
+            staff: { active: true }, // hz:0817eb11:D3: a deactivated person keeps their rows
           },
         },
       },
@@ -308,7 +387,7 @@ export async function resubmitKycDocuments(venueId: string, userId: string, file
     }
 
     // Verify user is venue owner
-    if (venue.staff.length === 0) {
+    if (venue.staff.length === 0 && !(await esDuenoDeLaOrgEnSuSesion({ ...sesion, userId }, venue.organizationId))) {
       auditarAccesoNegado({ staffId: userId, venueId, entity: 'kyc', reason: 'RESUBMIT_NOT_OWNER' })
       throw new ForbiddenError('Solo el dueño de este negocio puede volver a enviar sus documentos')
     }

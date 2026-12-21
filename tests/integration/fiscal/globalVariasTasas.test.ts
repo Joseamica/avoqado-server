@@ -102,7 +102,8 @@ const valid = () => ({
   stampedAt: new Date(),
   status: 'valid' as const,
 })
-type Cobro = [string, string | null, Date]
+/** El cuarto: si el dinero entró al cajón (un tipo de pago propio llega con método OTHER). */
+type Cobro = [string, string | null, Date, boolean?]
 type Config = { fiscalEmisorId: string; facturacionEnabled: boolean; includeInGlobal: boolean }
 
 describe('C1 · ventana fiscal estable y pertenencia única', () => {
@@ -259,7 +260,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
           })),
         },
         payments: {
-          create: cobros.map(([method, merchantAccountId, createdAt], i) => ({
+          create: cobros.map(([method, merchantAccountId, createdAt, tenderCountsAsCash], i) => ({
             venueId,
             merchantAccountId,
             amount: i === cobros.length - 1 ? total - porCobro * (cobros.length - 1) : porCobro,
@@ -269,6 +270,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
             method: method as any,
             status: 'COMPLETED' as const,
             createdAt,
+            tenderCountsAsCash,
           })),
         },
       },
@@ -294,6 +296,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
       where: { orderId, status: 'COMPLETED' },
       select: {
         method: true,
+        tenderCountsAsCash: true,
         merchantAccountId: true,
         ecommerceMerchantId: true,
         merchantAccount: { select: { fiscalConfig: cfg } },
@@ -304,6 +307,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
     return pertenenciaAlEmisor(
       pagos.map(p => ({
         method: p.method,
+        alCajon: p.tenderCountsAsCash,
         conComercio: p.merchantAccountId !== null || p.ecommerceMerchantId !== null,
         config: p.merchantAccount?.fiscalConfig ?? p.ecommerceMerchant?.fiscalConfig ?? null,
       })),
@@ -563,6 +567,17 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
             true,
             true,
           ],
+          // hz:e1c9f36f:D4: «Rappi efectivo» (tipo propio, método OTHER) entró al cajón: sigue el mismo interruptor que el efectivo.
+          [
+            'tipo propio que entró al cajón, fuera de terminal sí pero sin «facturar efectivo»',
+            'EFECTIVO',
+            [['OTHER', null, MAYO, true]],
+            false,
+            true,
+            true,
+          ],
+          ['tipo propio que entró al cajón, con los dos interruptores', 'CANDIDATA', [['OTHER', null, MAYO, true]], true, true, true],
+          ['tipo propio que NO entró al cajón, sin «facturar efectivo»', 'CANDIDATA', [['OTHER', null, MAYO, false]], false, true, true],
           ['efectivo puro con varios RFC', 'SIN_EMISOR', [['CASH', null, MAYO]], true, false],
           ['efectivo puro con varios RFC y el interruptor', 'SIN_EMISOR', [['CASH', null, MAYO]], true, false, true],
           ['transferencia sin comercio, un RFC, con el interruptor', 'CANDIDATA', [['BANK_TRANSFER', null, MAYO]], false, true, true],

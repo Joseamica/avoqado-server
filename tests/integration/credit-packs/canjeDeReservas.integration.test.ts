@@ -313,6 +313,70 @@ describe('D679 · el canje de una reserva con créditos (caracterización, base 
     })
   })
 
+  // Tarjeta de sellos, fase 3 (hz:ca384958:D4, S4, r4 #5): un canje que termina DESPUÉS de la llegada (la cita en línea canjea en
+  // su propia transacción) reabre la marca del sello, y el barrido vuelve a decidir con el canje ya visible.
+  describe('el canje y la marca del sello de la llegada', () => {
+    const marca = (id: string) =>
+      prisma.reservation.findUniqueOrThrow({ where: { id }, select: { stampEligibleAt: true, stampProcessedAt: true, updatedAt: true } })
+
+    it('sobre una reserva ya llegada y ya procesada → stampProcessedAt vuelve a null (la marca sigue)', async () => {
+      const { balanceId } = await nuevoSaldo(5, { productId: masaje })
+      const cita = await nuevaCita()
+      const llegada = new Date()
+      await prisma.reservation.update({
+        where: { id: cita.id },
+        data: { status: 'CHECKED_IN', checkedInAt: llegada, stampEligibleAt: llegada, stampProcessedAt: new Date() },
+      })
+      await citaConCanje({
+        reservationId: cita.id,
+        confirmationCode: cita.confirmationCode,
+        balanceIds: [balanceId],
+        creditsPerBalance: 1,
+        customerId: ana,
+        expectedProductIds: [masaje],
+      })
+      const m = await marca(cita.id)
+      expect(m.stampEligibleAt?.toISOString()).toBe(llegada.toISOString())
+      expect(m.stampProcessedAt).toBeNull()
+    })
+
+    it('sobre una reserva sin llegada → no escribe la reserva', async () => {
+      const { balanceId } = await nuevoSaldo(5, { productId: masaje })
+      const cita = await nuevaCita()
+      const antes = await marca(cita.id)
+      await citaConCanje({
+        reservationId: cita.id,
+        confirmationCode: cita.confirmationCode,
+        balanceIds: [balanceId],
+        creditsPerBalance: 1,
+        customerId: ana,
+        expectedProductIds: [masaje],
+      })
+      expect(await marca(cita.id)).toEqual(antes)
+    })
+
+    it('si el canje falla, la marca se queda cerrada (la reapertura va en la MISMA transacción)', async () => {
+      const poco = await nuevoSaldo(1, { productId: masaje })
+      const cita = await nuevaCita()
+      const procesada = new Date()
+      await prisma.reservation.update({
+        where: { id: cita.id },
+        data: { status: 'CHECKED_IN', checkedInAt: procesada, stampEligibleAt: procesada, stampProcessedAt: procesada },
+      })
+      await expect(
+        citaConCanje({
+          reservationId: cita.id,
+          confirmationCode: cita.confirmationCode,
+          balanceIds: [poco.balanceId],
+          creditsPerBalance: 2,
+          customerId: ana,
+          expectedProductIds: [masaje],
+        }),
+      ).rejects.toThrow(/No tienes suficientes creditos/)
+      expect((await marca(cita.id)).stampProcessedAt?.toISOString()).toBe(procesada.toISOString())
+    })
+  })
+
   describe('clase de la app de clientes', () => {
     it('saldo 5→4', async () => {
       const { balanceId } = await nuevoSaldo(5)

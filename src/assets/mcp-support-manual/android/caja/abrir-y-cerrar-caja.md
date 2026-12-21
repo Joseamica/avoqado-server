@@ -1,14 +1,16 @@
 ---
 title: Abrir y cerrar la caja en el POS Android
-description: Abre el turno de caja con el monto inicial y ciérralo con el conteo del efectivo en el POS Android; incluye el corte.
+description: Abre la caja con el monto inicial y ciérrala con el conteo del efectivo en el POS Android; incluye el corte.
 product: android
 category: caja
 task: abrir-y-cerrar-caja
 requiredPermissions:
   - payments:create
+  - cash-drawer:pos-section
+  - payments:read
 money: true
 sourceRepo: avoqado-android
-sourceRef: c7169469e9aac681501990daecf167c4e7578e2b
+sourceRef: 7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8
 deviceTested: 2026-12-05
 keywords:
   - abrir caja
@@ -22,20 +24,26 @@ keywords:
   - cuánto retirar
   - retirar la venta del día
   - fondo para mañana
+  - turno en curso
+  - caja actual
 ---
 
 ## Antes de empezar
 
-*Caja* en *Más* es sólo para cajero, gerente, administrador y dueño.
+*Caja* en *Más* sale a quien su puesto le da «Usar «Caja» y «Cierre del día» en el punto de venta» (de fábrica: cajero, gerente, administrador y dueño).
 
 ## Pasos
 
-1. En *Más*, toca *Caja*. En el teléfono, toca luego *Turno en curso*.
+1. En *Más*, toca *Caja*. En el teléfono, toca luego *Caja actual*.
 2. Para abrir, toca *Abrir caja*, escribe el *Monto inicial ($)* y toca *Abrir caja*. Cuenta lo que hay en el cajón: el monto no se llena solo.
-3. Para ver cómo va el turno sin cerrarlo, toca *Corte parcial*.
+3. Para ver cómo va la caja sin cerrarla, toca *Corte parcial*.
 4. Para cerrar, toca *Cerrar caja* y escribe en *Conteo real ($)* todo el efectivo del cajón, con el fondo inicial y la venta del día. Si dejas fondo, prende *Dejar fondo para mañana* (desde la versión 2.25.71).
 5. Toca *Cerrar caja*. Si pregunta «¿Contaste lo que quedó dentro del cajón?», toca *Volver a contar* o *Cerrar con este conteo*.
 6. Sale el *Corte de caja* con el resultado. Toca *Imprimir corte* para sacarlo en papel.
+
+## El desglose por forma de pago
+
+Con *Corte que cuadra con el banco* prendido en el panel, el corte sale en *Efectivo*, *Lo deposita Avoqado* (antes de comisiones) y *Otras formas de pago*, cada una con su nombre; está desde la versión 2.25.81. El *Efectivo esperado* se calcula igual, y un corte ya cerrado sale siempre como se cerró.
 
 ## Dejar fondo para mañana
 

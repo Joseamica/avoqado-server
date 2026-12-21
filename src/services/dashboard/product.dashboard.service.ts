@@ -1,10 +1,11 @@
 import { Product, Prisma, ProductType } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
-import AppError, { ConflictError } from '../../errors/AppError'
+import AppError, { BadRequestError, ConflictError } from '../../errors/AppError'
 import { deleteFileFromStorage, estaEnLaCarpetaDelNegocio } from '../storage.service'
 import logger from '../../config/logger'
 import socketManager from '../../communication/sockets'
 import { logAction } from './activity-log.service'
+import { resolverMarca } from '../menus/marcaDelProducto'
 import { rearmCustomerReturnPostingsInTx } from '../inventory/inventoryPosting.service'
 import {
   ensureQuantityInventoryRow,
@@ -32,10 +33,13 @@ import { productGroupInclude, withVariantFields } from '../product-variants/vari
 import { assertLooseProductForModifiers, assertNoGroupOwnedChanges } from '../product-variants/groupOwnedFields'
 import { groupOwnedFieldError, isGroupWriterViolation } from '../product-variants/variantErrors'
 import { exigirGrupoVendible } from '../menus/minimoDelGrupo'
+import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 
 export interface CreateProductDto {
   name: string
   description?: string
+  /** Marca (hz:5fad4f26:D18), sólo para reportes. Vacía o null = sin marca; se guarda con `resolverMarca`. */
+  brand?: string | null
   price: number
   type: ProductType
   imageUrl?: string
@@ -74,6 +78,7 @@ export interface CreateProductDto {
   // Credit Packs
   allowCreditRedemption?: boolean
   requireCreditForBooking?: boolean
+  upfrontPolicy?: 'inherit' | 'required' | 'at_venue' | 'optional'
 
   // General-purpose duration
   durationMinutes?: number
@@ -103,6 +108,8 @@ export interface UpdateProductDto {
   expectedUpdatedAt?: string
   name?: string
   description?: string
+  /** Marca (hz:5fad4f26:D18), sólo para reportes. Vacía o null = sin marca; se guarda con `resolverMarca`. */
+  brand?: string | null
   price?: number
   type?: ProductType
   imageUrl?: string | null
@@ -147,6 +154,7 @@ export interface UpdateProductDto {
   // Credit Packs
   allowCreditRedemption?: boolean
   requireCreditForBooking?: boolean
+  upfrontPolicy?: 'inherit' | 'required' | 'at_venue' | 'optional'
 
   // General-purpose duration
   durationMinutes?: number | null
@@ -657,6 +665,10 @@ export async function createProduct(venueId: string, productData: CreateProductD
 
         const displayOrder = (maxOrder?.displayOrder || 0) + 1
 
+        // Marca (hz:5fad4f26:D18): bajo la guardia del catálogo (ya tomó el negocio), reusando la forma que ya usa el negocio.
+        // Sin marca no viaja nada: el alta queda idéntica a la de siempre.
+        const marca = productFields.brand != null ? await resolverMarca(tx, venueId, productFields.brand) : null
+
         // IVA por producto: sólo se escribe `ivaTratamiento` (nunca `taxRate`/`objetoImp`
         // directo) — el trigger de Product deriva la tupla. `actual = null` porque el
         // producto todavía no existe.
@@ -674,6 +686,7 @@ export async function createProduct(venueId: string, productData: CreateProductD
               imageUrl: productFields.imageUrl,
               sku: productFields.sku,
               gtin: productFields.gtin,
+              ...(marca !== null ? { brand: marca } : {}),
               categoryId: productFields.categoryId,
               printStationId: productFields.printStationId ?? null,
               venueId,
@@ -721,6 +734,7 @@ export async function createProduct(venueId: string, productData: CreateProductD
               // Credit Packs
               allowCreditRedemption: productFields.allowCreditRedemption ?? true,
               requireCreditForBooking: productFields.requireCreditForBooking ?? false,
+              upfrontPolicy: productFields.upfrontPolicy,
 
               // General-purpose duration
               durationMinutes: productFields.durationMinutes,
@@ -930,6 +944,8 @@ export async function updateProduct(
   delete updateData.taxRate
   delete updateData.objetoImp
   delete updateData.ivaTratamiento
+  // Marca (hz:5fad4f26:D18): tampoco se copia tal cual; se resuelve dentro de la transacción (`resolverMarca`).
+  delete updateData.brand
 
   // ✅ WORLD-CLASS: If trackInventory is set to false, clear inventoryMethod
   if (productData.trackInventory === false) {
@@ -998,6 +1014,7 @@ export async function updateProduct(
   // cambiarlo en medio; la bitácora no debe atribuirle a esta persona un cambio de precio ajeno.
   let precioBajoCandado: Prisma.Decimal | undefined
   let costoVaciadoDe: number | null = null // hz:fadcb147:D29: para la bitácora
+  let marcaAntes: string | null = null // hz:5fad4f26:D18: para la bitácora
   const product = await prisma.$transaction(async tx => {
     // Plan 6b (D10): encender toma la admisión exclusiva ANTES de la organización; sin encendido, el orden de siempre (plan 4).
     if (plan) await encenderBajoCandados(tx, { venueId, productId, plan, staffId, origen })
@@ -1051,9 +1068,14 @@ export async function updateProduct(
     // directo) — el trigger de Product deriva la tupla desde ese único valor.
     const actual = await tx.product.findFirstOrThrow({
       where: { id: productId, venueId },
-      select: { ivaTratamiento: true, taxRate: true, objetoImp: true, price: true, soldByWeight: true, cost: true },
+      select: { ivaTratamiento: true, taxRate: true, objetoImp: true, price: true, soldByWeight: true, cost: true, brand: true },
     })
     precioBajoCandado = actual.price
+    // Marca (hz:5fad4f26:D18): limpia, y si el negocio ya tiene una equivalente en OTRO producto, ésa (bajo la guardia del catálogo).
+    if (productFields.brand !== undefined) {
+      marcaAntes = actual.brand ?? null
+      updateData.brand = await resolverMarca(tx, venueId, productFields.brand, productId)
+    }
     const encendido = (await tx.venueIvaPorProducto.count({ where: { venueId } })) > 0
     Object.assign(
       updateData,
@@ -1208,6 +1230,10 @@ export async function updateProduct(
         ? { price: { from: Number(precioBajoCandado), to: Number(product.price) } }
         : {}),
       ...(costoVaciadoDe != null ? { costCleared: { from: costoVaciadoDe, reason: 'SOLD_BY_WEIGHT_CHANGED' } } : {}),
+      // Marca (hz:5fad4f26:D18): de cuál a cuál, sólo si ESTA petición la cambió.
+      ...(productData.brand !== undefined && marcaAntes !== ((product as { brand?: string | null }).brand ?? null)
+        ? { brand: { from: marcaAntes, to: (product as { brand?: string | null }).brand ?? null } }
+        : {}),
       ...(actor.type === 'SERVICE' ? { servicePrincipalId: actor.servicePrincipalId } : actor.impersonating ? { impersonating: true } : {}),
     },
   })
@@ -1272,6 +1298,27 @@ export async function archivarProductos(
   return count
 }
 
+/**
+ * hz:78d02b29:D1 (hermano de hz:e178c47d:D1 en insumos): borrar UN producto que viene en una orden de compra abierta escondía la
+ * mercancía al recibirla. Lo piden el borrado del panel y el del POS; NO «Reemplazar menú» (archivado masivo) ni Shopify (refleja lo
+ * que ya pasó en la tienda): ahí, y si una orden se crea en este mismo instante, frena la recepción (409 con el producto archivado).
+ * «Abierta» es la misma que el aviso de «ya pedido». Se importa al usarse: ese módulo carga el de compras.
+ */
+export async function negarSiVieneEnCompraAbierta(venueId: string, productId: string, nombre: string): Promise<void> {
+  const { pedidoEnOrdenesAbiertas } = await import('./purchaseOrderOnOrder.service')
+  const enCamino = (await pedidoEnOrdenesAbiertas(venueId, { productIds: [productId] }))[0]
+  if (!enCamino || enCamino.totalDeOrdenes === 0) return
+  const folios = enCamino.ordenes.map(o => o.orderNumber)
+  const resto = enCamino.totalDeOrdenes - folios.length
+  const donde =
+    enCamino.totalDeOrdenes === 1
+      ? `viene en la orden ${folios[0]} (${etiquetaDelEstadoDeLaOrden(enCamino.ordenes[0].status)})`
+      : `viene en ${enCamino.totalDeOrdenes} órdenes abiertas (${folios.join(', ')}${resto > 0 ? ` y ${resto} más` : ''})`
+  throw new BadRequestError(
+    `No se puede borrar «${nombre}»: ${donde}. Recíbela, márcalo «No se tramitará» o quítalo de la orden antes de borrarlo.`,
+  )
+}
+
 /** Plan 5 (D5): el código que lanza el trigger BEFORE DELETE de "Product" y lo que ve el usuario si alguna ruta lo alcanzara. */
 export const PRODUCTO_CON_VENTAS_NO_SE_BORRA = 'PRODUCTO_CON_VENTAS_NO_SE_BORRA'
 export const MENSAJE_PRODUCTO_CON_VENTAS =
@@ -1309,6 +1356,8 @@ export async function deleteProduct(venueId: string, productId: string, userId: 
   if (!existingProduct) {
     throw new AppError(`Product with ID ${productId} not found in venue ${venueId}`, 404)
   }
+
+  await negarSiVieneEnCompraAbierta(venueId, productId, existingProduct.name)
 
   // Delete image from Firebase Storage if nobody else uses it. Una variante (o una ya separada, auditoría A6) trae la foto del
   // padre: borrarla dejaría sin foto a la familia entera.
@@ -1547,7 +1596,7 @@ const PRODUCT_TYPE_CONFIGS: ProductTypeConfig[] = [
   {
     code: 'REGULAR' as ProductType,
     label: 'Regular Item',
-    labelEs: 'Artículo Regular',
+    labelEs: 'Producto regular',
     description: 'Physical products that can be tracked in inventory',
     descriptionEs: 'Productos físicos que pueden rastrearse en inventario',
     fields: ['sku', 'trackInventory', 'inventoryMethod'],
@@ -1557,7 +1606,7 @@ const PRODUCT_TYPE_CONFIGS: ProductTypeConfig[] = [
   {
     code: 'FOOD_AND_BEV' as ProductType,
     label: 'Food & Beverage',
-    labelEs: 'Comida y Bebida',
+    labelEs: 'Bebidas y alimentos preparados',
     description: 'Food, drinks, and alcoholic beverages',
     descriptionEs: 'Comida, bebidas y bebidas alcohólicas',
     hasAlcoholToggle: true,
@@ -1588,7 +1637,7 @@ const PRODUCT_TYPE_CONFIGS: ProductTypeConfig[] = [
   {
     code: 'EVENT' as ProductType,
     label: 'Event Ticket',
-    labelEs: 'Boleto de Evento',
+    labelEs: 'Boleto de evento',
     description: 'Tickets for events, shows, or workshops',
     descriptionEs: 'Boletos para eventos, shows o talleres',
     fields: ['eventDate', 'eventTime', 'eventEndTime', 'eventCapacity', 'eventLocation'],
@@ -1598,7 +1647,7 @@ const PRODUCT_TYPE_CONFIGS: ProductTypeConfig[] = [
   {
     code: 'DIGITAL' as ProductType,
     label: 'Digital Product',
-    labelEs: 'Producto Digital',
+    labelEs: 'Producto digital',
     description: 'Downloadable content, licenses, or subscriptions',
     descriptionEs: 'Contenido descargable, licencias o suscripciones',
     fields: ['downloadUrl', 'downloadLimit', 'fileSize'],

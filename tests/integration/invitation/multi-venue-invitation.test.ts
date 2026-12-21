@@ -54,7 +54,8 @@ jest.mock('../../../src/config/logger', () => ({
 // Mock Prisma client
 const mockPrismaClient = {
   // El candado de la invitación (`SELECT … FOR UPDATE`, 3fad42f3) se toma dentro de la transacción.
-  $queryRaw: jest.fn().mockResolvedValue([]),
+  // La sucursal de la invitación (el último dato de la consulta), retenida y aún de su organización (hz:f5c19a81:D1).
+  $queryRaw: jest.fn((_sql: unknown, ...datos: unknown[]) => Promise.resolve([{ id: datos[datos.length - 1] }])),
   staff: {
     findUnique: jest.fn(),
     findFirst: jest.fn(),

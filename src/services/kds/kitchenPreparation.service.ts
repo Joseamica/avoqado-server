@@ -1,3 +1,4 @@
+import { fraseDelCandado } from '@/mcp/planGate'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { randomUUID } from 'crypto'
@@ -86,7 +87,13 @@ export async function laCocinaPuedeLiberar(venueId: string): Promise<boolean> {
 
 async function assertEnabled(venueId: string) {
   if (!(await venueHasFeatureAccess(venueId, 'KITCHEN_DISPLAY'))) {
-    throw new ForbiddenError('El seguimiento de preparación requiere Pro y Pantalla de cocina.', 'FEATURE_ACCESS_REQUIRED')
+    // Planes libres B2-S2 (Codex b3 r2 #3): el plan que trae la pantalla de cocina; apagado o con la v1, «Pro» como siempre.
+    const mensaje = await fraseDelCandado('KITCHEN_DISPLAY', venueId, {
+      conPlan: plan => `El seguimiento de preparación requiere ${plan} y Pantalla de cocina.`,
+      retirada: 'El seguimiento de preparación ya no se incluye en los planes.',
+      escribenos: 'El seguimiento de preparación no viene en tu plan. Escríbenos para agregarlo.',
+    })
+    throw new ForbiddenError(mensaje, 'FEATURE_ACCESS_REQUIRED')
   }
 }
 
@@ -187,7 +194,7 @@ export async function applyKitchenPreparation(
       throw new NotFoundError('No encontramos esta cuenta')
     }
     if (order.status === 'CANCELLED' || order.status === 'DELETED') {
-      throw new ConflictError('La cuenta fue anulada. Revisa la reposición antes de continuar.', 'PREPARATION_ORDER_CANCELLED')
+      throw new ConflictError('La cuenta fue cancelada. Revisa la reposición antes de continuar.', 'PREPARATION_ORDER_CANCELLED')
     }
     const selectors = command.items.map(i =>
       i.id
@@ -238,7 +245,7 @@ export async function applyKitchenPreparation(
     // D15 (Codex r1 #2): lo anulado en la caja no regresa a la cocina por ningún botón («Reabrir», «Liberar», «Preparar») ni por la
     // cola: ya no está en la cuenta. Permanente (la cola lo rechaza visible, no lo reintenta).
     if (selected.some(r => r.removedAt != null)) {
-      throw new ConflictError('Este producto se anuló en la caja: ya no se prepara.', 'PREPARATION_ITEM_REMOVED')
+      throw new ConflictError('Este producto se canceló en la caja: ya no se prepara.', 'PREPARATION_ITEM_REMOVED')
     }
     if (selected.some(r => r.kdsOrder.preparationVersion !== PREPARATION_VERSION || r.preparation == null)) {
       throw new ConflictError(
@@ -439,7 +446,7 @@ export async function recallPreparationTicket(
     }
     const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true } })
     if (!order || order.status === 'CANCELLED' || order.status === 'DELETED') {
-      throw new ConflictError('La cuenta fue anulada. Ya no hay nada que regresar a la cocina.', 'PREPARATION_ORDER_CANCELLED')
+      throw new ConflictError('La cuenta fue cancelada. Ya no hay nada que regresar a la cocina.', 'PREPARATION_ORDER_CANCELLED')
     }
     const rows = await tx.kdsOrderItem.findMany({
       where: { kdsOrderId: ticket.id, kdsOrder: { venueId, orderId } },
@@ -537,7 +544,7 @@ export async function finishPreparationTicket(
     if (!ticket) throw new NotFoundError('No hay una comanda con tiempos con ese id')
     const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true } })
     if (!order || order.status === 'CANCELLED' || order.status === 'DELETED') {
-      throw new ConflictError('La cuenta fue anulada. Revisa la reposición antes de continuar.', 'PREPARATION_ORDER_CANCELLED')
+      throw new ConflictError('La cuenta fue cancelada. Revisa la reposición antes de continuar.', 'PREPARATION_ORDER_CANCELLED')
     }
     const rows = await tx.kdsOrderItem.findMany({
       where: { kdsOrderId: ticket.id, kdsOrder: { venueId, orderId } },

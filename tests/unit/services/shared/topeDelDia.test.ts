@@ -8,6 +8,8 @@ jest.mock('@/services/wallet/stampLedger.service', () => ({
   reverseStampForOrder: jest.fn(),
   // Sin regla de «qué da sello»: toda venta califica.
   ventaCalificaParaSello: async () => true,
+  // Fase 3 de sellos (S2): el tope cuenta con `visitasDelDia`, el conteo REAL (sobre los dobles de Prisma de esta prueba).
+  visitasDelDia: jest.requireActual('@/services/wallet/stampLedger.service').visitasDelDia,
 }))
 jest.mock('@/services/access/basePlan.service', () => ({ venueHasFeatureAccess: jest.fn() }))
 
@@ -43,6 +45,8 @@ function arma(over: Record<string, unknown>, maxStampsPerDay = 1) {
   // Un sello EARN HOY (14-oct hora de CDMX); el día de ayer está vacío.
   prismaMock.stampEvent.count.mockImplementation((async ({ where }: any) =>
     HOY_1000 >= where.createdAt.gte && HOY_1000 <= where.createdAt.lte ? 1 : 0) as never)
+  // Fase 3 de sellos (S2): el tope cuenta también las llegadas (`visitasDelDia`); aquí no hay ninguna.
+  prismaMock.stampEvent.groupBy.mockResolvedValue([])
 }
 
 beforeEach(() => jest.spyOn(Date, 'now').mockReturnValue(AHORA))

@@ -17,6 +17,10 @@ import * as cashDrawerService from '@/services/mobile/cash-drawer.mobile.service
 jest.mock('@/services/mobile/cash-drawer.mobile.service', () => ({
   openSession: jest.fn(),
 }))
+// hz:de3ca3e4:D1 (S3 y v4 r3 #2): la foto de hoy va al lado de `data`, con el número de la operación.
+const FOTO = { id: null, nombre: 'Caja principal', ninguna: false, abierta: null, version: '9' }
+const mockFotoDeHoy = jest.fn()
+jest.mock('@/services/shared/cajasAbiertasEnMemoria', () => ({ fotoDeHoy: (...a: unknown[]) => mockFotoDeHoy(...a) }))
 
 const openSessionMock = cashDrawerService.openSession as jest.MockedFunction<typeof cashDrawerService.openSession>
 
@@ -56,6 +60,7 @@ const sesion = (over: Record<string, unknown> = {}) =>
     shiftCreado: true,
     localId: LLAVE,
     reintento: false,
+    versionDeLaOperacion: '7',
     ...over,
   }) as unknown as Awaited<ReturnType<typeof cashDrawerService.openSession>>
 
@@ -65,6 +70,7 @@ describe('openSession (controller) — llave, hora y código de estado', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     openSessionMock.mockResolvedValue(sesion())
+    mockFotoDeHoy.mockResolvedValue(FOTO)
   })
 
   it('pasa localId y openedAt del cuerpo al servicio, y contesta 201 en una apertura nueva', async () => {
@@ -83,18 +89,50 @@ describe('openSession (controller) — llave, hora y código de estado', () => {
       true,
     )
     expect(res.statusCode).toBe(201)
-    expect(res.payload).toEqual({ success: true, data: expect.objectContaining({ id: 'cds-1', localId: LLAVE, reintento: false }) })
+    expect(res.payload).toEqual({
+      success: true,
+      data: expect.objectContaining({ id: 'cds-1', localId: LLAVE, reintento: false }),
+      fotoDeLaCaja: FOTO,
+      versionDeLaOperacion: '7',
+    })
     expect(next).not.toHaveBeenCalled()
   })
 
   it('🔴 un reintento contesta 200, no 201: la caja YA estaba (misma regla que pay-in/pay-out)', async () => {
-    openSessionMock.mockResolvedValue(sesion({ reintento: true, shiftCreado: false }))
+    // El servicio no numera un reintento (Codex a-plan r4): el número sale de la foto de hoy.
+    openSessionMock.mockResolvedValue(sesion({ reintento: true, shiftCreado: false, versionDeLaOperacion: null }))
     const res = buildRes()
 
     await openSession(buildReq({ startingAmount: 500, localId: LLAVE }), res, next)
 
     expect(res.statusCode).toBe(200)
-    expect(res.payload).toEqual({ success: true, data: expect.objectContaining({ id: 'cds-1', reintento: true }) })
+    expect(res.payload).toEqual({
+      success: true,
+      data: expect.objectContaining({ id: 'cds-1', reintento: true }),
+      fotoDeLaCaja: FOTO,
+      versionDeLaOperacion: '9',
+    })
+  })
+
+  it('🔴 v4 r3 #2: el número es el de la OPERACIÓN, no el de la foto (la foto puede traer uno mayor por otro cambio)', async () => {
+    mockFotoDeHoy.mockResolvedValue({ ...FOTO, version: '12' })
+    const res = buildRes()
+    await openSession(buildReq({ startingAmount: 500, localId: LLAVE }), res, next)
+    expect(res.payload).toMatchObject({ fotoDeLaCaja: { version: '12' }, versionDeLaOperacion: '7' })
+  })
+
+  it('si no se pudo leer la foto, la apertura ya guardada contesta igual, con su número', async () => {
+    mockFotoDeHoy.mockResolvedValue(null)
+    const res = buildRes()
+    await openSession(buildReq({ startingAmount: 500, localId: LLAVE }), res, next)
+    expect(res.statusCode).toBe(201)
+    expect(res.payload).toMatchObject({ success: true, fotoDeLaCaja: null, versionDeLaOperacion: '7' })
+  })
+
+  it('la foto es la de la caja de la apertura (una extra, por su id)', async () => {
+    openSessionMock.mockResolvedValue(sesion({ cashRegisterId: 'barra' }))
+    await openSession(buildReq({ startingAmount: 500, localId: LLAVE }), buildRes(), next)
+    expect(mockFotoDeHoy).toHaveBeenCalledWith(venueId, { tipo: 'EXTRA', id: 'barra' })
   })
 
   it('REGRESIÓN — sin llave ni hora el servicio las recibe como undefined y el 201 es el de siempre', async () => {

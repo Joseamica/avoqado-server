@@ -26,6 +26,17 @@ export const TeamMemberParamsSchema = z.object({
   }),
 })
 
+// Huella en lugar del PIN (hz:45c542ef:D1): quitar la huella de la ficha con la revisión que se vio. Sin `revision` no hay nada que quitar.
+export const QuitarDactilarSchema = z.object({
+  params: z.object({
+    venueId: z.string().cuid(),
+    teamMemberId: cuidOrUuid, // Accept both CUID and UUID for legacy compatibility
+  }),
+  query: z.object({
+    revision: z.string({ required_error: 'Falta la revisión de la huella que viste.' }).cuid({ message: 'La revisión no es válida.' }),
+  }),
+})
+
 export const InvitationParamsSchema = z.object({
   params: z.object({
     venueId: z.string().cuid(),
@@ -79,6 +90,19 @@ export const InviteTeamMemberSchema = z.object({
         path: ['email'],
       },
     ),
+})
+
+/** «Volver a activarlas» (hz:4f44541a:D13): las personas que el aviso enseñó; sólo vuelven las que caben. */
+export const ReactivateSeatCapSuspendedSchema = z.object({
+  params: z.object({ venueId: z.string().cuid() }),
+  body: z
+    .object({
+      staffVenueIds: z
+        .array(z.string().cuid('Persona no válida'))
+        .min(1, 'Elige al menos una persona')
+        .max(100, 'Elige hasta 100 personas'),
+    })
+    .strict(),
 })
 
 export const UpdateTeamMemberSchema = z.object({

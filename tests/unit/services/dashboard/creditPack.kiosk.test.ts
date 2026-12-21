@@ -18,6 +18,8 @@ jest.mock('stripe', () => {
 
 import { prismaMock } from '../../../__helpers__/setup'
 
+// El candado de ventas por sucursal (hz:ddfcd1d0:D5) no es el objeto de esta suite: se prueba en cedisSinVentas.guardias.test.ts.
+jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
 jest.mock('@/utils/serializableRetry', () => ({
   withSerializableRetry: jest.fn((fn: any) => fn(prismaMock)),
   withDeadlockRetry: jest.fn((fn: any) => fn(prismaMock)),
@@ -63,6 +65,8 @@ const createMockPack = () => ({
   validityDays: 30,
   maxPerCustomer: null,
   active: true,
+  // hz:e681e423:D1: la foto de lo que se cobra viaja en la sesión; un paquete sin productos no abre el pago.
+  items: [{ id: 'item-1', creditPackId: PACK_ID, productId: 'prod-clase', quantity: 10, unlimited: false }],
 })
 
 /** Una compra guardada como la lee el recibo (lo que guardó + el nombre del paquete y de cada clase). */
@@ -207,6 +211,28 @@ describe('createCheckoutSession (regresión: widget y app de clientes siguen ley
   })
 })
 
+describe('createCheckoutSession · el WIDGET manda lo que enseñó (hz:79185340:D6)', () => {
+  const widget = (shown?: { priceCents: number; validityDays: number | null; startsOnFirstClass?: boolean }) =>
+    createCheckoutSession(VENUE_ID, PACK_ID, 'ana@x.mx', PHONE, 'https://s', 'https://c', { customerId: null, shown })
+
+  it('«desde la primera clase» distinto al paquete → 409 KIOSK_PACK_CHANGED sin abrir Stripe', async () => {
+    mocksDeVenta()
+    prismaMock.creditPack.findFirst.mockResolvedValue({ ...createMockPack(), validityStartsOnFirstClass: true } as any)
+    await expect(widget({ priceCents: 150000, validityDays: 30, startsOnFirstClass: false })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'KIOSK_PACK_CHANGED',
+    })
+    expect(mockStripeCheckoutCreate).not.toHaveBeenCalled()
+  })
+
+  it('sin shown (widget anterior) o con lo mismo → compra como hoy', async () => {
+    mocksDeVenta()
+    await widget()
+    await widget({ priceCents: 150000, validityDays: 30, startsOnFirstClass: false })
+    expect(mockStripeCheckoutCreate).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('getKioskPackCheckoutStatus', () => {
   it('PAID cuando ya existe la compra de esa sesión EN ESTE negocio, sin preguntarle a Stripe', async () => {
     prismaMock.creditPackPurchase.findFirst.mockResolvedValue(compraGuardada() as any)
@@ -247,6 +273,20 @@ describe('getKioskPackCheckoutStatus', () => {
       },
     })
     expect(JSON.stringify(out)).not.toMatch(/firstName|email|Ana/)
+  })
+
+  // hz:79185340:D6: una compra sin estrenar no tiene fecha; el recibo lleva sus días para decir «Empieza en tu primera clase».
+  it('🔴 D6: una compra sin estrenar lleva daysFromFirstClass y su expiresAt null; la normal no trae el campo', async () => {
+    prismaMock.creditPackPurchase.findFirst.mockResolvedValue(compraGuardada({ expiresAt: null, daysFromFirstClass: 30 }) as any)
+    const sinEstrenar = await getKioskPackCheckoutStatus({ venueId: VENUE_ID, sessionId: 'cs_test_1' })
+    expect(sinEstrenar.purchase).toMatchObject({ expiresAt: null, daysFromFirstClass: 30 })
+    expect(prismaMock.creditPackPurchase.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ select: expect.objectContaining({ daysFromFirstClass: true }) }),
+    )
+
+    prismaMock.creditPackPurchase.findFirst.mockResolvedValue(compraGuardada({ daysFromFirstClass: null }) as any)
+    const normal = await getKioskPackCheckoutStatus({ venueId: VENUE_ID, sessionId: 'cs_test_1' })
+    expect(normal.purchase).not.toHaveProperty('daysFromFirstClass')
   })
 
   it('compra de antes del 30-nov (sin moneda guardada) → la del paquete', async () => {
@@ -325,7 +365,7 @@ describe('createKioskPackCheckout · «El paquete cambió» (cotejo en la misma 
     prismaMock.creditPack.findFirst.mockResolvedValue({ ...createMockPack(), ...pack } as any)
     findCustomerIdByPhone.mockResolvedValue(null)
   }
-  const kiosko = (shown?: { priceCents: number; validityDays: number | null }) =>
+  const kiosko = (shown?: { priceCents: number; validityDays: number | null; startsOnFirstClass?: boolean }) =>
     createKioskPackCheckout({ venueId: VENUE_ID, packId: PACK_ID, phone: PHONE, shown })
 
   it('lo que enseñó coincide → crea la sesión y Stripe cobra shown.priceCents', async () => {
@@ -359,6 +399,39 @@ describe('createKioskPackCheckout · «El paquete cambió» (cotejo en la misma 
   it('app vieja sin `shown` → como hoy', async () => {
     preparar({ price: new Decimal(1800), validityDays: 7 })
     await kiosko()
+    expect(mockStripeCheckoutCreate).toHaveBeenCalledTimes(1)
+  })
+
+  // hz:79185340:D6: «Contar los días desde la primera clase reservada» también es parte de lo que la alumna vio.
+  it('D6: la lista decía con fecha y hoy es «desde la primera clase» → 409 y Stripe no se llama', async () => {
+    preparar({ validityStartsOnFirstClass: true })
+    await expect(kiosko({ priceCents: 150000, validityDays: 30, startsOnFirstClass: false })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'KIOSK_PACK_CHANGED',
+      message: 'El paquete cambió. Revísalo antes de pagar.',
+    })
+    expect(mockStripeCheckoutCreate).not.toHaveBeenCalled()
+  })
+
+  it('D6: al revés (la dueña lo apagó) → 409 y Stripe no se llama', async () => {
+    preparar({ validityStartsOnFirstClass: false })
+    await expect(kiosko({ priceCents: 150000, validityDays: 30, startsOnFirstClass: true })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'KIOSK_PACK_CHANGED',
+    })
+    expect(mockStripeCheckoutCreate).not.toHaveBeenCalled()
+  })
+
+  it('D6: coincide → crea la sesión, con firstClass en la metadata', async () => {
+    preparar({ validityStartsOnFirstClass: true })
+    await kiosko({ priceCents: 150000, validityDays: 30, startsOnFirstClass: true })
+    expect(mockStripeCheckoutCreate).toHaveBeenCalledTimes(1)
+    expect(mockStripeCheckoutCreate.mock.calls[0][0].metadata.firstClass).toBe('30')
+  })
+
+  it('D6: kiosco anterior sin startsOnFirstClass → compra como hoy aunque el paquete lo tenga', async () => {
+    preparar({ validityStartsOnFirstClass: true })
+    await kiosko({ priceCents: 150000, validityDays: 30 })
     expect(mockStripeCheckoutCreate).toHaveBeenCalledTimes(1)
   })
 

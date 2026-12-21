@@ -118,3 +118,29 @@ describe('refreshAccessToken — el venue de la sesión', () => {
     expect(venueDelTokenEmitido()).toBe('venue_primero')
   })
 })
+
+// hz:ddfcd1d0:D5 · CEDIS fase 0 (S12): la renovación dice, de CADA sucursal de la persona, si es almacén y si vende. El POS lo
+// guarda por id en las tres renovaciones (al arrancar, la automática y la de la huella): así una sesión guardada de antes
+// (sin el dato) lo aprende sola, y «Cambiar sucursal» sin red ya lo tiene para todas.
+describe('refreshAccessToken — las marcas de venta de todas sus sucursales', () => {
+  it('🔴 devuelve marcasDeSucursal con id, operationalRole y salesEnabled de cada sucursal', async () => {
+    const almacen = venue('venue_tercero')
+    prismaMock.staff.findUnique.mockResolvedValue({
+      ...STAFF,
+      venues: [
+        { ...venue('venue_primero'), venue: { ...venue('venue_primero').venue, operationalRole: 'STORE', salesEnabled: true } },
+        { ...almacen, venue: { ...almacen.venue, operationalRole: 'CEDIS', salesEnabled: false } },
+      ],
+    })
+    jest.spyOn(jwtService, 'verifyRefreshToken').mockReturnValue({ sub: STAFF.id, tokenId: 't1', venueId: 'venue_primero' } as any)
+
+    const r = await refreshAccessToken('cualquier-refresh')
+
+    expect(r.marcasDeSucursal).toEqual([
+      { venueId: 'venue_primero', operationalRole: 'STORE', salesEnabled: true },
+      { venueId: 'venue_tercero', operationalRole: 'CEDIS', salesEnabled: false },
+    ])
+    const consulta = prismaMock.staff.findUnique.mock.calls.at(-1)[0]
+    expect(consulta.select.venues.include.venue.select).toMatchObject({ operationalRole: true, salesEnabled: true })
+  })
+})

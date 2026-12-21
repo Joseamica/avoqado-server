@@ -134,7 +134,7 @@ function unsupportedProfile(input: CatalogPublicationProjectionInput): { code: s
   if (missingField) {
     return {
       code: 'CATALOG_PROFILE_REQUIRED_FIELD_MISSING',
-      diagnostic: boundedDiagnostic(`El artículo no cumple el campo requerido ${missingField}.`),
+      diagnostic: boundedDiagnostic(`El producto no cumple el campo requerido ${missingField}.`),
     }
   }
   return null
@@ -195,7 +195,7 @@ export function projectCatalogPublicationTarget(input: CatalogPublicationProject
       input,
       fieldMask,
       'CATALOG_PURCHASE_COST_MISSING',
-      'No existe costo corporativo activo en la moneda del venue.',
+      'No existe costo corporativo activo en la moneda de la sucursal.',
     )
   }
 

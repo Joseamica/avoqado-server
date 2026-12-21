@@ -46,7 +46,7 @@ jest.setTimeout(120_000)
 
 const MENSAJE_BLOQUEADO = 'Para vender productos con un IVA distinto de 16 % falta resolver esto:'
 const MENSAJE_SOLO_DUENO =
-  'Es el primer producto con un IVA distinto de 16 %: encenderlo pausa la contabilidad automática de toda la organización, así que sólo lo puede hacer el dueño o un administrador.'
+  'Es el primer producto con un IVA distinto de 16 %: encenderlo pausa la contabilidad automática de todo el negocio, así que sólo lo puede hacer el dueño o un administrador.'
 const DIA = 24 * 60 * 60 * 1000
 
 const xmlDe = (...tasas: Array<'0.160000' | '0.000000'>) => ({

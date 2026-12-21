@@ -50,7 +50,8 @@ describe('R1 — el tipo de descuento que realmente se aplica exige su autoridad
       role: canComp ? 'MANAGER' : 'CASHIER',
       active: true,
       permissionSetId: 'cmn3a6xr8000kn227eg8zeh45',
-      permissionSet: { permissions: ['orders:create', ...(canComp ? ['orders:comp'] : [])] },
+      // D6 · B: el cajero de fábrica aplica descuentos (`discounts:apply`); lo juzga el escritor.
+      permissionSet: { permissions: ['orders:create', 'discounts:apply', ...(canComp ? ['orders:comp'] : [])] },
       staff: { active: true },
     }))
     prismaMock.staffVenue.findFirst.mockImplementation(async ({ where }: any) =>

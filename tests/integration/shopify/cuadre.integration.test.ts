@@ -11,7 +11,6 @@ import prisma from '@/utils/prismaClient'
 import emailService from '@/services/email.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { marcarOrigenShopify, type NivelLeido } from '@/services/commerce-channels/shopify/shopify.mirror.service'
-import { notifyShopify } from '@/services/commerce-channels/shopify/shopify.notify.service'
 import { MIN_HTTP_MS, pedirCuadre, TOKEN_ILEGIBLE } from '@/services/commerce-channels/shopify/shopify.store.service'
 import {
   ARCHIVADO_POR_SHOPIFY,
@@ -816,17 +815,16 @@ describe('avisos (N22)', () => {
     await prisma.staffVenue.createMany({
       data: creados.map(s => ({ staffId: s.id, venueId: e.venueId, role: 'ADMIN' as const, active: true })),
     })
+    // Reloj propio: sólo avanza con cada correo (20 ms), así lo que tarde la base antes del primer envío no se come el plazo.
+    // Con 200 ms de pared, un CI cargado dejaba salir 0 correos (rojo en main el 18-nov y en un PR el 5-dic).
+    let reloj = Date.now()
+    jest.spyOn(Date, 'now').mockImplementation(() => reloj)
     const correo = jest.spyOn(emailService, 'sendShopifyPorRevisarEmail').mockImplementation(async () => {
-      await dormir(20)
+      reloj += 20
       return true
     })
-    // La campanita de hoy ya salió (otra vuelta): la deduplicada es barata y el plazo queda para los correos. Mandar la
-    // primera a 56 personas tarda más que los 200 ms de margen de esta prueba.
-    await notifyShopify(e.venueId, 'POR_REVISAR', { count: 1 })
     expect(await notifyShopifyReview(e.venueId, 1, { vence: Date.now() + MIN_HTTP_MS + 200 })).toBe(false)
-    const primeros = correo.mock.calls.length
-    expect(primeros).toBeGreaterThan(0)
-    expect(primeros).toBeLessThan(56)
+    expect(correo).toHaveBeenCalledTimes(11) // el primero, más 200 ms de margen ÷ 20 ms por correo
     await seguirAvisosPendientes(Date.now() + 60_000)
     expect(correo).toHaveBeenCalledTimes(56)
     expect(new Set(correo.mock.calls.map(c => c[0])).size).toBe(56)

@@ -5,17 +5,18 @@
  * in a single request and executes each step sequentially.
  *
  * Org + Venue creation are wrapped in a $transaction.
- * Remaining steps (pricing, terminal, settlement, invitations, features)
+ * Remaining steps (pricing, terminal, settlement, features, invitations)
  * run individually — partial failures don't roll back the venue.
  */
 
 import { Request, Response, NextFunction } from 'express'
 import { exigirConfirmacionDePosiciones } from '@/services/shared/candadoDePosiciones'
 import { PAID_PLAN_TIER_CODES } from '@/services/access/basePlan.service'
+import { canAddSeat, lockSeatCap } from '@/services/access/seatCap.service'
 import { exigirQueSePuedaConceder } from '@/services/access/concederPlan'
 import { planesPedidos } from '@/services/access/concederPlanDecision'
 import { ConflictError } from '@/errors/AppError'
-import { Prisma, AccountType, StaffRole, OrgRole, InvitationStatus } from '@prisma/client'
+import { Prisma, AccountType, StaffRole, InvitationStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { generateSlug, validateSlug } from '@/utils/slugify'
 import { bulkCreateSettlementConfigurations } from '@/services/superadmin/settlementConfiguration.service'
@@ -32,8 +33,8 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { assertAngelPayLoginsInVenue } from '@/lib/providerDeviceCompatibility'
 import { addDays } from 'date-fns'
 import { esCorreoDemo } from '@/services/demo/candadoDemo'
-import crypto from 'crypto'
 import { parseLinkedWizard } from '@/services/document-requests/wizardInput'
+import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
 import {
   Selection,
   parseSelection,
@@ -212,6 +213,10 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
               slug: orgSlug,
               email: payload.organization.email!,
               phone: payload.organization.phone!,
+              // El alta la hizo el SUPERADMIN: sin esto el panel manda a la dueña al asistente de alta propia, que
+              // puede crearle OTRA sucursal, y Google le abre la sesión de alta (hz:77148fd2:D1, Codex r2 #1 y #4).
+              // Igual que los negocios demo y el del equipo de ventas.
+              onboardingCompletedAt: new Date(),
             },
           })
           orgId = org.id
@@ -488,6 +493,7 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
             model: payload.terminal.model || '',
             name: payload.terminal.name || `Terminal ${payload.terminal.serialNumber}`,
             type: 'TPV_ANDROID',
+            sinCaja: (await cajaPorDefectoDelNegocio(prisma, venueId, 'TPV_ANDROID')).sinCaja,
             status: 'ACTIVE',
             // If a merchant account was linked, attach it to the terminal
             ...(payload.pricing?.merchantAccountId ? { assignedMerchantIds: [payload.pricing.merchantAccountId] } : {}),
@@ -554,100 +560,7 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
       steps.push({ step: 'settlement', status: 'skipped' })
     }
 
-    // ─── Step 5a: Team Invitations ─────────────────────────────
-    if (payload.team?.owner) {
-      try {
-        const allInvites = [{ ...payload.team.owner, role: payload.team.owner.role || 'OWNER' }, ...(payload.team.additionalStaff || [])]
-        // hz:f26b3afc:D4: un usuario demo tiene contraseña pública, y este paso da la membresía ANTES de aceptar (Codex r1).
-        const correoDemo = allInvites.find(i => esCorreoDemo(i.email))
-        if (correoDemo) throw new BadRequestError(`${correoDemo.email} es un usuario de demostración: no se puede invitar a un negocio`)
-
-        const org = await prisma.organization.findUnique({
-          where: { id: organizationId },
-          select: { name: true },
-        })
-        const venue = await prisma.venue.findUnique({
-          where: { id: venueId },
-          select: { name: true },
-        })
-
-        for (const invite of allInvites) {
-          const token = crypto.randomBytes(32).toString('hex')
-          const expiresAt = addDays(new Date(), 7)
-
-          // Create or find staff record
-          let staff = await prisma.staff.findUnique({ where: { email: invite.email } })
-          if (!staff) {
-            staff = await prisma.staff.create({
-              data: {
-                email: invite.email,
-                firstName: invite.firstName,
-                lastName: invite.lastName,
-              },
-            })
-          }
-
-          // Ensure StaffOrganization exists
-          const existingStaffOrg = await prisma.staffOrganization.findUnique({
-            where: {
-              staffId_organizationId: { staffId: staff.id, organizationId },
-            },
-          })
-          if (!existingStaffOrg) {
-            await prisma.staffOrganization.create({
-              data: {
-                staffId: staff.id,
-                organizationId,
-                role: invite.role === 'OWNER' ? OrgRole.OWNER : OrgRole.MEMBER,
-                isPrimary: true,
-              },
-            })
-          }
-
-          // Create invitation
-          await prisma.invitation.create({
-            data: {
-              email: invite.email,
-              token,
-              type: invite.role === 'OWNER' || invite.role === 'ADMIN' ? 'VENUE_ADMIN' : 'VENUE_STAFF',
-              status: InvitationStatus.PENDING,
-              role: invite.role as StaffRole,
-              venueId,
-              organizationId,
-              invitedById: userId,
-              expiresAt,
-            },
-          })
-
-          // Send email
-          const inviteLink = `${process.env.DASHBOARD_URL || 'https://dashboard.avoqado.io'}/invitations/${token}`
-          try {
-            await emailService.sendTeamInvitation(invite.email, {
-              inviterName: 'Superadmin',
-              venueName: venue?.name || payload.venue.name,
-              organizationName: org?.name || 'Avoqado',
-              role: invite.role,
-              inviteLink,
-            })
-          } catch (emailErr: any) {
-            logger.warn('Onboarding wizard: invitation email failed', { email: invite.email, error: emailErr.message })
-          }
-        }
-
-        steps.push({
-          step: 'invitations',
-          status: 'success',
-          data: { count: allInvites.length },
-        })
-      } catch (error: any) {
-        logger.error('Onboarding wizard: invitation step failed', { error: error.message, venueId })
-        steps.push({ step: 'invitations', status: 'error', message: error.message })
-      }
-    } else {
-      steps.push({ step: 'invitations', status: 'skipped' })
-    }
-
-    // ─── Step 5b: Features ─────────────────────────────────────
+    // ─── Step 5a: Features ─────────────────────────────────────
     if (payload.features && payload.features.length > 0) {
       try {
         const features = await prisma.feature.findMany({
@@ -707,6 +620,111 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
       }
     } else {
       steps.push({ step: 'features', status: 'skipped' })
+    }
+
+    // ─── Step 5b: Team Invitations ─────────────────────────────
+    // Después del plan (5a): de él sale cuántas personas caben.
+    if (payload.team?.owner) {
+      try {
+        // En minúsculas, como toda cuenta: con una mayúscula no se encontraba la que ya existe y se creaba otra (hz:77148fd2:D1).
+        const allInvites = [{ ...payload.team.owner, role: payload.team.owner.role || 'OWNER' }, ...(payload.team.additionalStaff || [])]
+          .map(i => ({ ...i, email: i.email.trim().toLowerCase() }))
+          // Un correo repetido es una sola persona y un solo lugar; gana la primera vez (la dueña). Un renglón vacío no es nadie.
+          .filter((i, n, todas) => i.email && todas.findIndex(o => o.email === i.email) === n)
+        // hz:f26b3afc:D4: un usuario demo tiene contraseña pública, y este paso da la membresía ANTES de aceptar (Codex r1).
+        const correoDemo = allInvites.find(i => esCorreoDemo(i.email))
+        if (correoDemo) throw new BadRequestError(`${correoDemo.email} es un usuario de demostración: no se puede invitar a un negocio`)
+
+        const org = await prisma.organization.findUnique({
+          where: { id: organizationId },
+          select: { name: true },
+        })
+        const venue = await prisma.venue.findUnique({
+          where: { id: venueId },
+          select: { name: true },
+        })
+
+        // Sólo se invita a quien cabe, la dueña primero (hz:fcd47470:D4): cada invitación pendiente ya ocupa un lugar, y con una de
+        // más NINGUNA se podía aceptar («Llegaste al límite…»), tampoco la de la dueña, hasta que alguien cancelara.
+        // Una persona a la vez, completa (lugar, cuenta, invitación y luego su correo): si una falla, las anteriores ya quedaron
+        // invitadas, y dos altas con las mismas personas no se traban entre sí (Codex r2-r4). Bajo el candado del tope, como «Equipo».
+        const sinLugar: string[] = []
+        let cap: number | null = null
+        for (const invite of allInvites) {
+          const invitation = await prisma.$transaction(async tx => {
+            await lockSeatCap(tx, [venueId])
+            const cupo = await canAddSeat(venueId, { db: tx })
+            cap = cupo.cap
+            if (!cupo.allowed) return null
+
+            // 🔴 A una cuenta que YA existe no se le da la membresía al invitarla: nace al ACEPTAR (`acceptInvitation`).
+            // Antes quedaba dueña de la organización desde su sesión de siempre, sin haber aceptado (Codex r7 #1,
+            // hz:f65dda20:D4). La cuenta nueva nace PROVISIONAL y SIN membresía (hz:77148fd2:D1): no puede entrar, y una
+            // invitación cancelada o vencida no deja nada que cuente como dueña ni que Soporte pueda revivir. La membresía
+            // nace al aceptar (`acceptInvitation` la crea con el rol de la invitación, como primaria).
+            // Sólo en minúsculas exactas, como el login del panel, del POS y de la TPV: una cuenta vieja guardada con
+            // mayúsculas no entra a ningún lado, así que reutilizarla dejaba a la dueña sin poder entrar; y buscar «sin
+            // distinguir mayúsculas» con Prisma es ILIKE, donde «_» y «%» son comodines (hz:77148fd2:D1, revisión de publicar).
+            const existe = await tx.staff.findUnique({ where: { email: invite.email }, select: { id: true } })
+            if (!existe) {
+              // skipDuplicates: si otra alta la crea en este instante, es la misma persona.
+              await tx.staff.createMany({
+                data: [
+                  { email: invite.email, firstName: invite.firstName, lastName: invite.lastName, active: false, emailVerified: false },
+                ],
+                skipDuplicates: true,
+              })
+            }
+
+            // El código lo pone la base (cuid), como en el panel: el formulario sólo acepta ése (hz:77148fd2:D1).
+            return tx.invitation.create({
+              data: {
+                email: invite.email,
+                type: invite.role === 'OWNER' || invite.role === 'ADMIN' ? 'VENUE_ADMIN' : 'VENUE_STAFF',
+                status: InvitationStatus.PENDING,
+                role: invite.role as StaffRole,
+                venueId,
+                organizationId,
+                invitedById: userId,
+                expiresAt: addDays(new Date(), 7),
+              },
+            })
+          })
+          if (!invitation) {
+            sinLugar.push(invite.email)
+            continue
+          }
+
+          // Send email
+          const inviteLink = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/invite/${invitation.token}`
+          try {
+            await emailService.sendTeamInvitation(invite.email, {
+              inviterName: 'Superadmin',
+              venueName: venue?.name || payload.venue.name,
+              organizationName: org?.name || 'Avoqado',
+              role: invite.role,
+              inviteLink,
+            })
+          } catch (emailErr: any) {
+            logger.warn('Onboarding wizard: invitation email failed', { email: invite.email, error: emailErr.message })
+          }
+        }
+
+        steps.push({
+          step: 'invitations',
+          // `error` para que el resumen lo marque y mande a Equipo; el mensaje empieza por a quién le faltó.
+          status: sinLugar.length ? 'error' : 'success',
+          ...(sinLugar.length
+            ? { message: `Sin invitar: ${sinLugar.join(', ')}. El plan sólo permite ${cap} usuarios; los demás sí quedaron invitados.` }
+            : {}),
+          data: { count: allInvites.length - sinLugar.length, ...(sinLugar.length ? { notInvited: sinLugar } : {}) },
+        })
+      } catch (error: any) {
+        logger.error('Onboarding wizard: invitation step failed', { error: error.message, venueId })
+        steps.push({ step: 'invitations', status: 'error', message: error.message })
+      }
+    } else {
+      steps.push({ step: 'invitations', status: 'skipped' })
     }
 
     // ─── Step 5c: Modules ──────────────────────────────────────

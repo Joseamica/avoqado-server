@@ -141,7 +141,7 @@
     {
       "permiso": "reservations:read",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 86
+      "linea": 88
     },
     {
       "permiso": "reservations:read",
@@ -151,7 +151,7 @@
     {
       "permiso": "reservations:create",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 101
+      "linea": 103
     },
     {
       "permiso": "reservations:create",
@@ -161,12 +161,12 @@
     {
       "permiso": "reservations:create",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 150
+      "linea": 154
     },
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 132
+      "linea": 134
     },
     {
       "permiso": "reservations:update",
@@ -176,7 +176,7 @@
     {
       "permiso": "reservations:cancel",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 117
+      "linea": 119
     },
     {
       "permiso": "reservations:cancel",
@@ -193,7 +193,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4695
+      "linea": 4737
     }
   ],
   "sinInternet": [

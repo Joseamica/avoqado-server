@@ -12,6 +12,8 @@
 import { Router } from 'express'
 import { validateRequest } from '@/middlewares/validation'
 import { checkPermission } from '@/middlewares/checkPermission.middleware'
+import { authorizeRole } from '@/middlewares/authorizeRole.middleware'
+import { StaffRole } from '@prisma/client'
 import * as ecommerceMerchantController from '@/controllers/dashboard/ecommerceMerchant.controller'
 import * as stripeConnectController from '@/controllers/dashboard/stripeConnect.controller'
 import {
@@ -158,8 +160,16 @@ router.get('/:id/onboarding-status', validateRequest(getStripeOnboardingStatusSc
  * to discount their own fee.
  *
  * Body: { platformFeeBps: number (0-3000, i.e. 0–30%) }
+ *
+ * hz:nube0000:na44c68a: `system:manage` se puede PRESTAR a un puesto del negocio desde «Roles y permisos», así que el
+ * permiso solo no basta: además se exige ser SUPERADMIN (el rol se relee de la base en cada petición).
  */
-router.patch('/:id/platform-fee', checkPermission('system:manage'), ecommerceMerchantController.updatePlatformFee)
+router.patch(
+  '/:id/platform-fee',
+  checkPermission('system:manage'),
+  authorizeRole([StaffRole.SUPERADMIN]),
+  ecommerceMerchantController.updatePlatformFee,
+)
 
 // ═══════════════════════════════════════════════════════════════════════════
 // DELETE

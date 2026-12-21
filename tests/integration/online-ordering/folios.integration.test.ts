@@ -25,13 +25,16 @@ import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { cerrarCanceladasReleyendo } from '@/services/online-ordering/cancelledOrderSync'
 import {
   cerrarFoliosDelDiaTerminado,
+  cuentaPagadaDelPedido,
   leerFoliosConAbonoDevuelto,
   leerPedidosVencidos,
   listFolios,
   prepararFolioPagado,
+  reclamarComanda,
   syncPaidFolios,
   type CursorDeVencer,
 } from '@/services/online-ordering/folios.service'
+import { confirmOnlineOrderPrinted } from '@/services/online-ordering/printClaim.service'
 import { createKdsOrder } from '@/services/mobile/kds.mobile.service'
 import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
 import { processWebhook } from '@/services/b4bit/b4bit.service'
@@ -343,6 +346,38 @@ describe('T9 · por cada camino de dinero el folio queda «Por entregar» con UN
   })
 })
 
+// hz:1c2e2347:D5: la caja cobra el folio y su «aceptar» no pasa (puesto sin orders:update); la comanda de apoyo sale igual.
+describe('hz:1c2e2347:D5 · la comanda del folio que la caja acaba de cobrar', () => {
+  it('folio pagado que sigue «por aceptar»: el reclamo lo pasa a «Por entregar», lo gana y la confirmación guarda el papel', async () => {
+    const { orderId, onlineOrderId } = await nuevoFolio()
+    await efectivoDelPos(orderId)
+    expect((await pedido(onlineOrderId)).status).toBe('PENDING_ACCEPTANCE') // nadie ha leído la bandeja ni corrió la pasada
+    expect(await cuentaPagadaDelPedido(f.venueId, orderId)).toBe(true)
+
+    expect(await reclamarComanda(f.venueId, orderId, 'caja-d5')).toEqual({ claimed: true })
+    await porEntregar(onlineOrderId)
+    expect(await confirmOnlineOrderPrinted(f.venueId, orderId, 'caja-d5')).toEqual({ ok: true })
+    expect((await pedido(onlineOrderId)).printedAt).not.toBeNull()
+  })
+
+  it('Codex r2 P1: el folio vence mientras la tarjeta cobra; el reclamo lo revive a «Por entregar» (como la bandeja) y lo gana', async () => {
+    const { orderId, onlineOrderId } = await nuevoFolio({ vencido: true })
+    await vencer(orderId)
+    await tarjetaDeLaTpv(orderId)
+    expect((await pedido(onlineOrderId)).status).toBe('EXPIRED') // nadie ha leído la bandeja
+
+    expect(await reclamarComanda(f.venueId, orderId, 'caja-d5')).toEqual({ claimed: true })
+    await porEntregar(onlineOrderId)
+  })
+
+  it('folio sin pagar: «cuenta pagada» es no y el reclamo no lo mueve ni lo gana', async () => {
+    const { orderId, onlineOrderId } = await nuevoFolio()
+    expect(await cuentaPagadaDelPedido(f.venueId, orderId)).toBe(false)
+    expect(await reclamarComanda(f.venueId, orderId, 'caja-d5')).toEqual({ claimed: false })
+    expect((await pedido(onlineOrderId)).status).toBe('PENDING_ACCEPTANCE')
+  })
+})
+
 describe('T9 · dinero tardío sobre un folio cerrado: «Por entregar», nunca «Entregado»', () => {
   it('efectivo de la cola sin red que SALDA un folio vencido ⇒ ACCEPTED en la siguiente pasada (que publica), sin comanda de cocina', async () => {
     const { orderId, onlineOrderId } = await nuevoFolio({ vencido: true })
@@ -634,14 +669,17 @@ describe('S9 v5 · la cocina «en duda, manda» en un folio sellado (K1–K10)',
     },
   )
 
-  it('K5 (2 → 1 → 2, r8 #1): dos en un renglón; vence; un abono; carrito con 1; carrito con 2; se cobra ⇒ se manda con 2', async () => {
+  it('K5 (2 → 1 → 2, r8 #1): dos en un renglón; vence; un abono; carrito con 1 (D3: se rechaza); carrito con 2; se cobra ⇒ se manda con 2', async () => {
     const { orderId } = await nuevoFolio({ vencido: true })
     await prisma.orderItem.updateMany({ where: { orderId }, data: { quantity: 2, total: 200 } })
     await prisma.order.update({ where: { id: orderId }, data: { subtotal: 200, total: 200, remainingBalance: 200 } })
     await renglonesViejos(orderId)
     await vencer(orderId)
     await colaSinRed(orderId, CINCUENTA)
-    await addItemsToOrder(f.venueId, orderId, [{ productId, quantity: 1 }], await version(orderId))
+    // D3 «como Square» (hz:bfdfe409:D3): con el abono, bajar de 2 a 1 ya no entra (primero se devuelve el pago); el renglón sigue en 2.
+    await expect(addItemsToOrder(f.venueId, orderId, [{ productId, quantity: 1 }], await version(orderId))).rejects.toMatchObject({
+      code: 'CUENTA_CON_ABONO',
+    })
     await addItemsToOrder(f.venueId, orderId, [{ productId, quantity: 2 }], await version(orderId))
 
     await efectivoDeLaTpv(orderId, 15_000)

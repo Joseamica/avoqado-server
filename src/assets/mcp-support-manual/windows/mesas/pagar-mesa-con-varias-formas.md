@@ -12,7 +12,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.25.65
 sourceRepo: avoqado-android
-sourceRef: 703766777aab037bdefbf310f3e9948c6c28bc0d
+sourceRef: b0243e9a0b15204991e59d5b6e55528a9628e128
 deviceTested: 2026-11-30
 keywords:
   - la terminal no cobró
@@ -35,11 +35,17 @@ keywords:
   - no me deja cobrar efectivo
   - no me deja pagar la mesa sin internet
   - no se pudo confirmar el saldo
+  - otro método
+  - otra forma de pago
+  - mientras tanto se cobraron
+  - son otros pagos
+  - otro mesero ya cobró la mesa
+  - no me deja cobrar abono
 ---
 
 ## Antes de empezar
 
-Desde *Mesas*, abre la cuenta y toca *Pagar*. Si aún hay productos sin enviar, toca *Enviar*. Si el cliente deja propina, puedes agregarla antes de elegir cómo se paga. En una PC o tablet ancha la pantalla tiene tres columnas: a la izquierda la *Orden* y los *Pagos*, al centro el teclado y a la derecha *¿Cómo paga?*. En pantallas angostas abajo salen *Efectivo*, *Tarjeta* y *Otro método*, y los métodos de tu negocio están dentro de *Otro método*.
+Desde *Mesas*, abre la cuenta y toca *Pagar*. Si aún hay productos sin enviar, toca *Enviar*. Si el cliente deja propina, puedes agregarla antes de elegir cómo se paga. En una PC o tablet ancha la pantalla tiene tres columnas: a la izquierda la *Orden* y los *Pagos*, al centro el teclado y a la derecha *¿Cómo paga?*. En pantallas angostas abajo salen *Efectivo*, *Tarjeta* y *Otra forma de pago* (en versiones anteriores, *Otro método*), y las formas de pago de tu negocio están dentro de *Otra forma de pago*.
 
 ## Pasos
 
@@ -48,7 +54,7 @@ Desde *Mesas*, abre la cuenta y toca *Pagar*. Si aún hay productos sin enviar, 
 3. Toca *Efectivo* (F5), o *Tarjeta* (F4) y la terminal, o el método de tu negocio en *¿Cómo paga?*. El pago queda en *Pagos* con un lápiz, todavía sin cobrar, y *Por pagar* baja.
 4. Para cobrar sólo esa parte y dejar la mesa abierta, toca *Cobrar abono* debajo de *Por pagar*. Si fue efectivo con cambio, la pantalla dice *Entrega el cambio*: entrégalo y toca *Listo*.
 5. Para cobrar todo junto, agrega los demás pagos hasta que *Por pagar* diga $0.00 y toca *Finalizar cobro* (F12). Espera mientras dice *Cobrando…*; si hay tarjeta, la terminal la pedirá.
-6. Al terminar se abre el recibo. Si varias personas pagaron en efectivo, sale el cambio de cada pago, por ejemplo *$10.00 a quien pagó $40.00 con $50.00*. Entrégalos y toca *Listo*.
+6. Al terminar se abre el ticket. Si varias personas pagaron en efectivo, sale el cambio de cada pago, por ejemplo *$10.00 a quien pagó $40.00 con $50.00*. Entrégalos y toca *Listo*.
 
 ## Problemas frecuentes
 
@@ -61,10 +67,10 @@ Desde *Mesas*, abre la cuenta y toca *Pagar*. Si aún hay productos sin enviar, 
 - *No aparece Dividir cuenta*. Si en la pantalla dice *Entrega el cambio*, entrega ese cambio y toca *Listo*: mientras hay un cambio por entregar, *Dividir cuenta* no se ofrece.
 - *La terminal no cobró la tarjeta y no sé por qué*. Debajo del monto queda en rojo lo que contestó la terminal, por ejemplo *En la terminal: Abre la caja antes de iniciar otra venta.*, hasta que toques *Entendido*. Los pagos que preparaste siguen en *Pagos*: resuelve lo que dice y vuelve a tocar *Finalizar cobro* (F12).
 - *La terminal rechazó la tarjeta después de cobrar el efectivo*. Revisa los pagos y *Por pagar*. El efectivo que ya dice *Pagado* cuenta como abono. Elige cómo cubrir lo que todavía debe la mesa.
-- *Otra caja ya recibió dinero de esta mesa*. Revisa los pagos y el saldo que trae el POS antes de cobrar lo que preparaste.
+- *Otra caja ya recibió dinero de esta mesa*, o debajo de *Por pagar* sale *Mientras tanto se cobraron $20.00 de esta cuenta. Revisa que no sea uno de estos pagos.* Desde que preparaste tus pagos, otra persona u otra caja cobró de esta mesa, y *Cobrar abono* y *Finalizar cobro* se ven apagados para que no se cobre dos veces. Revisa en *Pagos* lo que ya dice *Pagado*: si alguno es el que tú preparaste, quita tu pago con el lápiz. Si son pagos distintos, toca *Son otros pagos* y cobra lo tuyo.
 - Si tu negocio tiene redondeo, los abonos parciales en efectivo van exactos. Al liquidar en efectivo, revisa la línea de *Redondeo* y el importe que debes recibir; la casilla *Recibí* calcula el cambio contra ese importe.
-- Si la mesa ya tiene abonos, usa una de las formas habilitadas para el saldo restante. Una tarjeta de regalo se canjea desde *Otro método* cuando esté disponible.
-- Para una tarjeta aprobada, *Imprimir comprobante de la tarjeta* imprime su comprobante individual. El recibo final impreso desglosa los pagos de la cuenta. El recibo digital se comparte por pago.
+- Si la mesa ya tiene abonos, usa una de las formas habilitadas para el saldo restante. Una tarjeta de regalo se canjea desde *Otra forma de pago* cuando esté disponible.
+- Para una tarjeta aprobada, *Imprimir comprobante de la tarjeta* imprime su comprobante individual. El ticket final impreso desglosa los pagos de la cuenta. El recibo digital se comparte por pago.
 
 ## Sin internet
 

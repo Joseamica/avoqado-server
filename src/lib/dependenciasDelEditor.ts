@@ -35,6 +35,11 @@ export const DEPENDENCIAS_DEL_EDITOR: Readonly<Record<string, readonly string[]>
   'area-tickets:checkout': ['orders:read', 'payments:read', 'payments:create'],
   'area-tickets:deliver': ['orders:read'],
   'payments:refund': ['payments:read'],
+  // hz:a3cf9914:D28 (4c): entrar a la sección del POS no sirve sin leer lo que enseña. «Caja» además abre, cierra y cuenta
+  // la caja (`payments:create` en `mobile.routes.ts`): sin eso la tablet la abría en el aparato y el SERVIDOR la rechazaba
+  // al sincronizar (Codex 4c r2 #1).
+  'payments:pos-section': ['payments:read'],
+  'cash-drawer:pos-section': ['payments:read', 'payments:create'],
   'payments:refund-to-cash': ['payments:refund'],
   'payments:routing-read': ['payments:read'],
   'payments:routing-manage': ['payments:routing-read'],
@@ -50,6 +55,7 @@ export const DEPENDENCIAS_DEL_EDITOR: Readonly<Record<string, readonly string[]>
   'inventory:update': ['inventory:read'],
   'inventory:adjust': ['inventory:read'],
   'inventory:delete': ['inventory:read'],
+  'inventory:pos-section': ['inventory:read'], // hz:a3cf9914:D28 (4c)
   'inventory-transfers:read': ['inventory:read'],
   'inventory-transfers:request': ['inventory-transfers:read'],
   'inventory-transfers:approve': ['inventory-transfers:read'],
@@ -88,6 +94,8 @@ export const DEPENDENCIAS_DEL_EDITOR: Readonly<Record<string, readonly string[]>
   'role-config:update': ['role-config:read'],
 
   // Aparatos
+  // «Administrar cajas» (varias cajas): elegir la caja de un aparato se hace en su ficha del DASHBOARD, que abre con «Ver aparatos».
+  'cash-registers:manage': ['tpv:read'],
   'tpv:create': ['tpv:read'],
   'tpv:update': ['tpv:read'],
   'tpv:delete': ['tpv:read'],
@@ -98,9 +106,8 @@ export const DEPENDENCIAS_DEL_EDITOR: Readonly<Record<string, readonly string[]>
   'tpv:command:shutdown': ['tpv:read'],
   'tpv:command:config': ['tpv:read'],
   'tpv:command:wipe': ['tpv-factory-reset:execute'],
-  'tpv:command:bulk': ['tpv:read', 'tpv-commands:bulk'],
-  'tpv:command:schedule': ['tpv:read', 'tpv-commands:schedule'],
-  'tpv:command:geofence': ['tpv:read', 'tpv-commands:geofence'],
+  // En lote: su ruta pide también «Enviar comandos remotos» (hz:58b9ff48:D1). Programar y geovallas ya no son casilla (hz:30cef9bc:D1).
+  'tpv:command:bulk': ['tpv:command'],
   'tpv-factory-reset:execute': ['tpv:read'],
   'tpv-settings:read': ['tpv:read'],
   'tpv-settings:update': ['tpv-settings:read'],
@@ -113,7 +120,6 @@ export const DEPENDENCIAS_DEL_EDITOR: Readonly<Record<string, readonly string[]>
 
   // Terminal
   'tpv-kiosk:enable': ['tpv-terminal:settings'],
-  'tpv-orders:comp': ['orders:comp'],
   'tpv-orders:void': ['orders:void'],
   'tpv-shifts:create': ['shifts:read'],
   'tpv-shifts:close': ['shifts:read'],

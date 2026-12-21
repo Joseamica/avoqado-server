@@ -10,9 +10,13 @@ import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppE
 import { MovementType, Prisma, RawMaterialMovementType, StockCountStatus } from '@prisma/client'
 import { checkAndCreateLowStockAlert } from '../dashboard/rawMaterial.service'
 import { crearLoteEnTx, deductStockFIFOInTx } from '../dashboard/fifoBatch.service'
+import { centavos } from '../inventory/importeDelLote'
+import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
+import { CANTIDAD_INVALIDA } from '../shared/renglonDeCompra'
 import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializableRetry'
 import { logAction } from '../dashboard/activity-log.service'
 import { computeInventoryAvailability } from '../dashboard/product.dashboard.service'
+import { productoComprable } from '../shared/productoComprable'
 import { resumirConteo, estadoParaClientes, retencionShopify } from '../shared/stockCountSummary'
 import {
   apartadasBajoCandado,
@@ -152,6 +156,8 @@ export async function getStockOverview(venueId: string, page: number, pageSize: 
       // los ignoran.
       inventoryMethod: p.inventoryMethod ?? null,
       limitingIngredientName: limitingIngredient?.name ?? null,
+      // ADITIVO (hz:99a60f18:D1): si la hoja de compras lo ofrece. Lo decide el mismo clasificador que el alta.
+      comprable: productoComprable(p),
     }
   })
 
@@ -442,7 +448,7 @@ export async function createStockCount(
   // guardó vacío. Mejor fallar aquí que archivar un conteo que miente.
   if (productsToCount.length === 0 && rawMaterialsToCount.length === 0) {
     throw new BadRequestError(
-      'Ninguno de los artículos seleccionados se puede contar. Los artículos con receta no ' +
+      'Ninguno de los productos seleccionados se puede contar. Los productos con receta no ' +
         'llevan existencia propia: cuenta sus insumos.',
     )
   }
@@ -522,6 +528,13 @@ export async function updateStockCount(
   const envio = validarEnvio(writeId, writeSeq, expectedRevision)
   // D10: «ahora» se toma al llegar, antes de esperar el candado: la edad que manda el aparato se mide hasta aquí.
   const llegada = new Date()
+  // hz:3c1c30f5:D1 — la forma, antes de todo: una cantidad vacía o con letras llegaba a Prisma y salía 500 «error del servidor».
+  // Con el interruptor de lotes apagado o prendido, 400 con qué está mal. Un número en texto («2») sigue valiendo, como antes.
+  if (!Array.isArray(items)) throw new BadRequestError('Faltan las líneas del conteo')
+  if (items.some(item => typeof item?.id !== 'string' || !item.id)) throw new BadRequestError('Cada línea del conteo necesita su id')
+  // Estricto (Codex r1 #1): un número finito o un texto de dígitos. Decimal.js leía «0x10» como 16 y Prisma lo rechazaba (500).
+  const esCantidad = (c: unknown) => (typeof c === 'number' ? Number.isFinite(c) : typeof c === 'string' && /^-?\d+(\.\d+)?$/.test(c))
+  if (items.some(item => !esCantidad(item.counted))) throw new BadRequestError(CANTIDAD_INVALIDA)
   // Un conteo físico no puede ser negativo: nadie cuenta "menos siete
   // cervezas" en el anaquel. (El DELTA del ajuste sí puede serlo — contaste
   // menos de lo que el sistema creía; lo CONTADO, no.) Sin este guard, una
@@ -532,6 +545,9 @@ export async function updateStockCount(
   if (negativo) {
     throw new BadRequestError('La cantidad contada no puede ser negativa')
   }
+  // Lotes con importe (hz:77bc0e80:D41, F1b): lo contado con más de 3 decimales NO se rechaza, tampoco prendido. `counted` guarda 3 y el
+  // ajuste al confirmar sale de lo GUARDADO, así que el importe del lote nunca ve otra cantidad; y rechazarlo perdía el conteo de una
+  // tableta vieja (su teclado deja teclear los que sea) o hecho sin red, y contestaba 400 a un envío repetido que ya estaba aplicado.
 
   return prisma.$transaction(async tx => {
     const locked = await lockStockCount(tx, countId, venueId)
@@ -851,6 +867,8 @@ export async function confirmStockCount(
         // cuerpo sólo escribe en la base; lo de la bitácora sale en el retorno (`base`), así sólo cuenta el intento que ganó.
         const applied = await withSerializableRetry(
           async tx => {
+            // Lotes con importe (hz:77bc0e80:D41): una lectura del modo por línea, que es su transacción.
+            const { prendido: lotesConImporte } = await modoDeLotesEnTx(tx)
             // 🛡️ CLAIM por línea DENTRO de la tx (cerca contra el worker
             // original resucitado): el `item.appliedAt` del pre-read puede ser
             // stale — un reemplazo pudo aplicar esta línea después de que este
@@ -975,6 +993,8 @@ export async function confirmStockCount(
               // delta > 0: el excedente contado entra como lote nuevo (misma
               // mecánica que adjustStock) para conservar currentStock == Σ lotes.
               // Sin bitácora dentro del cuerpo que se repite: STOCK_BATCH_CREATED va después del commit (hz:7dc9092c:D16).
+              // E17 (definitivo): el excedente contado vale lo que hoy dice su movimiento, a centavos.
+              const importe = lotesConImporte ? centavos(new Prisma.Decimal(String(fresh.costPerUnit ?? 0)).mul(delta)) : undefined
               const created = await crearLoteEnTx(
                 venueId,
                 rawMaterialId,
@@ -985,6 +1005,8 @@ export async function confirmStockCount(
                   receivedDate: new Date(),
                   expirationDate:
                     fresh.perishable && fresh.shelfLifeDays ? new Date(Date.now() + fresh.shelfLifeDays * 24 * 60 * 60 * 1000) : undefined,
+                  prendido: lotesConImporte,
+                  importe,
                 },
                 tx,
               )
@@ -1004,7 +1026,8 @@ export async function confirmStockCount(
                   unit: fresh.unit as any,
                   previousStock: current,
                   newStock: objetivo,
-                  costImpact: Number(fresh.costPerUnit ?? 0) * delta,
+                  // Prendido, la entrada lleva su importe (I1); apagado, el de hoy, sin redondear.
+                  costImpact: importe ?? Number(fresh.costPerUnit ?? 0) * delta,
                   reason,
                   createdBy: userId,
                 },

@@ -18,7 +18,7 @@ jest.mock('@/services/stripe.service', () => ({
   estadoDeLaSuscripcion: (...a: unknown[]) => mockEstado(...a),
   stripeAfirmaQueNoExiste: () => false,
 }))
-import { REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
+import { funcionesClasicas, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
 import { ofertaRota } from '@/services/billing/planOffer'
 import {
   assertNoIncluidaEnElPlan,
@@ -29,11 +29,15 @@ import {
 const V3: Repartos = {
   vigente: 3,
   versiones: [
-    { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
+    { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
     {
       numero: 3,
       publicadaEn: new Date('2026-11-01T00:00:00Z'),
-      reparto: { FREE: [], PRO: [...REPARTO_V1.PRO.filter(c => c !== 'PROMOTIONS'), 'INVENTORY_TRACKING'], PREMIUM: REPARTO_V1.PREMIUM },
+      ...funcionesClasicas({
+        FREE: [],
+        PRO: [...REPARTO_V1.PRO.filter(c => c !== 'PROMOTIONS'), 'INVENTORY_TRACKING'],
+        PREMIUM: REPARTO_V1.PREMIUM,
+      }),
     },
   ],
 }

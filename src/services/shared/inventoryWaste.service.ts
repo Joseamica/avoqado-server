@@ -13,6 +13,7 @@ import { SELECT_FILA_DE_ROL } from '../../lib/permisosDelRol'
 import { resolveUserRoleForVenue } from '../../middlewares/checkPermission.middleware'
 import { isWasteReasonCode, WasteReasonCode, WASTE_REASONS } from './wasteReasons'
 import { WASTE_KEY_PATTERN } from './wasteKey'
+import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 
 const Decimal = Prisma.Decimal.clone({
   precision: 48,
@@ -120,10 +121,10 @@ export function prepareWaste(actorStaffId: string, input: WasteInput) {
   if (quantity.lt('0.001')) throw numericError()
 
   if (!input.itemId || !input.unit || input.unit.length > 64) {
-    throw new ValidationError('Artículo o unidad inválidos.', 'INVALID_WASTE_PAYLOAD')
+    throw new ValidationError('Producto, insumo o unidad inválidos.', 'INVALID_WASTE_PAYLOAD')
   }
   if (input.itemType !== 'RAW_MATERIAL' && input.itemType !== 'PRODUCT') {
-    throw new ValidationError('Tipo de artículo inválido.', 'INVALID_WASTE_PAYLOAD')
+    throw new ValidationError('Tipo inválido: debe ser producto o insumo.', 'INVALID_WASTE_PAYLOAD')
   }
   if (!isWasteReasonCode(input.reasonCode)) {
     throw new ValidationError('Motivo inválido.', 'INVALID_WASTE_REASON')
@@ -275,7 +276,7 @@ export async function getWasteAccess(staffId: string, venueId: string): Promise<
   })
   if (!staff?.active) throw new ForbiddenError('La cuenta ya no está activa.', 'WASTE_ACCOUNT_INACTIVE')
   const { role } = await resolveUserRoleForVenue({ userId: staffId, targetVenueId: venueId })
-  if (!role) throw new ForbiddenError('Ya no tienes acceso a este establecimiento.', 'WASTE_ACCESS_REVOKED')
+  if (!role) throw new ForbiddenError('Ya no tienes acceso a esta sucursal.', 'WASTE_ACCESS_REVOKED')
   return getUserAccess(staffId, venueId)
 }
 
@@ -340,7 +341,7 @@ export function hasWastePermission(access: UserAccess, permission: string): bool
 export async function requireWasteActivation(staffId: string, venueId: string): Promise<UserAccess> {
   const access = await getWasteAccess(staffId, venueId)
   if (!wasteInventoryActivated(access)) {
-    throw new ForbiddenError('El inventario no está habilitado para tu usuario en este establecimiento.', 'WASTE_INVENTORY_DISABLED')
+    throw new ForbiddenError('El inventario no está habilitado para tu usuario en esta sucursal.', 'WASTE_INVENTORY_DISABLED')
   }
   return access
 }
@@ -483,6 +484,8 @@ export async function logWaste<T>(
       let cost = new Decimal(0)
       let snapshot: Prisma.Decimal | null = null
       const order: BatchAllocationOrder = payload.reasonCode === 'EXPIRED' ? 'FEFO' : 'FIFO'
+      // Lotes con importe (hz:77bc0e80:D41): una sola lectura para el costo del reporte y para sus movimientos, que salen con R1.
+      const { prendido } = await modoDeLotesEnTx(tx)
 
       if (payload.itemType === 'RAW_MATERIAL') {
         const rows = await tx.$queryRaw<LockedRawMaterial[]>`
@@ -497,18 +500,18 @@ export async function logWaste<T>(
           FOR UPDATE
         `
         raw = rows[0]
-        if (!raw) throw new NotFoundError('Artículo no encontrado.', 'ITEM_NOT_FOUND')
+        if (!raw) throw new NotFoundError('Insumo no encontrado.', 'ITEM_NOT_FOUND')
         if (raw.unit !== payload.unit) {
-          throw new ConflictError('La unidad del artículo cambió.', 'UNIT_MISMATCH')
+          throw new ConflictError('La unidad del insumo cambió.', 'UNIT_MISMATCH')
         }
 
-        const batches = await lockWasteBatchesInTx(tx, venueId, raw.id, order)
+        const batches = await lockWasteBatchesInTx(tx, venueId, raw.id, order, prendido)
         const available = batches.reduce((sum, batch) => sum.add(batch.remainingQuantity), new Decimal(0))
         const stock = Decimal.max(0, raw.currentStock)
         byBatches = Decimal.min(payload.quantity, stock, available)
 
         if (byBatches.gt(0)) {
-          const allocations = calculateFIFOAllocations(batches, byBatches)
+          const allocations = calculateFIFOAllocations(batches, byBatches, prendido)
           const usedIds = new Set(allocations.allocations.map(allocation => allocation.batchId))
           if (batches.some(batch => usedIds.has(batch.id) && batch.unit !== raw?.unit)) {
             throw new ConflictError('La unidad de un lote no coincide.', 'UNIT_MISMATCH')
@@ -547,9 +550,9 @@ export async function logWaste<T>(
           FOR UPDATE OF p, i NOWAIT
         `
         product = rows[0]
-        if (!product) throw new NotFoundError('Artículo no encontrado.', 'ITEM_NOT_FOUND')
+        if (!product) throw new NotFoundError('Producto no encontrado.', 'ITEM_NOT_FOUND')
         if (product.unit !== payload.unit) {
-          throw new ConflictError('La unidad del artículo cambió.', 'UNIT_MISMATCH')
+          throw new ConflictError('La unidad del producto cambió.', 'UNIT_MISMATCH')
         }
 
         deducted = product.currentStock.lt(0) ? new Decimal(0) : Decimal.min(payload.quantity, product.currentStock)
@@ -618,6 +621,7 @@ export async function logWaste<T>(
               createdBy: actorStaffId,
               wasteReportId: report.id,
               createdAt,
+              prendido,
             },
             order,
           )

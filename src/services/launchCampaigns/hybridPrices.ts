@@ -11,6 +11,8 @@ export async function ensureHybridPublicationPrices(publicationId: string) {
   const publication = await prisma.hybridOfferPublication.findUniqueOrThrow({ where: { id: publicationId } })
   const definition = hybridOfferDefinition.parse(publication.definition)
   const metadata = { kind: 'HYBRID_OFFER', publicationId, definitionHash: publication.definitionHash }
+  // Planes libres (A5): la publicación anual de un plan se cobra por año; todo lo demás, por mes como hoy.
+  const interval = definition.terms.interval === 'YEARLY' ? 'year' : 'month'
   async function ensure(phase: 'initial' | 'renewal', pesos: number, product?: string) {
     const lookupKey = `hybrid_${publicationId}_${phase}`
     const amount = toStripeAmount(new Prisma.Decimal(pesos))
@@ -24,7 +26,7 @@ export async function ensureHybridPublicationPrices(publicationId: string) {
           ...(product ? { product } : { product_data: { name: publication.name, metadata } }),
           currency: 'mxn',
           unit_amount: amount,
-          recurring: { interval: 'month' },
+          recurring: { interval },
           tax_behavior: 'inclusive',
           metadata,
         },
@@ -36,7 +38,7 @@ export async function ensureHybridPublicationPrices(publicationId: string) {
       price.unit_amount !== amount ||
       price.currency !== 'mxn' ||
       price.tax_behavior !== 'inclusive' ||
-      price.recurring?.interval !== 'month' ||
+      price.recurring?.interval !== interval ||
       price.recurring.interval_count !== 1 ||
       price.metadata.publicationId !== publicationId ||
       price.metadata.definitionHash !== publication.definitionHash ||

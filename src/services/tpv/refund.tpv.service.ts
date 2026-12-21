@@ -10,9 +10,12 @@ import {
   CardEntryMode,
   Prisma,
 } from '@prisma/client'
-import { cajaParaDevolverEnTx, postCashRefundToDrawer, salidaDelReembolsoEnTx } from '../shared/cashDrawerPosting'
+import { cajaParaDevolverEnTx, marcaDeLaCajaAlGuardar, postCashRefundToDrawer, salidaDelReembolsoEnTx } from '../shared/cashDrawerPosting'
+import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
+import { cajaDelPago } from '../shared/cajaDelAparato'
 import { decidirDestinoDelReembolso, errorDeNoAdmitido, esTenderDeSaldo, type PermisoDeReembolso } from '../shared/destinoDelReembolso'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
+import { isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import {
   ORDER_LOCK_WAIT_BUDGET,
   claimShiftForRefund,
@@ -51,6 +54,9 @@ import {
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
 import {
   avisarYCongelarSaldoDuplicadoEnTx,
+  casoDeDevolucionSinRegistrar,
+  llaveParaLaHuella,
+  traeEvidenciaDelBanco,
   centavosQueNoPasaronPorElBanco,
   centavosQueUsaronLosCambios,
   duplicadoCents,
@@ -58,9 +64,12 @@ import {
   mandarCambiosARevisarEnTx,
   sobresDeSaldoDelCobroEnTx,
 } from '../exchanges/exchangeTerminalRefund'
+import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
 import { fijarSaldoReabiertoEnTx, subirVersionDeValesTrasCommit } from '../shared/saldoReabiertoAlReembolsar'
 import { anotarRegresoDeLaVentaEnTx, quedaTodaDevueltaEnTx } from '../inventory/reponerLoQueFalta'
+import { abrirCasos } from '../moneyCases/abrirCasos'
 import { applyCustomerReturnPosting } from '../inventory/inventoryPosting.service'
+import { estadoDelPaqueteEnTx, recalcularCasoDelPaqueteEnTx } from '../creditPacks/paqueteEnElFolio'
 
 /**
  * Refund request data from TPV Android app
@@ -186,11 +195,109 @@ const LLAVE_IDEMPOTENCIA_MAX = 64
 // list would undercount money already returned and could permit an over-refund.
 const MAX_REFUND_ROWS_PER_PAYMENT = 1_000
 
+/** Las devoluciones previas del cobro: lo que mide el tope y, si no cabe, lo que lee quien revisa el caso (hz:8c55a053:D1). */
+const FILA_DE_REEMBOLSO_SELECT = {
+  id: true,
+  createdAt: true,
+  authorizationNumber: true,
+  referenceNumber: true,
+  amount: true,
+  tipAmount: true,
+  status: true,
+  processorData: true,
+  tenderType: { select: { systemKind: true } },
+} satisfies Prisma.PaymentSelect
+
+/**
+ * hz:ac5a6c53:D1 · Un rechazo que ya decidió su caso por saldo (#1097): la capa que abre caso en los demás rechazos de la terminal
+ * (`reembolsoRechazadoConCaso.ts`) no lo toca, para no cambiar sus reglas (p. ej. más que el cobro entero no abre caso).
+ */
+export class RechazoPorSaldo extends BadRequestError {}
+
 /** D1 (choques): se pide devolver más de lo que queda, casi siempre porque otro reembolso del mismo cobro entró primero. */
 const sinSaldoParaDevolver = (pedidoPesos: number, quedanPesos: number) =>
-  new BadRequestError(
+  new RechazoPorSaldo(
     `No se puede devolver $${pedidoPesos.toFixed(2)}: de este cobro sólo quedan $${Math.max(0, quedanPesos).toFixed(2)} por devolver. Puede que alguien ya haya hecho otro reembolso de este cobro; actualiza la pantalla.`,
   )
+
+/** Lo que el rechazo por saldo necesita para abrir el caso de la terminal (hz:8c55a053:D1). */
+interface RechazoSinSaldo {
+  venueId: string
+  refundData: RefundRequestData
+  userId: string
+  cobro: { id: string; orderId: string | null; processor: string | null } & Parameters<typeof laTerminalYaDevolvio>[0]
+  orderNumber: string | null
+  quedabanCents: number
+  totalDelCobroCents: number
+  devueltoAntesCents: number
+  filas: Parameters<typeof casoDeDevolucionSinRegistrar>[0]['filas']
+}
+
+/**
+ * hz:8c55a053:D1 · El rechazo bajo el candado lleva lo que vio AHÍ (saldo y devoluciones): el caso se abre afuera, cuando la
+ * transacción del reembolso ya se deshizo.
+ */
+class SinSaldoBajoCandado extends Error {
+  constructor(readonly datos: RechazoSinSaldo) {
+    super('El reembolso no cabe en lo que queda del cobro')
+  }
+}
+
+/**
+ * El 400 de «no cabe». 🔴 Si la terminal YA devolvió el dinero (tarjeta procesada por Avoqado), ese 400 lo marcaba FAILED para
+ * siempre en la terminal y el dinero quedaba fuera sin rastro (hz:8c55a053:D1). No se anota —encima de la otra devolución se
+ * contaría dos veces—, pero antes de contestar se abre su caso en la bandeja de casos de dinero, en su PROPIA escritura. Si el caso
+ * no se puede guardar se contesta 500, que la terminal reintenta: nunca sale un 400 de dinero ya devuelto sin su caso.
+ */
+async function rechazoSinSaldo(r: RechazoSinSaldo): Promise<Error> {
+  const pedidoPesos = r.refundData.amount / 100
+  // Ahí no salió dinero y no hay caso: más que el cobro entero no lo aprueba el banco; la marca «OFFLINE» es del chip, sin banco
+  // (Codex r2 #3: la PAX 1.2.0 la pone en la autorización y en la referencia), y sin autorización NI referencia no hay nada que diga
+  // que el banco devolvió (Codex r4 #1). Basta UNA de las dos: la PAX puede mandar la autorización vacía (Codex r3 #1).
+  const { authorizationNumber: aut, referenceNumber: ref } = r.refundData
+  if (!laTerminalYaDevolvio(r.cobro) || r.refundData.amount > r.totalDelCobroCents || !traeEvidenciaDelBanco(aut, ref)) {
+    return sinSaldoParaDevolver(pedidoPesos, r.quedabanCents / 100)
+  }
+  const datos = {
+    venueId: r.venueId,
+    originalPaymentId: r.cobro.id,
+    orderId: r.cobro.orderId,
+    orderNumber: r.orderNumber,
+    terminalRefundCents: Math.round(r.refundData.amount),
+    quedabanCents: r.quedabanCents,
+    totalDelCobroCents: r.totalDelCobroCents,
+    devueltoAntesCents: r.devueltoAntesCents,
+    filas: r.filas,
+    llaveDelCliente: llaveParaLaHuella(r.refundData.idempotencyKey),
+    authorizationNumber: r.refundData.authorizationNumber ?? null,
+    referenceNumber: r.refundData.referenceNumber ?? null,
+    processor: r.refundData.processor ?? r.cobro.processor ?? null,
+    serial: r.refundData.blumonSerialNumber ?? null,
+    staffId: r.userId,
+  }
+  try {
+    await abrirCasos(prisma, [casoDeDevolucionSinRegistrar(datos)])
+  } catch (error) {
+    logger.error('🚨 [Devolución sin registrar] La terminal ya devolvió y no se pudo abrir su caso: 500 para que reintente', {
+      venueId: r.venueId,
+      originalPaymentId: r.cobro.id,
+      terminalRefundCents: datos.terminalRefundCents,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return new InternalServerError('No se pudo registrar este reembolso todavía. La terminal lo volverá a intentar sola: NO lo repitas.')
+  }
+  // Better Stack vigila «🚨 [Devolución sin registrar]».
+  logger.error('🚨 [Devolución sin registrar] La terminal ya devolvió a la tarjeta y el cobro no tenía saldo: caso abierto', {
+    venueId: r.venueId,
+    originalPaymentId: r.cobro.id,
+    terminalRefundCents: datos.terminalRefundCents,
+    quedabanCents: r.quedabanCents,
+  })
+  // La TPV reconoce «abrió un caso» para no pedirle al gerente que lo concilie a mano (hz:876d904b:D1): no lo cambies sin ella.
+  return new RechazoPorSaldo(
+    `No se pudo anotar el reembolso de $${pedidoPesos.toFixed(2)}: de este cobro sólo quedan $${(Math.max(0, r.quedabanCents) / 100).toFixed(2)} por reembolsar, porque otro reembolso se registró antes. Avoqado ya abrió un caso para revisarlo con tu gerente`,
+  )
+}
 
 /**
  * 🔴 Prefijo obligatorio. `Payment.idempotencyKey` es UNA sola columna para cobros Y
@@ -387,7 +494,8 @@ export async function recordRefund(
       originalPaymentId: refundData.originalPaymentId,
       venueId,
     })
-    throw new NotFoundError(`Payment ${refundData.originalPaymentId} not found`)
+    // hz:ac5a6c53:D1: en español, como los demás rechazos del registro (hz:876d904b:D1); el id va en el log de arriba.
+    throw new NotFoundError('No se encontró el cobro de este reembolso en esta sucursal.')
   }
 
   // Validate payment is completed
@@ -396,7 +504,7 @@ export async function recordRefund(
       originalPaymentId: refundData.originalPaymentId,
       status: originalPayment.status,
     })
-    throw new BadRequestError(`Cannot refund payment with status: ${originalPayment.status}`)
+    throw new BadRequestError(`No se puede reembolsar este cobro: no quedó completado (estado ${originalPayment.status}).`)
   }
 
   // Tarjetas de regalo (spec §5.5, Review Focus 2): la terminal nunca devuelve lo pagado con saldo —ningún SDK movió ese dinero— y una
@@ -420,6 +528,8 @@ export async function recordRefund(
     medio: undefined,
     esCreditoDeCambio: isExchangeCreditTenderKind(originalPayment.tenderType?.systemKind),
     esSaldo: esTenderDeSaldo(originalPayment.tenderType?.systemKind),
+    // hz:fa9494ad:D14: el anticipo de una reserva pagado en línea no se devuelve en la terminal (ningún SDK movió ese dinero).
+    esPagadoEnLinea: isReservationPrepaymentTenderKind(originalPayment.tenderType?.systemKind),
   })
   if (!destino.admitido) throw errorDeNoAdmitido(destino)
 
@@ -511,20 +621,20 @@ export async function recordRefund(
 
   // Cambio de producto (rM1, decisión «A») y saldo a favor (S7): con tarjeta, el tope es lo que el BANCO todavía tiene; lo que un
   // cambio o un saldo a favor usó sin pasar por el banco se lee sólo en este caso raro (el bloque bloqueado es quien decide).
-  const noPasoPorElBancoPrevuelo =
+  // hz:8c55a053:D1: las mismas filas sirven para el caso si no cabe (con id, fecha y autorización para quien lo revisa).
+  const filasPrevuelo =
     esteReembolsoCentsPrevuelo > remainingRefundableCents && laTerminalYaDevolvio(originalPayment)
-      ? centavosQueNoPasaronPorElBanco(
-          await prisma.payment.findMany({
-            where: {
-              venueId,
-              type: PaymentType.REFUND,
-              processorData: { path: ['originalPaymentId'], equals: refundData.originalPaymentId },
-            },
-            select: { amount: true, tipAmount: true, status: true, processorData: true, tenderType: { select: { systemKind: true } } },
-            take: MAX_REFUND_ROWS_PER_PAYMENT + 1,
-          }),
-        )
-      : 0
+      ? await prisma.payment.findMany({
+          where: {
+            venueId,
+            type: PaymentType.REFUND,
+            processorData: { path: ['originalPaymentId'], equals: refundData.originalPaymentId },
+          },
+          select: FILA_DE_REEMBOLSO_SELECT,
+          take: MAX_REFUND_ROWS_PER_PAYMENT + 1,
+        })
+      : []
+  const noPasoPorElBancoPrevuelo = centavosQueNoPasaronPorElBanco(filasPrevuelo)
   if (esteReembolsoCentsPrevuelo > remainingRefundableCents + noPasoPorElBancoPrevuelo) {
     logger.error('Refund amount exceeds remaining refundable', {
       originalPaymentId: refundData.originalPaymentId,
@@ -535,7 +645,17 @@ export async function recordRefund(
       alreadyRefunded,
       remainingRefundable,
     })
-    throw sinSaldoParaDevolver(refundAmountInPesos, remainingRefundable)
+    throw await rechazoSinSaldo({
+      venueId,
+      refundData,
+      userId,
+      cobro: originalPayment,
+      orderNumber: originalPayment.order?.orderNumber ?? null,
+      quedabanCents: remainingRefundableCents,
+      totalDelCobroCents: totalOriginalCentsPrevuelo,
+      devueltoAntesCents: yaDevueltoCentsPrevuelo,
+      filas: filasPrevuelo,
+    })
   }
 
   // Split between sale (Payment.amount) and tip (Payment.tipAmount). Default
@@ -689,10 +809,10 @@ export async function recordRefund(
           throw authorityUnavailable()
         }
         if (locked.status !== TransactionStatus.COMPLETED) {
-          throw new BadRequestError(`Cannot refund payment with status: ${locked.status}`)
+          throw new BadRequestError(`No se puede reembolsar este cobro: no quedó completado (estado ${locked.status}).`)
         }
         if (locked.type === PaymentType.REFUND) {
-          throw new BadRequestError('Cannot refund a refund')
+          throw new BadRequestError('No se puede reembolsar un reembolso.')
         }
         // D1: el paso 1.5 buscó la llave ANTES del candado. Si el gemelo de este reembolso (misma llave) confirmó mientras
         // esperábamos el `FOR UPDATE`, su fila ya se ve aquí y el saldo de abajo ya la descuenta: sin esta búsqueda, el guardia
@@ -778,7 +898,7 @@ export async function recordRefund(
             type: PaymentType.REFUND,
             processorData: { path: ['originalPaymentId'], equals: refundData.originalPaymentId },
           },
-          select: { amount: true, tipAmount: true, status: true, processorData: true, tenderType: { select: { systemKind: true } } },
+          select: FILA_DE_REEMBOLSO_SELECT,
           take: MAX_REFUND_ROWS_PER_PAYMENT + 1,
         })
 
@@ -821,13 +941,22 @@ export async function recordRefund(
         const esteReembolsoCents = Math.round(refundAmountInPesos * 100)
         const lockedTotalCents = Math.round(Number(locked.amount) * 100) + Math.round(Number(locked.tipAmount ?? 0) * 100)
         const lockedRemainingCents = lockedTotalCents - lockedAlreadyRefundedCents
-        const lockedRemaining = lockedRemainingCents / 100
         // Cambio de producto (rM1, decisión «A») y saldo a favor (S7): el SDK ya devolvió. Si un cambio o un saldo a favor usó este
         // cobro sin pasar por el banco, se anota hasta lo que el banco todavía tiene; el cambio va a revisar y el saldo se congela con
         // su anomalía (`exchangeTerminalRefund.ts`).
         const noPasoPorElBanco = laTerminalYaDevolvio(locked) ? centavosQueNoPasaronPorElBanco(filasDeReembolso) : 0
         if (esteReembolsoCents > lockedRemainingCents + noPasoPorElBanco) {
-          throw sinSaldoParaDevolver(refundAmountInPesos, lockedRemaining)
+          throw new SinSaldoBajoCandado({
+            venueId,
+            refundData,
+            userId,
+            cobro: locked,
+            orderNumber: originalPayment.order?.orderNumber ?? null,
+            quedabanCents: lockedRemainingCents,
+            totalDelCobroCents: lockedTotalCents,
+            devueltoAntesCents: lockedAlreadyRefundedCents,
+            filas: filasDeReembolso,
+          })
         }
         const anotadaDeMas = esteReembolsoCents > lockedRemainingCents
         const anotadaTrasUnCambio = anotadaDeMas && centavosQueUsaronLosCambios(filasDeReembolso) > 0
@@ -901,19 +1030,28 @@ export async function recordRefund(
             'REFUND_NEEDS_REFUND_TO_CASH',
           )
         }
-        const cajaQueAutoriza = destino.destinoEfectivo === 'GAVETA' ? await cajaParaDevolverEnTx(tx, venueId) : null
+        const cajaQueAutoriza =
+          destino.destinoEfectivo === 'GAVETA'
+            ? await cajaParaDevolverEnTx(tx, venueId, await cajaDelCobroDeLaPeticion(tx, venueId, { pagoOriginalId: locked.id }))
+            : null
         const shiftClaim = await claimShiftForRefund(tx, {
           venueId,
           salesRefundPesos,
           tipRefundPesos,
           forcePendingReason: unclassifiedPriorRefundCents > 0 ? ('UNCLASSIFIED_REFUND_COMPONENT_HISTORY' as const) : undefined,
+          pagoOriginalId: locked.id,
         })
         const shiftId = shiftClaim.shiftId
 
+        // Varias cajas (D-M4, D-M15): el reembolso sale de la caja del aparato que lo hace; sin aparato, de la del cobro original.
+        const cajaDelReembolso = await prepararCajaDelCobro(tx, venueId, { pagoOriginalId: locked.id, clientCreatedAt: null })
+        // hz:de3ca3e4:D1 (v12.1 B2): la gaveta abierta de su caja AL GUARDAR, o NINGUNA (= regla de hoy, con su venta).
+        const cajaAlGuardar = await marcaDeLaCajaAlGuardar(tx, venueId, cajaDelReembolso)
         // Create new Payment record with type=REFUND
         const refundPayment = await tx.payment.create({
           data: {
             venueId,
+            posRawData: cajaAlGuardar,
             orderId: locked.orderId, // Link to the Order proven by this locked row
             shiftId: shiftId || undefined,
             processedById: userId,
@@ -1234,6 +1372,23 @@ export async function recordRefund(
             saldo: saldoDelCobro,
           })
 
+        // hz:433063d4:D18: el dinero ya salió en la terminal, así que el paquete nunca rechaza aquí. Con renglón de paquete, el caso de la
+        // cuenta sale de los números de ahora (la cuenta ya está bloqueada; el caso se toma después). Si la cuenta aparta algo, esta
+        // devolución llevó venta y la regla sigue en orden, el folio lleva un aviso (uno por devolución: `refundPaymentId` es único).
+        const paquete = locked.orderId ? await estadoDelPaqueteEnTx(tx, { venueId, orderId: locked.orderId }) : null
+        if (paquete && locked.orderId) {
+          await recalcularCasoDelPaqueteEnTx(tx, {
+            venueId,
+            orderId: locked.orderId,
+            motivo: `Devolución en la terminal ${refundPayment.id}`,
+            staffId: userId,
+          })
+          if (paquete.apartadoCents > 0 && reparto.salesRefundCents > 0 && !paquete.rota)
+            await tx.folioPackNotice.create({
+              data: { venueId, orderId: locked.orderId, refundPaymentId: refundPayment.id, amountCents: esteReembolsoCents },
+            })
+        }
+
         // «Regresa lo que salió menos lo que ya regresó» (28-oct): si con esta devolución la venta queda toda devuelta, lo que vuelve
         // al almacén se decide AQUÍ, bajo el candado de la orden, restando lo que ya regresó por un cambio o por el panel. El stock
         // se aplica después del commit (y el barrido lo recupera). Antes se decidía fuera de la transacción: dos devoluciones a la
@@ -1283,6 +1438,8 @@ export async function recordRefund(
   try {
     transactionResult = await ejecutarTransaccionDelReembolso()
   } catch (error) {
+    // hz:8c55a053:D1: no cupo bajo el candado (otra devolución entró mientras ésta esperaba). La transacción ya se deshizo.
+    if (error instanceof SinSaldoBajoCandado) throw await rechazoSinSaldo(error.datos)
     if (error instanceof ReembolsoGuardadoPorSuGemelo) {
       logger.info('🔄 Refund gemelo — la misma llave se guardó mientras ésta esperaba el candado; se devuelve su fila', {
         venueId,
@@ -1374,6 +1531,8 @@ export async function recordRefund(
       await postCashRefundToDrawer({
         venueId,
         refundPaymentId: result.id,
+        // Varias cajas (D-M15): sale del cajón de la caja guardada en el reembolso.
+        caja: cajaDelPago(result),
         orderId: postCommitAuthority.orderId,
         // 🔴 El cajón sólo ve BILLETES: sale la venta MÁS la propina devuelta. El Payment
         // del reembolso guarda el split contable (`amount` = venta, `tipAmount` = propina),
@@ -1440,6 +1599,7 @@ export async function recordRefund(
 
   // D19: la cuenta todavía debía y este reembolso devolvió un abono: vuelve a deberse.
   if (postCommitAuthority.saldoReabierto && postCommitAuthority.orderId) {
+    avisarQueCambioLaCuenta(venueId, postCommitAuthority.orderId) // hz:d9cc7052:D2: el plano de mesas dice lo que falta
     void logAction({
       staffId: userId,
       venueId,

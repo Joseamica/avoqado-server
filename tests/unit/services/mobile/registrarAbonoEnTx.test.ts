@@ -51,7 +51,9 @@ const pasos: string[] = []
 beforeEach(() => {
   jest.clearAllMocks()
   pasos.length = 0
-  prismaMock.$queryRaw.mockReset().mockImplementation(async () => {
+  prismaMock.$queryRaw.mockReset().mockImplementation(async (query: unknown) => {
+    // hz:e313e873:D1: la marca de la versión no es un candado.
+    if (Array.isArray(query) && query.join(' ').includes('set_config')) return [{ set_config: '' }]
     pasos.push('candado-de-la-orden')
     return [{ id: 'order-1' }]
   })

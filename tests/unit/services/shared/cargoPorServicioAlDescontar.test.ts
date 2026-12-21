@@ -149,6 +149,8 @@ const filaPorcentual = (value: number, amount: number) => ({
 beforeEach(() => {
   jest.clearAllMocks()
   prismaMock.$transaction.mockImplementation(async (cb: (tx: typeof prismaMock) => Promise<any>) => cb(prismaMock))
+  // D1 (hz:bfdfe409:D1): el descuento pregunta por el abono leyendo los cobros (`payment.groupBy`); aquí la cuenta no tiene ninguno.
+  prismaMock.payment.groupBy.mockResolvedValue([] as never)
   // Todo escritor toma el candado canónico de la orden (SELECT … FOR UPDATE): la fila existe.
   prismaMock.$queryRaw.mockResolvedValue([{ id: 'order-sc' }] as never)
   prismaMock.discount.findMany.mockResolvedValue([reglaDeCatalogo()] as never)

@@ -199,7 +199,7 @@ export async function getPaymentsData(
   filters?: PaymentFilters,
 ): Promise<PaginatedPaymentsResponse> {
   if (!venueId) {
-    throw new NotFoundError('Venue ID es requerido')
+    throw new NotFoundError('El ID de la sucursal es requerido')
   }
 
   // Calculamos skip y take aquí para mantener la lógica de paginación en el servicio
@@ -572,7 +572,7 @@ export async function getPaymentById(venueId: string, paymentId: string) {
   })
 
   if (!payment) {
-    throw new NotFoundError(`Payment con ID ${paymentId} no encontrado en este venue`)
+    throw new NotFoundError(`Payment con ID ${paymentId} no encontrado en esta sucursal`)
   }
 
   // C2 A-R4 (aditivo, opcional): lo que cobró cada renglón completo, con el MISMO cargador que usa el escritor de devoluciones. Se omite
@@ -722,7 +722,7 @@ export async function updatePayment(venueId: string, paymentId: string, data: Up
   })
 
   if (!payment) {
-    throw new NotFoundError(`Payment con ID ${paymentId} no encontrado en este venue`)
+    throw new NotFoundError(`Payment con ID ${paymentId} no encontrado en esta sucursal`)
   }
 
   // Codex R12-5: un cobro del protocolo de costo (tarifa congelada u obligación TRANSACTION_COST) conserva su verdad
@@ -736,9 +736,9 @@ export async function updatePayment(venueId: string, paymentId: string, data: Up
   // Codex R14-2: un REFUND se clasifica por su original y se bloquea en el orden de la unidad de costo (original → reembolso).
   const escritura = await prisma.$transaction(async tx => {
     const candado = await bloquearConSuOriginal(tx, { paymentId, venueId }, 'proteccion')
-    if (!candado.existe) throw new NotFoundError(`Payment con ID ${paymentId} no encontrado en este venue`)
+    if (!candado.existe) throw new NotFoundError(`Payment con ID ${paymentId} no encontrado en esta sucursal`)
     const vigente = await tx.payment.findFirst({ where: { id: paymentId, venueId } })
-    if (!vigente) throw new NotFoundError(`Payment con ID ${paymentId} no encontrado en este venue`)
+    if (!vigente) throw new NotFoundError(`Payment con ID ${paymentId} no encontrado en esta sucursal`)
     const esDelProtocolo = (await cobrosDelProtocolo(tx, [paymentId])).has(paymentId)
     if (esDelProtocolo) {
       const fields = camposQueCambian(vigente, data)
@@ -760,6 +760,11 @@ export async function updatePayment(venueId: string, paymentId: string, data: Up
     if (yaHecho) {
       const dinero = camposQueCambian(vigente, data).filter(campo => CAMPOS_DE_DINERO.has(campo))
       if (dinero.length > 0) throw cobroYaHecho(paymentId, dinero)
+    }
+    // Un importe o una propina negativos sólo existen en una devolución, y la base lo exige (CHECK
+    // `Payment_negativo_solo_en_devolucion`, hz:46220f3c:D1): se dice en llano aquí, antes de que la base lo rechace con un 500.
+    if (!yaHecho && vigente.type !== 'REFUND' && [data.amount, data.tipAmount].some(v => v !== undefined && v !== null && Number(v) < 0)) {
+      throw new BadRequestError('El importe y la propina de un pago no pueden ser negativos.', 'PAYMENT_NEGATIVE_AMOUNT')
     }
 
     // This endpoint corrects bookkeeping fields; it is not a capture rail. Letting
@@ -833,7 +838,7 @@ export async function deletePayment(venueId: string, paymentId: string): Promise
   })
 
   if (!payment) {
-    throw new NotFoundError(`Payment con ID ${paymentId} no encontrado en este venue`)
+    throw new NotFoundError(`Payment con ID ${paymentId} no encontrado en esta sucursal`)
   }
 
   // Delete related records first (cascading)
@@ -843,7 +848,7 @@ export async function deletePayment(venueId: string, paymentId: string): Promise
     // Codex R14-2: tampoco el REEMBOLSO de un cobro del protocolo — su costo negativo y su venta son la contrapartida de una
     // devolución bancaria real. Candados en el orden de la unidad (original → reembolso).
     const candado = await bloquearConSuOriginal(tx, { paymentId, venueId }, 'proteccion')
-    if (!candado.existe) throw new NotFoundError(`Payment con ID ${paymentId} no encontrado en este venue`)
+    if (!candado.existe) throw new NotFoundError(`Payment con ID ${paymentId} no encontrado en esta sucursal`)
     if ((await cobrosDelProtocolo(tx, [paymentId])).has(paymentId)) {
       throw protegidoPorElProtocolo(paymentId, ['delete'], candado.originalPaymentId)
     }

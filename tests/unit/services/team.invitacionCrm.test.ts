@@ -31,6 +31,8 @@ const VENUE = {
 
 beforeEach(() => {
   jest.clearAllMocks()
+  // El negocio sigue en su organización al guardar (hz:f5c19a81:D1).
+  ;(prismaMock.$queryRaw as jest.Mock).mockResolvedValue([{ id: 'venue' }])
   process.env.SUPERADMIN_URL = 'https://superadmin.avoqado.io'
   process.env.FRONTEND_URL = 'https://dashboard.avoqado.io'
   prismaMock.venue.findUnique.mockResolvedValue(VENUE as any)

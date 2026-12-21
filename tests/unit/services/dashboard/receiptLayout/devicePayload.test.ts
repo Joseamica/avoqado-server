@@ -2,6 +2,7 @@ import {
   buildReceiptInfo,
   getDeviceReceiptPayload,
   getDeviceReceiptPayloadWithStatus,
+  leyendaDelQrCompatible,
   RECEIPT_ASSOCIATION_COLUMNS,
   RECEIPT_EMISOR_COLUMNS,
   RECEIPT_VENUE_SELECT,
@@ -16,6 +17,7 @@ const EMISOR_A = {
   legalName: 'CAFE A SA',
   rfc: 'CAA010101AAA',
   lugarExpedicion: '06600',
+  regimenFiscal: '601',
   merchantConfigs: [{ merchantAccountId: 'maA' }],
 }
 const EMISOR_B = {
@@ -23,6 +25,7 @@ const EMISOR_B = {
   legalName: 'CAFE B SA',
   rfc: 'CBB020202BBB',
   lugarExpedicion: '06700',
+  regimenFiscal: '999',
   merchantConfigs: [{ merchantAccountId: 'maB' }, { merchantAccountId: null }],
 }
 const venue = (over: Partial<Record<string, unknown>> = {}) => ({
@@ -51,6 +54,19 @@ describe('buildReceiptInfo — ADITIVO', () => {
     )
   })
 
+  it('D3 el régimen viaja listo para imprimir: clave + nombre del catálogo, por emisor y el del principal arriba', () => {
+    const r = buildReceiptInfo(venue() as never)
+    expect(r.regimenFiscal).toBe('601 General de Ley Personas Morales')
+    expect(r.fiscalEmisors[0].regimenFiscal).toBe('601 General de Ley Personas Morales')
+    // Codex D3 r1 #4: una clave fuera del catálogo del SAT no viaja (el aparato no imprime «Régimen:»).
+    expect(r.fiscalEmisors[1].regimenFiscal).toBeNull()
+  })
+
+  it('D3 P1 sin emisor (RFC legacy del negocio) no hay régimen', () => {
+    const r = buildReceiptInfo(venue({ fiscalEmisors: [], rfc: 'VIE900101AAA', legalName: 'VIEJO SA' }) as never)
+    expect(r.regimenFiscal).toBeNull()
+  })
+
   it('🔴 ahora viajan TODOS los emisores con sus cuentas, para elegir por venta', () => {
     const r = buildReceiptInfo(venue() as never)
     expect(r.fiscalEmisors).toHaveLength(2)
@@ -73,7 +89,9 @@ describe('getDeviceReceiptPayload', () => {
     mock.receiptLayout.findUnique.mockResolvedValue(null)
     const r = await getDeviceReceiptPayload('v1')
     expect(r.receiptInfo?.rfc).toBe(EMISOR_A.rfc)
-    expect(r.receiptLayout).toMatchObject({ schemaVersion: 1, revision: 0, blocks: CANONICAL_LAYOUT })
+    // D2: la canónica viaja igual, salvo la leyenda de fábrica del QR, que va como la de ANTES (apps viejas).
+    const esperada = CANONICAL_LAYOUT.map(b => (b.type === 'qr' ? { ...b, caption: 'Escanea para tu recibo y factura' } : b))
+    expect(r.receiptLayout).toMatchObject({ schemaVersion: 1, revision: 0, blocks: esperada })
   })
 
   it('🔴 si el venue no se puede leer, la respuesta sale SIN receiptInfo — nunca rota', async () => {
@@ -142,5 +160,22 @@ describe('getDeviceReceiptPayloadWithStatus — el estado explícito (spec §5.7
     const r = await getDeviceReceiptPayload('v1')
     expect(r).not.toHaveProperty('status')
     expect(r.receiptInfo?.principalEmisorId).toBe(EMISOR_A.id)
+  })
+})
+
+describe('D2 · la leyenda del QR que viaja a los aparatos (hz:abdd85a0:D2)', () => {
+  it('🔴 la de fábrica de hoy viaja como la de antes: una app vieja la sigue reconociendo y no promete factura', () => {
+    expect(leyendaDelQrCompatible([{ type: 'qr', caption: 'Escanea para tu ticket y factura' }])).toEqual([
+      { type: 'qr', caption: 'Escanea para tu recibo y factura' },
+    ])
+  })
+  it('la de antes viaja igual, y una leyenda propia o los demás bloques no se tocan', () => {
+    const otros = [
+      { type: 'qr', caption: 'Escanea para tu recibo y factura' },
+      { type: 'qr', caption: 'Síguenos y factura' },
+      { type: 'text', lines: ['Gracias por tu compra'] },
+      null,
+    ]
+    expect(leyendaDelQrCompatible(otros)).toEqual(otros)
   })
 })

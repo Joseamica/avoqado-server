@@ -1,37 +1,37 @@
 {
   "pagina": "android/clientes/pantalla-del-cliente",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627",
-  "version": "rama feat/ajustes-en-dos-columnas en 40748df7 (árbol 2.25.65, sin publicar; sale en 2.25.66 o después)",
+  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
+  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 818,
+      "linea": 834,
       "cita": "label = \"Ajustes\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 820,
+      "linea": 836,
       "cita": "onClick = { abrirAjustes(null) },"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 118,
+      "linea": 134,
       "cita": "seccion = SeccionDeAjustes.HARDWARE,"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 119,
+      "linea": 135,
       "cita": "titulo = \"Pantalla del cliente\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 123,
+      "linea": 139,
       "cita": "valor = if (ctx.pantallaDelClienteDetectada) \"Detectada\" else \"No detectada\","
     },
     {
@@ -55,25 +55,25 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 576,
+      "linea": 585,
       "cita": "title = SeccionDeAjustes.HARDWARE.titulo,"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 587,
+      "linea": 596,
       "cita": "label = \"Pantalla del cliente\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 588,
+      "linea": 597,
       "cita": "subtitle = if (customerDisplayDetected) \"Detectada\" else \"No detectada\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 589,
+      "linea": 598,
       "cita": "onClick = { abrirAjustes(IdsDeAjustes.PANTALLA_DEL_CLIENTE) },"
     },
     {
@@ -176,12 +176,12 @@
     {
       "ruta": "Problema: la coach checa con «Coach» del kiosco (guía de checar en el kiosco)",
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt",
-      "linea": 618
+      "linea": 668
     },
     {
       "ruta": "Problema: «Comprar paquete» al pie del kiosco",
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt",
-      "linea": 412
+      "linea": 462
     },
     {
       "ruta": "Problema: la compra pide el teléfono",
@@ -231,7 +231,7 @@
     {
       "ruta": "Problema: «Listo» regresa al inicio del kiosco",
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt",
-      "linea": 170
+      "linea": 177
     },
     {
       "ruta": "Problema: «Compra confirmada» se va sola a los 20 s",

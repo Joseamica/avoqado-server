@@ -2,12 +2,7 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { getVenueSeatCap } from '@/services/access/seatCap.service'
 import { PAID_PLAN_TIER_CODES } from '@/services/access/basePlan.service'
-import {
-  clearPendingReconciliation,
-  executeSeatReconciliation,
-  reactivateSeatCapDeactivated,
-  reactivateSeatCapDeactivatedUpTo,
-} from '@/services/dashboard/seatReconciliation.service'
+import { clearPendingReconciliation, executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { hybridHash } from './hybridProvider'
 import { activeBasicSeatCaps, BASIC_PLAN_DEFINITION_WHERE, isBasicPlanDefinition } from './basicPlanAccess'
@@ -16,8 +11,9 @@ import type { HybridQuoteSnapshot } from './hybridPurchase.service'
 const SEATS_STEP = 'SEATS'
 
 /**
- * The team after the FIRST paid invoice of a purchase, once (spec §4.3). A paid plan brings back whoever the Free cap
- * turned off; the pending selection is dropped only when this purchase replaced the classic plan it was scheduled on (a
+ * The team after the FIRST paid invoice of a purchase, once (spec §4.3). A paid plan brings nobody back by itself: the owner
+ * does, with «Volver a activarlas» in Equipo (hz:4f44541a:D13, rumbo B). The pending selection is dropped only when this
+ * purchase replaced the classic plan it was scheduled on (a
  * functions-only purchase must not erase the owner's choice for that plan's downgrade). A replacement that leaves the
  * venue on Free applies the cap with the choice made at checkout. The SEATS row makes a replayed delivery skip this, so
  * that choice can never deactivate someone added later. A failure leaves no row: the next replay retries.
@@ -41,10 +37,7 @@ export async function settleSeatsAfterHybridDelivery(
         where: { venueId, stripeSubscriptionId: { in: quote.replaces }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
         select: { id: true },
       }))
-    outcome = {
-      reactivated: await reactivateSeatCapDeactivated(venueId),
-      pendingCleared: replacedClassicPlan ? await clearPendingReconciliation(venueId) : false,
-    }
+    outcome = { pendingCleared: replacedClassicPlan ? await clearPendingReconciliation(venueId) : false }
   } else if (quote.replaces.length) {
     outcome = { deactivated: await executeSeatReconciliation(venueId, { keepStaffVenueIds: quote.input?.keepStaffVenueIds }) }
   } else {
@@ -88,12 +81,15 @@ export async function unsettledCheckoutSeatChoice(
  */
 export async function endLapsedHybridContracts(venueId: string, purchaseId: string): Promise<number> {
   const now = new Date()
-  const lapsed = await prisma.hybridContract.findMany({
+  const vencidos = await prisma.hybridContract.findMany({
     where: { purchaseId, venueId, endedAt: null, cancelAt: { lte: now } },
-    select: { id: true, planTier: true, publication: { select: { definition: true } } },
+    select: { id: true, planId: true, planTier: true, publication: { select: { definition: true } } },
     orderBy: { id: 'asc' },
     take: 9,
   })
+  // Planes libres, coherencia B1 r1 #3 y ola r3 #5: un plan v2 da su plan hasta su fin + 3 días y entonces lo cierra SÓLO el barrido
+  // (`barrido.service`), que registra el corte, el «pasó a Gratis», el apunte VENCIDO y el tier. Cerrarlo aquí se saltaba todo eso.
+  const lapsed = vencidos.filter(contract => !contract.planId)
   if (!lapsed.length) return 0
   if (lapsed.some(contract => contract.planTier || isBasicPlanDefinition(contract.publication.definition)))
     await executeSeatReconciliation(venueId)
@@ -116,32 +112,34 @@ export async function endLapsedHybridContracts(venueId: string, purchaseId: stri
 
 /**
  * A paid Plan Básico period was delivered (every invoice, not only the first): the team follows its cap again. Checks
- * FIRST that a Básico grant covers now, so a replayed old invoice brings nobody back. The effective cap decides (a paid
- * plan or grandfathering above the Básico stays unlimited): unlimited → everyone the cap turned off comes back; finite →
- * trim to the cap if over it, then bring people back up to it. A pending downgrade selection is dropped first. All steps
- * are idempotent.
- *
- * @returns the number of seats reactivated.
+ * FIRST that a Básico grant covers now, so a replayed old invoice changes nothing. The effective cap decides (a paid plan
+ * or grandfathering above the Básico stays unlimited): finite → trim to the cap if over it. Nobody comes back by itself:
+ * the owner does, with «Volver a activarlas» in Equipo (hz:4f44541a:D13, rumbo B). A pending downgrade selection is
+ * dropped first. Idempotent.
  */
-export async function restoreBasicSeats(venueId: string): Promise<number> {
-  if (!(await activeBasicSeatCaps([venueId], new Date())).has(venueId)) return 0
+export async function settleBasicSeats(venueId: string): Promise<void> {
+  if (!(await activeBasicSeatCaps([venueId], new Date())).has(venueId)) return
   // The «who stays» choice of an earlier Pro→Free downgrade belongs to THAT downgrade, not to this paid Básico (final
   // review #4): a late Pro webhook must not apply it over the Básico's cap.
   await clearPendingReconciliation(venueId)
-  const cap = await getVenueSeatCap(venueId)
-  if (cap === null) return reactivateSeatCapDeactivated(venueId, { reason: 'BASIC_PLAN' })
-  await executeSeatReconciliation(venueId)
-  return reactivateSeatCapDeactivatedUpTo(venueId, cap)
+  if ((await getVenueSeatCap(venueId)) !== null) await executeSeatReconciliation(venueId)
 }
 
 const LAPSE_WINDOW_MS = 7 * 24 * 3600 * 1000
+/**
+ * A renewal is charged about an hour after its period starts, so a Básico that ENDED a moment ago may already be paid and
+ * not yet delivered. The sweep waits a day before trimming (Codex p2 #5): nobody comes back by itself any more
+ * (hz:4f44541a:D13), so cutting a team that paid on time would leave it off until the owner noticed.
+ */
+export const SWEEP_GRACE_MS = 24 * 3600 * 1000
 const SWEEP_PAGE = 200
 /** Safety cap (20,000 venues per run): reaching it is logged with how many are left, never truncated in silence. */
 export const SWEEP_MAX_PAGES = 100
 
 /**
  * Daily: a Plan Básico whose last paid period ended without a renewal (past_due / unpaid) leaves its venue on Free's cap.
- * Reads venues with a Básico grant that ended in the last 7 days (so a few missed runs still catch them), every page of
+ * Reads venues with a Básico grant that ended more than a day ago ({@link SWEEP_GRACE_MS}) and less than 8 days ago (so a
+ * few missed runs still catch them), every page of
  * 200 by venueId in the same run (final review #7: restarting from the first page each run starved the rest), up to
  * `SWEEP_MAX_PAGES`; skips any venue a Básico still covers. Idempotent: the reconciliation changes nothing once the team
  * fits. A failing venue is logged and the rest go on.
@@ -155,7 +153,7 @@ export async function sweepLapsedBasicSeats(now = new Date()): Promise<{ checked
         prisma.capabilityGrant.groupBy({
           by: ['venueId'],
           where: {
-            endsAt: { lte: now, gt: new Date(now.getTime() - LAPSE_WINDOW_MS) },
+            endsAt: { lte: new Date(now.getTime() - SWEEP_GRACE_MS), gt: new Date(now.getTime() - SWEEP_GRACE_MS - LAPSE_WINDOW_MS) },
             contract: { publication: { definition: BASIC_PLAN_DEFINITION_WHERE } },
             ...(from ? { venueId: { gt: from } } : {}),
           },

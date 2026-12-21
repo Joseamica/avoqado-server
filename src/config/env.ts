@@ -87,6 +87,12 @@ const envSchema = z.object({
   STRIPE_PUBLISHABLE_KEY: z.string().startsWith('pk_').optional(),
   STRIPE_WEBHOOK_SECRET: z.string().startsWith('whsec_').optional(),
 
+  // Planes libres C2 (r11 #3, r13 #3): el participante SPEI (código del CEP de Banxico) de la cuenta de Avoqado de donde salen las
+  // devoluciones de los abonos. Sin él no se reserva ni se toma una devolución (503 FALTA_BANCO_DE_AVOQADO), y una salida que llega
+  // sin él (o de otro banco) se guarda igual y abre su caso de revisión. Un valor que no es ^[0-9]{4,5}$ cuenta como faltante (no tumba
+  // el arranque por una variable opcional).
+  SPEI_BANCO_DE_AVOQADO: z.string().optional(),
+
   // OpenAI
   OPENAI_API_KEY: z.string().optional(),
 
@@ -292,6 +298,14 @@ const envSchema = z.object({
   // GIFT_CARD_KEYS_MISSING y nada más de la API se entera. Rotar la de HMAC deja de encontrar las tarjetas emitidas.
   GIFT_CARD_CODE_KEY: z.string().length(64, 'GIFT_CARD_CODE_KEY debe ser hex de 32 bytes (64 chars)').optional(),
   GIFT_CARD_HMAC_KEY: z.string().length(64, 'GIFT_CARD_HMAC_KEY debe ser hex de 32 bytes (64 chars)').optional(),
+  // Huella en lugar del PIN (hz:45c542ef:D1). Llave PROPIA, hex de 32 bytes: cifra las plantillas del dedo y la llave de alta.
+  // Opcional: sin ella las rutas `/dactilar` contestan 422 HUELLA_NO_DISPONIBLE y nada más de la API se entera. El `.regex`
+  // cierra lo que `.length` no ve (ver SESSION_SUCCESSOR_ENC_KEY arriba): 64 caracteres con uno que no es hex dan otra llave.
+  DACTILAR_PLANTILLA_KEY: z
+    .string()
+    .length(64, 'DACTILAR_PLANTILLA_KEY debe ser hex de 32 bytes (64 chars)')
+    .regex(/^[0-9a-f]{64}$/i, 'DACTILAR_PLANTILLA_KEY debe ser hex de 32 bytes (64 chars)')
+    .optional(),
   // App «Avoqado – Piloto» (custom distribution): Dev Dashboard de Shopify → la app → Credentials.
   SHOPIFY_PILOTO_CLIENT_ID: z.string().min(1, 'SHOPIFY_PILOTO_CLIENT_ID no puede ir vacío').optional(),
   SHOPIFY_PILOTO_CLIENT_SECRET: z.string().min(1, 'SHOPIFY_PILOTO_CLIENT_SECRET no puede ir vacío').optional(),

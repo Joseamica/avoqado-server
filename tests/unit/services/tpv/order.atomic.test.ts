@@ -117,7 +117,7 @@ function db() {
     activityLog: { create: jest.fn(async () => ({})) },
     orderCustomer: { deleteMany: jest.fn(async () => ({ count: 0 })) },
     terminalPaymentRequest: { findFirst: jest.fn(async () => null) },
-    payment: { aggregate: jest.fn(async () => ({ _sum: { amount: 0, tipAmount: 0 } })) },
+    payment: { aggregate: jest.fn(async () => ({ _sum: { amount: 0, tipAmount: 0 } })), groupBy: jest.fn(async () => []) },
     serializedItem: { findFirst: jest.fn(async () => null), findUnique: jest.fn(async () => null), create: jest.fn() },
     venue: { findUnique: jest.fn(async () => ({ organizationId: 'org' })) },
     // KDS etapa 3: anular TODOS los renglones retira de la pantalla de cocina las comandas de la cuenta.
@@ -166,13 +166,23 @@ const rechazoPorCuentaPagada: Record<(typeof writers)[number][0], string> = {
   add: 'Cannot add items to a paid order',
   serial: 'Cannot add items to a paid order',
   remove:
-    'Esta cuenta ya está pagada y ya no se le pueden quitar artículos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
+    'Esta cuenta ya está pagada y ya no se le pueden quitar productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
   comp: 'Esta cuenta ya está pagada y ya no admite cortesías. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
-  void: 'Esta cuenta ya está pagada y ya no se pueden anular artículos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
+  void: 'Esta cuenta ya está pagada y ya no se pueden cancelar productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
   discount: 'Esta cuenta ya está pagada y ya no admite descuentos. Si cobraste de más, reembolsa la diferencia.',
 }
 
 describe('new atomic writers', () => {
+  // D1 «como Square» (hz:bfdfe409:D1): la ruta de integraciones tampoco pone un descuento nuevo sobre una cuenta con abono.
+  it('🔴 D1: discount rechaza una cuenta con abono (PARTIAL) leída en el tx, sin escribir', async () => {
+    const run = writers.find(([name]) => name === 'discount')![1]
+    tx.order.findUnique.mockResolvedValue({ ...order(), paymentStatus: 'PARTIAL', paidAmount: new Prisma.Decimal(50) })
+    tx.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 50, tipAmount: 0 } }])
+    await expect(run()).rejects.toMatchObject({
+      message: 'Esta cuenta ya tiene un pago: el descuento se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.',
+    })
+    expect(tx.order.update).not.toHaveBeenCalled()
+  })
   it.each(writers)('%s rejects PAID from the transaction even when the global snapshot is still pending', async (name, run) => {
     tx.order.findUnique.mockResolvedValue({ ...order(), paymentStatus: 'PAID' })
     await expect(run()).rejects.toMatchObject({ message: rechazoPorCuentaPagada[name] })
@@ -264,11 +274,6 @@ describe('existing add branches keep their semantics within the transaction', ()
     )
     expect(Number(tx.orderItem.create.mock.calls[0][0].data.total)).toBe(esperado)
   })
-  it('round inventory preflight still fails open', async () => {
-    ;(getProductInventoryStatus as jest.Mock).mockRejectedValueOnce(new Error('inventory unavailable'))
-    await addItemsToOrder('venue', 'order', [{ productId: 'product', quantity: 1 }], 1, true)
-    expect(tx.orderItem.create).toHaveBeenCalled()
-  })
 })
 
 describe('validation and historical amounts', () => {
@@ -287,54 +292,22 @@ describe('validation and historical amounts', () => {
     await expect(addSerializedItemToOrder('venue', 'order', { serialNumber: 'SERIAL', price: 20 }, 1, 'staff')).rejects.toThrow('not found')
     expect(tx.orderItem.create).not.toHaveBeenCalled()
   })
-  it('tracked out-of-stock round rejects before any writes', async () => {
-    ;(getProductInventoryStatus as jest.Mock).mockResolvedValue({ inventoryMethod: 'QUANTITY', available: false })
-    await expect(addItemsToOrder('venue', 'order', [{ productId: 'product', quantity: 1 }], 1, true)).rejects.toThrow('agotado')
-    expect(tx.orderItem.create).not.toHaveBeenCalled()
+  // hz:bddf63f4:D2: vender con existencia 0 se puede, avisa y queda en negativo, como Square (founder, 12-ago). La caja ya dejaba
+  // agregarlo; la ronda CON red se rechazaba entera por un freno de antes de esa decisión.
+  it.each(['RECIPE', 'QUANTITY'])('a table round with a %s product at zero stock goes in, like in the register', async method => {
+    ;(getProductInventoryStatus as jest.Mock).mockResolvedValue({ inventoryMethod: method, available: false })
+    await addItemsToOrder('venue', 'order', [{ productId: 'product', quantity: 1, externalId: 'sync:nueva:0' }], 1, true)
+    expect(tx.orderItem.create).toHaveBeenCalledTimes(1)
   })
   // Codex (fusión con develop, 30-sep): la cola reenvía una ronda YA guardada (se perdió la respuesta) y entretanto el
-  // producto se agotó o pasó a venderse por peso. Antes se rechazaba con «agotado» ANTES de ver que sus renglones ya
-  // existían: el reducer la mandaba a cuarentena y le retiraba sus promociones.
-  it('replay of a saved round is returned as-is even if the product ran out afterwards', async () => {
-    ;(getProductInventoryStatus as jest.Mock).mockResolvedValue({ inventoryMethod: 'QUANTITY', available: false })
-    tx.orderItem.findMany.mockResolvedValueOnce([{ externalId: 'sync:r:0' }])
-    tx.orderItem.findFirst.mockResolvedValueOnce({ ...line, externalId: 'sync:r:0' })
-    await addItemsToOrder('venue', 'order', [{ productId: 'product', quantity: 1, externalId: 'sync:r:0' }], 1, true)
-    expect(tx.orderItem.create).not.toHaveBeenCalled()
-    expect(tx.orderItem.update).not.toHaveBeenCalled()
-  })
+  // producto pasó a venderse por peso. Antes se rechazaba ANTES de ver que sus renglones ya existían: el reducer la mandaba
+  // a cuarentena y le retiraba sus promociones.
   it('replay of a saved round is returned as-is even if the product became sold by weight afterwards', async () => {
     tx.product.findMany.mockResolvedValue([{ id: 'product', name: 'Product', price: new Prisma.Decimal(100), soldByWeight: true }])
     tx.orderItem.findMany.mockResolvedValueOnce([{ externalId: 'sync:r:0' }])
     tx.orderItem.findFirst.mockResolvedValueOnce({ ...line, externalId: 'sync:r:0' })
     await addItemsToOrder('venue', 'order', [{ productId: 'product', quantity: 1, externalId: 'sync:r:0' }], 1, true)
     expect(tx.orderItem.create).not.toHaveBeenCalled()
-  })
-  it('a NEW keyed round with an out-of-stock product is still rejected', async () => {
-    ;(getProductInventoryStatus as jest.Mock).mockResolvedValue({ inventoryMethod: 'QUANTITY', available: false })
-    tx.orderItem.findMany.mockResolvedValueOnce([])
-    await expect(
-      addItemsToOrder('venue', 'order', [{ productId: 'product', quantity: 1, externalId: 'sync:nueva:0' }], 1, true),
-    ).rejects.toThrow('agotado')
-    expect(tx.orderItem.create).not.toHaveBeenCalled()
-  })
-  // hz:e9a77248:D6: lo que el mesero ya sirvió sin red no se le rechaza por «agotado» al volver la red (por receta ni por piezas).
-  it.each(['RECIPE', 'QUANTITY'])('a round from the offline queue is kept even if the %s product is out of stock', async method => {
-    ;(getProductInventoryStatus as jest.Mock).mockResolvedValue({ inventoryMethod: method, available: false })
-    tx.orderItem.findMany.mockResolvedValueOnce([])
-    await addItemsToOrder(
-      'venue',
-      'order',
-      [{ productId: 'product', quantity: 1, externalId: 'sync:sinred:0' }],
-      1,
-      true,
-      undefined,
-      undefined,
-      {
-        desdeLaColaSinRed: true,
-      },
-    )
-    expect(tx.orderItem.create).toHaveBeenCalled()
   })
   it.each(['plain', 'external', 'custom'])('%s courtesy keeps its existing zero-total snapshot', async branch => {
     const item: any = { productId: 'product', quantity: 2, modifierIds: ['modifier'], isCortesia: true, cortesiaReason: 'Regalo' }
@@ -445,7 +418,7 @@ describe('validation and historical amounts', () => {
       data: expect.objectContaining({
         amount: 10,
         appliedToItemIds: ['line'],
-        reparto: { v: 1, alcance: 'CUENTA', conPromociones: true, base: ['line'], espejo: false, renglones: {} },
+        reparto: { v: 1, alcance: 'CUENTA', conPromociones: true, base: ['line'], espejo: false, renglones: {}, sobreLoRebajado: true },
       }),
     })
   })
@@ -473,20 +446,6 @@ describe('validation and historical amounts', () => {
     expect(tx.orderDiscount.findMany).not.toHaveBeenCalled()
     expect(tx.order.update.mock.calls.at(-1)[0].data).toMatchObject({ discountAmount: 0, total: 100 })
   })
-})
-
-it('advisory stock reads run before opening the Order transaction', async () => {
-  ;(getProductInventoryStatus as jest.Mock).mockImplementationOnce(async () => {
-    expect(globalDb.$transaction.mock.calls.length).toBe(0)
-    return { inventoryMethod: null, available: true }
-  })
-  await addItemsToOrder('venue', 'order', [{ productId: 'product', quantity: 1 }], 1, true)
-  expect(globalDb.product.findMany).toHaveBeenCalledWith({
-    where: { venueId: 'venue', id: { in: ['product'] } },
-    select: { id: true },
-    take: 1,
-  })
-  expect(tx.product.findMany).toHaveBeenCalled()
 })
 
 describe('R9 (Codex r4 R4-1): lo que sale se lleva su IVA, ANTES de borrar y de sincronizar', () => {

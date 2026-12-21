@@ -85,4 +85,11 @@ describe('7133e3 · POST /mobile/.../orders/:orderId/discounts/manual', () => {
       if (!r.success) expect(r.error.issues[0].message).not.toMatch(/^(Expected|Invalid|Number must|String must|Required)/)
     }
   })
+
+  it('Codex D21 r7: un monto fijo que no cabe en la fila (Decimal(10,4)) es un 400 con el mismo texto del POS, no un error suelto', () => {
+    expect(manualOrderDiscountSchema.safeParse(cuerpo({ type: 'FIXED_AMOUNT', value: 999_999.99, llave: LLAVE })).success).toBe(true)
+    const r = manualOrderDiscountSchema.safeParse(cuerpo({ type: 'FIXED_AMOUNT', value: 1_000_000, llave: LLAVE }))
+    expect(r.success).toBe(false)
+    if (!r.success) expect(r.error.issues[0].message).toBe('El monto no puede ser mayor a $999,999.99')
+  })
 })

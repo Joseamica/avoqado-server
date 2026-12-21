@@ -443,6 +443,11 @@
     "categoria": "CREA_CUENTA",
     "motivo": "Sólo escribe la cuenta nueva de esta operación en su misma transacción; no edita una cancelada existente."
   },
+  "services/shared/cuentaCancelada.ts#reabrirSiRecibeDinero": {
+    "clase": "EXCEPCION",
+    "categoria": "DINERO_TARDIO",
+    "motivo": "Revive la cancelada que recibe dinero ya capturado (founder 3-oct) bajo el candado de quien cobra. Además del estado sólo puede soltar su liga a la cita (reservationId null) cuando la cita ya tiene otra cuenta, para que el índice de una cuenta por reserva no deje el cobro sin registrar (hz:e1c9f36f:D3). No toca artículos, descuentos ni beneficios."
+  },
   "services/shared/cuponDeLaVenta.ts#canjearCuponEnTx": {
     "clase": "EXCEPCION",
     "categoria": "DINERO_TARDIO",
@@ -569,6 +574,27 @@
     "clase": "EDITOR_TOPOLOGICO"
   },
   "services/wallet/redeemStampReward.service.ts#canjearPremioEnTx": {
+    "clase": "EDITOR",
+    "candado": "calcularElCanjeEnTx"
+  },
+  "services/wallet/redeemStampReward.service.ts#leerElCanjeEnTx": {
     "clase": "EDITOR"
+  },
+  "services/wallet/redeemStampReward.service.ts#calcularElCanjeEnTx": {
+    "clase": "EDITOR",
+    "candado": "leerElCanjeEnTx"
+  },
+  "services/wallet/redeemStampReward.service.ts#simularCanjeEnTx": {
+    "clase": "EDITOR",
+    "candado": "calcularElCanjeEnTx"
+  },
+  "services/wallet/redeemStampReward.service.ts#escribirLaFilaDelPremioEnTx": {
+    "clase": "PUENTE",
+    "motivo": "Rumbo A del combo (hz:ca384958:D3): la fila del premio y su recálculo, extraídos de canjearPremioEnTx sin cambiarlos. Recibe el resultado de calcularElCanjeEnTx (leerElCanjeEnTx: bloquearCuentaParaEditar y sus rechazos); lo llaman el canje y su simulacro, cada llamador se revisa."
+  },
+  "services/shared/versionDeLaCuenta.ts#subirVersionDeLaCuenta": {
+    "clase": "EXCEPCION",
+    "categoria": "PLATAFORMA",
+    "motivo": "hz:e313e873:D1: sólo sube la versión (no cambia productos ni importes); su único llamador es el retiro de reparto (PLATAFORMA). Subir la versión de una anulada no la edita: hace que quien la tenga abierta relea."
   }
 }

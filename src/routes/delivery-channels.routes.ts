@@ -37,10 +37,12 @@
  * documenta permissions-policy.md (el permiso depende del contenido del body, no un único
  * checkPermission genérico para toda la ruta).
  */
+import logger from '../config/logger'
 import { NextFunction, Request, Response, Router } from 'express'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware'
 import { checkPermission } from '../middlewares/checkPermission.middleware'
 import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware'
+import { nombreDelPlanParaTexto } from '../mcp/planGate'
 import { validateRequest } from '../middlewares/validation'
 import * as ctrl from '../controllers/delivery-channels/deliveryChannels.controller'
 import {
@@ -94,8 +96,10 @@ interface FeatureAccessDeniedBody {
   suspended?: boolean
 }
 
-function withDeliveryPremiumMessage(_req: Request, res: Response, next: NextFunction) {
+function withDeliveryPremiumMessage(req: Request, res: Response, next: NextFunction) {
   const originalJson = res.json.bind(res)
+  // Ola r5 (E, coherencia r3 #4): el plan que la compra le vendería a ESTE negocio (va después del permiso: ya es miembro).
+  const venueId = typeof req.params.venueId === 'string' ? req.params.venueId : undefined
   res.json = (body: unknown) => {
     const b = body as FeatureAccessDeniedBody
     if (res.statusCode === 403 && b?.featureCode === 'DELIVERY_CHANNELS') {
@@ -108,22 +112,42 @@ function withDeliveryPremiumMessage(_req: Request, res: Response, next: NextFunc
           requiredPlan: 'PREMIUM',
         })
       }
-      if (b.suspended) {
-        return originalJson({
-          error: 'SUBSCRIPTION_SUSPENDED',
-          code: 'SUBSCRIPTION_SUSPENDED',
-          message: `El envío a domicilio está suspendido por un pago fallido del plan PREMIUM. Actualiza el método de pago en el dashboard (Configuración → Plan) para reactivarlo.`,
-          featureCode: 'DELIVERY_CHANNELS',
-          requiredPlan: 'PREMIUM',
+      // A8: el plan se nombra como lo llama la vigente v2 (con la v1, «PREMIUM» como hoy). `requiredPlan` y `code` no cambian.
+      // `null` (Codex código r1 #10): con una v2 ningún plan en venta la trae; no se nombra ni se recomienda un plan retirado.
+      void (
+        venueId ? nombreDelPlanParaTexto('DELIVERY_CHANNELS', 'PREMIUM', venueId) : nombreDelPlanParaTexto('DELIVERY_CHANNELS', 'PREMIUM')
+      )
+        .then(plan =>
+          originalJson(
+            b.suspended
+              ? {
+                  error: 'SUBSCRIPTION_SUSPENDED',
+                  code: 'SUBSCRIPTION_SUSPENDED',
+                  message: `El envío a domicilio está suspendido por un pago fallido ${plan === null || plan === 'ESCRIBENOS' ? 'de tu plan' : `del plan ${plan}`}. Actualiza el método de pago en el dashboard (Configuración → Plan) para reactivarlo.`,
+                  featureCode: 'DELIVERY_CHANNELS',
+                  requiredPlan: 'PREMIUM',
+                }
+              : {
+                  error: 'PLAN_REQUIRED',
+                  code: 'PLAN_REQUIRED',
+                  message:
+                    plan === null
+                      ? 'El envío a domicilio con Uber Eats, Rappi o DiDi Food ya no se incluye en los planes.'
+                      : plan === 'ESCRIBENOS'
+                        ? 'El envío a domicilio con Uber Eats, Rappi o DiDi Food no está en tu plan. Escríbenos para agregarlo.'
+                        : `El envío a domicilio con Uber Eats, Rappi o DiDi Food requiere el plan ${plan}. ${ACTIVAR_EN_DASHBOARD}`,
+                  featureCode: 'DELIVERY_CHANNELS',
+                  requiredPlan: 'PREMIUM',
+                },
+          ),
+        )
+        .catch(error => {
+          // `originalJson` puede lanzar (cabeceras ya enviadas): sin esto es un rechazo sin manejar que apaga el proceso.
+          logger.error('delivery-channels: no se pudo responder el 403 del candado de plan', {
+            error: error instanceof Error ? error.message : String(error),
+          })
         })
-      }
-      return originalJson({
-        error: 'PLAN_REQUIRED',
-        code: 'PLAN_REQUIRED',
-        message: `El envío a domicilio con Uber Eats, Rappi o DiDi Food requiere el plan PREMIUM. ${ACTIVAR_EN_DASHBOARD}`,
-        featureCode: 'DELIVERY_CHANNELS',
-        requiredPlan: 'PREMIUM',
-      })
+      return res
     }
     return originalJson(body)
   }

@@ -7,12 +7,13 @@ jest.mock('@/services/venueSalesGuard', () => ({
 }))
 
 import { Prisma } from '@prisma/client'
-import { createOrderFromReservation } from '@/services/reservation/createOrderFromReservation'
+import { createOrderFromReservation, textoDeCuentaUnida } from '@/services/reservation/createOrderFromReservation'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 function reservation(assignedStaffId: string | null) {
   return {
     id: 'reservation-1',
+    status: 'CHECKED_IN',
     productId: 'product-1',
     productIds: [],
     partySize: 1,
@@ -71,6 +72,32 @@ describe('createOrderFromReservation staff prefill', () => {
     expect(prismaMock.order.create.mock.calls[0][0].data).not.toHaveProperty('servedById')
   })
 
+  // hz:ea4f509b:D2 (Codex r4 #3): la llegada se deshizo y la reserva se cambió de clase (o se canceló) antes de que se abriera su cuenta:
+  // la cuenta no nace en el folio viejo. Sólo una reserva que sigue LLEGADA abre cuenta.
+  it.each(['CANCELLED', 'CONFIRMED', 'NO_SHOW'])('una reserva %s ya no abre cuenta', async status => {
+    prismaMock.reservation.findFirst.mockResolvedValue({ ...reservation(null), status } as any)
+
+    await expect(createOrderFromReservation(prismaMock, { reservationId: 'reservation-1', venueId: 'venue-1' })).resolves.toBeNull()
+    expect(prismaMock.order.create).not.toHaveBeenCalled()
+  })
+
+  // Codex r5 #8: la llegada se guardó y otra recepcionista tocó «Completar» antes de que se abriera la cuenta: el MISMO folio sí llegó,
+  // su cuenta tiene que nacer (antes del corte de r4 #3 también nacía). Un folio cambiado de clase (puntero a otra) nunca abre cuenta.
+  it('una reserva que llegó y ya se completó (mismo folio) sí abre su cuenta', async () => {
+    prismaMock.reservation.findFirst.mockResolvedValue({ ...reservation(null), status: 'COMPLETED' } as any)
+
+    await createOrderFromReservation(prismaMock, { reservationId: 'reservation-1', venueId: 'venue-1' })
+
+    expect(prismaMock.order.create).toHaveBeenCalled()
+  })
+
+  it('un folio cambiado de clase no abre cuenta aunque diga «Llegó»', async () => {
+    prismaMock.reservation.findFirst.mockResolvedValue({ ...reservation(null), changedToReservationId: 'reservation-2' } as any)
+
+    await expect(createOrderFromReservation(prismaMock, { reservationId: 'reservation-1', venueId: 'venue-1' })).resolves.toBeNull()
+    expect(prismaMock.order.create).not.toHaveBeenCalled()
+  })
+
   it('keeps the idempotent existing-order branch read-only', async () => {
     prismaMock.order.findFirst.mockResolvedValue({ id: 'order-existing' } as any)
 
@@ -93,6 +120,45 @@ describe('createOrderFromReservation staff prefill', () => {
         where: { reservationId: 'reservation-1', venueId: 'venue-1', status: { notIn: ['CANCELLED', 'DELETED'] } },
       }),
     )
+  })
+
+  // hz:fa9494ad:D14 (Codex c4 #2): GERENTE deshace una llegada (su cuenta se anula con el reverso del anticipo), la clienta llega de
+  // verdad y la apertura de esa segunda cuenta falla. Al reintentar, la cuenta anulada por el deshacer NO es «ya hubo cuenta».
+  describe('«no reabrir la anulada» con una llegada ya deshecha (Codex c4 #2)', () => {
+    /** Hay una cuenta anulada de la reserva; `deshecha`: la anuló «Deshacer llegada» (lleva su reverso). */
+    const conCuentaAnulada = (deshecha: boolean) =>
+      prismaMock.order.findFirst.mockImplementation(((args: any) => {
+        if (args?.where?.status) return Promise.resolve(null) // ninguna viva
+        if (deshecha && args?.where?.payments?.none) return Promise.resolve(null) // la del deshacer no cuenta
+        return Promise.resolve({ id: 'order-anulada' })
+      }) as any)
+
+    it('🔴 la cuenta que anuló el deshacer no cuenta: el reintento SÍ abre la de la llegada vigente', async () => {
+      conCuentaAnulada(true)
+      prismaMock.reservation.findFirst.mockResolvedValue(reservation(null) as any)
+
+      const r = await createOrderFromReservation(prismaMock, { reservationId: 'reservation-1', venueId: 'venue-1', noReabrirAnulada: true })
+
+      expect(r).toEqual({ orderId: 'order-1', created: true })
+      expect(prismaMock.order.findFirst).toHaveBeenCalledWith({
+        where: {
+          reservationId: 'reservation-1',
+          venueId: 'venue-1',
+          payments: { none: { venueId: 'venue-1', idempotencyKey: { startsWith: 'resdep-undo:' } } },
+        },
+        select: { id: true },
+      })
+    })
+
+    it('regresión: la cuenta de la llegada vigente que el negocio canceló sigue contando: no se abre otra', async () => {
+      conCuentaAnulada(false)
+      prismaMock.reservation.findFirst.mockResolvedValue(reservation(null) as any)
+
+      await expect(
+        createOrderFromReservation(prismaMock, { reservationId: 'reservation-1', venueId: 'venue-1', noReabrirAnulada: true }),
+      ).resolves.toBeNull()
+      expect(prismaMock.order.create).not.toHaveBeenCalled()
+    })
   })
 })
 
@@ -125,6 +191,7 @@ describe('🔴 el REPORTE no puede contradecir a la orden', () => {
     prismaMock.orderItem.create.mockResolvedValue({ id: 'item-1' } as any)
     prismaMock.reservation.findFirst.mockResolvedValue({
       id: 'reservation-1',
+      status: 'CHECKED_IN',
       productId: 'product-1',
       productIds: [],
       // Una familia de 3: el cobro multiplica el esmalte por los 3 asientos.
@@ -191,6 +258,7 @@ describe('🔴 el precio de catálogo es FINAL: el IVA no se suma encima', () =>
     prismaMock.orderItem.create.mockResolvedValue({ id: 'item-1' } as any)
     prismaMock.reservation.findFirst.mockResolvedValue({
       id: 'reservation-1',
+      status: 'CHECKED_IN',
       productId: 'product-1',
       productIds: [],
       partySize: 1,
@@ -233,6 +301,7 @@ describe('🔴 el precio de catálogo es FINAL: el IVA no se suma encima', () =>
   it('con modificadores y varios asientos, el cliente paga la suma de los precios de lista', async () => {
     prismaMock.reservation.findFirst.mockResolvedValue({
       id: 'reservation-1',
+      status: 'CHECKED_IN',
       productId: 'product-1',
       productIds: [],
       partySize: 3,
@@ -252,5 +321,24 @@ describe('🔴 el precio de catálogo es FINAL: el IVA no se suma encima', () =>
     // (1000 + 200) × 3 = 3600, sin un peso de impuesto encima.
     expect(Number(order.total).toFixed(2)).toBe('3600.00')
     expect(Number(order.taxAmount)).toBe(0)
+  })
+})
+
+// hz:e1c9f36f:D3 (Codex r2 #4): «cóbrala ahí» sólo con la cuenta destino por cobrar.
+describe('textoDeCuentaUnida', () => {
+  const acciones = { siSeCobraAhi: 'cóbrala ahí', siNo: 'no se puede cobrar aquí' }
+  it('por cobrar: manda cobrar en la cuenta destino', () => {
+    expect(textoDeCuentaUnida({ orderNumber: 'ORD-7', status: 'CONFIRMED', paymentStatus: 'PENDING' }, acciones)).toBe(
+      'La cuenta de esta cita ya se juntó con la cuenta ORD-7, donde va su servicio: cóbrala ahí.',
+    )
+  })
+  it('pagada, cancelada o perdida: nunca «cóbrala ahí»', () => {
+    expect(textoDeCuentaUnida({ orderNumber: 'ORD-7', status: 'CONFIRMED', paymentStatus: 'PAID' }, acciones)).toBe(
+      'La cuenta de esta cita se juntó con la cuenta ORD-7, que ya se pagó: no se puede cobrar aquí.',
+    )
+    expect(textoDeCuentaUnida({ orderNumber: 'ORD-7', status: 'CANCELLED', paymentStatus: 'PENDING' }, acciones)).toBe(
+      'La cuenta de esta cita se juntó con la cuenta ORD-7, que ya se canceló: no se puede cobrar aquí.',
+    )
+    expect(textoDeCuentaUnida(null, acciones)).toBe('La cuenta de esta cita ya se juntó con otra cuenta: no se puede cobrar aquí.')
   })
 })

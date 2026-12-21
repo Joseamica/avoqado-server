@@ -6,6 +6,7 @@
  */
 
 import type { Request, Response, NextFunction } from 'express'
+import { StaffRole } from '@prisma/client'
 
 import logger from '@/config/logger'
 import { getSalesByItem, SalesByItemFilters, ReportType, GroupByOption } from '@/services/dashboard/sales-by-item.dashboard.service'
@@ -13,6 +14,26 @@ import { BadRequestError } from '@/errors/AppError'
 import { resolveRequestVenueId } from '@/middlewares/checkPermission.middleware'
 import prisma from '@/utils/prismaClient'
 import { pideDiaDeNegocio } from '@/utils/diaDeNegocio'
+import { getUserAccess, hasPermission } from '@/services/access/access.service'
+
+/**
+ * ¿Quien pide el reporte puede ver costos en esta sucursal? (hz:5fad4f26:D19) El costo de lo vendido es dato sensible: lo ve quien
+ * ya ve la rentabilidad del inventario (`inventory:read`, la misma que `/inventory/profitability`). Respeta la suplantación.
+ */
+async function puedeVerCostos(req: Request, venueId: string): Promise<boolean> {
+  const auth = req.authContext
+  if (!auth?.userId) return false
+  const override =
+    auth.isImpersonating && auth.impersonation
+      ? {
+          isImpersonating: true as const,
+          mode: auth.impersonation.mode as 'user' | 'role',
+          ...(auth.impersonation.mode === 'role' ? { forcedRole: auth.role as StaffRole } : {}),
+        }
+      : undefined
+  const access = await getUserAccess(auth.userId, venueId, undefined, override)
+  return hasPermission(access, 'inventory:read')
+}
 
 /**
  * GET /api/v1/dashboard/reports/sales-by-item
@@ -23,11 +44,13 @@ import { pideDiaDeNegocio } from '@/utils/diaDeNegocio'
  * - startDate: ISO date string (required)
  * - endDate: ISO date string (required)
  * - reportType: 'summary' | 'hours' | 'days' | 'weeks' | 'months' | 'hourlySum' | 'dailySum' (optional, default: 'summary')
- * - groupBy: 'none' | 'category' | 'channel' | ... (optional, default: 'none')
+ * - groupBy: 'none' | 'category' | 'channel' | ... | 'brand' (optional, default: 'none'; 'brand' = marca del producto, hz:5fad4f26:D18)
  * - startHour: 'HH:mm' format (optional, e.g. '09:00')
  * - endHour: 'HH:mm' format (optional, e.g. '17:00')
  * - includeReportAreas: 'true' para recibir el área de reportes de cada categoría (sólo con groupBy=category). Sólo lo manda
  *   «Ventas por categoría»; si esa lectura falla, la respuesta trae `reportAreasUnavailable: true` y las ventas de siempre.
+ * - includeCost: 'true' para recibir costo, ganancia y lo estimado (hz:5fad4f26:D19). Sólo si la persona tiene `inventory:read`;
+ *   si no, se ignora y la respuesta sale sin costo (sin `costIncluded`).
  *
  * @permission reports:read
  */
@@ -52,6 +75,7 @@ export async function salesByItemReport(req: Request, res: Response, next: NextF
       channel,
       paymentMethod,
       includeReportAreas,
+      includeCost,
     } = req.query
 
     // Validate required params
@@ -69,7 +93,17 @@ export async function salesByItemReport(req: Request, res: Response, next: NextF
     }
 
     // Validate groupBy param
-    const validGroupBy: GroupByOption[] = ['none', 'category', 'channel', 'paymentMethod', 'device', 'source', 'serviceOption', 'itemType']
+    const validGroupBy: GroupByOption[] = [
+      'none',
+      'category',
+      'channel',
+      'paymentMethod',
+      'device',
+      'source',
+      'serviceOption',
+      'itemType',
+      'brand',
+    ]
     if (groupBy && !validGroupBy.includes(groupBy as GroupByOption)) {
       throw new BadRequestError(`Invalid groupBy value. Must be one of: ${validGroupBy.join(', ')}`)
     }
@@ -95,6 +129,7 @@ export async function salesByItemReport(req: Request, res: Response, next: NextF
       incluirAreaDeReportes: includeReportAreas === 'true',
       // hz:117e7d39:D6: las barras por día/semana/mes con el día de negocio sólo si el panel manda la marca.
       diaDeNegocio: pideDiaDeNegocio(req.query),
+      incluirCosto: includeCost === 'true' && (await puedeVerCostos(req, venueId)),
     }
 
     const report = await getSalesByItem(venueId, filters)

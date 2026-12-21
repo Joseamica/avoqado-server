@@ -10,9 +10,13 @@ const mockEntitled = jest.fn()
 const mockFindMany = jest.fn()
 const mockFindFirst = jest.fn()
 
+const mockTexto = jest.fn()
 jest.mock('@/mcp/planGate', () => ({
   planGateMessage: (...a: unknown[]) => mockGate(...(a as [])),
-  textoDePlanRequerido: async (code: string, capability: string) => `${capability} no está incluido en el plan actual (requiere ${code}).`,
+  textoDePlanRequerido: async (code: string, capability: string, venueId?: unknown) => {
+    mockTexto(code, capability, venueId)
+    return `${capability} no está incluido en el plan actual (requiere ${code}).`
+  },
 }))
 jest.mock('@/services/access/basePlan.service', () => ({
   ...jest.requireActual('@/services/access/basePlan.service'),
@@ -95,6 +99,8 @@ describe('reservations — candado del plan', () => {
     const out = await call('reservations', { includePast: false, limit: 15 })
     expect(out).toEqual({ ok: false, planRequired: true, error: NO_PLAN })
     expect(mockFindMany).not.toHaveBeenCalled()
+    // Ola r6 (H): el texto lleva las sucursales que leyó (con una sola, es su negocio).
+    expect(mockTexto).toHaveBeenCalledWith('RESERVATIONS', 'Las reservaciones', ['pro', 'free'])
   })
 })
 

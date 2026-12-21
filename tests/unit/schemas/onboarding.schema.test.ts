@@ -1,4 +1,4 @@
-import { V2StepParamsSchema } from '../../../src/schemas/onboarding.schema'
+import { UpdateStep5Schema, V2StepParamsSchema } from '../../../src/schemas/onboarding.schema'
 
 const ORG = 'cjld2cjxh0000qzrmn831i7rn' // valid cuid shape
 
@@ -15,5 +15,23 @@ describe('V2StepParamsSchema stepNumber regex', () => {
 
   it.each(['0', '11', '12', '99', 'abc', '', ' 9'])('rejects invalid step "%s"', s => {
     expect(parseStep(s).success).toBe(false)
+  })
+})
+
+// hz:4f44541a:D1 (y hz:d37ead4e:D1): el alta V1 ya no deja invitar a alguien como SUPERADMIN (acceso a toda la plataforma).
+describe('UpdateStep5Schema · rol de los invitados', () => {
+  const pedido = (role: string) => ({
+    params: { organizationId: 'cjld2cjxh0000qzrmn831i7rn' },
+    body: { teamInvites: [{ email: 'otro@negocio.mx', firstName: 'X', lastName: 'Y', role }] },
+  })
+
+  it('rechaza SUPERADMIN con su mensaje en español', () => {
+    const r = UpdateStep5Schema.safeParse(pedido('SUPERADMIN'))
+    expect(r.success).toBe(false)
+    expect(JSON.stringify(r.error?.issues)).toContain('No puedes invitar a alguien como superadministrador')
+  })
+
+  it.each(['OWNER', 'ADMIN', 'MANAGER', 'WAITER'])('sigue aceptando %s', role => {
+    expect(UpdateStep5Schema.safeParse(pedido(role)).success).toBe(true)
   })
 })

@@ -2,6 +2,30 @@ import { z } from 'zod'
 import { existingId } from '../common/existingId.schema'
 import { MenuType, ProductType } from '@prisma/client'
 import { isNonInventoriable, NON_INVENTORIABLE_MESSAGE } from '../../services/dashboard/quantityInventoryRow'
+import { MARCA_MAX } from '../../services/menus/marcaDelProducto'
+import { Decimal } from '@prisma/client/runtime/library'
+import { fitsQuantityColumnV1 } from '../../services/dashboard/recipe-cost-calculator'
+
+/**
+ * Cantidades de una columna `Decimal(12, 3)` (renglón de receta, extra con inventario): un valor menor a 0.0005 pasa
+ * `.positive()` y Postgres lo guarda como 0.000. La receta se vuelve ineditable (4-sep-2026) y el extra deja de descontar del
+ * almacén sin que nadie lo note (hz:7dc9092c:D6). Se rechaza al guardar con el MISMO redondeo de la base.
+ */
+export const noSeGuardaComoCero = (value: number) => value <= 0 || new Decimal(value).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).gt(0) // cero o negativo: lo dice `.positive()`, un solo aviso
+/** Y el otro extremo: más de 999,999,999.999 no cabe y la base contestaba un 500 («error inesperado», hz:090f52b0:D2). */
+// Función y texto propios, no referencias de otro módulo al cargar: hay un ciclo de imports (el texto es `CANTIDAD_MUY_GRANDE`).
+export const cantidadCabeEnLaColumna = (value: number) => fitsQuantityColumnV1(value)
+export const CANTIDAD_NO_CABE = 'La cantidad es demasiado grande: el máximo es 999,999,999.999'
+
+/** Cuánto descuenta del almacén cada vez que se elige el extra: `Modifier.quantityPerUnit` es Decimal(12,3). */
+const cantidadDelExtra = () =>
+  z
+    .number({ invalid_type_error: 'La cantidad debe ser un número' })
+    .positive('La cantidad debe ser mayor a cero')
+    .refine(noSeGuardaComoCero, {
+      message: 'La cantidad se guarda con 3 decimales: usa al menos 0.001 (o cambia la unidad del extra, por ejemplo de kg a g)',
+    })
+    .refine(cantidadCabeEnLaColumna, { message: CANTIDAD_NO_CABE })
 
 // Common patterns and constants
 const TIME_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/ // HH:mm format
@@ -213,6 +237,9 @@ export const ProductBodyBase = z.object({
   gtin: z.string().max(GTIN_MAX_LENGTH).optional().nullable(),
   name: z.string().min(1, 'El nombre del producto es obligatorio').max(255),
   description: z.string().optional().nullable(),
+  // Marca (hz:5fad4f26:D18), sólo para reportes. Vacía o null = sin marca; el servicio la limpia y reusa la forma que ya usa el
+  // negocio (`resolverMarca`). Sin esta línea Zod haría strip del campo y la marca nunca se guardaría.
+  brand: z.string().trim().max(MARCA_MAX, `La marca no puede tener más de ${MARCA_MAX} caracteres`).optional().nullable(),
   categoryId: existingId('El ID de la categoría no es válido'),
   type: z.nativeEnum(ProductType).default(ProductType.FOOD), // Keep FOOD default for backwards compatibility
   price: z.number().positive('El precio debe ser mayor a cero').multipleOf(0.01),
@@ -290,6 +317,13 @@ export const ProductBodyBase = z.object({
   // Credit Packs
   allowCreditRedemption: z.boolean().optional(),
   requireCreditForBooking: z.boolean().optional(),
+  // Pago anticipado al reservar (Product.upfrontPolicy). Sin esta línea Zod lo tiraba y la política del servicio
+  // nunca se guardaba (hz:cf6cbc51:D6). Los mismos valores que lee la reserva pública.
+  upfrontPolicy: z
+    .enum(['inherit', 'required', 'at_venue', 'optional'], {
+      errorMap: () => ({ message: 'La política de pago anticipado no es válida' }),
+    })
+    .optional(),
 
   // ═══════════════════════════════════════════════════════════════
   // Campos fiscales SAT (CFDI 4.0)
@@ -473,15 +507,15 @@ export const CreateModifierSchema = z.object({
       .max(99, 'El máximo de veces no puede pasar de 99')
       .nullable()
       .optional(),
-    rawMaterialId: existingId('El ID de la materia prima no es válido').nullable().optional(),
-    quantityPerUnit: z.number().positive('La cantidad debe ser mayor a cero').nullable().optional(),
+    rawMaterialId: existingId('El ID del insumo no es válido').nullable().optional(),
+    quantityPerUnit: cantidadDelExtra().nullable().optional(),
     unit: z
       .enum(['UNIT', 'KILOGRAM', 'GRAM', 'LITER', 'MILLILITER', 'OUNCE', 'POUND', 'CUP', 'TABLESPOON', 'TEASPOON'])
       .nullable()
       .optional(),
     inventoryMode: z.enum(['ADDITION', 'SUBSTITUTION']).nullable().optional(),
     /** Platillo del menú que este extra «es» (encargo 27771e): al venderse descuenta su inventario. null lo quita. */
-    linkedProductId: existingId('El ID del platillo ligado no es válido').nullable().optional(),
+    linkedProductId: existingId('El ID del producto ligado no es válido').nullable().optional(),
   }),
   params: z.object({
     venueId: z.string().cuid('El ID del negocio no es válido'),
@@ -510,8 +544,8 @@ export type UpdateModifierDto = z.infer<typeof UpdateModifierSchema>['body']
  */
 export const ConfigureModifierInventorySchema = z.object({
   body: z.object({
-    rawMaterialId: existingId('El ID de la materia prima no es válido').nullable(),
-    quantityPerUnit: z.number().positive('La cantidad debe ser mayor a cero'),
+    rawMaterialId: existingId('El ID del insumo no es válido').nullable(),
+    quantityPerUnit: cantidadDelExtra(),
     unit: z.enum(['UNIT', 'KILOGRAM', 'GRAM', 'LITER', 'MILLILITER', 'OUNCE', 'POUND', 'CUP', 'TABLESPOON', 'TEASPOON']),
     inventoryMode: z.enum(['ADDITION', 'SUBSTITUTION']),
   }),
@@ -737,6 +771,8 @@ export const ImportMenuSchema = z.object({
             price: z.number().nonnegative(),
             cost: z.number().nonnegative().optional(),
             description: z.string().optional(),
+            // Marca (hz:5fad4f26:D18). Ausente o vacía = la columna no se toca (re-importar sin la columna no borra marcas).
+            brand: z.string().trim().max(MARCA_MAX, `La marca no puede tener más de ${MARCA_MAX} caracteres`).optional(),
             type: z
               .enum([
                 // Legacy types (backwards compatibility - keep first)

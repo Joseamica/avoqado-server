@@ -159,7 +159,10 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
     clase: 'ESCRIBE',
     marcas: [HISTORICO, RECORTA, 'nuevoRepartoDirigido(', 'importesDeLasFilas(', SYNC],
   },
-  'src/services/tpv/discount.tpv.service.ts#applyCouponCode': { clase: 'ESCRIBE', marcas: [HISTORICO, 'nuevoRepartoDeCuenta(', SYNC] },
+  'src/services/tpv/discount.tpv.service.ts#applyCouponCode': {
+    clase: 'ESCRIBE',
+    marcas: [HISTORICO, 'nuevoRepartoDeCuenta(', 'importesDeLasFilas(', SYNC],
+  },
   // Tienda híbrida S10 (P2-4): el cupón de la clienta sobre su cuenta nueva (la cotización y el folio), montado como `applyCouponCode`.
   'src/services/online-ordering/beneficios.service.ts#aplicarCuponEnTx': {
     clase: 'ESCRIBE',
@@ -170,13 +173,14 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
   // Tarjeta na24531d: al cobrar vales V7, cada grupo de renglones con rebaja (vale o suelto) gana su fila ESPEJO marcada `deValeV7`.
   'src/services/mobile/areaTicketV7.mobile.service.ts#crearEspejosDeLosVales': { clase: 'ESCRIBE', marcas: ['datosDeFilaDeLaVenta('] },
   'src/services/mobile/areaTicketV7.mobile.service.ts#crearEspejosDeLosSueltos': { clase: 'ESCRIBE', marcas: ['datosDeFilaDeLaVenta('] },
+  // D3 (hz:2a215c44): el reparto de la fila nueva lo arma `cuentaConLaFilaNueva`, que también cotiza la lista de la terminal.
   'src/services/dashboard/discountEngine.service.ts#applyEvaluatedDiscount': {
     clase: 'ESCRIBE',
-    marcas: [HISTORICO, 'nuevoRepartoDirigido(', 'nuevoRepartoDeCuenta(', SYNC],
+    marcas: [HISTORICO, 'cuentaConLaFilaNueva(', SYNC],
   },
   'src/services/dashboard/discountEngine.service.ts#applyManualDiscount': {
     clase: 'ESCRIBE',
-    marcas: [HISTORICO, 'nuevoRepartoDeCuenta(', SYNC],
+    marcas: [HISTORICO, 'nuevoRepartoDeCuenta(', 'importesDeLasFilas(', SYNC],
   },
   // W7 A1, rediseño B (founder, 12-nov): quitar en la TPV recalcula como el móvil — conserva el resto histórico (R7-1), re-deriva
   // con el tope de la cuenta y sincroniza con los importes re-derivados.
@@ -191,11 +195,19 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
       SYNC,
     ],
   },
+  // D7 (hz:6d7988af, Codex compat r5 #1): al final de la cadena de la tienda, la rebaja del motor que el premio dejó en $0 se quita. Sólo
+  // una fila en $0 y sin reducción de impuesto (no mueve cabecera, IVA ni el reparto de las demás) y, en estricto, devuelve su uso.
+  'src/services/online-ordering/beneficios.service.ts#aplicarBeneficiosEnTx': {
+    clase: 'QUITA',
+    marcas: ['amount: { lte: 0 }, taxReduction: 0', 'devolverUsoDelDescuentoEnTx('],
+  },
   'src/services/mobile/loyalty.mobile.service.ts#redeemPointsToOrderInTransaction': {
     clase: 'ESCRIBE',
     marcas: [HISTORICO, 'nuevoRepartoDeCuenta(', 'recalculateOrderTotals('],
   },
-  'src/services/wallet/redeemStampReward.service.ts#canjearPremioEnTx': {
+  // Rumbo A del combo (hz:ca384958:D3): la fila del premio salió de canjearPremioEnTx sin cambiarla; la escriben el canje y su
+  // simulacro de la cotización, con el candado de la cuenta ya tomado (orderFiscalWriters, «El canje del premio: la cadena»).
+  'src/services/wallet/redeemStampReward.service.ts#escribirLaFilaDelPremioEnTx': {
     clase: 'ESCRIBE',
     marcas: [HISTORICO, 'nuevoRepartoDirigido(', 'nuevoRepartoDeCuenta(', 'recalculateOrderTotals('],
   },
@@ -253,17 +265,28 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
   },
 }
 const RECALCULADORES = [
+  // D5 (hz:518a5782, founder 8-dic «A»): aplicar un descuento del motor recalcula toda la cuenta, como quitarlo y como el POS.
+  'src/services/dashboard/discountEngine.service.ts#applyEvaluatedDiscount',
   // W7 A1, rediseño B (founder, 12-nov): quitar un descuento en la TPV recalcula igual que el móvil.
   'src/services/dashboard/discountEngine.service.ts#removeDiscountFromOrder',
   // B2c T5 (P5): agregar al vale re-deriva los % de cuenta sobre la base nueva, como los otros caminos de agregar.
   'src/services/mobile/areaTicket.mobile.service.ts#addAreaTicketItems',
   'src/services/mobile/comp-item.mobile.service.ts#recalculateOrderTotals',
   'src/services/tpv/order.tpv.service.ts#addItemsToOrder',
+  // hz:9520ac8a:D2 (aviso de hz:feb65e93:D1): el cupón por código recalcula como el motor (D5): con combos guardaba lo que la ronda no.
+  'src/services/tpv/discount.tpv.service.ts#applyCouponCode',
+  // hz:f0b1dac7:D3: el % manual de la ruta vieja de la TPV recalcula igual que el cupón: con combos guardaba lo que la ronda no.
+  'src/services/dashboard/discountEngine.service.ts#applyManualDiscount',
   // B2c T4b (ruling de la revisión de T4): la cortesía de la terminal re-deriva los % sin lo regalado, como la del móvil.
   'src/services/tpv/order.tpv.service.ts#compItems',
   'src/services/tpv/order.tpv.service.ts#removeOrderItem',
   'src/services/tpv/order.tpv.service.ts#voidItems',
 ]
+
+// D3: calcula cómo quedaría la cuenta con una fila más, sin escribir: no es un recalculador, no tiene qué sincronizar.
+const CUENTA_EN_MEMORIA = 'src/services/dashboard/discountEngine.service.ts#cuentaConLaFilaNueva'
+// hz:b269897f:D16: mide la compra mínima con los importes re-derivados de las filas, sin escribir: tampoco es un recalculador.
+const BASE_DEL_MINIMO = 'src/services/dashboard/discountEngine.service.ts#baseDeLaCompraMinima'
 
 type Origen = { origen: 'FILAS' | 'RECALCULO' | 'CERO' | 'RENGLON' | 'D8'; nota: string }
 const ORIGEN_DE_LA_CABECERA: Record<string, Origen> = {
@@ -284,20 +307,20 @@ const ORIGEN_DE_LA_CABECERA: Record<string, Origen> = {
     nota: 'P2: el descuento heredado de la terminal ya tiene fila',
   },
   'src/services/tpv/discount.tpv.service.ts#applyCouponCode': {
-    origen: 'FILAS',
-    nota: 'cabecera += la fila del cupón, que trae su reparto',
+    origen: 'RECALCULO',
+    nota: 'hz:9520ac8a:D2: cabecera = Σ filas con los % re-derivados (importesDeLasFilas), como el motor desde D5',
   },
   'src/services/online-ordering/beneficios.service.ts#aplicarCuponEnTx': {
     origen: 'FILAS',
     nota: 'S10: cabecera += la fila del cupón de la tienda, que trae su reparto (como applyCouponCode)',
   },
   'src/services/dashboard/discountEngine.service.ts#applyEvaluatedDiscount': {
-    origen: 'FILAS',
-    nota: 'cabecera += la fila del motor, que trae su reparto',
+    origen: 'RECALCULO',
+    nota: 'D5 (founder 8-dic «A»): cabecera = Σ filas con los % re-derivados (importesDeLasFilas), como quitar y como el POS',
   },
   'src/services/dashboard/discountEngine.service.ts#applyManualDiscount': {
-    origen: 'FILAS',
-    nota: 'cabecera += la fila manual, que trae su reparto',
+    origen: 'RECALCULO',
+    nota: 'hz:f0b1dac7:D3: cabecera = Σ filas con los % re-derivados (importesDeLasFilas), como el cupón (hz:9520ac8a:D2)',
   },
   'src/services/dashboard/discountEngine.service.ts#removeDiscountFromOrder': {
     origen: 'RECALCULO',
@@ -422,12 +445,25 @@ describe('B2: inventario de quien escribe descuentos (spec §4.1)', () => {
   })
   it('los recalculadores son exactamente los de la lista y sincronizan con los importes re-derivados', () => {
     const conPredicado = [...codigo.entries()].filter(([, c]) => c.includes('importesDeLasFilas(')).map(([k]) => k)
-    expect(conPredicado.filter(k => !k.startsWith('src/services/shared/repartoDescuento')).sort()).toEqual([...RECALCULADORES].sort())
+    const escriben = conPredicado.filter(
+      k => !k.startsWith('src/services/shared/repartoDescuento') && k !== CUENTA_EN_MEMORIA && k !== BASE_DEL_MINIMO,
+    )
+    expect(escriben.sort()).toEqual([...RECALCULADORES].sort())
     // Los importes re-derivados tienen que viajar DENTRO de la llamada a sincronizarRepartos (no basta con que la función los
     // desestructure): sin ellos la cabecera cambia y la fila de cada descuento se queda con el importe de antes.
     const sincronizaConLosImportes = /sincronizarRepartos\([^)]*\bmontosRederivados\b/
     for (const llave of RECALCULADORES)
       expect({ llave, sincroniza: sincronizaConLosImportes.test(de(llave)) }).toEqual({ llave, sincroniza: true })
+  })
+  it('la cuenta en memoria (aplicar y cotizar la lista) arma el reparto de la fila nueva y no escribe nada', () => {
+    const cuenta = de(CUENTA_EN_MEMORIA)
+    for (const marca of ['nuevoRepartoDirigido(', 'nuevoRepartoDeCuenta(', 'importesDeLasFilas(']) expect(cuenta).toContain(marca)
+    expect(cuenta).not.toMatch(/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|\$executeRaw/)
+  })
+  it('la base de la compra mínima (D16) re-deriva las filas y no escribe nada', () => {
+    const base = de(BASE_DEL_MINIMO)
+    expect(base).toContain('importesDeLasFilas(')
+    expect(base).not.toMatch(/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|\$executeRaw/)
   })
   // Codex r1 P1: el resto histórico se congela (D8). Con un reparto, la sincronización lo re-repartiría como si fuera de hoy.
   // B2c F2: los únicos repartos que escribe son los de los espejos de renglón —siempre espejo: la factura no los cuenta dos veces—.

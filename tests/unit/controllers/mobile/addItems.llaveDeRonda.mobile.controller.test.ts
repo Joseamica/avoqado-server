@@ -42,7 +42,7 @@ describe('ronda con red: la llave de la ronda (decisión 1 de D7)', () => {
     )
     expect(next).not.toHaveBeenCalled()
     expect(addItemsMock.mock.calls[0][2].map((it: any) => it.externalId)).toEqual(['sync:abc:0', 'sync:abc:1', 'sync:abc:2'])
-    expect(addItemsMock.mock.calls[0].slice(3)).toEqual([3, true])
+    expect(addItemsMock.mock.calls[0].slice(3)).toEqual([3, true, undefined, undefined, { sincronizarCargosAutomaticos: true }])
   })
 
   it('sin ninguna llave de Avoqado: una ronda nueva, con la misma forma', async () => {

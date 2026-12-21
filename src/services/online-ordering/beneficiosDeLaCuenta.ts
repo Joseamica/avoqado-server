@@ -8,6 +8,7 @@
 import { LoyaltyTransactionType, Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { beneficiarioDeLaVenta } from '@/services/shared/beneficiarioDeLaVenta'
+import { NOMBRE_DEL_DESCUENTO_SELECT } from '@/services/shared/ticketTotals'
 import { MOTIVO_BENEFICIO_REGRESADO } from './cortesiaDeFolio'
 
 /** R1: las filas de descuento que se publican por cuenta; las demás se cuentan en `beneficiosTotal` («y N más»), nunca se esconden. */
@@ -53,7 +54,7 @@ export const BENEFICIOS_SELECT = {
   orderDiscounts: {
     take: MAX_BENEFICIOS,
     orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
-    select: { name: true, amount: true, isComp: true, compReason: true },
+    select: { ...NOMBRE_DEL_DESCUENTO_SELECT, amount: true, compReason: true },
   },
   _count: { select: { orderDiscounts: true } },
 } satisfies Prisma.OrderSelect
@@ -106,11 +107,18 @@ export function horaDelPago(
   return (creible ? t : llegada).toISOString()
 }
 
-/** En pesos. `?? []`: una lectura sin la relación (un doble viejo) no tumba la lista; en Prisma siempre llega. */
-export function beneficiosDeLaCuenta(o: Partial<Filas>): BeneficiosDeLaCuenta {
+/**
+ * En pesos. `?? []`: una lectura sin la relación (un doble viejo) no tumba la lista; en Prisma siempre llega. [nombreDe]: el personal ve
+ * el nombre guardado; lo que lee la clienta pasa `nombreParaElCliente`, que tapa la razón interna de las filas de antes de D28
+ * (hz:eee2741e:D4).
+ */
+export function beneficiosDeLaCuenta(
+  o: Partial<Filas>,
+  nombreDe: (f: Filas['orderDiscounts'][number]) => string = f => f.name,
+): BeneficiosDeLaCuenta {
   const filas = o.orderDiscounts ?? []
   return {
-    beneficios: filas.map(f => ({ nombre: f.name, monto: Number(new Prisma.Decimal(f.amount).toFixed(2)) })),
+    beneficios: filas.map(f => ({ nombre: nombreDe(f), monto: Number(new Prisma.Decimal(f.amount).toFixed(2)) })),
     beneficiosTotal: Math.max(o._count?.orderDiscounts ?? 0, filas.length),
   }
 }

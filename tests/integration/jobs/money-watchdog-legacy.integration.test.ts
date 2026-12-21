@@ -19,7 +19,7 @@ const tables = {
   // `createdAt`: la ventana de alerta (7bffb295) fecha la orden por su último cobro. NULL = la fecha de la orden.
   // D19: `reopenedAmount` (sólo en REFUND) lo resta «lo pagado que cubre» (`pagadoQueCubreSql`). NULL = no reabre.
   Payment:
-    '"orderId" text, "venueId" text, amount numeric, "tipAmount" numeric, status text, type text, "originSystem" text, "createdAt" timestamp, "reopenedAmount" numeric',
+    '"orderId" text, "venueId" text, amount numeric, "tipAmount" numeric, status text, type text, "originSystem" text, "createdAt" timestamp, "reopenedAmount" numeric, "processorData" jsonb',
   // D1 (vale cancelado que se vuelve a cobrar): el renglón de un vale revendido en otra cuenta no descuenta aquí.
   OrderItem: 'id text, "orderId" text, "productId" text, "areaTicketLineId" text, "releasedAreaTicketLineId" text',
   // B2c F2: «descuento excede el consumo» compara la cabecera con la suma de sus filas.
@@ -52,6 +52,9 @@ beforeAll(async () => {
   for (const [table, columns] of Object.entries(tables)) {
     await client.query(`CREATE TEMP TABLE "${table}" (${columns}) ON COMMIT DROP`)
   }
+  // hz:d9cc7052:D1: la base de un pedido de plataforma lee lo que la plataforma liquidó (`source`, `processorData` de `Payment`).
+  // Al final y con IF NOT EXISTS para no mover las columnas que los INSERT de arriba llenan por posición.
+  await client.query('ALTER TABLE pg_temp."Payment" ADD COLUMN IF NOT EXISTS "processorData" jsonb, ADD COLUMN IF NOT EXISTS source text')
 })
 
 afterAll(async () => {

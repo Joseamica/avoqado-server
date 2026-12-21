@@ -1,5 +1,4 @@
 const deductInventoryMock = jest.fn().mockResolvedValue(undefined)
-const getInventoryMethodMock = jest.fn()
 const finalizeAreaTicketPaymentMock = jest.fn()
 
 // FT-GRAVES S-EF: payCashOrder encola la comisión del cobro en su transacción, igual que la terminal. No es objeto de esta
@@ -43,19 +42,17 @@ jest.mock('@/services/referrals/referralQualification.service', () => ({
 
 jest.mock('@/services/dashboard/productInventoryIntegration.service', () => ({
   deductInventoryForProduct: (...args: unknown[]) => deductInventoryMock(...args),
-  getProductInventoryMethod: (...args: unknown[]) => getInventoryMethodMock(...args),
   getProductInventoryStatus: jest.fn(),
 }))
 
-import { deductTrackedInventoryForFreeCart } from '@/services/tpv/order.tpv.service'
+import { getAreaTicketLineIdsCoveredByInventoryReservations } from '@/services/tpv/order.tpv.service'
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
 import { Decimal } from '@prisma/client/runtime/library'
 
-describe('deductTrackedInventoryForFreeCart — vales por área', () => {
+describe('inventario de los vales por área', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    getInventoryMethodMock.mockResolvedValue('QUANTITY')
   })
 
   it('delega toda la deducción de una orden con vales a la finalización transaccional', async () => {
@@ -131,142 +128,28 @@ describe('deductTrackedInventoryForFreeCart — vales por área', () => {
     expect(deductInventoryMock).not.toHaveBeenCalled()
   })
 
-  it('omite sólo la línea cubierta por reserva y descuenta las líneas normal y de vale sin reserva', async () => {
+  it('sólo los renglones con su reserva ACTIVE o CONSUMED quedan cubiertos; el suelto y el de vale sin reserva no', async () => {
     prismaMock.areaTicketInventoryReservation.findMany.mockResolvedValue([{ areaTicketLineId: 'line-held' }])
 
-    await deductTrackedInventoryForFreeCart(
-      {
-        id: 'order-mixed',
-        venueId: 'venue-1',
-        items: [
-          {
-            id: 'item-held',
-            areaTicketLineId: 'line-held',
-            productId: 'prod-held',
-            productName: 'Jamón reservado',
-            quantity: 1,
-            weightQuantity: 0.125,
-            modifiers: [],
-          },
-          {
-            id: 'item-normal',
-            areaTicketLineId: null,
-            productId: 'prod-normal',
-            productName: 'Coca-Cola',
-            quantity: 2,
-            weightQuantity: null,
-            modifiers: [],
-          },
-          {
-            id: 'item-ticket-none',
-            areaTicketLineId: 'line-without-reservation',
-            productId: 'prod-ticket-none',
-            productName: 'Pan sin reserva',
-            quantity: 1,
-            weightQuantity: 0.375,
-            modifiers: [],
-          },
-        ],
-      },
-      'staff-1',
-    )
+    const cubiertos = await getAreaTicketLineIdsCoveredByInventoryReservations('venue-1', [
+      { areaTicketLineId: 'line-held' },
+      { areaTicketLineId: null },
+      { areaTicketLineId: 'line-sin-reserva' },
+    ])
 
-    expect(deductInventoryMock).toHaveBeenCalledTimes(2)
-    expect(deductInventoryMock).toHaveBeenCalledWith('venue-1', 'prod-normal', 2, 'order-mixed', 'staff-1', [])
-    expect(deductInventoryMock).toHaveBeenCalledWith('venue-1', 'prod-ticket-none', 0.375, 'order-mixed', 'staff-1', [])
-    expect(deductInventoryMock).not.toHaveBeenCalledWith(
-      'venue-1',
-      'prod-held',
-      expect.anything(),
-      expect.anything(),
-      expect.anything(),
-      expect.anything(),
-    )
-  })
-
-  it('procesa modificadores inventariables aunque el producto base no rastree inventario', async () => {
-    prismaMock.areaTicketInventoryReservation.findMany.mockResolvedValue([])
-    getInventoryMethodMock.mockResolvedValue(null)
-
-    const modifiers = [
-      {
-        quantity: 1,
-        modifier: {
-          id: 'modifier-cheese',
-          name: 'Queso extra',
-          groupId: 'group-1',
-          rawMaterialId: 'raw-cheese',
-          quantityPerUnit: 0.03,
-          unit: 'KILOGRAM',
-          inventoryMode: 'ADDITION',
+    expect([...cubiertos]).toEqual(['line-held'])
+    expect(prismaMock.areaTicketInventoryReservation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          venueId: 'venue-1',
+          areaTicketLineId: { in: ['line-held', 'line-sin-reserva'] },
+          status: { in: ['ACTIVE', 'CONSUMED'] },
         },
-      },
-    ]
-
-    await deductTrackedInventoryForFreeCart(
-      {
-        id: 'order-modifier',
-        venueId: 'venue-1',
-        items: [
-          {
-            id: 'item-untracked',
-            areaTicketLineId: null,
-            productId: 'prod-untracked',
-            productName: 'Producto sin tracking',
-            quantity: 2,
-            weightQuantity: null,
-            modifiers,
-          },
-        ],
-      },
-      'staff-1',
+      }),
     )
-
-    expect(deductInventoryMock).toHaveBeenCalledWith('venue-1', 'prod-untracked', 2, 'order-modifier', 'staff-1', modifiers)
-  })
-  it('🍟 Codex r1 #6: un extra ligado a un platillo también pasa el filtro de la cortesía y llega con su ligado', async () => {
-    prismaMock.areaTicketInventoryReservation.findMany.mockResolvedValue([])
-    getInventoryMethodMock.mockResolvedValue(null)
-    const modifiers = [
-      {
-        quantity: 1,
-        modifier: {
-          id: 'modifier-papas',
-          name: 'Papas',
-          groupId: 'group-1',
-          rawMaterialId: null,
-          quantityPerUnit: null,
-          unit: null,
-          inventoryMode: 'ADDITION',
-          linkedProductId: 'prod-papas',
-        },
-      },
-    ]
-
-    await deductTrackedInventoryForFreeCart(
-      {
-        id: 'order-cortesia',
-        venueId: 'venue-1',
-        items: [
-          {
-            id: 'item-burger',
-            areaTicketLineId: null,
-            productId: 'prod-burger',
-            productName: 'Hamburguesa',
-            quantity: 1,
-            weightQuantity: null,
-            modifiers,
-          },
-        ],
-      },
-      'staff-1',
-    )
-
-    expect(deductInventoryMock).toHaveBeenCalledWith('venue-1', 'prod-burger', 1, 'order-cortesia', 'staff-1', modifiers)
   })
 })
 
-// ── Issues que la deducción devuelve al cajero (Square-parity, toast post-cobro) ──
 /**
  * 🔴 R12-1 (Codex recheck-16 #1): el `PAY_CASH` de la cola sin red (y la cola HTTP de Android/iOS) ya ocurrió: es dinero capturado. La
  * sesión de vales no le responde 409 por su estado (cerrada, en conciliación o cancelada); el efectivo EN VIVO sigue siendo cobro nuevo.
@@ -359,76 +242,5 @@ describe('🔴 R12-1: payCashOrder le dice a la sesión de vales si el dinero ya
     })
 
     expect(lockAreaTicketCheckoutForPayment).toHaveBeenCalledWith(prismaMock, expect.objectContaining({ dineroCapturado }))
-  })
-})
-
-describe('deductTrackedInventoryForFreeCart — issues de inventario', () => {
-  beforeEach(() => {
-    jest.clearAllMocks()
-    getInventoryMethodMock.mockResolvedValue('QUANTITY')
-    prismaMock.areaTicketInventoryReservation.findMany.mockResolvedValue([])
-  })
-
-  const orderWith = (items: unknown[]) => ({ id: 'order-1', venueId: 'venue-1', items })
-
-  it('reporta el producto cuya venta dejó el stock en negativo', async () => {
-    deductInventoryMock.mockResolvedValue({ inventoryMethod: 'QUANTITY', remainingStock: -1, productName: 'Cerveza Corona' })
-
-    const issues = await deductTrackedInventoryForFreeCart(
-      orderWith([
-        {
-          id: 'i1',
-          areaTicketLineId: null,
-          productId: 'p1',
-          productName: 'Cerveza Corona',
-          quantity: 1,
-          weightQuantity: null,
-          modifiers: [],
-        },
-      ]),
-      'staff-1',
-    )
-
-    expect(issues).toHaveLength(1)
-    expect(issues[0]).toMatchObject({ productId: 'p1', productName: 'Cerveza Corona', requested: 1, available: -1 })
-  })
-
-  it('reporta con available null la línea que no se pudo descontar, sin frenar las demás', async () => {
-    deductInventoryMock
-      .mockRejectedValueOnce(new Error('DB timeout'))
-      .mockResolvedValueOnce({ inventoryMethod: 'QUANTITY', remainingStock: 5, productName: 'Coca-Cola' })
-
-    const issues = await deductTrackedInventoryForFreeCart(
-      orderWith([
-        {
-          id: 'i1',
-          areaTicketLineId: null,
-          productId: 'p1',
-          productName: 'Hamburguesa BBQ',
-          quantity: 2,
-          weightQuantity: null,
-          modifiers: [],
-        },
-        { id: 'i2', areaTicketLineId: null, productId: 'p2', productName: 'Coca-Cola', quantity: 1, weightQuantity: null, modifiers: [] },
-      ]),
-      'staff-1',
-    )
-
-    expect(deductInventoryMock).toHaveBeenCalledTimes(2)
-    expect(issues).toHaveLength(1)
-    expect(issues[0]).toMatchObject({ productId: 'p1', available: null, reason: 'DB timeout' })
-  })
-
-  it('devuelve [] cuando todo descontó con stock suficiente', async () => {
-    deductInventoryMock.mockResolvedValue({ inventoryMethod: 'QUANTITY', remainingStock: 10, productName: 'Coca-Cola' })
-
-    const issues = await deductTrackedInventoryForFreeCart(
-      orderWith([
-        { id: 'i1', areaTicketLineId: null, productId: 'p1', productName: 'Coca-Cola', quantity: 1, weightQuantity: null, modifiers: [] },
-      ]),
-      'staff-1',
-    )
-
-    expect(issues).toEqual([])
   })
 })

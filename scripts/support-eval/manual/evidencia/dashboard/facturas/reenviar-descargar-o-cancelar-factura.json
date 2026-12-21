@@ -294,6 +294,21 @@
       "ruta": "Problema: título Lo que va a pasar",
       "archivo": "src/locales/es/cfdi.json",
       "linea": 688
+    },
+    {
+      "ruta": "Problema: motivo 03",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 94
+    },
+    {
+      "ruta": "Problema: aviso Se canceló un pedido con factura",
+      "archivo": "avoqado-server/src/services/shared/avisoDeRappiEfectivo.ts",
+      "linea": 40
+    },
+    {
+      "ruta": "Problema: aviso, entró a la factura global de su periodo",
+      "archivo": "avoqado-server/src/services/shared/avisoDeRappiEfectivo.ts",
+      "linea": 46
     }
   ],
   "aparato": {

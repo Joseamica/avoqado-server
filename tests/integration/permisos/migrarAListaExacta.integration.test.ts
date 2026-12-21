@@ -1,10 +1,10 @@
 /**
  * «Permisos como Square», fase 3 (hz:e255fb63:D3): el script que pasa los puestos a lista exacta, contra Postgres real.
  *
- * Sólo se prueban caminos que NO escriben, así que corre en cualquier base, también una compartida con otros procesos. El
- * camino que escribe (convierte TODAS las heredadas y pone la marca global) vive en `migrarAListaExacta.aplica.integration.test.ts`
- * y sólo corre con una base propia del proceso. Aun así, la marca `PlatformSettings.listasExactasDesde` se restaura al
- * terminar: las demás pruebas de integración suponen que está vacía.
+ * Sólo se prueban caminos que NO escriben. El camino que escribe (convierte TODAS las heredadas y pone la marca global) vive en
+ * `migrarAListaExacta.aplica.integration.test.ts`. Desde la fase 3c la base no acepta heredadas y la marca ya viene puesta:
+ * `pisoAntesDe3c` quita el CHECK y la marca al empezar y los devuelve al terminar, así que este archivo también exige una base
+ * propia del proceso (`CI_DB_POR_PROCESO=1`, como el CI y la nube, o `PERMISOS_F3_BASE_PROPIA=1`); sin ella se salta con aviso.
  *
  * Todas las esperas tienen tope (`aTiempo`, `lock_timeout`, `statement_timeout`): la prueba nunca se cuelga.
  */
@@ -14,6 +14,7 @@ import { Prisma, StaffRole } from '@prisma/client'
 
 import { candadoDelPuesto } from '@/lib/permisosDelRol'
 import { aTiempo } from '@tests/__helpers__/candadosDePostgres'
+import { BASE_PROPIA, pisoAntesDe3c } from '@tests/__helpers__/pisoAntesDe3c'
 import { Detenido, aplicarEnUnPaso, huella } from '../../../scripts/permisos-f3-migrar-a-lista-exacta'
 
 const sello = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
@@ -21,6 +22,14 @@ let orgId: string | undefined
 let venueId: string | undefined
 let staffId: string | undefined
 let marcaPrevia: { existia: boolean; valor: Date | null } | undefined
+let restaurarPiso: (() => Promise<void>) | undefined
+
+if (!BASE_PROPIA)
+  console.warn(
+    '⏭️  migrarAListaExacta: SALTADA. Necesita filas heredadas, que desde la fase 3c sólo caben quitando el CHECK: córrela con una ' +
+      'base propia del proceso (CI_DB_POR_PROCESO=1 o PERMISOS_F3_BASE_PROPIA=1).',
+  )
+const describir = BASE_PROPIA ? describe : describe.skip
 
 /** Una transacción que corre `cuerpo`, avisa su pid y se queda con sus candados hasta `soltar()`. Con tope: nunca se cuelga. */
 function retener(cuerpo: (tx: Prisma.TransactionClient) => Promise<unknown>) {
@@ -56,6 +65,8 @@ const filaDelPuesto = () =>
 const marca = async () => (await prisma.platformSettings.findUnique({ where: { id: 'default' } }))?.listasExactasDesde ?? null
 
 beforeAll(async () => {
+  if (!BASE_PROPIA) return
+  restaurarPiso = await pisoAntesDe3c(prisma)
   const previa = await prisma.platformSettings.findUnique({ where: { id: 'default' } })
   marcaPrevia = { existia: previa != null, valor: previa?.listasExactasDesde ?? null }
   orgId = (
@@ -76,7 +87,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   try {
-    // 🔴 La marca vuelve a como estaba: las demás pruebas suponen que está vacía.
+    if (!BASE_PROPIA) return
+    // La marca vuelve a como la dejó `pisoAntesDe3c` (vacía); `restaurarPiso`, al final, devuelve la de antes del archivo.
     if (marcaPrevia?.existia)
       await prisma.platformSettings.update({ where: { id: 'default' }, data: { listasExactasDesde: marcaPrevia.valor } })
     else if (marcaPrevia) await prisma.platformSettings.updateMany({ where: { id: 'default' }, data: { listasExactasDesde: null } })
@@ -89,11 +101,15 @@ afterAll(async () => {
     if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
     if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } })
   } finally {
-    await prisma.$disconnect()
+    try {
+      await restaurarPiso?.()
+    } finally {
+      await prisma.$disconnect()
+    }
   }
 })
 
-describe('el script de la lista exacta (Postgres real)', () => {
+describir('el script de la lista exacta (Postgres real)', () => {
   it('🔴 con un escritor sosteniendo candadoDelPuesto, --aplicar sale por lock_timeout (2 s) sin escribir nada', async () => {
     const antes = await filaDelPuesto()
     const marcaAntes = await marca()

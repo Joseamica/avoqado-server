@@ -94,7 +94,7 @@ describe('UpdateShiftSchema — Zod acota la FORMA del cuerpo', () => {
   it('🔴 RECHAZA `status`: es la variante A, la que deja al negocio sin poder abrir caja', () => {
     const r = parse({ status: 'OPEN' })
     expect(r.success).toBe(false)
-    if (!r.success) expect(r.error.errors[0].message).toContain('estado del turno')
+    if (!r.success) expect(r.error.errors[0].message).toContain('estado de la caja')
   })
 
   it('🔴 RECHAZA `endTime`: es la variante B, la que deja el día entero sin turno', () => {
@@ -111,7 +111,7 @@ describe('UpdateShiftSchema — Zod acota la FORMA del cuerpo', () => {
     expect(r.success).toBe(false)
     if (!r.success) {
       const texto = r.error.errors.map(e => e.message).join(' | ')
-      expect(texto).toMatch(/estado del turno/)
+      expect(texto).toMatch(/estado de la caja/)
       expect(texto).toMatch(/hora de cierre/)
       expect(texto).not.toMatch(/[Ii]nvalid|[Ee]xpected/)
     }
@@ -165,7 +165,7 @@ describe('updateShift — el servicio NO cambia el ciclo de vida del turno (aunq
   it('el mensaje dice QUÉ campo y por qué, en español', async () => {
     mundo()
 
-    await expect(updateShift(VENUE, TURNO, { status: 'CLOSED' } as any, {})).rejects.toThrow(/estado del turno/)
+    await expect(updateShift(VENUE, TURNO, { status: 'CLOSED' } as any, {})).rejects.toThrow(/estado de la caja/)
   })
 
   it('la corrección normal del dashboard sigue funcionando igual', async () => {

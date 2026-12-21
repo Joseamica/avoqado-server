@@ -1,0 +1,181 @@
+{
+  "pagina": "windows/personal/entrar-con-la-huella",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e",
+  "version": "2.25.79 + rama feat/permisos-fase-4-boton-con-pin (sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/EscuchaDelDedo.kt",
+      "linea": 42,
+      "cita": "PON_TU_DEDO(\"Pon tu dedo o escribe tu PIN\"),"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/TecladoConHuella.kt",
+      "linea": 149,
+      "cita": "if (disponible && !(ponTuDedoEnElTitulo && vista.texto == AvisoDelDedo.PON_TU_DEDO.texto)) {"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/SwitchUserSheet.kt",
+      "linea": 102,
+      "cita": "TecladoConHuella("
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 166,
+      "cita": "TecladoConHuella("
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
+      "linea": 440,
+      "cita": "title = \"Autorizar retiro\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
+      "linea": 181,
+      "cita": "TecladoConHuella("
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
+      "linea": 263,
+      "cita": "TecladoConHuella("
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/HuellaAnimada.kt",
+      "linea": 76,
+      "cita": "texto = if (dedo.pinCambio) \"$hola. Tu PIN cambió: escríbelo una vez\" else \"$hola. Primera vez con tu huella en esta caja: escribe tu PIN\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/DedoAPin.kt",
+      "linea": 40,
+      "cita": "?: DelDedo.PrimeraVez(h, cajita.epoca(), pinCambio = cajita.pinCambio(venueId, h.staffVenueId, h.revision))"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/TecladoConHuella.kt",
+      "linea": 177,
+      "cita": "is DelDedo.MandarPin -> enviarPin(pin, this)"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/DedoAPin.kt",
+      "linea": 13,
+      "cita": "data class MandarPin(val pin: String, val huella: HuellaDeLaSucursal) : DelDedo {"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/EscuchaDelDedo.kt",
+      "linea": 43,
+      "cita": "NO_TE_RECONOCI(\"No reconocí tu huella. Intenta otra vez o escribe tu PIN.\"),"
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "El dedo se reconoce sin red con la lista guardada",
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/SincronizadorDeHuellas.kt",
+      "linea": 29
+    },
+    {
+      "afirmacion": "En la pantalla bloqueada, sin internet, quien tiene la sesión entra con el PIN que su dedo guardó",
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt",
+      "linea": 302
+    },
+    {
+      "afirmacion": "«Cambiar usuario» sigue necesitando internet",
+      "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
+      "linea": 283
+    },
+    {
+      "afirmacion": "El «Reloj checador» sigue necesitando internet",
+      "archivo": "app/src/main/java/com/avoqado/pos/timeclock/data/TimeEntryRepository.kt",
+      "linea": 177
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "La línea del dedo sale sólo con el lector listo, la caja activada y huellas en la sucursal",
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/EscuchaDelDedo.kt",
+      "linea": 122
+    },
+    {
+      "ruta": "Registrar no guarda el PIN en la caja: también ahí la primera vez pide el PIN",
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
+      "linea": 197
+    },
+    {
+      "ruta": "Problema: tras 3 fallos seguidos dice «No reconocí tu huella. Escribe tu PIN (el dedo vuelve en 30 s)»",
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/EscuchaDelDedo.kt",
+      "linea": 47
+    },
+    {
+      "ruta": "Problema: 3 fallos seguidos",
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ParametrosDactilares.kt",
+      "linea": 19
+    },
+    {
+      "ruta": "Problema: 30 s sin leer el dedo",
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ParametrosDactilares.kt",
+      "linea": 20
+    },
+    {
+      "ruta": "Problema: «No pude usar tu huella: escribe tu PIN» (SERVIDOR)",
+      "archivo": "avoqado-server/src/services/mobile/dactilar/plantillaDactilar.service.ts",
+      "linea": 59
+    },
+    {
+      "ruta": "Problema: «No pude usar tu huella: escribe tu PIN» (caja)",
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/DedoAPin.kt",
+      "linea": 77
+    },
+    {
+      "ruta": "Problema: tras ese aviso la caja olvida ese PIN y lo pide una vez más («Tu PIN cambió: escríbelo una vez»)",
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/DedoAPin.kt",
+      "linea": 68
+    },
+    {
+      "ruta": "Problema: registrado en otra caja: la lista se baja cada minuto con el lector listo",
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/SincronizadorDeHuellas.kt",
+      "linea": 92
+    },
+    {
+      "ruta": "Problema: un dedo que no reconoce pide la lista y compara otra vez",
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/EscuchaDelDedo.kt",
+      "linea": 244
+    },
+    {
+      "ruta": "Problema: «Ese código no autoriza «…»» con la acción que se quería autorizar (antes «Ese código tampoco tiene este permiso»)",
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 83
+    },
+    {
+      "ruta": "Problema: «Tu PIN cambió: escríbelo una vez» tras un PIN viejo (pinCambio)",
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/HuellaAnimada.kt",
+      "linea": 76
+    },
+    {
+      "ruta": "Problema: «Ese código no autoriza «retirar efectivo de la caja»» es un ejemplo: el texto lleva la acción de cada permiso",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/PermissionLabels.kt",
+      "linea": 26
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 16,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

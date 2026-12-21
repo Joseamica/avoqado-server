@@ -3,6 +3,7 @@ import logger from '../../config/logger'
 import { generateValidatedSlug } from '../../utils/slugify'
 import { Prisma, VenueType, FeeType, TerminalType, EntityType, AccountType, TransactionCardType, SettlementDayType } from '@prisma/client'
 import { assertAngelPayLoginsInVenue } from '@/lib/providerDeviceCompatibility'
+import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -303,6 +304,7 @@ export async function bulkCreateVenues(data: BulkCreateVenuesInput): Promise<Bul
               serialNumber: terminalInput.serialNumber,
               name: terminalInput.name,
               type: terminalInput.type,
+              sinCaja: (await cajaPorDefectoDelNegocio(tx, venue.id, terminalInput.type)).sinCaja,
               brand: terminalInput.brand || null,
               model: terminalInput.model || null,
               status: 'INACTIVE',

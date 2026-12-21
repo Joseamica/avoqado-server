@@ -516,6 +516,31 @@ describe('dashboard exchange MCP additions', () => {
     mockDashboardDetail.mockResolvedValueOnce({ ...base, settlement: { kind: 'REFUND', method: 'CASH', amountCents: 20000 } })
     expect((await tool(scope, 'get_exchange').call({ exchangeId: 'exchange' })).liquidacion.saldoAFavor).toBeNull()
   })
+  it('hz:7f369ac9:D4: la diferencia cobrada con un tipo de pago del negocio trae su nombre; si no consta, null', async () => {
+    const base = {
+      id: 'exchange',
+      createdAt: new Date('2026-10-26T18:00:00Z'),
+      status: 'COMPLETED',
+      applied: true,
+      returnedCents: 10000,
+      takenCents: 15000,
+      differenceCents: 5000,
+      returned: [],
+      taken: [],
+      paymentIds: [],
+      reviewedAt: null,
+    }
+    mockDashboardDetail.mockResolvedValueOnce({
+      ...base,
+      settlement: { kind: 'COLLECT', method: 'TENDER', amountCents: 5000, tenderLabel: 'Transferencia' },
+    })
+    expect((await tool(scope, 'get_exchange').call({ exchangeId: 'exchange' })).liquidacion).toMatchObject({
+      medio: 'TENDER',
+      tipoDePago: 'Transferencia',
+    })
+    mockDashboardDetail.mockResolvedValueOnce({ ...base, settlement: { kind: 'COLLECT', method: 'TENDER', amountCents: 5000 } })
+    expect((await tool(scope, 'get_exchange').call({ exchangeId: 'exchange' })).liquidacion.tipoDePago).toBeNull()
+  })
   it('requires payment read permission and propagates detail 404', async () => {
     await expect(tool(settingsReader, 'get_exchange').call({ exchangeId: 'exchange' })).rejects.toThrow('payments:read')
     expect(mockDashboardDetail).not.toHaveBeenCalled()

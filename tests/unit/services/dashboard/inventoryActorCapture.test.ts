@@ -286,6 +286,18 @@ describe('cancelPurchaseOrder — actor captured in PURCHASE_ORDER_CANCELLED', (
     }
   }
 
+  beforeEach(() => {
+    // Cancelar decide el estado bajo el candado de la orden (hz:b269897f:D6): la transacción usa los mismos mocks.
+    mockedPrisma.$transaction.mockImplementation(async (cb: (tx: any) => Promise<any>) =>
+      cb({
+        $queryRaw: jest.fn().mockResolvedValue([{ id: PO_ID }]),
+        purchaseOrder: mockedPrisma.purchaseOrder,
+        // Sin mercancía recibida: se puede cancelar (hz:5e629f81:D1).
+        purchaseOrderItem: { findFirst: jest.fn().mockResolvedValue(null) },
+      }),
+    )
+  })
+
   it('passes staffId to logAction when provided', async () => {
     mockedPrisma.purchaseOrder.findFirst.mockResolvedValue(makePurchaseOrder())
     mockedPrisma.purchaseOrder.update.mockResolvedValue(makeUpdatedOrder())

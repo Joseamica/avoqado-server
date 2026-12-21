@@ -31,7 +31,7 @@ export function invoiceFunding(
   unavailableCredit = '0',
 ) {
   const unverifiable = () =>
-    new ConflictError('No pudimos verificar el pago y sus devoluciones para calcular el crédito.', 'HYBRID_FUNDING_UNVERIFIED')
+    new ConflictError('No pudimos verificar el pago y sus reembolsos para calcular el crédito.', 'HYBRID_FUNDING_UNVERIFIED')
   if (invoice.currency !== 'mxn') throw unverifiable()
   if (invoice.status !== 'paid') return { funded: '0.00', refunded: '0.00' }
   let settled = new Decimal(0)

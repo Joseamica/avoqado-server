@@ -238,7 +238,9 @@ export async function retryWebhookEvent(eventId: string) {
         message:
           result.reason === 'MAX_RETRIES_EXHAUSTED'
             ? 'El evento agotó sus reintentos automáticos. Requiere revisión manual.'
-            : 'El evento no es elegible para reintento.',
+            : result.reason === 'CLAIMED_ELSEWHERE'
+              ? 'Otro proceso ya lo está reintentando. Revisa su estado en un momento.'
+              : 'El evento no es elegible para reintento.',
       }
     }
 
@@ -260,15 +262,8 @@ export async function retryWebhookEvent(eventId: string) {
       error: errorMessage,
     })
 
-    // Update failure in database
-    await prisma.webhookEvent.update({
-      where: { id: eventId },
-      data: {
-        status: 'FAILED',
-        errorMessage: errorMessage,
-      },
-    })
-
+    // No status write here (hz:e5b93316:D4, Codex r4 H1): whoever processed the replay already left the row FAILED with its error
+    // and released its lease. A blind FAILED from here could free a row the sweeper has meanwhile taken again (RETRYING).
     throw new Error(`Retry failed: ${errorMessage}`)
   }
 }

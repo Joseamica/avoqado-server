@@ -104,6 +104,7 @@ export function registerUpsellTools(server: McpServer, scope: McpScope) {
                 buyQuantity: true,
                 validFrom: true,
                 validUntil: true,
+                _count: { select: { couponCodes: { where: { active: true } } } },
               },
             },
           },
@@ -242,6 +243,7 @@ function descuentoLigado(r: {
     buyQuantity: number | null
     validFrom: Date | null
     validUntil: Date | null
+    _count: { couponCodes: number }
   } | null
 }) {
   const d = r.linkedDiscount
@@ -282,5 +284,7 @@ function explicarMotivoDescuento(motivo: LinkedDiscountRejectReason, d: { type: 
       return 'Todavía no empieza'
     case 'EXPIRED':
       return 'Ya venció'
+    case 'COUPON_ONLY':
+      return 'Tiene un cupón activo: ya no lo pone la sugerencia. En la caja se da sólo con su código, y si el cupón es por producto todavía no se puede usar ahí'
   }
 }

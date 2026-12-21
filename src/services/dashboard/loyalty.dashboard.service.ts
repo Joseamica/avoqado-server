@@ -17,7 +17,8 @@
  * CRITICAL: All loyalty operations are scoped to venueId for multi-tenant isolation.
  */
 
-import { BadRequestError, NotFoundError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
+import { candadoDeFichaEnTx, TEXTO_FICHA_JUNTADA } from '@/services/customer/fichaVigente'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { StampRewardType, LoyaltyTransactionType, Prisma, StampEventType } from '@prisma/client'
@@ -31,7 +32,13 @@ import { decidirPromoDeLaVentaEnTx, registrarUsoEnTx } from '../loyalty/promotio
 import { puntosConPromo } from '../loyalty/promotions/evaluarPromo'
 import { vencerPuntosDelNegocio } from '../loyalty/vencimientoDePuntos'
 import { delNegocio, productosDeCategorias } from '../loyalty/promotions/loyaltyPromotion.service'
-import { cajasQueNoAplicanLaTarjeta, type CajaQueNoAplica } from '../loyalty/cajasDeLaTarjetaDeSellos'
+import {
+  COMBO_MIN_APP_VERSION,
+  cajasQueNoAplicanElCombo,
+  cajasQueNoAplicanLaTarjeta,
+  type CajaQueNoAplica,
+} from '../loyalty/cajasDeLaTarjetaDeSellos'
+import { leerPartesDeConfig, MAX_PARTES_DEL_PREMIO, type ParteDeConfig } from '../wallet/partesDelPremio'
 
 /**
  * Get or create loyalty configuration for a venue
@@ -76,13 +83,25 @@ export async function getLoyaltyConfig(venueId: string) {
   // `GET /products/:id` uno por uno, hasta 201 al abrir. Un id que ya no existe no se pierde de la lista: sale «Ya no existe».
   const earnProductIds = config.stampEarnProductIds ?? []
   const earnCategoryIds = config.stampEarnCategoryIds ?? []
-  const [{ productos, categorias }, stampRulesOutdatedDevices] = await Promise.all([
+  // Fase 2 (hz:ca384958:D3): las partes del combo, con su ficha (nombre y si está archivado) en la misma lectura por lote.
+  const comboGuardado = leerPartesDeConfig(config.stampRewardParts)
+  const [{ productos, categorias }, stampRulesOutdatedDevices, paqueteActivo] = await Promise.all([
     nombresDelPrograma(
       venueId,
-      [...earnProductIds, ...(config.stampRewardProductId ? [config.stampRewardProductId] : [])],
-      [...earnCategoryIds, ...(config.stampRewardCategoryId ? [config.stampRewardCategoryId] : [])],
+      [
+        ...earnProductIds,
+        ...(config.stampRewardProductId ? [config.stampRewardProductId] : []),
+        ...(comboGuardado ?? []).flatMap(p => (p.tipo === 'PRODUCTO' ? [p.productId] : [])),
+      ],
+      [
+        ...earnCategoryIds,
+        ...(config.stampRewardCategoryId ? [config.stampRewardCategoryId] : []),
+        ...(comboGuardado ?? []).flatMap(p => (p.tipo === 'CATEGORIA' ? [p.categoryId] : [])),
+      ],
     ),
     cajasViejasOSinSaber(venueId),
+    // Fase 3 (hz:ca384958:D4): el panel dice bajo «¿Qué da sello?» que las clases con paquete suman al llegar, si vende paquetes.
+    prisma.creditPack.findFirst({ where: { venueId, active: true }, select: { id: true } }),
   ])
   const ficha = (nombres: Map<string, NombreDelPrograma>, id: string) => ({
     id,
@@ -94,8 +113,17 @@ export async function getLoyaltyConfig(venueId: string) {
     stampEarnCategories: earnCategoryIds.map(id => ficha(categorias, id)),
     stampRewardProduct: config.stampRewardProductId ? ficha(productos, config.stampRewardProductId) : null,
     stampRewardCategory: config.stampRewardCategoryId ? ficha(categorias, config.stampRewardCategoryId) : null,
+    // El combo con sus nombres (campos nuevos y opcionales dentro de cada parte); `null` = sin combo.
+    stampRewardParts: comboGuardado
+      ? comboGuardado.map(p =>
+          p.tipo === 'PRODUCTO'
+            ? { ...p, ...(productos.get(p.productId) ?? { name: 'Ya no existe', archived: true }) }
+            : { ...p, ...(categorias.get(p.categoryId) ?? { name: 'Ya no existe', archived: true }) },
+        )
+      : null,
     // D1b (hz:ca384958:D2): las cajas que todavía regalan lo más caro; el DASHBOARD las lista junto al selector. null = no se supo.
     stampRulesOutdatedDevices,
+    sellsCreditPacks: Boolean(paqueteActivo),
   }
 }
 
@@ -165,6 +193,11 @@ export interface LoyaltyConfigUpdate {
   stampRewardProductId?: string | null
   /** Fase 1: el premio puede ser UNA categoría (se regala una pieza de ella) en vez de un producto; nunca los dos. */
   stampRewardCategoryId?: string | null
+  /**
+   * Fase 2 (hz:ca384958:D3): el premio combo, de 2 a 5 partes (`null` = quitarlo). Excluyente con producto y categoría. Una edición que
+   * pone un producto o una categoría de premio (o cambia el tipo a monto o porcentaje) sin mandar esto QUITA el combo.
+   */
+  stampRewardParts?: ParteDeConfig[] | null
   stampRewardLabel?: string
   /** Fase 1: qué da sello. Las dos listas vacías = toda venta con cliente suma, como siempre. */
   stampEarnProductIds?: string[]
@@ -178,6 +211,8 @@ export interface ConfigDeSellosActual {
   stampRewardValue: Prisma.Decimal | number | null
   stampRewardProductId: string | null
   stampRewardCategoryId: string | null
+  /** El combo guardado (JSON); ausente = sin combo. */
+  stampRewardParts?: unknown
   /** Lo que HOY da sello: sólo lo agregado respecto a esto se valida (R1). Sin ellas, todo lo que llega cuenta como agregado. */
   stampEarnProductIds?: string[] | null
   stampEarnCategoryIds?: string[] | null
@@ -198,7 +233,13 @@ export async function validarProgramaDeSellos<C extends ConfigDeSellosActual>(
   data: LoyaltyConfigUpdate,
   leerConfigActual: () => Promise<C>,
   db: Prisma.TransactionClient = prisma,
-): Promise<{ configActual: C; productosQueDanSello?: string[]; categoriasQueDanSello?: string[] }> {
+): Promise<{
+  configActual: C
+  productosQueDanSello?: string[]
+  categoriasQueDanSello?: string[]
+  /** Lo que queda del combo si la edición lo toca: las partes, o `null` si lo quita. `undefined` = no se toca. */
+  stampRewardParts?: ParteDeConfig[] | null
+}> {
   // Estos campos deciden CUÁNTO SE REGALA, así que se validan aquí y no sólo en la
   // pantalla: el MCP y cualquier cliente futuro entran por este mismo camino.
   const MIN_SELLOS = 2
@@ -227,6 +268,16 @@ export async function validarProgramaDeSellos<C extends ConfigDeSellosActual>(
     throw new BadRequestError(`Pueden dar sello hasta ${MAX_IDS_QUE_DAN_SELLO} categorías`)
   }
 
+  // Fase 2 (hz:ca384958:D3): el combo que llega, de 2 a 5 partes bien formadas (todo o nada).
+  const comboQueLlega =
+    data.stampRewardParts === undefined || data.stampRewardParts === null ? null : leerPartesDeConfig(data.stampRewardParts)
+  if (data.stampRewardParts && !comboQueLlega) {
+    throw new BadRequestError(`Un combo lleva de 2 a ${MAX_PARTES_DEL_PREMIO} partes`)
+  }
+  if (comboQueLlega && (data.stampRewardProductId || data.stampRewardCategoryId)) {
+    throw new BadRequestError('Elige un producto, una categoría o un combo, no varios')
+  }
+
   // Ensure config exists
   const configActual = await leerConfigActual()
 
@@ -251,6 +302,24 @@ export async function validarProgramaDeSellos<C extends ConfigDeSellosActual>(
       throw new BadRequestError('Un premio de monto fijo necesita un monto mayor a 0')
     }
   }
+
+  // Reemplazar el premio quita el combo (r11 #6): pasa también por la vista previa del MCP, que no conoce el combo («cambia el premio a un
+  // café gratis» sigue funcionando). Una edición que no toca el premio lo conserva.
+  const reemplazaElPremio =
+    !!data.stampRewardProductId ||
+    !!data.stampRewardCategoryId ||
+    (data.stampRewardType !== undefined && data.stampRewardType !== StampRewardType.FREE_PRODUCT)
+  if (comboQueLlega && tipoFinal !== StampRewardType.FREE_PRODUCT) {
+    throw new BadRequestError('Un combo sólo va con «Un producto gratis»')
+  }
+  const comboGuardado = leerPartesDeConfig(configActual.stampRewardParts)
+  const stampRewardParts: ParteDeConfig[] | null | undefined = comboQueLlega
+    ? comboQueLlega
+    : data.stampRewardParts === null
+      ? null
+      : reemplazaElPremio && comboGuardado
+        ? null
+        : undefined
 
   // Ronda 2 de Codex r1: las guardas del premio (de este negocio, archivado, por peso, categoría borrada) son para lo que se ELIGE ahora.
   // El panel reenvía el id guardado en cada guardado: si se archivó después, reenviarlo SIN CAMBIOS no puede impedir guardar ni apagar
@@ -291,7 +360,15 @@ export async function validarProgramaDeSellos<C extends ConfigDeSellosActual>(
   // conocen ninguna de las dos: mandan `stampsEnabled` + `stampRewardType: FREE_PRODUCT` + etiqueta, y exigirles lo nuevo les quitaría la
   // única forma de guardar el programa. Sin ninguna de las dos llaves todo sigue como siempre («lo más caro»).
   const mandaElPremioNuevo = data.stampRewardProductId !== undefined || data.stampRewardCategoryId !== undefined
-  if (quedaEncendido && mandaElPremioNuevo && tipoFinal === StampRewardType.FREE_PRODUCT && !productoFinal && !categoriaFinal) {
+  const comboFinal = stampRewardParts !== undefined ? stampRewardParts : comboGuardado
+  if (
+    quedaEncendido &&
+    mandaElPremioNuevo &&
+    tipoFinal === StampRewardType.FREE_PRODUCT &&
+    !productoFinal &&
+    !categoriaFinal &&
+    !comboFinal
+  ) {
     throw new BadRequestError('Elige qué se regala', 'STAMP_REWARD_CHOICE_REQUIRED')
   }
 
@@ -324,7 +401,46 @@ export async function validarProgramaDeSellos<C extends ConfigDeSellosActual>(
     }
   }
 
-  return { configActual, productosQueDanSello, categoriasQueDanSello }
+  // Las partes del combo pasan por las mismas guardas, sólo las NUEVAS respecto a lo guardado: reenviar un combo con un producto
+  // archivado después no impide guardar ni apagar (lo ya guardado lo congela el premio al nacer).
+  if (comboQueLlega) {
+    // Codex r3 #2: se cuenta como multiconjunto: una parte está «ya guardada» sólo hasta las veces que estaba; cada repetición de más es
+    // NUEVA y pasa por las guardas (categoría pausada, producto archivado).
+    const clave = (p: ParteDeConfig) => (p.tipo === 'PRODUCTO' ? `P:${p.productId}` : `C:${p.categoryId}`)
+    const quedan = new Map<string, number>()
+    for (const p of comboGuardado ?? []) quedan.set(clave(p), (quedan.get(clave(p)) ?? 0) + 1)
+    const nuevas = comboQueLlega.filter(p => {
+      const n = quedan.get(clave(p)) ?? 0
+      if (n > 0) quedan.set(clave(p), n - 1)
+      return n === 0
+    })
+    const productosNuevos = [...new Set(nuevas.flatMap(p => (p.tipo === 'PRODUCTO' ? [p.productId] : [])))]
+    const categoriasNuevas = [...new Set(nuevas.flatMap(p => (p.tipo === 'CATEGORIA' ? [p.categoryId] : [])))]
+    if (productosNuevos.length) {
+      const filas = await db.product.findMany({
+        where: { venueId, id: { in: productosNuevos } },
+        select: { id: true, active: true, deletedAt: true, soldByWeight: true },
+        take: productosNuevos.length,
+      })
+      if (filas.length !== productosNuevos.length) throw new BadRequestError('El producto del premio no pertenece a este negocio')
+      for (const producto of filas) {
+        if (producto.active === false || producto.deletedAt) throw new BadRequestError('Ese producto ya no se vende: elige otro')
+        if (producto.soldByWeight) throw new BadRequestError('Ese producto se vende por peso y no se puede regalar: elige otro')
+      }
+    }
+    if (categoriasNuevas.length) {
+      await delNegocio(db, venueId, [], categoriasNuevas)
+      if ((await db.menuCategory.count({ where: { venueId, id: { in: categoriasNuevas }, deletedAt: { not: null } } })) > 0) {
+        throw new BadRequestError('Esa categoría ya no existe: elige otra')
+      }
+      // Codex r2 #2 (S1): una categoría pausada tampoco entra como parte NUEVA; las ya guardadas no se vuelven a juzgar.
+      if ((await db.menuCategory.count({ where: { venueId, id: { in: categoriasNuevas }, active: false } })) > 0) {
+        throw new BadRequestError('Esa categoría está pausada: elige otra')
+      }
+    }
+  }
+
+  return { configActual, productosQueDanSello, categoriasQueDanSello, stampRewardParts }
 }
 
 type FilaBloqueada = ConfigDeSellosActual & { active: boolean; pointsExpireDays: number | null }
@@ -337,9 +453,29 @@ async function leerConfigBloqueada(tx: Prisma.TransactionClient, venueId: string
   const creada = await getOrCreateLoyaltyConfig(venueId, tx)
   const filas = await tx.$queryRaw<FilaBloqueada[]>`
     SELECT active, "pointsExpireDays", "stampsEnabled", "stampRewardType", "stampRewardValue", "stampRewardProductId",
-      "stampRewardCategoryId", "stampEarnProductIds", "stampEarnCategoryIds"
+      "stampRewardCategoryId", "stampRewardParts", "stampEarnProductIds", "stampEarnCategoryIds"
     FROM "LoyaltyConfig" WHERE "venueId" = ${venueId} FOR UPDATE`
   return filas?.[0] ?? creada
+}
+
+/**
+ * Fase 2 (hz:ca384958:D3), candado de encendido. Con alguna mínima de ANDROID o WINDOWS todavía en `null` (hasta que se publique la
+ * versión con el combo) el combo no existe, haya o no cajas. Después, si alguna caja activa del negocio no lo aplica (también una iOS,
+ * que no tiene mínima), se rechaza con la lista de cajas y la versión que necesitan.
+ */
+async function exigirCajasAlDiaParaElCombo(venueId: string, db: Prisma.TransactionClient = prisma): Promise<void> {
+  if (COMBO_MIN_APP_VERSION.POS_ANDROID === null || COMBO_MIN_APP_VERSION.POS_DESKTOP === null) {
+    throw new BadRequestError('Los combos todavía no están disponibles', 'STAMP_COMBO_NOT_AVAILABLE')
+  }
+  const { cajas, total } = await cajasQueNoAplicanElCombo(venueId, new Date(), db)
+  if (total === 0) return
+  const nombres = cajas.map(c => c.name).join(', ')
+  const faltan = total > cajas.length ? ` y ${total - cajas.length} más` : ''
+  throw new BadRequestError(`Actualiza estas cajas antes de guardar un combo: ${nombres}${faltan}`, 'STAMP_COMBO_OUTDATED_TERMINALS', {
+    cajas,
+    minVersion: { ...COMBO_MIN_APP_VERSION },
+    total,
+  })
 }
 
 /**
@@ -382,20 +518,45 @@ export async function updateLoyaltyConfig(
   // D27: el reloj del vencimiento (`pointsExpireSince`) arranca HOY cuando el vencimiento queda prendido y antes no lo estaba (prender la
   // expiración o reactivar el programa) o cuando se acortan los días: nadie pierde puntos de golpe por un cambio de configuración. Se decide
   // con la fila tomada (Codex r1 #3): dos guardados cruzados no se saltan el arranque leyendo un estado viejo.
-  const config = await withDeadlockRetry(
+  const {
+    guardada: config,
+    partesAntes,
+    partesDespues,
+  } = await withDeadlockRetry(
     async tx => {
       const {
         configActual: antes,
         productosQueDanSello,
         categoriasQueDanSello,
+        stampRewardParts,
       } = await validarProgramaDeSellos(venueId, data, () => leerConfigBloqueada(tx, venueId), tx)
+
+      // Fase 2 · candado de encendido: un combo nuevo, cambiado o que vuelve a quedar encendido sólo se guarda cuando TODAS las cajas
+      // activas lo aplican (antes del encendido, ninguna: todo combo se rechaza). Se juzga el estado FINAL, bajo el candado de la fila.
+      const partesAntes = leerPartesDeConfig(antes.stampRewardParts)
+      const partesFinal = stampRewardParts === undefined ? partesAntes : stampRewardParts
+      if (partesFinal) {
+        const cambian = JSON.stringify(partesFinal) !== JSON.stringify(partesAntes)
+        const seEnciende = !antes.stampsEnabled && (data.stampsEnabled ?? antes.stampsEnabled)
+        if (cambian || seEnciende) await exigirCajasAlDiaParaElCombo(venueId, tx)
+      }
 
       // La foto de los productos que HOY están en esas categorías: una venta sin red de un producto que cambió de categoría antes de
       // sincronizar sigue calificando (la misma idea y el mismo tope de 5,000 que las promociones de lealtad).
       const fotoDeCategorias =
         categoriasQueDanSello !== undefined ? await productosDeCategorias(tx, venueId, categoriasQueDanSello) : undefined
+      // El combo se escribe aparte (JSON): `null` en el cuerpo es «quitarlo» y se guarda como NULL de SQL (`DbNull`, la única forma de «sin combo»).
+      const { stampRewardParts: _comboDelCuerpo, ...datosSinCombo } = data
       const aGuardar = {
-        ...data,
+        ...datosSinCombo,
+        ...(stampRewardParts !== undefined ? { stampRewardParts: stampRewardParts ?? Prisma.DbNull } : {}),
+        // Excluyente: un combo nuevo limpia el producto o la categoría sueltos que hubiera guardados.
+        ...(stampRewardParts && antes.stampRewardProductId && data.stampRewardProductId === undefined
+          ? { stampRewardProductId: null }
+          : {}),
+        ...(stampRewardParts && antes.stampRewardCategoryId && data.stampRewardCategoryId === undefined
+          ? { stampRewardCategoryId: null }
+          : {}),
         ...(productosQueDanSello !== undefined ? { stampEarnProductIds: productosQueDanSello } : {}),
         ...(categoriasQueDanSello !== undefined
           ? { stampEarnCategoryIds: categoriasQueDanSello, stampEarnCategoryProductIds: fotoDeCategorias ?? [] }
@@ -406,10 +567,11 @@ export async function updateLoyaltyConfig(
       const dias = data.pointsExpireDays !== undefined ? data.pointsExpireDays : antes.pointsExpireDays
       const venceDespues = (data.active ?? antes.active) && (dias ?? 0) > 0
       const arrancaElReloj = venceDespues && (!venciaAntes || (dias ?? 0) < (antes.pointsExpireDays ?? 0))
-      return tx.loyaltyConfig.update({
+      const guardada = await tx.loyaltyConfig.update({
         where: { venueId },
         data: arrancaElReloj ? { ...aGuardar, pointsExpireSince: new Date() } : aGuardar,
       })
+      return { guardada, partesAntes, partesDespues: partesFinal }
     },
     { etiqueta: 'updateLoyaltyConfig', timeout: 15_000, maxWait: 5_000 },
   )
@@ -433,6 +595,10 @@ export async function updateLoyaltyConfig(
       // Qué da sello y qué se regala (fase 1): lo que un dueño audita después («¿quién quitó el pan de los sellos?»).
       ...(data.stampRewardProductId !== undefined ? { stampRewardProductId: config.stampRewardProductId } : {}),
       ...(data.stampRewardCategoryId !== undefined ? { stampRewardCategoryId: config.stampRewardCategoryId } : {}),
+      // Fase 2: el combo antes y después (también cuando otra edición lo quitó sin nombrarlo).
+      ...(JSON.stringify(partesAntes) !== JSON.stringify(partesDespues) || data.stampRewardParts !== undefined
+        ? { stampRewardParts: { antes: partesAntes, despues: partesDespues } }
+        : {}),
       ...(data.stampEarnProductIds !== undefined ? { stampEarnProductIds: config.stampEarnProductIds } : {}),
       ...(data.stampEarnCategoryIds !== undefined ? { stampEarnCategoryIds: config.stampEarnCategoryIds } : {}),
       ...(data.pointsExpireDays !== undefined ? { pointsExpireDays: config.pointsExpireDays } : {}),
@@ -766,20 +932,20 @@ async function acreditarPuntosTrasElSello(ctx: {
     // global que `grantStamp`: candado de la clienta → candado de la venta; nadie toma el inverso (la reversa de sellos y la de
     // puntos toman el de la venta SOLO, en su propia transacción).
     const escribirPuntos = async (tx: TxConReintento) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${venueId}), hashtext(${customerId}))`
+      const { id: cliente } = await candadoDeFichaEnTx(tx, venueId, customerId)
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${venueId}), hashtext(${orderId}))`
       const puntosDeOtro = await tx.loyaltyTransaction.findFirst({
-        where: { orderId, type: LoyaltyTransactionType.EARN, customerId: { not: customerId }, customer: { venueId } },
+        where: { orderId, type: LoyaltyTransactionType.EARN, customerId: { not: cliente }, customer: { venueId } },
         select: { customerId: true },
       })
       if (puntosDeOtro) return { tipo: 'OTRO_CLIENTE' as const }
       const selloDeOtro = await tx.stampEvent.findFirst({
-        where: { venueId, orderId, type: StampEventType.EARN, stampCard: { customerId: { not: customerId } } },
+        where: { venueId, orderId, type: StampEventType.EARN, stampCard: { customerId: { not: cliente } } },
         select: { id: true },
       })
       if (selloDeOtro) return { tipo: 'OTRO_CLIENTE' as const }
       // La otra llamada del MISMO cliente pudo escribir mientras ésta esperaba el candado: idempotente.
-      const propio = await tx.loyaltyTransaction.findFirst({ where: { customerId, orderId, type: LoyaltyTransactionType.EARN } })
+      const propio = await tx.loyaltyTransaction.findFirst({ where: { customerId: cliente, orderId, type: LoyaltyTransactionType.EARN } })
       if (propio) return { tipo: 'YA_ESTABA' as const, puntos: propio.points }
       // 🔴 D6 (5-nov): una venta ya devuelta no da puntos, la misma regla que el sello (`grantStamp`) y la lealtad tardía. Bajo este
       // candado, y la reversa de puntos (`puntosAlReembolsar`) toma el mismo: o esto ve el reembolso y no otorga, o la reversa ve estos
@@ -794,7 +960,7 @@ async function acreditarPuntosTrasElSello(ctx: {
         select: { loyaltySaleAt: true, loyaltyEligibleAt: true },
       })
       const soldAt = venta?.loyaltySaleAt ?? venta?.loyaltyEligibleAt ?? new Date()
-      const decision = sinPromo ? null : await decidirPromoDeLaVentaEnTx(tx, { venueId, customerId, orderId, soldAt, amount })
+      const decision = sinPromo ? null : await decidirPromoDeLaVentaEnTx(tx, { venueId, customerId: cliente, orderId, soldAt, amount })
       const conPromo = puntosConPromo({ total: pointsEarned, bono, pointsPerDollar }, decision)
       // Sin bono no hay promo que anotar ni límite que gastar (r2 #3): los puntos de siempre.
       const promo = decision && conPromo.bonusPoints > 0 ? { decision, ...conPromo } : null
@@ -805,7 +971,7 @@ async function acreditarPuntosTrasElSello(ctx: {
 
       await tx.loyaltyTransaction.create({
         data: {
-          customerId,
+          customerId: cliente,
           type: LoyaltyTransactionType.EARN,
           points: puntos,
           orderId,
@@ -827,10 +993,17 @@ async function acreditarPuntosTrasElSello(ctx: {
       })
       // Regla 14: el límite de la clienta se gasta si CUALQUIER mitad dio bono; se suma a la fila del sello si ya existe.
       if (promo) {
-        await registrarUsoEnTx(tx, { venueId, customerId, orderId, soldAt, decision: promo.decision, pointsBonus: promo.bonusPoints })
+        await registrarUsoEnTx(tx, {
+          venueId,
+          customerId: cliente,
+          orderId,
+          soldAt,
+          decision: promo.decision,
+          pointsBonus: promo.bonusPoints,
+        })
       }
       const customer = await tx.customer.update({
-        where: { id: customerId },
+        where: { id: cliente },
         data: {
           loyaltyPoints: { increment: puntos },
         },
@@ -843,7 +1016,7 @@ async function acreditarPuntosTrasElSello(ctx: {
       if (await tx.exchange.count({ where: { venueId, originalOrderId: orderId } })) {
         const { quitarDevolucionesDelCambioEnTx } = await import('../shared/puntosAlReembolsar')
         await quitarDevolucionesDelCambioEnTx(tx, venueId, orderId)
-        const alCorriente = await tx.customer.findUniqueOrThrow({ where: { id: customerId }, select: { loyaltyPoints: true } })
+        const alCorriente = await tx.customer.findUniqueOrThrow({ where: { id: cliente }, select: { loyaltyPoints: true } })
         return { tipo: 'ACREDITADO' as const, saldo: alCorriente.loyaltyPoints, puntos }
       }
       return { tipo: 'ACREDITADO' as const, saldo: customer.loyaltyPoints, puntos }
@@ -982,7 +1155,10 @@ export async function adjustPoints(
   customerId: string,
   points: number,
   reason: string,
-  staffId: string,
+  /** StaffVenue.id (ficha); puede faltar: dueño de la organización sin ficha en esta sucursal (hz:0817eb11:D1). */
+  staffId: string | undefined,
+  /** Staff.id de quien ajusta: firma la bitácora (si falta, la ficha; Codex r2 #1). */
+  actorStaffId?: string,
 ): Promise<{ newBalance: number }> {
   // Validate customer exists and belongs to venue
   const customer = await prisma.customer.findFirst({
@@ -1007,6 +1183,9 @@ export async function adjustPoints(
   // El tiempo es explícito (Codex r1): con los 5 s por defecto de Prisma, un ajuste que espera la fila tomada por otro vencía.
   const updatedCustomer = await withDeadlockRetry(
     async tx => {
+      // hz:95925cb6:D13: el mismo candado que la venta y la devolución; un ajuste a una ficha que se juntó con otra no se aplica.
+      if ((await candadoDeFichaEnTx(tx, venueId, customerId)).estado === 'JUNTADA')
+        throw new ConflictError(TEXTO_FICHA_JUNTADA, 'CUSTOMER_MERGED')
       const moved = await tx.customer.updateMany({
         where: { id: customerId, venueId, loyaltyPoints: { gte: -points } },
         data: { loyaltyPoints: { increment: points } },
@@ -1031,7 +1210,7 @@ export async function adjustPoints(
   )
 
   logAction({
-    staffId,
+    staffId: actorStaffId ?? staffId,
     venueId,
     action: 'LOYALTY_POINTS_ADJUSTED',
     entity: 'Customer',
@@ -1085,7 +1264,7 @@ export async function getLoyaltyTransactions(
       where: whereCondition,
       skip,
       take: pageSize,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       include: {
         order: {
           select: {

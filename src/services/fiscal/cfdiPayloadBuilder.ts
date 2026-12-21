@@ -8,7 +8,7 @@ import {
   GlobalInvoiceParams,
   ReceptorInput,
 } from './providers/fiscal-provider.interface'
-import { mapFormaPago, sectorSatDefaults } from './satCatalog'
+import { clavesSatDelProducto, mapFormaPago } from './satCatalog'
 import { splitIvaIncluded } from './ivaMath'
 import type { ClosedPeriod } from './globalPeriod'
 import type { IvaTratamiento } from './ivaTratamiento'
@@ -63,9 +63,7 @@ export interface AvoqadoSaleInput {
 }
 
 function resolveItem(it: AvoqadoSaleItemInput, venueType: VenueType): CfdiItemInput {
-  const sector = sectorSatDefaults(venueType)
-  const satProductKey = it.satProductKey ?? it.categoryDefaultProductKey ?? sector.productKey
-  const satUnitKey = it.satUnitKey ?? it.categoryDefaultUnitKey ?? sector.unitKey
+  const { satProductKey, satUnitKey } = clavesSatDelProducto(it, venueType)
   let objetoImp: string
   let taxes: CfdiItemTax[]
   if (it.tratamiento) {

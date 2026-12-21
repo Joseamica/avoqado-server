@@ -87,7 +87,9 @@ beforeAll(async () => {
 
 beforeEach(() => {
   // El tope de este proceso depende de la URL de la base de pruebas: aquí se fija para que los casos simulen (el de la URL, en R8''').
-  Object.assign(SIMULACION, { ...original, global: 3, transaccion: { ...original.transaccion } })
+  // Estas pruebas miden QUÉ se cotiza, no la velocidad: con el plazo de producción (800 ms) una máquina lenta contesta
+  // «sin calcular» y la prueba falla sola (hz:19aedcbb:D3). El plazo de producción lo fija beneficios.service.test.ts.
+  Object.assign(SIMULACION, { ...original, global: 3, transaccion: { maxWait: 10_000, timeout: 30_000 } })
 })
 
 afterEach(() => jest.restoreAllMocks())
@@ -259,6 +261,33 @@ function espiarTransacciones() {
 
 // ── casos ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+describe('hz:433063d4:D18 · el renglón cotizado dice su lugar en el carrito', () => {
+  it('cada renglón cotizado dice su lugar en el carrito, aunque otro salga con problema', async () => {
+    const categoria = await prisma.menuCategory.findFirstOrThrow({ where: { venueId } })
+    const inactivoId = (
+      await prisma.product.create({
+        data: {
+          venueId,
+          categoryId: categoria.id,
+          name: 'Apagado',
+          sku: `S10-Apagado-${RUN}`,
+          price: 5,
+          availableOnline: true,
+          active: false,
+        },
+      })
+    ).id
+    const q = await quoteCart(venueId, [
+      { productId: inactivoId, quantity: 1 },
+      { productId: combo, quantity: 1 },
+    ])
+    expect(q.issues[0].lineIndex).toBe(0)
+    expect(q.lines).toHaveLength(1)
+    expect(q.lines[0].lineIndex).toBe(1)
+    expect(toPublicQuote(q).lines[0].lineIndex).toBe(1)
+  })
+})
+
 describe("S10 · la cotización = el modo estricto, con la regla vigente de la caja (R1''')", () => {
   it('sin sesión: la de hoy (total = subtotal, sin beneficios)', async () => {
     const q = await cotizarConBeneficios(venueId, carrito(combo), { customerId: null, eleccion: { cupon: 'X' } })
@@ -409,7 +438,7 @@ describe('D8 · en qué renglón del carrito cae el premio de producto gratis (c
     expect(await foto(e)).toEqual(antes)
 
     const elegido = await cotizarConBeneficios(venueId, carro, { customerId: e.clientaId, eleccion: { premioId: e.premioId } })
-    expect(premioDe(elegido.aplicados!)).toMatchObject({ nombre: 'Café gratis', lineIndex: 1 })
+    expect(premioDe(elegido.aplicados!)).toMatchObject({ nombre: 'Premio: Café gratis', lineIndex: 1 })
     expect(PESOS(premioDe(elegido.aplicados!)!.monto)).toBe('100.00')
     expect(elegido.oferta?.premio?.lineIndex).toBe(1)
     expect(await foto(e)).toEqual(antes)
@@ -522,44 +551,109 @@ describe('D8 · en qué renglón del carrito cae el premio de producto gratis (c
     const { orderId } = await prisma.orderDiscount.findUniqueOrThrow({ where: { id: real.aplicados[0].orderDiscountId } })
     expect(PESOS((await prisma.orderDiscount.aggregate({ where: { orderId }, _sum: { amount: true } }))._sum.amount!)).toBe('159.00')
 
-    // Con el premio, ya no queda nada: la oferta dice 0 y el canje los rechaza (descartados al cotizar, rechazo en estricto).
+    // D1 (dirección A): con el premio el cupón ya no cuenta la hamburguesa regalada, así que quedan $12 y los 300 puntos ($3) caben.
     const otra = await escenaW2UJM()
     await prisma.customer.update({ where: { id: otra.e.clientaId }, data: { loyaltyPoints: 300 } })
-    const sinLugar = await cotizarConBeneficios(venueId, otra.carro, { customerId: otra.e.clientaId, eleccion: otra.eleccion })
+    const conLugar = await cotizarConBeneficios(venueId, otra.carro, { customerId: otra.e.clientaId, eleccion: otra.eleccion })
+    expect(conLugar.oferta!.puntos!.usables).toEqual({ puntos: 300, monto: 3 })
+
+    // Sin lugar (sólo la hamburguesa, que el premio regala entera): la oferta dice 0 y el canje los rechaza (descartados al cotizar,
+    // rechazo en estricto).
+    const sola = await escenaW2UJM()
+    await prisma.discount.update({ where: { id: sola.e.automaticoId }, data: { active: false } })
+    await prisma.customer.update({ where: { id: sola.e.clientaId }, data: { loyaltyPoints: 300 } })
+    const soloHamburguesa = [sola.carro[0]]
+    const soloPremio = { premioId: sola.e.premioId }
+    const sinLugar = await cotizarConBeneficios(venueId, soloHamburguesa, { customerId: sola.e.clientaId, eleccion: soloPremio })
     expect(sinLugar.oferta!.puntos!.usables).toEqual({ puntos: 0, monto: 0 })
-    const pidiendo = await cotizarConBeneficios(venueId, otra.carro, {
-      customerId: otra.e.clientaId,
-      eleccion: { ...otra.eleccion, puntos: 300 },
+    const pidiendo = await cotizarConBeneficios(venueId, soloHamburguesa, {
+      customerId: sola.e.clientaId,
+      eleccion: { ...soloPremio, puntos: 300 },
     })
     expect(pidiendo.descartados).toEqual(['PUNTOS'])
-    await expect(estrictoCon(otra.carro, otra.e.clientaId, { ...otra.eleccion, puntos: 300 })).rejects.toMatchObject({
+    await expect(estrictoCon(soloHamburguesa, sola.e.clientaId, { ...soloPremio, puntos: 300 })).rejects.toMatchObject({
       code: 'BENEFIT_UNAVAILABLE',
       details: { cual: 'PUNTOS' },
     })
   })
 
-  it('🔴 W7 A1 (folio W2UJM): $15 del motor + cupón 10 % + café gratis sobre $159 ⇒ 15 + 15.00 + 129 = $159 (hoy el cupón $15.90 y Σ $159.90), igual que el estricto', async () => {
+  it('🔴 D1 dirección A (folio W2UJM): $15 del motor + cupón 10 % + café gratis sobre $159 ⇒ el cupón no cuenta la hamburguesa regalada: 15 + 3.00 + 129, paga $12, igual que el estricto', async () => {
     const { e, carro, eleccion } = await escenaW2UJM()
-    // A mano: el motor deja $144; el cupón nace en 10 % de lo que queda ($14.40); P11 regala la hamburguesa entera ($129, cabe en
-    // $129.60). El recálculo del premio vuelve a derivar el cupón sobre la cuenta completa ($15.90): ahí sólo caben $15.00.
+    // A mano: el motor deja $144; el cupón nace en 10 % de lo que queda ($14.40); P11 regala la hamburguesa entera ($129). El
+    // recálculo del premio vuelve a derivar el cupón sobre lo que de verdad se cobra: sólo el americano ($30) ⇒ $3.00. Antes de A lo
+    // derivaba sobre la cuenta completa ($15.90) y W7 A1 lo topaba a $15.00 (Σ $159, la clienta pagaba $0).
     const q = await cotizarConBeneficios(venueId, carro, { customerId: e.clientaId, eleccion })
     expect(q.descartados).toEqual([])
-    expect(PESOS(q.totalConBeneficios!)).toBe('0.00')
+    expect(PESOS(q.totalConBeneficios!)).toBe('12.00')
     expect(montos(q.aplicados!)).toEqual([
       ['DESCUENTO', '15.00'],
-      ['CUPON', '15.00'],
+      ['CUPON', '3.00'],
       ['PREMIO', '129.00'],
     ])
 
     const real = await estrictoCon(carro, e.clientaId, eleccion)
-    expect(PESOS(real.total)).toBe('0.00')
+    expect(PESOS(real.total)).toBe('12.00')
     expect(montos(real.aplicados)).toEqual(montos(q.aplicados!))
     const { orderId } = await prisma.orderDiscount.findUniqueOrThrow({ where: { id: real.aplicados[0].orderDiscountId } })
     const cuenta = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { subtotal: true, discountAmount: true } })
     const filas = await prisma.orderDiscount.aggregate({ where: { orderId }, _sum: { amount: true } })
     expect(PESOS(cuenta.subtotal)).toBe('159.00')
-    expect(PESOS(cuenta.discountAmount)).toBe('159.00')
-    expect(PESOS(filas._sum.amount!)).toBe('159.00')
+    expect(PESOS(cuenta.discountAmount)).toBe('147.00')
+    expect(PESOS(filas._sum.amount!)).toBe('147.00')
+  })
+
+  it('🔴 hz:6d7988af:D8: con centavos sobrantes el cupón queda en $0; la cotización anuncia la pieza y el total que guardará el folio', async () => {
+    // Cafés de $10 y un té de $20, casi todo rebajado por el motor, cupón del 50 % y producto gratis que admite los dos. El cupón nace
+    // sobre unos centavos y, con el premio, queda en $0: la tienda lo descarta y ya no lo manda. Lo cotizado tiene que ser lo que guarda
+    // el folio con lo que la tienda sí manda. Varias formas del carrito y del sobrante, porque el renglón depende de cómo caen los centavos.
+    const categoria = await prisma.menuCategory.findFirstOrThrow({ where: { venueId }, select: { id: true } })
+    const producto = async (name: string, price: number) =>
+      (
+        await prisma.product.create({
+          data: { venueId, categoryId: categoria.id, name, sku: `D8-${name}-${RUN}`, price, availableOnline: true },
+        })
+      ).id
+    const cafe10 = await producto('Cafe10', 10)
+    const te20 = await producto('Te20', 20)
+    const carros = [
+      [
+        { productId: cafe10, quantity: 3 },
+        { productId: te20, quantity: 1 },
+      ],
+      [1, 2, 3].map(() => ({ productId: cafe10, quantity: 1 })).concat([{ productId: te20, quantity: 1 }]),
+      [
+        { productId: te20, quantity: 1 },
+        { productId: cafe10, quantity: 3 },
+      ],
+    ]
+    let cuponEnCeroConPremio = 0
+    for (const carro of carros) {
+      for (const motor of [49.95, 49.96, 49.97, 49.98]) {
+        const e = await cafeGratis()
+        await prisma.discount.update({ where: { id: e.automaticoId }, data: { value: motor } })
+        await prisma.discount.update({ where: { id: e.cuponId }, data: { value: 50 } })
+        const q = await cotizarConBeneficios(venueId, carro, {
+          customerId: e.clientaId,
+          eleccion: { cupon: e.codigo, premioId: e.premioId },
+        })
+        // Lo que la tienda manda al confirmar: lo elegido menos lo descartado.
+        const manda: EleccionDeBeneficios = {
+          ...(q.descartados!.includes('CUPON') ? {} : { cupon: e.codigo }),
+          ...(q.descartados!.includes('PREMIO') ? {} : { premioId: e.premioId }),
+        }
+        if (q.descartados!.includes('CUPON') && manda.premioId) cuponEnCeroConPremio++
+        const real = await estrictoCon(carro, e.clientaId, manda)
+        const caso = { carro: carro.length, motor }
+        expect({ caso, total: PESOS(q.totalConBeneficios!), renglon: premioDe(q.aplicados!)?.lineIndex }).toEqual({
+          caso,
+          total: PESOS(real.total),
+          renglon: premioDe(real.aplicados)?.lineIndex,
+        })
+        expect({ caso, filas: montos(q.aplicados!) }).toEqual({ caso, filas: montos(real.aplicados) })
+      }
+    }
+    // La prueba de verdad pasa por el caso (cupón descartado con el premio puesto), no sólo por los de alrededor.
+    expect(cuponEnCeroConPremio).toBeGreaterThan(0)
   })
 })
 
