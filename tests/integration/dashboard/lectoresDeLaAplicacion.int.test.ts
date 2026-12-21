@@ -21,6 +21,7 @@ import { recordCouponRedemption, validateCouponCode } from '@/services/dashboard
 import { getCustomerDiscounts, getEligibleDiscounts } from '@/services/dashboard/discountEngine.service'
 import { getDiscountById, getDiscountStats } from '@/services/dashboard/discount.dashboard.service'
 import { listarDescuentosAplicados } from '@/services/dashboard/descuentosAplicados.service'
+import { juntarFichas } from '@/services/dashboard/juntarFichas.service'
 import { listarMisDescuentos } from '@/services/public/customerPortal.public.service'
 import { apartarCupon, finalizeCouponsForOrder } from '@/services/shared/cuponDeLaVenta'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
@@ -324,6 +325,29 @@ describe('El tope por clienta y los reportes leen la aplicación, no las filas (
       canje: m.ella,
       cuenta: { ella: todos(1), otra: todos(0) },
       valida: { ella: 'CUSTOMER_LIMIT', otra: 'vale' },
+    })
+  })
+
+  it('al juntar la ficha de la beneficiaria con otra suya, su uso pasa a la que queda', async () => {
+    // hz:95925cb6:D13: el uso sigue a la persona, como sus ventas. Si se quedara en la ficha que se fue, juntarlas le regalaría otro uso.
+    const m = await mesa4({ conClienta: true, puesto: ['sin código'] })
+    const nueva = await separar(m)
+    await pagar(m, nueva)
+    await pagar(m, m.orderId)
+    // Dos fichas con el mismo teléfono; la que se va, sin descuento asignado (con él no se juntan).
+    await prisma.customerDiscount.deleteMany({ where: { customerId: m.ella } })
+    await prisma.customer.update({ where: { id: m.otra }, data: { phone: '5512345678' } })
+    await prisma.customer.update({ where: { id: m.ella }, data: { phone: '+525512345678' } })
+
+    const junta = await juntarFichas({ venueId: m.venueId, quedaId: m.otra, seVanIds: [m.ella] }, { motivo: 'Prueba hz:cf2c4372:D4' })
+    const deLaQueQueda = await usos(m, m.otra)
+    // Y lo que se guarde después con el id de la ficha que se fue lo cambia la base.
+    const parte = await prisma.orderDiscount.findFirstOrThrow({ where: { orderId: nueva }, select: { id: true } })
+    const tardia = await prisma.orderDiscount.update({ where: { id: parte.id }, data: { beneficiarioCustomerId: m.ella } })
+    expect({ junta, deLaQueQueda, tardia: tardia.beneficiarioCustomerId }).toEqual({
+      junta: expect.objectContaining({ juntadas: true }),
+      deLaQueQueda: { motor: 1, asignado: 1, portal: 1, apartar: 0, codigo: 0 },
+      tardia: m.otra,
     })
   })
 })
