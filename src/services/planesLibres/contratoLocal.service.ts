@@ -325,6 +325,25 @@ export type SeleccionPorAplicar =
   | { fuente: 'HIBRIDO'; purchaseId: string; keep: string[] }
 
 /**
+ * Dirección b2-s2 r3 (Codex b2-s2 r4, r5 y r6): cuántos PAGOS lleva el negocio: sus prepagos (nacen al confirmarse el depósito) más las
+ * facturas pagadas de sus suscripciones con plan (`HybridPaymentPeriod`, una fila por factura que nadie borra). Sólo sube: acortar un
+ * prepago no lo baja y una compra sin pagar no lo sube. Las pruebas, cortesías, prórrogas y funciones sueltas no cuentan: no son un pago
+ * de un plan. «Quién se queda» lo guarda al elegir y deja de valer si al recortar es mayor: ella pagó otra vez.
+ */
+export async function pagosDelNegocio(db: Prisma.TransactionClient, venueId: string): Promise<number> {
+  // Codex b2-s2 r7: exacto y sin tope, en una sola consulta (antes leía hasta 100 suscripciones con plan y contaba sólo ésas).
+  const [prepagos, periodos] = await Promise.all([
+    db.contratoLocal.count({ where: { venueId, tipo: 'PREPAGO' } }),
+    db.$queryRaw<{ n: number }[]>`
+      SELECT COUNT(*)::int AS n FROM "HybridPaymentPeriod" p
+      WHERE p."venueId" = ${venueId}
+        AND EXISTS (SELECT 1 FROM "HybridContract" c
+                    WHERE c."venueId" = ${venueId} AND c."planId" IS NOT NULL AND c."stripeSubscriptionId" = p."stripeSubscriptionId")`,
+  ])
+  return (prepagos ?? 0) + Number(periodos?.[0]?.n ?? 0)
+}
+
+/**
  * C1 (r7 #10, r9 #6): la selección del contrato YA leído (el que dio el tope): no vacía y sin usar. No vuelve a leer `planQueManda`:
  * así el recorte aplica la selección del contrato cuyo tope aplica, nunca la de otro. LOCAL: la del contrato.
  * Ola r8 (C, Codex coherencia r6 #1): un contrato v2 con tarjeta trae la de SU compra (`quote.input`): comprada bajo una cortesía sin

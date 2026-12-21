@@ -1,3 +1,4 @@
+import { fraseDelCandado } from '@/mcp/planGate'
 import { OrderTableTopologyChanged } from '@/services/shared/tableOrderLock'
 // src/services/mobile/sync.mobile.service.ts
 
@@ -1316,7 +1317,14 @@ async function mesaAjenaDe(
 async function assertTableService(venueId: string): Promise<void> {
   const access = await hasFeatureAccess(venueId, 'TABLE_SERVICE')
   if (!access.hasAccess) {
-    const err: any = new Error('El servicio de mesas requiere el plan PRO')
+    // Planes libres B2-S2 (Codex b3 r2 #3): el plan que trae las mesas; apagado o con la v1, el texto de siempre («PRO»).
+    const err: any = new Error(
+      await fraseDelCandado('TABLE_SERVICE', venueId, {
+        conPlan: plan => `El servicio de mesas requiere el plan ${plan === 'Pro' ? 'PRO' : plan}`,
+        retirada: 'El servicio de mesas ya no se incluye en los planes',
+        escribenos: 'El servicio de mesas no viene en tu plan. Escríbenos para agregarlo',
+      }),
+    )
     err.errorCode = 'FEATURE_LOCKED'
     throw err
   }
@@ -1331,7 +1339,13 @@ async function assertTableService(venueId: string): Promise<void> {
 async function assertPromotionsFeature(venueId: string): Promise<void> {
   const access = await hasFeatureAccess(venueId, 'PROMOTIONS')
   if (!access.hasAccess) {
-    const err: any = new Error('Las promociones requieren el plan PRO')
+    const err: any = new Error(
+      await fraseDelCandado('PROMOTIONS', venueId, {
+        conPlan: plan => `Las promociones requieren el plan ${plan === 'Pro' ? 'PRO' : plan}`,
+        retirada: 'Las promociones ya no se incluyen en los planes',
+        escribenos: 'Las promociones no vienen en tu plan. Escríbenos para agregarlas',
+      }),
+    )
     err.errorCode = 'FEATURE_LOCKED'
     throw err
   }

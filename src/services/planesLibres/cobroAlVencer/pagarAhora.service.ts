@@ -142,10 +142,24 @@ export async function pagarAhoraLoAceptaria(venueId: string, ahora: Date): Promi
 }
 
 export async function pagarAhora(venueId: string, staffId: string, clientKey: string): Promise<PagoAhora> {
-  const ahora = new Date()
-  const elPlazo = await plazo(venueId, ahora)
+  // B2-S2 (Codex d3 plan r3 H1): la llave primero. Al recargar, «Tu plan» repite el toque con la misma llave; si esa compra ya se cobró, el
+  // plazo contestaría «tu plan ya está cubierto» y la pantalla perdería el resultado. El plazo sólo decide para una llave nueva.
   const porLlave = await prisma.hybridPurchase.findUnique({ where: { venueId_clientKey: { venueId, clientKey } } })
   if (porLlave) return mismaCompra(porLlave)
+  try {
+    return await conLlaveNueva(venueId, staffId, clientKey)
+  } catch (e) {
+    // Doble toque a la vez: el otro aceptó con esta llave mientras éste cotizaba, o (Codex b2-s2 r1 #6) cobró mientras éste revisaba el
+    // plazo y el plan ya quedó cubierto. Es la misma compra.
+    const misma = await prisma.hybridPurchase.findUnique({ where: { venueId_clientKey: { venueId, clientKey } } })
+    if (misma) return mismaCompra(misma)
+    throw e
+  }
+}
+
+async function conLlaveNueva(venueId: string, staffId: string, clientKey: string): Promise<PagoAhora> {
+  const ahora = new Date()
+  const elPlazo = await plazo(venueId, ahora)
 
   const cobro = await loQueCobraria(venueId, elPlazo)
   if (cobro.tipo === 'RENOVACION') return aLaFactura(venueId, staffId, cobro.purchaseId, cobro.factura, 'RENOVACION')
@@ -176,39 +190,32 @@ export async function pagarAhora(venueId: string, staffId: string, clientKey: st
     // Codex b1e r1 #6: como el cobro al vencer, una suelta viva que el plan ya trae se reemplaza con él, con crédito.
     { cobroAlVencerId: apunte.id, reemplazarSueltasQueTrae: true },
   )
-  try {
-    const aceptada = await acceptHybridQuote(
-      venueId,
-      staffId,
-      cotizada.id,
-      { quoteHash: cotizada.quoteHash, clientKey },
-      {
-        cobroAlVencerId: apunte.id,
-        alAceptar: async (tx, compra) => {
-          await lockSeatCap(tx, [venueId])
-          const reloj = new Date(Math.max(ahora.getTime(), Date.now()))
-          const vigente = await tx.cobroAlVencer.findFirst({
-            where: { id: apunte.id, venueId, estado: { in: ['FALLO', 'REVISAR'] }, revision: apunte.revision },
-            select: { id: true },
-          })
-          if (!vigente) throw apunteCambio()
-          await plazo(venueId, reloj, tx)
-          await writeLegacyActivityAuditTx(tx, {
-            staffId,
-            venueId,
-            action: ACCION,
-            entity: 'HybridPurchase',
-            entityId: compra.id,
-            data: { camino: 'COMPRA', apunteId: apunte.id, importeCents: apunte.importeCents },
-          })
-        },
+  const aceptada = await acceptHybridQuote(
+    venueId,
+    staffId,
+    cotizada.id,
+    { quoteHash: cotizada.quoteHash, clientKey },
+    {
+      cobroAlVencerId: apunte.id,
+      alAceptar: async (tx, compra) => {
+        await lockSeatCap(tx, [venueId])
+        const reloj = new Date(Math.max(ahora.getTime(), Date.now()))
+        const vigente = await tx.cobroAlVencer.findFirst({
+          where: { id: apunte.id, venueId, estado: { in: ['FALLO', 'REVISAR'] }, revision: apunte.revision },
+          select: { id: true },
+        })
+        if (!vigente) throw apunteCambio()
+        await plazo(venueId, reloj, tx)
+        await writeLegacyActivityAuditTx(tx, {
+          staffId,
+          venueId,
+          action: ACCION,
+          entity: 'HybridPurchase',
+          entityId: compra.id,
+          data: { camino: 'COMPRA', apunteId: apunte.id, importeCents: apunte.importeCents },
+        })
       },
-    )
-    return { tipo: 'COMPRA', quoteId: aceptada.id, quoteHash: aceptada.quoteHash }
-  } catch (e) {
-    // Doble toque a la vez: el otro ya aceptó con esta llave.
-    const misma = await prisma.hybridPurchase.findUnique({ where: { venueId_clientKey: { venueId, clientKey } } })
-    if (misma) return mismaCompra(misma)
-    throw e
-  }
+    },
+  )
+  return { tipo: 'COMPRA', quoteId: aceptada.id, quoteHash: aceptada.quoteHash }
 }

@@ -155,6 +155,16 @@ describe('vigilarNegocio', () => {
     expect(executeSeatReconciliation).not.toHaveBeenCalled()
   })
 
+  it('Codex b2-s2 r6 #2: una elección de «Quitar tarjeta» (ligada) no espera su fecha: si el prepago se acortó, recorta al perder el plan', async () => {
+    const scheduledFor = new Date(Date.now() + 120 * DIA).toISOString()
+    prismaMock.venue.findUnique.mockResolvedValue({
+      status: 'ACTIVE',
+      pendingSeatReconciliation: { keepStaffVenueIds: ['a'], scheduledFor, ligadaA: { pagos: 1 } },
+    } as never)
+    expect(await vigilarNegocio(V)).toBe(true)
+    expect(executeSeatReconciliation).toHaveBeenCalledWith(V, { noTodavia: expect.any(Function) })
+  })
+
   it('🔴 r8 #4: una selección cuya fecha ya pasó sin aplicarse → el recorte de siempre (que la aplica y la borra)', async () => {
     const scheduledFor = new Date(Date.now() - 3 * DIA).toISOString()
     prismaMock.venue.findUnique.mockResolvedValue({

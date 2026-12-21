@@ -7,7 +7,7 @@
   - el cuerpo malo se rechaza con su texto en español ANTES del servicio;
   - con el interruptor apagado o sin estreno, 409 `PLANES_LIBRES_APAGADO` (aquí corre el servicio de verdad, sin oferta v2);
   - «Ya te pagué» (multipart): el permiso se revisa ANTES de que multer lea el archivo; otro tipo, archivo pesado o campos de más
-    son 400 `COMPROBANTE_INVALIDO`; el aviso bueno es 201;
+    son 400 `COMPROBANTE_INVALIDO`; sin archivo llega al servicio para recuperar el aviso (B2-S2); el aviso bueno es 201;
   - `misIntentos` responde `{ intentos, total }`.
 
   El servicio corre de verdad salvo en los casos que pasan una respuesta (marcados con `mockResolvedValueOnce`); la base es el mock
@@ -175,8 +175,14 @@ describe('transferencia — «Pagar por transferencia» (POST /)', () => {
     expect(res.body).toEqual({ success: true, data })
   })
 
+  it('B2-S2: sin motivo llega al servicio (el motivo lo decide el SERVIDOR)', async () => {
+    const sinMotivo = { planId: INSTRUIR.planId, opcion: INSTRUIR.opcion }
+    const res = await api().post(BASE).set(como()).send(sinMotivo)
+    expect(res.status).toBe(409)
+    expect(mockInstruir).toHaveBeenCalledWith(VENUE, 'user_test', sinMotivo)
+  })
+
   const malos: Array<[string, Record<string, unknown>, string]> = [
-    ['sin motivo', { planId: 'PRO' }, 'Elige si es un plan nuevo, una renovación o un cambio.'],
     ['un motivo que no existe', { motivo: 'OTRO', planId: 'PRO' }, 'Elige si es un plan nuevo, una renovación o un cambio.'],
     ['sin plan', { motivo: 'NUEVO' }, 'Falta este dato o no tiene el formato esperado.'],
     ['un plan vacío', { motivo: 'NUEVO', planId: '' }, 'Elige un plan.'],
@@ -223,11 +229,14 @@ describe('transferencia — «Ya te pagué» (POST /aviso, multipart)', () => {
     expect(Buffer.isBuffer(i.archivo.buffer)).toBe(true)
   })
 
-  it('sin comprobante: 400 «Sube tu comprobante.» antes del servicio', async () => {
+  it('B2-S2: sin comprobante llega al servicio SIN archivo (recupera el aviso de esa llave o contesta COMPROBANTE_REQUERIDO)', async () => {
     const res = await aviso(como(), {}, null)
-    expect(res.status).toBe(400)
-    expect(res.body).toMatchObject({ code: 'COMPROBANTE_INVALIDO', message: 'Sube tu comprobante.' })
-    expect(mockAvisar).not.toHaveBeenCalled()
+    expect(mockAvisar).toHaveBeenCalledTimes(1)
+    expect(mockAvisar.mock.calls[0][2]).not.toHaveProperty('archivo')
+    expect(mockAvisar.mock.calls[0][2]).toMatchObject({ clientKey: CAMPOS.clientKey })
+    // Aquí la base no tiene estreno: el servicio de verdad contesta su 409, no un 400 del controlador.
+    expect(res.status).toBe(409)
+    expect(res.body).toMatchObject({ code: 'PLANES_LIBRES_APAGADO' })
   })
 
   it('un archivo de otro tipo: 400 COMPROBANTE_INVALIDO, no 500', async () => {

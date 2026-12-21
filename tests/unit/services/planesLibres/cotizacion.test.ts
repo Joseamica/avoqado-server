@@ -31,7 +31,7 @@ import { ofertaPorNumero, ofertaVigente } from '@/services/billing/planOffer'
 import { MENSAJE_PLAN_FUERA_DE_VENTA, type PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { MENSAJE_PLAN_LOCAL_PARA_EL_DUENO, planQueManda } from '@/services/planesLibres/planQueManda'
-import { coberturaDe, cotizar, type Cotizacion } from '@/services/planesLibres/pagoManual/cotizacion'
+import { coberturaDe, cotizar, motivoDeLaTransferencia, type Cotizacion } from '@/services/planesLibres/pagoManual/cotizacion'
 import { definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
 
 const VENUE = 'cvenue000000000000000000c'
@@ -453,6 +453,41 @@ describe('CAMBIO (revisión de C3)', () => {
     // Con intento y sin depósito.
     db.intentoDePago.findUnique.mockResolvedValue({ id: 'cint', cotizacion: { opcion: 'MES', cambio: null } })
     await expect(cotizar(tx(), VENUE, { motivo: 'CAMBIO', planId: 'PRO' }, AHORA)).rejects.toMatchObject(sinPago)
+  })
+})
+
+describe('B2-S2 (Codex d3 plan r2 H9, r3 H9) · el motivo de la transferencia lo decide el SERVIDOR', () => {
+  const motivo = (planId: string) => motivoDeLaTransferencia(tx(), VENUE, planId, AHORA)
+
+  it('titular de su plan ⇒ RENOVAR (conserva su precio aunque la vigente cambió); con un PREPAGO, otro plan ⇒ CAMBIO', async () => {
+    manda({ fuente: 'LOCAL', tipo: 'PREPAGO', contratoId: 'cloc', planId: 'BASICO_2', finDelContrato: new Date(AHORA.getTime() + DIA) })
+    db.contratoLocal.findFirst.mockResolvedValue({ ofertaNumero: 3 })
+    expect(await motivo('BASICO_2')).toBe('RENOVAR')
+    expect(await motivo('PRO')).toBe('CAMBIO')
+  })
+
+  it('Codex b2-s2 r1 #3: un PREPAGO en sus 3 días (sin días que cambiar) pidiendo otro plan ⇒ NUEVO, no CAMBIO_SIN_DIAS', async () => {
+    db.contratoLocal.findFirst.mockResolvedValue(null)
+    manda({ fuente: 'LOCAL', tipo: 'PREPAGO', contratoId: 'cloc', planId: 'BASICO_2', finDelContrato: new Date(AHORA.getTime() - DIA) })
+    expect(await motivo('PRO')).toBe('NUEVO')
+    manda({ fuente: 'LOCAL', tipo: 'PREPAGO', contratoId: 'cloc', planId: 'BASICO_2', finDelContrato: new Date(AHORA.getTime() + DIA) })
+    expect(await motivo('PRO')).toBe('CAMBIO')
+  })
+
+  it('desde la prueba o una cortesía de otro plan ⇒ NUEVO (como la tarjeta desde la prueba); sin plan ⇒ NUEVO', async () => {
+    manda({ fuente: 'LOCAL', tipo: 'PRUEBA', contratoId: 'cpru', planId: 'BASICO_2' })
+    db.contratoLocal.findFirst.mockResolvedValue({ ofertaNumero: 5 })
+    expect(await motivo('PRO')).toBe('NUEVO')
+    manda({ fuente: 'LOCAL', tipo: 'CORTESIA', contratoId: 'ccor', planId: 'PREMIUM' })
+    expect(await motivo('PRO')).toBe('NUEVO')
+    manda({})
+    expect(await motivo('PRO')).toBe('NUEVO')
+  })
+
+  it('con una cortesía de otro plan encima, la titular de lo que paga sigue renovando lo suyo', async () => {
+    manda({ fuente: 'LOCAL', tipo: 'CORTESIA', contratoId: 'ccor', planId: 'PREMIUM' })
+    mockObligacion = { tipo: 'SUSCRIPCION', id: 'hc', revision: 1, planId: 'BASICO_2', ofertaNumero: 3 } as never
+    expect(await motivo('BASICO_2')).toBe('RENOVAR')
   })
 })
 

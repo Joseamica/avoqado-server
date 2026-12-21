@@ -26,7 +26,7 @@ import prisma from '@/utils/prismaClient'
 import { errorDeSeleccion } from '../contratoLocal.service'
 import { planesLibresAbiertos } from '../pruebaLocal.service'
 import { stripeCobraUnPlan } from '../sinPlanQueStripeCobre'
-import { cotizar, finPagado, type Cotizacion, type Opcion } from './cotizacion'
+import { cotizar, finPagado, motivoDeLaTransferencia, type Cotizacion, type Opcion } from './cotizacion'
 
 export const NOTA_DE_TRANSFERENCIA = 'Haz una transferencia para el plan y otra para la terminal'
 export const MENSAJE_AVISO_SIN_TARJETA = 'Recibimos tu aviso. Te escribimos en cuanto lo confirmemos'
@@ -90,17 +90,20 @@ async function conFolio<T>(crear: (folio: string) => Promise<T>): Promise<T> {
 export async function instruirTransferencia(
   venueId: string,
   staffId: string,
-  i: { motivo: 'NUEVO' | 'RENOVAR' | 'CAMBIO'; planId: string; opcion?: Opcion; ligaToken?: string; keepStaffVenueIds?: string[] },
+  /** `motivo` se ignora (B2-S2): lo decide `motivoDeLaTransferencia`. Se acepta para no romper a quien todavía lo manda. */
+  i: { motivo?: 'NUEVO' | 'RENOVAR' | 'CAMBIO'; planId: string; opcion?: Opcion; ligaToken?: string; keepStaffVenueIds?: string[] },
 ): Promise<{ intento: IntentoDePago; cuenta: { beneficiario: string; clabe: string; rfc: string; banco: string }; nota: string }> {
   if (!planesLibresAbiertos(await ofertaVigente())) throw new ConflictError(MENSAJE_TRANSFERENCIA_APAGADA, 'PLANES_LIBRES_APAGADO')
   const cuenta = cuentaParaTransferir()
   if (!cuenta) throw new ConflictError(MENSAJE_SIN_CUENTA, 'TRANSFERENCIA_NO_DISPONIBLE')
 
+  const ahora = new Date()
+  const motivo = await motivoDeLaTransferencia(prisma, venueId, i.planId, ahora)
   const cotizacion = await cotizar(
     prisma,
     venueId,
-    { motivo: i.motivo, planId: i.planId, ...(i.opcion ? { opcion: i.opcion } : {}), ...(i.ligaToken ? { ligaToken: i.ligaToken } : {}) },
-    new Date(),
+    { motivo, planId: i.planId, ...(i.opcion ? { opcion: i.opcion } : {}), ...(i.ligaToken ? { ligaToken: i.ligaToken } : {}) },
+    ahora,
   )
   // Fuera de toda transacción y sin candados. `PLAN_ABSORBE_SUELTA` y el 503 salen tal cual (fallo #2).
   if (await stripeCobraUnPlan(venueId, prisma, cotizacion.featureCodes)) {
@@ -134,7 +137,7 @@ export async function instruirTransferencia(
         data: {
           venueId,
           folio,
-          motivo: i.motivo,
+          motivo,
           cotizacion: cotizacion as unknown as Prisma.InputJsonObject,
           importeCents: cotizacion.importeCents,
           origenContratoId: cotizacion.cambio?.origenContratoId ?? null,
@@ -148,7 +151,7 @@ export async function instruirTransferencia(
         action: 'PLAN_TRANSFERENCIA_INSTRUIDA',
         entity: 'IntentoDePago',
         entityId: creado.id,
-        data: { folio, motivo: i.motivo, planId: cotizacion.planId, opcion: cotizacion.opcion, importeCents: cotizacion.importeCents },
+        data: { folio, motivo, planId: cotizacion.planId, opcion: cotizacion.opcion, importeCents: cotizacion.importeCents },
       })
       return creado
     }),
@@ -164,7 +167,11 @@ export interface AvisoDeLaDuena {
   cuentaOrigen: string
   /** `YYYY-MM-DD`, el día de la operación en su banco. */
   fechaOperacion: string
-  archivo: { buffer: Buffer; mimeType: string }
+  /**
+   * B2-S2 (Codex d3 plan r2 H2): opcional sólo para recuperar. Al recargar, «Tu plan» repite la misma llave sin el archivo (el navegador no
+   * lo conserva): si ya hay aviso, se devuelve; si no, 400 `COMPROBANTE_REQUERIDO` y la pantalla pide sólo el archivo.
+   */
+  archivo?: { buffer: Buffer; mimeType: string }
 }
 
 export async function avisarPago(
@@ -179,20 +186,22 @@ export async function avisarPago(
   // Reenvío: lo que ya guardó, sin archivo ni correo nuevos.
   const previo = await comprobanteGuardado(venueId, i.clientKey)
   if (previo) return respuesta(previo, venueId)
+  const { archivo } = i
+  if (!archivo) throw new BadRequestError('Sube tu comprobante.', 'COMPROBANTE_REQUERIDO')
 
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { name: true, timezone: true } })
   if (i.fechaOperacion > formatInTimeZone(new Date(), venue?.timezone || 'America/Mexico_City', 'yyyy-MM-dd'))
     throw new BadRequestError('La fecha de la transferencia no puede ser posterior a hoy.', 'AVISO_INVALIDO')
-  const ext = EXTENSION[i.archivo.mimeType]
+  const ext = EXTENSION[archivo.mimeType]
   if (!ext) throw new BadRequestError('El comprobante va en PDF, PNG, JPG o WEBP.', 'COMPROBANTE_INVALIDO')
-  if (i.archivo.buffer.length > MAX_BYTES) throw new BadRequestError('El comprobante pesa más de 10 MB.', 'COMPROBANTE_INVALIDO')
+  if (archivo.buffer.length > MAX_BYTES) throw new BadRequestError('El comprobante pesa más de 10 MB.', 'COMPROBANTE_INVALIDO')
   if (i.intentoId && !(await prisma.intentoDePago.findFirst({ where: { id: i.intentoId, venueId }, select: { id: true } })))
     throw new NotFoundError('No encontramos ese pago en tu negocio.', 'INTENTO_NO_ENCONTRADO')
 
   // La ruta sale de la clientKey: dos envíos a la vez escriben la misma; el segundo toma «ya existe» (412) como guardado.
   const archivoPath = buildPrivateFilePath(`planes-libres/${venueId}`, `${i.clientKey}.${ext}`)
   try {
-    await savePrivateFileAtPath(archivoPath, i.archivo.buffer, i.archivo.mimeType)
+    await savePrivateFileAtPath(archivoPath, archivo.buffer, archivo.mimeType)
   } catch (e) {
     if ((e as { code?: number }).code !== 412) throw e
   }
@@ -200,7 +209,7 @@ export async function avisarPago(
   let nuevo: Awaited<ReturnType<typeof registrarAviso>>
   for (let vez = 1; ; vez++) {
     try {
-      nuevo = await registrarAviso(venueId, staffId, i, archivoPath, folioNuevo())
+      nuevo = await registrarAviso(venueId, staffId, i, { path: archivoPath, mimeType: archivo.mimeType }, folioNuevo())
       break
     } catch (e) {
       if (!esP2002(e)) throw e
@@ -217,7 +226,7 @@ export async function avisarPago(
 }
 
 /** En una transacción: a qué intento va (r7 #9), el comprobante y su `ActivityLog`. */
-function registrarAviso(venueId: string, staffId: string, i: AvisoDeLaDuena, archivoPath: string, folio: string) {
+function registrarAviso(venueId: string, staffId: string, i: AvisoDeLaDuena, guardado: { path: string; mimeType: string }, folio: string) {
   return prisma.$transaction(async tx => {
     // Se ordena con el CAS de C6 en la fila del intento; uno resuelto o ligado no se reabre.
     const tocados = i.intentoId
@@ -235,8 +244,8 @@ function registrarAviso(venueId: string, staffId: string, i: AvisoDeLaDuena, arc
         venueId,
         intentoId: intento.id,
         clientKey: i.clientKey,
-        archivoPath,
-        mimeType: i.archivo.mimeType,
+        archivoPath: guardado.path,
+        mimeType: guardado.mimeType,
         montoCents: i.montoCents,
         banco: i.banco,
         cuentaOrigen: i.cuentaOrigen,
@@ -327,6 +336,15 @@ export interface IntentoParaLaDuena {
   createdAt: Date
   /** El texto para la dueña; `null` en un INSTRUIDO (la pantalla enseña su importe y su folio). */
   mensaje: string | null
+  /** B2-S2 (Codex d3 plan r3 H10): 1, 3 o 12 meses de su cotización; null en un CAMBIO (ése lleva `dias`) o sin cotización. */
+  opcion: Opcion | null
+  /** Los días que cubre un CAMBIO; null en lo demás. */
+  dias: number | null
+  /**
+   * Un INSTRUIDO deja de listarse a los 30 días (R9): ésta es esa fecha. No caduca el dinero: un aviso tardío o sin instrucción se recibe
+   * y se concilia igual. Null en los demás estados.
+   */
+  seMuestraHasta: Date | null
 }
 
 /** Los de los últimos 90 días, sin los LIGADO ni los INSTRUIDO de más de 30 días (R9, R16). Sin Stripe (fallo #6). */
@@ -354,7 +372,8 @@ export async function misIntentos(venueId: string): Promise<{ intentos: IntentoP
   return {
     total,
     intentos: filas.map(f => {
-      const planName = (f.cotizacion as unknown as Cotizacion | null)?.planName ?? null
+      const cotizacion = f.cotizacion as unknown as Cotizacion | null
+      const planName = cotizacion?.planName ?? null
       const mensaje =
         f.estado === 'AVISADO'
           ? MENSAJE_AVISO_SIN_TARJETA
@@ -372,6 +391,9 @@ export async function misIntentos(venueId: string): Promise<{ intentos: IntentoP
         importeCents: f.importeCents,
         createdAt: f.createdAt,
         mensaje,
+        opcion: cotizacion?.opcion ?? null,
+        dias: cotizacion?.cambio?.dias ?? null,
+        seMuestraHasta: f.estado === 'INSTRUIDO' ? new Date(f.createdAt.getTime() + DIAS_DE_UN_INSTRUIDO * DIA_MS) : null,
       }
     }),
   }

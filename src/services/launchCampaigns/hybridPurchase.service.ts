@@ -592,7 +592,7 @@ export async function observeHybridQuote(
 }
 
 /** Ola r7 (D): el tope de usuarios del plan v2 del carrito (null en su publicación = sin tope), o undefined si no lleva uno. */
-async function topeDelPlanV2(publicationIds: string[]): Promise<number | undefined> {
+export async function topeDelPlanV2(publicationIds: string[]): Promise<number | undefined> {
   const publications = await prisma.hybridOfferPublication.findMany({
     where: { id: { in: publicationIds } },
     select: { definition: true },

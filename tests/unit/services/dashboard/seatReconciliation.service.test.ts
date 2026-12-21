@@ -62,6 +62,7 @@ import {
   getVenueSeatStatus,
   assertKeepSelection,
   ajustarEquipoEn,
+  guardarQuienSeQueda,
 } from '@/services/dashboard/seatReconciliation.service'
 
 const cancelPlanMock = planState.cancelPlan as jest.Mock
@@ -125,6 +126,42 @@ describe('seatReconciliation.service', () => {
 
       const preview = await getDowngradePreview('venue_1')
       expect(preview.required).toBe(false)
+    })
+
+    it('B2-S2 (Codex d3 plan r2 H8): con el tope de un plan v2, contra ESE tope; sin tope (null), nunca pide elegir', async () => {
+      prismaMock.staffVenue.findMany.mockResolvedValue([sv('o', StaffRole.OWNER), sv('a', StaffRole.MANAGER), sv('b', StaffRole.WAITER)])
+      prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'o', staffId: 'staff_o' })
+      activeCountMock.mockResolvedValue(3)
+      expect(await getDowngradePreview('venue_1', 3)).toMatchObject({ required: false, cap: 3, keepMax: 3, currentActive: 3 })
+      expect(await getDowngradePreview('venue_1', 2)).toMatchObject({ required: true, cap: 2, keepMax: 2 })
+      expect(await getDowngradePreview('venue_1', null)).toMatchObject({ required: false, cap: 3, keepMax: 3, currentActive: 3 })
+    })
+
+    it('B2-S2 (r3 H7): guardarQuienSeQueda valida contra Gratis, guarda la selección con su fecha y, si caben todos, no guarda nada', async () => {
+      prismaMock.staffVenue.findMany.mockResolvedValue([sv('o', StaffRole.OWNER), sv('a', StaffRole.MANAGER), sv('b', StaffRole.WAITER)])
+      prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'o', staffId: 'staff_o' })
+      const cuando = new Date('2027-01-07T18:00:00.000Z')
+      activeCountMock.mockResolvedValue(2)
+      await guardarQuienSeQueda(prismaMock as any, 'venue_1', ['o', 'a'], cuando, 0)
+      expect(prismaMock.venue.update).not.toHaveBeenCalled()
+      activeCountMock.mockResolvedValue(3)
+      await expect(guardarQuienSeQueda(prismaMock as any, 'venue_1', ['a', 'b'], cuando, 0)).rejects.toMatchObject({ statusCode: 400 })
+      await expect(guardarQuienSeQueda(prismaMock as any, 'venue_1', ['o', 'a', 'b'], cuando, 0)).rejects.toMatchObject({
+        statusCode: 400,
+      })
+      expect(prismaMock.venue.update).not.toHaveBeenCalled()
+      // Dirección b2-s2 r3 (Codex r6): se guarda con cuántos pagos llevaba el negocio al elegir, sin nada que deshacer después.
+      await guardarQuienSeQueda(prismaMock as any, 'venue_1', ['o', 'a', 'o'], cuando, 3)
+      expect(prismaMock.venue.update).toHaveBeenCalledWith({
+        where: { id: 'venue_1' },
+        data: {
+          pendingSeatReconciliation: expect.objectContaining({
+            keepStaffVenueIds: ['o', 'a'],
+            scheduledFor: cuando.toISOString(),
+            ligadaA: { pagos: 3 },
+          }),
+        },
+      })
     })
 
     it('maps lastLoginAt → lastActiveAt ISO (null when never logged in)', async () => {
@@ -405,6 +442,71 @@ describe('seatReconciliation.service', () => {
       expect(data.endDate).toBeInstanceOf(Date)
       expect(data.deactivatedBySeatCap).toBe(true) // a later re-upgrade reactivates exactly these rows
       expect(prismaMock.venue.update).toHaveBeenCalledWith({ where: { id: 'venue_1' }, data: { pendingSeatReconciliation: null } })
+    })
+
+    describe('dirección b2-s2 r3: una elección de «Quitar tarjeta» deja de valer sólo si ella pagó otra vez', () => {
+      const ligada = (pagos: number) => ({
+        pendingSeatReconciliation: { keepStaffVenueIds: ['o', 'a'], scheduledFor: future.toISOString(), createdAt: '', ligadaA: { pagos } },
+      })
+      /** Cuántos pagos lleva el negocio: prepagos + facturas pagadas de sus suscripciones con plan (una consulta exacta, Codex r7). */
+      const pagos = (prepagos: number, periodos: number) => {
+        prismaMock.contratoLocal.count.mockResolvedValue(prepagos)
+        prismaMock.$queryRaw.mockImplementation((async (sql: unknown) =>
+          sqlDe(sql).includes('"HybridPaymentPeriod"') ? [{ n: periodos }] : []) as never)
+      }
+      const conteoDePeriodos = () =>
+        prismaMock.$queryRaw.mock.calls.map((c: unknown[]) => sqlDe(c[0])).find((q: string) => q.includes('"HybridPaymentPeriod"'))
+      beforeEach(() => {
+        prismaMock.staffVenue.findMany.mockResolvedValue([
+          seat('o', StaffRole.OWNER, null),
+          seat('a', StaffRole.MANAGER, '2026-01-01T00:00:00.000Z'),
+          seat('b', StaffRole.WAITER, '2026-12-01T00:00:00.000Z'), // la más reciente: la que deja la regla automática
+        ])
+        prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 1 })
+        pagos(1, 1)
+      })
+
+      it('ningún pago nuevo desde que eligió: se aplica su elección (se queda Ana); cuenta prepagos y facturas pagadas de un plan', async () => {
+        prismaMock.venue.findUnique.mockResolvedValue(ligada(2))
+        await executeSeatReconciliation('venue_1')
+        expect(deactivatedIds()).toEqual(['b'])
+        expect(prismaMock.contratoLocal.count).toHaveBeenCalledWith({ where: { venueId: 'venue_1', tipo: 'PREPAGO' } })
+        // Codex r7: exacta y sin tope, en la base: facturas pagadas de las suscripciones que tienen un contrato con plan.
+        const sql = conteoDePeriodos()!
+        expect(sql).toMatch(/COUNT\(\*\)/)
+        expect(sql).toMatch(/"planId" IS NOT NULL/)
+        expect(sql).not.toMatch(/LIMIT/i)
+      })
+
+      it('su tarjeta se renovó o pagó otro plan, aunque lo hubiera aceptado antes (Codex r4 #1, r5 #2): se ignora y gana la regla automática', async () => {
+        prismaMock.venue.findUnique.mockResolvedValue(ligada(2))
+        pagos(1, 2)
+        await executeSeatReconciliation('venue_1')
+        expect(deactivatedIds()).toEqual(['a'])
+        // Igual se limpia: no vuelve a esperar.
+        expect(prismaMock.venue.update).toHaveBeenCalledWith({ where: { id: 'venue_1' }, data: { pendingSeatReconciliation: null } })
+      })
+
+      it('Codex r6 #1: un prepago acortado por el SUPERADMIN y otro pago después (aunque termine antes): se ignora', async () => {
+        prismaMock.venue.findUnique.mockResolvedValue(ligada(2))
+        pagos(2, 1)
+        await executeSeatReconciliation('venue_1')
+        expect(deactivatedIds()).toEqual(['a'])
+      })
+
+      it('Codex r5 #1: otra compra de plan rechazada (su contrato existe, pero sin factura pagada): su elección vale', async () => {
+        prismaMock.venue.findUnique.mockResolvedValue(ligada(2))
+        pagos(1, 1) // la rechazada no tiene factura pagada: el conteo de la base no la ve
+        await executeSeatReconciliation('venue_1')
+        expect(deactivatedIds()).toEqual(['b'])
+      })
+
+      it('una elección sin liga (la bajada clásica de hoy) no pregunta nada y se aplica como hoy', async () => {
+        prismaMock.venue.findUnique.mockResolvedValue(pendingWith(['o', 'a']))
+        await executeSeatReconciliation('venue_1')
+        expect(deactivatedIds()).toEqual(['b'])
+        expect(conteoDePeriodos()).toBeUndefined()
+      })
     })
 
     it('🔴 the plan is read again under the locks: a paid plan confirmed while the downgrade waited cuts nobody (Codex p2 #4)', async () => {

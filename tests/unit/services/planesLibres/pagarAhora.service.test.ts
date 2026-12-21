@@ -378,6 +378,33 @@ describe('«Pagar ahora» en los 3 días (E8)', () => {
     expect(auditoria()).toHaveLength(1)
   })
 
+  it('B2-S2 (Codex d3 plan r3 H1): al recargar con la misma llave, la misma compra aunque ya se cobró y el plan quedó cubierto', async () => {
+    s.invRetrieve.mockImplementation(async (id: string) => factura(id, { status: 'void' }))
+    const primero = await pagarAhora(VENUE, STAFF, 'llave-recarga-1')
+    // Se cobró: el plan ya está cubierto (el plazo de «Pagar ahora» contestaría 409 PLAN_CUBIERTO a una llave nueva).
+    mockFin.mockResolvedValue(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000))
+    await expect(pagarAhora(VENUE, STAFF, 'llave-recarga-1')).resolves.toEqual(primero)
+    await expect(pagarAhora(VENUE, STAFF, 'llave-nueva-2')).rejects.toMatchObject({ statusCode: 409 })
+  })
+
+  it('Codex b2-s2 r1 #6: el otro toque con la misma llave cobró mientras éste revisaba el plazo → la compra del otro, no 409', async () => {
+    const otra = {
+      ...automatica(),
+      id: 'hp_otro_2',
+      status: 'ACCEPTED',
+      cobroSinLaDuena: false,
+      clientKey: 'llave-carrera-2',
+      createdAt: new Date(),
+    }
+    // Éste busca la llave antes de que el otro la guarde; entre tanto el otro cobra y el plan queda cubierto.
+    ;(prismaMock.hybridPurchase.findUnique as jest.Mock).mockImplementationOnce(async () => {
+      compras.push(otra)
+      mockFin.mockResolvedValue(new Date(Date.now() + 30 * DIA))
+      return null
+    })
+    await expect(pagarAhora(VENUE, STAFF, 'llave-carrera-2')).resolves.toEqual({ tipo: 'COMPRA', quoteId: 'hp_otro_2', quoteHash: HASH })
+  })
+
   it('doble toque A LA VEZ: el otro aceptó con la misma llave mientras éste cotizaba → la compra del otro', async () => {
     compras = [automatica({ status: 'EXPIRED' })]
     mockAccept.mockImplementationOnce(async () => {

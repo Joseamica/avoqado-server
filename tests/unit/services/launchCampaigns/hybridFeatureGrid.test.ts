@@ -338,9 +338,19 @@ describe('coherencia #7: la cuadrícula con los planes de la v2', () => {
         },
         PRO: pro,
       })
-      // Si el estado no se puede leer, el precio público, sin `suVersion` (sólo se muestra).
+      expect(grid).not.toHaveProperty('versionesCompletas')
+      // B2-S2 (Codex d3 plan r3 H5): su versión sin la lista anual (o que no se lee) no se calla: `versionesCompletas: false`.
+      mockListas.mockImplementation(async (n: number) => (n === 3 ? { BASICO_2: 'pub_basico_v3' } : null))
+      const sinAnual = await getHybridFeatureGrid('venue')
+      expect(sinAnual.versionesCompletas).toBe(false)
+      expect(sinAnual.planesDeLaOferta?.['BASICO_2:YEARLY']).toEqual(anual)
+      mockListas.mockResolvedValue(null)
+      expect((await getHybridFeatureGrid('venue')).versionesCompletas).toBe(false)
+      // Si el estado no se puede leer, el precio público, sin `suVersion` (sólo se muestra), y lo dice.
       mockEstado.mockRejectedValue(new Error('LECTURA_INCOMPLETA'))
-      expect((await getHybridFeatureGrid('venue')).planesDeLaOferta).toEqual({ BASICO_2: basico, 'BASICO_2:YEARLY': anual, PRO: pro })
+      const sinEstado = await getHybridFeatureGrid('venue')
+      expect(sinEstado.planesDeLaOferta).toEqual({ BASICO_2: basico, 'BASICO_2:YEARLY': anual, PRO: pro })
+      expect(sinEstado.versionesCompletas).toBe(false)
     } finally {
       mockListos = false
     }
@@ -387,6 +397,8 @@ describe('coherencia #7: la cuadrícula con los planes de la v2', () => {
     const suya = (publicationId: string, price: number) => ({
       ...view(publicationId, price, { kind: 'PLAN', name: 'Básico', includedFeatureCodes: ['LOYALTY_PROGRAM'] }),
       fueraDeVenta: true,
+      // B2-S2: su lista también dice su tope (el de su publicación).
+      usuarios: 3,
       suVersion: { ofertaNumero: 3, publicationId, price, includedFeatureCodes: ['LOYALTY_PROGRAM'], usuarios: 3 },
     })
 
@@ -593,6 +605,8 @@ describe('bestOffersByProduct', () => {
       expect(r.list.get('PLAN:PRO')).toMatchObject({ publicationId: 'pub_pro_v2' })
       expect(r.best.has('PLAN:PREMIUM')).toBe(false)
       expect([...r.planes!.keys()].sort()).toEqual(['PLAN:BASICO_2', 'PLAN:PRO', 'PLAN:PRO:YEARLY'])
+      // B2-S2 (Codex d3 plan r2 H5): el tope público, el mismo que da la compra (`topeDelPlanV2`: null = sin tope).
+      expect(r.planes!.get('PLAN:BASICO_2')).toMatchObject({ usuarios: null })
       expect(textoDeLaConsulta(0)).not.toContain("'planId' IS NULL")
       const productos = valoresDeLaConsulta(0).find(v => Array.isArray(v)) as string[]
       expect(productos).toEqual(expect.arrayContaining(['PLAN:BASICO_2', 'PLAN:BASICO_2:YEARLY', 'PLAN:PRO:YEARLY']))

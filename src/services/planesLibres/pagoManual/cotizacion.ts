@@ -226,6 +226,22 @@ export async function ofertaDeLaTitular(
   return (await titularHibridaEnGracia(db, venueId, planId, ahora))?.ofertaNumero ?? null
 }
 
+/**
+ * B2-S2 (Codex d3 plan r2 H9, r3 H9): el motivo de «Pagar por transferencia», con UNA regla del SERVIDOR (la pantalla ya no lo elige):
+ * - RENOVAR si es titular de ese plan (`ofertaDeLaTitular`): conserva el precio de su versión aunque la vigente cambió (R19, R26);
+ * - CAMBIO si manda un PREPAGO local de OTRO plan (spec §3.3: «Cambiar a Pro» con prepago);
+ * - NUEVO en lo demás (Gratis, prueba o cortesía de otro plan: empieza con la confirmación, como la tarjeta desde la prueba).
+ */
+export async function motivoDeLaTransferencia(db: Db, venueId: string, planId: string, ahora: Date): Promise<Cotizacion['motivo']> {
+  if ((await ofertaDeLaTitular(db, venueId, planId, ahora)) !== null) return 'RENOVAR'
+  const manda = await planQueManda(venueId, ahora, db)
+  // Codex b2-s2 r1 #3: CAMBIO sólo con días que cambiar (spec §3.3); en sus 3 días ya no quedan y es una compra NUEVA.
+  const conDias = !!manda.finDelContrato && manda.finDelContrato > ahora
+  return manda.fuente === 'LOCAL' && manda.tipo === 'PREPAGO' && !!manda.contratoId && manda.planId !== planId && conDias
+    ? 'CAMBIO'
+    : 'NUEVO'
+}
+
 /** NUEVO/RENOVAR: los meses de su opción en el calendario UTC (31-ene + 1 mes = 28-feb); CAMBIO: sus días. */
 export function coberturaDe(c: Cotizacion, inicio: Date): { startsAt: Date; endsAt: Date } {
   if (c.cambio) return { startsAt: inicio, endsAt: new Date(inicio.getTime() + c.cambio.dias * DIA) }

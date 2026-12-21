@@ -16,6 +16,7 @@
  *
  * Stripe nunca dentro de una transacción ni con un candado tomado; cada cambio deja su ActivityLog.
  */
+import { guardarQuienSeQueda } from '@/services/dashboard/seatReconciliation.service'
 import type { CobroAlVencer, Prisma, PrismaClient } from '@prisma/client'
 import type Stripe from 'stripe'
 import prisma from '@/utils/prismaClient'
@@ -34,6 +35,7 @@ import { cancelHybridContract } from '@/services/launchCampaigns/hybridManagemen
 import { cerrarCompraDeApunte } from '@/services/launchCampaigns/hybridProvision.service'
 import { listasDeLaVersion, MENSAJE_COMPRA_DE_PLAN_APAGADA, sigueViva } from '../compraDePlan.service'
 import { ofertaDelContrato } from '../pagoManual/cotizacion'
+import { pagosDelNegocio } from '../contratoLocal.service'
 import {
   cobroEnCursoSiVencio,
   esDeEsteCiclo,
@@ -145,7 +147,7 @@ export async function prepararTarjeta(
   venueId: string,
   staffId: string,
   i: { planId: string; intervalo: Intervalo },
-): Promise<{ clientSecret: string; importeCents: number; revisionDeTarjeta: number }> {
+): Promise<{ clientSecret: string; importeCents: number; revisionDeTarjeta: number; seCobraEl: string | null }> {
   if (!PLANES_LIBRES_LISTOS) throw apagado()
   const ahora = new Date()
   const { manda, alFin, obligacion } = await estadoDelPlan(venueId, ahora)
@@ -189,7 +191,9 @@ export async function prepararTarjeta(
     ofertaNumero: String(numero),
     ...(apunte ? { apunteId: apunte.id, apunteRevision: String(apunte.revision) } : {}),
   })
-  return { clientSecret, importeCents, revisionDeTarjeta }
+  // B2-S2 (Codex d3 plan r2 H4): cuándo se cobra, para que la dueña lo confirme antes de poner la tarjeta (el mismo día que «Tu plan»).
+  const seCobraEl = (await fechaDelCobro(venueId, ahora))?.toISOString() ?? null
+  return { clientSecret, importeCents, revisionDeTarjeta, seCobraEl }
 }
 
 /**
@@ -364,8 +368,18 @@ type Camino =
   | { tipo: 'NADA' }
 
 /** «Quitar tarjeta» (E7): siempre sube la revisión, aunque no haya apunte (R37); el camino se elige dentro del candado (R12). */
-export async function quitarTarjeta(venueId: string, staffId: string): Promise<{ mensaje: string; quitada: boolean }> {
+export async function quitarTarjeta(
+  venueId: string,
+  staffId: string,
+  c: { obligacionId?: string; revision?: number; keepStaffVenueIds?: string[] } = {},
+): Promise<{ mensaje: string; quitada: boolean }> {
   const ahora = new Date()
+  // B2-S2 (Codex d3 plan r1 #2, r3 H3): con `obligacionId` y `revision`, sólo se quita la obligación que vio la dueña; se compara con la
+  // del CAMINO elegido, antes de escribir nada. Sin ellos, como antes (apps y MCP viejos).
+  const laQueVio = (id: string | null | undefined, revision: number | null | undefined) => {
+    if (c.obligacionId !== undefined && (c.obligacionId !== id || c.revision !== revision))
+      throw new ConflictError('Tu tarjeta o tu plan cambiaron después. Revisa tu plan y vuelve a intentarlo.', 'CONFIRMACION_VIEJA')
+  }
   const { camino, fin, zona } = await conLosCandados(venueId, async tx => {
     const venue = await tx.venue.update({
       where: { id: venueId },
@@ -394,17 +408,28 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
     if (purchaseId) {
       const apunteId = abierta?.cobroAlVencerId ?? vivo?.id ?? fallo?.id ?? null
       const apunte = apunteId ? await tx.cobroAlVencer.findFirst({ where: { id: apunteId, venueId } }) : null
+      laQueVio(apunte?.id, apunte?.revision)
       camino = { tipo: 'COMPRA', purchaseId, apunteId, tarjeta: apunte?.stripePaymentMethodId ?? null }
     } else if (vivo ?? fallo) {
       const apunte = (vivo ?? fallo)!
+      laQueVio(apunte.id, apunte.revision)
       await tx.cobroAlVencer.update({ where: { id: apunte.id }, data: { estado: 'QUITADO', revision: { increment: 1 } } })
       camino = { tipo: 'APUNTE', tarjeta: apunte.stripePaymentMethodId }
     } else {
+      // Codex b2-s2 r1 #2: una ya cortada en sus 3 días (su `CANCEL_AT_CUT` observado) ya no cobra, como en `planQueManda`: un segundo
+      // toque no la vuelve a cortar ni guarda otra selección.
       const contrato = await tx.hybridContract.findFirst({
-        where: { venueId, planId: { not: null }, endedAt: null, cancelAt: null },
+        where: {
+          venueId,
+          planId: { not: null },
+          endedAt: null,
+          cancelAt: null,
+          purchase: { operations: { none: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' } } },
+        },
         select: { id: true, revision: true, purchaseId: true, stripeSubscriptionId: true, paidThrough: true },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       })
+      laQueVio(contrato?.id, contrato?.revision)
       // Su periodo ya terminó (la renovación no se cobró): `cancelHybridContract` no la cubre (HYBRID_RENEWAL_PENDING); se cierra como
       // en el corte (E9, spec ~328).
       camino = !contrato
@@ -418,6 +443,17 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
             }
           : { tipo: 'CONTRATO', contractId: contrato.id, revision: contrato.revision }
     }
+    // B2-S2 (Codex d3 plan r3 H7, spec §3.3): «quién se queda» al pasar a Gratis, para el recorte al perder el plan, con cuántos pagos
+    // llevaba el negocio al elegir: el recorte la ignora si ella pagó otra vez, así que no se deshace aunque la cancelación falle o se
+    // pierda su respuesta (dirección b2-s2 r3, Codex r4 a r6). Una selección inválida es un 400 y no se quita nada.
+    if (c.keepStaffVenueIds?.length && camino.tipo !== 'NADA')
+      await guardarQuienSeQueda(
+        tx,
+        venueId,
+        c.keepStaffVenueIds,
+        fin && new Date(fin.getTime() + GRACIA_DIAS * DIA_MS),
+        await pagosDelNegocio(tx, venueId),
+      )
     await writeLegacyActivityAuditTx(tx, {
       staffId,
       venueId,
@@ -438,6 +474,7 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
   const noVolveremos = finDeGracia
     ? `Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el ${f(finDeGracia)}`
     : 'Listo. No volveremos a intentar el cobro'
+  const planSigue = () => ({ mensaje: YA_SE_HABIA_COBRADO, quitada: false })
   // Con el fin ya pasado está en sus 3 días: la fecha que se enseña es la del fin de la gracia, nunca una que ya pasó.
   const enLaGracia = !!fin && fin <= ahora
 
@@ -452,7 +489,7 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
   if (camino.tipo === 'COMPRA') {
     const resultado = await cerrarCompraDeApunte(venueId, camino.purchaseId, staffId)
     if (resultado === 'EN_PROCESO') throw cobrandoTuPlan()
-    if (resultado === 'ENTREGADA') return { mensaje: YA_SE_HABIA_COBRADO, quitada: false }
+    if (resultado === 'ENTREGADA') return planSigue()
     if (camino.apunteId) {
       const { count } = await prisma.cobroAlVencer.updateMany({
         where: { id: camino.apunteId, venueId, estado: { in: [...VIVOS, 'FALLO'] } },
@@ -476,7 +513,7 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
     const { cerrarLaSuscripcion } = await import('../barrido.service')
     const resultado = await cerrarLaSuscripcion(venueId, camino)
     if (resultado === 'EN_PROCESO') throw cobrandoTuPlan()
-    if (resultado === 'ENTREGADA') return { mensaje: YA_SE_HABIA_COBRADO, quitada: false }
+    if (resultado === 'ENTREGADA') return planSigue()
     void logAction({
       staffId,
       venueId,
@@ -500,6 +537,25 @@ export async function quitarTarjeta(venueId: string, staffId: string): Promise<{
 }
 
 /**
+ * La lista de `intervalo` de la MISMA versión que guardó el apunte (Codex b1e r1 #3: nunca «una que liste su publicación», que puede ser una
+ * más nueva que reusó la mensual y cambió el anual) y su importe con IVA; null si esa versión ya no tiene la lista del apunte o no tiene la
+ * del otro intervalo. La cobra `cambiarIntervalo` y la enseña «Tu plan» en `pagaDoce` (B2-S2): la misma cuenta.
+ */
+export async function listaDelApunte(
+  db: Db,
+  apunte: Pick<CobroAlVencer, 'ofertaNumero' | 'planId' | 'intervalo' | 'publicationId'>,
+  intervalo: Intervalo,
+): Promise<{ publicationId: string; importeCents: number } | null> {
+  const numero = apunte.ofertaNumero
+  const ids = numero ? await listasDeLaVersion(db, numero) : null
+  const publicationId = ids?.[claveDeLaLista(apunte.planId, intervalo)]
+  if (!numero || ids?.[claveDeLaLista(apunte.planId, apunte.intervalo as Intervalo)] !== apunte.publicationId) return null
+  if (typeof publicationId !== 'string') return null
+  const plan = planDePagoDe((await ofertaPorNumero(numero, db)).definition, apunte.planId)
+  return { publicationId, importeCents: plan[intervalo === 'YEARLY' ? 'annual' : 'monthly'].grossCents }
+}
+
+/**
  * «Paga 12 meses» (o cada mes) con prueba o prepago (R34): el apunte PENDIENTE pasa al otro intervalo en su misma fila (la publicación
  * de ese intervalo, su importe y `revision + 1`), con la misma tarjeta y el mismo SetupIntent. Sube la revisión del negocio.
  * Ola r6 (C, Codex b1e r4 #3): sólo el apunte y la revisión que vio la dueña (como «Cambiar tarjeta»); si no, 409 y nada cambia.
@@ -520,16 +576,9 @@ export async function cambiarIntervalo(
     const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
     const fin = await fechaDelCobro(venueId, ahora, tx)
     if (apunte.intervalo === intervalo) return { apunte, mensaje: mensajeDeCobro(fin, venue?.timezone ?? null) }
-    // La otra lista de la MISMA versión que guardó el apunte (Codex b1e r1 #3): nunca «una que liste su publicación», que puede ser una
-    // más nueva que reusó la mensual y cambió el anual.
-    const numero = apunte.ofertaNumero
-    const ids = numero ? await listasDeLaVersion(tx, numero) : null
-    const publicationId = ids?.[claveDeLaLista(apunte.planId, intervalo)]
-    if (!numero || ids?.[claveDeLaLista(apunte.planId, apunte.intervalo as Intervalo)] !== apunte.publicationId)
-      throw planNoDisponible(apunte.planId)
-    if (typeof publicationId !== 'string') throw planNoDisponible(apunte.planId)
-    const plan = planDePagoDe((await ofertaPorNumero(numero, tx)).definition, apunte.planId)
-    const importeCents = plan[intervalo === 'YEARLY' ? 'annual' : 'monthly'].grossCents
+    const lista = await listaDelApunte(tx, apunte, intervalo)
+    if (!lista) throw planNoDisponible(apunte.planId)
+    const { publicationId, importeCents } = lista
     const nuevo = await tx.cobroAlVencer.update({
       where: { id: apunte.id },
       data: { intervalo, publicationId, importeCents, revision: { increment: 1 } },

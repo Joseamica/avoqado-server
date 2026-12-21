@@ -39,9 +39,12 @@ function parse<T extends z.ZodTypeAny>(schema: T, input: unknown, codigo = 'TRAN
 const cuerpoDeInstruir = z
   .object(
     {
-      motivo: z.enum(['NUEVO', 'RENOVAR', 'CAMBIO'], {
-        errorMap: () => ({ message: 'Elige si es un plan nuevo, una renovación o un cambio.' }),
-      }),
+      // B2-S2: lo decide el SERVIDOR (`motivoDeLaTransferencia`); se acepta y se ignora para quien todavía lo manda.
+      motivo: z
+        .enum(['NUEVO', 'RENOVAR', 'CAMBIO'], {
+          errorMap: () => ({ message: 'Elige si es un plan nuevo, una renovación o un cambio.' }),
+        })
+        .optional(),
       planId: z.string({ errorMap }).trim().min(1, 'Elige un plan.').max(24, 'Ese plan no existe.'),
       opcion: z.enum(['MES', 'TRES_MESES', 'ANIO'], { errorMap: () => ({ message: 'Elige 1, 3 o 12 meses.' }) }).optional(),
       ligaToken: z
@@ -101,16 +104,18 @@ export const intentos = asyncHandler(async (req, res) => {
   res.json({ success: true, data: await misIntentos(req.params.venueId) })
 })
 
-/** `POST /venues/:venueId/plan/transferencia/aviso` — «Ya te pagué» (multipart `comprobante`). */
+/**
+ * `POST /venues/:venueId/plan/transferencia/aviso` — «Ya te pagué» (multipart `comprobante`). Sin archivo sólo recupera el aviso de esa
+ * llave (B2-S2): si no lo hay, 400 `COMPROBANTE_REQUERIDO`.
+ */
 export const avisar = asyncHandler(async (req, res) => {
-  if (!req.file) throw new BadRequestError('Sube tu comprobante.', 'COMPROBANTE_INVALIDO')
   const crudo: Record<string, unknown> = { ...(req.body ?? {}) }
   if (typeof crudo.montoCents === 'string' && /^\d+$/.test(crudo.montoCents)) crudo.montoCents = Number(crudo.montoCents)
   if (crudo.intentoId === undefined || crudo.intentoId === '') crudo.intentoId = null
   const cuerpo = parse(cuerpoDeAviso, crudo)
   const r = await avisarPago(req.params.venueId, req.authContext!.userId, {
     ...cuerpo,
-    archivo: { buffer: req.file.buffer, mimeType: req.file.mimetype },
+    ...(req.file ? { archivo: { buffer: req.file.buffer, mimeType: req.file.mimetype } } : {}),
   })
   res.status(201).json({ success: true, data: r })
 })
@@ -192,8 +197,26 @@ export const confirmarTarjetaDelPlan = asyncHandler(async (req, res) => {
 })
 
 /** `DELETE /venues/:venueId/plan/tarjeta` — E4, «Quitar tarjeta». Sin cuerpo. */
+// B2-S2 (Codex d3 plan r1 #2, r3 H3, H7): la obligación que vio la dueña (id y revisión, juntos) y, al pasar a Gratis, quién se queda.
+// Todo opcional: sin cuerpo, como antes (apps y MCP viejos).
+const cuerpoDeQuitar = z
+  .object(
+    {
+      obligacionId: z.string({ errorMap }).trim().min(1, 'Revisa tu plan.').max(40, 'Revisa tu plan.').optional(),
+      revision: z.number({ errorMap }).int('Revisa tu plan.').nonnegative('Revisa tu plan.').optional(),
+      keepStaffVenueIds: z
+        .array(z.string({ errorMap }).min(1, 'Falta el identificador de una persona.'), { errorMap })
+        .max(500, 'Elige a lo más 500 personas.')
+        .optional(),
+    },
+    { errorMap },
+  )
+  .strict(NO_ADMITIDO)
+  .refine(c => (c.obligacionId === undefined) === (c.revision === undefined), { message: 'Revisa tu plan.' })
+
 export const quitarTarjetaDelPlan = asyncHandler(async (req, res) => {
-  res.status(200).json({ success: true, data: await quitarTarjeta(req.params.venueId, req.authContext!.userId) })
+  const cuerpo = parse(cuerpoDeQuitar, req.body ?? {}, 'TARJETA_INVALIDA')
+  res.status(200).json({ success: true, data: await quitarTarjeta(req.params.venueId, req.authContext!.userId, cuerpo) })
 })
 
 /** `POST /venues/:venueId/plan/tarjeta/intervalo` — E4, «Paga 12 meses» (o cada mes) con la tarjeta ya guardada. */

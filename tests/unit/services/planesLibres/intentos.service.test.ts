@@ -22,6 +22,7 @@ jest.mock('@/services/planesLibres/pagoManual/cotizacion', () => ({
   ...jest.requireActual('@/services/planesLibres/pagoManual/cotizacion'),
   cotizar: jest.fn(),
   finPagado: jest.fn(),
+  motivoDeLaTransferencia: jest.fn(),
 }))
 const mockInventario = jest.fn()
 jest.mock('@/services/access/inventarioDeObligaciones', () => ({ inventarioDeObligaciones: (...a: unknown[]) => mockInventario(...a) }))
@@ -44,7 +45,7 @@ import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import { registroEstrenado } from '@/services/depositos/depositos.service'
 import emailService from '@/services/email.service'
-import { cotizar, finPagado, type Cotizacion } from '@/services/planesLibres/pagoManual/cotizacion'
+import { cotizar, finPagado, motivoDeLaTransferencia, type Cotizacion } from '@/services/planesLibres/pagoManual/cotizacion'
 import {
   avisarPago,
   instruirTransferencia,
@@ -279,6 +280,7 @@ beforeEach(() => {
   process.env.SPEI_RECIPIENT_BANK = CUENTA.banco
   jest.mocked(ofertaVigente).mockResolvedValue({ number: 7, versionId: 'cver', definition: definicionV2DePrueba(), respaldo: false })
   jest.mocked(cotizar).mockResolvedValue(COTIZACION)
+  jest.mocked(motivoDeLaTransferencia).mockResolvedValue('NUEVO')
   jest.mocked(finPagado).mockResolvedValue(null)
   jest.mocked(registroEstrenado).mockResolvedValue({ estrenadoEn: new Date('2027-01-01T00:00:00Z') })
   jest.mocked(getDestinatariosDelAlta).mockResolvedValue(['equipo@example.com'])
@@ -296,6 +298,15 @@ afterAll(() => {
 })
 
 describe('instruirTransferencia', () => {
+  it('B2-S2 (Codex d3 plan r3 H9): cotiza con el motivo que decide el SERVIDOR, no con el que manda la pantalla (ni sin él)', async () => {
+    jest.mocked(motivoDeLaTransferencia).mockResolvedValue('RENOVAR')
+    await instruir({ motivo: 'NUEVO' })
+    expect(motivoDeLaTransferencia).toHaveBeenCalledWith(expect.anything(), VENUE, 'PRO', expect.any(Date))
+    expect(jest.mocked(cotizar).mock.calls.at(-1)![2]).toMatchObject({ motivo: 'RENOVAR', planId: 'PRO', opcion: 'MES' })
+    await instruirTransferencia(VENUE, STAFF, { planId: 'PRO', opcion: 'MES' })
+    expect(jest.mocked(cotizar).mock.calls.at(-1)![2]).toMatchObject({ motivo: 'RENOVAR' })
+  })
+
   it('guarda la cotización de C3 con su importe, la selección y un folio; da la cuenta y la nota exacta', async () => {
     const r = await instruir({ keepStaffVenueIds: [DUENA_SV, MESERO_SV] })
 
@@ -323,7 +334,9 @@ describe('instruirTransferencia', () => {
   it('un CAMBIO guarda su contrato de origen', async () => {
     const cambio = { ...COTIZACION, motivo: 'CAMBIO' as const, opcion: null, cambio: { ...CAMBIO_DE_PRUEBA } }
     jest.mocked(cotizar).mockResolvedValue(cambio)
-    const r = await instruir({ motivo: 'CAMBIO', opcion: undefined })
+    // B2-S2: el CAMBIO lo decide el SERVIDOR (manda un prepago de otro plan).
+    jest.mocked(motivoDeLaTransferencia).mockResolvedValue('CAMBIO')
+    const r = await instruir({ motivo: undefined, opcion: undefined })
     expect(r.intento).toMatchObject({ motivo: 'CAMBIO', origenContratoId: 'ccontrato0000000000000001', cotizacion: cambio })
   })
 
@@ -553,6 +566,21 @@ describe('avisarPago', () => {
     expect(intentos.find(i => i.id === ajeno.id)).toMatchObject({ estado: 'INSTRUIDO', revision: 1 })
   })
 
+  it('B2-S2 (Codex d3 plan r2 H2): al recargar, la misma llave SIN archivo devuelve el aviso guardado; sin aviso, 400 COMPROBANTE_REQUERIDO', async () => {
+    const intento = sembrar({ cotizacion: COTIZACION, importeCents: COTIZACION.importeCents })
+    await expect(avisarPago(VENUE, STAFF, aviso({ intentoId: intento.id, archivo: undefined }))).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'COMPROBANTE_REQUERIDO',
+    })
+    expect(mockGuardar).not.toHaveBeenCalled()
+    expect(comprobantes).toHaveLength(0)
+    const a = await avisarPago(VENUE, STAFF, aviso({ intentoId: intento.id }))
+    const b = await avisarPago(VENUE, STAFF, aviso({ intentoId: intento.id, archivo: undefined }))
+    expect(b).toEqual(a)
+    expect(comprobantes).toHaveLength(1)
+    expect(mockGuardar).toHaveBeenCalledTimes(1)
+  })
+
   it('la misma clientKey una después de otra: un comprobante, un archivo y un correo; responde lo ya guardado', async () => {
     const intento = sembrar({ cotizacion: COTIZACION, importeCents: COTIZACION.importeCents })
     const a = await avisarPago(VENUE, STAFF, aviso({ intentoId: intento.id }))
@@ -748,6 +776,20 @@ describe('misIntentos', () => {
     })
     expect(mockInventario).not.toHaveBeenCalled()
     expect(jest.mocked((prismaMock as any).intentoDePago.findMany).mock.calls[0][0].take).toBeLessThanOrEqual(100)
+  })
+
+  it('B2-S2 (Codex d3 plan r3 H10): cada instrucción dice su opción (o los días de un cambio) y, si está INSTRUIDA, hasta cuándo se ve', async () => {
+    const mes = sembrar({ cotizacion: COTIZACION, importeCents: COTIZACION.importeCents, createdAt: hace(1) })
+    const cambio = { ...COTIZACION, motivo: 'CAMBIO' as const, opcion: null, cambio: { ...CAMBIO_DE_PRUEBA } }
+    const deCambio = sembrar({ motivo: 'CAMBIO', cotizacion: cambio, importeCents: cambio.importeCents, createdAt: hace(2) })
+    const avisado = sembrar({ estado: 'AVISADO', cotizacion: COTIZACION, importeCents: COTIZACION.importeCents, createdAt: hace(3) })
+    const r = await misIntentos(VENUE)
+    const de = (id: string) => r.intentos.find(i => i.id === id)!
+    expect(de(mes.id)).toMatchObject({ opcion: 'MES', dias: null })
+    expect(de(mes.id).seMuestraHasta?.getTime()).toBe(mes.createdAt.getTime() + 30 * DIA)
+    expect(de(deCambio.id)).toMatchObject({ motivo: 'CAMBIO', opcion: null, dias: 42 })
+    // Un aviso ya no es una instrucción que caduca: no lleva fecha.
+    expect(de(avisado.id)).toMatchObject({ opcion: 'MES', seMuestraHasta: null })
   })
 
   it('(#3) un AVISADO nunca se cae de la lista, aunque su instrucción tenga más de 90 días', async () => {

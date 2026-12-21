@@ -18,7 +18,9 @@ const REVISADOS: Record<string, { veces: number; porque: 'marca' | 'soloPlanesLi
   'services/access/basePlan.service.ts': { veces: 1, porque: 'marca' },
   'services/access/seatCap.service.ts': { veces: 2, porque: 'marca' },
   'services/access/autorizarObligacionNueva.ts': { veces: 1, porque: 'marca' },
-  // C1: la selección del contrato LOCAL que dio el tope (r9 #6), que sólo existe con la marca.
+  // C1: la selección del contrato LOCAL que dio el tope (r9 #6), que sólo existe con la marca. (`laEleccionSigueVigente` lee lo pagado
+  // con `pagadoHastaDelNegocio`, de planesLibres/, sólo con una elección `ligadaA`, que escribe únicamente «Quitar tarjeta» de planes
+  // libres: la bajada clásica sale antes de consultar.)
   'services/dashboard/seatReconciliation.service.ts': { veces: 2, porque: 'marca' },
   // C1 (r14 #1): cotizar y aceptar no venden una suelta que un prepago ya pagado trae (r19 #2).
   'services/launchCampaigns/hybridPurchase.service.ts': { veces: 2, porque: 'marca' },

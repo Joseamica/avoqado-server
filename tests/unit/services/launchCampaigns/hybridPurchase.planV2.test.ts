@@ -50,7 +50,11 @@ jest.mock('@/services/stripe.service', () => ({
 const autorizar = jest.fn()
 jest.mock('@/services/access/autorizarObligacionNueva', () => ({ autorizarObligacionNueva: (...a: unknown[]) => autorizar(...a) }))
 const keepCheck = jest.fn()
-jest.mock('@/services/dashboard/seatReconciliation.service', () => ({ assertKeepSelection: (...a: unknown[]) => keepCheck(...a) }))
+const mockVistaDeAsientos = jest.fn()
+jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
+  assertKeepSelection: (...a: unknown[]) => keepCheck(...a),
+  getDowngradePreview: (...a: unknown[]) => mockVistaDeAsientos(...a),
+}))
 const creditSource = jest.fn()
 jest.mock('@/services/launchCampaigns/hybridSources', () => ({ readHybridCreditSource: (...a: unknown[]) => creditSource(...a) }))
 const mockVigente = jest.fn()
@@ -62,7 +66,7 @@ import { Prisma } from '@prisma/client'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { acceptHybridQuote, createHybridQuote } from '@/services/launchCampaigns/hybridPurchase.service'
 import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
-import { cotizarPlan } from '@/services/planesLibres/compraDePlan.service'
+import { cotizarPlan, quienSeQuedaAlComprar } from '@/services/planesLibres/compraDePlan.service'
 import { definicionV2DePrueba, punteroA } from '@tests/__helpers__/planOfferFixtures'
 
 const now = Date.now()
@@ -245,6 +249,27 @@ function bajoLaRegla(entre: () => void = () => undefined) {
 const aceptar = (purchase: { quoteHash: string }, opciones?: Parameters<typeof acceptHybridQuote>[4], clientKey = 'clave-intento-1') =>
   acceptHybridQuote('venue', 'staff', 'quote', { quoteHash: purchase.quoteHash, clientKey }, opciones)
 const lineaCotizada = (quote: any) => quote.quote.lines[0].publicationId
+
+describe('B2-S2 · quién se queda al comprar un plan v2 (Codex d3 plan r2 H8)', () => {
+  it('la titular de BASICO_2 v3 ve el tope de SU publicación (3), no el de la vigente (5); un plan sin tope no pide elegir', async () => {
+    pointer.mockResolvedValue(conPlan(BASICO_2, 'EN_VENTA', 5))
+    mandaLocal('PREPAGO', 'BASICO_2', 'Básico', 3)
+    // La v5 subió Básico a 5 usuarios; la v3 de su contrato sigue en 3.
+    prismaMock.hybridOfferPublication.findMany.mockImplementation(async ({ where }: any) =>
+      PUBLICACIONES.filter(p => where.id.in.includes(p.id)).map(p =>
+        p.id === B2_V5 ? { ...p, definition: { ...(p.definition as object), usuarios: 5 } } : p,
+      ),
+    )
+    const vista = mockVistaDeAsientos.mockResolvedValue({ required: false, cap: 0, currentActive: 0, keepMax: 0, staff: [] })
+    await quienSeQuedaAlComprar('venue', { planId: 'BASICO_2', intervalo: 'MONTHLY' })
+    expect(vista).toHaveBeenLastCalledWith('venue', 3)
+    mockManda.mockResolvedValue(NINGUNO)
+    await quienSeQuedaAlComprar('venue', { planId: 'BASICO_2', intervalo: 'MONTHLY' })
+    expect(vista).toHaveBeenLastCalledWith('venue', 5)
+    await quienSeQuedaAlComprar('venue', { planId: 'PRO', intervalo: 'MONTHLY' })
+    expect(vista).toHaveBeenLastCalledWith('venue', null)
+  })
+})
 
 describe('E2 · cotizar un plan v2 con tarjeta', () => {
   it('titular de BASICO_2 v3 cotiza la publicación de la v3 aunque la vigente sea la v5', async () => {
@@ -458,12 +483,16 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
     }
     const deja = () => REPARTO_V1.PRO.filter(c => !PORPLAN.BASICO_2.includes(c))
 
-    it('sin confirmar: 400 HYBRID_PARTIAL_ABSORPTION, como hoy', async () => {
+    it('sin confirmar: 400 HYBRID_PARTIAL_ABSORPTION, como hoy, con los códigos que dejaría (B2-S2) para confirmarlos', async () => {
       desdePro()
       await expect(cotizarPlan('venue', 'staff', { planId: 'BASICO_2', intervalo: 'MONTHLY' })).rejects.toMatchObject({
         statusCode: 400,
         code: 'HYBRID_PARTIAL_ABSORPTION',
+        details: { featureCodes: [...deja()].sort() },
       })
+      // Con esos mismos códigos, la cotización pasa (el DASHBOARD recotiza con ellos tras «Dejarás: …»).
+      const quote = await cotizarPlan('venue', 'staff', { planId: 'BASICO_2', intervalo: 'MONTHLY', dropFeatureCodes: [...deja()].sort() })
+      expect(quote.quote).toMatchObject({ droppedFeatureCodes: [...deja()].sort() })
     })
 
     it('confirmando lo que deja: se cotiza, reemplaza su suscripción y guarda lo que deja', async () => {

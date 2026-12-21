@@ -73,6 +73,11 @@ const mockCancelar = jest.fn()
 jest.mock('@/services/launchCampaigns/hybridManagement.service', () => ({
   cancelHybridContract: (...a: unknown[]) => mockCancelar(...a),
 }))
+const mockGuardarQuienSeQueda = jest.fn()
+jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
+  ...jest.requireActual('@/services/dashboard/seatReconciliation.service'),
+  guardarQuienSeQueda: (...a: unknown[]) => mockGuardarQuienSeQueda(...a),
+}))
 const mockCerrarSuscripcion = jest.fn()
 jest.mock('@/services/planesLibres/barrido.service', () => ({
   cerrarLaSuscripcion: (...a: unknown[]) => mockCerrarSuscripcion(...a),
@@ -208,7 +213,8 @@ afterEach(() => jest.useRealTimers())
 
 it('con prueba vigente guarda la tarjeta y crea el apunte con el importe de la publicación', async () => {
   const r = await prepararTarjeta(VENUE, 'staff_1', { planId: 'PRO', intervalo: 'MONTHLY' })
-  expect(r).toEqual({ clientSecret: 'seti_1_secret', importeCents: 58000, revisionDeTarjeta: 5 })
+  // B2-S2 (Codex d3 plan r2 H4): también cuándo se cobra (el fin de la cadena, el de `fechaDelCobro`), para confirmarlo antes.
+  expect(r).toEqual({ clientSecret: 'seti_1_secret', importeCents: 58000, revisionDeTarjeta: 5, seCobraEl: FIN.toISOString() })
   // La publicación es la de la versión del contrato que la cubre (la 7).
   expect(prismaMock.planOfferVersion.findFirst).toHaveBeenCalledWith(
     expect.objectContaining({ where: expect.objectContaining({ number: 7 }) }),
@@ -444,6 +450,13 @@ describe('E4 · lo que se niega antes de abrir la ventana', () => {
     expect(r.quitada).toBe(true)
     expect(venue.revisionDeTarjeta).toBe(5)
     expect(mockCerrarSuscripcion).not.toHaveBeenCalled()
+    // Dirección b2-s2 r3 (Codex r6): con «quién se queda», con cuántos pagos llevaba el negocio al elegir.
+    mockGuardarQuienSeQueda.mockReset().mockResolvedValue(undefined)
+    prismaMock.contratoLocal.count.mockResolvedValue(0)
+    prismaMock.$queryRaw.mockImplementation((async (sql: any) =>
+      (Array.isArray(sql) ? sql.join('?') : String(sql)).includes('"HybridPaymentPeriod"') ? [{ n: 2 }] : []) as any)
+    await quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })
+    expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña'], expect.any(Date), 2)
   })
 })
 
@@ -479,6 +492,49 @@ describe('E9 · quitar la tarjeta en los 3 días de una suscripción v2', () => 
     expect(logAction).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'TARJETA_DEL_PLAN_SUSCRIPCION_CANCELADA', entity: 'HybridContract', entityId: 'hc_1' }),
     )
+  })
+
+  it('Codex b2-s2 r1 #2: ya cortada (su CANCEL_AT_CUT hecho), un segundo toque no la vuelve a cortar ni guarda otra selección', async () => {
+    mockGuardarQuienSeQueda.mockReset().mockResolvedValue(undefined)
+    mockCerrarSuscripcion.mockResolvedValue('CANCELADA')
+    let cortada = false
+    // Como la base: sin el contrato cuya compra ya trae su corte observado.
+    prismaMock.hybridContract.findFirst.mockImplementation((async ({ where }: any) =>
+      cortada && where?.purchase?.operations?.none?.step === 'CANCEL_AT_CUT' ? null : CONTRATO) as any)
+    await quitarTarjeta(VENUE, 'staff_1', { obligacionId: 'hc_1', revision: 3, keepStaffVenueIds: ['sv_dueña'] })
+    cortada = true
+    // La pestaña vieja repite la misma confirmación: la obligación ya no existe.
+    await expect(
+      quitarTarjeta(VENUE, 'staff_1', { obligacionId: 'hc_1', revision: 3, keepStaffVenueIds: ['sv_ana'] }),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'CONFIRMACION_VIEJA' })
+    // Sin confirmación (apps viejas): nada que quitar.
+    expect((await quitarTarjeta(VENUE, 'staff_1')).quitada).toBe(false)
+    expect(mockCerrarSuscripcion).toHaveBeenCalledTimes(1)
+    expect(mockGuardarQuienSeQueda).toHaveBeenCalledTimes(1)
+  })
+
+  it('dirección b2-s2 r3: la selección queda ligada a cuántos pagos llevaba el negocio al elegir, sin deshacer', async () => {
+    mockGuardarQuienSeQueda.mockReset().mockResolvedValue(undefined)
+    prismaMock.contratoLocal.count.mockResolvedValue(0)
+    prismaMock.$queryRaw.mockImplementation((async (sql: any) =>
+      (Array.isArray(sql) ? sql.join('?') : String(sql)).includes('"HybridPaymentPeriod"') ? [{ n: 2 }] : []) as any)
+    mockCerrarSuscripcion.mockResolvedValue('CANCELADA')
+    await quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })
+    expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña'], expect.any(Date), 2)
+  })
+
+  it('dirección b2-s2 r3: la renovación ya estaba pagada, el cobro está en proceso o Stripe falla: no se deshace nada (el recorte la ignora si hubo otro periodo pagado) y el error sigue', async () => {
+    mockGuardarQuienSeQueda.mockReset().mockResolvedValue(undefined)
+    mockCerrarSuscripcion.mockResolvedValue('ENTREGADA')
+    expect((await quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })).quitada).toBe(false)
+    mockCerrarSuscripcion.mockResolvedValue('EN_PROCESO')
+    await expect(quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })).rejects.toMatchObject({ code: 'COBRO_EN_CURSO' })
+    mockCerrarSuscripcion.mockRejectedValue(Object.assign(new Error('no cuadra'), { code: 'HYBRID_DELIVERY_UNVERIFIED' }))
+    await expect(quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_dueña'] })).rejects.toMatchObject({
+      code: 'HYBRID_DELIVERY_UNVERIFIED',
+    })
+    // Una escritura por toque, la de la transacción; ninguna después.
+    expect(mockGuardarQuienSeQueda).toHaveBeenCalledTimes(3)
   })
 
   it('la renovación ya estaba pagada: se entrega como en el barrido y el plan sigue (texto de E4)', async () => {
@@ -785,5 +841,74 @@ describe('ola E r4 · «Cambiar tarjeta» conserva lo que autorizó', () => {
     s.setupIntent.mockResolvedValue(siDe(metadatos))
     await aplicarTarjeta('seti_1', VENUE)
     expect(apuntes[1]).toEqual(expect.objectContaining({ planId: 'BASICO_2', importeCents: 49900 }))
+  })
+})
+
+describe('B2-S2 (Codex d3 plan r1 #2, r3 H3, H7) · «Quitar tarjeta» quita la obligación que vio la dueña', () => {
+  beforeEach(() => mockGuardarQuienSeQueda.mockReset().mockResolvedValue(undefined))
+  const VIEJA = { statusCode: 409, code: 'CONFIRMACION_VIEJA' }
+
+  it('APUNTE: con su id y su revisión, la quita; con otro id u otra revisión, 409 sin quitar ni desligar nada', async () => {
+    apuntes.push(apunte())
+    await expect(quitarTarjeta(VENUE, 'staff_1', { obligacionId: 'cav_otro', revision: 1 })).rejects.toMatchObject(VIEJA)
+    await expect(quitarTarjeta(VENUE, 'staff_1', { obligacionId: 'cav_1', revision: 2 })).rejects.toMatchObject(VIEJA)
+    expect(apuntes[0].estado).toBe('PENDIENTE')
+    expect(s.detach).not.toHaveBeenCalled()
+    expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
+    const r = await quitarTarjeta(VENUE, 'staff_1', { obligacionId: 'cav_1', revision: 1 })
+    expect(r.quitada).toBe(true)
+    expect(apuntes[0].estado).toBe('QUITADO')
+    // El segundo toque con la misma confirmación ya no encuentra esa obligación.
+    await expect(quitarTarjeta(VENUE, 'staff_1', { obligacionId: 'cav_1', revision: 1 })).rejects.toMatchObject(VIEJA)
+  })
+
+  it('sin confirmación, como hoy (apps y MCP viejos)', async () => {
+    apuntes.push(apunte())
+    expect((await quitarTarjeta(VENUE, 'staff_1')).quitada).toBe(true)
+  })
+
+  it('COMPRA con su factura abierta: compara SU apunte (el de la compra), no `vivo ?? fallo`', async () => {
+    apuntes.push(apunte({ estado: 'COBRANDO', purchaseId: 'hp_1' }))
+    prismaMock.hybridPurchase.findFirst.mockResolvedValue({ id: 'hp_1', cobroAlVencerId: 'cav_1' })
+    mockCerrar.mockResolvedValue('CERRADA')
+    await expect(quitarTarjeta(VENUE, 'staff_1', { obligacionId: 'cav_x', revision: 1 })).rejects.toMatchObject(VIEJA)
+    expect(mockCerrar).not.toHaveBeenCalled()
+    await quitarTarjeta(VENUE, 'staff_1', { obligacionId: 'cav_1', revision: 1 })
+    expect(mockCerrar).toHaveBeenCalledWith(VENUE, 'hp_1', 'staff_1')
+  })
+
+  it('CONTRATO: compara el contrato y su revisión; sin nada que quitar y con confirmación, 409', async () => {
+    prismaMock.hybridContract.findFirst.mockResolvedValue({
+      id: 'hc_1',
+      revision: 3,
+      purchaseId: 'hp_1',
+      stripeSubscriptionId: 'sub_1',
+      paidThrough: new Date('2099-01-01T00:00:00.000Z'),
+    } as any)
+    mockCancelar.mockResolvedValue({ contractId: 'hc_1', revision: 4, cancelAt: FIN.toISOString() })
+    await expect(quitarTarjeta(VENUE, 'staff_1', { obligacionId: 'hc_1', revision: 2 })).rejects.toMatchObject(VIEJA)
+    expect(mockCancelar).not.toHaveBeenCalled()
+    await quitarTarjeta(VENUE, 'staff_1', { obligacionId: 'hc_1', revision: 3 })
+    expect(mockCancelar).toHaveBeenCalled()
+    prismaMock.hybridContract.findFirst.mockResolvedValue(null)
+    await expect(quitarTarjeta(VENUE, 'staff_1', { obligacionId: 'hc_1', revision: 3 })).rejects.toMatchObject(VIEJA)
+  })
+
+  it('«quién se queda» al pasar a Gratis: se guarda para el fin de la gracia, en la misma transacción; su error no quita nada', async () => {
+    apuntes.push(apunte())
+    // Una prueba con su tarjeta guardada: nada pagado todavía.
+    prismaMock.contratoLocal.count.mockResolvedValue(0)
+    prismaMock.$queryRaw.mockResolvedValue([{ n: 0 }] as any)
+    await quitarTarjeta(VENUE, 'staff_1', { obligacionId: 'cav_1', revision: 1, keepStaffVenueIds: ['sv_dueña', 'sv_ana'] })
+    expect(mockGuardarQuienSeQueda).toHaveBeenCalledWith(expect.anything(), VENUE, ['sv_dueña', 'sv_ana'], expect.any(Date), 0)
+    const fecha: Date = mockGuardarQuienSeQueda.mock.calls[0][3]
+    expect(fecha.getTime()).toBe(FIN.getTime() + 3 * 24 * 60 * 60 * 1000)
+
+    apuntes.length = 0
+    apuntes.push(apunte({ id: 'cav_2' }))
+    ;(s.detach as jest.Mock).mockClear()
+    mockGuardarQuienSeQueda.mockRejectedValueOnce(Object.assign(new Error('El propietario debe conservar su acceso.'), { statusCode: 400 }))
+    await expect(quitarTarjeta(VENUE, 'staff_1', { keepStaffVenueIds: ['sv_ana'] })).rejects.toMatchObject({ statusCode: 400 })
+    expect(s.detach).not.toHaveBeenCalled()
   })
 })

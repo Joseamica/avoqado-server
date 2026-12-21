@@ -41,7 +41,7 @@ import {
   lockSeatCap,
 } from '@/services/access/seatCap.service'
 import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
-import { marcarSeleccionUsada, seleccionPorAplicar } from '@/services/planesLibres/contratoLocal.service'
+import { marcarSeleccionUsada, pagosDelNegocio, seleccionPorAplicar } from '@/services/planesLibres/contratoLocal.service'
 import { GRANDFATHER_SELECT, resolveGrandfathered } from '@/services/access/grandfather'
 import { cancelPlan, type CancelPlanInput, type PlanState } from './planState.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
@@ -57,6 +57,11 @@ export interface PendingSeatReconciliation {
   scheduledFor: string
   /** ISO timestamp the selection was captured. */
   createdAt: string
+  /**
+   * Planes libres (dirección b2-s2 r3): una elección de «Quitar tarjeta» guarda cuántos pagos llevaba el negocio al elegirla
+   * (`pagosDelNegocio`). Ver {@link laEleccionSigueVigente}. Sin este campo, la bajada clásica de hoy.
+   */
+  ligadaA?: { pagos: number }
 }
 
 /** One row in the downgrade preview: a member the owner may keep or drop. */
@@ -119,7 +124,7 @@ async function getCapCountingStaffVenues(venueId: string, db: Pick<Prisma.Transa
  * required, the Free cap, the current active-seat count, and the roster the owner picks from
  * (OWNER row flagged). `required` is true only when currentActive > cap.
  */
-export async function getDowngradePreview(venueId: string): Promise<DowngradePreview> {
+export async function getDowngradePreview(venueId: string, tope: number | null = DOWNGRADE_CAP): Promise<DowngradePreview> {
   const [rows, owner, currentActive] = await Promise.all([
     getCapCountingStaffVenues(venueId),
     findOwnerStaffVenue(venueId),
@@ -137,13 +142,61 @@ export async function getDowngradePreview(venueId: string): Promise<DowngradePre
     lastActiveAt: r.staff.lastLoginAt ? r.staff.lastLoginAt.toISOString() : null,
   }))
 
+  // Planes libres B2-S2 (Codex d3 plan r2 H8): con un plan v2, su tope (el de la publicación que se compraría); `null` = sin tope: nadie
+  // tiene que elegir y caben todos.
+  const cap = tope ?? currentActive
   return {
-    required: currentActive > DOWNGRADE_CAP,
-    cap: DOWNGRADE_CAP,
+    required: currentActive > cap,
+    cap,
     currentActive,
-    keepMax: DOWNGRADE_CAP,
+    keepMax: cap,
     staff,
   }
+}
+
+/**
+ * Planes libres B2-S2 (Codex d3 plan r3 H7, spec §3.3): «quién se queda» al pasar a Gratis desde un plan libre («Quitar tarjeta»). Se
+ * valida como {@link scheduleDowngradeToFree} (tope de Gratis, la dueña siempre) y se guarda en `pendingSeatReconciliation` para el
+ * recorte de `scheduledFor`, ligada al periodo que termina (`ligadaA`): el recorte la aplica sólo si después no se compró, renovó ni
+ * regaló otro plan ({@link laEleccionSigueVigente}), así que no hay nada que deshacer si la cancelación falla, tarda o se pierde su
+ * respuesta (dirección b2-s2 r3, `docs/audit/2026-12-04-planes-libres/direccion.md`). Con el equipo dentro del tope no hay qué elegir y
+ * no guarda nada. Corre dentro de la transacción de quien llama: un error la deshace.
+ */
+export async function guardarQuienSeQueda(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  keepStaffVenueIds: string[],
+  scheduledFor: Date | null,
+  pagos: number,
+): Promise<void> {
+  const keep = Array.from(new Set(keepStaffVenueIds))
+  const [rows, owner, currentActive] = await Promise.all([
+    getCapCountingStaffVenues(venueId, db),
+    findOwnerStaffVenue(venueId),
+    getActiveSeatCount(venueId),
+  ])
+  if (currentActive <= DOWNGRADE_CAP) return
+  const error = await errorDeSeleccion(keep, DOWNGRADE_CAP, new Set(rows.map(r => r.id)), owner?.id ?? null)
+  if (error) throw new BadRequestError(error)
+  const pending: PendingSeatReconciliation = {
+    keepStaffVenueIds: keep,
+    scheduledFor: scheduledFor?.toISOString() ?? '',
+    createdAt: new Date().toISOString(),
+    ligadaA: { pagos },
+  }
+  await db.venue.update({ where: { id: venueId }, data: { pendingSeatReconciliation: pending as unknown as object } })
+}
+
+/**
+ * Dirección b2-s2 r3 («lo que elige queda ligado a ese cambio y vence con él», spec §3.3): una elección de «Quitar tarjeta» deja de valer
+ * sólo si ella PAGÓ otra vez después de elegir: `pagosDelNegocio` es mayor que al elegir (Codex b2-s2 r4, r5 y r6: un contrato sin pagar,
+ * una función suelta, una prórroga, una cortesía, una prueba extendida o un prepago acortado no lo mueven). Sin `ligadaA` (la bajada
+ * clásica), como hoy, sin consultar nada.
+ */
+async function laEleccionSigueVigente(tx: Prisma.TransactionClient, venueId: string, pending: PendingSeatReconciliation): Promise<boolean> {
+  if (!pending.ligadaA) return true
+  if (typeof pending.ligadaA.pagos !== 'number') return false
+  return (await pagosDelNegocio(tx, venueId)) <= pending.ligadaA.pagos
 }
 
 /**
@@ -365,6 +418,15 @@ export async function executeSeatReconciliation(
     // under an unlimited courtesy, the delivery trimmed nobody and the choice waits for the courtesy to end. Ola r9 (Minor 2 of the r8
     // review): an explicit choice that wins over it also settles it (marked below), so a later pass without one won't apply it on top.
     const sel = nuevo?.fuente === 'LOCAL' || nuevo?.fuente === 'HIBRIDO' ? await seleccionPorAplicar(tx, venueId, nuevo) : null
+    // Dirección b2-s2 r3: la de «Quitar tarjeta» sólo si sigue siendo la de este fin (sólo se pregunta cuando de verdad se usaría).
+    const usaLaPendiente =
+      nuevo?.fuente !== 'LOCAL' &&
+      !options.keepStaffVenueIds?.length &&
+      !sel &&
+      !anotherPlanGoverns &&
+      !!pending &&
+      Array.isArray(pending.keepStaffVenueIds) &&
+      (await laEleccionSigueVigente(tx, venueId, pending))
     const keep =
       nuevo?.fuente === 'LOCAL'
         ? (sel?.keep ?? [])
@@ -372,8 +434,8 @@ export async function executeSeatReconciliation(
           ? options.keepStaffVenueIds
           : sel
             ? sel.keep
-            : !anotherPlanGoverns && Array.isArray(pending?.keepStaffVenueIds)
-              ? pending.keepStaffVenueIds
+            : usaLaPendiente
+              ? pending!.keepStaffVenueIds
               : []
     // D8 parada 7: las invitaciones que alguien esté aceptando se esperan, como develop.
     // Cleared once handled, so a re-delivered webhook (or a manual re-run) is a safe no-op. Before the audit row, as develop: a

@@ -44,6 +44,8 @@ export interface FeatureGridOffer {
   suVersion?: { ofertaNumero: number; publicationId: string; price: number; includedFeatureCodes: string[]; usuarios: number | null }
   /** P1: el plan ya no se vende (retirado u oculto) y sólo sale porque este negocio es su titular; los de arriba son los de su versión. */
   fueraDeVenta?: true
+  /** B2-S2 (Codex d3 plan r2 H5): el tope de usuarios de un plan por su id (null = sin tope); los planes por tier no lo traen. */
+  usuarios?: number | null
 }
 
 export interface FeatureGridEntry {
@@ -74,6 +76,11 @@ export interface FeatureGrid {
    * (`BASICO_2`, `PRO:YEARLY`…), lo mismo que vende la compra de plan. Apagado o con la v1, no viene.
    */
   planesDeLaOferta?: Record<string, FeatureGridOffer>
+  /**
+   * B2-S2 (Codex d3 plan r3 H5): `false` si la versión de la titular no se pudo leer entera (su estado, su versión o una de sus listas):
+   * `planesDeLaOferta` quedó, en parte, al precio público. Completa, no viene.
+   */
+  versionesCompletas?: false
   entries: FeatureGridEntry[]
 }
 
@@ -177,12 +184,14 @@ export async function getHybridFeatureGrid(venueId: string): Promise<FeatureGrid
     : { best: new Map(), list: new Map() }
 
   const vigenteReparto = repartoVigente(repartos)
+  const deLaOferta = planes ? await conSuVersion(venueId, planes, now) : null
   return {
     catalogVersion,
     purchasesEnabled,
     plans: { PRO: best.get('PLAN:PRO') ?? null, PREMIUM: best.get('PLAN:PREMIUM') ?? null },
     planListOffers: { PRO: list.get('PLAN:PRO') ?? null, PREMIUM: list.get('PLAN:PREMIUM') ?? null },
-    ...(planes ? { planesDeLaOferta: await conSuVersion(venueId, planes, now) } : {}),
+    ...(deLaOferta ? { planesDeLaOferta: deLaOferta.planes } : {}),
+    ...(deLaOferta && !deLaOferta.completas ? { versionesCompletas: false as const } : {}),
     entries: FEATURE_CATALOG.filter(entry => !RETIRADAS_DE_LA_VENTA.includes(entry.id)).map(entry => {
       const offer = (entry.featureCode && best.get(`FEATURE:${entry.featureCode}`)) || null
       const listOffer = (entry.featureCode && list.get(`FEATURE:${entry.featureCode}`)) || null
@@ -214,9 +223,11 @@ async function conSuVersion(
   venueId: string,
   planes: Map<ProductKey, FeatureGridOffer>,
   now: Date,
-): Promise<Record<string, FeatureGridOffer>> {
+): Promise<{ planes: Record<string, FeatureGridOffer>; completas: boolean }> {
   const porId: Record<string, FeatureGridOffer> = Object.fromEntries([...planes].map(([key, offer]) => [key.slice('PLAN:'.length), offer]))
   const conLaSuya: Record<string, FeatureGridOffer> = { ...porId }
+  // B2-S2: un plan de pago de una versión siempre tiene sus dos listas (`planDePagoDe`); si falta una, o no se lee, se dice.
+  let completas = true
   try {
     // Imports diferidos: el estado del plan y la compra de plan importan la compra híbrida, que importa esta cuadrícula.
     const [{ estadoDelPlan }, { ofertaDeLaTitular, planesConGraciaHibrida }, { listasDeLaVersion }] = await Promise.all([
@@ -237,13 +248,19 @@ async function conSuVersion(
       for (const llave of [id, `${id}:YEARLY`]) {
         const publicationId = listas?.[llave]
         const publica = porId[llave]
-        if (typeof publicationId !== 'string') continue
+        if (typeof publicationId !== 'string') {
+          completas = false
+          continue
+        }
         const fila = await prisma.hybridOfferPublication.findFirst({
           where: { id: publicationId },
           select: { campaignId: true, name: true, definition: true, includedFeatureCodes: true },
         })
         const definicion = hybridOfferDefinition.safeParse(fila?.definition)
-        if (!fila || !definicion.success || definicion.data.kind !== 'PLAN') continue
+        if (!fila || !definicion.success || definicion.data.kind !== 'PLAN') {
+          completas = false
+          continue
+        }
         const suVersion = {
           ofertaNumero: numero,
           publicationId,
@@ -265,7 +282,7 @@ async function conSuVersion(
       venueId,
       error: error instanceof Error ? error.message : String(error),
     })
-    return porId
+    return { planes: porId, completas: false }
   }
-  return conLaSuya
+  return { planes: conLaSuya, completas }
 }

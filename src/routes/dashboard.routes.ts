@@ -359,6 +359,7 @@ import {
   updatePaymentMethodSchema,
   createBillingPortalSessionSchema,
   planParamsSchema,
+  downgradePreviewSchema,
   toqueCerradoSchema,
   cancelPlanSchema,
   createPlanCheckoutSessionSchema,
@@ -2457,7 +2458,7 @@ router.get(
   '/venues/:venueId/plan/downgrade-preview',
   authenticateTokenMiddleware,
   checkPermission('billing:subscriptions:read'),
-  validateRequest(planParamsSchema) as RequestHandler,
+  validateRequest(downgradePreviewSchema) as RequestHandler,
   venueController.getVenueDowngradePreview,
 )
 

@@ -256,6 +256,8 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
       cobroAlVencer: null,
       obligacion: {
         tipo: 'SUSCRIPCION',
+        id: 'chibrido0000000000000001',
+        revision: 4,
         planId: 'BASICO_2',
         planName: 'Básico',
         intervalo: 'MONTHLY',
@@ -267,6 +269,9 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
     })
     expect(parse(await call('v1')).obligacion).toEqual({
       tipo: 'SUSCRIPCION',
+      // Codex b2-s2 r1 #8: la identidad y la revisión que el panel manda al quitar la tarjeta, también por el MCP.
+      id: 'chibrido0000000000000001',
+      revision: 4,
       planId: 'BASICO_2',
       planName: 'Básico',
       intervalo: 'MONTHLY',
@@ -278,6 +283,34 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
     })
     getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN, obligacion: null })
     expect(parse(await call('v1'))).toMatchObject({ obligacion: null })
+  })
+
+  it('B2-S2: pagaDoce dice por dónde se pagan 12 meses, con el importe en pesos con IVA si ya se sabe', async () => {
+    getPlanState.mockResolvedValue({
+      ...base,
+      pagadoHasta: FIN,
+      pagaDoce: { via: 'APUNTE', planId: 'PRO', planName: 'Pro', importeCents: 1158840 },
+    })
+    expect(parse(await call('v1')).pagaDoce).toEqual({ via: 'APUNTE', planId: 'PRO', planName: 'Pro', importe: 11588.4 })
+    getPlanState.mockResolvedValue({
+      ...base,
+      pagadoHasta: FIN,
+      pagaDoce: { via: 'COMPRA', planId: 'PRO', planName: 'Pro', importeCents: null },
+    })
+    expect(parse(await call('v1')).pagaDoce).toEqual({ via: 'COMPRA', planId: 'PRO', planName: 'Pro', importe: null })
+    getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN, pagaDoce: null })
+    expect(parse(await call('v1'))).toMatchObject({ pagaDoce: null })
+    getPlanState.mockResolvedValue({ ...base })
+    expect(parse(await call('v1'))).not.toHaveProperty('pagaDoce')
+  })
+
+  it('B2-S2: modoDelPlan dice si «Tu plan» es el nuevo, el clásico o no se pudo leer; sin él, la llave no viene', async () => {
+    for (const modo of ['LIBRES', 'CLASICO', 'DESCONOCIDO'] as const) {
+      getPlanState.mockResolvedValue({ ...base, modoDelPlan: modo })
+      expect(parse(await call('v1')).modoDelPlan).toBe(modo)
+    }
+    getPlanState.mockResolvedValue({ ...base })
+    expect(parse(await call('v1'))).not.toHaveProperty('modoDelPlan')
   })
 
   it('ola E r4: con el interruptor apagado, ni la llave obligacion (como develop)', async () => {

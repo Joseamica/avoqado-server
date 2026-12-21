@@ -11,6 +11,7 @@
  * La compra híbrida (`hybridPurchase.service.ts`) llama a las dos últimas sólo para una línea de plan por su id: lo clásico no lee nada
  * nuevo. Todo detrás de `PLANES_LIBRES_LISTOS`, salvo el apunte de cobro, que cuenta como compra ya aceptada (R8, R36).
  */
+import { getDowngradePreview, type DowngradePreview } from '@/services/dashboard/seatReconciliation.service'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import AppError, { BadRequestError, ConflictError } from '@/errors/AppError'
@@ -177,25 +178,54 @@ export async function sigueViva(
   }
 }
 
+/**
+ * La publicación que `cotizarPlan` compraría: la titular renueva lo suyo (también retirado, §3.9); los demás compran la vigente, si se vende
+ * (A7, con la liga de un oculto). La usan la cotización y la vista de «quién se queda» (B2-S2): el mismo tope que revisa la compra.
+ */
+async function publicacionQueSeCotiza(
+  venueId: string,
+  i: Pick<CotizarPlan, 'planId' | 'intervalo' | 'ligaToken'>,
+  ahora: Date,
+  estado: Awaited<ReturnType<typeof estadoDelPlan>>,
+): Promise<{ publicationId: string; vigente: Awaited<ReturnType<typeof ofertaVigente>> }> {
+  const vigente = await ofertaVigente()
+  if (!PLANES_LIBRES_LISTOS || vigente.respaldo || vigente.definition.schemaVersion !== 2)
+    throw new ConflictError(MENSAJE_COMPRA_DE_PLAN_APAGADA, 'PLANES_LIBRES_APAGADO')
+  if (i.planId === 'FREE') throw new BadRequestError('El plan Gratis no se paga. Elige otro plan.', 'PLAN_GRATIS')
+  const numero = await ofertaDeLaTitular(prisma, venueId, i.planId, ahora, estado)
+  if (numero === null && !planDisponibleParaVender(vigente, i.planId, i.ligaToken).ok) throw planNoDisponible(i.planId)
+  const ids = await listasDeLaVersion(prisma, numero ?? vigente.number)
+  const publicationId = ids?.[i.intervalo === 'YEARLY' ? `${i.planId}:YEARLY` : i.planId]
+  if (typeof publicationId !== 'string') throw planNoDisponible(i.planId)
+  return { publicationId, vigente }
+}
+
+/**
+ * B2-S2 (Codex d3 plan r2 H8): ¿quién se queda si compra ese plan? Contra el tope de la MISMA publicación que cotizaría (la de su contrato
+ * si es titular), no el de la vigente; sin tope, nadie elige. El roster y el «required» son los de la bajada a Gratis de hoy.
+ */
+export async function quienSeQuedaAlComprar(
+  venueId: string,
+  i: Pick<CotizarPlan, 'planId' | 'intervalo' | 'ligaToken'>,
+): Promise<DowngradePreview> {
+  const ahora = new Date()
+  const { publicationId } = await publicacionQueSeCotiza(venueId, i, ahora, await estadoDelPlan(venueId, ahora))
+  // Import diferido: la compra híbrida importa este archivo (sus reglas de arriba).
+  const tope = await (await import('@/services/launchCampaigns/hybridPurchase.service')).topeDelPlanV2([publicationId])
+  if (tope === undefined) throw planNoDisponible(i.planId)
+  return getDowngradePreview(venueId, tope === Infinity ? null : tope)
+}
+
 /** La cotización de un plan v2 con tarjeta (R31): la compra híbrida de hoy con UNA línea, la lista del plan en su intervalo. */
 export async function cotizarPlan(
   venueId: string,
   staffId: string,
   i: CotizarPlan,
 ): Promise<ReturnType<typeof hybridPurchaseView> & { aviso?: string }> {
-  const vigente = await ofertaVigente()
-  if (!PLANES_LIBRES_LISTOS || vigente.respaldo || vigente.definition.schemaVersion !== 2)
-    throw new ConflictError(MENSAJE_COMPRA_DE_PLAN_APAGADA, 'PLANES_LIBRES_APAGADO')
-  if (i.planId === 'FREE') throw new BadRequestError('El plan Gratis no se paga. Elige otro plan.', 'PLAN_GRATIS')
   const ahora = new Date()
   // Ola E r4: UNA lectura del estado común (lo que usa y lo que paga).
   const estado = await estadoDelPlan(venueId, ahora)
-  // La titular renueva lo suyo (también retirado, §3.9); los demás compran la vigente, si se vende (A7, con la liga de un oculto).
-  const numero = await ofertaDeLaTitular(prisma, venueId, i.planId, ahora, estado)
-  if (numero === null && !planDisponibleParaVender(vigente, i.planId, i.ligaToken).ok) throw planNoDisponible(i.planId)
-  const ids = await listasDeLaVersion(prisma, numero ?? vigente.number)
-  const publicationId = ids?.[i.intervalo === 'YEARLY' ? `${i.planId}:YEARLY` : i.planId]
-  if (typeof publicationId !== 'string') throw planNoDisponible(i.planId)
+  const { publicationId, vigente } = await publicacionQueSeCotiza(venueId, i, ahora, estado)
   // Desde una suscripción con su periodo pagado: se reemplaza, con crédito por lo no usado (R31). Desde la prueba, sin crédito. Ola E r4
   // (coherencia r2 #9): también la que COBRA con una cortesía mayor encima; si dejara dos planes cobrando, la compra la rechaza antes.
   const { manda, obligacion } = estado
