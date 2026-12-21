@@ -23108,6 +23108,9 @@ model OnlineOrderingCajaSignal {
   ultimaCapazAt      DateTime?
   ultimaSinPermisoAt DateTime?
   ultimaViejaAt      DateTime?
+  /// hz:be9ff982:D1: la pareja, además de CAPAZ, dijo que sabe recibir los pedidos pagados «al llegar»
+  /// (`x-online-orders-pagados-al-llegar: 1`). Sólo avanza (`GREATEST`).
+  ultimaCapazPagadosAt DateTime?
   lastSeenAt         DateTime
   terminalId         String?
   appVersion         String?
