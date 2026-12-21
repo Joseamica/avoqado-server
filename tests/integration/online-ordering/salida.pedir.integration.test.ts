@@ -5,6 +5,8 @@
  * El reloj: las clases son de MAÑANA y se pide a las 6:00 de ese día (la barra abre a las 7:00), salvo por HTTP, donde es la hora de
  * verdad. Los cruces se FUERZAN: una transacción se detiene con sus candados tomados y se comprueba en Postgres que la otra la espera.
  */
+// Por HTTP se piden más de 5 por minuto con la misma sesión: el tope de la ruta tiene su prueba aparte.
+jest.mock('express-rate-limit', () => ({ __esModule: true, default: () => (_req: any, _res: any, next: any) => next() }))
 jest.mock('@/communication/sockets/managers/socketManager', () => {
   const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn(), broadcastToUser: jest.fn() }
   return { __esModule: true, default: sm, socketManager: sm }
@@ -181,10 +183,8 @@ describe('Shake al salir: pedir para la salida (integración, base real)', () =>
       app.use('/venues/:venueSlug/ordering', onlineOrderingPublicRoutes)
       app.use((err: any, _req: any, res: any, _next: any) => res.status(err.statusCode ?? 500).json({ code: err.code, error: err.message }))
       const ruta = (camino: string) => `/venues/${m.slug}/ordering/${camino}`
-      let ip = 0
       const post = (key: string, body: object, sesion: string | null = ana.sesion) => {
-        // Cada envío de su propia IP: el limitador de crear (5 por minuto) tiene su prueba aparte.
-        const r = request(app).post(ruta('orders')).set('Idempotency-Key', key).set('CF-Connecting-IP', `10.0.0.${++ip}`)
+        const r = request(app).post(ruta('orders')).set('Idempotency-Key', key)
         return (sesion ? r.set('Authorization', `Bearer ${sesion}`) : r).send(body)
       }
       const ver = (r: Reserva) =>
