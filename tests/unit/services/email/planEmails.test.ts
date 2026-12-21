@@ -12,6 +12,8 @@ import prisma from '../../../../src/utils/prismaClient'
 
 // No emoji allowed in any subject line (email-templates.md non-negotiable #4).
 const EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u
+/** Lo que ya no se promete en los correos de cobranza y cancelación del plan (founder, 21-dic-2026: «A»). */
+const REGALO_RE = /grat[iu]s|free|%|descuento|discount|código|\bcode\b/i
 
 describe('Subscription lifecycle plan emails', () => {
   const spy = jest.spyOn(emailService, 'sendEmail').mockResolvedValue(true)
@@ -437,11 +439,16 @@ describe('Subscription lifecycle plan emails', () => {
   // 🔴 Real defect (2026-09-27): without Stripe's period end the caller passed the win-back deadline as the access
   // date. Unknown date → the copy says the paid period ends it, never a made-up date.
   describe('sendPlanCancellationEmail', () => {
-    const base = { venueName: 'Bar', redeemBy: new Date('2026-10-04T12:00:00Z'), winbackPercentOff: 30, reactivateUrl: 'u' }
+    const base = { venueName: 'Bar', reactivateUrl: 'u' }
 
     it('with the real period end: states that date', async () => {
       await emailService.sendPlanCancellationEmail('a@x.com', { ...base, locale: 'es', accessUntil: new Date('2026-10-27T12:00:00Z') })
       expect(spy.mock.calls[0][0].html).toContain('27 de octubre de 2026')
+    })
+
+    it('la fecha es la del día en México, no la de UTC', async () => {
+      await emailService.sendPlanCancellationEmail('a@x.com', { ...base, locale: 'es', accessUntil: new Date('2026-12-30T03:00:00Z') })
+      expect(spy.mock.calls[0][0].text).toContain('29 de diciembre de 2026')
     })
 
     it('🔴 unknown period end: no date, says the paid period ends it (es and en)', async () => {
@@ -453,30 +460,61 @@ describe('Subscription lifecycle plan emails', () => {
       expect(en.html).toContain('until the end of the period you already paid for')
       expect(en.text).toContain('until the end of the period you already paid for')
     })
+
+    it('🔴 no regala nada (founder, 21-dic): ni porcentaje ni código; dice cómo quedarse (es y en)', async () => {
+      await emailService.sendPlanCancellationEmail('a@x.com', { ...base, locale: 'es', accessUntil: null })
+      await emailService.sendPlanCancellationEmail('a@x.com', { ...base, locale: 'en', accessUntil: null })
+      const [es, en] = spy.mock.calls.map(call => call[0])
+      for (const correo of [es, en]) expect(`${correo.subject}${correo.text}`).not.toMatch(REGALO_RE)
+      expect(es.text).toContain('toca Reanudar')
+      expect(es.html).toContain('Seguir con mi plan')
+      expect(en.html).toContain('Keep my plan')
+    })
   })
 
   // --- Task 8: sendPlanWinbackEmail ---
   describe('sendPlanWinbackEmail', () => {
+    const base = { venueName: 'Bar', reactivateUrl: 'https://dash/billing', cancelsAt: new Date('2026-12-29T15:41:50Z') }
+
     it('M4: el nombre del plan va escapado en el título y el cuerpo HTML, y tal cual en el texto', async () => {
-      await emailService.sendPlanWinbackEmail('a@x.com', { locale: 'es', venueName: 'Bar', reactivateUrl: 'u', planName: 'Plus <b>' })
+      await emailService.sendPlanWinbackEmail('a@x.com', { ...base, locale: 'es', planName: 'Plus <b>' })
       const arg = spy.mock.calls.at(-1)![0]
       expect(arg.html).not.toContain('<b>')
       expect(arg.html).toContain('Plus &lt;b&gt;')
       expect(arg.text).toContain('Plus <b>')
     })
 
-    it('winback: en subject, free-month copy + CTA url, no emoji', async () => {
-      await emailService.sendPlanWinbackEmail('a@x.com', {
-        locale: 'en',
-        venueName: 'Bar',
-        reactivateUrl: 'https://dash/billing?winback=1',
-      })
-      const arg = spy.mock.calls[0][0]
-      expect(arg.to).toBe('a@x.com')
-      expect(arg.subject).toBe('Come back to Avoqado Pro — your first month is free')
-      expect(arg.subject).not.toMatch(EMOJI_RE)
-      expect(arg.html).toContain('first month is free')
-      expect(arg.html).toContain('https://dash/billing?winback=1')
+    it('🔴 no promete un mes gratis (founder, 21-dic): recuerda el pago, la fecha y lo que sí lo reactiva', async () => {
+      await emailService.sendPlanWinbackEmail('a@x.com', { ...base, locale: 'es' })
+      await emailService.sendPlanWinbackEmail('a@x.com', { ...base, locale: 'en' })
+      const [es, en] = spy.mock.calls.map(call => call[0])
+      for (const correo of [es, en]) {
+        expect(`${correo.subject}${correo.text}`).not.toMatch(REGALO_RE)
+        expect(correo.subject).not.toMatch(EMOJI_RE)
+        expect(correo.html).toContain('https://dash/billing')
+      }
+      expect(es.subject).toBe('Tu plan Avoqado Pro está suspendido: actualiza tu tarjeta')
+      expect(es.html).toContain('29 de diciembre de 2026')
+      expect(es.text).toContain('toca Actualizar método de pago')
+      expect(es.text).toContain('paga la factura pendiente con la tarjeta que quieras')
+      // «Reintentar Pago» cobra la tarjeta vieja de la suscripción (medido con Stripe el 21-dic): no se manda ahí a nadie.
+      expect(es.text).not.toContain('Reintentar')
+      expect(en.subject).toBe('Your Avoqado Pro plan is suspended: update your card')
+      expect(en.text).toContain('December 29, 2026')
+      expect(en.text).toContain('pay the outstanding invoice with any card')
+      expect(en.text).not.toContain('Retry')
+    })
+
+    it('sin fecha límite conocida, no la inventa', async () => {
+      await emailService.sendPlanWinbackEmail('a@x.com', { ...base, locale: 'es', cancelsAt: null })
+      await emailService.sendPlanWinbackEmail('a@x.com', { ...base, locale: 'en', cancelsAt: null })
+      expect(spy.mock.calls[0][0].text).toContain('Paga la factura pendiente para no perderlo.')
+      expect(spy.mock.calls[1][0].text).toContain('Pay the outstanding invoice to keep it.')
+    })
+
+    it('la fecha es la del día en México, no la de UTC', async () => {
+      await emailService.sendPlanWinbackEmail('a@x.com', { ...base, locale: 'es', cancelsAt: new Date('2026-12-30T03:00:00Z') })
+      expect(spy.mock.calls[0][0].text).toContain('29 de diciembre de 2026')
     })
   })
 

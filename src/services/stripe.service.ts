@@ -2008,48 +2008,6 @@ export async function pauseSubscriptionCollection(subscriptionId: string, resume
 }
 
 /**
- * Create a single-use Stripe promotion code for a coupon with a redemption deadline. Used by
- * the cancellation confirmation email's win-back CTA: the merchant gets a human-redeemable
- * code (not a raw coupon id) that EXPIRES, creating urgency. `expiresAt` maps to Stripe's
- * `expires_at` (unix seconds). Returns the generated code string (e.g. 'REGRESA-AB12CD') and
- * the promotion-code id.
- *
- * Tolerant by contract for the email flow: callers wrap in try/catch and fall back to a
- * deadline-only message if code creation fails (the coupon itself still works in Checkout's
- * promo field).
- *
- * @param coupon - Stripe coupon id (e.g. 'WINBACK_30_1M')
- * @param expiresAt - Date the promotion code stops being redeemable
- * @param codePrefix - Optional human-readable prefix for the generated code
- */
-export async function createWinbackPromotionCode(
-  coupon: string,
-  expiresAt: Date,
-  codePrefix = 'REGRESA',
-): Promise<{ code: string; promotionCodeId: string }> {
-  // Stripe promotion-code `code` must be unique per account; suffix with a short random token.
-  const suffix = Math.random().toString(36).slice(2, 8).toUpperCase()
-  const code = `${codePrefix}-${suffix}`
-  const promo = await retry(
-    () =>
-      stripe.promotionCodes.create({
-        // SDK v19: the coupon is nested under `promotion` (type 'coupon'), not a top-level field.
-        promotion: { type: 'coupon', coupon },
-        code,
-        max_redemptions: 1,
-        expires_at: Math.floor(expiresAt.getTime() / 1000),
-      }),
-    {
-      retries: 3,
-      shouldRetry: shouldRetryStripeError,
-      context: 'stripe.createWinbackPromotionCode',
-    },
-  )
-  logger.info(`✅ Created win-back promotion code ${promo.code} (coupon ${coupon}, expires ${expiresAt.toISOString()})`)
-  return { code: promo.code ?? code, promotionCodeId: promo.id }
-}
-
-/**
  * Retrieve a subscription and return the typed summary the plan endpoint needs.
  * The period end comes from `subscriptionPeriod`: the pinned API (2025-09-30.clover) carries it
  * only on the item, never on the subscription.
@@ -3185,5 +3143,4 @@ export default {
   subscriptionHasActiveDiscount,
   applySubscriptionCoupon,
   pauseSubscriptionCollection,
-  createWinbackPromotionCode,
 }

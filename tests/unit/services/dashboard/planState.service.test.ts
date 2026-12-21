@@ -241,13 +241,57 @@ describe('planState.service', () => {
     it('returns "suspended" and tolerates a Stripe retrieve error (nulls, never throws)', async () => {
       // monthlyPrice nulled so the only price source would be Stripe; with Stripe down → price null.
       prismaMock.venueFeature.findMany.mockResolvedValue([
-        planProFeature({ suspendedAt: new Date(Date.now() - 86400000), monthlyPrice: null }),
+        // Suspender apaga la fila (`active: false`, stripe.service.ts): con `active: true` se probaba un estado que no existe.
+        planProFeature({ active: false, suspendedAt: new Date(Date.now() - 86400000), monthlyPrice: null }),
       ])
       mockStripe.retrievePlanSubscription.mockRejectedValue(new Error('stripe down'))
       const result = await getPlanState('venue_1')
       expect(result.state).toBe('suspended')
       expect(result.currentPeriodEnd).toBeNull()
       expect(result.price).toBeNull()
+      expect(result.origin?.kind).toBe('CLASSIC')
+    })
+
+    // hz:nube0000:nafc2676: «Tu plan» enseñaba «Gratis», sin el aviso de pago ni «Actualizar método de pago», justo a quien los correos
+    // de cobranza mandan ahí a poner su tarjeta.
+    describe('origen de un plan suspendido por falta de pago', () => {
+      beforeEach(() => prismaMock.hybridContract.findFirst.mockResolvedValue(null))
+      const suspendido = (extra: Record<string, unknown> = {}) =>
+        planProFeature({ active: false, suspendedAt: new Date(Date.now() - 3 * 86400000), ...extra })
+
+      it.each(['past_due', 'unpaid'])('🔴 debe y todavía puede pagar (Stripe %s) → CLASSIC, con su suscripción', async status => {
+        prismaMock.venueFeature.findMany.mockResolvedValue([suspendido()])
+        mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary({ status }))
+        const result = await getPlanState('venue_1')
+        expect(result.state).toBe('suspended')
+        expect(result.origin).toMatchObject({ kind: 'CLASSIC', tier: 'PRO', subscriptionId: 'sub_123' })
+        // Las ofertas para quedarse piden un plan que dé acceso: a él se las rechazarían.
+        expect(result).toMatchObject({ retentionOfferEligible: false, pauseOfferEligible: false })
+      })
+
+      it.each(['canceled', 'incomplete_expired'])('Stripe ya la terminó (%s) → NONE: se contrata de nuevo', async status => {
+        prismaMock.venueFeature.findMany.mockResolvedValue([suspendido()])
+        mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary({ status }))
+        expect((await getPlanState('venue_1')).origin?.kind).toBe('NONE')
+      })
+
+      it('sin suscripción en la fila (la canceló la tarea de los 14 días) → NONE', async () => {
+        prismaMock.venueFeature.findMany.mockResolvedValue([suspendido({ stripeSubscriptionId: null })])
+        expect((await getPlanState('venue_1')).origin?.kind).toBe('NONE')
+      })
+
+      it('con un contrato vigente gana el contrato', async () => {
+        prismaMock.venueFeature.findMany.mockResolvedValue([suspendido()])
+        prismaMock.hybridContract.findFirst.mockResolvedValue(planContract())
+        mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary({ status: 'past_due' }))
+        expect((await getPlanState('venue_1')).origin?.kind).toBe('CONTRACT')
+      })
+
+      it('apagada SIN suspender (retirada) sigue sin contar', async () => {
+        prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature({ active: false })])
+        mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary({ status: 'past_due' }))
+        expect((await getPlanState('venue_1')).origin?.kind).toBe('NONE')
+      })
     })
   })
 

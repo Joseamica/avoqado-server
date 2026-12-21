@@ -27,14 +27,12 @@ const mockApplySubscriptionCoupon = jest.fn()
 const mockPauseSubscriptionCollection = jest.fn()
 const mockRetrievePlanSubscription = jest.fn()
 const mockSetSubscriptionCancelAtPeriodEnd = jest.fn()
-const mockCreateWinbackPromotionCode = jest.fn()
 jest.mock('@/services/stripe.service', () => ({
   __esModule: true,
   applySubscriptionCoupon: (...a: any[]) => mockApplySubscriptionCoupon(...a),
   pauseSubscriptionCollection: (...a: any[]) => mockPauseSubscriptionCollection(...a),
   retrievePlanSubscription: (...a: any[]) => mockRetrievePlanSubscription(...a),
   setSubscriptionCancelAtPeriodEnd: (...a: any[]) => mockSetSubscriptionCancelAtPeriodEnd(...a),
-  createWinbackPromotionCode: (...a: any[]) => mockCreateWinbackPromotionCode(...a),
 }))
 
 // Email + notification: applyRetentionOffer doesn't email, but planState.service imports them
@@ -234,7 +232,6 @@ describe('cancelPlan — the cancellation email never invents the access date', 
       ownerName: 'Ana',
     })
     mockSetSubscriptionCancelAtPeriodEnd.mockResolvedValue({ id: SUB_ID })
-    mockCreateWinbackPromotionCode.mockResolvedValue({ code: 'WB1', promotionCodeId: 'promo_1' })
   })
 
   it('🔴 unknown period end → accessUntil null, never the win-back deadline', async () => {
@@ -243,6 +240,15 @@ describe('cancelPlan — the cancellation email never invents the access date', 
     await cancelPlan(VENUE_ID)
 
     expect((emailService.sendPlanCancellationEmail as jest.Mock).mock.calls[0][1].accessUntil).toBeNull()
+  })
+
+  it('🔴 suspendido por falta de pago → no se le dice «Conservarás el acceso completo»: sin correo', async () => {
+    prismaMock.venueFeature.findMany.mockResolvedValue([
+      { ...planProFeature, active: false, suspendedAt: new Date('2026-06-01T00:00:00Z') },
+    ])
+    await cancelPlan(VENUE_ID)
+    expect(mockSetSubscriptionCancelAtPeriodEnd).toHaveBeenCalled()
+    expect(emailService.sendPlanCancellationEmail).not.toHaveBeenCalled()
   })
 
   it('known period end → that exact date', async () => {

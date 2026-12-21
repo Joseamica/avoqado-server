@@ -19,6 +19,8 @@ keywords:
   - pago pendiente
   - actualizar método de pago
   - tarjeta vencida
+  - plan suspendido
+  - pagué con otra tarjeta y sigue fallando
   - no me deja cambiar la tarjeta
   - actualizar método de pago apagado
 ---
@@ -30,9 +32,11 @@ keywords:
 ## Pasos
 
 1. En *Configuración* › *Plan y facturación* › *Plan*, toca *Actualizar método de pago*: el panel te lleva a la página de pagos del plan.
+2. Si ahí sale una factura pendiente, págala con la tarjeta que quieras. Tu plan vuelve en cuanto queda pagada.
 
 ## Problemas frecuentes
 
-- Si junto a tu plan dice «No pudimos cobrar tu plan…» o «Tu pago está pendiente…», el cobro del plan falló: cambia la tarjeta.
+- Si junto a tu plan dice «No pudimos cobrar tu plan…» o «Tu pago está pendiente…», el cobro del plan falló: toca *Actualizar método de pago* y paga la factura pendiente. Poner otra tarjeta sin pagar la factura no reactiva el plan.
+- Si *Reintentar Pago*, en *Facturas*, vuelve a fallar aunque ya pusiste otra tarjeta, no lo repitas: puede estar cobrando la tarjeta anterior. Paga la factura desde *Actualizar método de pago*.
 - *Actualizar método de pago* no sale en Gratis, en un plan de cortesía, en un negocio fundador ni junto a *Cancelar renovación*.
 - Agregar una tarjeta en la pestaña *Métodos de pago* o marcarla *Predeterminado* no siempre cambia la tarjeta del plan: el plan puede tener la suya. Para el plan, usa *Actualizar método de pago*.

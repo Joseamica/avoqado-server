@@ -462,6 +462,8 @@ export interface PlanWinbackEmailData {
   locale: 'es' | 'en'
   venueName: string
   reactivateUrl: string
+  /** Día en que se cancela si no paga (la gracia + 7 días de `subscription-cancellation.job.ts`); `null` = sin fecha en el correo. */
+  cancelsAt: Date | null
   /** B4 Task 2: nombre del plan (el del editor). Sin él, «Pro» como hoy. */
   planName?: string
 }
@@ -472,13 +474,7 @@ export interface PlanCancellationEmailData {
   /** When the plan actually ends (end of the paid period the venue already paid for). `null` = Stripe didn't say: the copy
    * then names the paid period instead of inventing a date. */
   accessUntil: Date | null
-  /** Win-back: deadline to redeem the offer (e.g. now + 7 days). */
-  redeemBy: Date
-  /** Win-back: promo code to redeem (when a Stripe promotion code was minted); falls back to a generic message. */
-  winbackCode?: string
-  /** Win-back: discount percent surfaced in the copy (e.g. 30). */
-  winbackPercentOff: number
-  /** CTA → reactivate/billing page (carries ?winback=1). */
+  /** CTA → «Plan y facturación», where «Reanudar» lives. */
   reactivateUrl: string
 }
 
@@ -6182,45 +6178,73 @@ ${en ? 'Avoqado Team' : 'Equipo de Avoqado'}`
   }
 
   /**
-   * Win-back email (Phase 1.5). Sent once ~3 days after a PLAN_PRO subscription is suspended,
-   * offering the first month free (WINBACK_FIRST_MONTH_FREE coupon).
+   * Recordatorio a quien lleva unos 3 días con el plan suspendido por falta de pago: qué hacer y hasta cuándo.
+   * Sin mes gratis ni descuento (founder, 21-dic-2026: «A»): docs/decisiones-de-producto/precedentes.md del workspace. Manda a pagar la
+   * factura en la página de Stripe porque es lo que lo reactiva (probado el 21-dic): poner otra tarjeta no la cobra, y «Reintentar
+   * Pago» de «Facturas» cobra la tarjeta que ya tiene la suscripción.
    */
   async sendPlanWinbackEmail(email: string, data: PlanWinbackEmailData): Promise<boolean> {
     // B4 Task 2: el nombre del plan es el del editor; sin él, «Pro» como hoy.
     const planName = data.planName ?? 'Pro'
     const planHtml = escapeHtml(planName)
-    const subject =
-      data.locale === 'en'
-        ? `Come back to Avoqado ${planName} — your first month is free`
-        : `Vuelve a Avoqado ${planName} — tu primer mes es gratis`
-    const ctaLabel = data.locale === 'en' ? 'Reactivate — 1 month free' : 'Reactivar con 1 mes gratis'
+    const en = data.locale === 'en'
+    const fecha = data.cancelsAt?.toLocaleDateString(en ? 'en-US' : 'es-MX', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+      timeZone: 'America/Mexico_City',
+    })
+    const subject = en
+      ? `Your Avoqado ${planName} plan is suspended: update your card`
+      : `Tu plan Avoqado ${planName} está suspendido: actualiza tu tarjeta`
+    const ctaLabel = en ? 'Update payment method' : 'Actualizar método de pago'
 
     let bodyHtml: string
     let text: string
-    if (data.locale === 'en') {
+    if (en) {
       bodyHtml = `
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hi,</p>
-      <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">
-        We miss you. Reactivate Avoqado ${planHtml} and your first month is free. Your data is intact and access turns back on instantly.
-      </p>`
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">
+        We couldn't charge your Avoqado ${planHtml} plan, so it's suspended. Pay the outstanding invoice${fecha ? ` before <strong>${fecha}</strong>` : ''} to keep it. Your data is safe.
+      </p>
+      <ol style="font-size: 16px; margin: 0 0 24px 0; padding-left: 20px; color: #000;">
+        <li>Under <strong>Plan</strong>, tap <strong>Update payment method</strong>: your payments page opens.</li>
+        <li>There, pay the outstanding invoice with any card.</li>
+      </ol>
+      <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">Your plan comes back as soon as it's paid.</p>`
       text = `Hi,
 
-We miss you. Reactivate Avoqado ${planName} and your first month is free. Your data is intact and access turns back on instantly.
+We couldn't charge your Avoqado ${planName} plan, so it's suspended. Pay the outstanding invoice${fecha ? ` before ${fecha}` : ''} to keep it. Your data is safe.
 
-Reactivate — 1 month free: ${data.reactivateUrl}
+1. Under Plan, tap Update payment method: your payments page opens.
+2. There, pay the outstanding invoice with any card.
+
+Your plan comes back as soon as it's paid.
+
+Update payment method: ${data.reactivateUrl}
 
 Avoqado Team`
     } else {
       bodyHtml = `
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola,</p>
-      <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">
-        Te extrañamos. Reactiva Avoqado ${planHtml} y tu primer mes es gratis. Tus datos siguen intactos y el acceso se reactiva al instante.
-      </p>`
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">
+        No pudimos cobrar tu plan Avoqado ${planHtml} y está suspendido. Paga la factura pendiente${fecha ? ` antes del <strong>${fecha}</strong>` : ''} para no perderlo. Tus datos siguen guardados.
+      </p>
+      <ol style="font-size: 16px; margin: 0 0 24px 0; padding-left: 20px; color: #000;">
+        <li>En <strong>Plan</strong>, toca <strong>Actualizar método de pago</strong>: se abre tu página de pagos.</li>
+        <li>Ahí, paga la factura pendiente con la tarjeta que quieras.</li>
+      </ol>
+      <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">Tu plan vuelve en cuanto quede pagada.</p>`
       text = `Hola,
 
-Te extrañamos. Reactiva Avoqado ${planName} y tu primer mes es gratis. Tus datos siguen intactos y el acceso se reactiva al instante.
+No pudimos cobrar tu plan Avoqado ${planName} y está suspendido. Paga la factura pendiente${fecha ? ` antes del ${fecha}` : ''} para no perderlo. Tus datos siguen guardados.
 
-Reactivar con 1 mes gratis: ${data.reactivateUrl}
+1. En Plan, toca Actualizar método de pago: se abre tu página de pagos.
+2. Ahí, paga la factura pendiente con la tarjeta que quieras.
+
+Tu plan vuelve en cuanto quede pagada.
+
+Actualizar método de pago: ${data.reactivateUrl}
 
 Equipo de Avoqado`
     }
@@ -6238,15 +6262,18 @@ Equipo de Avoqado`
   }
 
   /**
-   * Plan cancellation confirmation email. Sent right after a merchant schedules cancellation
-   * (cancel_at_period_end). Confirms when access ends AND carries a time-limited win-back
-   * offer (a % discount that must be redeemed before `redeemBy`) to nudge a reconsider.
-   * Mirrors the other plan emails' structure (buildPlanEmailHtml shell, es/en).
+   * Plan cancellation confirmation email. Sent right after a merchant schedules cancellation (cancel_at_period_end): says when
+   * access ends and how to stay («Reanudar»). Sin descuento (founder, 21-dic-2026: «A»): docs/decisiones-de-producto/precedentes.md
+   * del workspace; el código del 30 % no se podía usar mientras el plan seguía activo.
    */
   async sendPlanCancellationEmail(email: string, data: PlanCancellationEmailData): Promise<boolean> {
-    const dateOpts = { year: 'numeric', month: 'long', day: 'numeric' } as const
-    const accessUntilFormatted = data.accessUntil?.toLocaleDateString(data.locale === 'en' ? 'en-US' : 'es-MX', dateOpts)
-    const redeemByFormatted = data.redeemBy.toLocaleDateString(data.locale === 'en' ? 'en-US' : 'es-MX', dateOpts)
+    const en = data.locale === 'en'
+    const accessUntilFormatted = data.accessUntil?.toLocaleDateString(en ? 'en-US' : 'es-MX', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+      timeZone: 'America/Mexico_City',
+    })
     const untilEnHtml = accessUntilFormatted
       ? `until <strong>${accessUntilFormatted}</strong>`
       : 'until the end of the period you already paid for'
@@ -6255,63 +6282,42 @@ Equipo de Avoqado`
       ? `hasta el <strong>${accessUntilFormatted}</strong>`
       : 'hasta el final del periodo que ya pagaste'
     const untilEs = accessUntilFormatted ? `hasta el ${accessUntilFormatted}` : 'hasta el final del periodo que ya pagaste'
-    const pct = `${data.winbackPercentOff}%`
 
-    const subject = data.locale === 'en' ? 'Your Avoqado plan cancellation is scheduled' : 'Programamos la cancelación de tu plan Avoqado'
-    const ctaLabel = data.locale === 'en' ? `Reconsider — ${pct} off` : `Reconsiderar — ${pct} de descuento`
-
-    // Win-back line: prefer the concrete promo code, else a generic "use this offer" message.
-    const codeLineEn = data.winbackCode
-      ? `Use code <strong>${data.winbackCode}</strong> for <strong>${pct} off</strong> when you come back — but hurry, it expires <strong>${redeemByFormatted}</strong>.`
-      : `Come back before <strong>${redeemByFormatted}</strong> and get <strong>${pct} off</strong>.`
-    const codeLineEs = data.winbackCode
-      ? `Usa el código <strong>${data.winbackCode}</strong> y obtén <strong>${pct} de descuento</strong> al regresar — pero apúrate, vence el <strong>${redeemByFormatted}</strong>.`
-      : `Regresa antes del <strong>${redeemByFormatted}</strong> y obtén <strong>${pct} de descuento</strong>.`
+    const subject = en ? 'Your Avoqado plan cancellation is scheduled' : 'Programamos la cancelación de tu plan Avoqado'
+    const ctaLabel = en ? 'Keep my plan' : 'Seguir con mi plan'
 
     let bodyHtml: string
     let text: string
-    if (data.locale === 'en') {
+    if (en) {
       bodyHtml = `
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hi,</p>
-      <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">
         We've scheduled the cancellation of your Avoqado plan for ${escapeHtml(data.venueName)}. You'll keep full access ${untilEnHtml} — nothing changes before then.
       </p>
-      <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin: 24px 0;">
-        <p style="font-size: 14px; margin: 0; color: #666;">Changed your mind? ${codeLineEn}</p>
-      </div>`
+      <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">Changed your mind? Before that date, under <strong>Plan</strong>, tap <strong>Resume</strong>.</p>`
       text = `Hi,
 
 We've scheduled the cancellation of your Avoqado plan for ${data.venueName}. You'll keep full access ${untilEn} — nothing changes before then.
 
-Changed your mind? ${
-        data.winbackCode
-          ? `Use code ${data.winbackCode} for ${pct} off when you come back — it expires ${redeemByFormatted}.`
-          : `Come back before ${redeemByFormatted} and get ${pct} off.`
-      }
+Changed your mind? Before that date, under Plan, tap Resume.
 
-Reconsider — ${pct} off: ${data.reactivateUrl}
+Keep my plan: ${data.reactivateUrl}
 
 Avoqado Team`
     } else {
       bodyHtml = `
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola,</p>
-      <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">
         Programamos la cancelación de tu plan Avoqado para ${escapeHtml(data.venueName)}. Conservarás el acceso completo ${untilEsHtml} — nada cambia antes de esa fecha.
       </p>
-      <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin: 24px 0;">
-        <p style="font-size: 14px; margin: 0; color: #666;">¿Cambiaste de opinión? ${codeLineEs}</p>
-      </div>`
+      <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">¿Cambiaste de opinión? Antes de esa fecha, en <strong>Plan</strong>, toca <strong>Reanudar</strong>.</p>`
       text = `Hola,
 
 Programamos la cancelación de tu plan Avoqado para ${data.venueName}. Conservarás el acceso completo ${untilEs} — nada cambia antes de esa fecha.
 
-¿Cambiaste de opinión? ${
-        data.winbackCode
-          ? `Usa el código ${data.winbackCode} y obtén ${pct} de descuento al regresar — vence el ${redeemByFormatted}.`
-          : `Regresa antes del ${redeemByFormatted} y obtén ${pct} de descuento.`
-      }
+¿Cambiaste de opinión? Antes de esa fecha, en Plan, toca Reanudar.
 
-Reconsiderar — ${pct} de descuento: ${data.reactivateUrl}
+Seguir con mi plan: ${data.reactivateUrl}
 
 Equipo de Avoqado`
     }

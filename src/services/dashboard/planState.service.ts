@@ -22,7 +22,6 @@ import {
   setSubscriptionCancelAtPeriodEnd,
   applySubscriptionCoupon,
   pauseSubscriptionCollection,
-  createWinbackPromotionCode,
 } from '../stripe.service'
 import { logAction } from './activity-log.service'
 import emailService from '../email.service'
@@ -49,18 +48,10 @@ import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { tierParaAppsViejas } from '@/services/billing/planOfferV2'
 import type { LoDeLaTarjeta } from '@/services/planesLibres/tuPlan.service'
 
-/** Win-back coupon offered in the cancellation confirmation email (see scripts/seed-retention-coupon.ts). */
-const CANCELLATION_WINBACK_COUPON = 'WINBACK_30_1M'
-const CANCELLATION_WINBACK_PERCENT_OFF = 30
-/** Days the cancellation-email win-back offer stays redeemable. */
-const CANCELLATION_WINBACK_VALID_DAYS = 7
-
 /**
- * Best-effort cancellation confirmation email with a time-limited win-back offer.
+ * Best-effort cancellation confirmation email.
  * NEVER throws — a failure here must not block the cancellation (wrapped in try/catch,
- * matching the other plan-email sends). Mints a single-use Stripe promotion code for the
- * WINBACK_30_1M coupon with `expires_at = redeemBy`; if code creation fails, the email still
- * goes out with a deadline-only message.
+ * matching the other plan-email sends).
  *
  * @param accessUntil - end of the already-paid period (currentPeriodEnd) the venue keeps access to
  */
@@ -72,32 +63,13 @@ async function sendCancellationEmail(venueId: string, subscriptionId: string, ac
       return
     }
 
-    const now = new Date()
-    const redeemBy = new Date(now.getTime() + CANCELLATION_WINBACK_VALID_DAYS * 86400000)
-
-    // Mint a single-use promo code with an expiry; tolerate failure (fall back to deadline-only copy).
-    let winbackCode: string | undefined
-    try {
-      const { code } = await createWinbackPromotionCode(CANCELLATION_WINBACK_COUPON, redeemBy)
-      winbackCode = code
-    } catch (codeErr) {
-      logger.warn('cancellation-email: failed to mint win-back promotion code; sending deadline-only offer', {
-        venueId,
-        subscriptionId,
-        error: codeErr instanceof Error ? codeErr.message : 'Unknown error',
-      })
-    }
-
     const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true } })
-    const reactivateUrl = billingPageUrl(venue?.slug, '?winback=1')
+    const reactivateUrl = billingPageUrl(venue?.slug)
 
     await emailService.sendPlanCancellationEmail(target.email, {
       locale: target.locale,
       venueName: target.venueName,
-      accessUntil, // unknown stays unknown: the win-back deadline is NOT when access ends
-      redeemBy,
-      winbackCode,
-      winbackPercentOff: CANCELLATION_WINBACK_PERCENT_OFF,
+      accessUntil, // unknown stays unknown: never a made-up date
       reactivateUrl,
     })
   } catch (emailErr) {
@@ -747,7 +719,10 @@ async function estadoClasico(
   // Retention DISCOUNT eligibility (mirrors the server-side gate in applyRetentionOffer):
   // requires a live Stripe sub, tenure ≥ 30d, and no discount already active. Without a
   // reachable Stripe sub (DB-only/comped plan, or Stripe degraded) → not eligible.
-  const retentionOfferEligible = Boolean(stripeSub && meetsRetentionTenure(stripeSub.createdAt) && !stripeSub.hasActiveDiscount)
+  // Suspendido por falta de pago tampoco: `applyRetentionOffer` pide un plan que dé acceso y la rechazaría.
+  const retentionOfferEligible = Boolean(
+    stripeSub && !vf.suspendedAt && meetsRetentionTenure(stripeSub.createdAt) && !stripeSub.hasActiveDiscount,
+  )
 
   const tier = vf.feature.code === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO'
   const now = new Date()
@@ -758,6 +733,12 @@ async function estadoClasico(
     vf.active && vf.stripeSubscriptionId
       ? classicOrigin(tier, stripeSub, price, vf.stripeSubscriptionId)
       : await planContractOrigin(venueId)
+  // Suspender por falta de pago apaga la fila, pero la deuda sigue viva hasta que Stripe la cancele: sin esto «Tu plan» decía «Gratis»
+  // y escondía el aviso de pago y «Actualizar método de pago» (hz:nube0000:nafc2676). Un contrato vigente gana.
+  const suspendidaPorPagar = !!vf.suspendedAt && !['canceled', 'incomplete_expired'].includes(stripeSub?.status ?? '')
+  if (origin.kind === 'NONE' && suspendidaPorPagar && vf.stripeSubscriptionId) {
+    origin = classicOrigin(tier, stripeSub, price, vf.stripeSubscriptionId)
+  }
   if (origin.kind === 'NONE' && inWindow) {
     origin = {
       ...NO_ORIGIN,
@@ -849,8 +830,8 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
   const subscriptionId = vf.stripeSubscriptionId
 
   // 🔴 Read-then-flip under ONE lock per venue (full-testing 17-nov): a double click on «Terminar mi Pro» sent two
-  // `/plan/downgrade` at once; both read "not canceling" before either flipped it, so there were 2 PLAN_CANCEL_SCHEDULED,
-  // 2 emails and 2 promotion codes. The second request now waits and reads what the first one left.
+  // `/plan/downgrade` at once; both read "not canceling" before either flipped it, so there were 2 PLAN_CANCEL_SCHEDULED
+  // and 2 emails. The second request now waits and reads what the first one left.
   // Tolerant read: if Stripe is unreachable we proceed and treat it as "was not canceling" so the flow never blocks.
   const step = await prisma.$transaction(
     async tx => {
@@ -899,10 +880,11 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
     },
   })
 
-  // Cancellation confirmation + win-back email — ONLY on a fresh cancel transition
+  // Cancellation confirmation email — ONLY on a fresh cancel transition
   // (idempotent: a re-cancel where the sub was already canceling does not re-send).
   // Non-blocking by contract (sendCancellationEmail never throws).
-  if (cancel && !wasCanceling) {
+  // Al suspendido no: el correo dice «Conservarás el acceso completo» y él ya no lo tiene.
+  if (cancel && !wasCanceling && !vf.suspendedAt) {
     await sendCancellationEmail(venueId, vf.stripeSubscriptionId, currentPeriodEnd)
   }
 
