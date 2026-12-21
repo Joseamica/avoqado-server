@@ -33,6 +33,12 @@ jest.mock('@/services/planesLibres/pagoManual/intentos.service', () => ({
   cuentaParaTransferir: () => mockClabe(),
   misIntentos: (...a: unknown[]) => mockIntentos(...a),
 }))
+// Planes libres B (founder, 20-dic, «b»): la transferencia sólo existe con el registro de depósitos estrenado.
+let mockEstrenado: { estrenadoEn: Date } | null = { estrenadoEn: new Date('2026-12-01T00:00:00Z') }
+jest.mock('@/services/depositos/depositos.service', () => ({
+  ...jest.requireActual('@/services/depositos/depositos.service'),
+  registroEstrenado: async () => mockEstrenado,
+}))
 const mockSube = jest.fn()
 jest.mock('@/services/planesLibres/toques.service', () => ({
   ...jest.requireActual('@/services/planesLibres/toques.service'),
@@ -724,6 +730,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     conContrato(null)
     manda(ganador())
     mockClabe.mockReturnValue({ beneficiario: 'b', clabe: 'c', rfc: 'r', banco: 'x' })
+    mockEstrenado = { estrenadoEn: new Date('2026-12-01T00:00:00Z') }
     mockIntentos.mockResolvedValue({ intentos: [], total: 0 })
     mockSube.mockResolvedValue(null)
     mockViva.mockReset()
@@ -885,6 +892,27 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     expect(e.botones).toEqual(expect.arrayContaining(['YA_TE_PAGUE', 'HABLAR']))
     expect(e.pagoManual).toEqual({ transferenciaDisponible: false, intentos: [aviso], conTarjetaAutomatica: null })
     expect(mockIntentos).toHaveBeenCalledWith(V)
+  })
+
+  // Planes libres B (founder, 20-dic, «b»: al prender, sólo tarjeta): sin el registro de depósitos estrenado no hay transferencia.
+  describe('B · sin transferencia al prender (registro de depósitos sin estrenar)', () => {
+    beforeEach(() => {
+      mockEstrenado = null
+    })
+
+    it('ni «Transferencia» ni «Ya te pagué», aunque haya CLABE; la tarjeta y «Hablar con alguien» siguen', async () => {
+      const e = await estado()
+      expect(e.botones).toEqual(['GUARDAR_TARJETA', 'HABLAR', 'PAGA_12_MESES'])
+      expect(e.pagoManual).toEqual({ transferenciaDisponible: false, intentos: [], conTarjetaAutomatica: null })
+    })
+
+    it('con tarjeta automática no le dice «Para pagar por transferencia, quítala»', async () => {
+      manda(ganador({ tipo: 'CORTESIA', contratoId: 'clocal00000000000cortesia', planId: 'PREMIUM', planName: 'Premium', rango: 3 }))
+      conSuscripcion({ intervalo: 'MONTHLY' })
+      const e = await estado()
+      expect(e.botones).toEqual(['HABLAR', 'PAGA_12_MESES', 'QUITAR_TARJETA'])
+      expect(e.pagoManual?.conTarjetaAutomatica).toBeNull()
+    })
   })
 
   it('una tarjeta anual guardada no ofrece «Paga 12 meses» otra vez (mismo plan, mismo intervalo)', async () => {

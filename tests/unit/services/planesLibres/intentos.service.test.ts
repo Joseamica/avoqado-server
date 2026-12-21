@@ -298,6 +298,15 @@ afterAll(() => {
 })
 
 describe('instruirTransferencia', () => {
+  // Planes libres B (founder, 20-dic, «b»: al prender, sólo tarjeta): sin el registro estrenado no hay instrucciones.
+  it('B: sin el estreno del registro, 409 PLANES_LIBRES_APAGADO «El pago por transferencia todavía no está disponible», sin folio', async () => {
+    jest.mocked(registroEstrenado).mockResolvedValue(null)
+    const e = await instruir().catch(x => x)
+    expect(e).toMatchObject({ statusCode: 409, code: 'PLANES_LIBRES_APAGADO' })
+    expect(e.message).toBe('El pago por transferencia todavía no está disponible. Escríbenos.')
+    expect(intentos).toHaveLength(0)
+  })
+
   it('B2-S2 (Codex d3 plan r3 H9): cotiza con el motivo que decide el SERVIDOR, no con el que manda la pantalla (ni sin él)', async () => {
     jest.mocked(motivoDeLaTransferencia).mockResolvedValue('RENOVAR')
     await instruir({ motivo: 'NUEVO' })

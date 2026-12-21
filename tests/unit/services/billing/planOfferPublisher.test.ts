@@ -51,7 +51,7 @@ jest.mock('@/services/launchCampaigns/hybridPriceRule', () => ({
 const mockFuncionesListas = { FUNCIONES_EDITABLES_LISTAS: true }
 jest.mock('@/services/billing/funcionesListas', () => mockFuncionesListas)
 // Planes libres A6: el interruptor de código de las v2, prendido en esta suite salvo donde una prueba lo apaga.
-const mockPlanesLibres = { PLANES_LIBRES_LISTOS: true }
+const mockPlanesLibres = { PLANES_LIBRES_LISTOS: true, TRANSFERENCIA_DEL_PLAN_LISTA: true }
 jest.mock('@/services/billing/planesLibresListos', () => mockPlanesLibres)
 /** `cache`: lo que contesta la lectura con caché; `real`: la fila (lo que lee una transacción). */
 const interruptor = { cache: true, real: true }
@@ -227,6 +227,7 @@ beforeEach(() => {
   interruptor.cache = true
   interruptor.real = true
   mockPlanesLibres.PLANES_LIBRES_LISTOS = true
+  mockPlanesLibres.TRANSFERENCIA_DEL_PLAN_LISTA = true
   lecturasDelInterruptor.length = 0
   precios.length = 0
   idem.clear()
@@ -1656,6 +1657,21 @@ describe('Planes libres A6: publicar una v2 (todo o nada) y la liga de un plan o
       await expect(publicarVersion(entradaV2Valida(), 1, STAFF)).rejects.toMatchObject({ code: 'PEDIDOS_SPEI_ANTES_DEL_ESTRENO' })
       expect(puntero()).toMatchObject({ currentVersionId: 'cv1', pendingVersionId: pendienteId() })
       expect(version(pendienteId())).toMatchObject({ status: 'PREPARING', number: null })
+    })
+
+    // Planes libres B (founder, 20-dic, «b»: al prender, sólo tarjeta): sin la transferencia, la primera v2 se publica sin estrenar.
+    it('B: con la transferencia apagada, la PRIMERA v2 se publica sin estrenar el registro de depósitos', async () => {
+      mockPlanesLibres.TRANSFERENCIA_DEL_PLAN_LISTA = false
+      mockEstrenar.mockClear()
+      mockEstrenar.mockRejectedValue(
+        Object.assign(new Error('falta corregir capturas'), { statusCode: 409, code: 'FALTA_CORREGIR_CAPTURAS' }),
+      )
+      try {
+        await expect(publicarVersion(entradaV2Valida(), 1, STAFF)).resolves.toMatchObject({ number: 2 })
+        expect(mockEstrenar).not.toHaveBeenCalled()
+      } finally {
+        mockEstrenar.mockReset()
+      }
     })
 
     it('Planes libres C2 (regresión): publicar una v1 no estrena nada', async () => {

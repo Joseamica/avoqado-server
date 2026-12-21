@@ -18,6 +18,12 @@ jest.mock('@/services/planesLibres/planQueManda', () => {
 })
 jest.mock('@/services/planesLibres/toques.service', () => ({ sugerenciaDeSubida: jest.fn() }))
 jest.mock('@/services/planesLibres/pagoManual/intentos.service', () => ({ cuentaParaTransferir: jest.fn() }))
+// Planes libres B (founder, 20-dic, «b»): la transferencia sólo existe con el registro de depósitos estrenado.
+let mockEstrenado: { estrenadoEn: Date } | null = { estrenadoEn: new Date('2026-12-01T00:00:00Z') }
+jest.mock('@/services/depositos/depositos.service', () => ({
+  ...jest.requireActual('@/services/depositos/depositos.service'),
+  registroEstrenado: async () => mockEstrenado,
+}))
 jest.mock('@/services/access/planNotification.service', () => ({ resolvePlanNotificationTarget: jest.fn() }))
 jest.mock('@/services/email.service', () => ({ __esModule: true, default: { sendAvisoDelPlanEmail: jest.fn() } }))
 // Ola r7 (E): el interruptor, apagado por omisión (el texto de develop); prendido, Gratis con el nombre que publicó la vigente.
@@ -318,6 +324,7 @@ beforeEach(() => {
   mockTuPlan.mockResolvedValue({ botones: ['PAGAR_AHORA', 'HABLAR', 'QUITAR_TARJETA'] })
   mockAcepta.mockResolvedValue(true)
   ;(cuentaParaTransferir as jest.Mock).mockReturnValue({ beneficiario: 'b', clabe: 'c', rfc: 'r', banco: 'x' })
+  mockEstrenado = { estrenadoEn: new Date('2026-12-01T00:00:00Z') }
   ;(sugerenciaDeSubida as jest.Mock).mockResolvedValue(null)
   ;(resolvePlanNotificationTarget as jest.Mock).mockResolvedValue({
     email: 'duena@example.com',
@@ -560,6 +567,12 @@ describe('los botones de VENCE sin tarjeta', () => {
     ;(cuentaParaTransferir as jest.Mock).mockReturnValue(null)
     await pasada(alas920('2026-12-28'))
     expect(etiquetas()).toEqual(['Pagar con tarjeta', 'Ya te pagué', 'Hablar con alguien', 'Paga 12 meses'])
+  })
+
+  it('B (founder, 20-dic): sin el registro de depósitos estrenado, ni «Pagar por transferencia» ni «Ya te pagué»', async () => {
+    mockEstrenado = null
+    await pasada(alas920('2026-12-28'))
+    expect(etiquetas()).toEqual(['Pagar con tarjeta', 'Hablar con alguien', 'Paga 12 meses'])
   })
 
   it('un plan que la oferta no trae (sin precio anual) no ofrece «Paga 12 meses»', async () => {

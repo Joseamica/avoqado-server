@@ -94,6 +94,8 @@ export async function instruirTransferencia(
   i: { motivo?: 'NUEVO' | 'RENOVAR' | 'CAMBIO'; planId: string; opcion?: Opcion; ligaToken?: string; keepStaffVenueIds?: string[] },
 ): Promise<{ intento: IntentoDePago; cuenta: { beneficiario: string; clabe: string; rfc: string; banco: string }; nota: string }> {
   if (!planesLibresAbiertos(await ofertaVigente())) throw new ConflictError(MENSAJE_TRANSFERENCIA_APAGADA, 'PLANES_LIBRES_APAGADO')
+  // B (founder, 20-dic): sin el registro de depósitos estrenado no hay transferencia (el aviso de abajo lo exige igual).
+  if (!(await registroEstrenado())) throw new ConflictError(MENSAJE_TRANSFERENCIA_APAGADA, 'PLANES_LIBRES_APAGADO')
   const cuenta = cuentaParaTransferir()
   if (!cuenta) throw new ConflictError(MENSAJE_SIN_CUENTA, 'TRANSFERENCIA_NO_DISPONIBLE')
 
