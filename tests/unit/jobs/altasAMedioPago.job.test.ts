@@ -132,8 +132,14 @@ describe('altas-a-medio-pago', () => {
 
       const { where, take, select } = venues().mock.calls[0][0]
       expect(take).toBe(25)
-      // r3 #1: también el cierre a medias del navegador (sucursal ya ACTIVE, organización sin terminar).
-      expect(where.status).toEqual({ in: ['ONBOARDING', 'ACTIVE'] })
+      // r3 #1: también el cierre a medias del navegador (tomó su candado y activó la sucursal, organización sin terminar); una
+      // sucursal activa sin ese candado (un alta vieja) no.
+      expect(where.OR).toEqual([
+        { status: 'ONBOARDING' },
+        { status: 'ACTIVE', organization: { onboardingProgress: { is: { completedAt: { not: null } } } } },
+      ])
+      expect(where.status).toBeUndefined()
+      expect(select.status).toBe(true)
       // Codex D2 código r2 #2: sólo organizaciones con el alta sin terminar (una sucursal nueva de un alta ya terminada no entra).
       expect(where.organization).toEqual({ onboardingCompletedAt: null, onboardingProgress: { is: { wizardVersion: 2 } } })
       const quieta = where.hybridPurchases.some.updatedAt.lt.getTime()
@@ -145,16 +151,17 @@ describe('altas-a-medio-pago', () => {
 
     it('J.8 cada una se termina con su compra; una que falla no detiene a las demás; su cursor es suyo', async () => {
       venues().mockResolvedValue([
-        { id: 'v-1', organizationId: 'org-1', hybridPurchases: [{ id: 'hp-1' }] },
-        { id: 'v-2', organizationId: 'org-2', hybridPurchases: [{ id: 'hp-2' }] },
+        { id: 'v-1', organizationId: 'org-1', status: 'ONBOARDING', hybridPurchases: [{ id: 'hp-1' }] },
+        { id: 'v-2', organizationId: 'org-2', status: 'ACTIVE', hybridPurchases: [{ id: 'hp-2' }] },
       ])
       terminarConCompra.mockRejectedValueOnce(new Error('base caída')).mockResolvedValueOnce({ estado: 'TERMINADA', venue: { id: 'v-2' } })
       const job = nuevoJob()
 
       const r = await job.runNow()
 
-      expect(terminarConCompra).toHaveBeenCalledWith('org-1', 'hp-1')
-      expect(terminarConCompra).toHaveBeenCalledWith('org-2', 'hp-2')
+      // La bienvenida sólo si el barrido activa la sucursal: con ella ya activa, el navegador ya la mandó.
+      expect(terminarConCompra).toHaveBeenCalledWith('org-1', 'hp-1', { bienvenida: true })
+      expect(terminarConCompra).toHaveBeenCalledWith('org-2', 'hp-2', { bienvenida: false })
       expect(terminar).not.toHaveBeenCalled()
       expect(r).toEqual({ revisadas: 2, cerradas: 0, liberadas: 0, terminadas: 1, fallidas: 1 })
       await job.runNow()
@@ -166,11 +173,13 @@ describe('altas-a-medio-pago', () => {
     it('J.9 el cierre del barrido con la compra manda la bienvenida sólo si él terminó el alta', async () => {
       const venue = { id: 'v-1', slug: 'negocio', name: 'Negocio', status: 'ACTIVE' }
       ;(terminarAltaCobrada as jest.Mock).mockResolvedValueOnce({ estado: 'TERMINADA', venue })
-      await expect(terminarConLaCompraDelAlta('org-1', 'hp-1')).resolves.toMatchObject({ estado: 'TERMINADA' })
+      await expect(terminarConLaCompraDelAlta('org-1', 'hp-1', { bienvenida: true })).resolves.toMatchObject({ estado: 'TERMINADA' })
       expect(terminarAltaCobrada).toHaveBeenCalledWith('org-1', { via: 'compra-del-alta', compraId: 'hp-1', repararParcial: true })
       expect(mandarBienvenidaDelAlta).toHaveBeenCalledWith(venue)
       ;(terminarAltaCobrada as jest.Mock).mockResolvedValueOnce({ estado: 'YA_TERMINADA', venue })
-      await terminarConLaCompraDelAlta('org-1', 'hp-1')
+      await terminarConLaCompraDelAlta('org-1', 'hp-1', { bienvenida: true })
+      ;(terminarAltaCobrada as jest.Mock).mockResolvedValueOnce({ estado: 'TERMINADA', venue })
+      await terminarConLaCompraDelAlta('org-1', 'hp-1', { bienvenida: false })
       expect(mandarBienvenidaDelAlta).toHaveBeenCalledTimes(1)
     })
   })

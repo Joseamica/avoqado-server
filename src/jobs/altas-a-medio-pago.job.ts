@@ -44,16 +44,21 @@ interface Dependencias {
   cron?: CronHandle
   resolver?: (organizationId: string) => Promise<'CERRADA' | 'LIBERADA' | 'NADA'>
   terminar?: (organizationId: string) => Promise<ResultadoDelCierre>
-  terminarConCompra?: (organizationId: string, compraId: string) => Promise<ResultadoDelCierre>
+  terminarConCompra?: (organizationId: string, compraId: string, o: { bienvenida: boolean }) => Promise<ResultadoDelCierre>
 }
 
 /**
  * Planes libres D2 (Codex código r1 #1 y r3 #5): el cierre del alta con la compra que pagó su plan, cuando el navegador no la cerró. Sin
  * el navegador no hay bienvenida: la manda este cierre, sólo si él lo terminó (`TERMINADA`, una vez).
  */
-export async function terminarConLaCompraDelAlta(organizationId: string, compraId: string): Promise<ResultadoDelCierre> {
+export async function terminarConLaCompraDelAlta(
+  organizationId: string,
+  compraId: string,
+  o: { bienvenida: boolean },
+): Promise<ResultadoDelCierre> {
   const cierre = await terminarAltaCobrada(organizationId, { via: 'compra-del-alta', compraId, repararParcial: true })
-  if (cierre.estado === 'TERMINADA') mandarBienvenidaDelAlta(cierre.venue)
+  // Con la sucursal ya activa la reparación es del cierre a medias del navegador, que ya mandó la suya.
+  if (cierre.estado === 'TERMINADA' && o.bienvenida) mandarBienvenidaDelAlta(cierre.venue)
   return cierre
 }
 
@@ -61,7 +66,7 @@ export class AltasAMedioPagoJob {
   private readonly cron: CronHandle
   private readonly resolver: (organizationId: string) => Promise<'CERRADA' | 'LIBERADA' | 'NADA'>
   private readonly terminar: (organizationId: string) => Promise<ResultadoDelCierre>
-  private readonly terminarConCompra: (organizationId: string, compraId: string) => Promise<ResultadoDelCierre>
+  private readonly terminarConCompra: (organizationId: string, compraId: string, o: { bienvenida: boolean }) => Promise<ResultadoDelCierre>
   private corriendo = false
   /** Cursor rotativo: un puñado de altas que siguen esperando al banco (hasta 23 h) no tapa a las demás. */
   private cursor: string | null = null
@@ -180,8 +185,12 @@ export class AltasAMedioPagoJob {
         () =>
           prisma.venue.findMany({
             where: {
-              // r3 #1: también ACTIVE, el cierre a medias del navegador (activó la sucursal y se cayó antes de la organización).
-              status: { in: ['ONBOARDING', 'ACTIVE'] },
+              // r3 #1: también ACTIVE, pero sólo el cierre a medias del navegador (tomó su candado, activó la sucursal y se cayó antes de
+              // la organización); una sucursal activa sin ese candado (un alta vieja) no se toca.
+              OR: [
+                { status: 'ONBOARDING' },
+                { status: 'ACTIVE', organization: { onboardingProgress: { is: { completedAt: { not: null } } } } },
+              ],
               // Codex D2 código r2 #2: sólo altas sin terminar (una sucursal nueva de un alta ya terminada no se puede cerrar aquí).
               organization: { onboardingCompletedAt: null, onboardingProgress: { is: { wizardVersion: 2 } } },
               hybridPurchases: { some: { status: 'COMPLETED', updatedAt: { lt: desde } } },
@@ -189,6 +198,7 @@ export class AltasAMedioPagoJob {
             select: {
               id: true,
               organizationId: true,
+              status: true,
               hybridPurchases: {
                 where: { status: 'COMPLETED' },
                 select: { id: true },
@@ -204,12 +214,12 @@ export class AltasAMedioPagoJob {
       )
       this.cursorDeCompras = conCompra.length > 0 ? conCompra[conCompra.length - 1].id : null
 
-      for (const { organizationId, hybridPurchases } of conCompra) {
+      for (const { organizationId, status, hybridPurchases } of conCompra) {
         const compra = hybridPurchases?.[0]
         if (!compra) continue
         resultado.revisadas += 1
         try {
-          const r = await this.terminarConCompra(organizationId, compra.id)
+          const r = await this.terminarConCompra(organizationId, compra.id, { bienvenida: status === 'ONBOARDING' })
           if (r.estado === 'TERMINADA') resultado.terminadas += 1
         } catch (error) {
           resultado.fallidas += 1
