@@ -3,7 +3,7 @@ import { ConflictError } from '../../errors/AppError'
 import { cuentaDeGoogle } from '../auth/google/cuentaDeGoogle'
 import { ligarCuentaConGoogle } from '../auth/google/ligarCuentaConGoogle'
 import { leerPaseDeAndroid, leerPaseDeEscritorio } from '../auth/google/paseDeGoogleDelPos'
-import { STAFF_DEL_LOGIN_POS, emitirSesionDelPos, pickOperationalVenueForLogin } from './auth.mobile.service'
+import { STAFF_DEL_LOGIN_POS, emitirSesionDelPos, ordenarSucursalesParaEntrar, pickOperationalVenueForLogin } from './auth.mobile.service'
 
 export type PaseDelPos = { state: string; codeVerifier: string } | { code: string; codeVerifier: string; redirectUri: string }
 
@@ -17,7 +17,8 @@ export async function entrarAlPosConGoogle(pase: PaseDelPos, rememberMe: boolean
   const staff = await cuentaDeGoogle(google, email => prisma.staff.findUnique({ where: { email }, select: STAFF_DEL_LOGIN_POS }))
 
   // Sólo revisa (lanza lo mismo que la contraseña): si no puede entrar, no se liga ni se anula nada.
-  const sucursal = pickOperationalVenueForLogin(staff.venues, 'NO_VENUE_ACCESS')
+  // En el mismo orden que la sesión, para que la bitácora del paso 6 quede en la organización a la que entra.
+  const sucursal = pickOperationalVenueForLogin(await ordenarSucursalesParaEntrar(staff.id, staff.venues, deviceId), 'NO_VENUE_ACCESS')
 
   // 6. Primera escritura, siempre: es el candado (mismo correo, activa, misma contraseña) antes de emitir la sesión.
   const { aplicada } = await ligarCuentaConGoogle(

@@ -254,7 +254,7 @@ function anotarPosSinAparato(req: Request, res: Response): void {
  * Hace el registro. Se llama cuando la respuesta ya se envió.
  * Nunca lanza: cualquier error se traga y se registra.
  */
-function registerFromRequest(req: Request, res: Response): void {
+function registerFromRequest(req: Request, res: Response, llego: Date): void {
   try {
     const identity = readDeviceIdentityFromRequest(req)
     if (!identity) {
@@ -286,6 +286,9 @@ function registerFromRequest(req: Request, res: Response): void {
       venueId,
       staffId,
       identity,
+      // La hora en que LLEGÓ, no en la que terminó: una consulta lenta de la sucursal anterior que contesta después de cambiarse
+      // no puede quedar como la última que usó el aparato (hz:23ae0a89:D1).
+      vistoEn: llego,
     }).catch(error => {
       logger.error('[DEVICE REGISTRY] Error no esperado en registro de dispositivo (no bloqueante)', error)
     })
@@ -300,7 +303,8 @@ function registerFromRequest(req: Request, res: Response): void {
  */
 export function registerDeviceMiddleware(req: Request, res: Response, next: NextFunction): void {
   try {
-    res.on('finish', () => registerFromRequest(req, res))
+    const llego = new Date()
+    res.on('finish', () => registerFromRequest(req, res, llego))
     // Abortada (sin `finish`): sólo la observación del POS sin aparato; el registro de aparatos sigue esperando `finish`.
     res.on('close', () => {
       try {

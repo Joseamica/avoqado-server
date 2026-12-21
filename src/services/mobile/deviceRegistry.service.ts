@@ -145,6 +145,8 @@ export async function ensureDeviceTerminal(params: {
   venueId: string
   staffId: string
   identity: DeviceIdentity
+  /** Cuándo LLEGÓ la petición (por defecto, ahora). Decide la última sucursal del aparato (hz:23ae0a89:D1). */
+  vistoEn?: Date
 }): Promise<RegisterDeviceResult | null> {
   const { venueId, staffId, identity } = params
 
@@ -152,7 +154,7 @@ export async function ensureDeviceTerminal(params: {
 
   try {
     const resolved = resolveDeviceModel(identity.manufacturer, identity.modelIdentifier, identity.formFactor)
-    const now = new Date()
+    const now = params.vistoEn ?? new Date()
 
     // ── ¿Ya existe este dispositivo en este venue? ────────────────────────────────
     const existing = await prisma.terminal.findFirst({
@@ -300,6 +302,7 @@ export async function registerDeviceSeen(params: {
   venueId: string
   staffId: string
   identity: DeviceIdentity
+  vistoEn?: Date
 }): Promise<RegisterDeviceResult | null> {
   return ensureDeviceTerminal(params)
 }

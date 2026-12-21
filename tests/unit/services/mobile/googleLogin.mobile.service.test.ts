@@ -105,6 +105,15 @@ describe('entrarAlPosConGoogle', () => {
     expect(ligar).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'org_2', { siempreEscribir: true })
   })
 
+  it('con dos operativas de organizaciones distintas, liga con la de la sucursal a la que va a entrar (hz:23ae0a89:D1)', async () => {
+    const una = { venueId: 'v1', startDate: new Date('2026-01-01'), venue: { ...OK_VENUE.venue, id: 'v1', organizationId: 'org_1' } }
+    const ultima = { venueId: 'v2', startDate: new Date('2026-02-01'), venue: { ...OK_VENUE.venue, id: 'v2', organizationId: 'org_2' } }
+    prismaMock.staff.findUnique.mockResolvedValue(cuenta({ venues: [una, ultima] }))
+    prismaMock.terminal.findFirst.mockResolvedValue({ venueId: 'v2' }) // la última que usó este aparato
+    await entrarAlPosConGoogle(pase, false, 'd')
+    expect(ligar).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'org_2', { siempreEscribir: true })
+  })
+
   it('sin googleId con hd ⇒ se liga', async () => {
     android.mockResolvedValue(google({ email: 'ana@empresa.mx', hd: 'empresa.mx' }))
     await entrarAlPosConGoogle(pase, false, 'd')

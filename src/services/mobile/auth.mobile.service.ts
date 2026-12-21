@@ -803,13 +803,13 @@ function puedeEntrarALaApp(venue: VenueConAlta): boolean {
 
 /**
  * Las sucursales de la persona con la que le toca al entrar en primer lugar (hz:23ae0a89:D1). La base las devolvía sin orden y
- * quien tiene dos negocios caía en uno u otro. Le toca, en este orden: la última que usó ESTE aparato, la última que usó la
- * persona (con sus cambios de sucursal) y, sin historial, la primera que le dieron.
+ * quien tiene dos negocios caía en uno u otro. Le toca, en este orden: la última que usó ESTE aparato; en un aparato nuevo, la
+ * última que usó la persona; y sin historial, la primera que le dieron.
  *
  * 🔴 La elegida va primero también en la respuesta: iOS y ANDROID anterior al 26-nov abren `user.venues[0]`, no `selectedVenueId`;
  * en otro lugar, la app abriría una sucursal con la llave de otra. Por eso las que no operan van siempre al final.
  */
-async function ordenarSucursalesParaEntrar<T extends { venueId: string; startDate: Date; venue: VenueConAlta }>(
+export async function ordenarSucursalesParaEntrar<T extends { venueId: string; startDate: Date; venue: VenueConAlta }>(
   staffId: string,
   venues: T[],
   deviceId: string | undefined,
@@ -836,11 +836,16 @@ async function ultimaSucursalDelAparato(deviceId: string | undefined, venueIds: 
   return aparato?.venueId
 }
 
-/** `Session.venueId` es donde ENTRÓ y nunca se mueve; a dónde se cambió después queda, en orden, en `venuesConLlave`. */
+/**
+ * `Session.venueId` es donde ENTRÓ y nunca se mueve; a dónde se cambió después queda, en orden, en `venuesConLlave`. Un relevo por
+ * PIN que nunca se usó (`pendienteDeUso`) no cuenta.
+ * ponytail: es la mejor pista, no un registro exacto (regresar a una sucursal que la sesión ya tenía no se ve); sólo decide la
+ * PRIMERA entrada en un aparato. Si hiciera falta exacto, la app pregunta a cuál entrar.
+ */
 async function ultimaSucursalDeLaPersona(staffId: string, venueIds: string[]): Promise<string | undefined> {
   const sesion = await prisma.session.findFirst({
-    where: { staffId, OR: [{ venueId: { in: venueIds } }, { venuesConLlave: { hasSome: venueIds } }] },
-    orderBy: { createdAt: 'desc' },
+    where: { staffId, pendienteDeUso: false, OR: [{ venueId: { in: venueIds } }, { venuesConLlave: { hasSome: venueIds } }] },
+    orderBy: { lastSeenAt: 'desc' },
     select: { venueId: true, venuesConLlave: true },
   })
   return sesion ? [sesion.venueId, ...sesion.venuesConLlave].filter(id => venueIds.includes(id)).at(-1) : undefined
@@ -1075,7 +1080,8 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
   if (session && anotable && anotable.venueId !== session.venueId && !session.venuesConLlave.includes(anotable.venueId)) {
     const anotada = await prisma.session.updateMany({
       where: { id: session.id, revokedAt: null },
-      data: { venuesConLlave: { push: anotable.venueId } },
+      // La hora del cambio: con dos aparatos abiertos, manda el que se movió al último, no el que entró después (hz:23ae0a89:D1).
+      data: { venuesConLlave: { push: anotable.venueId }, lastSeenAt: new Date() },
     })
     if (anotada.count === 0) {
       throw new AuthenticationError(

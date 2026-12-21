@@ -7,10 +7,12 @@
 import type { Server } from 'http'
 import { StaffRole, TerminalStatus } from '@prisma/client'
 import bcrypt from 'bcryptjs'
+import jwt from 'jsonwebtoken'
 import request from 'supertest'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import { createSession } from '@/services/auth/session.service'
+import { registerDeviceSeen } from '@/services/mobile/deviceRegistry.service'
 
 jest.setTimeout(60_000)
 
@@ -76,7 +78,11 @@ async function entrar(correo: string, aparato?: string) {
   expect({ status: r.status, error: r.status === 200 ? null : r.body }).toEqual({ status: 200, error: null })
   // Las apps que no conocen `selectedVenueId` (iOS y ANDROID anterior a noviembre) abren la PRIMERA de la lista.
   expect(r.body.user.venues[0].id).toBe(r.body.selectedVenueId)
-  return r.body as { selectedVenueId: string; refreshToken: string; user: { venues: Array<{ id: string }> } }
+  // Y las dos llaves son de esa misma sucursal: si no, la app enseñaría una y el SERVIDOR trabajaría en otra.
+  for (const llave of [r.body.accessToken, r.body.refreshToken]) {
+    expect((jwt.decode(llave) as { venueId?: string }).venueId).toBe(r.body.selectedVenueId)
+  }
+  return r.body as { selectedVenueId: string; accessToken: string; refreshToken: string; user: { venues: Array<{ id: string }> } }
 }
 
 async function cambiarDeSucursal(refreshToken: string, venueId: string, aparato: string) {
@@ -116,8 +122,45 @@ it('en un aparato nuevo entra a la última sucursal que usó la persona, tambié
   expect((await entrar(correo, `nuevo1-${SUF}`)).selectedVenueId).toBe(venues.B)
 
   const sesion = await createSession({ staffId: id, venueId: venues.A, authMethod: 'PASSWORD' })
-  await prisma.session.update({ where: { id: sesion.id }, data: { venuesConLlave: [venues.C] } })
+  await prisma.session.update({ where: { id: sesion.id }, data: { venuesConLlave: [venues.C], lastSeenAt: new Date() } })
   expect((await entrar(correo, `nuevo2-${SUF}`)).selectedVenueId).toBe(venues.C)
+})
+
+it('con dos aparatos abiertos, el tercero entra a donde se cambió al último, no a donde se entró después', async () => {
+  const { correo } = await persona('dosaparatos', 'A', 'B', 'C')
+  const tablet = await entrar(correo, `tablet-${SUF}`) // A
+  const telefono = await entrar(correo, `telefono-${SUF}`) // entró después…
+  await cambiarDeSucursal(telefono.refreshToken, venues.B, `telefono-${SUF}`)
+  await cambiarDeSucursal(tablet.refreshToken, venues.C, `tablet-${SUF}`) // …pero lo último fue esto
+
+  expect((await entrar(correo, `tercero-${SUF}`)).selectedVenueId).toBe(venues.C)
+})
+
+it('un relevo por PIN que nunca se usó no cuenta como la última sucursal de la persona', async () => {
+  const { id, correo } = await persona('relevo', 'A', 'B')
+  await createSession({ staffId: id, venueId: venues.A, authMethod: 'PASSWORD' })
+  const sinUsar = await createSession({ staffId: id, venueId: venues.B, authMethod: 'PIN' })
+  await prisma.session.update({ where: { id: sinUsar.id }, data: { pendienteDeUso: true } })
+
+  expect((await entrar(correo, `tras-relevo-${SUF}`)).selectedVenueId).toBe(venues.A)
+})
+
+it('una consulta lenta de la sucursal anterior, que contesta después del cambio, no le gana al cambio', async () => {
+  const { id, correo } = await persona('lenta', 'A', 'B')
+  const aparato = `lenta-${SUF}`
+  const primera = await entrar(correo, aparato)
+  expect(primera.selectedVenueId).toBe(venues.A)
+  const llegoAntesDelCambio = new Date()
+  await cambiarDeSucursal(primera.refreshToken, venues.B, aparato)
+  // Lo que hace el registro pasivo cuando por fin termina la consulta de A.
+  await registerDeviceSeen({
+    venueId: venues.A,
+    staffId: id,
+    identity: { deviceUid: aparato, platform: 'ANDROID' },
+    vistoEn: llegoAntesDelCambio,
+  })
+
+  expect((await entrar(correo, aparato)).selectedVenueId).toBe(venues.B)
 })
 
 it('sin historial entra siempre a la misma (la primera que le dieron), aunque cambie su fila', async () => {
