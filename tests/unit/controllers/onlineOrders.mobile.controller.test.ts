@@ -78,10 +78,11 @@ const enElNegocio = (role: string) => ({ role, active: true, permissionSetId: nu
  * Permisos 4e-1 (hz:1c2e2347:D7): las capas de permiso de una ruta POST real del POS, entre la validación y el controlador. Con el PIN
  * atado es UNA capa (`conAutorizacionAtada`) que, sin `autorizacion`, corre la misma cadena de `checkPermission` de hoy.
  */
-const capasDePermiso = (ruta: string) => {
+const capasDePermiso = (ruta: string, permisos: string[]) => {
   const capa = (mobileRouter as any).stack.find((l: any) => l.route?.path === ruta && l.route.methods.post)
   const capas = capa.route.stack.slice(2, -1).map((s: any) => s.handle)
   expect(capas).toHaveLength(1)
+  expect(capas[0].requiredPermissions).toEqual(permisos)
   return capas
 }
 
@@ -611,7 +612,7 @@ describe('POST /guardados/:guardadoId/ya-llego: los dos permisos de cobrar un fo
 
   /** Las capas de permiso de la ruta real, corridas en orden como Express: la segunda sólo si la primera dejó pasar. */
   const pasar = async () => {
-    const permisos = capasDePermiso('/guardados/:guardadoId/ya-llego')
+    const permisos = capasDePermiso('/guardados/:guardadoId/ya-llego', ['payments:create', 'orders:update'])
     const res: any = {}
     res.status = jest.fn(() => res)
     res.json = jest.fn(() => res)
@@ -1195,7 +1196,7 @@ describe('hz:1c2e2347:D4 · abrir y cobrar pide payments:create', () => {
 
   /** Codex D4 r1 #4: la ruta REAL (`orders:update`) y luego el controlador (`payments:create`), en orden, como Express. */
   const porLaRuta = async () => {
-    const deLaRuta = capasDePermiso('/:orderId/accept')
+    const deLaRuta = capasDePermiso('/:orderId/accept', ['orders:update'])
     const a = abrir()
     const next = jest.fn()
     await deLaRuta[0](a.req, a.res, next)

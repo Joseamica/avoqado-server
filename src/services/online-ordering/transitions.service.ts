@@ -453,10 +453,12 @@ export async function prepMinutes(venueId: string, estimatedMinutes?: number): P
 /** Fase 2: un pedido pagado con tarjeta en línea se acepta cobrando la tarjeta (`acceptCardOnlineOrder`); pagar al recoger, igual que hoy. */
 export async function acceptOnlineOrder(i: AcceptInput): Promise<TransitionResult> {
   // Permisos 4e-1 (hz:1c2e2347:D7): por cualquiera de los tres caminos, el reenvío del MISMO PIN tras una respuesta perdida.
-  return siYaLoHizoEstePin(i, await aceptarPorSuCamino(i), ESTADOS_DE_ACEPTADO)
+  return siYaLoAplicoReleyendo(i, await aceptarPorSuCamino(i), ESTADOS_DE_ACEPTADO)
 }
 
 async function aceptarPorSuCamino(i: AcceptInput): Promise<TransitionResult> {
+  // Permisos 4e-1 (hz:1c2e2347:D7): «abrirPagadoEnLinea» con PIN lo rechaza el esquema de la ruta del POS (acceptConPinSchema), la única
+  // puerta que trae «autorizacion»; un PIN de aceptar nunca abre ni cobra.
   const card = await prisma.onlineOrder.count({
     where: { orderId: i.orderId, venueId: i.venueId, paymentMode: OnlineOrderPaymentMode.CARD_ONLINE },
   })
@@ -627,7 +629,7 @@ export async function rejectOnlineOrder(i: {
     afterCas,
     i.alConfirmar,
   )
-  if (r.r !== 'OK') return siYaLoHizoEstePin(i, settled(r), [OnlineOrderStatus.REJECTED])
+  if (r.r !== 'OK') return siYaLoAplicoReleyendo(i, settled(r), [OnlineOrderStatus.REJECTED])
   if (i.porPersona) avanzarCorteTrasCommit(i.venueId)
   if (r.releaseChargeId) await releaseCharge(r.releaseChargeId)
 
@@ -722,7 +724,7 @@ export async function pinYBitacoraEnTx(
  * El MISMO PIN ya hizo esta acción (respuesta perdida): el éxito de la primera vez, con el estado de hoy. Si después se devolvió o quedó
  * «No lo recogió», manda el aviso de hoy («No lo entregues»), no el éxito viejo (Codex plan r3 nuevo #3).
  */
-async function siYaLoAplicoEstePin(i: AccionDePersona, r: TransitionResult): Promise<TransitionResult> {
+async function siYaLoAplicoConElResultado(i: AccionDePersona, r: TransitionResult): Promise<TransitionResult> {
   if (r.outcome === 'STALE' && (r.notPickedUpAt || r.refundRequestedAt || r.refundedAt)) return r
   const sinCambio = r.outcome === 'STALE' || (r.outcome === 'OK' && r.unchanged)
   if (!sinCambio || !r.status || !i.autorizacion || !(await pinGastadoEnSuLlave(prisma, i.venueId, i.autorizacion))) return r
@@ -737,7 +739,7 @@ const ESTADOS_DE_ACEPTADO: OnlineOrderStatus[] = [OnlineOrderStatus.ACCEPTED, On
  * vez, pero SÓLO si el pedido sigue en un estado de esa acción y sin «No lo recogió» ni devolución (se relee: con tarjeta la respuesta no
  * trae las marcas). Si no (la captura falló después, se venció, se devolvió), el 409 de hoy.
  */
-async function siYaLoHizoEstePin(i: AccionDePersona, r: TransitionResult, estados: OnlineOrderStatus[]): Promise<TransitionResult> {
+async function siYaLoAplicoReleyendo(i: AccionDePersona, r: TransitionResult, estados: OnlineOrderStatus[]): Promise<TransitionResult> {
   if (r.outcome !== 'STALE' || !i.autorizacion) return r
   const hoy = await prisma.onlineOrder.findFirst({
     where: { orderId: i.orderId, venueId: i.venueId },
@@ -759,7 +761,7 @@ export async function markOnlineOrderReady(i: AccionDePersona): Promise<Transiti
     },
     async (tx, c) => (c.r === 'OK' ? pinYBitacoraEnTx(tx, i, 'ONLINE_ORDER_READY', c) : undefined),
   )
-  if (r.r !== 'OK') return siYaLoAplicoEstePin(i, settled(r))
+  if (r.r !== 'OK') return siYaLoAplicoConElResultado(i, settled(r))
 
   emitOnlineOrderUpdated({
     venueId: i.venueId,
@@ -799,9 +801,9 @@ export async function markOnlineOrderDelivered(i: AccionDePersona): Promise<Tran
   // éxito: la caja pidió justo ese estado. Nada se escribe ni se audita otra vez. D661 (Task 4): un cierre que NO fue entrega
   // («No lo recogió», «Devuelto») no es éxito: va como STALE con sus marcas (409 con el estado real).
   if (r.r === 'STALE' && r.status === OnlineOrderStatus.COMPLETED && !r.notPickedUpAt && !r.refundRequestedAt && !r.refundedAt) {
-    return siYaLoAplicoEstePin(i, { outcome: 'OK', status: OnlineOrderStatus.COMPLETED, unchanged: true })
+    return siYaLoAplicoConElResultado(i, { outcome: 'OK', status: OnlineOrderStatus.COMPLETED, unchanged: true })
   }
-  if (r.r !== 'OK') return siYaLoAplicoEstePin(i, settled(r))
+  if (r.r !== 'OK') return siYaLoAplicoConElResultado(i, settled(r))
 
   emitOnlineOrderUpdated({
     venueId: i.venueId,
@@ -891,7 +893,7 @@ export async function cancelOnlineOrderByStaff(i: AccionDePersona): Promise<Tran
   if (!row) return { outcome: 'NOT_FOUND' }
   const cancellable =
     STAFF_CANCELLABLE.includes(row.status) || (row.status === OnlineOrderStatus.PENDING_ACCEPTANCE && row.requiresAcceptance === false)
-  if (!cancellable) return siYaLoAplicoEstePin(i, { outcome: 'STALE', status: row.status })
+  if (!cancellable) return siYaLoAplicoConElResultado(i, { outcome: 'STALE', status: row.status })
 
   const { cancelOrder } = await import('@/services/mobile/order.mobile.service')
   let cancelledAt = i.now ?? new Date()
@@ -909,7 +911,7 @@ export async function cancelOnlineOrderByStaff(i: AccionDePersona): Promise<Tran
   } catch (error) {
     if (error instanceof OnlineOrderChangedDuringCancel) {
       const current = await prisma.onlineOrder.findFirst({ where: { id: row.id }, select: { status: true } })
-      return siYaLoAplicoEstePin(i, { outcome: 'STALE', status: current?.status ?? null })
+      return siYaLoAplicoConElResultado(i, { outcome: 'STALE', status: current?.status ?? null })
     }
     // La guarda existente responde 400 cuando la cuenta ya tiene dinero: el camino es reembolsar y luego cancelar.
     if (error instanceof BadRequestError) return { outcome: 'HAS_PAYMENTS' }

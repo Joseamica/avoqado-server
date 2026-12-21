@@ -40,7 +40,7 @@ export function conAutorizacionAtada(
   opciones: OpcionesDeAutorizacion = {},
 ): RequestHandler {
   const deHoy = permisos.map(p => checkPermission(p))
-  return async (req, res, next) => {
+  const middleware: RequestHandler = async (req, res, next) => {
     const token = typeof req.body?.autorizacion === 'string' ? req.body.autorizacion : undefined
     if (!token) return enOrden(deHoy, req, res, next)
     try {
@@ -68,4 +68,7 @@ export function conAutorizacionAtada(
       return next(error)
     }
   }
+  // Permisos 4e-1 (hz:1c2e2347:D7): para las pruebas de rutas, como `requiredPermissions` de `checkTodosLosPermisos`.
+  ;(middleware as any).requiredPermissions = [...permisos]
+  return middleware
 }

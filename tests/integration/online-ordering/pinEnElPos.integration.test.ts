@@ -347,6 +347,7 @@ describe('Permisos 4e-1 · «Aceptar» y «Rechazar» con el PIN del gerente en 
   let customerId = ''
   const staffIds: string[] = []
   let gerenteSV = ''
+  let gerente = ''
   let soloCobra = ''
   let soloCobraSV = ''
   let seq = 0
@@ -528,7 +529,9 @@ describe('Permisos 4e-1 · «Aceptar» y «Rechazar» con el PIN del gerente en 
       const sv = await prisma.staffVenue.create({ data: { venueId, staffId: s.id, role, ...(permissionSetId ? { permissionSetId } : {}) } })
       return { staffId: s.id, sv: sv.id }
     }
-    gerenteSV = (await persona('gerente', 'MANAGER')).sv
+    const g = await persona('gerente', 'MANAGER')
+    gerenteSV = g.sv
+    gerente = g.staffId
     const soloCobrar = await prisma.permissionSet.create({
       data: { venueId, name: `Solo cobrar ${RUN}`, permissions: ['payments:create', 'orders:read'] },
     })
@@ -626,6 +629,25 @@ describe('Permisos 4e-1 · «Aceptar» y «Rechazar» con el PIN del gerente en 
     const otraVez = await post(`${p.orderId}/accept`, soloCobra, { estimatedMinutes: 20, autorizacion: token })
     expect(otraVez.status).toBe(200)
     expect(otraVez.body.data).toMatchObject({ status: 'ACCEPTED', aplicadoAqui: true })
+    expect(await bitacoras(fila.id, 'ONLINE_ORDER_ACCEPTED')).toHaveLength(1)
+    expect(bitacorasDespues(fila.id, 'ONLINE_ORDER_ACCEPTED')).toHaveLength(0)
+  })
+
+  it('el reenvío del PIN de «Aceptar» cuando otro ya lo pasó a «Listo»: 200 con READY y aplicadoAqui (la app lee «ya cambió», nunca «hecho»), una sola bitácora', async () => {
+    const p = await alRecoger()
+    const llave = llaveDeFolio('aceptar', p.orderId)
+    const token = await pin(llave)
+    expect((await post(`${p.orderId}/accept`, soloCobra, { autorizacion: token })).status).toBe(200)
+
+    // Alguien con «orders:update» (sin PIN) lo marca «Listo» antes de que llegue el reenvío.
+    const listo = await post(`${p.orderId}/ready`, gerente, {})
+    expect(listo.status).toBe(200)
+    expect((await enLinea(p.orderId)).status).toBe('READY')
+
+    const otraVez = await post(`${p.orderId}/accept`, soloCobra, { autorizacion: token })
+    expect(otraVez.status).toBe(200)
+    expect(otraVez.body.data).toMatchObject({ status: 'READY', aplicadoAqui: true })
+    const fila = await enLinea(p.orderId)
     expect(await bitacoras(fila.id, 'ONLINE_ORDER_ACCEPTED')).toHaveLength(1)
     expect(bitacorasDespues(fila.id, 'ONLINE_ORDER_ACCEPTED')).toHaveLength(0)
   })
