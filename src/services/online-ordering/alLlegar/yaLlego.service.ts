@@ -12,10 +12,10 @@
  * y el candado y esta petición lo toma primero, crea la cuenta: fue la primera en decidir. `CAMBIO_DE_TOTAL` y `FICHA_INACTIVA` dejan el
  * guardado vivo a propósito (la caja confirma el total nuevo); un vencido nadie lo marca.
  *
- * Shake al salir (hz:a5bfc2b4:D1): un pedido para la salida de una clase se cotiza a la hora de esa salida, no a la de ahora, y su folio nace
- * con el plazo de la clase de HOY. Con sus candados tomados la clase sólo se LEE: si ya no sale a la hora con que se cotizó, se suelta todo,
- * se cotiza otra vez afuera y se repite (`CotizacionVieja`), tanto para crear la cuenta como para cerrar el guardado. Sin clase en pie es un
- * pedido de los de siempre: ella está ahí.
+ * Shake al salir (hz:a5bfc2b4:D1): un pedido para la salida de una clase se cotiza a la hora de esa salida, no a la de ahora, con el horario
+ * del día de lo que pidió, y su folio nace con el plazo de la clase de HOY. Con sus candados tomados la clase sólo se LEE: si ya no sale a
+ * la hora con que se cotizó, o cambió si la barra alcanza, se suelta todo, se cotiza otra vez afuera y se repite (`CotizacionVieja`), tanto
+ * para crear la cuenta como para cerrar el guardado. Sin clase en pie, o sin barra a esa hora, es de los de siempre: se prepara ahí mismo.
  *
  * El `ahora` y el `quitar` de `CAMBIO_DE_TOTAL` salen de una prueba revertida con el mismo escritor (`cambioDeTotal`). La ficha de la
  * clienta se revisa con candado después del canje, en el orden del escritor de hoy (`fichaSirve`); si ya no sirve, nunca se canjea nada
@@ -93,7 +93,7 @@ class MasCaroQueLoAceptado extends Error {}
 /** La ficha de la clienta ya no sirve (no existe, está dada de baja o ya no es de este teléfono). Revierte el intento entero. */
 class FichaInactiva extends Error {}
 
-/** Shake al salir: la clase ya no sale a la hora con que se cotizó. Revierte la transacción; quien llama vuelve a cotizar. */
+/** Shake al salir: la salida ya no es la que se cotizó (`exigirMismaSalida`). Revierte la transacción; quien llama vuelve a cotizar. */
 class CotizacionVieja extends ConflictError {
   constructor() {
     super('La clase cambió de hora. Inténtalo otra vez.', 'SALIDA_MOVIDA')
@@ -139,7 +139,8 @@ async function convertir(p: YaLlegoParams): Promise<YaLlegoResultado> {
   if (traePaquete(items)) throw errorDePaquete('PACK_NOT_FOR_LATER')
 
   // Fuera de candados, como la tienda: negocio operativo y plan (la ruta de la caja no los pide), la cotización en modo caja y el cierre
-  // en $0. El modo caja no exige caja viva, horario, pedido mínimo ni horario del día de una categoría; la vigencia de un menú, sí.
+  // en $0. El modo caja no exige caja viva, horario, pedido mínimo ni horario del día de una categoría; la vigencia de un menú, sí. Lo que
+  // la barra va a preparar para la salida sí respeta el horario del día, a esa hora.
   const cotizada = await salidaDeHoy(prisma, leido)
   let preparado: QuoteResult
   let cierreEnCero: { marcarCocina: boolean; minutes: number }
@@ -147,7 +148,7 @@ async function convertir(p: YaLlegoParams): Promise<YaLlegoResultado> {
     await negocioYPlan(venueId)
     preparado = await prepararPedido(
       { venueId, items, now: cotizada?.salida ?? p.now ?? new Date(), customerId: leido.customerId },
-      { modoCaja: true },
+      { modoCaja: true, ...(cotizada && !cotizada.sinBarra ? { conHorario: true } : {}) },
     )
     cierreEnCero = await prepararCierreEnCero(venueId)
   } catch (error) {
@@ -259,7 +260,7 @@ const salidaDeHoy = async (
   llegoAt: Date | null = null,
 ): Promise<PlazosDeSalida | undefined> => (await plazosDeSalida(db, [{ ...g, llegoAt }])).get(g.id)
 
-/** Con los candados tomados: su clase de hoy, que debe salir a la hora con que se cotizó. */
+/** Con los candados tomados: su clase de hoy, que debe salir a la hora con que se cotizó y con la barra igual (de ella depende el horario). */
 async function exigirMismaSalida(
   tx: Prisma.TransactionClient,
   g: OnlineOrderGuardado,
@@ -267,7 +268,7 @@ async function exigirMismaSalida(
   ahora: Date,
 ): Promise<PlazosDeSalida | undefined> {
   const hoy = await salidaDeHoy(tx, g, ahora)
-  if (hoy?.salida.getTime() !== cotizada?.salida.getTime()) throw new CotizacionVieja()
+  if (hoy?.salida.getTime() !== cotizada?.salida.getTime() || hoy?.sinBarra !== cotizada?.sinBarra) throw new CotizacionVieja()
   return hoy
 }
 

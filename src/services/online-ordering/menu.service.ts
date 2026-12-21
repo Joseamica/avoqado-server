@@ -218,7 +218,7 @@ const TODO_EL_DIA = { availableFrom: null, availableUntil: null, availableDays: 
  * «sin restricción». Una categoría que no se dio, tampoco.
  * F12 (`modoCaja`, «Ya llegó»): la clienta ya está en el mostrador con un pedido que la tienda aceptó guardado, así que el horario del
  * DÍA (horas y días) no cuenta, ni el de la categoría ni el de sus menús; la vigencia por FECHA de un menú sí (un menú vencido ya no
- * se vende).
+ * se vende). Lo que pidió para la salida de su clase se prepara después: ése llega aquí sin `modoCaja` (`conHorario` de `quoteCart`).
  */
 export async function loadCategoryVisibility(
   venueId: string,

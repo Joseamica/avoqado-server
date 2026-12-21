@@ -1314,19 +1314,22 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
 /**
  * F12 (pedir sin caja prendida): cotizar el pedido FUERA de candados, la mitad que comparten la tienda en línea y la caja («Ya llegó»).
  * Un carrito que ya no se puede cotizar es CART_INVALID con sus avisos. Con `modoCaja` la cotización no exige el pedido mínimo ni el
- * horario del día (de la categoría y de sus menús); la vigencia por fecha de un menú, el producto a la venta y sus extras, sí. Lo
+ * horario del día (de la categoría y de sus menús); la vigencia por fecha de un menú, el producto a la venta y sus extras, sí. Con
+ * `conHorario` (hz:a5bfc2b4:D1: se prepara para la salida de una clase), ese horario también, a la hora de `now`. Lo
  * demás que la tienda revisa antes de crear (caja viva, horario y R56, «sólo tarjeta», pausa y apagado, topes de «Mi equipo»,
  * `admitFolio`) vive sólo en `createOnlineOrder`: quien llama en modo caja no lo salta, simplemente no lo pide.
  * `customerId` = la clienta de la sesión (o la del pedido guardado): un paquete sin ella sale `PACK_NEEDS_SESSION`.
  */
 export async function prepararPedido(
   i: { venueId: string; items: CartItemInput[]; now: Date; customerId: string | null },
-  opciones: { modoCaja?: boolean } = {},
+  opciones: { modoCaja?: boolean; conHorario?: boolean } = {},
 ): Promise<QuoteResult> {
   const quote = await quoteCart(
     i.venueId,
     i.items,
-    opciones.modoCaja ? { now: i.now, modoCaja: true, customerId: i.customerId } : { now: i.now, customerId: i.customerId },
+    opciones.modoCaja
+      ? { now: i.now, modoCaja: true, ...(opciones.conHorario ? { conHorario: true } : {}), customerId: i.customerId }
+      : { now: i.now, customerId: i.customerId },
   )
   if (!quote.ok) {
     throw new BadRequestError('Tu pedido tiene productos que ya no están disponibles o datos incompletos.', 'CART_INVALID', {

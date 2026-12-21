@@ -58,11 +58,12 @@ import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
 import { leerPedidosVencidos, listFolios, type CandidatoAVencer, type CursorDeVencer } from '@/services/online-ordering/folios.service'
 import { getInboxOrder } from '@/services/online-ordering/inbox.service'
 import * as orderService from '@/services/online-ordering/order.service'
-import { ADMITE_SALIDAS, a, mundoDeSalida } from './salida.mundo'
+import { ADMITE_SALIDAS, a, abierta, mundoDeSalida } from './salida.mundo'
 
 jest.setTimeout(60_000)
 
 const ABONO = 'Clase cancelada: tiene un abono. Reembólsalo o cóbralo si lo quiere.'
+const DE_7_A_11 = { availableFrom: '07:00', availableUntil: '11:00' }
 
 describe('Shake al salir: en la caja (integración, base real)', () => {
   const m = mundoDeSalida({ clave: 'caja' })
@@ -97,11 +98,14 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
       despues = { at: ultimo.acceptDeadlineAt, id: ultimo.id }
     }
   }
-  /** Un producto de $100 que sólo se vende en esas fechas. */
-  const conMenu = async (nombre: string, fechas: Pick<Prisma.MenuUncheckedCreateInput, 'startDate' | 'endDate'>) => {
+  /** Un producto de $100 que sólo se vende en esas fechas u horas, por el menú en que está. */
+  const conMenu = async (
+    nombre: string,
+    vigencia: Pick<Prisma.MenuUncheckedCreateInput, 'startDate' | 'endDate' | 'availableFrom' | 'availableUntil'>,
+  ) => {
     const id = await m.bebida(nombre)
     const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id } })
-    const menu = await prisma.menu.create({ data: { venueId: m.venueId, name: nombre, active: true, appliesToOnline: true, ...fechas } })
+    const menu = await prisma.menu.create({ data: { venueId: m.venueId, name: nombre, active: true, appliesToOnline: true, ...vigencia } })
     await prisma.menuCategoryAssignment.create({ data: { menuId: menu.id, categoryId } })
     return id
   }
@@ -181,6 +185,39 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
       })
     })
 
+    describe.each([
+      ['su categoría', (nombre: string) => m.bebida(nombre, DE_7_A_11)],
+      ['su menú', (nombre: string) => conMenu(nombre, DE_7_A_11)],
+    ])('lo que pidió sólo se vende de 7:00 a 11:00, por el horario de %s', (donde, crear) => {
+      const nombre = `Desayuno por ${donde}`
+      let items: Array<{ productId: string; quantity: number }>
+      beforeAll(async () => {
+        items = [{ productId: await crear(nombre), quantity: 1 }]
+      })
+
+      it('🔴 le movieron la clase y ahora sale a las 18:00 → PRODUCTO_NO_DISPONIBLE: a esa hora ya no se vende', async () => {
+        const sesion = await clase(a('08:00'))
+        const g = await pedido(sesion, { items })
+        await mover(sesion, a('17:00'))
+        expect(await llega(g.id)).toEqual({ outcome: 'PRODUCTO_NO_DISPONIBLE', productos: [nombre], folio: g.folio })
+        expect(await prisma.order.count({ where: { venueId: m.venueId, externalId: `guardado:${g.id}` } })).toBe(0)
+      })
+
+      it('sale a las 9:00 y paga a las 6:50, cuando todavía no se vende → OK: manda la hora de la salida, no la de ahora', async () => {
+        expect(await llega((await pedido(undefined, { items })).id, a('06:50'))).toMatchObject({ outcome: 'OK' })
+      })
+
+      it('sin clase en pie, sin barra a la hora de la salida, o un pedido normal → OK a las 12:00: se prepara ahí mismo', async () => {
+        const [cancelada, sinBarra] = [await clase(a('08:00')), await clase(a('08:00'))]
+        const pedidos = [await pedido(cancelada, { items }), await pedido(sinBarra, { items }), await m.apuntar(null, { items })]
+        await cancelClassSession(m.venueId, cancelada.id)
+        await mover(sinBarra, a('20:15'))
+        const desenlaces: string[] = []
+        for (const g of pedidos) desenlaces.push((await llega(g.id, a('12:00'))).outcome)
+        expect(desenlaces).toEqual(['OK', 'OK', 'OK'])
+      })
+    })
+
     describe('mueven la clase de un día a otro justo después de cotizar', () => {
       const original = orderService.prepararPedido
       let espia: jest.SpyInstance
@@ -211,6 +248,15 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
         const r = await llega(g.id)
         expect(r).toMatchObject({ outcome: 'OK', folio: g.folio })
         expect(await folioDe(r.orderId)).toMatchObject({ acceptDeadlineAt: a('09:30', 1) })
+      })
+
+      it('🔴 o corrigen el horario de la barra: se cotizó sin barra a esa hora y ya la hay → se cotiza otra vez, con el horario de lo suyo', async () => {
+        const items = [{ productId: await m.bebida('Sólo de mañana', DE_7_A_11), quantity: 1 }]
+        const g = await pedido(await clase(a('17:00')), { items })
+        await m.ajustar({ hours: abierta('07:00', '17:00') })
+        trasCotizar(() => m.ajustar(ADMITE_SALIDAS))
+        expect(await llega(g.id)).toEqual({ outcome: 'PRODUCTO_NO_DISPONIBLE', productos: ['Sólo de mañana'], folio: g.folio })
+        expect(cotizadas()).toEqual([a('18:00'), a('18:00')])
       })
 
       it('la clase cambia en cada vuelta: a la tercera contesta un 409 y el pedido sigue ahí, sin cuenta', async () => {
