@@ -548,10 +548,13 @@ const TEXTO_DEL_MOTIVO: Record<MotivoDelPin, string> = {
   GERENTE: 'El gerente que autorizó ya no puede autorizar esto. Pide el PIN a otro.',
 }
 
+const TEXTO_DE_CUENTA = 'La autorización ya no sirve para esta cuenta. Pide el PIN otra vez.'
+
 /** 403 propio: la TPV lo distingue del «tu puesto no puede» por su `code` y enseña su texto. */
 export class AutorizacionNoSirveError extends ForbiddenError {
-  constructor(motivo: MotivoDelPin) {
-    super(TEXTO_DEL_MOTIVO[motivo], 'AUTORIZACION_NO_SIRVE')
+  constructor(motivo: MotivoDelPin, llave?: string) {
+    // Permisos 4e-2 (hz:1c2e2347:D7): una llave de cuenta dice «esta cuenta», no «este pedido».
+    super(motivo === 'NO_SIRVE' && llave?.startsWith('cuenta:') ? TEXTO_DE_CUENTA : TEXTO_DEL_MOTIVO[motivo], 'AUTORIZACION_NO_SIRVE')
   }
 }
 
@@ -612,17 +615,17 @@ const interruptorPrendido = async (db: DbDelPin, venueId: string) =>
 export async function exigirPinDeOperacionEnTx(tx: DbDelPin, venueId: string, a: AutorizacionAtada, ahora?: Date): Promise<string> {
   const f = await filaDelPin(tx, venueId, a.token)
   if (!f || !esDeEsta(f, a) || !(f.expiresAt > (ahora ?? new Date())) || !(await interruptorPrendido(tx, venueId))) {
-    throw new AutorizacionNoSirveError('NO_SIRVE')
+    throw new AutorizacionNoSirveError('NO_SIRVE', a.llave)
   }
   const reclamo = await tx.permissionOverride.updateMany({
     where: { token: a.token, venueId, operationKey: a.llave, consumedAt: null },
     data: { consumedAt: ahora ?? new Date(), consumedRoute: a.llave },
   })
-  if (reclamo.count !== 1) throw new AutorizacionNoSirveError('NO_SIRVE')
+  if (reclamo.count !== 1) throw new AutorizacionNoSirveError('NO_SIRVE', a.llave)
   // Con la fila del gerente tomada (`FOR SHARE`) hasta que confirme: una baja a la vez espera.
   // Y la de quien lo pidió: una cajera quitada o dada de baja después de pedirlo ya no lo usa (Codex plan r3 nuevo #1).
   const vivas = await membresiasVivasEnTx(tx, venueId, [f.authorizedById, a.pidio])
-  if (!vivas.has(a.pidio)) throw new AutorizacionNoSirveError('NO_SIRVE')
+  if (!vivas.has(a.pidio)) throw new AutorizacionNoSirveError('NO_SIRVE', a.llave)
   if (!vivas.has(f.authorizedById) || !(await gerentePuedeTodosEnTx(tx, venueId, f.authorizedById, a.permisos))) {
     throw new AutorizacionNoSirveError('GERENTE')
   }

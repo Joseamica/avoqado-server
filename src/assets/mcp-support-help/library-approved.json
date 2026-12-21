@@ -503,6 +503,13 @@
         "giftCards:manage"
       ]
     },
+    "android/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo": {
+      "sha256": "a4f62d9fb54016675f0207af1c7fb6afb43a9699af59800f562463ca0d7e0d3c",
+      "requiredPermissions": [
+        "orders:cancel-unpaid",
+        "giftCards:redeem"
+      ]
+    },
     "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo": {
       "sha256": "f64685c23ab8b6623f3d969db3045f8f7d4dd62980272f02df078825e88e165a",
       "requiredPermissions": [
@@ -2193,6 +2200,13 @@
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
+      ]
+    },
+    "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo": {
+      "sha256": "58c87a42aad1d999f2371e01484b699f93db344837d921cebabe64e0692e2439",
+      "requiredPermissions": [
+        "orders:cancel-unpaid",
+        "giftCards:redeem"
       ]
     },
     "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo": {

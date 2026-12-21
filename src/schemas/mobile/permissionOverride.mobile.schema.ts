@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { FORMA_DE_LLAVE_DE_CUENTA } from '@/lib/llavesDeCuenta'
 import { FORMA_DE_LLAVE_DE_PEDIDO } from '@/services/online-ordering/llavesDeAutorizacion'
 import { PIN_REGEX } from '../common/pin.schema'
 import { SIN_REVISION_DE_LA_HUELLA, camposDeLaHuella, revisionConLaPersona } from './switchUser.mobile.schema'
@@ -36,6 +37,8 @@ export const createPermissionOverrideSchema = z.object({
             '^(pay-out:[^:\\s]{1,64}:\\d{1,12}|descuento-cliente:c[^\\s:-]{8,}:c[^\\s:-]{8,}(:\\d{1,12})?|descuento-cuenta:(c[^\\s:-]{8,}|manual)' +
               '|descuento-venta:(c[^\\s:-]{8,}|manual|cupon):[A-Za-z0-9-]{8,64}:(p\\d{1,7}|m\\d{1,12})' +
               `|${FORMA_DE_LLAVE_DE_PEDIDO}` +
+              // Permisos 4e-2 (hz:1c2e2347:D7): «Cancelar cuenta» y «Regresar el saldo» del POS, `llavesDeCuenta.ts`.
+              `|${FORMA_DE_LLAVE_DE_CUENTA}` +
               '|cierre-caja:c[a-z0-9]{24}:c[a-z0-9]{24})$',
           ),
           {
