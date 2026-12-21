@@ -71,6 +71,8 @@ describe('Suscripciones: buscar, filtrar, ordenar y paginar', () => {
     const r = await getSubscriptionsForSuperadmin({ q: nombre('sine').toUpperCase(), page: 1, pageSize: 1 })
     expect(r).toMatchObject({ total: 1, items: [{ name: nombre('SinE'), state: 'none', mrr: 0 }] })
     expect((await getSubscriptionsForSuperadmin({ q: `${stamp}-plancaro`, page: 1, pageSize: 1 })).items.map(corto)).toEqual(['PlanCaro'])
+    // «%» y «_» son letras, no comodines.
+    expect((await getSubscriptionsForSuperadmin({ q: `${stamp}%`, page: 1, pageSize: 1 })).total).toBe(0)
   })
 
   it('filtra por uno o varios estados; «Sin plan» junta a las que nunca tuvieron con la que trae la marca', async () => {
@@ -90,6 +92,27 @@ describe('Suscripciones: buscar, filtrar, ordenar y paginar', () => {
     expect((await por('mrr', 'asc')).slice(-3)).toEqual(['PlanBarato', 'Prueba', 'PlanCaro'])
     expect((await por('renewal', 'asc'))[0]).toBe('Prueba')
     expect((await por('renewal', 'desc'))[0]).toBe('Prueba')
+  })
+
+  it('una sucursal que estrena su plan entre las dos lecturas no desaparece de la lista ni del total', async () => {
+    await sucursal('Estrena')
+    const id = ids.venues[ids.venues.length - 1]
+    const { id: featureId } = await prisma.feature.findUniqueOrThrow({ where: { code: 'PLAN_PRO' } })
+    const contar = prisma.venue.count.bind(prisma.venue)
+    const espia = jest.spyOn(prisma.venue, 'count').mockImplementationOnce((async (args: Parameters<typeof contar>[0]) => {
+      await prisma.venueFeature.create({ data: { venueId: id, featureId, active: true, monthlyPrice: 1 } })
+      return contar(args)
+    }) as never)
+    try {
+      const r = await getSubscriptionsForSuperadmin({ q: stamp, page: 1, pageSize: 50 })
+      expect(r.total).toBe(11)
+      expect(r.items.map(corto)).toContain('Estrena')
+    } finally {
+      espia.mockRestore()
+      await prisma.venueFeature.deleteMany({ where: { venueId: id } })
+      await prisma.venue.delete({ where: { id } })
+      ids.venues.pop()
+    }
   })
 
   it('el resumen cuenta a todas, también a las que no tienen plan, sin leerlas', async () => {

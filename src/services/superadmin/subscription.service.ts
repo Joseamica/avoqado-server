@@ -21,6 +21,7 @@ import {
 } from '@/services/planesLibres/planQueManda'
 import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
 import { registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
+import { escaparLike } from '@/services/shared/customerSearch'
 import { marcarEquipoPorRevisar, recortarTrasPlanClasico } from '@/services/planesLibres/vigilante.service'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
@@ -285,15 +286,23 @@ const CON_PLAN = {
   OR: [{ features: { some: { feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } } } }, { conContratosNuevos: true }],
 } satisfies Prisma.VenueWhereInput
 
-const buscar = (q?: string): Prisma.VenueWhereInput =>
-  q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { slug: { contains: q, mode: 'insensitive' } }] } : {}
+const buscar = (q?: string): Prisma.VenueWhereInput => {
+  if (!q) return {}
+  const contiene = { contains: escaparLike(q), mode: 'insensitive' } as const
+  return { OR: [{ name: contiene }, { slug: contiene }] }
+}
+
+/**
+ * El resto: por id y no con `NOT CON_PLAN`, para que quien estrena plan entre las dos lecturas no se quede fuera de ambas (Codex r1 #1).
+ */
+const lasDemas = (conPlan: SuperadminVenueSubscription[]): Prisma.VenueWhereInput => ({ id: { notIn: conPlan.map(r => r.venueId) } })
 
 /** Cuántas filas se mapean a la vez: cada una con suscripción clásica lee Stripe. */
 const FILAS_A_LA_VEZ = 20
 
 /**
  * Las sucursales con plan, todas: su estado y su ingreso salen de Stripe, así que no se pueden filtrar ni ordenar en la base. El resto
- * (`NOT CON_PLAN`, la mayoría) siempre es «Sin plan» en $0 y se cuenta y pagina en la base, sin leerlo entero.
+ * ({@link lasDemas}, la mayoría) siempre es «Sin plan» en $0 y se cuenta y pagina en la base, sin leerlo entero.
  * ponytail: crece con los negocios que tienen plan, no con el parque; si algún día son cientos, guardar el estado de Stripe en la base.
  */
 async function cargarConPlan(q?: string): Promise<SuperadminVenueSubscription[]> {
@@ -369,7 +378,7 @@ export async function getSubscriptionsForSuperadmin(
   const todas = await cargarConPlan(q)
   const conPlan = ordenar(state?.length ? todas.filter(r => state.includes(r.state)) : todas, sort, dir)
 
-  const where = { AND: [buscar(q), { NOT: CON_PLAN }] } satisfies Prisma.VenueWhereInput
+  const where = { AND: [buscar(q), lasDemas(todas)] } satisfies Prisma.VenueWhereInput
   const sinPlan = !state?.length || state.includes('none') ? await prisma.venue.count({ where }) : 0
 
   const start = (page - 1) * pageSize
@@ -390,7 +399,8 @@ export async function getSubscriptionsForSuperadmin(
 
 /** Fleet-wide aggregate: counts by state, total monthly-normalized MRR, trials ending in the next 7 days. */
 export async function getSubscriptionOverview(): Promise<SubscriptionOverview> {
-  const [all, sinPlan] = await Promise.all([cargarConPlan(), prisma.venue.count({ where: { NOT: CON_PLAN } })])
+  const all = await cargarConPlan()
+  const sinPlan = await prisma.venue.count({ where: lasDemas(all) })
   const counts = buildOverviewCounts(all)
   counts.none += sinPlan
   counts.total += sinPlan
