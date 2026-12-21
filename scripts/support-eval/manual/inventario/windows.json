@@ -1489,7 +1489,7 @@
       "nombre": "Cancelar cuenta",
       "origen": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt:223",
       "quienLaVe": "En «Pedidos», en una cuenta de tarjetas de regalo: pide el permiso orders:cancel-unpaid (app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt:52), un motivo y red; si ya hay saldo, «Regresar el saldo y cancelar la cuenta» (:344).",
-      "paginas": []
+      "paginas": ["windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/aceptar-pedido-en-linea",
@@ -2887,7 +2887,7 @@
       "nombre": "Cancelar cuenta",
       "origen": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt:217",
       "quienLaVe": "Una cuenta con saldo por cobrar (venta de tarjetas o cuenta pagada en parte con saldo): se abre desde «Cobrar saldo» en Cobrar (app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:3111, 1230), al vender tarjetas (app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt:147) o al arrancar con «Continuar» del aviso «Cobro con saldo recuperado» (app/src/main/java/com/avoqado/pos/giftcards/presentation/AvisoDeCobroRecuperado.kt:43-51; app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:495-504); permiso `orders:cancel-unpaid` (app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt:52), si no avisa (:218); pide motivo y red (:221-223).",
-      "paginas": []
+      "paginas": ["windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo"]
     },
     {
       "id": "accion:extra:cuenta-con-saldo-por-cobrar/regresar-saldo-y-cancelar",
@@ -2895,7 +2895,7 @@
       "nombre": "Regresar el saldo y cancelar la cuenta",
       "origen": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt:322",
       "quienLaVe": "Una cuenta con saldo por cobrar (venta de tarjetas o cuenta pagada en parte con saldo): se abre desde «Cobrar saldo» en Cobrar (app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:3111, 1230), al vender tarjetas (app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt:147) o al arrancar con «Continuar» del aviso «Cobro con saldo recuperado» (app/src/main/java/com/avoqado/pos/giftcards/presentation/AvisoDeCobroRecuperado.kt:43-51; app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:495-504), en una cuenta que no es venta de tarjetas y se pagó en parte con saldo (app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt:196); el saldo regresa a la misma tarjeta, sin efectivo (app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt:75-76).",
-      "paginas": []
+      "paginas": ["windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/dar-cortesia-al-agregar-producto",

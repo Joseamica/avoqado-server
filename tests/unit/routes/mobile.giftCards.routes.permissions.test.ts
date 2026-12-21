@@ -47,7 +47,10 @@ function inspeccionar(method: string, path: string): Ruta | undefined {
     const h = capas.map(c => c.handle)
     return {
       autenticada: h.includes(authenticateTokenMiddleware),
-      permiso: h.find(x => typeof x?.requiredPermission === 'string')?.requiredPermission,
+      // Permisos 4e-2 (hz:1c2e2347:D7): «Regresar el saldo» pide su permiso por `conAutorizacionAtada` (un solo permiso, o el PIN atado).
+      permiso:
+        h.find(x => typeof x?.requiredPermission === 'string')?.requiredPermission ??
+        h.find(x => Array.isArray(x?.requiredPermissions) && x.requiredPermissions.length === 1)?.requiredPermissions[0],
       plan: h.find(x => typeof x?.featureCode === 'string')?.featureCode,
       limitada: giftCardLookupRateLimiters.every(l => h.includes(l)),
       limitadaPorFallos: giftCardPayFailureRateLimiters.every(l => h.includes(l)),

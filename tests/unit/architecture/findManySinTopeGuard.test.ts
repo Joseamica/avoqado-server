@@ -454,9 +454,10 @@ const INVENTARIO: Record<string, number> = {
   'src/services/superadmin/settlementConfiguration.service.ts': 1,
   'src/services/superadmin/staff.superadmin.service.ts': 1,
   'src/services/superadmin/stripeConnectOffboarding.service.ts': 1,
-  // 1 → 0 (planes libres B2, Codex b2-s1 r3 #4): NO es que la lectura quedara acotada. La lista de «Suscripciones» sigue SIN tope,
-  // como siempre; la guardia deja de contarla porque su ventana ve el `take` = ids pedidos de `getVenueSubscriptions`, justo abajo.
-  'src/services/superadmin/subscription.service.ts': 0,
+  // 2026-12-21 (hz:627e2d60:D5): 0 → 1. No es una lectura nueva: el 0 era un hueco de la ventana de esta guardia. `cargarConPlan` lee
+  // sólo las sucursales CON plan (su estado y su ingreso salen de Stripe: no se pueden filtrar en la base); antes leía todo el parque.
+  // Las que no tienen plan se cuentan y paginan en la base.
+  'src/services/superadmin/subscription.service.ts': 1,
   'src/services/superadmin/training.service.ts': 4,
   'src/services/superadmin/venueCommission.service.ts': 1,
   'src/services/superadmin/venuePricing.service.ts': 2,

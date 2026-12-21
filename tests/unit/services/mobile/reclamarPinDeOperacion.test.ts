@@ -89,6 +89,13 @@ describe('exigirPinDeOperacionEnTx', () => {
     expect(e.message).toBe('La autorización ya no sirve para este pedido. Pide el PIN otra vez.')
   })
 
+  it('una llave de cuenta que no sirve dice «esta cuenta»', async () => {
+    const llave = `cuenta:cancelar:c${'a'.repeat(24)}`
+    const e = await exigirPinDeOperacionEnTx(base({ fila: null }), VENUE, { ...a, llave }, AHORA).catch(x => x)
+    expect(e).toBeInstanceOf(AutorizacionNoSirveError)
+    expect(e.message).toBe('La autorización ya no sirve para esta cuenta. Pide el PIN otra vez.')
+  })
+
   it('si el gerente ya no está activo o le falta uno de los permisos de la ruta: lanza con su texto', async () => {
     for (const o of [{ gerente: null }, { rolPermite: ['payments:create'] }]) {
       const e = await exigirPinDeOperacionEnTx(

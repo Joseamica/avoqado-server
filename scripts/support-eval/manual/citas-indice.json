@@ -855,6 +855,16 @@
         "sourceRef": "81dcf3b7ffb7d8dc98210be534cca3a1d95f4346"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/LlavesDeCuenta.kt": [
+      {
+        "pagina": "android/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
+      },
+      {
+        "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/PermissionLabels.kt": [
       {
         "pagina": "android/ayuda/cambiar-modo-del-aparato",
@@ -879,6 +889,10 @@
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+      },
+      {
+        "pagina": "android/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
       },
       {
         "pagina": "windows/ayuda/cambiar-modo-del-aparato",
@@ -911,6 +925,10 @@
       {
         "pagina": "windows/personal/entrar-con-la-huella",
         "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+      },
+      {
+        "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/PlanManager.kt": [
@@ -1645,6 +1663,10 @@
         "sourceRef": "c568227518429d618f571cf1453f367c91724311"
       },
       {
+        "pagina": "android/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
+      },
+      {
         "pagina": "windows/ayuda/cambiar-modo-del-aparato",
         "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
       },
@@ -1667,6 +1689,10 @@
       {
         "pagina": "windows/personal/entrar-con-la-huella",
         "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+      },
+      {
+        "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/designsystem/components/PlanGate.kt": [
@@ -1779,6 +1805,10 @@
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
       },
       {
+        "pagina": "android/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
+      },
+      {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
       },
@@ -1809,6 +1839,10 @@
       {
         "pagina": "windows/tarjetas-de-regalo/cambiar-destino-de-tarjeta-de-regalo",
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+      },
+      {
+        "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
@@ -3527,6 +3561,10 @@
         "sourceRef": "c568227518429d618f571cf1453f367c91724311"
       },
       {
+        "pagina": "android/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
+      },
+      {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
         "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
@@ -3537,6 +3575,10 @@
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "c568227518429d618f571cf1453f367c91724311"
+      },
+      {
+        "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt": [
@@ -3547,6 +3589,10 @@
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
         "sourceRef": "02776b67be619efa5bb2d06a13aab9499db2dfb6"
+      },
+      {
+        "pagina": "android/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
       },
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
@@ -3567,6 +3613,10 @@
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
         "sourceRef": "02776b67be619efa5bb2d06a13aab9499db2dfb6"
+      },
+      {
+        "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
@@ -3883,6 +3933,10 @@
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
       },
       {
+        "pagina": "android/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
+      },
+      {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
         "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
       },
@@ -3897,6 +3951,10 @@
       {
         "pagina": "windows/lealtad/canjear-puntos",
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+      },
+      {
+        "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -4097,6 +4155,10 @@
         "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
+        "pagina": "android/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
+      },
+      {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
         "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
       },
@@ -4179,6 +4241,10 @@
       {
         "pagina": "windows/reservas/atender-una-cita",
         "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
+      },
+      {
+        "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -4873,6 +4939,10 @@
         "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
       },
       {
+        "pagina": "android/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
+      },
+      {
         "pagina": "android/tarjetas-de-regalo/prender-tarjetas-de-regalo",
         "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
       },
@@ -4951,6 +5021,10 @@
       {
         "pagina": "windows/reservas/atender-una-cita",
         "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
+      },
+      {
+        "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/prender-tarjetas-de-regalo",
@@ -6021,6 +6095,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
+      },
+      {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
       },
@@ -6155,6 +6233,10 @@
       {
         "pagina": "windows/reservas/lista-de-espera",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
@@ -6725,6 +6807,10 @@
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
       },
       {
+        "pagina": "android/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
+      },
+      {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
         "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
       },
@@ -6759,6 +6845,10 @@
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+      },
+      {
+        "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt": [
@@ -7691,6 +7781,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
+      },
+      {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
         "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
       },
@@ -7897,6 +7991,10 @@
       {
         "pagina": "windows/reservas/lista-de-espera",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+        "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -11247,6 +11345,12 @@
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/access/ventanaDeAcceso.ts": [
+      {
+        "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
+        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/creditPacks/entregaDelFolio.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -11834,6 +11938,10 @@
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/stripe.webhook.service.ts": [
+      {
+        "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
+        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+      },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
         "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"

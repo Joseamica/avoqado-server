@@ -896,8 +896,11 @@ export function savedGuidesNeed(
  * Orden de compra en la tablet (15-dic, hz:99a60f18:D1): «Crear» y «Enviar orden de compra» llevan la app más grande a 201 (242 con
  * el 20 %), así que sube a 250 (208 entre 1.2). Las 2 guías de más agregan ~140 tokens (~US$0.000016 por mensaje sin caché), lejos
  * del tope de la barra 7.
+ * PIN del gerente en «Cancelar cuenta» (21-dic, hz:1c2e2347:D7): «Cancelar una cuenta de tarjetas de regalo o regresar su saldo»
+ * lleva la app más grande a 209 (251 con el 20 %), así que sube a 260 (216 entre 1.2). La guía de más agrega ~70 tokens
+ * (~US$0.000008 por mensaje sin caché), lejos del tope de la barra 7.
  */
-export const UNDERSTAND_INDEX_CAP = 250
+export const UNDERSTAND_INDEX_CAP = 260
 /** Los ids de las guías que cita una respuesta guardada (`id@hash8`); una aclaración aporta sus opciones. */
 export const guideIdsOf = (sourceIds: string[]): string[] =>
   sourceIds.flatMap(ref => (ref === '#clarify' ? [] : (parseSourceRef(ref)?.id ?? [])))

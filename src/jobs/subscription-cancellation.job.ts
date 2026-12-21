@@ -9,8 +9,8 @@
  *
  * Dunning Flow (Stripe):
  * - Day 0-7: Grace period (emails + warnings)
- * - Day 7: Soft suspension (access blocked, data kept)
- * - Day 14: HARD CANCEL (this job) - Cancel subscription in Stripe
+ * - Day 7: Soft suspension (access blocked, data kept) — `plan-access-reconciliation`, by date
+ * - Day 14: HARD CANCEL (this job), never before 7 days suspended - Cancel subscription in Stripe
  *
  * DB-only Trial Flow:
  * - Superadmin grants trial with X days
@@ -23,8 +23,9 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import Stripe from 'stripe'
-import { estadoDeLaSuscripcion } from '../services/stripe.service'
+import { anularLoQueQuedoSinPagar, estadoDeLaSuscripcion } from '../services/stripe.service'
 import { subDays } from 'date-fns'
+import { DIAS_PARA_CANCELAR } from '@/services/access/ventanaDeAcceso'
 import emailService from '@/services/email.service'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import { scheduleJob } from '../observability/jobContext'
@@ -395,14 +396,14 @@ export class SubscriptionCancellationJob {
       // Find all suspended subscriptions where grace period ended 7+ days ago (14+ days total)
       // gracePeriodEndsAt is set to +7 days on first failure
       // So if gracePeriodEndsAt < now - 7 days, it's been 14+ days total
-      const sevenDaysAgo = subDays(now, 7)
+      const sevenDaysAgo = subDays(now, DIAS_PARA_CANCELAR)
 
       const expiredSubscriptions = await retry(
         () =>
           prisma.venueFeature.findMany({
             where: {
               suspendedAt: {
-                not: null, // Must be suspended
+                lt: sevenDaysAgo, // Suspended for 7+ days: a late 4th attempt used to suspend and cancel on the same night
               },
               gracePeriodEndsAt: {
                 lt: sevenDaysAgo, // Grace period ended more than 7 days ago (14+ days total)
@@ -521,6 +522,24 @@ export class SubscriptionCancellationJob {
                 errorCount++
                 continue
               }
+            }
+
+            // Lo que quedó sin pagar se anula: si no, la dueña lo paga después en «Facturas» y no recupera el plan (Codex cobranza r1 #1). Si
+            // Stripe no contesta, la fila se queda ligada y la noche siguiente se repite.
+            try {
+              await anularLoQueQuedoSinPagar(venueFeature.stripeSubscriptionId)
+            } catch (error) {
+              logger.error(
+                '🚨 No se pudo anular la factura pendiente de la suscripción cancelada: la fila se queda para la noche siguiente',
+                {
+                  venueFeatureId: venueFeature.id,
+                  venueId: venueFeature.venueId,
+                  subscriptionId: venueFeature.stripeSubscriptionId,
+                  error: error instanceof Error ? error.message : 'Unknown error',
+                },
+              )
+              errorCount++
+              continue
             }
 
             // hz:e0fc2249:D2: el tope de usuarios de Gratis, con el mismo ajuste que el aviso de borrado de Stripe. Ese aviso llega
