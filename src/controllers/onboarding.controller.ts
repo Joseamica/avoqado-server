@@ -897,6 +897,16 @@ async function sucursalDeAltaTerminada(organizationId: string, progresoTerminado
 }
 
 /** La renovación vive en `services/onboarding/sesionTrasElAlta.ts` (también la usa `/auth/status` desde H0, 28-oct). */
+/**
+ * Codex D2 código r4 #3 y r5 #1-#2: «Entrar a Avoqado» sobre un alta que ya cerró otro (el barrido de la compra del alta, que no sabe el
+ * idioma). Sólo sube del español de fábrica al inglés que trae la petición: nunca pisa un idioma ya elegido (otra pestaña en español) ni
+ * escribe si la petición no lo trae (un cliente viejo).
+ */
+async function guardarIdiomaDeLaPantalla(req: Request, venueId: string): Promise<void> {
+  if (req.body?.language !== 'en') return
+  await prisma.venue.updateMany({ where: { id: venueId, language: 'es' }, data: { language: 'en' } })
+}
+
 async function renovarSesionConLaSucursal(req: Request, res: Response, venueId: string): Promise<void> {
   await renovarSesion((req as any).authContext, res, venueId)
 }
@@ -1414,6 +1424,7 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
         ? await sucursalDeAltaTerminada(organizationId, !!(progress as { completedAt?: Date | null }).completedAt)
         : null
     if (yaTerminada) {
+      await guardarIdiomaDeLaPantalla(req, yaTerminada.id)
       await renovarSesionConLaSucursal(req, res, yaTerminada.id)
       res.status(200).json({
         success: true,
@@ -1589,20 +1600,19 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
     // Otra petición tiene el candado, terminó el alta o movió el cobro desde nuestra lectura.
     if (lockResult.count === 0) {
       await exigirAltaTerminada(organizationId)
+      // La sucursal del alta es la primera (como `terminarAltaCobrada`); sin orden, con varias, podía salir otra (Codex D2 código r5 #2).
       const existingVenue = await prisma.venue.findFirst({
         where: { organizationId },
         select: { id: true, slug: true, name: true, status: true },
+        orderBy: { createdAt: 'asc' },
       })
 
       if (existingVenue) {
         logger.info(
           `⚠️ V2 Onboarding already completed (race condition prevented) for organization ${organizationId}, returning existing venue ${existingVenue.id}`,
         )
-        // Codex D2 código r4 #3: el barrido pudo cerrar el alta pagada con su compra mientras «Todo listo» seguía abierta, y él no sabe el
-        // idioma. Se guarda el de la pantalla sólo si la petición lo trae (un cliente viejo sin él no pisa nada).
-        if (req.body?.language === 'en' || req.body?.language === 'es') {
-          await prisma.venue.update({ where: { id: existingVenue.id }, data: { language: req.body.language } })
-        }
+        // Codex D2 código r4 #3: el barrido pudo cerrar el alta pagada con su compra mientras «Todo listo» seguía abierta.
+        await guardarIdiomaDeLaPantalla(req, existingVenue.id)
         await renovarSesionConLaSucursal(req, res, existingVenue.id)
         res.status(200).json({
           success: true,
