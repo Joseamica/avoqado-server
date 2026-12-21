@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: c568227518429d618f571cf1453f367c91724311
+sourceRef: a0031b6f03b707081af8021371916ceee70ba4ee
 keywords:
   - pedidos en línea
   - tienda en línea
@@ -50,7 +50,7 @@ Si el negocio eligió «No, entran solos» y prendió «Pagar en línea», la cl
 ## Pasos
 
 1. En «Por aceptar», toca *Aceptar* y elige en cuántos minutos estará listo (10, 15, 20 o 30 min). Para no tomarlo, toca *Rechazar* y elige el motivo: *Sin ingredientes*, *Cerrado*, *Muy ocupados* u *Otro*.
-2. Cuando esté preparado, en «En preparación» toca *Listo*; cuando el cliente se lo lleve, toca *Entregado*. Para volver a imprimir su comanda en esta computadora, toca *Reimprimir*.
+2. Cuando esté preparado, en «En preparación» toca *Listo*; cuando el cliente se lo lleve, toca *Entregado*. Si es «pagar al recoger», primero cóbralo con *Cobrar*: mientras deba, *Entregado* sale en gris y abajo dice «Falta cobrarlo». Para volver a imprimir su comanda en esta computadora, toca *Reimprimir*.
 3. Para dejar de recibir pedidos nuevos un rato, toca *Pausar pedidos* arriba y elige 15, 30 o 60 min; para abrir otra vez, toca *Pausar pedidos* y luego *Reanudar*.
 4. Pedido pagado en línea: mientras haya uno por abrir, la computadora suena cada 4 segundos y arriba sale «Pedido pagado en línea · ábrelo para cobrar» (con varios, «… (2 por abrir)»). Toca *Ver*.
 5. En *Pedidos en línea*, en «Pagados en línea · ábrelo para cobrar», toca *Abrir y cobrar* en ese pedido. Sale «El pedido … ya está en «Por entregar».» y deja de sonar.
@@ -62,7 +62,7 @@ Si el negocio eligió «No, entran solos» y prendió «Pagar en línea», la cl
 - Si aparece «La tienda en línea se pausó sola: 2 pedidos seguidos no se aceptaron a tiempo. No llegan pedidos nuevos.» (o arriba «Pedidos en línea en pausa: 2 pedidos seguidos sin aceptar»), dos pedidos seguidos llegaron a su hora límite sin que nadie los aceptara ni rechazara a tiempo, y la tienda dejó de recibir pedidos. Sólo pasa con «Sí, alguien del personal lo acepta»: un pagado en línea que nadie abre no pausa la tienda. Toca *Reanudar* en esa misma pantalla para volver a recibirlos. Apagar y encender la tienda no la quita. En el panel se quita igual, con *Reanudar* en Pedidos en línea. En versiones anteriores del POS sólo dice que los pedidos están en pausa: toca *Pausar pedidos* y luego *Reanudar*.
 - Si aparece «Los pedidos siguen en pausa: la pausa de Configuración se quita en el panel (Pedidos en línea › Configuración).», la pausa la puso un gerente en el panel: se quita ahí.
 - Si aparece en el pedido «Con tarjeta: se cobra al aceptar», no lo cobres en la caja: ese pedido no muestra *Cobrar*.
-- Si aparece «Cobra el pedido antes de entregarlo.», ese pedido todavía no está pagado.
+- Si *Entregado* está en gris y dice «Falta cobrarlo», ese pedido todavía debe: toca *Cobrar* y, ya pagado, se prende solo (si ya estaba en «Listos», al cobrarlo se cierra solo como entregado). Si no te sale *Cobrar*, a tu usuario le falta el permiso: lo cobra alguien que sí pueda. En versiones anteriores del POS *Entregado* sí se puede tocar y sale «Cobra el pedido antes de entregarlo.»: significa lo mismo.
 - Si aparece «No se pudo cobrar la tarjeta» en un pedido, quedó rechazado porque su tarjeta no se pudo cobrar.
 - Si aparece «Tarjeta cobrada: devuélvela desde el panel», ese pedido no se completó (se rechazó, se canceló o venció) y su tarjeta sí se cobró: la devolución se hace desde el panel.
 - Si el cliente ya no quiere un pedido aceptado y sin ningún pago, toca *Cancelar pedido* y confirma con *Cancelar pedido*. Ese botón sólo sale con el permiso de cancelar ventas sin cobrar; si el negocio tiene prendido el PIN de gerente, sale aunque no lo tengas y un gerente pone su código al tocarlo («Cancelar el pedido …»).

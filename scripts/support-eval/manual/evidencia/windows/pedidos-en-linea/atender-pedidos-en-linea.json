@@ -1,8 +1,8 @@
 {
   "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c568227518429d618f571cf1453f367c91724311",
-  "version": "2.25.82",
+  "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee",
+  "version": "sin publicar; sale en 2.25.83 o después",
   "pasos": [
     {
       "paso": 1,
@@ -25,19 +25,19 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrderCard.kt",
-      "linea": 191,
+      "linea": 197,
       "cita": "Text(TextosPedidosEnLinea.ACEPTAR)"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 100,
+      "linea": 102,
       "cita": "const val ACEPTAR_TITULO = \"¿En cuántos minutos estará listo?\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 61,
+      "linea": 63,
       "cita": "val MINUTOS_ACEPTAR: List<Int> = listOf(10, 15, 20, 30)"
     },
     {
@@ -55,37 +55,37 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrderCard.kt",
-      "linea": 194,
+      "linea": 200,
       "cita": "Text(TextosPedidosEnLinea.RECHAZAR)"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 102,
+      "linea": 104,
       "cita": "const val RECHAZAR_TITULO = \"¿Por qué lo rechazas?\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 44,
+      "linea": 46,
       "cita": "const val MOTIVO_SIN_INGREDIENTES = \"Sin ingredientes\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 45,
+      "linea": 47,
       "cita": "const val MOTIVO_CERRADO = \"Cerrado\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 46,
+      "linea": 48,
       "cita": "const val MOTIVO_MUY_OCUPADOS = \"Muy ocupados\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 47,
+      "linea": 49,
       "cita": "const val MOTIVO_OTRO = \"Otro\""
     },
     {
@@ -109,7 +109,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrderCard.kt",
-      "linea": 200,
+      "linea": 206,
       "cita": "Text(TextosPedidosEnLinea.LISTO)"
     },
     {
@@ -121,25 +121,25 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrderCard.kt",
-      "linea": 226,
+      "linea": 232,
       "cita": "Text(TextosPedidosEnLinea.ENTREGADO)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 76,
+      "linea": 78,
       "cita": "const val REIMPRIMIR = \"Reimprimir\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrderCard.kt",
-      "linea": 210,
+      "linea": 216,
       "cita": "OutlinedButton(onClick = onReimprimir, enabled = !ocupado, modifier = Modifier.testTag(\"reimprimir-${pedido.orderId}\")) {"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 95,
+      "linea": 97,
       "cita": "const val PAUSAR_TIENDA = \"Pausar pedidos\""
     },
     {
@@ -151,7 +151,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 62,
+      "linea": 64,
       "cita": "val MINUTOS_PAUSA: List<Int> = listOf(15, 30, 60)"
     },
     {
@@ -163,7 +163,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 63,
+      "linea": 65,
       "cita": "const val REANUDAR = \"Reanudar\""
     },
     {
@@ -181,13 +181,13 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 219,
+      "linea": 221,
       "cita": "const val PAGADO_EN_LINEA_POR_ABRIR = \"Pedido pagado en línea · ábrelo para cobrar\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 221,
+      "linea": 223,
       "cita": "fun avisoDePagadosEnLinea(n: Int) = if (n > 1) \"$PAGADO_EN_LINEA_POR_ABRIR ($n por abrir)\" else PAGADO_EN_LINEA_POR_ABRIR"
     },
     {
@@ -199,7 +199,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 222,
+      "linea": 224,
       "cita": "const val VER = \"Ver\""
     },
     {
@@ -211,7 +211,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 199,
+      "linea": 201,
       "cita": "const val SECCION_PAGADOS_EN_LINEA = \"Pagados en línea · ábrelo para cobrar\""
     },
     {
@@ -223,7 +223,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 200,
+      "linea": 202,
       "cita": "const val ABRIR_Y_COBRAR = \"Abrir y cobrar\""
     },
     {
@@ -241,19 +241,19 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/data/OnlineOrdersRepository.kt",
-      "linea": 548,
+      "linea": 549,
       "cita": "val cuerpo = JSONObject().put(\"abrirPagadoEnLinea\", true)"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 209,
+      "linea": 211,
       "cita": "fun abiertoEnPorEntregar(folio: String) = \"El pedido $folio ya está en «Por entregar».\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersViewModel.kt",
-      "linea": 1391,
+      "linea": 1393,
       "cita": "textoExito = TextosPedidosEnLinea.abiertoEnPorEntregar(tarjeta.orderNumber),"
     },
     {
@@ -265,7 +265,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 128,
+      "linea": 130,
       "cita": "const val BUSCAR_FOLIO = \"Buscar folio o nombre\""
     },
     {
@@ -283,7 +283,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 127,
+      "linea": 129,
       "cita": "const val SECCION_POR_ENTREGAR = \"Por entregar\""
     },
     {
@@ -307,13 +307,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 279,
+      "linea": 281,
       "cita": "com.avoqado.pos.onlineorders.data.AccionDeFolio.ACEPTAR -> \"Aceptar el pedido $folio\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 280,
+      "linea": 282,
       "cita": "com.avoqado.pos.onlineorders.data.AccionDeFolio.RECHAZAR -> \"Rechazar el pedido $folio\""
     },
     {
@@ -325,7 +325,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrderCard.kt",
-      "linea": 174,
+      "linea": 178,
       "cita": "val verListo = muestraAcciones && muestraListo(pedido, seccion)"
     },
     {
@@ -343,25 +343,25 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 281,
+      "linea": 283,
       "cita": "com.avoqado.pos.onlineorders.data.AccionDeFolio.LISTO -> \"Marcar listo el pedido $folio\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 282,
+      "linea": 284,
       "cita": "com.avoqado.pos.onlineorders.data.AccionDeFolio.ENTREGADO -> \"Marcar entregado el pedido $folio\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrderCard.kt",
-      "linea": 176,
+      "linea": 180,
       "cita": "val verEntregado = muestraAcciones && sePuedeEntregar(pedido)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrderCard.kt",
-      "linea": 209,
+      "linea": 215,
       "cita": "if (puedeActualizar) {"
     }
   ],
@@ -434,7 +434,7 @@
     {
       "permiso": "orders:update",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrderCard.kt",
-      "linea": 175
+      "linea": 179
     },
     {
       "permiso": "orders:update",
@@ -473,12 +473,12 @@
     {
       "afirmacion": "Si aparece «Sin conexión: no llegan pedidos nuevos»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 57
+      "linea": 59
     },
     {
       "afirmacion": "Sin red aceptar, rechazar, Listo y Entregado se apagan",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrderCard.kt",
-      "linea": 186
+      "linea": 192
     },
     {
       "afirmacion": "Sin red «Pausar pedidos» se apaga",
@@ -498,7 +498,7 @@
     {
       "afirmacion": "D661: sin red el botón dice «Abrir y cobrar necesita conexión»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 203
+      "linea": 205
     },
     {
       "afirmacion": "D661: sin red el botón se apaga",
@@ -513,7 +513,7 @@
     {
       "afirmacion": "D661: «Sin conexión: no se pudo confirmar…»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 213
+      "linea": 215
     },
     {
       "afirmacion": "D661: si nadie lo abre en 10 min se libera",
@@ -533,7 +533,7 @@
     {
       "afirmacion": "El PIN del gerente necesita conexión: «Necesitas conexión para pedir autorización»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 274
+      "linea": 276
     },
     {
       "afirmacion": "Sin red el PIN no se pide y no se guarda nada para después",
@@ -550,7 +550,7 @@
     {
       "ruta": "Antes: con orders:update, o con el PIN de gerente prendido, salen los botones de acción (Reimprimir y Cobrar sólo con orders:update)",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrderCard.kt",
-      "linea": 178
+      "linea": 184
     },
     {
       "ruta": "Antes: banda «Nuevo pedido en línea #…» con «Ver»",
@@ -605,7 +605,7 @@
     {
       "ruta": "Antes (D661): se cobra al abrirlo, sin pasar tarjeta",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 205
+      "linea": 207
     },
     {
       "ruta": "Antes (D661): 10 minutos",
@@ -630,12 +630,12 @@
     {
       "ruta": "Problema: «Con tarjeta: se cobra al aceptar»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 25
+      "linea": 27
     },
     {
       "ruta": "Problema: un pedido con tarjeta en línea nunca muestra «Cobrar»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrderCard.kt",
-      "linea": 54
+      "linea": 57
     },
     {
       "ruta": "Problema: «Cobra el pedido antes de entregarlo.» (409 PAYMENT_REQUIRED)",
@@ -645,17 +645,17 @@
     {
       "ruta": "Problema: «No se pudo cobrar la tarjeta» (PAYMENT_FAILED)",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 36
+      "linea": 38
     },
     {
       "ruta": "Problema: «Tarjeta cobrada: devuélvela desde el panel» (CAPTURED)",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrderCard.kt",
-      "linea": 75
+      "linea": 78
     },
     {
       "ruta": "Problema: «Cancelar pedido» sólo con el permiso (o el PIN de gerente prendido) y sin ningún pago",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrderCard.kt",
-      "linea": 229
+      "linea": 235
     },
     {
       "ruta": "Problema: el diálogo confirma con «Cancelar pedido»",
@@ -665,12 +665,12 @@
     {
       "ruta": "Problema: «Ese pedido ya no está disponible»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 59
+      "linea": 61
     },
     {
       "ruta": "Problema (D661): al abrirlo, si ya no está por abrir, «Ese pedido ya no está disponible»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersViewModel.kt",
-      "linea": 1398
+      "linea": 1400
     },
     {
       "ruta": "Problema: pausar sin el permiso: PIN de gerente",
@@ -695,7 +695,7 @@
     {
       "ruta": "Problema (D661): «Pide a quien pueda atender pedidos que lo abra.»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 206
+      "linea": 208
     },
     {
       "ruta": "Problema (D661): sin orders:update no hay botón, sale el texto",
@@ -715,7 +715,7 @@
     {
       "ruta": "Problema (D661): «El pedido … ya está cerrado: no hay nada que abrir.»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersViewModel.kt",
-      "linea": 1397
+      "linea": 1399
     },
     {
       "ruta": "Problema (D661): el aviso de un pagado en línea no se silencia",
@@ -820,7 +820,7 @@
     {
       "ruta": "Problema: «Cancelar el pedido …» pide el código de un gerente",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 285
+      "linea": 287
     },
     {
       "ruta": "Problema: con el PIN prendido, un código guardado de la misma persona se manda otra vez sin pedirlo",
@@ -831,6 +831,11 @@
       "ruta": "Problema: si entra otra persona, los códigos guardados se tiran",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersViewModel.kt",
       "linea": 481
+    },
+    {
+      "ruta": "Paso 2 y problema: sin cobrar, Entregado sale en gris con «Falta cobrarlo»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrderCard.kt",
+      "linea": 246
     }
   ],
   "aparato": {
