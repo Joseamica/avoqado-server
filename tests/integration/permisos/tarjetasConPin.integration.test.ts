@@ -4,8 +4,10 @@
  * operación (`autorizacion` en el cuerpo). «Vender» (`POST /mobile/venues/:venueId/gift-cards/orders`): la llave es
  * `tarjetas:vender:<idempotencyKey>:<totalCentavos>`; el PIN se gasta y la bitácora `GIFT_CARD_SALE_CREATED` con quién autorizó se escribe
  * en la MISMA transacción que crea la venta. Sin `autorizacion`, lo de hoy. Montado como `cancelarCuentaConPin.integration.test.ts` (4e-2).
+ * «Cancelar venta» y «Liberar» (`…/orders/:orderId/cancel-sale` y `…/release-cancel`): la llave lleva la cuenta y la `operationKey` de la
+ * ventana (`tarjetas:cancelar-venta:…` y `tarjetas:liberar-cancelacion:…`), y el PIN sólo se gasta si esa llamada bloquea o libera algo.
  *
- * `logAction` está simulado y no escribe nada (como una bitácora caída): toda fila `GIFT_CARD_SALE_CREATED` en la base sale de la
+ * `logAction` está simulado y no escribe nada (como una bitácora caída): toda fila `GIFT_CARD_SALE_…` en la base sale de la
  * transacción. La salida del código en un reenvío (`GIFT_CARD_CODE_REVEALED`) sí se escribe: va directo, sin `logAction`.
  */
 import { randomUUID } from 'node:crypto'
@@ -43,7 +45,7 @@ jest.mock('@/services/access/basePlan.service', () => ({
   ...jest.requireActual('@/services/access/basePlan.service'),
   venueHasFeatureAccess: jest.fn().mockResolvedValue(true),
 }))
-// La bitácora de después del commit no escribe nada: si una fila `GIFT_CARD_SALE_CREATED` está en la base, la escribió la transacción.
+// La bitácora de después del commit no escribe nada: si una fila `GIFT_CARD_SALE_…` está en la base, la escribió la transacción.
 jest.mock('@/services/dashboard/activity-log.service', () => ({
   ...jest.requireActual('@/services/dashboard/activity-log.service'),
   logAction: jest.fn(async () => undefined),
@@ -51,8 +53,10 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({
 
 import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { llaveDeVenderTarjetas } from '@/lib/llavesDeTarjetas'
-import { limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
+import { llaveDeCancelarVentaDeTarjetas, llaveDeLiberarCancelacionDeTarjetas, llaveDeVenderTarjetas } from '@/lib/llavesDeTarjetas'
+import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
+import { liberarCancelacionDeVenta } from '@/services/giftCards/giftCardCancel.service'
+import { crearNegocioDePrueba, limpiarNegocioDePrueba, sembrarVentaDeTarjetas } from '../giftCards/sembrarTarjetasDeRegalo'
 
 // Como `src/app.ts`: un controlador `async` que lanza llega al manejador de errores (los de tarjetas de regalo no usan try/catch).
 require('express-async-errors')
@@ -317,5 +321,357 @@ describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente 
     const otraVez = await vender(sinVender, cuerpo(k, { autorizacion: token }))
     expect(otraVez.status).toBe(200)
     expect(otraVez.body.data).not.toHaveProperty('bitacoraEnLaTx')
+  })
+})
+
+describe('Permisos 4e-3 · «Cancelar venta» y «Liberar» tarjetas de regalo con el PIN del gerente atado a ESA ventana (integration, real DB)', () => {
+  let venueId = ''
+  let organizationId = ''
+  // La cajera de fábrica no trae `giftCards:manage`: cancelar y liberar le piden el PIN. El gerente sí lo trae: es «la otra caja».
+  let cajera = ''
+  let cajeraSV = ''
+  let gerente = ''
+  let gerenteSV = ''
+
+  beforeAll(async () => {
+    ;({ venueId, organizationId, staffId: cajera } = await crearNegocioDePrueba('pin4e3c'))
+    await prisma.venueSettings.create({ data: { venueId, managerPinOverrideEnabled: true } })
+    cajeraSV = (await prisma.staffVenue.findFirstOrThrow({ where: { venueId, staffId: cajera }, select: { id: true } })).id
+    gerente = (
+      await prisma.staff.create({
+        data: { email: `itest-pin4e3c-gerente-${RUN}@test.com`, firstName: 'Persona', lastName: 'ITEST', active: true },
+      })
+    ).id
+    gerenteSV = (await prisma.staffVenue.create({ data: { venueId, staffId: gerente, role: 'MANAGER' } })).id
+  })
+
+  beforeEach(() => jest.clearAllMocks())
+
+  // Sólo lo de este negocio (sin venueId no se borra nada); los sobres y la libreta se quedan en la base desechable.
+  afterAll(async () => {
+    if (!venueId) return
+    await prisma.permissionOverride.deleteMany({ where: { venueId } })
+    await limpiarNegocioDePrueba(venueId)
+  })
+
+  /** Una venta de dos tarjetas, $1,000 en efectivo, cobrada hoy. */
+  const venta = () => sembrarVentaDeTarjetas({ venueId, organizationId, staffId: cajera, montos: [400, 600], metodo: 'CASH' })
+
+  /** Un PIN que el gerente ya tecleó para `pidio` (por default la cajera), atado a `llave`. */
+  async function pin(llave: string, pidio = cajeraSV): Promise<string> {
+    const token = randomUUID()
+    await prisma.permissionOverride.create({
+      data: {
+        venueId,
+        token,
+        permission: 'giftCards:manage',
+        authorizedById: gerenteSV,
+        requestedById: pidio,
+        operationKey: llave,
+        expiresAt: new Date(Date.now() + 60 * 60_000),
+      },
+    })
+    return token
+  }
+
+  /** La ventana que abrió la CAJERA: su `operationKey` y el PIN que el gerente tecleó para ELLA. */
+  async function ventana(llaveDe: (orderId: string, operationKey: string) => string, orderId: string) {
+    const operationKey = randomUUID()
+    const llave = llaveDe(orderId, operationKey)
+    return { operationKey, llave, autorizacion: await pin(llave) }
+  }
+
+  type Ventana = { operationKey: string; autorizacion?: string }
+  const mandar = (staffId: string, ruta: string, cuerpo: Record<string, unknown>) =>
+    request(pos)
+      .post(`/m/venues/${venueId}/gift-cards/orders/${ruta}`)
+      .set('x-test-staff', staffId)
+      .set('x-test-venue', venueId)
+      .set('user-agent', UA)
+      .send(cuerpo)
+  const cancelar = (staffId: string, orderId: string, { operationKey, autorizacion }: Ventana) =>
+    mandar(staffId, `${orderId}/cancel-sale`, { operationKey, autorizacion })
+  const liberar = (staffId: string, orderId: string, { operationKey, autorizacion }: Ventana, cancelacionDesde?: string) =>
+    mandar(staffId, `${orderId}/release-cancel`, { operationKey, autorizacion, confirmacionNoDevuelto: true, cancelacionDesde })
+  /** Lo que ve la CAJERA al abrir la cuenta. */
+  const cancelDeLaCuenta = async (orderId: string) => {
+    const r = await request(pos)
+      .get(`/m/venues/${venueId}/gift-cards/orders/${orderId}`)
+      .set('x-test-staff', cajera)
+      .set('x-test-venue', venueId)
+    expect(r.status).toBe(200)
+    return r.body.data.cancel
+  }
+  const desdeDeLaCuenta = async (orderId: string): Promise<string> => {
+    const { desde } = await cancelDeLaCuenta(orderId)
+    expect(desde).toEqual(expect.any(String))
+    return desde
+  }
+  /** La otra caja, con el permiso y sin PIN. */
+  const otraCajaCancela = async (orderId: string) => {
+    const r = await cancelar(gerente, orderId, { operationKey: randomUUID() })
+    expect(r.status).toBe(200)
+  }
+  const otraCajaLibera = async (orderId: string) => {
+    const r = await liberar(gerente, orderId, { operationKey: randomUUID() })
+    expect(r.status).toBe(200)
+  }
+
+  const ordenados = (ids: unknown) => [...(ids as string[])].sort()
+  const estados = async (ids: string[]) =>
+    (await prisma.giftCard.findMany({ where: { id: { in: ids } }, select: { status: true } })).map(s => s.status)
+  const bloqueos = (ids: string[]) =>
+    prisma.giftCardActivity.findMany({ where: { giftCardId: { in: ids }, type: 'BLOCK' }, select: { reason: true, createdAt: true } })
+  const delPin = (token: string) =>
+    prisma.permissionOverride.findUniqueOrThrow({ where: { token }, select: { consumedAt: true, consumedRoute: true } })
+  const SIN_GASTAR = { consumedAt: null, consumedRoute: null }
+  const INICIADA = 'GIFT_CARD_SALE_CANCEL_STARTED'
+  const LIBERADA = 'GIFT_CARD_SALE_CANCEL_RELEASED'
+  /** Las bitácoras escritas en la base (la transacción que gasta el PIN). */
+  const enLaBase = (action: string, orderId: string) =>
+    prisma.activityLog.findMany({
+      where: { venueId, action, entityId: orderId },
+      select: { staffId: true, entity: true, data: true, ipAddress: true, userAgent: true },
+    })
+  /** Las que salieron por `logAction` (después del commit). */
+  const despues = (action: string, orderId: string) =>
+    jest.mocked(logAction).mock.calls.filter(([p]) => p.action === action && p.entityId === orderId)
+
+  it('cancela con PIN: sobres BLOCKED/CANCEL_IN_PROGRESS, PIN gastado, bitácora en la tx y ningún reembolso', async () => {
+    const v = await venta()
+    const cobros = await prisma.payment.count({ where: { orderId: v.orderId } })
+    const w = await ventana(llaveDeCancelarVentaDeTarjetas, v.orderId)
+
+    const r = await cancelar(cajera, v.orderId, w)
+    expect(r.status).toBe(200)
+    expect(Object.keys(r.body.data)).toEqual(['giftCardIds'])
+    expect(ordenados(r.body.data.giftCardIds)).toEqual(ordenados(v.giftCardIds))
+    expect(await estados(v.giftCardIds)).toEqual(['BLOCKED', 'BLOCKED'])
+    expect((await bloqueos(v.giftCardIds)).map(b => b.reason)).toEqual(['CANCEL_IN_PROGRESS', 'CANCEL_IN_PROGRESS'])
+    expect(await delPin(w.autorizacion)).toEqual({ consumedAt: expect.any(Date), consumedRoute: w.llave })
+    const filas = await enLaBase(INICIADA, v.orderId)
+    expect(filas).toEqual([
+      {
+        staffId: cajera,
+        entity: 'Order',
+        data: { giftCardIds: expect.any(Array), operationKey: w.operationKey, autorizadoPor: gerenteSV },
+        ipAddress: expect.any(String),
+        userAgent: UA,
+      },
+    ])
+    expect(ordenados((filas[0].data as any).giftCardIds)).toEqual(ordenados(v.giftCardIds))
+    // El servicio no escribe una segunda después del commit.
+    expect(despues(INICIADA, v.orderId)).toHaveLength(0)
+    // «Cancelar venta» sólo bloquea las tarjetas: el dinero no se mueve.
+    expect(await prisma.payment.count({ where: { orderId: v.orderId } })).toBe(cobros)
+  })
+
+  it('reenvío con la misma operationKey: 200, mismos giftCardIds, PIN gastado una vez y una bitácora', async () => {
+    const v = await venta()
+    const w = await ventana(llaveDeCancelarVentaDeTarjetas, v.orderId)
+
+    const primera = await cancelar(cajera, v.orderId, w)
+    expect(primera.status).toBe(200)
+    const gastado = (await delPin(w.autorizacion)).consumedAt!
+    const otraVez = await cancelar(cajera, v.orderId, w)
+    expect(otraVez.status).toBe(200)
+    expect(otraVez.body).toEqual(primera.body)
+    expect((await delPin(w.autorizacion)).consumedAt!.getTime()).toBe(gastado.getTime())
+    expect(await bloqueos(v.giftCardIds)).toHaveLength(2)
+    expect(await enLaBase(INICIADA, v.orderId)).toHaveLength(1)
+    expect(despues(INICIADA, v.orderId)).toHaveLength(0)
+  })
+
+  it('otra caja ya la inició con otra operationKey: 200 y este PIN no se gasta', async () => {
+    const v = await venta()
+    const w = await ventana(llaveDeCancelarVentaDeTarjetas, v.orderId)
+    await otraCajaCancela(v.orderId)
+
+    const r = await cancelar(cajera, v.orderId, w)
+    expect(r.status).toBe(200)
+    expect(ordenados(r.body.data.giftCardIds)).toEqual(ordenados(v.giftCardIds))
+    expect(await delPin(w.autorizacion)).toEqual(SIN_GASTAR)
+    // Sigue la de la otra caja: ni otro bloqueo ni otra bitácora.
+    expect(await bloqueos(v.giftCardIds)).toHaveLength(2)
+    expect(await enLaBase(INICIADA, v.orderId)).toHaveLength(0)
+    expect(despues(INICIADA, v.orderId)).toHaveLength(1)
+  })
+
+  it('venta ya devuelta: 409 GIFT_CARD_SALE_ALREADY_CANCELLED y el PIN no se gasta', async () => {
+    const v = await venta()
+    await otraCajaCancela(v.orderId)
+    await issueRefund({ venueId, paymentId: v.pagos[0].id, amount: 100_000, reason: 'CANCELLED_ORDER', staffId: gerente })
+    expect(await estados(v.giftCardIds)).toEqual(['DEACTIVATED', 'DEACTIVATED'])
+
+    const w = await ventana(llaveDeCancelarVentaDeTarjetas, v.orderId)
+    const r = await cancelar(cajera, v.orderId, w)
+    expect(r.status).toBe(409)
+    expect(r.body.code).toBe('GIFT_CARD_SALE_ALREADY_CANCELLED')
+    expect(await delPin(w.autorizacion)).toEqual(SIN_GASTAR)
+    // Liberarla tampoco: ya no hay nada que regresar.
+    const l = await ventana(llaveDeLiberarCancelacionDeTarjetas, v.orderId)
+    const rl = await liberar(cajera, v.orderId, l)
+    expect(rl.status).toBe(409)
+    expect(rl.body.code).toBe('GIFT_CARD_SALE_ALREADY_CANCELLED')
+    expect(await delPin(l.autorizacion)).toEqual(SIN_GASTAR)
+  })
+
+  it('el PIN de liberar no sirve para cancelar: 403 AUTORIZACION_NO_SIRVE', async () => {
+    const v = await venta()
+    const w = await ventana(llaveDeLiberarCancelacionDeTarjetas, v.orderId)
+
+    const r = await cancelar(cajera, v.orderId, w)
+    expect(r.status).toBe(403)
+    expect(r.body.code).toBe('AUTORIZACION_NO_SIRVE')
+    expect(r.body.error).toBe(TEXTO_DE_TARJETAS)
+    expect(await estados(v.giftCardIds)).toEqual(['ACTIVE', 'ACTIVE'])
+    expect(await delPin(w.autorizacion)).toEqual(SIN_GASTAR)
+  })
+
+  it('con autorizacion, una operationKey con dos puntos: 400 y nada gastado', async () => {
+    const v = await venta()
+    const operationKey = `cancelar:${randomUUID()}`
+    const token = await pin(llaveDeCancelarVentaDeTarjetas(v.orderId, operationKey))
+
+    const r = await cancelar(cajera, v.orderId, { operationKey, autorizacion: token })
+    expect(r.status).toBe(400)
+    expect(r.body.error).toContain('Clave de operación inválida')
+    expect(await estados(v.giftCardIds)).toEqual(['ACTIVE', 'ACTIVE'])
+    expect(await delPin(token)).toEqual(SIN_GASTAR)
+    // Sin `autorizacion` se acepta la de hoy.
+    expect((await cancelar(gerente, v.orderId, { operationKey })).status).toBe(200)
+  })
+
+  it('con giftCards:manage la autorizacion no se gasta y la bitácora es la de hoy', async () => {
+    const v = await venta()
+    const operationKey = randomUUID()
+    const token = await pin(llaveDeCancelarVentaDeTarjetas(v.orderId, operationKey), gerenteSV)
+
+    const r = await cancelar(gerente, v.orderId, { operationKey, autorizacion: token })
+    expect(r.status).toBe(200)
+    expect(await delPin(token)).toEqual(SIN_GASTAR)
+    expect(await enLaBase(INICIADA, v.orderId)).toHaveLength(0)
+    expect(despues(INICIADA, v.orderId).map(([p]) => p.data)).toEqual([{ giftCardIds: r.body.data.giftCardIds }])
+  })
+
+  it('libera con PIN: sobres ACTIVE, PIN gastado y GIFT_CARD_SALE_CANCEL_RELEASED con autorizadoPor', async () => {
+    const v = await venta()
+    await otraCajaCancela(v.orderId)
+    const w = await ventana(llaveDeLiberarCancelacionDeTarjetas, v.orderId)
+
+    const r = await liberar(cajera, v.orderId, w)
+    expect(r.status).toBe(200)
+    expect(r.body).toEqual({ success: true, data: { released: true } })
+    expect(await estados(v.giftCardIds)).toEqual(['ACTIVE', 'ACTIVE'])
+    expect(await delPin(w.autorizacion)).toEqual({ consumedAt: expect.any(Date), consumedRoute: w.llave })
+    const filas = await enLaBase(LIBERADA, v.orderId)
+    expect(filas).toEqual([
+      {
+        staffId: cajera,
+        entity: 'Order',
+        data: { giftCardIds: expect.any(Array), operationKey: w.operationKey, autorizadoPor: gerenteSV },
+        ipAddress: expect.any(String),
+        userAgent: UA,
+      },
+    ])
+    expect(ordenados((filas[0].data as any).giftCardIds)).toEqual(ordenados(v.giftCardIds))
+    expect(despues(LIBERADA, v.orderId)).toHaveLength(0)
+  })
+
+  it('ya liberada por otra caja: 200 { released: true } y el PIN no se gasta', async () => {
+    const v = await venta()
+    await otraCajaCancela(v.orderId)
+    const w = await ventana(llaveDeLiberarCancelacionDeTarjetas, v.orderId)
+    await otraCajaLibera(v.orderId)
+
+    const r = await liberar(cajera, v.orderId, w)
+    expect(r.status).toBe(200)
+    expect(r.body.data).toEqual({ released: true })
+    expect(await delPin(w.autorizacion)).toEqual(SIN_GASTAR)
+    expect(await enLaBase(LIBERADA, v.orderId)).toHaveLength(0)
+    expect(despues(LIBERADA, v.orderId)).toHaveLength(1)
+  })
+
+  it('la cancelación que se revisó se resolvió y empezó otra: 409 GIFT_CARD_CANCEL_CHANGED, nada se libera ni se gasta', async () => {
+    const v = await venta()
+    await otraCajaCancela(v.orderId)
+    const desde = await desdeDeLaCuenta(v.orderId)
+    const w = await ventana(llaveDeLiberarCancelacionDeTarjetas, v.orderId)
+    // Mientras la ventana sigue abierta, la otra caja la libera y empieza otra.
+    await otraCajaLibera(v.orderId)
+    await otraCajaCancela(v.orderId)
+
+    const r = await liberar(cajera, v.orderId, w, desde)
+    expect(r.status).toBe(409)
+    expect(r.body).toEqual({
+      code: 'GIFT_CARD_CANCEL_CHANGED',
+      error: 'Esta cancelación cambió mientras la revisabas. Vuelve a abrir la venta para ver su estado.',
+    })
+    expect(await estados(v.giftCardIds)).toEqual(['BLOCKED', 'BLOCKED'])
+    expect(await delPin(w.autorizacion)).toEqual(SIN_GASTAR)
+    expect(await enLaBase(LIBERADA, v.orderId)).toHaveLength(0)
+    // La de la otra caja, y ninguna más.
+    expect(despues(LIBERADA, v.orderId)).toHaveLength(1)
+  })
+
+  it('otra caja ya la liberó y no empezó otra: 200 con cancelacionDesde', async () => {
+    const v = await venta()
+    await otraCajaCancela(v.orderId)
+    const desde = await desdeDeLaCuenta(v.orderId)
+    const w = await ventana(llaveDeLiberarCancelacionDeTarjetas, v.orderId)
+    await otraCajaLibera(v.orderId)
+
+    const r = await liberar(cajera, v.orderId, w, desde)
+    expect(r.status).toBe(200)
+    expect(r.body.data).toEqual({ released: true })
+    expect(await delPin(w.autorizacion)).toEqual(SIN_GASTAR)
+  })
+
+  it('reenvío completo de una liberación hecha con cancelacionDesde: 200', async () => {
+    const v = await venta()
+    await otraCajaCancela(v.orderId)
+    const desde = await desdeDeLaCuenta(v.orderId)
+    const w = await ventana(llaveDeLiberarCancelacionDeTarjetas, v.orderId)
+
+    expect((await liberar(cajera, v.orderId, w, desde)).status).toBe(200)
+    expect(await estados(v.giftCardIds)).toEqual(['ACTIVE', 'ACTIVE'])
+    const gastado = (await delPin(w.autorizacion)).consumedAt!
+    const otraVez = await liberar(cajera, v.orderId, w, desde)
+    expect(otraVez.status).toBe(200)
+    expect(otraVez.body.data).toEqual({ released: true })
+    expect((await delPin(w.autorizacion)).consumedAt!.getTime()).toBe(gastado.getTime())
+    expect(await enLaBase(LIBERADA, v.orderId)).toHaveLength(1)
+  })
+
+  it('sin cancelacionDesde (panel, MCP): como hoy', async () => {
+    const v = await venta()
+    await otraCajaCancela(v.orderId)
+    await otraCajaLibera(v.orderId)
+    await otraCajaCancela(v.orderId)
+    jest.clearAllMocks()
+
+    const r = await liberarCancelacionDeVenta(venueId, v.orderId, {
+      staffId: gerente,
+      operationKey: randomUUID(),
+      confirmacionNoDevuelto: true,
+    })
+    expect(ordenados(r.liberadas)).toEqual(ordenados(v.giftCardIds))
+    expect(await estados(v.giftCardIds)).toEqual(['ACTIVE', 'ACTIVE'])
+    // La bitácora de hoy: después del commit, sin `operationKey` ni `autorizadoPor`.
+    expect(await enLaBase(LIBERADA, v.orderId)).toHaveLength(0)
+    expect(despues(LIBERADA, v.orderId).map(([p]) => p.data)).toEqual([{ giftCardIds: r.liberadas }])
+  })
+
+  it('la cuenta en curso trae cancel.desde y la que no, null', async () => {
+    const v = await venta()
+    expect(await cancelDeLaCuenta(v.orderId)).toEqual({ allowed: true, reason: null, message: null, desde: null })
+    await otraCajaCancela(v.orderId)
+    const ultimo = Math.max(...(await bloqueos(v.giftCardIds)).map(b => b.createdAt.getTime()))
+    expect(await cancelDeLaCuenta(v.orderId)).toEqual({
+      allowed: false,
+      reason: 'IN_PROGRESS',
+      message: null,
+      desde: new Date(ultimo).toISOString(),
+    })
   })
 })

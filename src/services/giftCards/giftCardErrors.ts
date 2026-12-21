@@ -65,6 +65,8 @@ export type GiftCardErrorCode =
   | 'STORE_CREDIT_PHONE_OUTDATED'
   // D661 (Task 6): la devolución a saldo de un pedido «Nadie» exige que el sobre sea del teléfono que la clienta VERIFICÓ al pagar.
   | 'STORE_CREDIT_PHONE_MISMATCH'
+  // Permisos 4e-3 (hz:1c2e2347:D7): «Liberar» con `cancelacionDesde`, y esa cancelación ya no es la que está en curso (aditivo).
+  | 'GIFT_CARD_CANCEL_CHANGED'
 
 export class GiftCardError extends AppError {
   constructor(code: GiftCardErrorCode, mensaje: string, status: 400 | 403 | 404 | 409 | 422 | 429, extra?: Record<string, unknown>) {

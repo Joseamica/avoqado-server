@@ -81,7 +81,6 @@ import * as giftCardMobileController from '../controllers/mobile/giftCard.mobile
 import * as giftCardSaleController from '../controllers/shared/giftCardSale.controller'
 import * as giftCardMobileSchemas from '../schemas/mobile/giftCard.mobile.schema'
 import {
-  liberarCancelacionSchema as giftCardLiberarCancelacionSchema,
   operationKeyOnOrderSchema as giftCardOperationKeyOnOrderSchema,
   soloVenueSchema as giftCardVenueSchema,
 } from '../schemas/common/giftCard.common.schema'
@@ -120,7 +119,12 @@ import onlineOrdersMobileRoutes from './mobile/onlineOrders.mobile.routes'
 import { checkAnyPermission, checkPermission } from '../middlewares/checkPermission.middleware'
 import { conAutorizacionAtada } from '../middlewares/conAutorizacionAtada.middleware'
 import { llaveDeCancelarCuenta, llaveDeRegresarSaldo } from '../lib/llavesDeCuenta'
-import { centavosDeLaVenta, llaveDeVenderTarjetas } from '../lib/llavesDeTarjetas'
+import {
+  centavosDeLaVenta,
+  llaveDeCancelarVentaDeTarjetas,
+  llaveDeLiberarCancelacionDeTarjetas,
+  llaveDeVenderTarjetas,
+} from '../lib/llavesDeTarjetas'
 import { BadRequestError } from '../errors/AppError'
 import { z } from 'zod'
 import { marcarPermiso, PERMISO_VER_ESPERADO } from '../middlewares/permissionFlag.middleware'
@@ -2241,16 +2245,19 @@ router.post(
 router.post(
   '/venues/:venueId/gift-cards/orders/:orderId/cancel-sale',
   authenticateTokenMiddleware,
-  validateRequest(giftCardOperationKeyOnOrderSchema),
-  checkPermission('giftCards:manage'),
+  validateRequest(giftCardMobileSchemas.operationKeyOnOrderConAutorizacionSchema),
+  // Permisos 4e-3 (hz:1c2e2347:D7): sin `giftCards:manage`, el PIN del gerente atado a ESTA venta y a la `operationKey` de la ventana. El
+  // servicio lo gasta sólo si bloquea algo. Sin `autorizacion`, el `checkPermission` de hoy.
+  conAutorizacionAtada(['giftCards:manage'], req => llaveDeCancelarVentaDeTarjetas(req.params.orderId, req.body.operationKey)),
   giftCardSaleController.cancelSale,
 )
 // F6: liberar exige `confirmacionNoDevuelto: true`; un timeout de la terminal no prueba que el dinero no salió.
 router.post(
   '/venues/:venueId/gift-cards/orders/:orderId/release-cancel',
   authenticateTokenMiddleware,
-  validateRequest(giftCardLiberarCancelacionSchema),
-  checkPermission('giftCards:manage'),
+  validateRequest(giftCardMobileSchemas.liberarCancelacionConAutorizacionSchema),
+  // Permisos 4e-3 (hz:1c2e2347:D7): igual que `cancel-sale`, con su propia llave: el PIN de cancelar no libera, ni al revés.
+  conAutorizacionAtada(['giftCards:manage'], req => llaveDeLiberarCancelacionDeTarjetas(req.params.orderId, req.body.operationKey)),
   giftCardSaleController.releaseCancel,
 )
 // 1b S4: el detalle de la cuenta (sin códigos; su GET es la patada de la entrega, Q17/Q36), reenviar al mismo destino y mostrar el
