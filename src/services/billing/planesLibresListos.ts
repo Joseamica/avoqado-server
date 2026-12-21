@@ -64,7 +64,9 @@ export const CORREGIR_CAPTURAS_SPEI_LISTO: boolean = false
  * transferencia: «Tu plan» no manda «Transferencia» ni «Ya te pagué», el correo de vencimiento tampoco, y las instrucciones y el aviso
  * contestan 409 `PLANES_LIBRES_APAGADO`. La señal que leen todos es la marca del estreno en la base (`registroEstrenado`), no esto.
  *
- * 🔴 Para prenderla: «Corregir captura» y la conciliación contra el banco (B2-C) con {@link CORREGIR_CAPTURAS_SPEI_LISTO} en `true`,
- * esto en `true`, y la siguiente publicación de una v2 la estrena. Una vez estrenada, apagar esto no la apaga (la marca manda).
+ * 🔴 Para prenderla, ya en `develop` y probados (Codex b2-s3 r1 #1): «Corregir captura» y la conciliación contra el banco (B2-C, con
+ * {@link CORREGIR_CAPTURAS_SPEI_LISTO} en `true`), la transferencia y «Ya te pagué» del DASHBOARD (D3c) y el registro y «Confirmar» de
+ * depósitos del SUPERADMIN (B2-SA2), con los pedidos de terminal por SPEI que el estreno pasa al registro nuevo. Entonces esto en
+ * `true`, y la siguiente publicación de una v2 la estrena. Una vez estrenada, apagar esto no la apaga (la marca manda).
  */
 export const TRANSFERENCIA_DEL_PLAN_LISTA: boolean = false

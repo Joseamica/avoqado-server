@@ -1674,6 +1674,14 @@ describe('Planes libres A6: publicar una v2 (todo o nada) y la liga de un plan o
       }
     })
 
+    it('B (Codex b2-s3 r1 #2): con una v2 vigente publicada sin estreno, al prender la transferencia la siguiente publicación estrena', async () => {
+      sembrarV2()
+      mockEstrenar.mockReset()
+      await expect(publicarVersion(conCampo('BASICO_2', 'estado', 'OCULTO'), 2, STAFF)).resolves.toMatchObject({ number: 3 })
+      expect(mockEstrenar).toHaveBeenCalledTimes(1)
+      expect(mockEstrenar).toHaveBeenCalledWith(expect.anything(), STAFF)
+    })
+
     it('Planes libres C2 (regresión): publicar una v1 no estrena nada', async () => {
       mockEstrenar.mockClear()
       await expect(publicarVersion(entrada({ PRO: PRO_MENSUAL_NUEVO }), 1, STAFF)).resolves.toMatchObject({ number: 2 })
