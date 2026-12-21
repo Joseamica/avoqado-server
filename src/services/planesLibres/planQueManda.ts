@@ -1012,7 +1012,7 @@ export async function estadoDelPlan(venueId: string, ahora: Date, db: Db = prism
  * negocios cuyo estado no se pudo decidir con certeza (su versión no se lee, o una lectura del lote quedó corta): quien cuente o repare
  * con este resultado los trata aparte, nunca como «sin cobro».
  */
-export async function estadosDelPlanPorLote(
+export async function estadosDelPlanPorLoteCrudo(
   venueIds: string[],
   ahora: Date,
   db: Db = prisma,
@@ -1024,12 +1024,18 @@ export async function estadosDelPlanPorLote(
   const n = ids.length
   const leidos = await leerLote(ids, ahora, db, true, lectura)
   const { vigente, versiones } = await versionesDe(leidos.values(), db, lectura)
-  const vences = new Map(ids.map(id => [id, venceDeLeido(id, leidos.get(id) as Leido, ahora, vigente, versiones, lectura.ilegibles, () => {})]))
+  const vences = new Map(
+    ids.map(id => [id, venceDeLeido(id, leidos.get(id) as Leido, ahora, vigente, versiones, lectura.ilegibles, () => {})]),
+  )
   const tope = <T>(tabla: string, filas: T[], take: number, afectados: string[]): T[] => {
     if (filas.length <= take) return filas
     lectura.incompleta = true
     for (const id of afectados) lectura.ilegibles.add(id)
-    logger.error('🚨 estadosDelPlanPorLote: una lectura del lote llenó su tope; sus negocios salen ilegibles (paginar)', { tabla, take, negociosEnElLote: n })
+    logger.error('🚨 estadosDelPlanPorLote: una lectura del lote llenó su tope; sus negocios salen ilegibles (paginar)', {
+      tabla,
+      take,
+      negociosEnElLote: n,
+    })
     return filas.slice(0, take)
   }
 
@@ -1092,7 +1098,10 @@ export async function estadosDelPlanPorLote(
       where: {
         venueId: { in: [...new Set(ventanas.map(x => x.venueId))] },
         tipo: 'COBRO_FALLIDO',
-        paraFecha: { gte: new Date(Math.min(...ventanas.map(x => x.desde.getTime()))), lte: new Date(Math.max(...ventanas.map(x => x.hasta.getTime()))) },
+        paraFecha: {
+          gte: new Date(Math.min(...ventanas.map(x => x.desde.getTime()))),
+          lte: new Date(Math.max(...ventanas.map(x => x.hasta.getTime()))),
+        },
         createdAt: { gte: new Date(Math.min(...ventanas.map(x => x.creadoDesde.getTime()))) },
       },
       select: { venueId: true, paraFecha: true, createdAt: true },
@@ -1119,6 +1128,56 @@ export async function estadosDelPlanPorLote(
     estados.set(venueId, { ...vence, ...(await obligacionDe(venueId, leidos.get(venueId) as Leido, vence, ahora, fuente, versiones)) })
   }
   return { estados, completa: !lectura.incompleta, ilegibles: lectura.ilegibles }
+}
+
+/** Cuántas llamadas al lote crudo se permiten al partir un lote que falla (con una caída general, el resto sale ilegible sin insistir). */
+const LLAMADAS_AL_AISLAR = 64
+
+/**
+ * B4 (Codex código r1 #2 y #3): el estado común de un lote, con cada falla AISLADA. El lote crudo (`estadosDelPlanPorLoteCrudo`) lee todo
+ * de una vez; si una lectura lanza o queda corta (`completa: false`, p. ej. un tope), no se sabe de qué negocio fue: se parte el lote por
+ * la mitad hasta dar con él. Un negocio solo que falla o queda corto es `ilegible` (el lector estricto de un negocio habría lanzado
+ * `LecturaIncompletaError`); los demás se deciden normal. Así nunca sale un estado «cierto» de una lectura incompleta, ni un negocio sano
+ * queda ilegible por la falla de otro. Nunca lanza; `completa` es siempre true (la falta ya está en `ilegibles`).
+ */
+export async function estadosDelPlanPorLote(
+  venueIds: string[],
+  ahora: Date,
+  db: Db = prisma,
+): Promise<{ estados: Map<string, EstadoDelPlan>; completa: boolean; ilegibles: Set<string> }> {
+  const estados = new Map<string, EstadoDelPlan>()
+  const ilegibles = new Set<string>()
+  let llamadas = LLAMADAS_AL_AISLAR
+  const resolver = async (grupo: string[]): Promise<void> => {
+    if (!grupo.length) return
+    if (llamadas-- <= 0) {
+      for (const id of grupo) ilegibles.add(id)
+      return
+    }
+    try {
+      const r = await estadosDelPlanPorLoteCrudo(grupo, ahora, db)
+      if (r.completa) {
+        for (const [id, e] of r.estados) estados.set(id, e)
+        for (const id of r.ilegibles) ilegibles.add(id)
+        return
+      }
+      // Corto: no se sabe de quién; se parte abajo.
+    } catch (error) {
+      logger.warn('estadosDelPlanPorLote: una lectura del lote falló; se parte para aislar el negocio', {
+        negocios: grupo.length,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+    if (grupo.length === 1) {
+      ilegibles.add(grupo[0])
+      return
+    }
+    const mitad = Math.ceil(grupo.length / 2)
+    await resolver(grupo.slice(0, mitad))
+    await resolver(grupo.slice(mitad))
+  }
+  await resolver([...new Set(venueIds)])
+  return { estados, completa: true, ilegibles }
 }
 
 export async function sigueEnSuPlan(venueId: string, ahora: Date, db: Db = prisma): Promise<boolean> {

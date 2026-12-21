@@ -15,20 +15,17 @@ jest.mock('@/services/planesLibres/planQueManda', () => ({
 }))
 import logger from '@/config/logger'
 import { definicionDePrueba, definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
-import {
-  PAGE_SIZE,
-  resultadoDeHoySql,
-  estadoDeLasCandidatas,
-  versionesConResultados,
-} from '@/services/billing/planOfferVersionsReport'
+import { PAGE_SIZE, resultadoDeHoySql, estadoDeLasCandidatas, versionesConResultados } from '@/services/billing/planOfferVersionsReport'
 import { versiones as rutaDeVersiones } from '@/controllers/superadmin/planOffer.controller'
 
 /** El lote que devuelve el estado común: por sucursal su obligación, y las ilegibles aparte. */
-const lote = (porSucursal: Record<string, unknown>, ilegibles: string[] = []) => async (ids: string[]) => ({
-  estados: new Map(ids.filter(id => !ilegibles.includes(id)).map(id => [id, porSucursal[id] ?? { obligacion: null }])),
-  completa: ilegibles.length === 0,
-  ilegibles: new Set(ilegibles),
-})
+const lote =
+  (porSucursal: Record<string, unknown>, ilegibles: string[] = []) =>
+  async (ids: string[]) => ({
+    estados: new Map(ids.filter(id => !ilegibles.includes(id)).map(id => [id, porSucursal[id] ?? { obligacion: null }])),
+    completa: ilegibles.length === 0,
+    ilegibles: new Set(ilegibles),
+  })
 
 const NOW = new Date('2026-12-20T12:00:00.000Z')
 const DIA = 86_400_000
@@ -189,6 +186,15 @@ describe('versionesConResultados', () => {
   it('B4 H5: si la transacción no cabe en su tiempo, 503 «reintentar»; nunca un conteo parcial', async () => {
     prismaMock.$transaction.mockRejectedValueOnce(Object.assign(new Error('Transaction already closed'), { code: 'P2028' }))
     await expect(versionesConResultados({ page: 1, now: NOW })).rejects.toMatchObject({ statusCode: 503, code: 'VERSIONES_TARDARON' })
+  })
+
+  it('Codex código r1 #7: las candidatas se piden SÓLO de las organizaciones de las ventanas de la página (no de toda la plataforma)', async () => {
+    await versionesConResultados({ page: 1, now: NOW })
+    const where = (prismaMock.venue.findMany.mock.calls[0][0] as any).where
+    expect(where.conContratosNuevos).toBe(true)
+    expect(Array.isArray(where.organization.OR)).toBe(true)
+    expect(where.organization.OR.length).toBeGreaterThan(0)
+    for (const w of where.organization.OR) expect(w.createdAt.gte).toBeInstanceOf(Date)
   })
 
   it('B4 H1: una sucursal ilegible llega al SQL como INDETERMINADA (y la lista de rechazadas no la incluye)', async () => {

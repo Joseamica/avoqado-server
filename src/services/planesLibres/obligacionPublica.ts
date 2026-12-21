@@ -44,9 +44,7 @@ type DeUnNegocio = { ob: ObligacionDeCobro; manda: Pick<PlanQueManda, 'contratoI
  */
 export async function nombresDeLasObligaciones(porNegocio: Map<string, DeUnNegocio>): Promise<Map<string, string>> {
   const nombres = new Map<string, string>()
-  const numeros = [
-    ...new Set([...porNegocio.values()].flatMap(({ ob }) => (ob.tipo === 'APUNTE' && ob.apunte?.ofertaNumero ? [ob.apunte.ofertaNumero] : []))),
-  ]
+  const numeros = [...new Set([...porNegocio.values()].flatMap(({ ob }) => (ob.ofertaNumero ? [ob.ofertaNumero] : [])))]
   const deHoy = await vigenteV2ParaMostrar().catch(() => null)
   const historicas = new Map<number, ReturnType<typeof aV2>>()
   if (numeros.length) {
@@ -61,17 +59,21 @@ export async function nombresDeLasObligaciones(porNegocio: Map<string, DeUnNegoc
         if (f.number !== null && leida.ok) historicas.set(f.number, aV2(leida.definicion))
       }
     } catch (error) {
-      logger.warn('obligacionPublica: sin los nombres históricos; salen con el de hoy', { error: error instanceof Error ? error.message : String(error) })
+      logger.warn('obligacionPublica: sin los nombres históricos; salen con el de hoy', {
+        error: error instanceof Error ? error.message : String(error),
+      })
     }
   }
   for (const [venueId, { ob, manda }] of porNegocio) {
-    const historico = ob.apunte?.ofertaNumero ? historicas.get(ob.apunte.ofertaNumero) : undefined
+    const historico = ob.ofertaNumero ? historicas.get(ob.ofertaNumero) : undefined
     const hoy = deHoy ? aV2(deHoy.definition) : null
+    // Codex código r1 #10: con una versión conocida (`ofertaNumero`) cuyo nombre no se pudo leer, sale el `planId`: el nombre de hoy
+    // puede ser otro que el que la dueña autorizó. Sólo sin versión (null) vale el de hoy.
     nombres.set(
       venueId,
       (manda.contratoId === ob.id ? manda.planName : null) ??
         (historico && planDe(historico, ob.planId)?.displayName) ??
-        (hoy && planDe(hoy, ob.planId)?.displayName) ??
+        (ob.ofertaNumero ? null : hoy && planDe(hoy, ob.planId)?.displayName) ??
         ob.planId,
     )
   }

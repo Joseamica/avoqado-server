@@ -89,11 +89,14 @@ describe('B4 T2a · nombresDeLasObligaciones (en lote, aparte del dinero)', () =
     expect(nombres.get('b')).toBe('Básico viejo')
   })
 
-  it('el nombre histórico ilegible NUNCA lanza: cae al de hoy, y sin oferta, al planId', async () => {
+  it('el nombre histórico ilegible NUNCA lanza: con versión conocida sale el planId (no el nombre de hoy), sin versión el de hoy', async () => {
     prismaMock.planOfferVersion.findMany.mockRejectedValue(new Error('base caída'))
     const apunte = ob({ tipo: 'APUNTE', ofertaNumero: 2, apunte: { ofertaNumero: 2 } as never })
-    expect((await nombresDeLasObligaciones(new Map([['a', { ob: apunte, manda }]]))).get('a')).toBe('Básico')
-    mockVigente.mockRejectedValue(new Error('oferta ilegible'))
+    // Codex código r1 #10: el plan se pudo renombrar después de que la dueña lo autorizó; mejor el id que un nombre que ella no vio.
     expect((await nombresDeLasObligaciones(new Map([['a', { ob: apunte, manda }]]))).get('a')).toBe('BASICO_2')
+    const sinVersion = ob({ tipo: 'APUNTE', ofertaNumero: null as never, apunte: { ofertaNumero: null } as never })
+    expect((await nombresDeLasObligaciones(new Map([['a', { ob: sinVersion, manda }]]))).get('a')).toBe('Básico')
+    mockVigente.mockRejectedValue(new Error('oferta ilegible'))
+    expect((await nombresDeLasObligaciones(new Map([['a', { ob: sinVersion, manda }]]))).get('a')).toBe('BASICO_2')
   })
 })

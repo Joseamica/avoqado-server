@@ -25,6 +25,8 @@ import { estadoDeLasCandidatas, resultadoDeHoySql, versionesConResultados } from
  * (la marca y un aviso reciente) y que el SQL las cuente.
  */
 const estadoSimulado: Record<string, 'FALLO' | 'AL_DIA'> = {}
+/** B4: las sucursales cuyo estado el lote dice que no pudo leer con certeza. */
+const ilegiblesSimuladas = new Set<string>()
 /** Las sucursales con un aviso de hace más de 3 días: no son candidatas. */
 const rechazosViejos: string[] = []
 const mockEstado = jest.fn(async (venueId: string) => ({
@@ -36,7 +38,7 @@ jest.mock('@/services/planesLibres/planQueManda', () => ({
   estadosDelPlanPorLote: async (ids: string[]) => ({
     estados: new Map(await Promise.all(ids.map(async id => [id, await mockEstado(id)] as const))),
     completa: true,
-    ilegibles: new Set<string>(),
+    ilegibles: new Set(ids.filter(id => ilegiblesSimuladas.has(id))),
   }),
 }))
 
@@ -457,6 +459,18 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
         },
       })
     }
+    // B4 (Codex código r1 #6): una sucursal ilegible con un prepago vigente NO cuenta como pago: la organización es INDETERMINADA…
+    await enV5('v2IlegibleConPrepago', async v => {
+      await contratoLocal(v, 'PREPAGO', 'BASICO_2')
+      await fallo(v, 1)
+      ilegiblesSimuladas.add(v)
+    })
+    // …pero si otra sucursal DETERMINADA de la misma organización paga, esa gana.
+    await enV5('v2IlegibleYOtraPaga', async v => {
+      await fallo(v, 1)
+      ilegiblesSimuladas.add(v)
+      await contratoLocal(await venue(casos.v2IlegibleYOtraPaga), 'PREPAGO', 'PREMIUM')
+    })
     await enV5('v2CobroRechazado', v => fallo(v, 1, 'FALLO'))
     await enV5('v2RechazoYaResuelto', v => fallo(v, 1, 'AL_DIA'), true)
     // Uno de hace 10 días ni siquiera es candidato (aunque el estado común dijera FALLO).
@@ -551,6 +565,8 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
       v2PruebaLocal: 'PRUEBA',
       v2Cortesia: 'RESTO',
       proClasicoYPremiumV2: 'PAGA_PLAN:PREMIUM',
+      v2IlegibleConPrepago: 'INDETERMINADA',
+      v2IlegibleYOtraPaga: 'PAGA_PLAN:PREMIUM',
       v2CobroRechazado: 'COBRO_RECHAZADO',
       v2RechazoYaResuelto: 'RESTO',
       v2CobroRechazadoHaceDiezDias: 'RESTO',

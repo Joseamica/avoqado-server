@@ -17,7 +17,8 @@ import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 // Planes libres (B4): sin obligaciones locales (el guardia 409 PLAN_LOCAL_VIGENTE se prueba en planLocalVigente.test.ts).
 // B4 T2: la lista y el MCP leen el estado común EN LOTE (`estadosDelPlanPorLote`), no uno por uno.
 const clasico = { manda: { fuente: 'CLASICO' }, obligacion: null }
-const loteDe = (porNegocio: Record<string, unknown> = {}, ilegibles: string[] = []) =>
+const loteDe =
+  (porNegocio: Record<string, unknown> = {}, ilegibles: string[] = []) =>
   async (ids: string[]): Promise<unknown> => ({
     estados: new Map(ids.map(id => [id, porNegocio[id] ?? clasico])),
     completa: ilegibles.length === 0,
@@ -654,7 +655,8 @@ describe('P2 (planes libres): Suscripciones reconoce el plan nuevo que manda', (
     seCobraEl: fin,
   })
   /** El estado común de cada negocio, por su id (el lote). */
-  const estados = (porNegocio: Record<string, unknown>, ilegibles: string[] = []) => mockLote.mockImplementation(loteDe(porNegocio, ilegibles))
+  const estados = (porNegocio: Record<string, unknown>, ilegibles: string[] = []) =>
+    mockLote.mockImplementation(loteDe(porNegocio, ilegibles))
   const conMarca = (id: string) => venueRow({ id, features: [], conContratosNuevos: true })
   let retrieve: jest.Mock
   beforeEach(() => {
@@ -737,7 +739,8 @@ describe('P2 (planes libres): Suscripciones reconoce el plan nuevo que manda', (
     expect(mockLote).toHaveBeenCalledWith(['a'], expect.any(Date))
     mockLote.mockRejectedValue(new Error('base caída'))
     const [fila] = (await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })).items
-    expect(fila).toMatchObject({ state: 'active', mrr: 1158.84, ilegible: true })
+    // Codex código r1 #4: una fila ilegible no afirma ingreso (mrr 0) y se marca; la pantalla la pinta «No se pudo leer».
+    expect(fila).toMatchObject({ mrr: 0, ilegible: true })
     expect(fila.planV2).toBeUndefined()
   })
 
@@ -830,12 +833,20 @@ describe('P2 (planes libres): Suscripciones reconoce el plan nuevo que manda', (
     prismaMock.venue.findMany.mockResolvedValue([conMarca('conTarjeta'), conMarca('sola')])
     const cortesia = plan('PREMIUM', 'Premium', 'CORTESIA', 'LOCAL', 'PREMIUM')
     estados({
-      conTarjeta: { manda: cortesia, obligacion: { ...cobro(), hasta: new Date('2027-01-18T06:00:00Z'), stripeSubscriptionId: 'sub_secreta' } },
+      conTarjeta: {
+        manda: cortesia,
+        obligacion: { ...cobro(), hasta: new Date('2027-01-18T06:00:00Z'), stripeSubscriptionId: 'sub_secreta' },
+      },
       sola: { manda: cortesia, obligacion: null },
     })
     const { items } = await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })
     const de = (id: string) => items.find(i => i.venueId === id)!
-    expect(de('conTarjeta').planV2).toMatchObject({ planId: 'PREMIUM', origen: 'CORTESIA', contratoId: 'c_PREMIUM', endsAt: fin.toISOString() })
+    expect(de('conTarjeta').planV2).toMatchObject({
+      planId: 'PREMIUM',
+      origen: 'CORTESIA',
+      contratoId: 'c_PREMIUM',
+      endsAt: fin.toISOString(),
+    })
     expect(de('sola').planV2).toEqual(de('conTarjeta').planV2)
     expect(de('sola').obligacion).toBeNull()
     // Lista explícita: nada de ids de Stripe, apuntes ni tarjeta.
@@ -857,8 +868,24 @@ describe('P2 (planes libres): Suscripciones reconoce el plan nuevo que manda', (
     estados({}) // manda CLASICO, sin cobro
     const inicio = new Date('2027-02-01T06:00:00Z')
     prismaMock.contratoLocal.findMany.mockResolvedValue([
-      { id: 'cl1', venueId: 'bajoClasico', tipo: 'CORTESIA', planId: 'BASICO_2', startsAt: new Date('2026-12-10T06:00:00Z'), endsAt: fin, revision: 4 },
-      { id: 'cl2', venueId: 'bajoClasico', tipo: 'PREPAGO', planId: 'BASICO_2', startsAt: inicio, endsAt: new Date('2027-03-01T06:00:00Z'), revision: 1 },
+      {
+        id: 'cl1',
+        venueId: 'bajoClasico',
+        tipo: 'CORTESIA',
+        planId: 'BASICO_2',
+        startsAt: new Date('2026-12-10T06:00:00Z'),
+        endsAt: fin,
+        revision: 4,
+      },
+      {
+        id: 'cl2',
+        venueId: 'bajoClasico',
+        tipo: 'PREPAGO',
+        planId: 'BASICO_2',
+        startsAt: inicio,
+        endsAt: new Date('2027-03-01T06:00:00Z'),
+        revision: 1,
+      },
       { id: 'cl3', venueId: 'bajoClasico', tipo: 'PRORROGA', planId: 'BASICO_2', startsAt: fin, endsAt: inicio, revision: 1 },
     ] as never)
     const [fila] = (await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })).items
@@ -871,9 +898,34 @@ describe('P2 (planes libres): Suscripciones reconoce el plan nuevo que manda', (
     expect(fila.contratosLocales?.[1]).toMatchObject({ startsAt: inicio.toISOString(), planId: 'BASICO_2' })
     // Una sola lectura de contratos para todos los negocios, acotada.
     expect(prismaMock.contratoLocal.findMany).toHaveBeenCalledTimes(1)
-    expect(prismaMock.contratoLocal.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ venueId: { in: ['bajoClasico'] }, endedAt: null }), take: expect.any(Number) }),
-    )
+    const arg = prismaMock.contratoLocal.findMany.mock.calls[0][0] as {
+      where: { venueId: unknown; endedAt: unknown; endsAt: { gt: Date } }
+      take: number
+    }
+    expect(arg.where).toMatchObject({ venueId: { in: ['bajoClasico'] }, endedAt: null })
+    expect(arg.take).toEqual(expect.any(Number))
+    // Codex código r1 #8: entra también el que terminó hace menos de su gracia (3 días), que aún da acceso y el PATCH corrige.
+    const horas = (Date.now() - arg.where.endsAt.gt.getTime()) / 3_600_000
+    expect(horas).toBeGreaterThan(71.9)
+    expect(horas).toBeLessThan(72.1)
+  })
+
+  it('Codex código r1 #8: si se llena el tope de contratos locales, nadie los enseña pero la fila lo DICE (nunca una lista cortada en silencio)', async () => {
+    prismaMock.venue.findMany.mockResolvedValue([conMarca('a')])
+    estados({ a: { manda: basico('PREPAGO'), obligacion: null } })
+    const una = {
+      id: 'c',
+      venueId: 'a',
+      tipo: 'CORTESIA',
+      planId: 'BASICO_2',
+      startsAt: new Date('2026-12-10T06:00:00Z'),
+      endsAt: fin,
+      revision: 1,
+    }
+    prismaMock.contratoLocal.findMany.mockResolvedValue(Array.from({ length: 21 }, () => una) as never)
+    const [fila] = (await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })).items
+    expect(fila.contratosLocales).toBeUndefined()
+    expect(fila.contratosLocalesNoLeidos).toBe(true)
   })
 
   it('B4 H4: si los contratos locales no se pueden leer, la fila sale sin ellos (sólo se muestran; nada se rompe)', async () => {
@@ -883,6 +935,7 @@ describe('P2 (planes libres): Suscripciones reconoce el plan nuevo que manda', (
     const [fila] = (await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })).items
     expect(fila.planV2).toMatchObject({ origen: 'PREPAGO' })
     expect(fila.contratosLocales).toBeUndefined()
+    expect(fila.contratosLocalesNoLeidos).toBe(true)
   })
 
   it('Codex r3 #4: getVenueSubscriptions (MCP, todas sus sucursales) lee las filas UNA vez y el estado común UNA vez', async () => {

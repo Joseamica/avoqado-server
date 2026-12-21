@@ -112,12 +112,15 @@ export function resultadoDeHoySql(
   // Un pago limpia la gracia; una puesta (vigente o vencida) es un cobro rechazado que no se ha pagado.
   const sinGracia = Prisma.sql`vf."gracePeriodEndsAt" IS NULL`
   const conSuscripcion = Prisma.sql`vf."stripeSubscriptionId" IS NOT NULL AND ${ventanaDeAccesoSql('vf', now)}`
+  // B4 (Codex código r1 #6): un pago de una sucursal ILEGIBLE no cuenta: de ella no sabemos si el plan sigue vigente. Si otra sucursal
+  // determinada paga, esa gana; si no, la organización sale INDETERMINADA.
+  const determinada = ilegibles.length ? Prisma.sql`v."id" <> ALL(${[...ilegibles]}::text[])` : Prisma.sql`TRUE`
   const paga = (tier: 'PRO' | 'PREMIUM') =>
-    algunaSucursal(Prisma.sql`${filaDelPlan(
+    algunaSucursal(Prisma.sql`${determinada} AND (${filaDelPlan(
       codigoDe(tier),
       Prisma.sql`${conSuscripcion} AND vf."endDate" IS NULL AND ${sinGracia} AND NOT ${pausaVigente}`,
     )}
-      OR ${concesionComercialSql('v', now, tier)}`)
+      OR ${concesionComercialSql('v', now, tier)})`)
   const pausada = algunaSucursal(filaDelPlan(LOS_DOS_PLANES, Prisma.sql`${conSuscripcion} AND ${pausaVigente}`))
   // Conserva el acceso (su ventana) con la gracia puesta, vigente o vencida. Sin acceso (apagada, suspendida, o tras la prueba con la
   // gracia y el fin vencidos) ya no es «cobro rechazado».
@@ -137,7 +140,7 @@ export function resultadoDeHoySql(
       UNION ALL SELECT 'PAGA_PLAN:' || x."planId", COALESCE(rk."rango", -1), 1, x."startsAt"
         FROM "Venue" v CROSS JOIN LATERAL (${prepagoV2(now)} UNION ALL ${tarjetaV2(now)}) x
         LEFT JOIN (VALUES ${tablaDeRangos}) rk("id", "rango") ON rk."id" = x."planId"
-        WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL}
+        WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL} AND ${determinada}
     ) y ORDER BY y."rango" DESC, y."orden", y."desde" DESC NULLS LAST, y."etiqueta" LIMIT 1`
   return Prisma.sql`COALESCE((${elPlanQuePagaMasAlto}), CASE
     WHEN ${algunaSucursal(cobroRechazadoV2Sql(ilegibles))} THEN 'INDETERMINADA'
@@ -180,6 +183,8 @@ const TANDA_DEL_LOTE = 200
 export async function estadoDeLasCandidatas(
   now: Date,
   db: Prisma.TransactionClient | typeof prisma = prisma,
+  /** Codex código r1 #7: sólo las organizaciones registradas en estas ventanas (las de la página pedida); sin ellas, todas. */
+  ventanas?: ReadonlyArray<{ desde: Date; hasta: Date | null }>,
 ): Promise<{ rechazadas: string[]; ilegibles: string[] }> {
   // Codex b2-s1 r3 #5: el aviso se guarda con el DÍA LOCAL de su fin (medianoche UTC) y la gracia se mide en hora local. Desde el inicio
   // del día UTC de hoy, menos la gracia y dos días, cubre ese día en cualquier zona. Es un superconjunto: el estado común decide.
@@ -188,11 +193,14 @@ export async function estadoDeLasCandidatas(
   const hoy = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
   const desde = new Date(hoy - (GRACIA_DIAS + 2) * DIA_MS)
   const ids: string[] = []
-  for (let cursor: string | null = null; ;) {
+  for (let cursor: string | null = null; ; ) {
     const tanda: { id: string }[] = await db.venue.findMany({
       where: {
         conContratosNuevos: true,
         ...(cursor ? { id: { gt: cursor } } : {}),
+        ...(ventanas
+          ? { organization: { OR: ventanas.map(w => ({ createdAt: { gte: w.desde, ...(w.hasta ? { lt: w.hasta } : {}) } })) } }
+          : {}),
         OR: [
           { avisosDelPlan: { some: { tipo: 'COBRO_FALLIDO', paraFecha: { gte: desde } } } },
           { cobrosAlVencer: { some: { estado: { in: ['FALLO', 'REVISAR'] }, updatedAt: { gte: desde } } } },
@@ -258,7 +266,8 @@ export async function versionesConResultados(opts: { page: number; now?: Date })
     return await versionesEnUnaFoto(opts)
   } catch (error) {
     const code = (error as { code?: string } | null)?.code
-    if (code === 'P2028' || code === 'P2024') throw new ServiceUnavailableError('«Versiones» tardó demasiado en contar. Intenta de nuevo.', 'VERSIONES_TARDARON')
+    if (code === 'P2028' || code === 'P2024')
+      throw new ServiceUnavailableError('«Versiones» tardó demasiado en contar. Intenta de nuevo.', 'VERSIONES_TARDARON')
     throw error
   }
 }
@@ -270,7 +279,6 @@ async function versionesEnUnaFoto(opts: { page: number; now?: Date }): Promise<V
     async tx => {
       // B4 (T3): TODO en la misma foto (RepeatableRead): el registro contable, las candidatas con su estado común y los conteos.
       const esRegistro = await registroContableSql({}, tx)
-      const { rechazadas: rechazadosV2, ilegibles } = await estadoDeLasCandidatas(now, tx)
       const total = await tx.planOfferVersion.count({ where: PUBLICADAS })
       const filas = await tx.planOfferVersion.findMany({
         where: PUBLICADAS,
@@ -294,6 +302,8 @@ async function versionesEnUnaFoto(opts: { page: number; now?: Date }): Promise<V
         siguiente ? { number: siguiente.number!, publishedAt: siguiente.publishedAt! } : null,
         now,
       )
+      // Sólo las candidatas de las organizaciones de ESTA página (Codex código r1 #7), dentro de la misma foto.
+      const { rechazadas: rechazadosV2, ilegibles } = await estadoDeLasCandidatas(now, tx, ventanas)
 
       // El rango de cada plan sale de la vigente (#6), de esta página o leída aparte. Si no se puede leer, los de la v1: una página vieja
       // no se tumba por eso (la página de la vigente da su 503 abajo, como siempre).

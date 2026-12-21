@@ -633,7 +633,9 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
       [id(2)]: contratoPagado({ paidThrough: ENE_1 }),
       [id(1)]: contratoPagado(),
     }
-    prismaMock.hybridContract.findFirst.mockImplementation((async (a: { where: { id: string } }) => detallePorId[a.where.id] ?? null) as never)
+    prismaMock.hybridContract.findFirst.mockImplementation(
+      (async (a: { where: { id: string } }) => detallePorId[a.where.id] ?? null) as never,
+    )
     // Un FALLO de un ciclo ANTERIOR (su compra se aceptó el 20-dic, antes del fin de la cobertura del 14-ene): no es de este ciclo.
     prismaMock.cobroAlVencer.findFirst.mockResolvedValue(
       apunte({ estado: 'FALLO', purchaseId: 'cpurchase0000000000000001', updatedAt: D('2026-12-20T18:00:00.000Z') }) as never,
@@ -689,10 +691,12 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
   describe('(B4 T1b) estadosDelPlanPorLote', () => {
     const w = 'cvenue000000000000000000b'
     const id = (n: number) => `chybrid000000000000000000${n}`
-    const dePorNegocio = <T extends { venueId: string }>(filas: T[]) => (a: { where?: { venueId?: string | { in: string[] } } }) => {
-      const x = a.where?.venueId
-      return filas.filter(f => (typeof x === 'string' ? f.venueId === x : Array.isArray(x?.in) ? x.in.includes(f.venueId) : true))
-    }
+    const dePorNegocio =
+      <T extends { venueId: string }>(filas: T[]) =>
+      (a: { where?: { venueId?: string | { in: string[] } } }) => {
+        const x = a.where?.venueId
+        return filas.filter(f => (typeof x === 'string' ? f.venueId === x : Array.isArray(x?.in) ? x.in.includes(f.venueId) : true))
+      }
     const montar = () => {
       const periodoDe = (n: number, endsAt: Date) =>
         periodo({
@@ -712,23 +716,36 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
         { ...apunte({ estado: 'FALLO', purchaseId: 'cpurchase0000000000000001', updatedAt: D('2026-12-20T18:00:00.000Z') }), venueId: v },
         { ...apunte({ id: 'capunte00000000000000002', estado: 'PENDIENTE' }), venueId: w },
       ]
-      const avisos = [{ id: 'caviso00000000000000000001', venueId: v, paraFecha: D('2027-01-14T00:00:00.000Z'), createdAt: D('2027-01-14T07:00:00.000Z') }]
+      const avisos = [
+        {
+          id: 'caviso00000000000000000001',
+          venueId: v,
+          paraFecha: D('2027-01-14T00:00:00.000Z'),
+          createdAt: D('2027-01-14T07:00:00.000Z'),
+        },
+      ]
       prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ venueId: w, endsAt: ENE_20 })])
       prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodoDe(2, ENE_1), periodoDe(1, ENE_14)])
-      prismaMock.hybridContract.findMany.mockImplementation((async (a: { select?: Record<string, unknown>; where: { id?: { in: string[] } } }) =>
+      prismaMock.hybridContract.findMany.mockImplementation((async (a: {
+        select?: Record<string, unknown>
+        where: { id?: { in: string[] } }
+      }) =>
         a.select?.purchase
           ? Object.entries(detalles)
               .filter(([k]) => a.where.id?.in?.includes(k))
               .map(([k, d]) => ({ id: k, venueId: v, ...d }))
           : hibridos) as never)
-      prismaMock.hybridContract.findFirst.mockImplementation((async (a: { where: { id: string } }) => detalles[a.where.id] ?? null) as never)
+      prismaMock.hybridContract.findFirst.mockImplementation(
+        (async (a: { where: { id: string } }) => detalles[a.where.id] ?? null) as never,
+      )
       prismaMock.cobroAlVencer.findFirst.mockImplementation((async (a: never) => dePorNegocio(apuntes)(a)[0] ?? null) as never)
       prismaMock.cobroAlVencer.findMany.mockImplementation((async (a: never) => dePorNegocio(apuntes)(a)) as never)
       prismaMock.hybridPurchase.findFirst.mockResolvedValue({ acceptedAt: D('2026-12-20T18:00:00.000Z') } as never)
       prismaMock.hybridPurchase.findMany.mockResolvedValue([
         { id: 'cpurchase0000000000000001', venueId: v, acceptedAt: D('2026-12-20T18:00:00.000Z') },
       ] as never)
-      prismaMock.avisoDelPlan.findFirst.mockImplementation((async (a: never) => (dePorNegocio(avisos)(a)[0] ? { id: avisos[0].id } : null)) as never)
+      prismaMock.avisoDelPlan.findFirst.mockImplementation((async (a: never) =>
+        dePorNegocio(avisos)(a)[0] ? { id: avisos[0].id } : null) as never)
       prismaMock.avisoDelPlan.findMany.mockImplementation((async (a: never) => dePorNegocio(avisos)(a)) as never)
     }
 
@@ -755,6 +772,37 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
       expect(prismaMock.cobroAlVencer.findMany).toHaveBeenCalledTimes(1)
       expect(prismaMock.hybridPurchase.findMany).toHaveBeenCalledTimes(1)
       expect(prismaMock.avisoDelPlan.findMany).toHaveBeenCalledTimes(1)
+    })
+
+    it('Codex código r1 #3: una lectura que falla por UN negocio no vuelve ilegibles a los demás (el lote se parte hasta aislarlo)', async () => {
+      montar()
+      const bien = prismaMock.cobroAlVencer.findMany.getMockImplementation() as (a: { where: { venueId: { in: string[] } } }) => unknown
+      prismaMock.cobroAlVencer.findMany.mockImplementation((async (a: { where: { venueId: { in: string[] } } }) => {
+        if (a.where.venueId.in.includes(w)) throw new Error('fila corrupta de w')
+        return bien(a)
+      }) as never)
+      const { estados, completa, ilegibles } = await estadosDelPlanPorLote([v, w], ENE_15)
+      expect(completa).toBe(true)
+      expect([...ilegibles]).toEqual([w])
+      expect(estados.has(v)).toBe(true)
+      expect(estados.get(v)?.obligacion).toMatchObject({ tipo: 'SUSCRIPCION', estado: 'FALLO' })
+      expect(estados.has(w)).toBe(false)
+    })
+
+    it('Codex código r1 #2: una lectura INCOMPLETA (tope lleno) nunca se publica como cierta: se aísla y el negocio sale ilegible', async () => {
+      montar()
+      const bien = prismaMock.cobroAlVencer.findMany.getMockImplementation() as (a: { where: { venueId: { in: string[] } } }) => unknown[]
+      // Con el lote entero, el tope de apuntes se llena (más filas que 10 por negocio): el estado completo no se puede afirmar.
+      prismaMock.cobroAlVencer.findMany.mockImplementation((async (a: { where: { venueId: { in: string[] } } }) =>
+        a.where.venueId.in.length > 1
+          ? Array.from({ length: 200 }, (_, i) => ({ ...(bien(a)[0] as object), id: `capunte${i}` }))
+          : bien(a)) as never)
+      const { estados, completa, ilegibles } = await estadosDelPlanPorLote([v, w], ENE_15)
+      expect(completa).toBe(true)
+      // Partido en dos, cada negocio solo cabe en su tope: se decide normal y nadie sale ilegible por la lectura corta del lote.
+      expect(ilegibles.size).toBe(0)
+      expect(estados.get(v)?.obligacion).toMatchObject({ estado: 'FALLO' })
+      expect(estados.get(w)?.obligacion).toMatchObject({ tipo: 'APUNTE', estado: 'AL_DIA' })
     })
 
     it('un lote vacío no lee nada', async () => {
