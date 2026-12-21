@@ -278,6 +278,89 @@ describe('Shake al salir: la oferta y el lugar en la barra (integración, base r
       expect(await preguntar(r.confirmationCode, { now: a('08:30') })).toEqual(suyo)
     })
 
+    describe('🔴 siempre vuelve a su pedido', () => {
+      const conPedido = async (extra: Parameters<typeof reserva>[1] = {}) => {
+        const sesionDeClase = await clase(a('08:00'))
+        const r = await reserva(sesionDeClase, extra)
+        const g = await apuntar(r.id)
+        const suyo = { permitido: false, motivo: 'YA_PEDISTE', pedido: { trackingToken: g.trackingToken, folio: g.folio } }
+        return { sesionDeClase, r, suyo }
+      }
+
+      it('reserva CHECKED_IN con su pedido vivo → YA_PEDISTE con su folio; CHECKED_IN sin pedido → NO_SE_OFRECE', async () => {
+        const { r, suyo } = await conPedido({ status: 'CHECKED_IN' })
+        expect(await preguntar(r.confirmationCode)).toEqual(suyo)
+        const sinPedido = await reserva(await clase(a('08:00')), { status: 'CHECKED_IN' })
+        expect(await preguntar(sinPedido.confirmationCode)).toEqual(NO_SE_OFRECE)
+      })
+
+      it('clase cancelada por el estudio, antes o después de que recepción registre su llegada', async () => {
+        for (const status of ['CONFIRMED', 'CHECKED_IN'] as const) {
+          const { sesionDeClase, r, suyo } = await conPedido({ status })
+          await cancelClassSession(m.venueId, sesionDeClase.id)
+          expect(await preguntar(r.confirmationCode)).toEqual(suyo)
+        }
+      })
+
+      it.each<[string, Prisma.OnlineOrderingSettingsUncheckedUpdateInput]>([
+        ['tienda apagada', { enabled: false }],
+        ['en pausa', { manualPause: true }],
+      ])('%s', async (_caso, ajuste) => {
+        const { r, suyo } = await conPedido()
+        await ajustar(ajuste)
+        expect(await preguntar(r.confirmationCode)).toEqual(suyo)
+      })
+
+      it('sin plan, y si el plan no se pudo consultar', async () => {
+        const { r, suyo } = await conPedido()
+        await prisma.venue.update({ where: { id: m.venueId }, data: { seatCapExempt: false } })
+        try {
+          expect(await preguntar(r.confirmationCode)).toEqual(suyo)
+        } finally {
+          await prisma.venue.update({ where: { id: m.venueId }, data: { seatCapExempt: true } })
+        }
+        jest.mocked(venueHasFeatureAccess).mockClear()
+        expect(await preguntar(r.confirmationCode)).toEqual(suyo)
+        expect(venueHasFeatureAccess).not.toHaveBeenCalled()
+      })
+
+      it('sin caja capaz', async () => {
+        const { r, suyo } = await conPedido()
+        const senal = { where: { venueId: m.venueId } }
+        await prisma.onlineOrderingCajaSignal.updateMany({ ...senal, data: { ultimaCapazAt: null } })
+        try {
+          expect(await preguntar(r.confirmationCode)).toEqual(suyo)
+        } finally {
+          await prisma.onlineOrderingCajaSignal.updateMany({ ...senal, data: { ultimaCapazAt: new Date() } })
+        }
+      })
+
+      it('`ofertaDeSalida` sola, dentro de una transacción, también', async () => {
+        const { r, suyo } = await conPedido({ status: 'CHECKED_IN' })
+        const oferta = await prisma.$transaction(async tx =>
+          ofertaDeSalida(tx, {
+            venueId: m.venueId,
+            salida: (await leerSalida(tx, { venueId: m.venueId, reservaId: r.id }))!,
+            customerId: m.clientaId,
+            ajustes: await getSettings(m.venueId, tx),
+            timezone: TZ,
+            now: AHORA,
+          }),
+        )
+        expect(oferta).toEqual(suyo)
+      })
+    })
+
+    it('🔴 el pedido de otra ficha sobre la misma cadena de reservas no sale', async () => {
+      const vieja = await reserva(await clase(a('08:00')))
+      const nueva = await m.cambiar(vieja.id, (await clase(a('10:00'))).id)
+      await apuntar(vieja.id, { customerId: await m.clienta() })
+      expect(await preguntar(nueva.confirmationCode)).toMatchObject({ permitido: true })
+      const suyo = await apuntar(vieja.id)
+      await apuntar(vieja.id, { customerId: await m.clienta() })
+      expect(await preguntar(nueva.confirmationCode)).toMatchObject({ motivo: 'YA_PEDISTE', pedido: { folio: suyo.folio } })
+    })
+
     it('lo cancelado, vencido, entregado o de otra ficha no es «ya pediste»', async () => {
       const r = await reserva(await clase(a('08:00')))
       const cancelado = await apuntar(r.id)

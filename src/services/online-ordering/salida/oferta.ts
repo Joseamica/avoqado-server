@@ -32,23 +32,33 @@ export const ajustesAdmitenSalidas = (c: OnlineOrderingConfig, now: Date): boole
   c.prepareOnArrival &&
   c.acceptsPayAtPickup
 
+interface Pregunta {
+  venueId: string
+  salida: SalidaDeReserva
+  customerId: string
+  ajustes: OnlineOrderingConfig
+  timezone: string
+  now: Date
+}
+const no = (motivo: Extract<OfertaDeSalida, { permitido: false }>['motivo']): OfertaDeSalida => ({ permitido: false, motivo })
+
 /**
- * La decisión, para enseñarla y para crear el pedido. Todo sale de `db` (el cliente raíz o la transacción de quien ya tomó sus candados) y
- * sólo lee. Antes, quien llama ya revisó la tienda: `ajustesAdmitenSalidas`, una caja capaz (`estadoDeCajas`) y el plan, que usa el
- * cliente raíz y por eso nunca entra aquí.
+ * Lo primero, pase lo que pase con la tienda, la clase o la llegada: quien ya pidió siempre vuelve a su pedido. `null`: todavía no pide.
+ * Sólo las reservas de su ficha: una de invitada (sin ficha) no se ofrece aunque su contacto esté probado.
  */
-export async function ofertaDeSalida(
+async function siYaPidio(
   db: Prisma.TransactionClient,
-  p: { venueId: string; salida: SalidaDeReserva; customerId: string; ajustes: OnlineOrderingConfig; timezone: string; now: Date },
-): Promise<OfertaDeSalida> {
+  { venueId, salida, customerId, now }: Pick<Pregunta, 'venueId' | 'salida' | 'customerId' | 'now'>,
+): Promise<OfertaDeSalida | null> {
+  if (salida.customerId !== customerId) return no('NO_ES_TUYA')
+  const pedido = await pedidoVivoDeLaSalida(db, { venueId, reservaDeHoyId: salida.reservaDeHoyId, customerId, now })
+  return pedido && { permitido: false, motivo: 'YA_PEDISTE', pedido }
+}
+
+/** El resto, para quien todavía no pide: la clase, la hora, la barra y su lugar. */
+async function siPuedePedir(db: Prisma.TransactionClient, p: Pregunta): Promise<OfertaDeSalida> {
   const { venueId, salida: s, ajustes, now } = p
-  const no = (motivo: Extract<OfertaDeSalida, { permitido: false }>['motivo']): OfertaDeSalida => ({ permitido: false, motivo })
-  // Sólo las de su ficha: una de invitada (sin ficha) no se ofrece aunque su contacto esté probado.
-  if (s.customerId !== p.customerId) return no('NO_ES_TUYA')
   if (s.reservaStatus !== 'CONFIRMED' || !claseEnPie(s)) return no('NO_SE_OFRECE')
-  // Antes que la hora: con la clase ya empezada también vuelve a su pedido.
-  const pedido = await pedidoVivoDeLaSalida(db, { venueId, reservaDeHoyId: s.reservaDeHoyId, customerId: p.customerId, now })
-  if (pedido) return { permitido: false, motivo: 'YA_PEDISTE', pedido }
   if (s.empieza <= now) return no('TARDE')
   if (s.salida.getTime() - now.getTime() > SALIDA_MAX_HORAS * 3_600_000) return no('LEJOS')
   const ventana = ventanaDeSalida({
@@ -65,8 +75,17 @@ export async function ofertaDeSalida(
 }
 
 /**
- * Lo que contesta la ruta pública, por el código de la reserva. De quién es se mira antes que nada: una reserva ajena y una inexistente dan
- * el mismo 404 pase lo que pase con la tienda. Sin plan, «no se ofrece»; si el plan no se pudo consultar, su 503.
+ * La decisión para quien crea el pedido. Todo sale de `db` (el cliente raíz o la transacción de quien ya tomó sus candados) y sólo lee.
+ * La tienda la revisa quien llama: `ajustesAdmitenSalidas`, una caja capaz (`estadoDeCajas`) y el plan, que usa el cliente raíz y por eso
+ * nunca entra aquí.
+ */
+export const ofertaDeSalida = async (db: Prisma.TransactionClient, p: Pregunta): Promise<OfertaDeSalida> =>
+  (await siYaPidio(db, p)) ?? siPuedePedir(db, p)
+
+/**
+ * Lo que contesta la ruta pública, por el código de la reserva: los mismos pasos que `ofertaDeSalida`, con la tienda en medio. De quién es
+ * se mira antes que nada: una reserva ajena y una inexistente dan el mismo 404 pase lo que pase con la tienda. Sin plan, «no se ofrece»; si
+ * el plan no se pudo consultar, su 503.
  */
 export async function ofertaPublicaDeSalida(p: {
   venueId: string
@@ -77,18 +96,19 @@ export async function ofertaPublicaDeSalida(p: {
   const { venueId, customerId, now } = p
   const salida = await leerSalida(prisma, { venueId, confirmationCode: p.codigo })
   if (salida?.customerId !== customerId) throw new NotFoundError('No encontramos esa reserva.', 'SALIDA_NO_ENCONTRADA')
+  const yaPidio = await siYaPidio(prisma, { venueId, salida, customerId, now })
+  if (yaPidio) return yaPidio
 
-  const noSeOfrece: OfertaDeSalida = { permitido: false, motivo: 'NO_SE_OFRECE' }
   const ajustes = await getSettings(venueId)
-  if (!ajustesAdmitenSalidas(ajustes, now)) return noSeOfrece
+  if (!ajustesAdmitenSalidas(ajustes, now)) return no('NO_SE_OFRECE')
   try {
     await assertOrderingPlan(venueId)
   } catch (error) {
-    if (error instanceof AppError && error.code === 'PLAN_REQUIRED') return noSeOfrece
+    if (error instanceof AppError && error.code === 'PLAN_REQUIRED') return no('NO_SE_OFRECE')
     throw error
   }
-  if (!(await estadoDeCajas(venueId, now)).hayCapaz) return noSeOfrece
+  if (!(await estadoDeCajas(venueId, now)).hayCapaz) return no('NO_SE_OFRECE')
 
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
-  return ofertaDeSalida(prisma, { venueId, salida, customerId, ajustes, timezone: venue?.timezone || 'America/Mexico_City', now })
+  return siPuedePedir(prisma, { venueId, salida, customerId, ajustes, timezone: venue?.timezone || 'America/Mexico_City', now })
 }
