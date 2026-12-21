@@ -2462,9 +2462,13 @@ class TerminalPaymentService {
                 // 🔴 Cobro simple · S1: sin acuse en 5 s (o acuse que no acepta) ⇒ «sin respuesta» (`ACK_TIMEOUT`): se le manda el
                 // cancel a la terminal y a los 10 s queda «no cobrado · el cobro no llegó a la terminal». El POS SIGUE esperando en
                 // el long-poll (lo despierta el cierre con un 422 `failed`), en vez del 504 de antes que lo dejaba «sin confirmar».
+                // hz:a001a134:D14: sólo si nadie acusó y éste sigue siendo el ÚLTIMO envío. Socket.IO vence este acuse aunque la conexión
+                // ya haya muerto; si la terminal volvió por otra, decide el acuse de su reentrega (y si no hay, el vigía a los 30 s).
                 void this.entrarSinRespuestaYProgramar(requestId, venueId, 'ACK_TIMEOUT', {
                   terminalId,
                   failureCode: error ? 'ACK_TIMEOUT' : 'ACK_REJECTED',
+                  soloDesde: 'PENDING',
+                  ultimoEnvioPor: socketId,
                   sobre: { errorMessage: 'El cobro no llegó a la terminal. Confirmando…', origin: 'SERVER' },
                 })
                   // No entró: otro camino ya la movió (un resultado llegó antes que el error del acuse). Si ya es final, se contesta.
@@ -2691,11 +2695,15 @@ class TerminalPaymentService {
    * Cobro simple · S1: la entrega no se pudo hacer o no consta (socket perdido, procedencia sin grabar, emisión abortada) ⇒
    * «sin respuesta» con causa `ACK_TIMEOUT` («el cobro no llegó a la terminal»). Antes quedaba UNKNOWN reteniendo la terminal hasta
    * que una persona declarara (un caso duró 5.6 días). El sobre se FUNDE: una afirmación de cobro ya guardada se conserva.
+   *
+   * hz:a001a134:D14: sólo si NADIE lo ha entregado. Con una entrega registrada (la terminal volvió por otra conexión, o la
+   * transacción falló después de emitir) el cobro pudo llegar: decide el acuse de esa entrega.
    */
   private async failUndelivered(requestId: string, venueId: string, failureCode: string, terminalId?: string): Promise<void> {
     const entro = await this.entrarSinRespuestaYProgramar(requestId, venueId, 'ACK_TIMEOUT', {
       terminalId,
       failureCode,
+      entregasLeidas: 0,
       sobre: { errorMessage: 'El cobro no llegó a la terminal. Confirmando…', origin: 'SERVER' },
     })
     // Codex S1 r2 (R2-4): no entró porque otro camino ya la movió; si ya es final, el POS que espera recibe ese final ahora.
@@ -2772,10 +2780,12 @@ class TerminalPaymentService {
             if (error || response?.accepted !== true || response.requestId !== row.requestId) {
               // Codex S1 r3 (R3-10): la reentrega sin acuse de una fila que nunca acusó entra a «sin respuesta» como el primer envío.
               // Sólo desde PENDING: una SENT ya acusó y la gobierna la sonda (su reentrega no prueba nada nuevo).
+              // hz:a001a134:D14: y sólo si es el ÚLTIMO envío; si la terminal volvió otra vez, decide el acuse del que siguió.
               void this.entrarSinRespuestaYProgramar(row.requestId, venueId, 'ACK_TIMEOUT', {
                 terminalId,
                 failureCode: error ? 'ACK_TIMEOUT' : 'ACK_REJECTED',
                 soloDesde: 'PENDING',
+                ultimoEnvioPor: socketId,
                 sobre: { errorMessage: 'El cobro no llegó a la terminal. Confirmando…', origin: 'SERVER' },
               })
                 .then(entro => (entro ? false : this.resolverEsperaDelPos(row.requestId, venueId)))
@@ -8545,8 +8555,9 @@ class TerminalPaymentService {
   /**
    * requestId → cuándo el vigía le preguntó a la terminal por esa solicitud SENT sin final y qué `probeActiveAt` tenía la fila al
    * preguntar. Codex S1 r3 (R3-9): «contestó ACTIVE» = el sello guardado CAMBIÓ desde entonces (base contra base, sin relojes).
+   * `socketId`: la conexión por la que salió la pregunta (hz:a001a134:D14).
    */
-  private preguntasSinFinal = new Map<string, { at: number; probeActiveAt: number | null }>()
+  private preguntasSinFinal = new Map<string, { at: number; probeActiveAt: number | null; socketId: string }>()
   /**
    * terminal (llave) → la primera pasada del vigía que la vio SIN conexión (tras un reinicio las terminales tardan en volver). Se
    * borra cuando la terminal reconecta a este proceso (`alConectarseLaTerminal`, R3-9): una segunda caída empieza de cero.
@@ -8573,8 +8584,15 @@ class TerminalPaymentService {
       soloDesde?: 'SENT' | 'PENDING'
       probeActiveAtLeido?: Date | null
       entregasLeidas?: number
+      ultimoEnvioPor?: string
     } = {},
   ): Promise<boolean> {
+    // hz:a001a134:D14: la terminal ya volvió por otra conexión y su reentrega puede no estar grabada todavía: no decide el silencio
+    // de la conexión anterior, sino el acuse de esa reentrega (o el vigía).
+    if (opciones.ultimoEnvioPor && opciones.terminalId) {
+      const enLinea = terminalRegistry.getTerminal(opciones.terminalId)?.socketId
+      if (enLinea && enLinea !== opciones.ultimoEnvioPor) return false
+    }
     const entro = await entrarSinRespuesta(prisma, {
       requestId,
       venueId,
@@ -8586,6 +8604,7 @@ class TerminalPaymentService {
       soloDesde: opciones.soloDesde,
       probeActiveAtLeido: opciones.probeActiveAtLeido,
       entregasLeidas: opciones.entregasLeidas,
+      ultimoEnvioPor: opciones.ultimoEnvioPor,
     })
     if (!entro) return false
     logger.warn('⏳ [TerminalPayment] Sin respuesta: se espera el aviso del banco a lo más 10 s y luego queda «no cobrado»', {
@@ -9023,9 +9042,10 @@ class TerminalPaymentService {
           terminalId: f.terminalId,
           emitirCancel: true,
           soloDesde: 'SENT',
-          // Publicación del 25-nov (Codex): «se fue» sólo si no hubo otra entrega desde la lectura de esta pasada. Es el candado de
-          // R4-B y del seguimiento de la desconexión: una terminal que reconectó y volvió a recibir su cobro no se da por ida.
-          ...(causa === 'TERMINAL_GONE' ? { entregasLeidas: f.deliveryAttempts } : {}),
+          // Publicación del 25-nov (Codex): sólo si no hubo otra entrega desde la lectura de esta pasada. Es el candado de R4-B y del
+          // seguimiento de la desconexión: una terminal que reconectó y volvió a recibir su cobro no se da por ida, ni por callada
+          // (hz:a001a134:D14: la pregunta sin contestar era de la conexión anterior). La siguiente pasada la vuelve a mirar.
+          entregasLeidas: f.deliveryAttempts,
           ...(probeActiveAtLeido !== undefined ? { probeActiveAtLeido } : {}),
         })
       ) {
@@ -9049,7 +9069,9 @@ class TerminalPaymentService {
           continue
         }
         if (!entry.identityVerified || (entry.terminalPaymentProbeVersion ?? 0) < 1) continue
-        const preguntada = this.preguntasSinFinal.get(f.requestId)
+        // hz:a001a134:D14: una pregunta que salió por otra conexión no cuenta como silencio; se vuelve a preguntar por ésta.
+        const ultima = this.preguntasSinFinal.get(f.requestId)
+        const preguntada = ultima?.socketId === entry.socketId ? ultima : undefined
         const selloLeido = f.probeActiveAt?.getTime() ?? null
         const contestoActiva = preguntada !== undefined && selloLeido !== preguntada.probeActiveAt
         if (preguntada !== undefined && now.getTime() - preguntada.at >= 20_000 && !contestoActiva) {
@@ -9072,7 +9094,7 @@ class TerminalPaymentService {
               },
               () => undefined,
             )
-          this.preguntasSinFinal.set(f.requestId, { at: now.getTime(), probeActiveAt: selloLeido })
+          this.preguntasSinFinal.set(f.requestId, { at: now.getTime(), probeActiveAt: selloLeido, socketId: entry.socketId })
           preguntas += 1
         }
       } catch (err) {

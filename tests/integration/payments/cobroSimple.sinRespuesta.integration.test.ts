@@ -779,3 +779,321 @@ describe('Codex S1 r2', () => {
     expect(await fila(s.requestId)).toMatchObject({ status: 'UNKNOWN', resultJson: expect.objectContaining({ noChargeCause: 'TERMINAL_GONE' }) })
   })
 })
+
+/**
+ * hz:a001a134:D14 (21-dic): la terminal pierde la conexión justo cuando le llega un cobro y vuelve por otra. El acuse de la conexión
+ * muerta vence igual a los 5 s (Socket.IO no lo suelta al desconectarse) y cerraba «no llegó» un cobro que la terminal ya había
+ * acusado. La regla: el silencio de un envío sólo habla de ESE envío; decide el último, y si alguno ya acusó, el cobro llegó.
+ */
+describe('hz:a001a134:D14 · el silencio de un envío sólo habla de ESE envío', () => {
+  type Acuse = (err: Error | null, respuesta?: { accepted: boolean; requestId: string }) => void
+  /** Una conexión falsa: guarda los acuses de los cobros que recibe y la prueba decide cuándo contestan o vencen. */
+  type Conexion = { id: string; emit: jest.Mock; acuses: Acuse[] }
+  let conexiones: Map<string, { emit: jest.Mock; timeout: () => { emit: jest.Mock } }>
+  /** La conexión que tiene el registro de terminales; `undefined` = la terminal está caída. */
+  let enLinea: string | undefined
+  /** La única puerta de «sin respuesta»: esperar a que termine es esperar a la decisión, entrara o no. */
+  let puerta: jest.SpyInstance
+  let puertaReal: (...args: unknown[]) => Promise<boolean>
+  let espias: jest.SpyInstance[]
+
+  beforeEach(() => {
+    conexiones = new Map()
+    enLinea = 'conexion-A'
+    ;(socketManager.getServer as jest.Mock).mockReturnValue({ sockets: { sockets: conexiones }, to: () => ({ emit: cancelEmit }) })
+    ;(terminalRegistry.getTerminal as jest.Mock).mockImplementation((terminalId: string) =>
+      enLinea
+        ? {
+            terminalId,
+            venueId: f.venueId,
+            socketId: enLinea,
+            identityVerified: true,
+            terminalPaymentAckVersion: 1,
+            terminalPaymentCancelDispositionVersion: 2,
+            terminalPaymentProbeVersion: 1,
+            terminalPaymentExecutionVersion: 1,
+          }
+        : undefined,
+    )
+    puertaReal = svc.entrarSinRespuestaYProgramar.bind(svc)
+    puerta = jest.spyOn(svc, 'entrarSinRespuestaYProgramar')
+    espias = [puerta]
+  })
+  afterEach(() => espias.forEach(e => e.mockRestore()))
+
+  const hasta = async (hecho: () => boolean | Promise<boolean>) => {
+    for (let i = 0; i < 250 && !(await hecho()); i++) await esperar(20)
+    expect(await hecho()).toBe(true)
+  }
+  const conectar = (id: string): Conexion => {
+    const acuses: Acuse[] = []
+    const emit = jest.fn((evento: string, _payload: unknown, acuse?: Acuse) => {
+      if (evento === 'terminal:payment_request' && acuse) acuses.push(acuse)
+    })
+    conexiones.set(id, { emit, timeout: () => ({ emit }) })
+    enLinea = id
+    return { id, emit, acuses }
+  }
+  /** La terminal vuelve por otra conexión y el servidor le reentrega lo que tiene en vuelo (lo mismo que hace `socketManager`). */
+  const reconectar = async (id: string): Promise<Conexion> => {
+    const conexion = conectar(id)
+    await terminalPaymentService.replayPendingForTerminal(f.serial, f.venueId, id)
+    return conexion
+  }
+  const vencer = (acuse: Acuse) => acuse(new Error('operation has timed out'))
+  const acusar = async (acuse: Acuse, requestId: string) => {
+    acuse(null, { accepted: true, requestId })
+    await hasta(async () => (await fila(requestId)).status === 'SENT')
+  }
+  /** Espera a que haya `n` decisiones por silencio y a que terminen. */
+  const decisiones = async (n: number) => {
+    await hasta(() => puerta.mock.calls.length >= n)
+    await Promise.all(puerta.mock.results.map(r => r.value))
+  }
+  /** La CAJERA manda el cobro: `espera` es su long-poll. */
+  const mandarCobro = (orderId?: string) => {
+    const requestId = randomUUID()
+    const pos = { requestId, contestado: false, espera: undefined as unknown as Promise<unknown> }
+    pos.espera = terminalPaymentService
+      .sendPaymentToTerminal({ terminalId: f.serial, venueId: f.venueId, amountCents: 10000, orderId, requestedBy: f.staffId, requestId })
+      .then(r => {
+        pos.contestado = true
+        return r
+      })
+    return pos
+  }
+  const sigueVivo = async (requestId: string, status: 'PENDING' | 'SENT') => {
+    expect(await fila(requestId)).toMatchObject({ status, noResponseAt: null, failureCode: null })
+    expect(cancelEmit).not.toHaveBeenCalled()
+    expect(svc.cierresSinRespuesta.has(requestId)).toBe(false)
+  }
+  /** Una entrega ya registrada por una conexión que murió. */
+  const entregada = (at: Date) => ({
+    deliveryAttempts: 1,
+    deliveryProvenance: {
+      deliveries: [
+        {
+          protocol: 'DURABLE',
+          ackVersion: 1,
+          cancelDispositionVersion: 2,
+          probeVersion: 1,
+          executionVersion: 1,
+          socketId: 'conexion-A',
+          at: at.toISOString(),
+          replay: false,
+        },
+      ],
+    },
+  })
+
+  it('1 · la conexión vieja no acusa y la nueva sí: al vencer el acuse viejo el cobro sigue vivo y el POS recibe el resultado de la terminal', async () => {
+    const venta = await f.nuevaVenta(100)
+    const a = conectar('conexion-A')
+    const pos = mandarCobro(venta.id)
+    await hasta(() => a.acuses.length === 1)
+    const b = await reconectar('conexion-B')
+    await acusar(b.acuses[0], pos.requestId)
+
+    vencer(a.acuses[0])
+    await decisiones(1)
+    await sigueVivo(pos.requestId, 'SENT')
+    expect(pos.contestado).toBe(false)
+
+    const attemptId = await intento(pos.requestId)
+    const pago = await recordOrderPayment(f.venueId, venta.id, f.registroDeLaTerminal({ attemptId, requestId: pos.requestId }), f.staffId)
+    await svc.handlePaymentResultFromSocket(
+      { requestId: pos.requestId, status: 'success', paymentId: pago.id },
+      { ...tpv(), socketId: b.id },
+    )
+    expect(await pos.espera).toMatchObject({ requestId: pos.requestId, status: 'success', paymentId: pago.id })
+    expect(await fila(pos.requestId)).toMatchObject({ status: 'COMPLETED', paymentId: pago.id, lateResult: false })
+    expect(await prisma.payment.count({ where: { venueId: f.venueId, orderId: venta.id } })).toBe(1)
+  })
+
+  it('2 · el acuse viejo vence cuando la reentrega ya salió y todavía no acusa: no decide; acusa la nueva y queda SENT', async () => {
+    const a = conectar('conexion-A')
+    const pos = mandarCobro()
+    await hasta(() => a.acuses.length === 1)
+    const b = await reconectar('conexion-B')
+
+    vencer(a.acuses[0])
+    await decisiones(1)
+    await sigueVivo(pos.requestId, 'PENDING')
+    expect(pos.contestado).toBe(false)
+    await acusar(b.acuses[0], pos.requestId)
+  })
+
+  it('2 · …y si la terminal se volvió a caer después de esa reentrega, tampoco decide el viejo: decide el último acuse', async () => {
+    const a = conectar('conexion-A')
+    const pos = mandarCobro()
+    await hasta(() => a.acuses.length === 1)
+    const b = await reconectar('conexion-B')
+    enLinea = undefined
+    vencer(a.acuses[0])
+    await decisiones(1)
+    await sigueVivo(pos.requestId, 'PENDING')
+    vencer(b.acuses[0])
+    await decisiones(2)
+    expect(await fila(pos.requestId)).toMatchObject({ status: 'UNKNOWN', failureCode: 'ACK_TIMEOUT' })
+  })
+
+  it('3 · (control) …y si la nueva tampoco acusa, entra a «sin respuesta» y a los 10 s queda «no cobrado»', async () => {
+    const a = conectar('conexion-A')
+    const pos = mandarCobro()
+    await hasta(() => a.acuses.length === 1)
+    const b = await reconectar('conexion-B')
+    vencer(a.acuses[0])
+    await decisiones(1)
+    vencer(b.acuses[0])
+    await decisiones(2)
+    expect(await fila(pos.requestId)).toMatchObject({ status: 'UNKNOWN', failureCode: 'ACK_TIMEOUT' })
+    expect(cancelEmit).toHaveBeenCalledWith('terminal:payment_cancel', expect.objectContaining({ requestId: pos.requestId }))
+    expect(await terminalPaymentService.cerrarSinRespuesta(pos.requestId, f.venueId, enDiezS())).toBe('NO_COBRADO')
+    expect(await pos.espera).toMatchObject({ status: 'failed', noChargeCause: 'ACK_TIMEOUT' })
+  })
+
+  it('4 · dos reconexiones: el acuse vencido de la primera reentrega no tumba la segunda', async () => {
+    const s = await f.solicitud({ status: 'PENDING', acknowledgedAt: null, ...entregada(hace(3_000)) })
+    const b = await reconectar('conexion-B')
+    const c = await reconectar('conexion-C')
+    vencer(b.acuses[0])
+    await decisiones(1)
+    await sigueVivo(s.requestId, 'PENDING')
+    await acusar(c.acuses[0], s.requestId)
+  })
+
+  it('4 · …ni cuando la terminal se volvió a caer; y si el último tampoco acusa, ése sí decide', async () => {
+    const s = await f.solicitud({ status: 'PENDING', acknowledgedAt: null, ...entregada(hace(3_000)) })
+    const b = await reconectar('conexion-B')
+    const c = await reconectar('conexion-C')
+    enLinea = undefined
+    vencer(b.acuses[0])
+    await decisiones(1)
+    await sigueVivo(s.requestId, 'PENDING')
+    enLinea = c.id
+    vencer(c.acuses[0])
+    await decisiones(2)
+    expect(await fila(s.requestId)).toMatchObject({ status: 'UNKNOWN', failureCode: 'ACK_TIMEOUT' })
+  })
+
+  /** Las tres formas de «no se pudo entregar» del primer envío, sin que el cobro saliera por esa conexión. */
+  const SIN_ENTREGAR: Record<string, () => void> = {
+    SOCKET_NOT_FOUND: () => conexiones.clear(),
+    DELIVERY_NOT_RECORDED: () => espias.push(jest.spyOn(svc, 'recordDelivery').mockResolvedValueOnce(false)),
+    DELIVERY_ABORTED: () => espias.push(jest.spyOn(svc, 'entregarBajoCandado').mockRejectedValueOnce(new Error('P2028'))),
+  }
+
+  it.each(['SOCKET_NOT_FOUND', 'DELIVERY_NOT_RECORDED'])(
+    '5 · %s con el cobro ya reentregado por la conexión nueva: no decide; decide el acuse de la nueva',
+    async causa => {
+      conectar('conexion-A')
+      SIN_ENTREGAR[causa]()
+      let b!: Conexion
+      puerta.mockImplementationOnce(async (...args: unknown[]) => {
+        b = await reconectar('conexion-B')
+        return puertaReal(...args)
+      })
+      const pos = mandarCobro()
+      await decisiones(1)
+      expect(puerta.mock.calls[0][3]).toMatchObject({ failureCode: causa })
+      await sigueVivo(pos.requestId, 'PENDING')
+      expect(pos.contestado).toBe(false)
+      await acusar(b.acuses[0], pos.requestId)
+    },
+  )
+
+  it('5 · DELIVERY_ABORTED cuando la transacción falla DESPUÉS de emitir: no decide; decide el acuse de ese envío', async () => {
+    const a = conectar('conexion-A')
+    const entregar = svc.entregarBajoCandado.bind(svc)
+    espias.push(
+      jest.spyOn(svc, 'entregarBajoCandado').mockImplementationOnce(async (...args: unknown[]) => {
+        await entregar(...args)
+        throw new Error('P2028')
+      }),
+    )
+    const pos = mandarCobro()
+    await decisiones(1)
+    expect(puerta.mock.calls[0][3]).toMatchObject({ failureCode: 'DELIVERY_ABORTED' })
+    await sigueVivo(pos.requestId, 'PENDING')
+    expect(pos.contestado).toBe(false)
+    await acusar(a.acuses[0], pos.requestId)
+  })
+
+  it.each(Object.keys(SIN_ENTREGAR))('6 · (control) %s sin ninguna entrega: cierra como siempre', async causa => {
+    conectar('conexion-A')
+    SIN_ENTREGAR[causa]()
+    const pos = mandarCobro()
+    await decisiones(1)
+    expect(await fila(pos.requestId)).toMatchObject({ status: 'UNKNOWN', failureCode: causa, deliveryAttempts: 0 })
+    expect(await terminalPaymentService.cerrarSinRespuesta(pos.requestId, f.venueId, enDiezS())).toBe('NO_COBRADO')
+    expect(await pos.espera).toMatchObject({ status: 'failed', noChargeCause: 'ACK_TIMEOUT' })
+  })
+
+  it('7 · el vigía preguntó por la conexión anterior: ese silencio no cuenta, pregunta por la nueva; si ésa tampoco contesta, entra', async () => {
+    const s = await f.solicitud({ acknowledgedAt: hace(61_000), ...entregada(hace(61_000)) })
+    const ahora = new Date()
+    const a = conectar('conexion-A')
+    expect(await terminalPaymentService.preguntarPorSolicitudesSinFinal(ahora)).toEqual({ entradas: 0, preguntas: 1 })
+    expect(a.emit).toHaveBeenCalledWith('terminal:payment_probe', expect.objectContaining({ requestId: s.requestId }), expect.any(Function))
+
+    const b = await reconectar('conexion-B')
+    expect(await terminalPaymentService.preguntarPorSolicitudesSinFinal(new Date(ahora.getTime() + 30_000))).toEqual({
+      entradas: 0,
+      preguntas: 1,
+    })
+    expect(b.emit).toHaveBeenCalledWith('terminal:payment_probe', expect.objectContaining({ requestId: s.requestId }), expect.any(Function))
+    await sigueVivo(s.requestId, 'SENT')
+
+    expect(await terminalPaymentService.preguntarPorSolicitudesSinFinal(new Date(ahora.getTime() + 60_000))).toEqual({
+      entradas: 1,
+      preguntas: 0,
+    })
+    expect(await fila(s.requestId)).toMatchObject({ status: 'UNKNOWN' })
+  })
+
+  it('7 · la terminal vuelve y recibe otra vez su cobro entre la lectura del vigía y su UPDATE: el silencio de la pregunta vieja no lo cierra', async () => {
+    const s = await f.solicitud({ acknowledgedAt: hace(61_000), ...entregada(hace(61_000)) })
+    const ahora = new Date()
+    conectar('conexion-A')
+    await terminalPaymentService.preguntarPorSolicitudesSinFinal(ahora)
+    puerta.mockImplementationOnce(async (...args: unknown[]) => {
+      await reconectar('conexion-B')
+      return puertaReal(...args)
+    })
+    expect(await terminalPaymentService.preguntarPorSolicitudesSinFinal(new Date(ahora.getTime() + 30_000))).toMatchObject({ entradas: 0 })
+    expect(puerta.mock.calls[0][2]).toBe('NO_RESPONSE')
+    await sigueVivo(s.requestId, 'SENT')
+  })
+
+  it('8 · la terminal ya volvió por B pero su reentrega todavía no se graba cuando vence el acuse de A: no decide ni sale el cancel', async () => {
+    const a = conectar('conexion-A')
+    const pos = mandarCobro()
+    await hasta(() => a.acuses.length === 1)
+    // Registrada en B; el servidor todavía va en la sonda o en la consulta de lo que tiene en vuelo.
+    const b = conectar('conexion-B')
+    vencer(a.acuses[0])
+    await decisiones(1)
+    await sigueVivo(pos.requestId, 'PENDING')
+    expect(pos.contestado).toBe(false)
+    await terminalPaymentService.replayPendingForTerminal(f.serial, f.venueId, b.id)
+    await acusar(b.acuses[0], pos.requestId)
+  })
+
+  it('9 · la reentrega se adelantó al primer envío y ya acusó: el acuse vencido del primero no lo tumba aunque la terminal se haya vuelto a caer', async () => {
+    const a = conectar('conexion-A')
+    const entregar = svc.entregarBajoCandado.bind(svc)
+    espias.push(
+      jest.spyOn(svc, 'entregarBajoCandado').mockImplementationOnce(async (...args: unknown[]) => {
+        const b = await reconectar('conexion-B')
+        await acusar(b.acuses[0], args[0] as string)
+        return entregar(...args)
+      }),
+    )
+    const pos = mandarCobro()
+    await hasta(() => a.acuses.length === 1)
+    enLinea = undefined
+    vencer(a.acuses[0])
+    await decisiones(1)
+    await sigueVivo(pos.requestId, 'SENT')
+  })
+})
