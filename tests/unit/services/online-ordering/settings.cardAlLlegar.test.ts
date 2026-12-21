@@ -141,6 +141,13 @@ describe('cardAlLlegar: las cuatro condiciones para PRENDERLA (409 CARD_AL_LLEGA
     await rechazaCon(LISTA(), { cardAlLlegar: true, cardOnlineNadie: false }, 'TARJETA_NADIE')
   })
 
+  it('prender «al llegar» y la casilla en el mismo parche vale en una tienda «Nadie» con la tarjeta y la marca fresca', async () => {
+    const tx = conTx({ ...LISTA(), prepareOnArrival: false })
+    const out = await updateSettings('v1', { prepareOnArrival: true, cardAlLlegar: true }, 's1')
+    expect((tx.onlineOrderingSettings.upsert.mock.calls[0][0] as any).update).toEqual({ prepareOnArrival: true, cardAlLlegar: true })
+    expect(out).toMatchObject({ prepareOnArrival: true, cardAlLlegar: true })
+  })
+
   it('pasar a «Nadie» y prenderla en el mismo parche vale si lo demás ya está', async () => {
     const tx = conTx({ ...LISTA(), requiresAcceptance: true })
     const out = await updateSettings('v1', { requiresAcceptance: false, cardAlLlegar: true }, 's1')
