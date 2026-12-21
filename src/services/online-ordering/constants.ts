@@ -271,3 +271,14 @@ export const ONLINE_ORDERS_AL_LLEGAR_HEADER = 'x-online-orders-al-llegar'
 export const AL_LLEGAR_CERRADOS_VISIBLES_MS = 2 * 3_600_000
 /** Pedir sin caja prendida: «prender» el ajuste exige una señal de caja capaz en esta ventana (la misma que la de los folios). */
 export const AL_LLEGAR_SENAL_VENTANA_MS = FOLIO_DEVICE_WINDOW_MS
+
+/** Shake al salir de clase (hz:a5bfc2b4:D1): sólo se ofrece si la clase termina dentro de estas horas. */
+export const SALIDA_MAX_HORAS = 48
+/** Shake al salir: minutos que la barra debe seguir abierta después de la salida, para que alcance a recogerlo. */
+export const SALIDA_MARGEN_DESPUES_MIN = 30
+/** Shake al salir: el tope `bebidasPorSalida` se cuenta por ventanas de estos minutos de la hora de salida. */
+export const SALIDA_VENTANA_MIN = 15
+/** Shake al salir: minutos antes de la clase en que la barra ya debe estar abierta, para que pague antes de entrar. */
+export const SALIDA_PAGO_ANTES_MIN = 10
+/** Shake al salir: techo del `valeHasta` de lo apuntado; quien lo cierra antes es el trabajo periódico, con la clase de hoy. */
+export const SALIDA_VIGENCIA_HORAS = 72
