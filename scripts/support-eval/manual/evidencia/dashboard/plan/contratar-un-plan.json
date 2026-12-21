@@ -1,25 +1,25 @@
 {
   "pagina": "dashboard/plan/contratar-un-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a",
+  "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1340,
+      "linea": 1306,
       "cita": "title: t('sidebar:settingsMenu.title', { defaultValue: 'Configuración' }),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 36,
+      "linea": 37,
       "cita": "\"title\": \"Configuración\""
     },
     {
       "paso": 1,
       "archivo": "src/pages/Settings/SettingsLayout.tsx",
-      "linea": 87,
+      "linea": 93,
       "cita": "? [{ to: 'billing', label: t('hub.items.billing'), icon: CreditCard, dataTour: 'settings-nav-billing' }]"
     },
     {
@@ -30,9 +30,9 @@
     },
     {
       "paso": 1,
-      "archivo": "src/pages/Settings/Billing/BillingLayout.tsx",
-      "linea": 29,
-      "cita": "{ to: `${basePath}/subscriptions`, label: t('tabs.plan') },"
+      "archivo": "src/pages/Settings/Billing/pestanasDeFacturacion.tsx",
+      "linea": 9,
+      "cita": "{ ruta: 'subscriptions', permiso: 'billing:subscriptions:read', etiqueta: 'tabs.plan', soloAdmin: false },"
     },
     {
       "paso": 1,
@@ -43,55 +43,55 @@
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 96,
+      "linea": 122,
       "cita": "<span className=\"text-sm text-muted-foreground\">{t('plan.row.label')}</span>"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/billing.json",
-      "linea": 219,
+      "linea": 242,
       "cita": "\"label\": \"Tu plan:\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 15,
+      "linea": 16,
       "cita": "const TIERS: PlanTarget[] = ['FREE', 'PRO', 'PREMIUM']"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/billing.json",
-      "linea": 104,
+      "linea": 126,
       "cita": "\"name\": \"Pro\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/billing.json",
-      "linea": 108,
+      "linea": 130,
       "cita": "\"name\": \"Premium\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 123,
+      "linea": 175,
       "cita": "{money(price.ivaAparte ? sinIva(price.amount) : price.amount)}"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 133,
+      "linea": 189,
       "cita": "{t('plan.row.features', { count: tierFeatureCount(props.grid.entries, tier) })}"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 55,
-      "cita": "const showInterval = (origin.kind === 'NONE' || quedarseConLaPrueba) && !grandfathered && !props.classicRejected && selected !== 'FREE'"
+      "linea": 67,
+      "cita": "const showInterval ="
     },
     {
       "paso": 2,
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 155,
+      "linea": 211,
       "cita": "{t(`plan.billing.${value}`)}"
     },
     {
@@ -109,49 +109,49 @@
     {
       "paso": 3,
       "archivo": "src/pages/Settings/Billing/plan/SelectionSummary.tsx",
-      "linea": 85,
+      "linea": 108,
       "cita": "const title = model.target !== model.current ? t('plan.selection.titleChange') : t('plan.selection.title')"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/billing.json",
-      "linea": 267,
+      "linea": 291,
       "cita": "\"titleChange\": \"Tu cambio\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Settings/Billing/plan/SelectionSummary.tsx",
-      "linea": 40,
+      "linea": 47,
       "cita": "return 'plan.selection.review'"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/billing.json",
-      "linea": 283,
+      "linea": 307,
       "cita": "\"review\": \"Revisar y pagar\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Settings/Billing/plan/planActions.ts",
-      "linea": 228,
-      "cita": "if (input.origin.kind === 'NONE' && !input.classicRejected) return { kind: 'CLASSIC_CHECKOUT', tier: input.target }"
+      "linea": 331,
+      "cita": "if (input.origin.kind === 'NONE' && !input.classicRejected) {"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Settings/Billing/plan/usePlanOperations.ts",
-      "linea": 70,
+      "linea": 90,
       "cita": "window.location.href = url"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 126,
+      "linea": 229,
       "cita": "toast({ title: t(sinCobroHoy ? 'plan.checkoutCardReceived' : 'plan.checkoutReceived') })"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 143,
+      "linea": 165,
       "cita": "\"checkoutReceived\": \"Pago recibido. Estamos activando tu plan…\","
     }
   ],
@@ -159,27 +159,27 @@
     {
       "permiso": "billing:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 887
+      "linea": 914
     },
     {
       "permiso": "billing:read",
       "archivo": "src/pages/Settings/SettingsLayout.tsx",
-      "linea": 86
+      "linea": 92
     },
     {
       "permiso": "billing:subscriptions:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 895
+      "linea": 922
     },
     {
       "permiso": "billing:subscriptions:manage",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 61
+      "linea": 96
     },
     {
       "permiso": "billing:subscriptions:manage",
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 108
+      "linea": 136
     },
     {
       "permiso": "billing:subscriptions:manage",
@@ -191,129 +191,129 @@
   "sinInternet": [],
   "rutas": [
     {
-      "ruta": "Antes: Plan y facturación sólo para administrador o dueño",
-      "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 884
+      "ruta": "Antes: Plan y facturación se abre por permiso (Ver suscripciones, historial o métodos de pago)",
+      "archivo": "src/pages/Settings/SettingsLayout.tsx",
+      "linea": 92
     },
     {
       "ruta": "Antes: en Gratis (sin suscripción) la píldora Gratis es el plan actual",
       "archivo": "src/pages/Settings/Billing/plan/planActions.ts",
-      "linea": 50
+      "linea": 49
     },
     {
       "ruta": "Antes: insignia Tu plan actual",
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 136
+      "linea": 192
     },
     {
       "ruta": "Antes: texto Tu plan actual",
       "archivo": "src/locales/es/billing.json",
-      "linea": 220
+      "linea": 243
     },
     {
       "ruta": "Problema: sin permiso, el aviso",
       "archivo": "src/pages/Settings/Billing/plan/SelectionSummary.tsx",
-      "linea": 265
+      "linea": 326
     },
     {
       "ruta": "Problema: texto sin permiso",
       "archivo": "src/locales/es/billing.json",
-      "linea": 787
+      "linea": 848
     },
     {
       "ruta": "Problema: sin permiso el botón se apaga",
       "archivo": "src/pages/Settings/Billing/plan/SelectionSummary.tsx",
-      "linea": 84
+      "linea": 107
     },
     {
       "ruta": "Problema: regresó sin pagar",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 157
+      "linea": 279
     },
     {
       "ruta": "Problema: texto pago cancelado",
       "archivo": "src/locales/es/billing.json",
-      "linea": 88
+      "linea": 110
     },
     {
       "ruta": "Problema: el plan todavía no se activó al releer",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 153
+      "linea": 275
     },
     {
       "ruta": "Problema: con una suelta que el plan absorbe, cambia de camino",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 247
+      "linea": 416
     },
     {
       "ruta": "Problema: ese camino ya no es la compra clásica",
       "archivo": "src/pages/Settings/Billing/plan/planActions.ts",
-      "linea": 228
+      "linea": 331
     },
     {
       "ruta": "Problema: desaparecen Mensual y Anual",
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 55
+      "linea": 67
     },
     {
       "ruta": "Problema: Cambio asistido abre el diálogo del asesor",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 238
+      "linea": 458
     },
     {
       "ruta": "Problema: texto Hablar con un asesor",
       "archivo": "src/locales/es/billing.json",
-      "linea": 86
+      "linea": 108
     },
     {
       "ruta": "Problema: texto activación pendiente",
       "archivo": "src/locales/es/billing.json",
-      "linea": 144
+      "linea": 166
     },
     {
       "ruta": "Problema: el error del servidor sale en Tu cambio",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 212
+      "linea": 405
     },
     {
       "ruta": "Problema: el aviso en rojo",
       "archivo": "src/pages/Settings/Billing/plan/SelectionSummary.tsx",
-      "linea": 196
+      "linea": 252
     },
     {
       "ruta": "Problema: con un plan pagado el cambio puede ser asistido",
       "archivo": "src/pages/Settings/Billing/plan/planActions.ts",
-      "linea": 230
+      "linea": 341
     },
     {
       "ruta": "Problema: botón Cambio asistido",
       "archivo": "src/pages/Settings/Billing/plan/SelectionSummary.tsx",
-      "linea": 39
+      "linea": 45
     },
     {
       "ruta": "Problema: texto Cambio asistido",
       "archivo": "src/locales/es/billing.json",
-      "linea": 285
+      "linea": 309
     },
     {
       "ruta": "Problema: nota del cambio asistido",
       "archivo": "src/pages/Settings/Billing/plan/SelectionSummary.tsx",
-      "linea": 185
+      "linea": 241
     },
     {
       "ruta": "Problema: texto de la nota",
       "archivo": "src/locales/es/billing.json",
-      "linea": 287
+      "linea": 311
     },
     {
       "ruta": "Problema: el asistido abre hablar con un asesor",
       "archivo": "src/components/billing/PlanUpgradeDialog.tsx",
-      "linea": 23
+      "linea": 24
     },
     {
       "ruta": "Problema: texto del asistido",
       "archivo": "src/locales/es/billing.json",
-      "linea": 85
+      "linea": 107
     }
   ],
   "aparato": {

@@ -10,7 +10,7 @@ requiredPermissions:
   - billing:subscriptions:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 32252c7b2eafbd2fb0feea360ad9d6d62a0b6c84
+sourceRef: b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9
 browserTested: 2026-12-14
 keywords:
   - cancelar plan
@@ -23,7 +23,7 @@ keywords:
 
 ## Antes de empezar
 
-*Plan y facturación* sale en *Configuración* para un administrador o el dueño con permiso de facturación; cancelar o reanudar pide además permiso para gestionar suscripciones. Cancelar no corta el plan en ese momento. Junto al plan puede salir hasta qué día sigue activo; si el cobro del plan está pendiente o suspendido, en vez de la fecha sale el aviso de pago pendiente, y el acceso puede estar ya en pausa.
+*Plan y facturación* sale en *Configuración* para el dueño, el administrador o un puesto al que el dueño le dio permiso de ver la facturación; cancelar o reanudar pide además permiso para gestionar suscripciones. Cancelar no corta el plan en ese momento. Junto al plan puede salir hasta qué día sigue activo; si el cobro del plan está pendiente o suspendido, en vez de la fecha sale el aviso de pago pendiente, y el acceso puede estar ya en pausa.
 
 ## Pasos
 

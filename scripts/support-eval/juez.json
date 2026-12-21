@@ -684,8 +684,8 @@
     "intro": null,
     "steps": [
       {
-        "text": "*Plan y facturación* sale en *Configuración* para un administrador o el dueño con permiso de facturación; cancelar o reanudar pide además permiso para gestionar suscripciones.",
-        "quote": "*Plan y facturación* sale en *Configuración* para un administrador o el dueño con permiso de facturación; cancelar o reanudar pide además permiso para gestionar suscripciones."
+        "text": "*Plan y facturación* sale en *Configuración* para el dueño, el administrador o un puesto al que el dueño le dio permiso de ver la facturación; cancelar o reanudar pide además permiso para gestionar suscripciones.",
+        "quote": "*Plan y facturación* sale en *Configuración* para el dueño, el administrador o un puesto al que el dueño le dio permiso de ver la facturación; cancelar o reanudar pide además permiso para gestionar suscripciones."
       },
       {
         "text": "Cancelar no corta el plan en ese momento.",

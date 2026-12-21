@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "a46d25076605ab86106ddb206fb5bbe9a5a8cc6a",
+  "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1301,
+      "linea": 1306,
       "cita": "title: t('sidebar:settingsMenu.title', { defaultValue: 'Configuración' }),"
     },
     {
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Settings/SettingsLayout.tsx",
-      "linea": 90,
+      "linea": 93,
       "cita": "? [{ to: 'billing', label: t('hub.items.billing'), icon: CreditCard, dataTour: 'settings-nav-billing' }]"
     },
     {
@@ -30,9 +30,9 @@
     },
     {
       "paso": 1,
-      "archivo": "src/pages/Settings/Billing/BillingLayout.tsx",
-      "linea": 29,
-      "cita": "{ to: `${basePath}/subscriptions`, label: t('tabs.plan') },"
+      "archivo": "src/pages/Settings/Billing/pestanasDeFacturacion.tsx",
+      "linea": 9,
+      "cita": "{ ruta: 'subscriptions', permiso: 'billing:subscriptions:read', etiqueta: 'tabs.plan', soloAdmin: false },"
     },
     {
       "paso": 1,
@@ -49,19 +49,19 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/billing.json",
-      "linea": 413,
+      "linea": 414,
       "cita": "\"updatePayment\": \"Actualizar método de pago\""
     },
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 504,
+      "linea": 640,
       "cita": "onUpdatePayment={() => ops.portal.mutate()}"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/plan/usePlanOperations.ts",
-      "linea": 127,
+      "linea": 130,
       "cita": "const { url } = await getBillingPortalUrl(venueId)"
     }
   ],
@@ -69,17 +69,17 @@
     {
       "permiso": "billing:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 913
+      "linea": 914
     },
     {
       "permiso": "billing:read",
       "archivo": "src/pages/Settings/SettingsLayout.tsx",
-      "linea": 89
+      "linea": 92
     },
     {
       "permiso": "billing:subscriptions:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 921
+      "linea": 922
     },
     {
       "permiso": "billing:subscriptions:manage",
@@ -94,7 +94,7 @@
     {
       "permiso": "billing:payment-methods:manage",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 89
+      "linea": 98
     },
     {
       "permiso": "billing:payment-methods:manage",
@@ -111,19 +111,19 @@
   "sinInternet": [],
   "rutas": [
     {
-      "ruta": "Antes: Plan y facturación sólo para administrador o dueño",
-      "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 877
+      "ruta": "Antes: Plan y facturación se abre por permiso (Ver suscripciones, historial o métodos de pago)",
+      "archivo": "src/pages/Settings/SettingsLayout.tsx",
+      "linea": 92
     },
     {
       "ruta": "Antes: texto sin permiso de suscripciones",
       "archivo": "src/locales/es/billing.json",
-      "linea": 842
+      "linea": 848
     },
     {
       "ruta": "Paso 1: la página de pagos se abre fuera del panel",
       "archivo": "src/pages/Settings/Billing/plan/usePlanOperations.ts",
-      "linea": 133
+      "linea": 136
     },
     {
       "ruta": "Problema: pago pendiente con fecha (sólo plan clásico)",
@@ -133,12 +133,12 @@
     {
       "ruta": "Problema: texto con fecha",
       "archivo": "src/locales/es/billing.json",
-      "linea": 252
+      "linea": 253
     },
     {
       "ruta": "Problema: texto sin fecha",
       "archivo": "src/locales/es/billing.json",
-      "linea": 253
+      "linea": 254
     },
     {
       "ruta": "Problema: suspendido",
@@ -148,7 +148,7 @@
     {
       "ruta": "Problema: texto suspendido",
       "archivo": "src/locales/es/billing.json",
-      "linea": 251
+      "linea": 252
     },
     {
       "ruta": "Problema: Actualizar método de pago sólo en plan clásico",
@@ -167,8 +167,8 @@
     },
     {
       "ruta": "Problema: pestaña Métodos de pago",
-      "archivo": "src/pages/Settings/Billing/BillingLayout.tsx",
-      "linea": 31
+      "archivo": "src/pages/Settings/Billing/pestanasDeFacturacion.tsx",
+      "linea": 11
     },
     {
       "ruta": "Problema: texto Métodos de pago",
@@ -178,7 +178,7 @@
     {
       "ruta": "Problema: texto Predeterminado",
       "archivo": "src/locales/es/billing.json",
-      "linea": 536
+      "linea": 537
     },
     {
       "ruta": "Problema: Predeterminado sólo cambia la tarjeta del cliente",
@@ -208,7 +208,7 @@
     {
       "ruta": "Antes: texto del aviso de los dos permisos",
       "archivo": "src/locales/es/billing.json",
-      "linea": 322
+      "linea": 323
     }
   ],
   "aparato": {
@@ -226,9 +226,7 @@
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/cambiar-tarjeta-del-plan/2.png",
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/cambiar-tarjeta-del-plan/3.png"
     ],
-    "filasCreadas": [
-      "Stripe en modo de prueba: una sesión del portal de pagos de Cafetería Prueba QA (no se cambió nada en el portal)"
-    ],
+    "filasCreadas": ["Stripe en modo de prueba: una sesión del portal de pagos de Cafetería Prueba QA (no se cambió nada en el portal)"],
     "nota": "Cafetería Prueba QA (SUPERADMIN del seed; plan Pro clásico). *Actualizar método de pago* (POST /billing-portal 200) llevó al portal de pagos del plan de Stripe, con la marca «Entorno de prueba» (el guion se detenía si no): «SUSCRIPCIÓN ACTUAL Plan Avoqado Pro», *MÉTODO DE PAGO* con *Agregar método de pago* (foto 3). No se cambió la tarjeta. En Avoqado Full, con plan de cortesía, el botón no sale (foto 1 de cancelar-o-reanudar-plan). La pestaña *Métodos de pago* truena en este panel local por la llave pública de Stripe (panel sin `.env`); el paso no la usa."
   },
   "codex": {
