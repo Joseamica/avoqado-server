@@ -129,6 +129,8 @@ const LECTORES: Record<string, Decision> = {
   'services/marketing/metaConversions.service.ts': 'NO-SUMA: fecha del primer cobro del negocio (aviso «Primera venta» a Meta)',
   'services/mobile/avisoDeVentaSinRed.ts': 'NO-SUMA: datos del POS de un cobro por id',
   'services/mobile/cortesia-pendiente.mobile.service.ts': 'NO-SUMA: ¿la cuenta ya tiene pagos?',
+  'services/mobile/separarCuenta/huellaDeLaCuenta.ts':
+    'NO-SUMA: sólo cuenta cuántos cobros tiene la cuenta para su huella (Separar cuenta)',
   'services/mobile/stockCountBase.ts': 'NO-SUMA: hora del primer cobro de la venta para fechar el kardex',
   'services/mobile/sync-recovery.mobile.service.ts': 'NO-SUMA: ¿la cuenta tiene pagos?',
   'services/mobile/sync.mobile.service.ts': 'NO-SUMA: ¿el intento ya cobró esta cuenta? (idempotencia por llave)',
