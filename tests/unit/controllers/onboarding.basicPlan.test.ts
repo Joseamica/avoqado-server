@@ -419,7 +419,7 @@ describe('GET /progress (recarga y «Volver a comprobar»)', () => {
 })
 
 // Planes libres D2-0 (Codex D2 plan r2 #1, #2 y #3): la compra y la prueba del alta las dice el SERVIDOR en el progreso, para que el
-// alta las recupere desde cualquier aparato; con el interruptor apagado, la liga no llega a la cotización.
+// alta las recupere desde cualquier aparato. La liga llega a la cotización con o sin el interruptor, como antes (A7 de `plan-offer.alta`).
 describe('GET /progress · la compra y la prueba del alta (planes libres D2-0)', () => {
   const progreso = {
     id: 'op_1',
@@ -525,9 +525,9 @@ describe('GET /progress · la compra y la prueba del alta (planes libres D2-0)',
   })
 
   it.each([
-    [false, undefined],
+    [false, 'liga_de_prueba_123456'],
     [true, 'liga_de_prueba_123456'],
-  ])('🔴 r2 #3: con el interruptor en %s, la liga que llega a la cotización es %s', async (valor, esperada) => {
+  ])('🔴 con el interruptor en %s, la liga llega a la cotización como antes (%s)', async (valor, esperada) => {
     const interruptor = jest.requireActual('../../../src/services/billing/planesLibresListos')
     const devolver = jest.replaceProperty(interruptor, 'PLANES_LIBRES_LISTOS', valor)
     const oferta = jest.requireActual('../../../src/services/billing/planOffer')

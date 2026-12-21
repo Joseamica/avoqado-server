@@ -72,7 +72,12 @@ const bitacoraAlDia = () => new Promise(r => setTimeout(r, 50))
 afterAll(async () => {
   if (organizaciones.length === 0) return
   await prisma.onboardingProgress.deleteMany({ where: { organizationId: { in: organizaciones } } })
-  await prisma.hybridPurchase.deleteMany({ where: { venue: { organizationId: { in: organizaciones } } } })
+  // La compra es inmutable por trigger: se borra con los triggers apagados SÓLO en esta transacción y SÓLO las de esta suite
+  // (mismo patrón que planesPorVersion).
+  await prisma.$transaction(async tx => {
+    await tx.$executeRaw`SET LOCAL session_replication_role = replica`
+    await tx.hybridPurchase.deleteMany({ where: { venue: { organizationId: { in: organizaciones } } } })
+  })
   await prisma.venue.deleteMany({ where: { organizationId: { in: organizaciones } } })
   await prisma.organization.deleteMany({ where: { id: { in: organizaciones } } })
   await prisma.$disconnect()
@@ -157,7 +162,7 @@ describe('Planes libres D2 (Codex código r1 #1): la compra del alta ya entregad
     expect(await marcas(orgId, venueId)).toEqual({ progreso: true, organizacion: true, negocio: 'ACTIVE', bitacora: 1 })
   })
 
-  it.each(['PAID', 'DELIVERING', 'ACTIVATION_PENDING'])('🔴 una compra %s (todavía no entregada) no termina nada', async status => {
+  it.each(['PAYMENT_PENDING', 'PAID', 'DELIVERING'])('🔴 una compra %s (todavía no entregada) no termina nada', async status => {
     const { orgId, venueId } = await crearAlta({ plan: 'NONE' })
     const compra = await compraDe(venueId, status)
 

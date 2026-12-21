@@ -356,7 +356,9 @@ export async function getOnboardingProgress(req: Request, res: Response, next: N
       if (versionDelEditor)
         planQuote = planQuoteDeLaVersion(
           versionDelEditor,
-          cotizarOferta(versionDelEditor, organizationId, new Date(), PLANES_LIBRES_LISTOS ? ligaDeLaPeticion(req.query?.liga) : undefined),
+          // La liga de un Pro o Premium oculto de la v2 vale también con el interruptor apagado (decisión 8, prueba A7 de
+          // `plan-offer.alta`): apagarla aquí quitaba lo de antes (Codex D2 código r1, corrección del plan r2 #3).
+          cotizarOferta(versionDelEditor, organizationId, new Date(), ligaDeLaPeticion(req.query?.liga)),
         )
     } catch (error) {
       logger.warn('onboarding progress: no se pudo leer la oferta de planes; planQuote sale como hoy', {
