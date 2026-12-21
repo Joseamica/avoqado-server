@@ -50,7 +50,7 @@ Si el negocio eligió «No, entran solos» y prendió «Pagar en línea», la cl
 ## Pasos
 
 1. En «Por aceptar», toca *Aceptar* y elige en cuántos minutos estará listo (10, 15, 20 o 30 min). Para no tomarlo, toca *Rechazar* y elige el motivo: *Sin ingredientes*, *Cerrado*, *Muy ocupados* u *Otro*.
-2. Cuando esté preparado, en «En preparación» toca *Listo*; cuando el cliente se lo lleve, toca *Entregado*. Si es «pagar al recoger», primero cóbralo con *Cobrar*: mientras deba, *Entregado* sale en gris y abajo dice «Falta cobrarlo». Para volver a imprimir su comanda en este aparato, toca *Reimprimir*.
+2. Cuando esté preparado, en «En preparación» toca *Listo*; cuando el cliente se lo lleve, toca *Entregado* (si debe, antes *Cobrar*). Para volver a imprimir su comanda en este aparato, toca *Reimprimir*.
 3. Para dejar de recibir pedidos nuevos un rato, toca *Pausar pedidos* arriba y elige 15, 30 o 60 min; para abrir otra vez, toca *Pausar pedidos* y luego *Reanudar*.
 4. Pedido pagado en línea: mientras haya uno por abrir, el POS suena cada 4 segundos y arriba sale «Pedido pagado en línea · ábrelo para cobrar» (con varios, «… (2 por abrir)»). Toca *Ver*.
 5. En *Pedidos en línea*, en «Pagados en línea · ábrelo para cobrar», toca *Abrir y cobrar* en ese pedido. Sale «El pedido … ya está en «Por entregar».» y deja de sonar.
