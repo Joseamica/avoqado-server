@@ -446,7 +446,7 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
         data: {
           number: k,
           status: k === 12 ? 'PUBLISHED' : 'SUPERSEDED',
-          definition: k === 12 ? { ...definicionV2DePrueba() } : definicionDePrueba({ netos: { 'PRO:monthly': 79900 + k * 100 } }),
+          definition: (k === 12 ? definicionV2DePrueba() : definicionDePrueba({ netos: { 'PRO:monthly': 79900 + k * 100 } })) as object,
           createdById: editorId,
           publishedById: editorId,
           publishedAt: publicada(k),

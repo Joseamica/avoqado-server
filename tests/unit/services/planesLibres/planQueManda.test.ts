@@ -878,7 +878,7 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
       base(juntar(ids.map(id => CASOS['cortesía sin tarjeta'].hay(id))))
       expect((await estadosDelPlanPorLote([...ids, ...ids], ENE_15)).estados.size).toBe(401)
       const tandas = prismaMock.contratoLocal.findMany.mock.calls.map(
-        ([a]) => (a as { where: { venueId: { in: string[] } } }).where.venueId.in.length,
+        (llamada: unknown[]) => (llamada[0] as { where: { venueId: { in: string[] } } }).where.venueId.in.length,
       )
       expect(tandas).toEqual([200, 200, 1])
       limpiarLlamadas()
