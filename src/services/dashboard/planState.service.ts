@@ -22,7 +22,8 @@ import {
   setSubscriptionCancelAtPeriodEnd,
   applySubscriptionCoupon,
   pauseSubscriptionCollection,
-  createWinbackPromotionCode,
+  asegurarElCorteDeLaDeuda,
+  reintentarLaDeudaSola,
 } from '../stripe.service'
 import { logAction } from './activity-log.service'
 import emailService from '../email.service'
@@ -49,22 +50,14 @@ import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { tierParaAppsViejas } from '@/services/billing/planOfferV2'
 import type { LoDeLaTarjeta } from '@/services/planesLibres/tuPlan.service'
 
-/** Win-back coupon offered in the cancellation confirmation email (see scripts/seed-retention-coupon.ts). */
-const CANCELLATION_WINBACK_COUPON = 'WINBACK_30_1M'
-const CANCELLATION_WINBACK_PERCENT_OFF = 30
-/** Days the cancellation-email win-back offer stays redeemable. */
-const CANCELLATION_WINBACK_VALID_DAYS = 7
-
 /**
- * Best-effort cancellation confirmation email with a time-limited win-back offer.
+ * Best-effort cancellation confirmation email.
  * NEVER throws — a failure here must not block the cancellation (wrapped in try/catch,
- * matching the other plan-email sends). Mints a single-use Stripe promotion code for the
- * WINBACK_30_1M coupon with `expires_at = redeemBy`; if code creation fails, the email still
- * goes out with a deadline-only message.
+ * matching the other plan-email sends).
  *
  * @param accessUntil - end of the already-paid period (currentPeriodEnd) the venue keeps access to
  */
-async function sendCancellationEmail(venueId: string, subscriptionId: string, accessUntil: Date | null): Promise<void> {
+async function sendCancellationEmail(venueId: string, subscriptionId: string, accessUntil: Date | null, owes: boolean): Promise<void> {
   try {
     const target = await resolvePlanNotificationTarget(venueId)
     if (!target.email) {
@@ -72,32 +65,14 @@ async function sendCancellationEmail(venueId: string, subscriptionId: string, ac
       return
     }
 
-    const now = new Date()
-    const redeemBy = new Date(now.getTime() + CANCELLATION_WINBACK_VALID_DAYS * 86400000)
-
-    // Mint a single-use promo code with an expiry; tolerate failure (fall back to deadline-only copy).
-    let winbackCode: string | undefined
-    try {
-      const { code } = await createWinbackPromotionCode(CANCELLATION_WINBACK_COUPON, redeemBy)
-      winbackCode = code
-    } catch (codeErr) {
-      logger.warn('cancellation-email: failed to mint win-back promotion code; sending deadline-only offer', {
-        venueId,
-        subscriptionId,
-        error: codeErr instanceof Error ? codeErr.message : 'Unknown error',
-      })
-    }
-
     const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true } })
-    const reactivateUrl = billingPageUrl(venue?.slug, '?winback=1')
+    const reactivateUrl = billingPageUrl(venue?.slug)
 
     await emailService.sendPlanCancellationEmail(target.email, {
       locale: target.locale,
       venueName: target.venueName,
-      accessUntil, // unknown stays unknown: the win-back deadline is NOT when access ends
-      redeemBy,
-      winbackCode,
-      winbackPercentOff: CANCELLATION_WINBACK_PERCENT_OFF,
+      accessUntil, // unknown stays unknown: never a made-up date
+      owes,
       reactivateUrl,
     })
   } catch (emailErr) {
@@ -701,6 +676,7 @@ async function estadoClasico(
 
   // Read Stripe only when a subscription exists; tolerate failures.
   let stripeSub: ResumenDeLaSuscripcionDelPlan | null = null
+  let yaNoExiste = false
   if (vf.stripeSubscriptionId) {
     try {
       // Sin `conTarjeta`, las llamadas de siempre (los mismos argumentos).
@@ -712,6 +688,7 @@ async function estadoClasico(
         ? await retrievePlanSubscription(vf.stripeSubscriptionId, lectura)
         : await retrievePlanSubscription(vf.stripeSubscriptionId)
     } catch (error) {
+      yaNoExiste = (error as { code?: unknown })?.code === 'resource_missing'
       logger.warn('getPlanState: failed to retrieve Stripe subscription; degrading to nulls', {
         venueId,
         subscriptionId: vf.stripeSubscriptionId,
@@ -747,17 +724,26 @@ async function estadoClasico(
   // Retention DISCOUNT eligibility (mirrors the server-side gate in applyRetentionOffer):
   // requires a live Stripe sub, tenure ≥ 30d, and no discount already active. Without a
   // reachable Stripe sub (DB-only/comped plan, or Stripe degraded) → not eligible.
-  const retentionOfferEligible = Boolean(stripeSub && meetsRetentionTenure(stripeSub.createdAt) && !stripeSub.hasActiveDiscount)
-
-  const tier = vf.feature.code === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO'
+  // Sin acceso (suspendido, o vencida la gracia de su prueba) tampoco: `applyRetentionOffer` pide un plan que lo dé y la rechazaría.
   const now = new Date()
   const inWindow = daAcceso(vf, now)
+  const retentionOfferEligible = Boolean(
+    stripeSub && inWindow && !debeUnCobro(stripeSub) && meetsRetentionTenure(stripeSub.createdAt) && !stripeSub.hasActiveDiscount,
+  )
+
+  const tier = vf.feature.code === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO'
   // Paid obligations first (CLASSIC → CONTRACT → COMP → NONE): "Tu plan" is what the owner pays for. A retired classic
   // row never wins, and a courtesy/trial row is not an obligation, so it only shows when nothing is paid.
   let origin: PlanOrigin =
     vf.active && vf.stripeSubscriptionId
       ? classicOrigin(tier, stripeSub, price, vf.stripeSubscriptionId)
       : await planContractOrigin(venueId)
+  // Suspender por falta de pago apaga la fila, pero la deuda sigue viva hasta que Stripe la cancele: sin esto «Tu plan» decía «Gratis»
+  // y escondía el aviso de pago y «Actualizar método de pago» (hz:nube0000:nafc2676). Un contrato vigente gana.
+  const suspendidaPorPagar = !!vf.suspendedAt && !yaNoExiste && !['canceled', 'incomplete_expired'].includes(stripeSub?.status ?? '')
+  if (origin.kind === 'NONE' && suspendidaPorPagar && vf.stripeSubscriptionId) {
+    origin = classicOrigin(tier, stripeSub, price, vf.stripeSubscriptionId)
+  }
   if (origin.kind === 'NONE' && inWindow) {
     origin = {
       ...NO_ORIGIN,
@@ -776,7 +762,11 @@ async function estadoClasico(
         (await pauseBlocker(venueId, stripeSub)) === null,
     )
   const basicPlan = await basicPlanOf(venueId, now)
-  const basicOffer = await basicOfferOf(basicPlan, grandfathered, origin, stripeSub, now, options.conVersionDelEditor)
+  // Al suspendido que todavía debe no se le ofrece el Básico: su texto da por vivo el Pro. Ya cancelado (sin origen), sí.
+  const basicOffer =
+    state === 'suspended' && origin.kind === 'CLASSIC'
+      ? null
+      : await basicOfferOf(basicPlan, grandfathered, origin, stripeSub, now, options.conVersionDelEditor)
 
   const planState: PlanState = {
     hasPlan,
@@ -849,32 +839,26 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
   const subscriptionId = vf.stripeSubscriptionId
 
   // 🔴 Read-then-flip under ONE lock per venue (full-testing 17-nov): a double click on «Terminar mi Pro» sent two
-  // `/plan/downgrade` at once; both read "not canceling" before either flipped it, so there were 2 PLAN_CANCEL_SCHEDULED,
-  // 2 emails and 2 promotion codes. The second request now waits and reads what the first one left.
-  // Tolerant read: if Stripe is unreachable we proceed and treat it as "was not canceling" so the flow never blocks.
+  // `/plan/downgrade` at once; both read "not canceling" before either flipped it, so there were 2 PLAN_CANCEL_SCHEDULED
+  // and 2 emails. The second request now waits and reads what the first one left.
   const step = await prisma.$transaction(
     async tx => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`plan-cancel-intent:${venueId}`}, 0))::text`
-      let wasCanceling = false
-      let currentPeriodEnd: Date | null = null
-      try {
-        const prior = await retrievePlanSubscription(subscriptionId)
-        wasCanceling = prior.cancelAtPeriodEnd
-        currentPeriodEnd = prior.currentPeriodEnd
-      } catch (error) {
-        logger.warn('setCancelIntent: failed to read prior Stripe state; proceeding', {
-          venueId,
-          subscriptionId,
-          error: error instanceof Error ? error.message : 'Unknown error',
-        })
-      }
+      // Si Stripe no contesta, no se cancela a medias: sin saber si debe, se le diría «ya no intentaremos cobrar» sin haberlo detenido.
+      const prior = await retrievePlanSubscription(subscriptionId)
+      const { cancelAtPeriodEnd: wasCanceling, currentPeriodEnd } = prior
+      const debe = debeUnCobro(prior)
       // Already ending at period end: a repeated cancel/downgrade is a no-op (no Stripe write, no ActivityLog, no email).
       if (cancel && wasCanceling) return { changed: false as const }
+      // Cancelar debiendo: Stripe ya no intenta cobrar lo pendiente (y al arrepentirse, vuelve a intentarlo). Va antes: si falla, no
+      // cambió nada y se puede repetir.
+      const corte = debe && cancel ? await asegurarElCorteDeLaDeuda(vf.id) : null
+      if (debe) await reintentarLaDeudaSola(subscriptionId, !cancel)
       // The owner's reason rides in the SAME Stripe update as cancel_at_period_end (never on a reactivation).
       const details = cancel ? toStripeCancellationDetails(input) : undefined
       if (details) await setSubscriptionCancelAtPeriodEnd(subscriptionId, cancel, details)
       else await setSubscriptionCancelAtPeriodEnd(subscriptionId, cancel)
-      return { changed: true as const, wasCanceling, currentPeriodEnd }
+      return { changed: true as const, wasCanceling, debe, corte, currentPeriodEnd }
     },
     // Two Stripe calls run inside: Prisma's 5 s default is too tight. The waiter gives up after 15 s, never hangs.
     { maxWait: 15_000, timeout: 30_000 },
@@ -883,7 +867,7 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
     logger.info('setCancelIntent: plan already ends at period end; returning current state', { venueId, purpose: input.purpose ?? null })
     return getPlanState(venueId, { degradar: true })
   }
-  const { wasCanceling, currentPeriodEnd } = step
+  const { wasCanceling, debe, corte, currentPeriodEnd } = step
 
   logAction({
     venueId,
@@ -899,11 +883,13 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
     },
   })
 
-  // Cancellation confirmation + win-back email — ONLY on a fresh cancel transition
+  // Cancellation confirmation email — ONLY on a fresh cancel transition
   // (idempotent: a re-cancel where the sub was already canceling does not re-send).
   // Non-blocking by contract (sendCancellationEmail never throws).
-  if (cancel && !wasCanceling) {
-    await sendCancellationEmail(venueId, vf.stripeSubscriptionId, currentPeriodEnd)
+  // A quien ya no tiene acceso (suspendido o vencida su gracia) no: el correo dice «Conservarás el acceso completo».
+  if (cancel && !wasCanceling && daAcceso(corte ? { ...vf, endDate: corte } : vf, new Date())) {
+    // Debiendo, el periodo de Stripe no está pagado: conserva el plan hasta el fin de su gracia.
+    await sendCancellationEmail(venueId, vf.stripeSubscriptionId, debe ? corte : currentPeriodEnd, debe)
   }
 
   // La acción ya se hizo: el estado sólo se muestra (ola 12).
@@ -962,8 +948,16 @@ const RETENTION_PAUSE_MONTHS = 2
  */
 const RETENTION_PAUSE_COOLDOWN_MONTHS = 12
 
+/** Con un cobro fallido no hay oferta para quedarse (founder, 21-dic: «que no puedan bypass el pago»): ni descuento ni meses sin cobro. */
+const debeUnCobro = (sub: { status: string }) => sub.status !== 'active' && sub.status !== 'trialing'
+const MENSAJE_PRIMERO_PAGA = 'Tienes un pago pendiente. Págalo en «Actualizar método de pago» y vuelve a intentarlo.'
+
 /** Why a PAUSE can't be applied now (the rules applyRetentionOffer enforces), or null when it can. Spanish, for the owner. */
-async function pauseBlocker(venueId: string, sub: { hasActiveDiscount: boolean; pausedUntil: Date | null }): Promise<string | null> {
+async function pauseBlocker(
+  venueId: string,
+  sub: { status: string; hasActiveDiscount: boolean; pausedUntil: Date | null },
+): Promise<string | null> {
+  if (debeUnCobro(sub)) return MENSAJE_PRIMERO_PAGA
   if (sub.hasActiveDiscount) return 'Ya tienes una oferta activa.'
   // 🔴 Codex N3: a running pause is never extended; asking again used to push it two more months, without limit.
   if (sub.pausedUntil) return `Tu cobranza ya está pausada hasta el ${sub.pausedUntil.toLocaleDateString('es-MX')}.`
@@ -1025,6 +1019,8 @@ export async function applyRetentionOffer(venueId: string, offer: RetentionOffer
   // Read the live subscription once to re-check eligibility server-side (tenure + active discount).
   // This is the authoritative gate — never trust the client's view of eligibility.
   const sub = await retrievePlanSubscription(subscriptionId)
+
+  if (debeUnCobro(sub)) throw new BadRequestError(MENSAJE_PRIMERO_PAGA)
 
   // Anti-abuse (both offers): refuse if the subscription already carries an active discount.
   if (sub.hasActiveDiscount) throw new BadRequestError('Ya tienes una oferta activa.')

@@ -73,6 +73,20 @@ describe('B4 T3 · basicOffer con una versión del editor', () => {
     expect(pointer).not.toHaveBeenCalled()
   })
 
+  // hz:nube0000:nafc2676: con el Pro suspendido, el Básico se ofrecía con «tu Pro sigue activo hasta…».
+  it.each([
+    ['todavía debe → no se ofrece', 'sub_1', null],
+    ['ya se canceló → se ofrece desde ya', null, { availableAt: null }],
+  ])('🔴 Pro suspendido por falta de pago, %s', async (_caso, stripeSubscriptionId, esperado) => {
+    const fila = { ...filaPro, active: false, suspendedAt: new Date(Date.now() - 86400000), stripeSubscriptionId }
+    prismaMock.venueFeature.findMany.mockResolvedValue([fila] as never)
+    mockRetrieve.mockResolvedValue({ ...pruebaSinCobro, status: 'past_due', cancelAtPeriodEnd: false })
+    const { planState } = await getPlanStateYSuscripcion('v1', { conVersionDelEditor: false })
+    expect(planState.state).toBe('suspended')
+    if (esperado) expect(planState.basicOffer).toMatchObject(esperado)
+    else expect(planState.basicOffer).toBeNull()
+  })
+
   it('🔴 el bot (getPlanState sin la opción) con la v2: basicOffer null y no dice «podrás contratar el Básico»', async () => {
     pointer.mockResolvedValue(v2())
     const state = await getPlanState('v1', { skipPauseOffer: true })

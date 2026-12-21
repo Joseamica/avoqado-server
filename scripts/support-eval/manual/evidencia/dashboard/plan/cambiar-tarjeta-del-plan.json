@@ -63,6 +63,18 @@
       "archivo": "src/pages/Settings/Billing/plan/usePlanOperations.ts",
       "linea": 130,
       "cita": "const { url } = await getBillingPortalUrl(venueId)"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Settings/Billing/plan/usePlanOperations.ts",
+      "linea": 136,
+      "cita": "window.location.href = url"
+    },
+    {
+      "paso": 2,
+      "archivo": "avoqado-server/src/services/stripe.webhook.service.ts",
+      "linea": 855,
+      "cita": "suspendedAt: null,"
     }
   ],
   "permisos": [
@@ -181,14 +193,14 @@
       "linea": 537
     },
     {
-      "ruta": "Problema: Predeterminado sólo cambia la tarjeta del cliente",
+      "ruta": "Problema: Predeterminado cambia también la de las suscripciones",
       "archivo": "avoqado-server/src/services/stripe.service.ts",
-      "linea": 2133
+      "linea": 2654
     },
     {
       "ruta": "Problema: la del cliente va en invoice_settings",
       "archivo": "avoqado-server/src/services/stripe.service.ts",
-      "linea": 2134
+      "linea": 2640
     },
     {
       "ruta": "Problema: la suscripción del plan nace con su propia tarjeta",
@@ -209,6 +221,21 @@
       "ruta": "Antes: texto del aviso de los dos permisos",
       "archivo": "src/locales/es/billing.json",
       "linea": 323
+    },
+    {
+      "ruta": "Problema: la tarjeta con la que paga se queda para el plan",
+      "archivo": "avoqado-server/src/services/stripe.service.ts",
+      "linea": 2858
+    },
+    {
+      "ruta": "Problema: 7 días de gracia, 4 tras una prueba",
+      "archivo": "avoqado-server/src/services/stripe.service.ts",
+      "linea": 2729
+    },
+    {
+      "ruta": "Problema: 7 días suspendido y se cancela",
+      "archivo": "avoqado-server/src/services/access/ventanaDeAcceso.ts",
+      "linea": 30
     }
   ],
   "aparato": {
@@ -220,14 +247,18 @@
     "estado": "PROBADO",
     "herramienta": "playwright",
     "servidor": "http://localhost:3000 (develop)",
-    "fecha": "2026-11-12",
+    "fecha": "2026-12-21",
     "fotos": [
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/cambiar-tarjeta-del-plan/1.png",
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/cambiar-tarjeta-del-plan/2.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/cambiar-tarjeta-del-plan/3.png"
+      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/cambiar-tarjeta-del-plan/3.png",
+      "docs/audit/2026-12-21-correo-mes-gratis/full-testing/2-plan-suspendido.png",
+      "docs/audit/2026-12-21-correo-mes-gratis/full-testing/4-pagar-ahora.png",
+      "docs/audit/2026-12-21-correo-mes-gratis/full-testing/5-pagada.png",
+      "docs/audit/2026-12-21-correo-mes-gratis/full-testing/7-plan-recuperado.png"
     ],
     "filasCreadas": ["Stripe en modo de prueba: una sesión del portal de pagos de Cafetería Prueba QA (no se cambió nada en el portal)"],
-    "nota": "Cafetería Prueba QA (SUPERADMIN del seed; plan Pro clásico). *Actualizar método de pago* (POST /billing-portal 200) llevó al portal de pagos del plan de Stripe, con la marca «Entorno de prueba» (el guion se detenía si no): «SUSCRIPCIÓN ACTUAL Plan Avoqado Pro», *MÉTODO DE PAGO* con *Agregar método de pago* (foto 3). No se cambió la tarjeta. En Avoqado Full, con plan de cortesía, el botón no sale (foto 1 de cancelar-o-reanudar-plan). La pestaña *Métodos de pago* truena en este panel local por la llave pública de Stripe (panel sin `.env`); el paso no la usa."
+    "nota": "Cafetería Prueba QA (SUPERADMIN del seed; plan Pro clásico). *Actualizar método de pago* (POST /billing-portal 200) llevó al portal de pagos del plan de Stripe, con la marca «Entorno de prueba» (el guion se detenía si no): «SUSCRIPCIÓN ACTUAL Plan Avoqado Pro», *MÉTODO DE PAGO* con *Agregar método de pago* (foto 3). No se cambió la tarjeta. En Avoqado Full, con plan de cortesía, el botón no sale (foto 1 de cancelar-o-reanudar-plan). La pestaña *Métodos de pago* truena en este panel local por la llave pública de Stripe (panel sin `.env`); el paso no la usa. 21-dic: con un plan suspendido y Stripe de prueba (panel local y base desechable), *Actualizar método de pago* abrió la página de pagos con la factura pendiente; pagada con otra tarjeta, el plan volvió solo. *Reintentar Pago* con la tarjeta nueva como predeterminada cobró la anterior y falló."
   },
   "codex": {
     "lote": 3,

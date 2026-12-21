@@ -14,7 +14,12 @@ jest.mock('@/services/email.service', () => ({
   default: { sendTrialExpiredEmail: (...a: unknown[]) => mockTrialEmail(...a), sendSubscriptionCanceledEmail: jest.fn() },
 }))
 jest.mock('@/observability/jobContext', () => ({ scheduleJob: jest.fn() }))
-jest.mock('@/services/stripe.service', () => ({ __esModule: true, estadoDeLaSuscripcion: jest.fn().mockResolvedValue('unpaid') }))
+const mockAnular = jest.fn().mockResolvedValue(undefined)
+jest.mock('@/services/stripe.service', () => ({
+  __esModule: true,
+  estadoDeLaSuscripcion: jest.fn().mockResolvedValue('unpaid'),
+  anularLoQueQuedoSinPagar: (...a: unknown[]) => mockAnular(...a),
+}))
 jest.mock('@/services/access/planNotification.service', () => ({
   resolvePlanNotificationTarget: jest.fn().mockResolvedValue({ email: 'dueno@cafe.mx', locale: 'es' }),
 }))

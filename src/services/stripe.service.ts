@@ -22,7 +22,7 @@ import { billingPageUrl } from '@/utils/dashboardLinks'
 import { addDays } from 'date-fns'
 import emailService from './email.service'
 import { logAction } from './dashboard/activity-log.service'
-import { daAcceso } from './access/ventanaDeAcceso'
+import { daAcceso, fechaDeCancelacion, type FilaConVentana } from './access/ventanaDeAcceso'
 import { resolvePlanNotificationTarget } from './access/planNotification.service'
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { ventaSueltaAbierta } from './access/ventaSuelta'
@@ -2008,48 +2008,6 @@ export async function pauseSubscriptionCollection(subscriptionId: string, resume
 }
 
 /**
- * Create a single-use Stripe promotion code for a coupon with a redemption deadline. Used by
- * the cancellation confirmation email's win-back CTA: the merchant gets a human-redeemable
- * code (not a raw coupon id) that EXPIRES, creating urgency. `expiresAt` maps to Stripe's
- * `expires_at` (unix seconds). Returns the generated code string (e.g. 'REGRESA-AB12CD') and
- * the promotion-code id.
- *
- * Tolerant by contract for the email flow: callers wrap in try/catch and fall back to a
- * deadline-only message if code creation fails (the coupon itself still works in Checkout's
- * promo field).
- *
- * @param coupon - Stripe coupon id (e.g. 'WINBACK_30_1M')
- * @param expiresAt - Date the promotion code stops being redeemable
- * @param codePrefix - Optional human-readable prefix for the generated code
- */
-export async function createWinbackPromotionCode(
-  coupon: string,
-  expiresAt: Date,
-  codePrefix = 'REGRESA',
-): Promise<{ code: string; promotionCodeId: string }> {
-  // Stripe promotion-code `code` must be unique per account; suffix with a short random token.
-  const suffix = Math.random().toString(36).slice(2, 8).toUpperCase()
-  const code = `${codePrefix}-${suffix}`
-  const promo = await retry(
-    () =>
-      stripe.promotionCodes.create({
-        // SDK v19: the coupon is nested under `promotion` (type 'coupon'), not a top-level field.
-        promotion: { type: 'coupon', coupon },
-        code,
-        max_redemptions: 1,
-        expires_at: Math.floor(expiresAt.getTime() / 1000),
-      }),
-    {
-      retries: 3,
-      shouldRetry: shouldRetryStripeError,
-      context: 'stripe.createWinbackPromotionCode',
-    },
-  )
-  logger.info(`✅ Created win-back promotion code ${promo.code} (coupon ${coupon}, expires ${expiresAt.toISOString()})`)
-  return { code: promo.code ?? code, promotionCodeId: promo.id }
-}
-
-/**
  * Retrieve a subscription and return the typed summary the plan endpoint needs.
  * The period end comes from `subscriptionPeriod`: the pinned API (2025-09-30.clover) carries it
  * only on the item, never on the subscription.
@@ -2230,6 +2188,7 @@ export async function createCustomerPortalSession(
   opciones: { flujo?: 'PONER_TARJETA' } = {},
 ): Promise<string> {
   if (opciones.flujo !== 'PONER_TARJETA') {
+    await guardarLaTarjetaConQuePague({ customer: customerId })
     const session = await stripe.billingPortal.sessions.create({
       customer: customerId,
       return_url: returnUrl,
@@ -2686,6 +2645,78 @@ export async function setDefaultPaymentMethod(customerId: string, paymentMethodI
 }
 
 /**
+ * La dueña marcó «Predeterminado» en el panel: el plan pasa a cobrarse con esa tarjeta, como hace el portal de Stripe (medido
+ * 21-dic-2026). Sin esto «Reintentar Pago» y la renovación seguían cobrando la anterior, que la suscripción trae como propia.
+ */
+export async function cobrarConLaPredeterminada(subscriptionId: string): Promise<void> {
+  // La fila conserva el id de una suscripción ya terminada, y a ésa Stripe no le deja cambiar la tarjeta.
+  if ((await suscripcionPuedeCobrar(subscriptionId)) === 'NO') return
+  await stripe.subscriptions.update(subscriptionId, { default_payment_method: '' })
+}
+
+/**
+ * La dueña canceló debiendo un cobro (o se arrepintió): Stripe deja de intentarlo solo, o vuelve a hacerlo. La factura sigue abierta y se
+ * puede pagar a mano. Sin esto, a quien ya había cancelado se le cobraba el siguiente reintento.
+ */
+export async function reintentarLaDeudaSola(subscriptionId: string, reintentar: boolean): Promise<void> {
+  for await (const factura of stripe.invoices.list({ subscription: subscriptionId, status: 'open', limit: 100 })) {
+    await stripe.invoices.update(factura.id, { auto_advance: reintentar })
+  }
+}
+
+/**
+ * La dueña cancela debiendo y Stripe deja de reintentar: ya no habrá un 4.º intento que le corte el plan. Si la fila no trae vencimiento (el
+ * cobro falló antes del 21-dic-2026, o su primer aviso no ha llegado), se le pone el fin de su gracia, el mismo día que pondría ese aviso: así
+ * no se contradicen, y al pagar se quita. Devuelve hasta cuándo conserva el plan; `null` si ya está suspendido.
+ */
+export async function asegurarElCorteDeLaDeuda(venueFeatureId: string): Promise<Date | null> {
+  const fila = await prisma.venueFeature.findUnique({
+    where: { id: venueFeatureId },
+    select: {
+      venueId: true,
+      stripeSubscriptionId: true,
+      paymentFailureCount: true,
+      active: true,
+      suspendedAt: true,
+      endDate: true,
+      gracePeriodEndsAt: true,
+      feature: { select: { code: true } },
+      venue: { select: { conContratosNuevos: true } },
+    },
+  })
+  if (!fila?.active || fila.suspendedAt) return null
+  // Vencida y sin gracia: es el fin de su prueba, no el de la deuda; el aviso del primer cobro sigue en camino.
+  if (fila.endDate && (fila.gracePeriodEndsAt || fila.endDate > new Date())) return fila.endDate
+  let fin = fila.gracePeriodEndsAt
+  if (!fin) {
+    const [factura] = (await stripe.invoices.list({ subscription: fila.stripeSubscriptionId!, status: 'open', limit: 1 })).data
+    if (!factura) return null // ya no debe
+    const historial = await historialDePago(fila.stripeSubscriptionId!)
+    fin = addDays(anclaDeLaFactura(factura), DIAS_DE_GRACIA[historial === 'TRAS_PRUEBA' ? 'TRAS_PRUEBA' : 'RECURRENTE'])
+  }
+  await escribirLaCobranza(venueConMarca(fila), db =>
+    db.venueFeature.updateMany({
+      where: { id: venueFeatureId, active: true, suspendedAt: null, endDate: fila.endDate },
+      // El intento cuenta: si su aviso llega después, ya no promete «intentaremos cobrar nuevamente».
+      data: { endDate: fin, gracePeriodEndsAt: fin, paymentFailureCount: fila.paymentFailureCount || 1 },
+    }),
+  )
+  return fin
+}
+
+/**
+ * Suscripción ya cancelada en Stripe: se anula lo que quedó sin pagar. Si no, la dueña la encuentra en «Facturas», la paga y no recupera
+ * el plan. Repetible: lo ya pagado o anulado no sale en estas listas.
+ */
+export async function anularLoQueQuedoSinPagar(subscriptionId: string): Promise<void> {
+  for (const status of ['open', 'uncollectible'] as const) {
+    for await (const factura of stripe.invoices.list({ subscription: subscriptionId, status, limit: 100 })) {
+      await stripe.invoices.voidInvoice(factura.id)
+    }
+  }
+}
+
+/**
  * 🔴 D6 (5-nov-2026): de dónde viene un negocio cuyo cobro falló.
  * - `RECURRENTE`: ya pagó con dinero alguna vez (una factura pagada con `amount_paid > 0`) → 7 días de gracia.
  * - `TRAS_PRUEBA`: sólo tiene la factura de $0 con la que Stripe abre una prueba (o un primer mes 100 % gratis) → 4 días
@@ -2761,11 +2792,12 @@ async function escribirLaCobranza<T>(
  * Implements grace period logic and progressive warnings
  *
  * Dunning Strategy (Returning Customers):
- * - Day 0 (attempt 1): Email "Payment failed, please update" + 7-day grace period
- * - Day 3 (attempt 2): Email "Reminder: Update payment method"
- * - Day 5 (attempt 3): Email "Final warning before suspension"
- * - Day 7 (attempt 4): SOFT SUSPENSION - Block access, keep data
- * - Day 14 (attempt 5+): HARD CANCEL - Handled by cron job
+ * - Day 0 (attempt 1): Email "Payment failed, please update" + 7-day grace period (4 after a trial)
+ * - Day 7 (4 after a trial): access ends by date; `plan-access-reconciliation` suspends and emails
+ * - ~3 days suspended: reminder (`plan-winback.job.ts`)
+ * - 7 days suspended: HARD CANCEL (`subscription-cancellation.job.ts`)
+ * - Attempts 2 and 3 only email. Stripe spaces its retries days apart (measured 21-dic-2026: the 4th lands ~3 weeks in), so they
+ *   never decide access; the 4th still suspends whatever the date didn't.
  *
  * First-Time Customers:
  * - Day 0 (attempt 1): Immediate suspension, no grace period
@@ -2807,6 +2839,98 @@ async function escribirPlanDeCobranzaConCas(
       throw new Error(`handlePaymentFailure: el registro del plan de ${venueFeature.venueId} cambió bajo nosotros; se reintentará`)
     }
   })
+}
+
+/**
+ * Con un cobro fallido, la tarjeta con la que la dueña pague (la página de la factura de Stripe) queda como la del plan. Sin esto la
+ * suscripción guardaba la vieja y el mes siguiente volvía a fallar (medido en Stripe de prueba, 21-dic-2026). Las que creamos nosotros ya
+ * nacen así; las de Checkout, no. Se pide al fallar el cobro y otra vez al abrir la página de pagos, por si aquella no alcanzó a
+ * guardarse. Nunca detiene la cobranza ni la página.
+ */
+async function guardarLaTarjetaConQuePague(de: { subscriptionId: string } | { customer: string }): Promise<void> {
+  try {
+    const ids =
+      'subscriptionId' in de
+        ? [de.subscriptionId]
+        : (await stripe.subscriptions.list({ customer: de.customer, status: 'past_due', limit: 100 })).data
+            .filter(sub => sub.payment_settings?.save_default_payment_method !== 'on_subscription')
+            .map(sub => sub.id)
+    for (const id of ids) await stripe.subscriptions.update(id, { payment_settings: { save_default_payment_method: 'on_subscription' } })
+  } catch (error) {
+    logger.warn('⚠️ Cobranza: no se pudo pedir a Stripe que guarde la tarjeta con la que pague', {
+      ...de,
+      error: error instanceof Error ? error.message : 'Unknown error',
+    })
+  }
+}
+
+type FilaPorAvisar = FilaConVentana & {
+  venueId: string
+  feature: { name: string }
+  venue: { name: string; slug: string; organization: { email: string } }
+}
+
+/** El correo «Tu suscripción ha sido suspendida», al suspender por la fecha o en el 4.º intento. Nunca lanza. */
+async function avisarSuspension(fila: FilaPorAvisar, subscriptionId: string, now: Date): Promise<void> {
+  try {
+    // Resolve recipient (venue.email → owner → org), keeping org email as last-resort fallback.
+    const target = await resolvePlanNotificationTarget(fila.venueId)
+    const recipient = target.email ?? fila.venue.organization.email
+    if (!recipient) {
+      logger.warn(`⚠️ No notification recipient for venue ${fila.venueId}; skipping subscription suspended email`)
+      return
+    }
+    const emailSent = await emailService.sendSubscriptionSuspendedEmail(recipient, {
+      venueName: fila.venue.name,
+      featureName: fila.feature.name,
+      // 🔴 codex r4 #4: «bloqueado desde» es el corte REAL — el más tardío de vencimiento y gracia, si ya pasaron los dos; si la fila
+      // todavía daba acceso (una gracia vigente), el bloqueo es hoy.
+      suspendedAt:
+        fila.endDate && !daAcceso({ ...fila, active: true, suspendedAt: null }, now)
+          ? new Date(Math.max(fila.endDate.getTime(), fila.gracePeriodEndsAt?.getTime() ?? 0))
+          : now,
+      gracePeriodEndsAt: fechaDeCancelacion(fila.gracePeriodEndsAt, now),
+      // hz:025bca09:D1: a «Plan y facturación», nunca a una sesión del portal de Stripe.
+      billingPortalUrl: billingPageUrl(fila.venue.slug),
+      locale: target.locale,
+    })
+    const datos = { email: recipient, venueId: fila.venueId, featureName: fila.feature.name }
+    if (emailSent) logger.info('✅ Subscription suspended email sent', datos)
+    else logger.warn('⚠️ Subscription suspended email failed to send', datos)
+  } catch (emailError) {
+    logger.error('❌ Error sending subscription suspended email', {
+      subscriptionId,
+      error: emailError instanceof Error ? emailError.message : 'Unknown error',
+    })
+  }
+}
+
+/**
+ * Venció la gracia de un cobro fallido y Stripe sigue sin cobrarlo: se suspende y se avisa. La llama el barrido
+ * (`plan-access-reconciliation.job.ts`); el acceso ya lo había cortado la fecha. Lee la fila ANTES de preguntarle a Stripe y escribe con
+ * CAS: si el pago entra en medio, su aviso mueve la fila y esto no escribe nada. `true` = quedó suspendida.
+ */
+export async function suspenderPorGraciaVencida(venueFeatureId: string): Promise<boolean> {
+  const fila = await prisma.venueFeature.findUnique({
+    where: { id: venueFeatureId },
+    include: { venue: { select: { name: true, slug: true, organization: true, conContratosNuevos: true } }, feature: true },
+  })
+  const now = new Date()
+  if (!fila?.stripeSubscriptionId || !fila.active || fila.suspendedAt || !fila.gracePeriodEndsAt || daAcceso(fila, now)) return false
+  const subscriptionId = fila.stripeSubscriptionId
+  const estado = await estadoDeLaSuscripcion(subscriptionId)
+  if (estado !== 'past_due' && estado !== 'unpaid') return false
+
+  await escribirPlanDeCobranzaConCas(fila, { suspendedAt: now, active: false }, { subscriptionId })
+  void logAction({
+    action: 'PLAN_SUSPENDED_FOR_NONPAYMENT',
+    entity: 'VenueFeature',
+    entityId: fila.id,
+    venueId: fila.venueId,
+    data: { featureCode: fila.feature.code, subscriptionId, motivo: 'GRACIA_VENCIDA' },
+  })
+  await avisarSuspension(fila, subscriptionId, now)
+  return true
 }
 
 export async function handlePaymentFailure(
@@ -2856,7 +2980,10 @@ export async function handlePaymentFailure(
   // escribe la misma fecha (codex D6 r2 #1) y un aviso ATRASADO de una factura ya pagada no reabre nada.
   let factura: Stripe.Invoice | null = null
   let historial: HistorialDePago | null = null
-  if (attemptCount === 1 && invoiceData?.invoiceId) {
+  // El 2.º o 3.er aviso repara a quien perdió el primero: la gracia sale de la factura, así que la fecha es la misma.
+  const abreGracia =
+    attemptCount === 1 || (attemptCount < 4 && venueFeature.active && !venueFeature.suspendedAt && !venueFeature.gracePeriodEndsAt)
+  if (attemptCount < 4 && invoiceData?.invoiceId) {
     factura = await stripe.invoices.retrieve(invoiceData.invoiceId) // si Stripe no contesta, el aviso queda FAILED y se reintenta
     if (factura.status === 'paid' || factura.status === 'void') {
       logger.warn('⚠️ Aviso de fallo ATRASADO: la factura ya está pagada o anulada; no se abre gracia ni se avisa', {
@@ -2870,10 +2997,10 @@ export async function handlePaymentFailure(
       return
     }
   }
-  if (attemptCount === 1) historial = await historialDePago(subscriptionId)
+  if (abreGracia) historial = await historialDePago(subscriptionId)
   const isFirstPayment = historial === 'NUEVO'
 
-  if (attemptCount === 1 && historial) {
+  if (abreGracia && historial) {
     if (isFirstPayment) {
       // First-time customer: Immediate suspension, NO grace period
       updateData.gracePeriodEndsAt = null
@@ -2887,10 +3014,10 @@ export async function handlePaymentFailure(
       const ancla = factura ? anclaDeLaFactura(factura) : now
       const dias = DIAS_DE_GRACIA[historial === 'TRAS_PRUEBA' ? 'TRAS_PRUEBA' : 'RECURRENTE']
       updateData.gracePeriodEndsAt = addDays(ancla, dias)
-      // 🔴 D6 (founder, 5-nov): tras una prueba son 4 días EXACTOS. El vencimiento pasa al fin de la gracia y la regla
-      // única (ventanaDeAcceso.ts) corta solo al vencer. Quien ya pagaba conserva lo de siempre: su gracia no quita
-      // acceso por sí sola y lo corta el 4.º intento.
-      if (historial === 'TRAS_PRUEBA') updateData.endDate = updateData.gracePeriodEndsAt
+      // 🔴 Founder (5-nov): 4 días EXACTOS tras una prueba y 7 a quien ya pagaba. El vencimiento pasa al fin de la gracia, la regla
+      // única (ventanaDeAcceso.ts) corta sola al vencer y `plan-access-reconciliation` la suspende. Hasta el 21-dic a quien ya pagaba
+      // lo cortaba el 4.º intento, que Stripe hace a las ~3 semanas (medido): usaba el plan sin pagarlo.
+      updateData.endDate = updateData.gracePeriodEndsAt
       logger.info(`⏰ Grace period granted for ${venueFeature.feature.name} (Venue: ${venueFeature.venue.name})`, {
         subscriptionId,
         historial,
@@ -2907,7 +3034,8 @@ export async function handlePaymentFailure(
   // 20-sep). La salida no es gestionar esa relectura: es no necesitarla. La suspensión se decide
   // aquí y viaja en el MISMO `updateData`.
   let suspendePorImpago = false
-  if (attemptCount === 4) {
+  // Ya suspendida (por la fecha): no se vuelve a sellar, que correría la cancelación, ni se avisa dos veces.
+  if (attemptCount === 4 && !venueFeature.suspendedAt) {
     // Quitar el acceso también se decide con el ESTADO VIGENTE, no con este aviso: un aviso de
     // fallo ATRASADO llega después de que el cliente se puso al corriente. Si Stripe no contesta
     // se PROPAGA: suspender a ciegas le quita el producto a alguien que quizá ya pagó.
@@ -2927,6 +3055,7 @@ export async function handlePaymentFailure(
   }
 
   await escribirPlanDeCobranzaConCas(venueFeature, updateData, { subscriptionId })
+  await guardarLaTarjetaConQuePague({ subscriptionId })
 
   // 🔴 codex r1 #1: un pago pudo entrar MIENTRAS escribíamos, y `invoice.payment_succeeded` no escribe sobre una fila que
   // todavía se veía sana. Se vuelve a preguntar por la factura: si ya se pagó, se quitan las marcas que acabamos de poner
@@ -2994,7 +3123,12 @@ export async function handlePaymentFailure(
     case 1:
     case 2:
     case 3:
-      // Day 0, 3, 5: Payment failed emails
+      // Payment failed emails, sólo mientras conserva el plan: Stripe vuelve a intentar el día 8 y a quien ya se le suspendió le decía
+      // «si el próximo intento también falla, tu suscripción será cancelada».
+      if (attemptCount > 1 && !daAcceso({ ...venueFeature, ...updateData }, now)) break
+      // Canceló debiendo y le rechazaron un pago a mano (lo vio en la pantalla; Stripe no sube el contador): «intentaremos cobrar
+      // nuevamente» ya no es cierto. El primer aviso de cada intento sí sale: sin tarjeta, `auto_advance` también viene apagado.
+      if (factura?.auto_advance === false && venueFeature.paymentFailureCount >= attemptCount) break
       try {
         if (!invoiceData) {
           logger.warn('⚠️ Invoice data not provided, skipping payment failed email', {
@@ -3053,51 +3187,7 @@ export async function handlePaymentFailure(
 
       logger.warn(`⛔ SUSPENDED: Feature ${venueFeature.feature.name} for venue ${venueFeature.venue.name}`)
 
-      try {
-        // Resolve recipient (venue.email → owner → org), keeping org email as last-resort fallback.
-        const target = await resolvePlanNotificationTarget(venueFeature.venueId)
-        const recipient = target.email ?? venueFeature.venue.organization.email
-
-        if (!recipient) {
-          logger.warn(`⚠️ No notification recipient for venue ${venueFeature.venueId}; skipping subscription suspended email`)
-          break
-        }
-
-        const emailSent = await emailService.sendSubscriptionSuspendedEmail(recipient, {
-          venueName: venueFeature.venue.name,
-          featureName: venueFeature.feature.name,
-          // Tras una prueba el acceso ya se había cortado al vencer sus 4 días (`endDate`); la baja definitiva es 7 días
-          // después de la gracia (subscription-cancellation), que con 4 días ya no coincide con «hoy + 7» (codex D6 r1 #5).
-          // 🔴 codex r4 #4: «bloqueado desde» es el corte REAL — el más tardío de vencimiento y gracia, si ya pasaron los dos;
-          // si la fila todavía daba acceso (una gracia vigente), el bloqueo es hoy.
-          suspendedAt:
-            venueFeature.endDate && !daAcceso({ ...venueFeature, active: true, suspendedAt: null }, now)
-              ? new Date(Math.max(venueFeature.endDate.getTime(), venueFeature.gracePeriodEndsAt?.getTime() ?? 0))
-              : now,
-          gracePeriodEndsAt: venueFeature.gracePeriodEndsAt ? addDays(venueFeature.gracePeriodEndsAt, 7) : addDays(now, 7),
-          billingPortalUrl,
-          locale: target.locale,
-        })
-
-        if (emailSent) {
-          logger.info('✅ Subscription suspended email sent', {
-            email: recipient,
-            venueId: venueFeature.venueId,
-            featureName: venueFeature.feature.name,
-          })
-        } else {
-          logger.warn('⚠️ Subscription suspended email failed to send', {
-            email: recipient,
-            venueId: venueFeature.venueId,
-          })
-        }
-      } catch (emailError) {
-        // Non-blocking: Log error but continue dunning process
-        logger.error('❌ Error sending subscription suspended email', {
-          subscriptionId,
-          error: emailError instanceof Error ? emailError.message : 'Unknown error',
-        })
-      }
+      await avisarSuspension(venueFeature, subscriptionId, now)
       break
     }
 
@@ -3185,5 +3275,4 @@ export default {
   subscriptionHasActiveDiscount,
   applySubscriptionCoupon,
   pauseSubscriptionCollection,
-  createWinbackPromotionCode,
 }
