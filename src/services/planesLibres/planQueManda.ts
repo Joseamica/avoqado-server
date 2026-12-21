@@ -563,7 +563,7 @@ export async function resolverLoteCompleto(
   ahora: Date,
   db: Db = prisma,
 ): Promise<{ planes: Map<string, PlanQueManda>; completa: boolean; ilegibles: Set<string> }> {
-  const lectura: Required<Lectura> = { incompleta: false, ilegibles: new Set() }
+  const lectura: Lectura & { ilegibles: Set<string> } = { incompleta: false, ilegibles: new Set() }
   const planes = await resolverLote(venueIds, ahora, db, lectura)
   return { planes, completa: !lectura.incompleta, ilegibles: lectura.ilegibles }
 }
