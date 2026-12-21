@@ -597,6 +597,66 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
     })
   })
 
+  // B4 · P2/P4 · T1a (plan fino v5, Codex b4-plan r2 H2): la CADENA más larga de lecturas del lector común, medida con el código de hoy.
+  // Es la línea base que el lote (`estadosDelPlanPorLote`) debe reproducir igual: el mismo resultado y, en el individual, la misma
+  // ECONOMÍA (cero lecturas de apuntes cuando la suscripción cubre; aquí cada lectura la pide una decisión anterior).
+  it('(B4 T1a) cadena de 7 lecturas: compra cancelada → cancelación observada → vencida → renovación en gracia → apunte de ciclo anterior → compra → aviso: FALLO del más viejo y la vencida «por cortar»', async () => {
+    const id = (n: number) => `chybrid000000000000000000${n}`
+    const AHORA = ENE_15
+    // Del más nuevo al más viejo: D (compra cancelada), C (cancelación observada), B (vencida), A (renovación en gracia).
+    prismaMock.contratoLocal.findMany.mockResolvedValue([])
+    prismaMock.hybridContract.findMany.mockResolvedValue([
+      hibrido({ id: id(4), stripeSubscriptionId: 'sub_4' }),
+      hibrido({ id: id(3), stripeSubscriptionId: 'sub_3' }),
+      hibrido({ id: id(2), stripeSubscriptionId: 'sub_2' }),
+      hibrido({ id: id(1), stripeSubscriptionId: 'sub_1' }),
+    ])
+    const periodoDe = (n: number, endsAt: Date) =>
+      periodo({
+        id: `cperiod000000000000000000${n}`,
+        stripeSubscriptionId: `sub_${n}`,
+        endsAt,
+        composition: [{ contractId: id(n), itemId: `si_${n}`, featureCodes: [], priceId: 'price_x', amount: '578.84' }],
+      })
+    prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodoDe(2, ENE_1), periodoDe(1, ENE_14)])
+    const detallePorId: Record<string, ReturnType<typeof contratoPagado>> = {
+      [id(4)]: contratoPagado({ purchase: { status: 'CANCELLED', operations: [] } }),
+      [id(3)]: contratoPagado({ purchase: { status: 'COMPLETED', operations: [{ id: 'cop00000000000000000000001' }] } }),
+      [id(2)]: contratoPagado({ paidThrough: ENE_1 }),
+      [id(1)]: contratoPagado(),
+    }
+    prismaMock.hybridContract.findFirst.mockImplementation((async (a: { where: { id: string } }) => detallePorId[a.where.id] ?? null) as never)
+    // Un FALLO de un ciclo ANTERIOR (su compra se aceptó el 20-dic, antes del fin de la cobertura del 14-ene): no es de este ciclo.
+    prismaMock.cobroAlVencer.findFirst.mockResolvedValue(
+      apunte({ estado: 'FALLO', purchaseId: 'cpurchase0000000000000001', updatedAt: D('2026-12-20T18:00:00.000Z') }) as never,
+    )
+    prismaMock.hybridPurchase.findFirst.mockResolvedValue({ acceptedAt: D('2026-12-20T18:00:00.000Z') } as never)
+    // El rechazo de Stripe de la renovación del 14-ene (su día local en la Ciudad de México).
+    prismaMock.avisoDelPlan.findFirst.mockResolvedValue({ id: 'caviso00000000000000000001' } as never)
+
+    const e = await estadoDelPlan(v, AHORA)
+
+    expect(e.obligacion).toMatchObject({
+      tipo: 'SUSCRIPCION',
+      id: id(1),
+      stripeSubscriptionId: 'sub_1',
+      seCobraEl: ENE_14,
+      hasta: ENE_17,
+      estado: 'FALLO',
+    })
+    expect(e.porCortar).toBe('sub_2')
+    // Las 7 lecturas, cada una pedida por la decisión anterior (la base que el lote debe igualar).
+    expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledTimes(4)
+    expect(prismaMock.cobroAlVencer.findFirst).toHaveBeenCalledTimes(1)
+    expect(prismaMock.hybridPurchase.findFirst).toHaveBeenCalledTimes(1)
+    expect(prismaMock.avisoDelPlan.findFirst).toHaveBeenCalledTimes(1)
+    expect(prismaMock.avisoDelPlan.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { venueId: v, tipo: 'COBRO_FALLIDO', paraFecha: D('2027-01-14T00:00:00.000Z') },
+      }),
+    )
+  })
+
   it('(ola r5, A) una compra sin pagar, o cancelada en sus 3 días («Quitar tarjeta»), no es la suscripción que cobra: manda el apunte', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPremium()])
     prismaMock.hybridContract.findMany.mockResolvedValue([hibrido()])
