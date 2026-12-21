@@ -22879,7 +22879,7 @@ model OnlineOrderingSettings {
   /// Pedir sin caja prendida (fase 1, pagar en caja): en «Nadie», con la tienda cerrada o sin caja viva, el pedido se guarda («pedido
   /// guardado», sin cuenta ni dinero) y se vuelve folio cuando la caja toca «Ya llegó». Apagado de fábrica: lo prende el negocio.
   prepareOnArrival    Boolean   @default(false)
-  /// Shake al salir de clase (hz:a5bfc2b4:D1): tope de bebidas que una clienta puede pedir para su salida (1–100). Lo valida el esquema.
+  /// Shake al salir de clase (hz:a5bfc2b4:D1): piezas que la barra acepta, entre TODAS las clientas, para las clases que terminan en los mismos 15 min (1–100).
   bebidasPorSalida    Int       @default(6)
 
   createdAt DateTime @default(now())

@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express'
 import logger from '@/config/logger'
+import { UnauthorizedError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import type { CustomerAuthContext } from '@/middlewares/customerAuth.middleware'
 import { assertOrderingPlan } from '@/middlewares/requirePublicVenueFeatureStrict.middleware'
@@ -19,6 +20,7 @@ import { buildVenueContact } from '@/services/online-ordering/settings.service'
 import { toPublicQuote } from '@/services/online-ordering/quote.service'
 import { cotizarConBeneficios, type EleccionDeBeneficios } from '@/services/online-ordering/beneficios.service'
 import { cancelarDesdeSeguimiento, seguimientoPorToken } from '@/services/online-ordering/alLlegar/cancelar.service'
+import { ofertaPublicaDeSalida } from '@/services/online-ordering/salida/oferta'
 
 /** R8: de 32 a 64 caracteres. Una llave corta se adivina; la repetición además exige al mismo cliente (servicio). */
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{32,64}$/
@@ -170,6 +172,21 @@ export async function postQuote(req: Request, res: Response) {
     return res.json({ success: true, data: toPublicQuote(q) })
   } catch (error) {
     return fail(res, error, 'No se pudo calcular tu pedido')
+  }
+}
+
+/** GET /salida/:codigo — shake al salir (hz:a5bfc2b4:D1): sólo para la clienta de la sesión y su reserva. */
+export async function getSalida(req: Request, res: Response) {
+  try {
+    const customerId = clientaDeLaSesion((req as any).customerAuth as CustomerAuthContext | null)
+    if (!customerId) throw new UnauthorizedError('Entra a tu cuenta para pedir algo para tu salida.', 'CUSTOMER_AUTH_REQUIRED')
+    const o = await ofertaPublicaDeSalida({ venueId: venueOf(req).id, codigo: req.params.codigo, customerId, now: new Date() })
+    const data = o.permitido
+      ? { permitido: true, clase: o.clase, salida: o.salida, cierre: o.cierre, libres: o.libres }
+      : { permitido: false, motivo: o.motivo, ...o.pedido }
+    return res.json({ success: true, data })
+  } catch (error) {
+    return fail(res, error, 'No se pudo consultar tu reserva')
   }
 }
 

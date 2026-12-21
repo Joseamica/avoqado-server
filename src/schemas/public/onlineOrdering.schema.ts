@@ -126,3 +126,6 @@ export const createOrderSchema = z.object({
 export const trackingSchema = z.object({
   params: slugParams.extend({ trackingToken: z.string().regex(TRACKING_TOKEN_PATTERN, 'Seguimiento inválido') }),
 })
+
+/** Shake al salir (hz:a5bfc2b4:D1): el código de la reserva, el de su confirmación. */
+export const salidaSchema = z.object({ params: slugParams.extend({ codigo: safeId('Reserva inválida') }) })

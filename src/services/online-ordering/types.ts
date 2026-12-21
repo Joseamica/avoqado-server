@@ -19,7 +19,7 @@ export interface OnlineOrderingConfig {
   cardOnlineNadie: boolean
   /** Pedir sin caja prendida: en «Nadie» el pedido se guarda sin cuenta ni dinero y se vuelve folio cuando la caja toca «Ya llegó». */
   prepareOnArrival: boolean
-  /** Shake al salir de clase: tope de bebidas por salida (1–100); 6 de fábrica. */
+  /** Shake al salir de clase: piezas que la barra acepta, entre todas las clientas, para clases que terminan en los mismos 15 min (1–100). */
   bebidasPorSalida: number
 }
 

@@ -11,6 +11,7 @@ import {
   createOrderSchema,
   publicVenueSchema,
   quoteSchema,
+  salidaSchema,
   trackingSchema,
   venueSlugGateSchema,
 } from '@/schemas/public/onlineOrdering.schema'
@@ -56,6 +57,16 @@ router.post(
   requireOrdering,
   validateRequest(quoteSchema),
   ctrl.postQuote,
+)
+// Shake al salir (hz:a5bfc2b4:D1): ¿se le ofrece pedir para la salida de esta reserva? Sin `requireOrdering`: sin plan contesta 200 «no se
+// ofrece», no un error. La sesión la exige el controlador.
+router.get(
+  '/salida/:codigo',
+  readLimit,
+  resolveOperationalVenueBySlug,
+  authenticateOrderingCustomerOptional,
+  validateRequest(salidaSchema),
+  ctrl.getSalida,
 )
 // P1-06: negocio activo y operativo y plan los exige el servicio a un pedido NUEVO, DESPUÉS de buscar la repetición: un reintento
 // de un pedido ya creado recibe SU pedido aunque el plan venza o el negocio deje de operar. Codex r3: aquí sólo quedan rechazos

@@ -49,7 +49,7 @@ export const settingsPatchBody = z
     cardOnlineNadie: z.boolean(),
     // Pedir sin caja prendida: su propio interruptor, apagado de fábrica; se guarda en los dos modos.
     prepareOnArrival: z.boolean(),
-    // Shake al salir de clase: cuántas bebidas puede pedir una clienta para su salida.
+    // Shake al salir de clase: piezas que la barra acepta, entre todas las clientas, para clases que terminan en los mismos 15 min.
     bebidasPorSalida: z.number().int('Debe ser un número entero').min(1, 'Mínimo 1').max(100, 'Máximo 100'),
     manualPause: z.boolean(),
     // ISO 8601 en UTC (`…Z`) o con desfase (`…-06:00`): el MCP (tarea 14) comparte este esquema y puede mandar hora local.

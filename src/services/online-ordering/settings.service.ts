@@ -28,7 +28,7 @@ export const DEFAULT_CONFIG: OnlineOrderingConfig = {
   cardOnlineNadie: false,
   // Pedir sin caja prendida: apagado de fábrica; lo prende el negocio.
   prepareOnArrival: false,
-  // Shake al salir de clase (hz:a5bfc2b4:D1): tope de bebidas por salida.
+  // Shake al salir de clase (hz:a5bfc2b4:D1): piezas de la barra por ventana de 15 min de salida, entre todas las clientas.
   bebidasPorSalida: 6,
 }
 
