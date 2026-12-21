@@ -510,44 +510,6 @@ async function conciliarPedidoEnLinea(
 const sumaDeCortesia = (filas: Array<{ amount: Prisma.Decimal }> | undefined) =>
   (filas ?? []).reduce((suma, d) => suma.plus(d.amount), new Prisma.Decimal(0))
 
-/** Un aviso ALERT por gerente activo del negocio, sobre esa cuenta. Devuelve a cuántos avisó. */
-export async function avisarAGerentes(
-  tx: Pick<Prisma.TransactionClient, 'staffVenue' | 'notification'>,
-  d: { venueId: string; orderId: string; title: string; message: string; metadata: Prisma.InputJsonObject },
-): Promise<number> {
-  const gerentes = await tx.staffVenue.findMany({
-    where: { venueId: d.venueId, active: true, role: { in: ROLES_QUE_RECIBEN_EL_AVISO } },
-    select: { staffId: true },
-    orderBy: { staffId: 'asc' },
-    take: MAX_GERENTES_AVISADOS,
-  })
-  // Fix r1: la página llena NO se recorta en silencio. Se avisa a los que caben y queda el rastro para revisarlo.
-  if (gerentes.length === MAX_GERENTES_AVISADOS) {
-    logger.warn('⚠️ [OnlineOrdering] página llena de gerentes al avisar de un pedido cobrado tras cancelarse; puede haber más sin aviso', {
-      venueId: d.venueId,
-      orderId: d.orderId,
-      tope: MAX_GERENTES_AVISADOS,
-    })
-  }
-  if (gerentes.length > 0) {
-    await tx.notification.createMany({
-      data: gerentes.map(g => ({
-        recipientId: g.staffId,
-        venueId: d.venueId,
-        type: NotificationType.ALERT,
-        priority: NotificationPriority.HIGH,
-        channels: [NotificationChannel.IN_APP],
-        entityType: 'Order',
-        entityId: d.orderId,
-        title: d.title,
-        message: d.message,
-        metadata: d.metadata,
-      })),
-    })
-  }
-  return gerentes.length
-}
-
 /**
  * El rastro y el aviso al gerente del dinero que llegó a un pedido en línea anulado: la bitácora `ONLINE_ORDER_COLLECTED_AFTER_CANCEL`
  * y un aviso ALERT por gerente activo, con el `tx` del dinero (si la transacción revierte, no queda ni el rastro ni el aviso).
@@ -590,20 +552,44 @@ async function avisarDelCobroTardioEnTx(
     },
   })
 
+  // Un aviso por gerente activo del negocio. Hay dinero en un pedido que alguien canceló: se avisa aunque el cobro sea parcial.
+  const gerentes = await tx.staffVenue.findMany({
+    where: { venueId: d.venueId, active: true, role: { in: ROLES_QUE_RECIBEN_EL_AVISO } },
+    select: { staffId: true },
+    orderBy: { staffId: 'asc' },
+    take: MAX_GERENTES_AVISADOS,
+  })
+  // Fix r1: la página llena NO se recorta en silencio. Se avisa a los que caben y queda el rastro para revisarlo.
+  if (gerentes.length === MAX_GERENTES_AVISADOS) {
+    logger.warn('⚠️ [OnlineOrdering] página llena de gerentes al avisar de un pedido cobrado tras cancelarse; puede haber más sin aviso', {
+      venueId: d.venueId,
+      orderId: d.orderId,
+      tope: MAX_GERENTES_AVISADOS,
+    })
+  }
   // S9 (P2-5): si la anulación del folio dejó cortesía, el negocio respeta el precio que vio la clienta y absorbe ese beneficio una vez.
   const message = !d.cortesia.gt(0)
     ? `El pedido #${d.orderNumber} se había cancelado y después se registró su cobro. Revisa con quien lo canceló.`
     : d.sigueCancelada
       ? `Pedido #${d.orderNumber}: llegó un cobro después de cancelarse y la cuenta sigue cancelada; su beneficio de $${d.cortesia.toFixed(2)} ya había regresado a la clienta. Decide si lo devuelves o reabres la cuenta.`
       : `Pedido #${d.orderNumber}: se cobró después de vencer y se respetó su precio; su beneficio de $${d.cortesia.toFixed(2)} ya había regresado a la clienta.`
-  // Hay dinero en un pedido que alguien canceló: se avisa aunque el cobro sea parcial.
-  return avisarAGerentes(tx, {
-    venueId: d.venueId,
-    orderId: d.orderId,
-    title: 'Se cobró un pedido en línea cancelado',
-    message,
-    metadata: { onlineOrderId: d.onlineOrderId, orderNumber: d.orderNumber, completado: d.completado, canal: d.canal },
-  })
+  if (gerentes.length > 0) {
+    await tx.notification.createMany({
+      data: gerentes.map(g => ({
+        recipientId: g.staffId,
+        venueId: d.venueId,
+        type: NotificationType.ALERT,
+        priority: NotificationPriority.HIGH,
+        channels: [NotificationChannel.IN_APP],
+        entityType: 'Order',
+        entityId: d.orderId,
+        title: 'Se cobró un pedido en línea cancelado',
+        message,
+        metadata: { onlineOrderId: d.onlineOrderId, orderNumber: d.orderNumber, completado: d.completado, canal: d.canal },
+      })),
+    })
+  }
+  return gerentes.length
 }
 
 /** Tienda híbrida (tabla 7b): dónde puede estar un folio que el dinero tardío revive: vencido, cancelado o rechazado. */
