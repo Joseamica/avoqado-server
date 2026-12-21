@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: 7b2029d990be8fd0b1f350abb47f4e4ec786bf0e
+sourceRef: c568227518429d618f571cf1453f367c91724311
 keywords:
   - pedidos en línea
   - tienda en línea
@@ -34,11 +34,14 @@ keywords:
   - la tienda se pausó
   - pedidos en línea en pausa
   - pedidos sin aceptar
+  - pide código de gerente
+  - se necesita autorización
+  - PIN de gerente en pedidos en línea
 ---
 
 ## Antes de empezar
 
-En *Más*, toca *Pedidos en línea*. Aceptar, rechazar, *Listo*, *Entregado* y *Reimprimir* sólo aparecen con el permiso de actualizar pedidos. Con el POS abierto, un pedido nuevo sale arriba en «Nuevo pedido en línea #…»: toca *Ver* para abrir la bandeja. Si cierras el POS Windows, no avisa.
+En *Más*, toca *Pedidos en línea*. Aceptar, rechazar, *Listo*, *Entregado* y *Reimprimir* sólo aparecen con el permiso de actualizar pedidos. Si el negocio tiene prendido el PIN de gerente, aceptar, rechazar, *Listo*, *Entregado* y *Cancelar pedido* salen aunque tu usuario no tenga el permiso: al tocarlos sale «Se necesita autorización» con la acción y el folio (por ejemplo «Aceptar el pedido …») y un gerente pone su código; ese código autoriza sólo esa acción de ese pedido. *Reimprimir* no pide código: sigue pidiendo el permiso, y *Cobrar* y *Abrir y cobrar* también. Con el PIN de gerente apagado, sin el permiso los botones no salen; en versiones del POS que todavía no piden el PIN, tampoco. Con el POS abierto, un pedido nuevo sale arriba en «Nuevo pedido en línea #…»: toca *Ver* para abrir la bandeja. Si cierras el POS Windows, no avisa.
 
 Si en el panel el negocio eligió «Sí, alguien del personal lo acepta», la tienda recibe pedidos mientras el POS Windows esté abierto y sin minimizar en cualquier pantalla, con la sesión de alguien con el permiso de actualizar pedidos: no hace falta dejar abierta la bandeja (desde la versión 2.25.52; en versiones anteriores, sólo con la bandeja abierta). Minimizado, cerrado o sin internet, a los 2 min la tienda queda fuera de línea (la clienta ve «El negocio no está conectado. Intenta en unos minutos.»); al volver a abrir o mostrar la ventana se abre sola.
 
@@ -62,10 +65,14 @@ Si el negocio eligió «No, entran solos» y prendió «Pagar en línea», la cl
 - Si aparece «Cobra el pedido antes de entregarlo.», ese pedido todavía no está pagado.
 - Si aparece «No se pudo cobrar la tarjeta» en un pedido, quedó rechazado porque su tarjeta no se pudo cobrar.
 - Si aparece «Tarjeta cobrada: devuélvela desde el panel», ese pedido no se completó (se rechazó, se canceló o venció) y su tarjeta sí se cobró: la devolución se hace desde el panel.
-- Si el cliente ya no quiere un pedido aceptado y sin ningún pago, toca *Cancelar pedido* y confirma con *Cancelar pedido*. Ese botón sólo sale con el permiso de cancelar ventas sin cobrar.
+- Si el cliente ya no quiere un pedido aceptado y sin ningún pago, toca *Cancelar pedido* y confirma con *Cancelar pedido*. Ese botón sólo sale con el permiso de cancelar ventas sin cobrar; si el negocio tiene prendido el PIN de gerente, sale aunque no lo tengas y un gerente pone su código al tocarlo («Cancelar el pedido …»).
 - Si aparece «Ese pedido ya no está disponible», el pedido ya cambió (por ejemplo, otro aparato lo atendió, el cliente lo canceló o, si era pagado en línea, se liberó sin cobrarse).
 - Si al aceptar, rechazar o abrir un pedido sale «No tienes permiso para hacer esto. Pídele a un administrador que te active «…»» (con el nombre de la acción, por ejemplo «modificar la cuenta» o «cobrar»), a tu usuario le falta ese permiso o se lo quitaron con la pantalla abierta. El pedido no cambió: toca *Entendido* y pídele a un administrador que lo active en el panel (Roles y permisos). Desde la versión 2.25.82; en versiones anteriores el mismo aviso sale como «Forbidden» y significa lo mismo.
 - Pausar pide el permiso de pausar pedidos en línea (de fábrica: gerente, administrador y dueño). Sin él, si el negocio tiene prendido el PIN de gerente, un gerente lo autoriza con su PIN.
+- Si al tocar aceptar, rechazar, *Listo*, *Entregado* o *Cancelar pedido* sale «Se necesita autorización» (con «Aceptar el pedido …», «Rechazar el pedido …», «Marcar listo el pedido …», «Marcar entregado el pedido …» o «Cancelar el pedido …»), el negocio tiene prendido el PIN de gerente y tu usuario no tiene el permiso de esa acción: pídele a un gerente que ponga su código en ese teclado. El código vale sólo para ese pedido y esa acción; si cierras el teclado, no pasa nada y el pedido sigue igual.
+- Si el teclado dice «Ese código no autoriza «…»» (con el nombre de la acción, por ejemplo «modificar la cuenta» o «cancelar una cuenta sin cobrar»), el código no es de alguien que pueda hacer esa acción: que lo ponga otro gerente o el dueño. También puede decir «Código incorrecto» (se tecleó mal) o «Demasiados intentos. Espera 15 minutos.».
+- Si sale «Necesitas conexión para pedir autorización», no hay internet: sin él no se puede pedir el código y no se guarda nada para después. Toca el botón otra vez cuando vuelva la conexión.
+- Si después de poner el código se pierde la respuesta y vuelves a tocar el mismo botón, no se pide otro código mientras siga en el aparato la misma persona. Si entra otra persona, se pide de nuevo.
 - Si aparece en *Más*, junto a *Pedidos en línea*, «Incluido en el Plan …», el plan del negocio no incluye los pedidos en línea.
 - Si la clienta ve «Este negocio no recibe pedidos en línea por el momento.» al pedir, la tienda está apagada en el panel o el plan del negocio no incluye los pedidos en línea.
 - Al abrir un pagado en línea, su comanda sale sola en un aparato con impresora. Si este POS no tiene impresora no avisa si salió en otra caja: confirma con cocina.
