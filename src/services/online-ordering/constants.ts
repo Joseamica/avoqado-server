@@ -284,3 +284,8 @@ export const SALIDA_PAGO_ANTES_MIN = 10
 export const SALIDA_VIGENCIA_HORAS = 72
 /** Shake al salir: si a ese techo le quedan menos de estas horas y la clase sigue (la movieron), el trabajo periódico lo alarga. */
 export const SALIDA_TECHO_MIN_HORAS = 48
+/**
+ * Shake al salir: si la clase sigue pero la barra no alcanza a esa hora, el pedido espera a que corrijan el horario hasta estos minutos
+ * antes de que empiece la clase; después, se cancela solo.
+ */
+export const SALIDA_SIN_BARRA_CIERRA_MIN = 60

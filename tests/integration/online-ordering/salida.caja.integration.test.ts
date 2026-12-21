@@ -156,6 +156,18 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
       expect((await caja(a('08:00'))).toDeliver.map(o => o.orderId)).toContain(r.orderId)
     })
 
+    it('🔴 la clase sigue pero la barra no alcanza a esa hora → un folio de 30 min, aunque lo suyo se venda hasta ese día', async () => {
+      const deEseDia = await conMenu('Sin barra', { startDate: a('00:00') })
+      const g = await pedido(await clase(a('20:15')), { items: [{ productId: deEseDia, quantity: 1 }] })
+      const ahora = new Date()
+      const r = await llega(g.id, ahora)
+      expect(r).toMatchObject({ outcome: 'OK', folio: g.folio })
+      expect(await folioDe(r.orderId)).toMatchObject({
+        salidaDeReservaId: g.salidaDeReservaId,
+        acceptDeadlineAt: new Date(ahora.getTime() + 30 * 60_000),
+      })
+    })
+
     describe('mueven la clase de un día a otro justo después de cotizar', () => {
       const original = orderService.prepararPedido
       let espia: jest.SpyInstance
@@ -250,6 +262,21 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
       expect(await guardadoEn(ahora, sinClase.id)).toMatchObject({ desenlace: null, valeHasta: ahora.toISOString() })
       expect(await guardadoEn(ahora, sinClase.id)).not.toHaveProperty('salida')
       expect(await guardadoEn(ahora, cerrado.id)).toMatchObject({ desenlace: 'CANCELADO', valeHasta: ahora.toISOString() })
+    })
+
+    it('🔴 la clase sigue pero la barra no alcanza → se ve como los demás, con su salida, y vale hasta esa hora', async () => {
+      const sesion = await clase(a('08:00'))
+      const g = await pedido(sesion)
+      await mover(sesion, a('20:15'))
+      const salida = a('21:15').toISOString()
+      expect(await guardadoEn(a('12:00'), g.id)).toMatchObject({
+        desenlace: null,
+        valeHasta: salida,
+        salida: { hora: salida, clase: 'Yoga' },
+      })
+      expect(await seguimientoPorToken(m.venueId, g.trackingToken, a('12:00'))).toMatchObject({
+        guardado: { status: 'GUARDADO', valeHasta: salida },
+      })
     })
 
     describe('un folio con abono', () => {

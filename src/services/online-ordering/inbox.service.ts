@@ -23,7 +23,7 @@ import {
   clientaDeLaCuenta,
   horaDelPago,
 } from './beneficiosDeLaCuenta'
-import { plazosDeFolios, salidaALaVista, sinClaseEnPie, type SalidaALaVista } from './salida/proyeccion'
+import { plazosDeFolios, salidaALaVista, type SalidaALaVista } from './salida/proyeccion'
 import { netoCobradoPorCuenta } from './transitions.service'
 import type { Reloj } from './types'
 
@@ -255,21 +255,20 @@ export async function porPagarDeHoy(venueId: string, rows: Row[], now: Date): Pr
   )
   if (deSalida.length === 0) return rows.map(r => toInboxOrder(r, now))
   const plazos = await plazosDeFolios(prisma, deSalida)
-  const conAbono = deSalida.filter(f => !plazos.get(f.id)?.hoy && f.cuenta.paymentStatus === PaymentStatus.PARTIAL)
-  const canceladas = await sinClaseEnPie(prisma, conAbono)
+  // `hoy` sólo falta si su clase ya no está en pie: movida a una hora sin barra no se dice «cancelada».
+  const canceladas = deSalida.filter(f => !plazos.get(f.id)?.hoy && f.cuenta.paymentStatus === PaymentStatus.PARTIAL)
   const neto = await netoCobradoPorCuenta(
     prisma,
-    conAbono.map(f => f.orderId),
+    canceladas.map(f => f.orderId),
   )
   return rows.map(r => {
     const o = toInboxOrder(r, now)
     const plazo = plazos.get(r.id)
     if (!plazo) return o
-    const avisa = canceladas.has(r.id) && neto.get(r.order.id)?.gt(0)
     return {
       ...o,
       acceptDeadlineAt: plazo.pagarAntesDe.toISOString(),
-      ...(avisa ? { note: [CLASE_CANCELADA_CON_ABONO, o.note].filter(Boolean).join(' · ') } : {}),
+      ...(neto.get(r.order.id)?.gt(0) ? { note: [CLASE_CANCELADA_CON_ABONO, o.note].filter(Boolean).join(' · ') } : {}),
       ...(plazo.hoy ? { salida: salidaALaVista(plazo.hoy) } : {}),
     }
   })

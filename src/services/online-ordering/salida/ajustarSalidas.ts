@@ -7,7 +7,7 @@ import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { utcTs } from '@/utils/sqlDates'
 import { tomarGuardado } from '../alLlegar/tomarGuardado'
 import { guardadoVivo } from '../alLlegar/vivo'
-import { EXPIRY_BATCH_SIZE, SALIDA_TECHO_MIN_HORAS, SALIDA_VIGENCIA_HORAS } from '../constants'
+import { EXPIRY_BATCH_SIZE, SALIDA_SIN_BARRA_CIERRA_MIN, SALIDA_TECHO_MIN_HORAS, SALIDA_VIGENCIA_HORAS } from '../constants'
 import { leerFoliosDeSalida, type CursorDeVencer } from '../folios.service'
 import { expireOnlineOrder } from '../transitions.service'
 import type { ReadCandidates, Reloj } from '../types'
@@ -92,15 +92,17 @@ const leerGuardados = (now: Date, despues: CursorDeVencer | null) => prisma.$que
     LIMIT ${EXPIRY_BATCH_SIZE}`
 
 /**
- * Lo que le toca a un guardado vivo: sin clase en pie o sin barra a esa hora, CANCELADO; ya cerró la barra de ese día, no vale después de
- * ahora (queda VENCIDO y nunca se renueva); si la clase sigue y a su techo le queda poco, se alarga. `null`: nada.
+ * Lo que le toca a un guardado vivo: sin clase en pie, CANCELADO; con clase pero sin barra a esa hora, espera a que corrijan el horario o la
+ * clase, y si a SALIDA_SIN_BARRA_CIERRA_MIN de empezar sigue igual, CANCELADO; ya cerró la barra de ese día, no vale después de ahora (queda
+ * VENCIDO y nunca se renueva); si la clase sigue y a su techo le queda poco, se alarga. `null`: nada.
  */
 function cambioDelGuardado(
   valeHasta: Date,
   hoy: PlazosDeSalida | undefined,
   now: Date,
 ): Pick<Prisma.OnlineOrderGuardadoUpdateInput, 'status' | 'cerradoAt' | 'valeHasta'> | null {
-  if (!hoy) return { status: 'CANCELADO', cerradoAt: now }
+  const yaNoAlcanza = hoy?.sinBarra && hoy.empieza.getTime() - now.getTime() <= SALIDA_SIN_BARRA_CIERRA_MIN * 60_000
+  if (!hoy || yaNoAlcanza) return { status: 'CANCELADO', cerradoAt: now }
   if (hoy.cierre <= now) return { valeHasta: now }
   const techo = new Date(hoy.salida.getTime() + SALIDA_VIGENCIA_HORAS * 3_600_000)
   const queda = valeHasta.getTime() - now.getTime()

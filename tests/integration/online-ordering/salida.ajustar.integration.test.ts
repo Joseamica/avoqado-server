@@ -127,17 +127,16 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
   afterEach(() => jest.restoreAllMocks()) // sólo los espías; los dobles del archivo siguen
 
   describe('lo que nadie ha pagado ni abierto', () => {
-    it('🔴 cancelan la clase, o la mueven a una hora sin barra → CANCELADO con su bitácora, y sale de la lista', async () => {
-      const [cancelada, sinBarra] = [await clase(a('08:00')), await clase(a('08:00'))]
-      const cerrados = [await pedido(cancelada), await pedido(sinBarra)]
+    it('🔴 cancelan la clase → CANCELADO de inmediato, aunque falte un día, con su bitácora, y sale de la lista', async () => {
+      const [cancelada, deOtroDia] = [await clase(a('08:00')), await clase(a('08:00', 1))]
+      const cerrados = [await pedido(cancelada), await pedido(deOtroDia)]
       const sigue = await pedido()
-      await cancelar(cancelada)
-      await mover(sinBarra, a('20:15'))
-      expect((await enLaCaja('07:30')).vivos.sort()).toEqual([...cerrados, sigue].map(g => g.id).sort())
+      for (const s of [cancelada, deOtroDia]) await cancelar(s)
+      expect((await enLaCaja('06:00')).vivos.sort()).toEqual([...cerrados, sigue].map(g => g.id).sort())
 
-      expect(await pasada('07:30')).toBe(2)
+      expect(await pasada('06:00')).toBe(2)
       for (const g of cerrados) {
-        expect(await guardadoDe(g.id)).toMatchObject({ status: 'CANCELADO', cerradoAt: a('07:30'), desenlaceDeCierre: null, orderId: null })
+        expect(await guardadoDe(g.id)).toMatchObject({ status: 'CANCELADO', cerradoAt: a('06:00'), desenlaceDeCierre: null, orderId: null })
         expect(
           await prisma.activityLog.findMany({
             where: { venueId: m.venueId, entityId: g.id },
@@ -145,10 +144,59 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
           }),
         ).toEqual([{ action: 'ONLINE_ORDER_CANCELLED_CLASS', entity: 'OnlineOrderGuardado', staffId: null, data: { folio: g.folio } }])
       }
-      expect((await enLaCaja('07:31')).vivos).toEqual([sigue.id])
+      expect((await enLaCaja('06:01')).vivos).toEqual([sigue.id])
       expect(await yaLlego({ venueId: m.venueId, guardadoId: cerrados[0].id, staffId: m.staffId!, now: a('07:35') })).toEqual({
         outcome: 'CANCELADO',
         folio: cerrados[0].folio,
+      })
+    })
+
+    describe('la clase sigue, pero la barra no alcanza a esa hora', () => {
+      /** Un horario mal guardado: a la hora de la clase de las 8:00 la barra está cerrada. */
+      const SIN_ESA_HORA = { hours: abierta('10:00', '21:00') }
+
+      it('🔴 el dueño guarda un horario sin esa hora y lo corrige 5 minutos después → sigue vivo y nada se escribió', async () => {
+        const g = await pedido()
+        await m.ajustar(SIN_ESA_HORA)
+        for (const hora of ['06:00', '06:01', '06:05']) expect(await pasada(hora)).toBe(0)
+        await m.ajustar(ADMITE_SALIDAS)
+        for (const hora of ['06:06', '07:30', '20:59']) expect(await pasada(hora)).toBe(0)
+        expect(await guardadoDe(g.id)).toEqual(g)
+      })
+
+      it('🔴 no lo corrige → CANCELADO desde 60 min antes de empezar, no antes; si faltan menos o ya empezó, de inmediato', async () => {
+        const [aTiempo, yaEmpezo] = [await pedido(), await pedido(await clase(a('06:30')))]
+        await m.ajustar(SIN_ESA_HORA)
+        expect(await pasada('06:59')).toBe(1)
+        expect(await guardadoDe(yaEmpezo.id)).toMatchObject({ status: 'CANCELADO', cerradoAt: a('06:59') })
+        expect(await guardadoDe(aTiempo.id)).toEqual(aTiempo)
+        expect(await pasada('07:00')).toBe(1)
+        expect(await guardadoDe(aTiempo.id)).toMatchObject({ status: 'CANCELADO', cerradoAt: a('07:00') })
+      })
+
+      it('🔴 el estudio la mueve a una hora sin barra y la regresa → sigue vivo', async () => {
+        const sesion = await clase(a('08:00'))
+        const g = await pedido(sesion)
+        await mover(sesion, a('20:15'))
+        expect(await pasada('07:30')).toBe(0)
+        await mover({ ...sesion, startsAt: a('20:15'), endsAt: a('21:15') }, a('08:00'))
+        expect(await pasada('07:31')).toBe(0)
+        expect(await guardadoDe(g.id)).toEqual(g)
+      })
+
+      it('mientras espera, su techo no lo vence: con menos de 48 h también se alarga', async () => {
+        const g = await pedido(await clase(a('08:00', 1)), new Date(a('06:00').getTime() + 48 * H - 1))
+        await m.ajustar(SIN_ESA_HORA)
+        expect(await pasada('06:00')).toBe(1)
+        expect(await guardadoDe(g.id)).toMatchObject({ status: 'GUARDADO', valeHasta: new Date(a('09:00', 1).getTime() + 72 * H) })
+      })
+
+      it('lo corrige entre leer y tocar → no se cancela', async () => {
+        const g = await pedido()
+        await m.ajustar(SIN_ESA_HORA)
+        const corrige = trasLeer(1, () => m.ajustar(ADMITE_SALIDAS))
+        expect(await pasada('07:30', corrige)).toBe(0)
+        expect(await guardadoDe(g.id)).toEqual(g)
       })
     })
 

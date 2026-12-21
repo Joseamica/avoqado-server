@@ -25,7 +25,7 @@ describe('Shake al salir: plazosDeSalida (integración, base real)', () => {
   const m = mundoDeSalida({ clave: 'proyeccion' })
   const { clase, reserva, cambiar, mover } = m
   const fila = (id: string, salidaDeReservaId: string | null, venueId = m.venueId) => ({ id, venueId, salidaDeReservaId })
-  const DE_9 = { salida: a('09:00'), clase: 'Yoga', cierre: a('21:00'), pagarAntesDe: a('21:00') }
+  const DE_9 = { empieza: a('08:00'), salida: a('09:00'), clase: 'Yoga', cierre: a('21:00'), pagarAntesDe: a('21:00') }
 
   beforeAll(async () => {
     await m.ponerTienda()
@@ -46,7 +46,7 @@ describe('Shake al salir: plazosDeSalida (integración, base real)', () => {
     })
   })
 
-  it('🔴 una página: cada una con su clase de hoy y su negocio; la que no está en pie o sin barra no sale; UNA sola lectura', async () => {
+  it('🔴 una página: cada una con su clase de hoy y su negocio; la que no está en pie no sale, y la que se quedó sin barra lo dice; UNA sola lectura', async () => {
     const [vieja, otraDeEsaClase] = [await clase(a('08:00')), await clase(a('08:00'))]
     const cambiada = await reserva(vieja)
     await cambiar((await cambiar(cambiada.id, (await clase(a('10:00'))).id)).id, (await clase(a('12:00'))).id)
@@ -86,11 +86,26 @@ describe('Shake al salir: plazosDeSalida (integración, base real)', () => {
     expect($queryRaw).toHaveBeenCalledTimes(1)
     const cierreAlla = fromZonedTime(`${formatInTimeZone(a('09:00'), TIJUANA, 'yyyy-MM-dd')}T12:00:00`, TIJUANA)
     expect(Object.fromEntries(plazos)).toEqual({
-      cambiada: { ...DE_9, salida: a('13:00') },
-      movida: { ...DE_9, salida: a('15:00') },
+      cambiada: { ...DE_9, empieza: a('12:00'), salida: a('13:00') },
+      movida: { ...DE_9, empieza: a('14:00'), salida: a('15:00') },
+      'sin barra': {
+        clase: 'Yoga',
+        empieza: a('20:15'),
+        salida: a('21:15'),
+        cierre: a('21:15'),
+        pagarAntesDe: a('21:15'),
+        sinBarra: true,
+      },
       'no llegó': DE_9,
       allá: { ...DE_9, cierre: cierreAlla, pagarAntesDe: cierreAlla },
     })
+  })
+
+  it('sin barra a esa hora: apuntado, hasta su salida; ya folio, 30 min desde que llegó', async () => {
+    const r = await reserva(await clase(a('20:15')))
+    const plazos = await plazosDeSalida(prisma, [fila('guardado', r.id), { ...fila('folio', r.id), llegoAt: a('19:00') }])
+    expect(plazos.get('guardado')).toMatchObject({ pagarAntesDe: a('21:15'), sinBarra: true })
+    expect(plazos.get('folio')).toMatchObject({ pagarAntesDe: a('19:30'), sinBarra: true })
   })
 
   it('sin pedidos de salida no pregunta nada', async () => {

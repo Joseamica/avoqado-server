@@ -252,7 +252,7 @@ async function convertir(p: YaLlegoParams): Promise<YaLlegoResultado> {
   return r
 }
 
-/** La clase de HOY de un pedido de salida; `undefined` si no lo es (sin leer nada), si no sigue en pie o si a esa hora no hay barra. */
+/** La clase de HOY de un pedido de salida; `undefined` si no lo es (sin leer nada) o si ya no sigue en pie. */
 const salidaDeHoy = async (
   db: Prisma.TransactionClient,
   g: OnlineOrderGuardado,
@@ -306,8 +306,8 @@ function cuentaDelGuardado(
     paymentMode: OnlineOrderPaymentMode.PAY_AT_PICKUP,
     trackingToken: g.trackingToken,
     requestHash: g.requestHash,
-    // El folio normal: 30 min desde que llegó, sin el cierre de la franja (la caja no pide horario). El de salida, también 30 min después
-    // de salir, si eso es más tarde.
+    // El folio normal: 30 min desde que llegó, sin el cierre de la franja (la caja no pide horario). El de salida, si a esa hora hay barra,
+    // también 30 min después de salir, si eso es más tarde.
     acceptDeadlineAt: pagarFolioAntesDe(o.hoy, o.ahora),
     ...(g.salidaDeReservaId ? { salidaDeReservaId: g.salidaDeReservaId } : {}),
     whatsappConsent: request.whatsappConsent,

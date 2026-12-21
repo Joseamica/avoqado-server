@@ -476,6 +476,19 @@ describe('Shake al salir: pedir para la salida (integración, base real)', () =>
       })
     })
 
+    it('el dueño guardó un horario sin esa hora → el mismo folio, que vale hasta su salida; uno NUEVO sigue sin poder hacerse', async () => {
+      const [r, otra] = [await deLas9(), await deLas9()]
+      const key = llave()
+      const uno = await pedir(r, { llave: key })
+      await ajustar({ hours: abierta('10:00', '21:00') })
+      expect(await pedir(r, { llave: key })).toEqual({
+        ...uno,
+        replay: true,
+        guardado: { valeHasta: a('09:00').toISOString(), abrimos: null },
+      })
+      expect(await rechazo(pedir(otra))).toMatchObject({ code: 'SALIDA_NO_DISPONIBLE', details: { motivo: 'BARRA_CERRADA' } })
+    })
+
     it('el mismo carrito para OTRA reserva con esa llave → choca', async () => {
       const key = llave()
       await pedir(await deLas9(), { llave: key })
