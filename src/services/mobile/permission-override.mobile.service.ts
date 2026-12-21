@@ -549,12 +549,19 @@ const TEXTO_DEL_MOTIVO: Record<MotivoDelPin, string> = {
 }
 
 const TEXTO_DE_CUENTA = 'La autorización ya no sirve para esta cuenta. Pide el PIN otra vez.'
+const TEXTO_DE_TARJETAS = 'La autorización ya no sirve para esta venta de tarjetas de regalo. Pide el PIN otra vez.'
 
 /** 403 propio: la TPV lo distingue del «tu puesto no puede» por su `code` y enseña su texto. */
 export class AutorizacionNoSirveError extends ForbiddenError {
   constructor(motivo: MotivoDelPin, llave?: string) {
-    // Permisos 4e-2 (hz:1c2e2347:D7): una llave de cuenta dice «esta cuenta», no «este pedido».
-    super(motivo === 'NO_SIRVE' && llave?.startsWith('cuenta:') ? TEXTO_DE_CUENTA : TEXTO_DEL_MOTIVO[motivo], 'AUTORIZACION_NO_SIRVE')
+    // Permisos 4e-2/4e-3 (hz:1c2e2347:D7): una llave de cuenta dice «esta cuenta»; una de tarjetas, «esta venta de tarjetas de regalo».
+    const texto =
+      motivo === 'NO_SIRVE' && llave?.startsWith('cuenta:')
+        ? TEXTO_DE_CUENTA
+        : motivo === 'NO_SIRVE' && llave?.startsWith('tarjetas:')
+          ? TEXTO_DE_TARJETAS
+          : TEXTO_DEL_MOTIVO[motivo]
+    super(texto, 'AUTORIZACION_NO_SIRVE')
   }
 }
 
