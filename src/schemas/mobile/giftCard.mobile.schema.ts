@@ -16,6 +16,8 @@ import {
   pesosPositivos,
   venueParams,
 } from '../common/giftCard.common.schema'
+// Permisos 4e-2 (hz:1c2e2347:D7): «Regresar el saldo y cancelar» con el PIN del gerente (sólo lo usa el POS).
+export { operationKeyOnOrderConPinSchema } from '../common/giftCard.common.schema'
 
 /** El mismo que valida A5 (`createGiftCardOrder`): 10 a 15 dígitos, con `+` opcional, sin espacios. */
 const TELEFONO = /^\+?\d{10,15}$/

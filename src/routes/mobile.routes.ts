@@ -119,7 +119,7 @@ import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware
 import onlineOrdersMobileRoutes from './mobile/onlineOrders.mobile.routes'
 import { checkAnyPermission, checkPermission } from '../middlewares/checkPermission.middleware'
 import { conAutorizacionAtada } from '../middlewares/conAutorizacionAtada.middleware'
-import { llaveDeCancelarCuenta } from '../lib/llavesDeCuenta'
+import { llaveDeCancelarCuenta, llaveDeRegresarSaldo } from '../lib/llavesDeCuenta'
 import { BadRequestError } from '../errors/AppError'
 import { z } from 'zod'
 import { marcarPermiso, PERMISO_VER_ESPERADO } from '../middlewares/permissionFlag.middleware'
@@ -2229,8 +2229,9 @@ router.post(
 router.post(
   '/venues/:venueId/orders/:orderId/gift-balance-return-and-cancel',
   authenticateTokenMiddleware,
-  validateRequest(giftCardOperationKeyOnOrderSchema),
-  checkPermission('giftCards:redeem'),
+  validateRequest(giftCardMobileSchemas.operationKeyOnOrderConPinSchema),
+  // Permisos 4e-2 (hz:1c2e2347:D7): sin `autorizacion`, el `checkPermission` de hoy; con ella, el PIN atado a esta cuenta y a su tope.
+  conAutorizacionAtada(['giftCards:redeem'], req => llaveDeRegresarSaldo(req.params.orderId, req.body.hastaCentavos)),
   checkTableOwnership('order', PAYMENT_OWNERSHIP_OVERRIDES),
   giftCardMobileController.returnBalanceAndCancel,
 )
