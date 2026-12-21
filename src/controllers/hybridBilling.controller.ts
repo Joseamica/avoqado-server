@@ -2,6 +2,7 @@ import { versionQueCobra } from '@/services/billing/planOffer'
 import logger from '@/config/logger'
 import { planesPublicos } from '@/services/billing/planesPublicos'
 import { ligaDeLaPeticion } from '@/services/billing/planOfferV2'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { asyncHandler } from '@/utils/asyncHandler'
 import { BadRequestError } from '@/errors/AppError'
 import { z } from 'zod'
@@ -98,7 +99,9 @@ export const publicPlanOffer = asyncHandler(async (req, res) => {
   const conLiga = req.query?.liga !== undefined
   const data = await planesPublicos(undefined, { liga: ligaDeLaPeticion(req.query?.liga) })
   res.set('Cache-Control', conLiga ? 'no-store' : 'public, max-age=30')
-  res.json({ success: true, data })
+  // Planes libres B2-L (L0): con la escalera, si los planes nuevos se venden (como `progress.planesLibresListos` del alta). Con la
+  // decisión 8 la v2 vigente manda aunque se apague, y la LANDING no debe anunciar lo que el alta no vende. Sin escalera, el de hoy.
+  res.json({ success: true, data: data.planes ? { ...data, planesLibresListos: PLANES_LIBRES_LISTOS } : data })
 })
 /**
  * Planes editables (B4): con una versión del editor el Básico ya no se vende → `data: null`. Sin ella, lo de hoy (y sus errores
