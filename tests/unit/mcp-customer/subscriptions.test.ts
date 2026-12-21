@@ -1,3 +1,4 @@
+import type { ObligacionDeCobro } from '@/services/planesLibres/planQueManda'
 import type { SuperadminVenueSubscription, SubscriptionState } from '@/services/superadmin/subscription.service'
 
 // The tool module imports the superadmin subscription service, which at module-eval
@@ -109,10 +110,19 @@ describe('subscription_status', () => {
   })
 
   // Codex código r4 H7: el asistente explica el cobro con este texto; prometer «un cobro futuro» de uno rechazado engaña a la dueña.
-  it('su descripción explica cada estado del cobro y no promete como futuro uno que ya venció', () => {
+  it('su descripción explica cada tipo y estado del cobro, y no promete como futuro uno que ya venció', () => {
     const texto = registrada()[1] as string
-    for (const estado of ['AL_DIA', 'COBRANDO', 'FALLO', 'REVISAR']) expect(texto).toContain(`${estado} = `)
+    // Tipado con el producto: un tipo o estado nuevo no compila aquí hasta explicarlo.
+    const tipos: Record<ObligacionDeCobro['tipo'], 1> = { SUSCRIPCION: 1, APUNTE: 1 }
+    const estados: Record<ObligacionDeCobro['estado'], 1> = { AL_DIA: 1, COBRANDO: 1, FALLO: 1, REVISAR: 1 }
+    for (const valor of [...Object.keys(tipos), ...Object.keys(estados)]) expect(texto).toContain(`${valor} = `)
     expect(texto).toMatch(/seCobraEl.*already (?:be )?in the past/)
     expect(texto).not.toMatch(/future charge|up to date with its charge|end of everything already paid/)
+  })
+
+  it('su descripción no deja leer un negocio clásico como «sin cobro» ni fuera del ingreso: esas reglas son de los planes nuevos', () => {
+    const texto = registrada()[1] as string
+    expect(texto).toMatch(/Without planV2 and obligacion, its charge is the classic one/)
+    expect(texto).toMatch(/Of the newer plans, monthly revenue counts only/)
   })
 })
