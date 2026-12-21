@@ -177,7 +177,7 @@ type PlanesNuevos = {
   ilegibles: Set<string>
   contratos: Map<string, ContratoLocalPublico[]>
   /** Los contratos locales no se pudieron leer (falló o se llenó el tope): ninguna fila de esta lectura los enseña. */
-  contratosNoLeidos: boolean
+  contratosNoLeidos: Set<string> | 'todos'
 }
 
 /**
@@ -192,7 +192,7 @@ async function planesNuevosDe(venues: VenueSubscriptionRow[]): Promise<PlanesNue
   const ilegibles = new Set<string>()
   const contratos = new Map<string, ContratoLocalPublico[]>()
   const ids = venues.filter(v => v.conContratosNuevos === true).map(v => v.id)
-  if (!ids.length) return { nuevos, ilegibles, contratos, contratosNoLeidos: false }
+  if (!ids.length) return { nuevos, ilegibles, contratos, contratosNoLeidos: new Set() }
   try {
     const lote = await estadosDelPlanPorLote(ids, new Date())
     for (const id of lote.ilegibles) ilegibles.add(id)
@@ -210,30 +210,40 @@ async function planesNuevosDe(venues: VenueSubscriptionRow[]): Promise<PlanesNue
     new Map([...nuevos].flatMap(([id, { manda, obligacion }]) => (obligacion ? [[id, { ob: obligacion, manda }] as const] : []))),
   )
   for (const [id, n] of nuevos) if (n.obligacion) n.publica = obligacionPublica(n.obligacion, nombres.get(id) ?? n.obligacion.planId)
-  const contratosNoLeidos = !(await contratosLocalesDe(ids, contratos))
+  const contratosNoLeidos = await contratosLocalesDe(ids, contratos)
   return { nuevos, ilegibles, contratos, contratosNoLeidos }
 }
 
-/** Contratos locales por negocio que sólo se MUESTRAN: si no se leen, la fila sale sin ellos (y sin «Corregir fin»). */
-const CONTRATOS_POR_NEGOCIO = 20
-async function contratosLocalesDe(ids: string[], out: Map<string, ContratoLocalPublico[]>): Promise<boolean> {
+/**
+ * Contratos locales por negocio que sólo se MUESTRAN. Devuelve los negocios cuyos contratos NO se pudieron leer completos (falló la
+ * lectura o un negocio tiene más de {@link CONTRATOS_POR_NEGOCIO}): sus filas salen sin contratos y lo dicen; los demás no se pierden
+ * por ellos (Codex código r1 #8 y ronda 2 #6).
+ */
+const CONTRATOS_POR_NEGOCIO = 60
+async function contratosLocalesDe(ids: string[], out: Map<string, ContratoLocalPublico[]>): Promise<Set<string> | 'todos'> {
+  const noLeidos = new Set<string>()
   try {
-    const tope = ids.length * CONTRATOS_POR_NEGOCIO
-    // Codex código r1 #8: también el que terminó hace menos de su gracia (3 días): sigue dando acceso y el PATCH todavía lo corrige.
+    // También el que terminó hace menos de su gracia (3 días): sigue dando acceso y el PATCH todavía lo corrige.
     const desde = new Date(Date.now() - GRACIA_DIAS * 86_400_000)
-    const [filas, nombre] = await Promise.all([
+    const nombre = await nombreDePlanDeHoy()
+    const leer = (venueIds: string[], limite: number) =>
       prisma.contratoLocal.findMany({
-        where: { venueId: { in: ids }, endedAt: null, endsAt: { gt: desde } },
+        where: { venueId: { in: venueIds }, endedAt: null, endsAt: { gt: desde } },
         select: { id: true, venueId: true, tipo: true, planId: true, startsAt: true, endsAt: true, revision: true },
         orderBy: [{ venueId: 'asc' }, { startsAt: 'asc' }, { id: 'asc' }],
-        take: tope + 1,
-      }),
-      nombreDePlanDeHoy(),
-    ])
+        take: limite,
+      })
+    const tope = ids.length * CONTRATOS_POR_NEGOCIO
+    let filas = await leer(ids, tope + 1)
     if (filas.length > tope) {
-      // Nunca una lista cortada en silencio: sin los contratos, las filas lo dicen (y no ofrecen «Corregir fin»).
-      logger.warn('[superadmin/subscriptions] contratos locales: se llenó el tope; las filas salen sin ellos', { tope })
-      return false
+      // Alguien trae de más y se comería el cupo de los demás: se lee de nuevo UN negocio a la vez, y sólo el que se pasa queda sin ver.
+      logger.warn('[superadmin/subscriptions] contratos locales: se llenó el tope; se lee por negocio', { tope })
+      filas = []
+      for (const id of ids) {
+        const suyos = await leer([id], CONTRATOS_POR_NEGOCIO + 1)
+        if (suyos.length > CONTRATOS_POR_NEGOCIO) noLeidos.add(id)
+        else filas.push(...suyos)
+      }
     }
     for (const f of filas) {
       const lista = out.get(f.venueId) ?? []
@@ -249,12 +259,13 @@ async function contratosLocalesDe(ids: string[], out: Map<string, ContratoLocalP
       })
       out.set(f.venueId, lista)
     }
-    return true
+    return noLeidos
   } catch (err) {
     logger.warn('[superadmin/subscriptions] no se pudieron leer los contratos locales; las filas salen sin ellos', {
       error: err instanceof Error ? err.message : String(err),
     })
-    return false
+    out.clear()
+    return 'todos'
   }
 }
 
@@ -317,7 +328,9 @@ function filaDelPlanNuevo(v: VenueSubscriptionRow, { manda, obligacion: ob, publ
 async function mapVenueSubscription(v: VenueSubscriptionRow, nuevos?: PlanesNuevos): Promise<SuperadminVenueSubscription> {
   const nuevo = nuevos?.nuevos.get(v.id)
   const contratosLocales = nuevos?.contratos.get(v.id)
-  const noLeidos = nuevos?.contratosNoLeidos && v.conContratosNuevos === true ? ({ contratosLocalesNoLeidos: true } as const) : {}
+  const cnl = nuevos?.contratosNoLeidos
+  const noLeidos =
+    cnl && (cnl === 'todos' ? v.conContratosNuevos === true : cnl.has(v.id)) ? ({ contratosLocalesNoLeidos: true } as const) : {}
   const con = { ...(contratosLocales?.length ? { contratosLocales } : {}), ...noLeidos }
   if (nuevo) return { ...filaDelPlanNuevo(v, nuevo), ...con }
   // Codex código r1 #4: una fila ilegible NO afirma dinero ni estado: sin ingreso, y la pantalla la pinta «No se pudo leer».

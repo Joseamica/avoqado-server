@@ -340,16 +340,12 @@ describe('Codex b2-s1 r2 #5: el cobro v2 rechazado sale del estado común, no de
     expect(await estadoDeLasCandidatas(NOW)).toEqual({ rechazadas: [], ilegibles: ['a', 'b'] })
   })
 
-  it('Codex r3 #5: la ventana cubre el día LOCAL del aviso (rechazo el 1-ene 23:30 en CDMX, consulta el 4-ene 22:30, aún en gracia)', async () => {
-    // 4-ene 22:30 CDMX = 5-ene 04:30 UTC. El aviso se guarda con el día local de su fin: 1-ene a medianoche UTC.
-    const consulta = new Date('2027-01-05T04:30:00.000Z')
-    await estadoDeLasCandidatas(consulta)
+  it('Codex código r1 #3 (ronda 2): SIN preselección por avisos ni apuntes recientes: toda sucursal marcada de la página pasa por el estado común', async () => {
+    await estadoDeLasCandidatas(NOW)
     const where = (prismaMock.venue.findMany.mock.calls[0][0] as any).where
-    const [aviso, apunte] = where.OR
-    const desde: Date = aviso.avisosDelPlan.some.paraFecha.gte
-    expect(desde.getTime()).toBeLessThanOrEqual(new Date('2027-01-01T00:00:00.000Z').getTime())
-    // El apunte también por fecha: uno viejo que se quedó en FALLO ya no ocupa lugar (r3 #6).
-    expect(apunte.cobrosAlVencer.some).toMatchObject({ estado: { in: ['FALLO', 'REVISAR'] }, updatedAt: { gte: desde } })
+    expect(where.conContratosNuevos).toBe(true)
+    expect(where.OR).toBeUndefined()
+    expect(JSON.stringify(where)).not.toMatch(/avisosDelPlan|cobrosAlVencer/)
   })
 
   it('B4 (501 candidatas): las lee por cursor hasta acabar y decide en tandas del lote, sin tirar ninguna', async () => {

@@ -910,22 +910,31 @@ describe('P2 (planes libres): Suscripciones reconoce el plan nuevo que manda', (
     expect(horas).toBeLessThan(72.1)
   })
 
-  it('Codex código r1 #8: si se llena el tope de contratos locales, nadie los enseña pero la fila lo DICE (nunca una lista cortada en silencio)', async () => {
-    prismaMock.venue.findMany.mockResolvedValue([conMarca('a')])
-    estados({ a: { manda: basico('PREPAGO'), obligacion: null } })
-    const una = {
-      id: 'c',
-      venueId: 'a',
+  it('Codex código r1 #8 y ronda 2 #6: si un negocio llena el tope, sólo ÉL sale sin contratos y lo dice; los demás conservan los suyos', async () => {
+    prismaMock.venue.findMany.mockResolvedValue([conMarca('a'), conMarca('b')])
+    estados({ a: { manda: basico('PREPAGO'), obligacion: null }, b: { manda: basico('PREPAGO'), obligacion: null } })
+    const de = (venueId: string, i: number) => ({
+      id: `c${venueId}${i}`,
+      venueId,
       tipo: 'CORTESIA',
       planId: 'BASICO_2',
       startsAt: new Date('2026-12-10T06:00:00Z'),
       endsAt: fin,
       revision: 1,
-    }
-    prismaMock.contratoLocal.findMany.mockResolvedValue(Array.from({ length: 21 }, () => una) as never)
-    const [fila] = (await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })).items
-    expect(fila.contratosLocales).toBeUndefined()
-    expect(fila.contratosLocalesNoLeidos).toBe(true)
+    })
+    // Lectura conjunta: se pasa del tope (2 × 60 + 1 filas). Lectura por negocio: «a» trae 1; «b» trae 61 (se pasa de lo suyo).
+    prismaMock.contratoLocal.findMany.mockImplementation((async (arg: { where: { venueId: { in: string[] } } }) => {
+      const ids = arg.where.venueId.in
+      if (ids.length > 1) return Array.from({ length: 121 }, (_, i) => de('b', i))
+      return ids[0] === 'a' ? [de('a', 0)] : Array.from({ length: 61 }, (_, i) => de('b', i))
+    }) as never)
+    const { items } = await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })
+    const a = items.find(i => i.venueId === 'a')!
+    const b = items.find(i => i.venueId === 'b')!
+    expect(a.contratosLocales).toHaveLength(1)
+    expect(a.contratosLocalesNoLeidos).toBeUndefined()
+    expect(b.contratosLocales).toBeUndefined()
+    expect(b.contratosLocalesNoLeidos).toBe(true)
   })
 
   it('B4 H4: si los contratos locales no se pueden leer, la fila sale sin ellos (sólo se muestran; nada se rompe)', async () => {

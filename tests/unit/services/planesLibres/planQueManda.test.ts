@@ -763,15 +763,29 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
       expect(estados.get(v)?.obligacion).toMatchObject({ tipo: 'SUSCRIPCION', id: id(1), estado: 'FALLO' })
       expect(estados.get(v)?.porCortar).toBe('sub_2')
       expect(estados.get(w)?.obligacion).toMatchObject({ tipo: 'APUNTE', estado: 'AL_DIA' })
-      // Lecturas del lote: una por tabla, sin importar cuántos negocios (ninguna consulta «de a uno»).
+      // Los contratos se leen por lote (nunca un `findFirst` por negocio); apuntes, compras y avisos sólo cuando la decisión los pide
+      // (a lo más una consulta por tanda de peticiones simultáneas, no una por negocio).
       expect(prismaMock.hybridContract.findFirst).not.toHaveBeenCalled()
-      expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
       expect(prismaMock.hybridPurchase.findFirst).not.toHaveBeenCalled()
+      expect(prismaMock.hybridContract.findMany.mock.calls.length).toBeLessThanOrEqual(6)
+      expect(
+        prismaMock.cobroAlVencer.findMany.mock.calls.length + prismaMock.cobroAlVencer.findFirst.mock.calls.length,
+      ).toBeLessThanOrEqual(2)
+    })
+
+    it('Codex código r1 #2 (ronda 2): un negocio decidido por su periodo pagado NO lee apuntes ni avisos (el lote pide lo mismo que el individual)', async () => {
+      montar()
+      const individual = await estadoDelPlan(v, ENE_13)
+      jest.clearAllMocks()
+      montar()
+      const { estados, ilegibles } = await estadosDelPlanPorLote([v], ENE_13)
+      expect(ilegibles.size).toBe(0)
+      expect(estados.get(v)).toEqual(individual)
+      expect(estados.get(v)?.obligacion).toMatchObject({ tipo: 'SUSCRIPCION', estado: 'AL_DIA' })
+      expect(prismaMock.cobroAlVencer.findMany).not.toHaveBeenCalled()
+      expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
+      expect(prismaMock.avisoDelPlan.findMany).not.toHaveBeenCalled()
       expect(prismaMock.avisoDelPlan.findFirst).not.toHaveBeenCalled()
-      expect(prismaMock.hybridContract.findMany).toHaveBeenCalledTimes(2)
-      expect(prismaMock.cobroAlVencer.findMany).toHaveBeenCalledTimes(1)
-      expect(prismaMock.hybridPurchase.findMany).toHaveBeenCalledTimes(1)
-      expect(prismaMock.avisoDelPlan.findMany).toHaveBeenCalledTimes(1)
     })
 
     it('Codex código r1 #3: una lectura que falla por UN negocio no vuelve ilegibles a los demás (el lote se parte hasta aislarlo)', async () => {
@@ -780,6 +794,11 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
       prismaMock.cobroAlVencer.findMany.mockImplementation((async (a: { where: { venueId: { in: string[] } } }) => {
         if (a.where.venueId.in.includes(w)) throw new Error('fila corrupta de w')
         return bien(a)
+      }) as never)
+      const bienUno = prismaMock.cobroAlVencer.findFirst.getMockImplementation() as (a: { where: { venueId: string } }) => unknown
+      prismaMock.cobroAlVencer.findFirst.mockImplementation((async (a: { where: { venueId: string } }) => {
+        if (a.where.venueId === w) throw new Error('fila corrupta de w')
+        return bienUno(a)
       }) as never)
       const { estados, completa, ilegibles } = await estadosDelPlanPorLote([v, w], ENE_15)
       expect(completa).toBe(true)
@@ -803,6 +822,18 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
       expect(ilegibles.size).toBe(0)
       expect(estados.get(v)?.obligacion).toMatchObject({ estado: 'FALLO' })
       expect(estados.get(w)?.obligacion).toMatchObject({ tipo: 'APUNTE', estado: 'AL_DIA' })
+    })
+
+    it('Codex código r1 #1 (ronda 2): partir un lote que falla NO deja negocios sin evaluar: el resultado no depende del orden ni del tamaño', async () => {
+      const ids = Array.from({ length: 40 }, (_, i) => `cvenue${String(i).padStart(19, '0')}`)
+      // Cualquier lectura de más de un negocio falla: el lote se parte hasta quedar uno por uno (79 llamadas, más que las 64 de antes).
+      prismaMock.contratoLocal.findMany.mockImplementation((async (a: { where: { venueId: { in: string[] } } }) => {
+        if (a.where.venueId.in.length > 1) throw new Error('lectura de varios negocios caída')
+        return []
+      }) as never)
+      const { estados, ilegibles } = await estadosDelPlanPorLote(ids, ENE_15)
+      expect(ilegibles.size).toBe(0)
+      expect(estados.size).toBe(40)
     })
 
     it('un lote vacío no lee nada', async () => {

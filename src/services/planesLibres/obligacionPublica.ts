@@ -71,9 +71,10 @@ export async function nombresDeLasObligaciones(porNegocio: Map<string, DeUnNegoc
     // puede ser otro que el que la dueña autorizó. Sólo sin versión (null) vale el de hoy.
     nombres.set(
       venueId,
-      (manda.contratoId === ob.id ? manda.planName : null) ??
-        (historico && planDe(historico, ob.planId)?.displayName) ??
-        (ob.ofertaNumero ? null : hoy && planDe(hoy, ob.planId)?.displayName) ??
+      // Codex código r1 #4 (ronda 2): con versión conocida, el nombre es el de ESA versión (el que la dueña autorizó), nunca el de hoy:
+      // `manda.planName` sale de la oferta vigente, así que sólo vale cuando la obligación no nombra versión.
+      (historico && planDe(historico, ob.planId)?.displayName) ??
+        (ob.ofertaNumero ? null : ((manda.contratoId === ob.id ? manda.planName : null) ?? (hoy && planDe(hoy, ob.planId)?.displayName))) ??
         ob.planId,
     )
   }

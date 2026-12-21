@@ -24,7 +24,7 @@ import prisma from '../../utils/prismaClient'
 import { utcTs, utcTsOrNull } from '../../utils/sqlDates'
 import { altaPendienteSql, concesionComercialSql, ventanaDeAccesoSql } from '../crm/clientFacts'
 import { REAL_VENUE_SQL } from '../crm/realVenueSql'
-import { estadosDelPlanPorLote, GRACIA_DIAS } from '../planesLibres/planQueManda'
+import { estadosDelPlanPorLote } from '../planesLibres/planQueManda'
 import { ServiceUnavailableError } from '../../errors/AppError'
 import { registroContableSql } from '../superadmin/registrosDelAlta'
 import { leerDefinicionGuardada, numeroDeLaVigente, ofertaRota } from './planOffer'
@@ -166,7 +166,6 @@ const tarjetaV2 = (now: Date) => Prisma.sql`SELECT c."planId", p."startsAt" FROM
 /** Codex b2-s1 r1 #7 y r2 #5: la sucursal `v` es una de las que tienen su plan v2 en cobro rechazado hoy. */
 const cobroRechazadoV2Sql = (ids: readonly string[]) => (ids.length ? Prisma.sql`v."id" = ANY(${[...ids]}::text[])` : Prisma.sql`FALSE`)
 
-const DIA_MS = 86_400_000
 /** Las candidatas se leen por cursor, de esta tanda; ninguna se queda fuera. */
 const TANDA_DE_CANDIDATAS = 500
 /** Cuántas candidatas decide el lector común en cada llamada al lote (sus lecturas son fijas, no una por sucursal). */
@@ -176,9 +175,9 @@ const TANDA_DEL_LOTE = 200
  * Codex b2-s1 r1 #7 y r2 #5 (B4: en lote y dentro de la transacción del informe): las sucursales con su plan v2 en cobro rechazado HOY
  * (`rechazadas`: lo que se le cobra en FALLO o REVISAR, sin pagar y en sus 3 días, como «Suscripciones» y «Tu plan») y las que no se
  * pudieron decidir con certeza (`ilegibles`). Lo decide el estado común (`estadosDelPlanPorLote`), no el aviso solo: un rechazo que ya
- * se resolvió (guardó otra tarjeta, quitó la suya) no cuenta. Sólo se pregunta por las candidatas: con la marca `conContratosNuevos`
- * y un aviso COBRO_FALLIDO de los últimos días o un apunte en FALLO o REVISAR. Si pagó después, ya «paga» (va antes). Una lectura que
- * falla deja a toda la tanda ilegible: nunca «sin cobro rechazado».
+ * se resolvió (guardó otra tarjeta, quitó la suya) no cuenta. Se pregunta por TODAS las sucursales con la marca `conContratosNuevos`
+ * de las organizaciones pedidas (sin preselección por señales), por tandas. Si pagó después, ya «paga» (va antes). Una lectura que falla
+ * deja ilegible sólo al negocio que la causa (el lote se aísla): nunca «sin cobro rechazado».
  */
 export async function estadoDeLasCandidatas(
   now: Date,
@@ -186,12 +185,9 @@ export async function estadoDeLasCandidatas(
   /** Codex código r1 #7: sólo las organizaciones registradas en estas ventanas (las de la página pedida); sin ellas, todas. */
   ventanas?: ReadonlyArray<{ desde: Date; hasta: Date | null }>,
 ): Promise<{ rechazadas: string[]; ilegibles: string[] }> {
-  // Codex b2-s1 r3 #5: el aviso se guarda con el DÍA LOCAL de su fin (medianoche UTC) y la gracia se mide en hora local. Desde el inicio
-  // del día UTC de hoy, menos la gracia y dos días, cubre ese día en cualquier zona. Es un superconjunto: el estado común decide.
-  // r3 #6: el apunte también por fecha (sólo cuenta si falló después del fin de una cobertura que sigue en su gracia, `esDeEsteCiclo`),
-  // así uno viejo que se quedó en FALLO no ocupa lugar.
-  const hoy = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
-  const desde = new Date(hoy - (GRACIA_DIAS + 2) * DIA_MS)
+  // Codex código r1 #3 (ronda 2): SIN preselección por señales (aviso o apunte recientes): una sucursal con la marca cuyo estado no se
+  // pudo leer, o con un rechazo que ningún aviso reciente delata, también debe pasar por el estado común (T3 del plan). Sólo se acota
+  // por las organizaciones de la página (`ventanas`) y se lee por tandas.
   const ids: string[] = []
   for (let cursor: string | null = null; ; ) {
     const tanda: { id: string }[] = await db.venue.findMany({
@@ -201,10 +197,6 @@ export async function estadoDeLasCandidatas(
         ...(ventanas
           ? { organization: { OR: ventanas.map(w => ({ createdAt: { gte: w.desde, ...(w.hasta ? { lt: w.hasta } : {}) } })) } }
           : {}),
-        OR: [
-          { avisosDelPlan: { some: { tipo: 'COBRO_FALLIDO', paraFecha: { gte: desde } } } },
-          { cobrosAlVencer: { some: { estado: { in: ['FALLO', 'REVISAR'] }, updatedAt: { gte: desde } } } },
-        ],
       },
       select: { id: true },
       orderBy: { id: 'asc' },
