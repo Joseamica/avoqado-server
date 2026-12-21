@@ -474,7 +474,7 @@ export interface PlanCancellationEmailData {
   /** When the plan actually ends (end of the paid period the venue already paid for). `null` = Stripe didn't say: the copy
    * then names the paid period instead of inventing a date. */
   accessUntil: Date | null
-  /** Tiene un cobro sin pagar: ya no se intenta cobrar, y lo que regresa el plan es pagarlo (no le sale «Reanudar»). */
+  /** Tiene un cobro sin pagar: ya no se intenta cobrar. Se queda si lo paga y después toca «Reanudar» (mientras debe, no le sale). */
   owes?: boolean
   /** CTA → «Plan y facturación», where «Reanudar» lives. */
   reactivateUrl: string
@@ -6292,8 +6292,8 @@ Equipo de Avoqado`
     const comoQuedarse = (marca: (texto: string) => string) =>
       data.owes
         ? en
-          ? `We won't try to charge the outstanding invoice again. Changed your mind? Before that date, under ${marca('Plan')}, tap ${marca('Update payment method')} and pay it.`
-          : `Ya no intentaremos cobrar la factura pendiente. ¿Cambiaste de opinión? Antes de esa fecha, en ${marca('Plan')}, toca ${marca('Actualizar método de pago')} y págala.`
+          ? `We won't try to charge the outstanding invoice again. Changed your mind? Before that date, under ${marca('Plan')}, tap ${marca('Update payment method')} and pay it; then tap ${marca('Resume')} to keep it renewing.`
+          : `Ya no intentaremos cobrar la factura pendiente. ¿Cambiaste de opinión? Antes de esa fecha, en ${marca('Plan')}, toca ${marca('Actualizar método de pago')} y págala; después toca ${marca('Reanudar')} para que se siga renovando.`
         : en
           ? `Changed your mind? Before that date, under ${marca('Plan')}, tap ${marca('Resume')}.`
           : `¿Cambiaste de opinión? Antes de esa fecha, en ${marca('Plan')}, toca ${marca('Reanudar')}.`

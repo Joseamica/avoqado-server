@@ -22,6 +22,7 @@ import {
   setSubscriptionCancelAtPeriodEnd,
   applySubscriptionCoupon,
   pauseSubscriptionCollection,
+  asegurarElCorteDeLaDeuda,
   reintentarLaDeudaSola,
 } from '../stripe.service'
 import { logAction } from './activity-log.service'
@@ -845,7 +846,7 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
     async tx => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`plan-cancel-intent:${venueId}`}, 0))::text`
       let wasCanceling = false
-      let debe = false
+      let debe = !!vf.gracePeriodEndsAt // si Stripe no contesta la lectura, lo que dice la fila
       let currentPeriodEnd: Date | null = null
       try {
         const prior = await retrievePlanSubscription(subscriptionId)
@@ -863,12 +864,13 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
       if (cancel && wasCanceling) return { changed: false as const }
       // Cancelar debiendo: Stripe ya no intenta cobrar lo pendiente (y al arrepentirse, vuelve a intentarlo). Va antes: si falla, no
       // cambió nada y se puede repetir.
+      const corte = debe && cancel ? await asegurarElCorteDeLaDeuda(vf.id) : null
       if (debe) await reintentarLaDeudaSola(subscriptionId, !cancel)
       // The owner's reason rides in the SAME Stripe update as cancel_at_period_end (never on a reactivation).
       const details = cancel ? toStripeCancellationDetails(input) : undefined
       if (details) await setSubscriptionCancelAtPeriodEnd(subscriptionId, cancel, details)
       else await setSubscriptionCancelAtPeriodEnd(subscriptionId, cancel)
-      return { changed: true as const, wasCanceling, debe, currentPeriodEnd }
+      return { changed: true as const, wasCanceling, debe, corte, currentPeriodEnd }
     },
     // Two Stripe calls run inside: Prisma's 5 s default is too tight. The waiter gives up after 15 s, never hangs.
     { maxWait: 15_000, timeout: 30_000 },
@@ -877,7 +879,7 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
     logger.info('setCancelIntent: plan already ends at period end; returning current state', { venueId, purpose: input.purpose ?? null })
     return getPlanState(venueId, { degradar: true })
   }
-  const { wasCanceling, debe, currentPeriodEnd } = step
+  const { wasCanceling, debe, corte, currentPeriodEnd } = step
 
   logAction({
     venueId,
@@ -897,10 +899,9 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
   // (idempotent: a re-cancel where the sub was already canceling does not re-send).
   // Non-blocking by contract (sendCancellationEmail never throws).
   // A quien ya no tiene acceso (suspendido o vencida su gracia) no: el correo dice «Conservarás el acceso completo».
-  if (cancel && !wasCanceling && daAcceso(vf, new Date())) {
+  if (cancel && !wasCanceling && daAcceso(corte ? { ...vf, endDate: corte } : vf, new Date())) {
     // Debiendo, el periodo de Stripe no está pagado: conserva el plan hasta el fin de su gracia.
-    const gracia = vf.gracePeriodEndsAt && vf.gracePeriodEndsAt > new Date() ? vf.gracePeriodEndsAt : null
-    await sendCancellationEmail(venueId, vf.stripeSubscriptionId, debe ? gracia : currentPeriodEnd, debe)
+    await sendCancellationEmail(venueId, vf.stripeSubscriptionId, debe ? corte : currentPeriodEnd, debe)
   }
 
   // La acción ya se hizo: el estado sólo se muestra (ola 12).

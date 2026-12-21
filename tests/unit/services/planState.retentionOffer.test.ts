@@ -24,6 +24,7 @@ jest.mock('@/services/access/basePlan.service', () => {
 })
 
 const mockReintentarLaDeudaSola = jest.fn()
+const mockAsegurarElCorte = jest.fn()
 const mockApplySubscriptionCoupon = jest.fn()
 const mockPauseSubscriptionCollection = jest.fn()
 const mockRetrievePlanSubscription = jest.fn()
@@ -35,6 +36,7 @@ jest.mock('@/services/stripe.service', () => ({
   retrievePlanSubscription: (...a: any[]) => mockRetrievePlanSubscription(...a),
   setSubscriptionCancelAtPeriodEnd: (...a: any[]) => mockSetSubscriptionCancelAtPeriodEnd(...a),
   reintentarLaDeudaSola: (...a: any[]) => mockReintentarLaDeudaSola(...a),
+  asegurarElCorteDeLaDeuda: (...a: any[]) => mockAsegurarElCorte(...a),
 }))
 
 // Email + notification: applyRetentionOffer doesn't email, but planState.service imports them
@@ -234,7 +236,9 @@ describe('cancelar debiendo un cobro', () => {
       ownerName: 'Ana',
     })
     mockSetSubscriptionCancelAtPeriodEnd.mockResolvedValue({ id: SUB_ID })
-    mockReintentarLaDeudaSola.mockResolvedValue(undefined)
+    mockReintentarLaDeudaSola.mockReset().mockResolvedValue(undefined)
+    mockAsegurarElCorte.mockReset().mockResolvedValue(MANANA)
+    ;(emailService.sendPlanCancellationEmail as jest.Mock).mockClear()
     mockRetrievePlanSubscription.mockResolvedValue(subSummary({ status: 'past_due' }))
     prismaMock.venueFeature.findMany.mockResolvedValue([{ ...planProFeature, endDate: MANANA, gracePeriodEndsAt: MANANA }])
   })
@@ -246,6 +250,24 @@ describe('cancelar debiendo un cobro', () => {
       mockSetSubscriptionCancelAtPeriodEnd.mock.invocationCallOrder[0],
     )
     expect((emailService.sendPlanCancellationEmail as jest.Mock).mock.calls[0][1]).toMatchObject({ accessUntil: MANANA, owes: true })
+  })
+
+  it('🔴 Codex cobranza r2 #1: sin vencimiento, primero se lo pone; con la gracia ya vencida no sale «Conservarás el acceso»', async () => {
+    prismaMock.venueFeature.findMany.mockResolvedValue([{ ...planProFeature, endDate: null, gracePeriodEndsAt: null }])
+    await cancelPlan(VENUE_ID)
+    expect(mockAsegurarElCorte).toHaveBeenCalledWith(planProFeature.id)
+    expect(mockAsegurarElCorte.mock.invocationCallOrder[0]).toBeLessThan(mockReintentarLaDeudaSola.mock.invocationCallOrder[0])
+    expect((emailService.sendPlanCancellationEmail as jest.Mock).mock.calls[0][1].accessUntil).toEqual(MANANA)
+    ;(emailService.sendPlanCancellationEmail as jest.Mock).mockClear()
+    mockAsegurarElCorte.mockResolvedValue(new Date(Date.now() - DAY_MS))
+    await cancelPlan(VENUE_ID)
+    expect(emailService.sendPlanCancellationEmail).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex cobranza r2 #3: Stripe no contesta la lectura → manda lo que dice la fila: también se detiene el cobro', async () => {
+    mockRetrievePlanSubscription.mockRejectedValue(new Error('Stripe 503'))
+    await cancelPlan(VENUE_ID)
+    expect(mockReintentarLaDeudaSola).toHaveBeenCalledWith(SUB_ID, false)
   })
 
   it('si Stripe no contesta eso, no se programa nada: se puede repetir', async () => {

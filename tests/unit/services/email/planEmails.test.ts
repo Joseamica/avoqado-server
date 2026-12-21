@@ -461,17 +461,15 @@ describe('Subscription lifecycle plan emails', () => {
       expect(en.text).toContain('until the end of the period you already paid for')
     })
 
-    it('🔴 debe un cobro: dice que ya no se intenta y que pagarlo lo regresa; nunca «Reanudar», que no le sale (es y en)', async () => {
+    it('🔴 debe un cobro: dice que ya no se intenta, que lo pague y que después toque «Reanudar» (es y en)', async () => {
       const debe = { ...base, owes: true, accessUntil: new Date('2026-12-24T12:00:00Z') }
       await emailService.sendPlanCancellationEmail('a@x.com', { ...debe, locale: 'es' })
       await emailService.sendPlanCancellationEmail('a@x.com', { ...debe, locale: 'en' })
       const [es, en] = spy.mock.calls.map(call => call[0])
       expect(es.text).toContain('Ya no intentaremos cobrar la factura pendiente.')
-      expect(es.text).toContain('toca Actualizar método de pago y págala')
+      expect(es.text).toContain('toca Actualizar método de pago y págala; después toca Reanudar')
       expect(es.html).toContain('<strong>Actualizar método de pago</strong>')
-      expect(`${es.html}${es.text}`).not.toContain('Reanudar')
-      expect(en.text).toContain('tap Update payment method and pay it')
-      expect(`${en.html}${en.text}`).not.toContain('Resume')
+      expect(en.text).toContain('tap Update payment method and pay it; then tap Resume')
     })
 
     it('🔴 no regala nada (founder, 21-dic): ni porcentaje ni código; dice cómo quedarse (es y en)', async () => {

@@ -195,7 +195,7 @@
     {
       "ruta": "Problema: Predeterminado cambia también la de las suscripciones",
       "archivo": "avoqado-server/src/services/stripe.service.ts",
-      "linea": 2652
+      "linea": 2654
     },
     {
       "ruta": "Problema: la del cliente va en invoice_settings",
@@ -225,12 +225,12 @@
     {
       "ruta": "Problema: la tarjeta con la que paga se queda para el plan",
       "archivo": "avoqado-server/src/services/stripe.service.ts",
-      "linea": 2816
+      "linea": 2848
     },
     {
       "ruta": "Problema: 7 días de gracia, 4 tras una prueba",
       "archivo": "avoqado-server/src/services/stripe.service.ts",
-      "linea": 2687
+      "linea": 2719
     },
     {
       "ruta": "Problema: 7 días suspendido y se cancela",

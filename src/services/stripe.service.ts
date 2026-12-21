@@ -2649,6 +2649,8 @@ export async function setDefaultPaymentMethod(customerId: string, paymentMethodI
  * 21-dic-2026). Sin esto «Reintentar Pago» y la renovación seguían cobrando la anterior, que la suscripción trae como propia.
  */
 export async function cobrarConLaPredeterminada(subscriptionId: string): Promise<void> {
+  // La fila conserva el id de una suscripción ya terminada, y a ésa Stripe no le deja cambiar la tarjeta.
+  if ((await suscripcionPuedeCobrar(subscriptionId)) === 'NO') return
   await stripe.subscriptions.update(subscriptionId, { default_payment_method: '' })
 }
 
@@ -2660,6 +2662,36 @@ export async function reintentarLaDeudaSola(subscriptionId: string, reintentar: 
   for await (const factura of stripe.invoices.list({ subscription: subscriptionId, status: 'open', limit: 100 })) {
     await stripe.invoices.update(factura.id, { auto_advance: reintentar })
   }
+}
+
+/**
+ * La dueña cancela debiendo y Stripe deja de reintentar: ya no habrá un 4.º intento que le corte el plan. Si la fila no trae vencimiento (el
+ * cobro falló antes del 21-dic-2026, o se perdió su primer aviso), se le pone el fin de su gracia; sin gracia, 7 días desde hoy.
+ * Devuelve hasta cuándo conserva el plan; `null` si ya está suspendido.
+ */
+export async function asegurarElCorteDeLaDeuda(venueFeatureId: string): Promise<Date | null> {
+  const fila = await prisma.venueFeature.findUnique({
+    where: { id: venueFeatureId },
+    select: {
+      venueId: true,
+      active: true,
+      suspendedAt: true,
+      endDate: true,
+      gracePeriodEndsAt: true,
+      feature: { select: { code: true } },
+      venue: { select: { conContratosNuevos: true } },
+    },
+  })
+  if (!fila?.active || fila.suspendedAt) return null
+  if (fila.endDate) return fila.endDate
+  const fin = fila.gracePeriodEndsAt ?? addDays(new Date(), DIAS_DE_GRACIA.RECURRENTE)
+  await escribirLaCobranza(venueConMarca(fila), db =>
+    db.venueFeature.updateMany({
+      where: { id: venueFeatureId, active: true, suspendedAt: null, endDate: null },
+      data: { endDate: fin, gracePeriodEndsAt: fin },
+    }),
+  )
+  return fin
 }
 
 /**
@@ -3084,6 +3116,9 @@ export async function handlePaymentFailure(
       // Payment failed emails, sólo mientras conserva el plan: Stripe vuelve a intentar el día 8 y a quien ya se le suspendió le decía
       // «si el próximo intento también falla, tu suscripción será cancelada».
       if (attemptCount > 1 && !daAcceso({ ...venueFeature, ...updateData }, now)) break
+      // Canceló debiendo y le rechazaron un pago a mano (lo vio en la pantalla; Stripe no sube el contador): «intentaremos cobrar
+      // nuevamente» ya no es cierto. El primer aviso de cada intento sí sale: sin tarjeta, `auto_advance` también viene apagado.
+      if (factura?.auto_advance === false && venueFeature.paymentFailureCount >= attemptCount) break
       try {
         if (!invoiceData) {
           logger.warn('⚠️ Invoice data not provided, skipping payment failed email', {

@@ -40,6 +40,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { prismaMock } from '../../__helpers__/setup'
 import {
   anularLoQueQuedoSinPagar,
+  asegurarElCorteDeLaDeuda,
   cobrarConLaPredeterminada,
   createCustomerPortalSession,
   handlePaymentFailure,
@@ -250,6 +251,18 @@ describe('primer fallo: la gracia se ancla a la factura que falló', () => {
     expect(datos()).toMatchObject({ gracePeriodEndsAt: fin, endDate: fin, paymentFailureCount: intento })
   })
 
+  it.each([
+    ['canceló debiendo y le rechazan un pago a mano → no sale «intentaremos cobrar nuevamente»', 1, 0],
+    ['primer aviso de quien no tiene tarjeta (Stripe tampoco reintenta) → sí se le avisa', 0, 1],
+  ])('🔴 Codex cobranza r2 #5: %s', async (_caso, yaContados, correos) => {
+    mockInvoicesRetrieve.mockResolvedValue(factura({ auto_advance: false }))
+    prismaMock.venueFeature.findFirst.mockResolvedValue(
+      fila({ paymentFailureCount: yaContados, gracePeriodEndsAt: new Date(Date.now() + DIA) }) as never,
+    )
+    await handlePaymentFailure('sub_1', 1, INVOICE)
+    expect(emailService.sendPaymentFailedEmail).toHaveBeenCalledTimes(correos)
+  })
+
   it('🔴 un segundo aviso atrasado, con la factura ya pagada → ni escribe ni manda correo', async () => {
     mockInvoicesRetrieve.mockResolvedValue(factura({ status: 'paid' }))
     await handlePaymentFailure('sub_1', 2, INVOICE)
@@ -373,6 +386,12 @@ describe('la tarjeta con la que paga se queda para el plan', () => {
     await cobrarConLaPredeterminada('sub_1')
     expect(mockSubUpdate.mock.calls).toEqual([['sub_1', { default_payment_method: '' }]])
   })
+
+  it('🔴 Codex cobranza r2 #2: su plan ya terminó en Stripe → no se toca (Stripe lo rechazaría y el botón fallaría)', async () => {
+    mockSubRetrieve.mockResolvedValue({ id: 'sub_1', status: 'canceled', items: { data: [] } })
+    await cobrarConLaPredeterminada('sub_1')
+    expect(mockSubUpdate).not.toHaveBeenCalled()
+  })
 })
 
 describe('suspenderPorGraciaVencida — nadie usa el plan sin pagarlo, sin esperar al 4.º intento', () => {
@@ -428,6 +447,47 @@ describe('suspenderPorGraciaVencida — nadie usa el plan sin pagarlo, sin esper
     con(vencida())
     mockSubRetrieve.mockRejectedValue(new Error('Stripe 503'))
     await expect(suspenderPorGraciaVencida('vf1')).rejects.toThrow('Stripe 503')
+    expect(prismaMock.venueFeature.updateMany).not.toHaveBeenCalled()
+  })
+})
+
+// Codex cobranza r2 #1: cancelar apaga los reintentos de Stripe, así que el 4.º (el que cortaba el plan sin vencimiento) ya no llega.
+describe('asegurarElCorteDeLaDeuda', () => {
+  const MANANA = new Date(Date.now() + DIA)
+  const con = (over: Record<string, unknown>) =>
+    prismaMock.venueFeature.findUnique.mockResolvedValue({
+      venueId: 'v1',
+      active: true,
+      suspendedAt: null,
+      endDate: null,
+      gracePeriodEndsAt: null,
+      feature: { code: 'PLAN_PRO' },
+      venue: { conContratosNuevos: false },
+      ...over,
+    } as never)
+
+  it('🔴 sin vencimiento pero con gracia (falló antes del cambio) → vence con su gracia', async () => {
+    con({ gracePeriodEndsAt: MANANA })
+    await expect(asegurarElCorteDeLaDeuda('vf_1')).resolves.toEqual(MANANA)
+    expect(prismaMock.venueFeature.updateMany).toHaveBeenCalledWith({
+      where: { id: 'vf_1', active: true, suspendedAt: null, endDate: null },
+      data: { endDate: MANANA, gracePeriodEndsAt: MANANA },
+    })
+  })
+
+  it('🔴 se perdió el primer aviso: ni gracia ni vencimiento → 7 días desde hoy, nunca sin fecha', async () => {
+    con({})
+    const fin = await asegurarElCorteDeLaDeuda('vf_1')
+    expect(Math.round((fin!.getTime() - Date.now()) / DIA)).toBe(7)
+    expect(prismaMock.venueFeature.updateMany).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['ya tiene vencimiento', { endDate: MANANA }, MANANA],
+    ['ya está suspendido', { active: false, suspendedAt: new Date() }, null],
+  ])('%s → no se escribe nada', async (_caso, over, esperado) => {
+    con(over)
+    await expect(asegurarElCorteDeLaDeuda('vf_1')).resolves.toEqual(esperado)
     expect(prismaMock.venueFeature.updateMany).not.toHaveBeenCalled()
   })
 })
