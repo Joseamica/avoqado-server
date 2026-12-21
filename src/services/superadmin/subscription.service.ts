@@ -83,10 +83,18 @@ export function buildOverviewCounts(rows: SuperadminVenueSubscription[]): Subscr
   return counts
 }
 
-type ListParams = { state?: SubscriptionState; q?: string; page: number; pageSize: number }
+export type SubscriptionSort = 'plan' | 'state' | 'mrr' | 'renewal'
+type ListParams = {
+  state?: SubscriptionState[]
+  q?: string
+  sort?: SubscriptionSort
+  dir?: 'asc' | 'desc'
+  page: number
+  pageSize: number
+}
 const PLAN_PRO_FEATURE_CODE = 'PLAN_PRO' as const
 
-/** A single venue row as loaded by {@link loadVenueSubscriptions}: its PLAN_PRO VenueFeature (if any) + owner staff. */
+/** A single venue row as loaded with {@link VENUE_SUBSCRIPTION_SELECT}: its PLAN_PRO VenueFeature (if any) + owner staff. */
 type VenueSubscriptionRow = {
   id: string
   name: string
@@ -272,15 +280,54 @@ const VENUE_SUBSCRIPTION_SELECT = {
   },
 } satisfies Prisma.VenueSelect
 
-/** Shared loader: every venue + its single PLAN_PRO VenueFeature (if any) + owner staff. Tenant scope = superadmin (all venues). */
-async function loadVenueSubscriptions(q?: string): Promise<SuperadminVenueSubscription[]> {
+/** Las sucursales con algo que mostrar de su plan: una fila de plan (vigente o no) o la marca de contratos nuevos. */
+const CON_PLAN = {
+  OR: [{ features: { some: { feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } } } }, { conContratosNuevos: true }],
+} satisfies Prisma.VenueWhereInput
+
+const buscar = (q?: string): Prisma.VenueWhereInput =>
+  q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { slug: { contains: q, mode: 'insensitive' } }] } : {}
+
+/** Cuántas filas se mapean a la vez: cada una con suscripción clásica lee Stripe. */
+const FILAS_A_LA_VEZ = 20
+
+/**
+ * Las sucursales con plan, todas: su estado y su ingreso salen de Stripe, así que no se pueden filtrar ni ordenar en la base. El resto
+ * (`NOT CON_PLAN`, la mayoría) siempre es «Sin plan» en $0 y se cuenta y pagina en la base, sin leerlo entero.
+ * ponytail: crece con los negocios que tienen plan, no con el parque; si algún día son cientos, guardar el estado de Stripe en la base.
+ */
+async function cargarConPlan(q?: string): Promise<SuperadminVenueSubscription[]> {
   const venues = (await prisma.venue.findMany({
-    where: q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { slug: { contains: q, mode: 'insensitive' } }] } : undefined,
+    where: { AND: [buscar(q), CON_PLAN] },
     select: VENUE_SUBSCRIPTION_SELECT,
-    orderBy: { name: 'asc' },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }],
   })) as unknown as VenueSubscriptionRow[]
   const nuevos = await planesNuevosDe(venues)
-  return Promise.all(venues.map(v => mapVenueSubscription(v, nuevos.get(v.id))))
+  const filas: SuperadminVenueSubscription[] = []
+  for (let i = 0; i < venues.length; i += FILAS_A_LA_VEZ) {
+    filas.push(...(await Promise.all(venues.slice(i, i + FILAS_A_LA_VEZ).map(v => mapVenueSubscription(v, nuevos.get(v.id))))))
+  }
+  return filas
+}
+
+const VALOR_DE_ORDEN: Record<SubscriptionSort, (r: SuperadminVenueSubscription) => string | number | null> = {
+  plan: r => r.planV2?.planName ?? r.planTier,
+  state: r => r.state,
+  mrr: r => r.mrr,
+  renewal: r => r.currentPeriodEnd ?? r.trialEndsAt,
+}
+
+/** Sin valor, al final en los dos sentidos; los empates conservan el orden por nombre en que llegan (`sort` es estable). */
+function ordenar(filas: SuperadminVenueSubscription[], sort: SubscriptionSort, dir: 'asc' | 'desc'): SuperadminVenueSubscription[] {
+  const valor = VALOR_DE_ORDEN[sort]
+  const signo = dir === 'asc' ? 1 : -1
+  return [...filas].sort((a, b) => {
+    const [x, y] = [valor(a), valor(b)]
+    if (x === y) return 0
+    if (x === null) return 1
+    if (y === null) return -1
+    return x < y ? -signo : signo
+  })
 }
 
 /**
@@ -311,20 +358,42 @@ export async function getVenueSubscription(venueId: string): Promise<SuperadminV
   return mapVenueSubscription(venue, nuevo)
 }
 
-/** Paginated, state-filterable per-venue subscription list. */
+/**
+ * «Suscripciones» del SUPERADMIN: busca (nombre o slug), filtra por estados, ordena y pagina. Primero las sucursales con plan, en el
+ * orden pedido; después las que no tienen, por nombre. `total` cuenta todo lo que coincide.
+ */
 export async function getSubscriptionsForSuperadmin(
   params: ListParams,
 ): Promise<{ items: SuperadminVenueSubscription[]; total: number; page: number; pageSize: number }> {
-  const all = await loadVenueSubscriptions(params.q)
-  const filtered = params.state ? all.filter(r => r.state === params.state) : all
-  const start = (params.page - 1) * params.pageSize
-  return { items: filtered.slice(start, start + params.pageSize), total: filtered.length, page: params.page, pageSize: params.pageSize }
+  const { state, q, sort = 'mrr', dir = 'desc', page, pageSize } = params
+  const todas = await cargarConPlan(q)
+  const conPlan = ordenar(state?.length ? todas.filter(r => state.includes(r.state)) : todas, sort, dir)
+
+  const where = { AND: [buscar(q), { NOT: CON_PLAN }] } satisfies Prisma.VenueWhereInput
+  const sinPlan = !state?.length || state.includes('none') ? await prisma.venue.count({ where }) : 0
+
+  const start = (page - 1) * pageSize
+  const items = conPlan.slice(start, start + pageSize)
+  const saltar = Math.max(0, start - conPlan.length)
+  if (items.length < pageSize && saltar < sinPlan) {
+    const venues = (await prisma.venue.findMany({
+      where,
+      select: VENUE_SUBSCRIPTION_SELECT,
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      skip: saltar,
+      take: pageSize - items.length,
+    })) as unknown as VenueSubscriptionRow[]
+    items.push(...(await Promise.all(venues.map(v => mapVenueSubscription(v)))))
+  }
+  return { items, total: conPlan.length + sinPlan, page, pageSize }
 }
 
 /** Fleet-wide aggregate: counts by state, total monthly-normalized MRR, trials ending in the next 7 days. */
 export async function getSubscriptionOverview(): Promise<SubscriptionOverview> {
-  const all = await loadVenueSubscriptions()
+  const [all, sinPlan] = await Promise.all([cargarConPlan(), prisma.venue.count({ where: { NOT: CON_PLAN } })])
   const counts = buildOverviewCounts(all)
+  counts.none += sinPlan
+  counts.total += sinPlan
   const total = Math.round(all.reduce((sum, r) => sum + r.mrr, 0) * 100) / 100
   const now = Date.now()
   const sevenDays = now + 7 * 86400_000
