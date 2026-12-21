@@ -2685,7 +2685,8 @@ export async function asegurarElCorteDeLaDeuda(venueFeatureId: string): Promise<
     },
   })
   if (!fila?.active || fila.suspendedAt) return null
-  if (fila.endDate) return fila.endDate
+  // Vencida y sin gracia: es el fin de su prueba, no el de la deuda; el aviso del primer cobro sigue en camino.
+  if (fila.endDate && (fila.gracePeriodEndsAt || fila.endDate > new Date())) return fila.endDate
   let fin = fila.gracePeriodEndsAt
   if (!fin) {
     const [factura] = (await stripe.invoices.list({ subscription: fila.stripeSubscriptionId!, status: 'open', limit: 1 })).data
@@ -2695,7 +2696,7 @@ export async function asegurarElCorteDeLaDeuda(venueFeatureId: string): Promise<
   }
   await escribirLaCobranza(venueConMarca(fila), db =>
     db.venueFeature.updateMany({
-      where: { id: venueFeatureId, active: true, suspendedAt: null, endDate: null },
+      where: { id: venueFeatureId, active: true, suspendedAt: null, endDate: fila.endDate },
       // El intento cuenta: si su aviso llega después, ya no promete «intentaremos cobrar nuevamente».
       data: { endDate: fin, gracePeriodEndsAt: fin, paymentFailureCount: fila.paymentFailureCount || 1 },
     }),

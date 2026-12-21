@@ -225,12 +225,12 @@
     {
       "ruta": "Problema: la tarjeta con la que paga se queda para el plan",
       "archivo": "avoqado-server/src/services/stripe.service.ts",
-      "linea": 2857
+      "linea": 2858
     },
     {
       "ruta": "Problema: 7 días de gracia, 4 tras una prueba",
       "archivo": "avoqado-server/src/services/stripe.service.ts",
-      "linea": 2728
+      "linea": 2729
     },
     {
       "ruta": "Problema: 7 días suspendido y se cancela",

@@ -479,17 +479,22 @@ describe('asegurarElCorteDeLaDeuda', () => {
 
   // Codex cobranza r3 #1: contar desde hoy prometía otra fecha que la del aviso, y al pagar no se quitaba (se compara con la factura).
   it.each([
-    ['ya pagaba', [{ amount_paid: 169900 }], 7],
-    ['viene de una prueba', [{ amount_paid: 0 }], 4],
-  ])('🔴 cancela antes de que llegue el aviso del rechazo, %s → la MISMA fecha que pondría el aviso', async (_caso, pagadasAntes, dias) => {
-    con({})
-    mockInvoicesList.mockImplementation(async (q: { status: string }) =>
-      q.status === 'open' ? { data: [factura()] } : { data: pagadasAntes, has_more: false },
-    )
-    const fin = new Date(FINALIZADA.getTime() + dias * DIA)
-    await expect(asegurarElCorteDeLaDeuda('vf_1')).resolves.toEqual(fin)
-    expect(datos()).toEqual({ endDate: fin, gracePeriodEndsAt: fin, paymentFailureCount: 1 })
-  })
+    ['ya pagaba', [{ amount_paid: 169900 }], 7, null],
+    // Codex cobranza r4 #1: la fila todavía trae el vencimiento de la PRUEBA.
+    ['se le acabó la prueba', [{ amount_paid: 0 }], 4, new Date(Date.now() - 3_600_000)],
+  ])(
+    '🔴 cancela antes de que llegue el aviso del rechazo, %s → la MISMA fecha que pondría el aviso',
+    async (_caso, pagadasAntes, dias, endDate) => {
+      con({ endDate })
+      mockInvoicesList.mockImplementation(async (q: { status: string }) =>
+        q.status === 'open' ? { data: [factura()] } : { data: pagadasAntes, has_more: false },
+      )
+      const fin = new Date(FINALIZADA.getTime() + dias * DIA)
+      await expect(asegurarElCorteDeLaDeuda('vf_1')).resolves.toEqual(fin)
+      expect(datos()).toEqual({ endDate: fin, gracePeriodEndsAt: fin, paymentFailureCount: 1 })
+      expect(prismaMock.venueFeature.updateMany.mock.calls[0][0]!.where).toMatchObject({ id: 'vf_1', endDate })
+    },
+  )
 
   it('la acaba de pagar en otra pestaña (ya no hay factura abierta) → no se le pone fecha de corte', async () => {
     con({})
