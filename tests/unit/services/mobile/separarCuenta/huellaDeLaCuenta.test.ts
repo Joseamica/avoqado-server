@@ -223,6 +223,15 @@ describe('las columnas que cuentan están clasificadas una por una (nadie se cue
     expect([...cuentan, ...noCuentan].sort()).toEqual([...escalares].sort())
   })
 
+  it.each(['OrderDiscount', 'OrderServiceCharge', 'CouponRedemption'])(
+    '%s no tiene updatedAt ni version (entra a la huella con todas sus columnas)',
+    modelo => {
+      const columnas = Prisma.dmmf.datamodel.models.find(m => m.name === modelo)!.fields.map(f => f.name)
+      expect(columnas).not.toContain('updatedAt')
+      expect(columnas).not.toContain('version')
+    },
+  )
+
   it('updatedAt, version y las notas de cocina están fuera', () => {
     expect(COLUMNAS_QUE_NO_CUENTAN.cuenta).toEqual(expect.arrayContaining(['updatedAt', 'version']))
     expect(COLUMNAS_QUE_NO_CUENTAN.renglon).toEqual(expect.arrayContaining(['updatedAt', 'notes']))
@@ -290,5 +299,11 @@ describe('huellaDeLaCuentaEnTx: lee con tope y llama a la misma huella', () => {
     const tx = txFalsa()
     tx.orderItem.findMany.mockResolvedValue(Array.from({ length: 2001 }, (_, i) => renglon(`it${i}`, 'x', '1', i)))
     await expect(huellaDeLaCuentaEnTx(tx as never, 'ord1')).rejects.toThrow(/demasiado grande/)
+  })
+
+  it('el tope es un rechazo de negocio con su código (400), no un error interno', async () => {
+    const tx = txFalsa()
+    tx.orderDiscount.findMany.mockResolvedValue(Array.from({ length: 2001 }, () => ({})))
+    await expect(huellaDeLaCuentaEnTx(tx as never, 'ord1')).rejects.toMatchObject({ statusCode: 400, code: 'CUENTA_DEMASIADO_GRANDE' })
   })
 })

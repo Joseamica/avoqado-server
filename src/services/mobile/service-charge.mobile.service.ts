@@ -406,8 +406,10 @@ export async function syncAutomaticServiceChargesInTransaction(
       }
       // ON CONFLICT preserves manual rows and never aborts the caller's tx.
       changed = created.count > 0 || changed
-    } else if (!qualifies && existing?.isAutomatic) {
+    } else if (!qualifies && existing?.isAutomatic && !existing.aplicacionId) {
       // Bajaron los comensales: el cargo automático deja de corresponder.
+      // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+      // La parte de un cargo ya separado (con `aplicacionId`) son centavos fijos de sus productos: los comensales ya no la quitan.
       await tx.orderServiceCharge.delete({ where: { id: existing.id } })
       if (capture) capture.deletedIds.push(existing.id)
       changed = true

@@ -140,6 +140,11 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
     clase: 'ESCRIBE',
     marcas: [HISTORICO, 'nuevoRepartoDeCuenta(', 'recalculateOrderTotals('],
   },
+  // T-S (hz:cf2c4372:D4): separar parte cada descuento de cuenta por producto; la parte que se va nace como copia de la fila.
+  'src/services/mobile/order.mobile.service.ts#splitOrderItemsInTransaction': {
+    clase: 'ESCRIBE',
+    marcas: ['partirDescuento(', 'recalculateOrderTotals('],
+  },
   // B2c T3 (R7-1): conserva el resto histórico de la cabecera antes de quitar la fila (el recálculo es Σ filas).
   'src/services/mobile/order.mobile.service.ts#removeOrderDiscountInTransaction': {
     clase: 'QUITA',
@@ -589,8 +594,8 @@ const MUTADORES_DE_RENGLONES: Record<string, Mutador> = {
   },
   'src/services/mobile/order.mobile.service.ts#splitOrderItemsInTransaction': {
     clase: 'SINCRONIZA',
-    marcas: [GUARDA, RECALC, 'Quita los descuentos'],
-    nota: 'la guarda exige una cuenta sin descuentos; las dos se recalculan',
+    marcas: [GUARDA, RECALC, 'QUITA_LOS_DESCUENTOS_PARA_SEPARAR', 'partirDescuento(', 'exigirQueLaSeparacionCuadre('],
+    nota: 'T-S: los descuentos de cuenta se parten por producto (lo demás se rechaza); las dos se recalculan y la invariante cuadra',
   },
   'src/services/mobile/order.mobile.service.ts#splitOrderBySeatInTransaction': {
     clase: 'SINCRONIZA',

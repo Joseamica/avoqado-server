@@ -17,6 +17,7 @@ import { NextFunction, Request, Response } from 'express'
 import { customerAttributionActor } from '../../middlewares/customerAttribution.middleware'
 import logger from '../../config/logger'
 import * as orderMobileService from '../../services/mobile/order.mobile.service'
+import { leerLlaveDeSeparar } from '../../services/mobile/separarCuenta/desenlaceDeLaLlave'
 import { esperadoDeAnular, esperadoDeUnir } from '../../services/shared/lugarEsperado'
 import { liberarLlaveDePagarDespues } from '../../services/mobile/pagarDespuesLlave'
 import * as orderTpvService from '../../services/tpv/order.tpv.service'
@@ -1595,22 +1596,31 @@ export const splitOrder = async (req: Request, res: Response, next: NextFunction
   try {
     const { venueId, orderId } = req.params
     const { itemIds } = req.body || {}
+    // T-S (hz:cf2c4372:D4): la llave del aparato (el id local de la cuenta nueva), opcional para las apps viejas.
+    const newLocalOrderId = leerLlaveDeSeparar(req.body?.newLocalOrderId)
     const staffId = (req as any).authContext?.userId as string | undefined
     const operation = parseHttpOperation(req.body)
     if (!operation) {
-      const result = await orderMobileService.splitOrderItems(venueId, orderId, itemIds, staffId)
+      const result = await orderMobileService.splitOrderItems(venueId, orderId, itemIds, staffId, { newLocalOrderId })
       return res.json({ success: true, data: result })
     }
     if (!staffId) throw new UnauthorizedError('Autenticación requerida')
-    const parsed = manifestSchema.safeParse({ action: 'splitOrder', refs: { orderId }, payload: { itemIds } })
+    const parsed = manifestSchema.safeParse({
+      action: 'splitOrder',
+      refs: { orderId },
+      payload: { itemIds, ...(newLocalOrderId ? { newLocalOrderId } : {}) },
+    })
     if (!parsed.success || parsed.data.action !== 'splitOrder')
       throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
     const manifest = parsed.data
     const reply = await executeHttpOperation({ venueId, actorId: staffId, operation, manifest }, async tx => {
-      const r = await orderMobileService.splitOrderItemsInTransaction(tx, venueId, orderId, manifest.payload.itemIds, staffId, true)
+      const r = await orderMobileService.splitOrderItemsInTransaction(tx, venueId, orderId, manifest.payload.itemIds, staffId, true, {
+        newLocalOrderId: manifest.payload.newLocalOrderId,
+      })
       const auditData = { newOrderId: r.newOrder.id, newOrderNumber: r.newOrder.orderNumber, items: r.movedCount }
       return {
-        audit: auditData,
+        // Una llave ya aplicada devuelve lo que pasó: sin auditoría, no se audita ni se avisa otra vez.
+        audit: r.repetida ? undefined : auditData,
         response: {
           status: 200,
           body: {
@@ -1630,7 +1640,7 @@ export const splitOrder = async (req: Request, res: Response, next: NextFunction
       }
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
+    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow && auditData) {
       void logAction({ action: 'ORDER_SPLIT', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
       avisarQueCambioLaCuenta(venueId, orderId)
     }

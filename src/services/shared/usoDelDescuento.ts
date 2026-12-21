@@ -71,7 +71,7 @@ type FilaDelContador = { id: string; name: string; currentUses: number; maxTotal
 type Camino = 'mesa' | 'mostrador'
 
 /** Las filas `Discount`, tomadas en UNA pasada por id ascendente (`FOR NO KEY UPDATE`, el modo del UPDATE del contador). */
-async function tomarFilas(tx: TxConReintento, venueId: string, ids: string[]): Promise<FilaDelContador[]> {
+export async function tomarFilas(tx: TxConReintento, venueId: string, ids: string[]): Promise<FilaDelContador[]> {
   if (ids.length === 0) return []
   const filas = await tx.$queryRaw<FilaDelContador[]>`
     SELECT id, name, "currentUses", "maxTotalUses" FROM "Discount"
@@ -251,7 +251,7 @@ async function devolverUsosMarcadosEnTx(
 ): Promise<Map<string, number>> {
   const marcadas = { orderId, order: { venueId }, usoContado: true, discountId: { not: null } } satisfies Prisma.OrderDiscountWhereInput
   const usos = new Map<string, number>()
-  for (let despues: string | null = null; ;) {
+  for (let despues: string | null = null; ; ) {
     const pagina: Array<{ id: string; discountId: string | null }> = await tx.orderDiscount.findMany({
       where: { ...marcadas, ...(despues ? { id: { gt: despues } } : {}) },
       select: { id: true, discountId: true },

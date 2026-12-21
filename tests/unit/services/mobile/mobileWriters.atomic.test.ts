@@ -50,6 +50,14 @@ jest.mock('@/services/shared/orderCancelGuard', () => ({
   assertNoLiveTerminalCharge: jest.fn(async () => undefined),
 }))
 jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomerPassUpdated: jest.fn() }))
+// T-S (hz:cf2c4372:D4): la invariante, la huella y lo cobrado por renglón se prueban contra la base (separarCuenta.int); aquí sólo
+// importa el orden de los candados y de las escrituras de separar.
+jest.mock('@/services/mobile/separarCuenta/separacionCuadra', () => ({
+  TOPE_DE_FILAS_AL_SEPARAR: 2001,
+  exigirQueLaSeparacionCuadre: jest.fn(async () => undefined),
+}))
+jest.mock('@/services/mobile/separarCuenta/huellaDeLaCuenta', () => ({ huellaDeLaCuentaEnTx: jest.fn(async () => 'huella') }))
+jest.mock('@/services/fiscal/cobradoDeLaOrden', () => ({ leerCobradoDeLaOrden: jest.fn(async () => ({ cobradoCents: new Map() })) }))
 jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 
@@ -155,6 +163,8 @@ const MODELS = [
   'shift',
   // D6 (hz:1d10e3f9:D6): el rastro del descuento de cuenta de la venta nueva va en la transacción de la creación.
   'activityLog',
+  // T-S (hz:cf2c4372:D4): separar deja su desenlace (`SeparacionDeCuenta`) en la misma transacción.
+  'separacionDeCuenta',
 ]
 const WRITES = ['create', 'createMany', 'update', 'updateMany', 'delete', 'deleteMany']
 
@@ -321,6 +331,7 @@ beforeEach(() => {
   // D3 (21-oct): devolver un premio canjeado lee su cartilla; llena = el premio vuelve por cobrar (el caso de estas pruebas).
   tx.stampCard.findUnique.mockResolvedValue({ id: 'sc', stampsEarned: 7, stampsRequired: 7 })
   tx.shift.findFirst.mockResolvedValue(null)
+  tx.separacionDeCuenta.create.mockResolvedValue({ id: 'sep' })
 
   prismaMock.$transaction.mockImplementation(async (callback: any) => {
     const result = await callback(tx)

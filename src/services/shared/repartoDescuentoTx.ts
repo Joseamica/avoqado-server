@@ -245,8 +245,18 @@ export async function sincronizarRepartos(
     if (orden.contratoDePrecio === 'IVA_APARTE') {
       const guardadaDe = (f: FilaParaReparto) => new Prisma.Decimal(String(f.taxReduction ?? 0))
       let disponible = participan.reduce((s, f) => s.plus(guardadaDe(f)), new Prisma.Decimal(orden.taxAmount))
+      // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+      // Una parte de una aplicación ya separada guarda sus centavos de IVA por renglón: se suman los de sus renglones que siguen en la
+      // cuenta y nunca se recalculan (recalcular por parte redondea cada una por su lado y la suma ya no da la de antes: 1.93 + 1.92).
+      const vivos = new Set(renglones.map(r => r.id))
       for (const f of participan) {
-        const nueva = reduccionDeImpuestoCobrado(orden.contratoDePrecio, finales.get(f.id)!.renglones, renglones, disponible)
+        const guardada = finales.get(f.id)!.reduccionPorRenglon
+        const nueva = guardada
+          ? Math.min(
+              Object.entries(guardada).reduce((s, [id, c]) => (vivos.has(id) ? s + c : s), 0),
+              Math.max(0, disponible.times(100).round().toNumber()),
+            ) / 100
+          : reduccionDeImpuestoCobrado(orden.contratoDePrecio, finales.get(f.id)!.renglones, renglones, disponible)
         disponible = disponible.minus(nueva)
         if (guardadaDe(f).equals(nueva)) continue
         nuevasReducciones.set(f.id, nueva)
@@ -268,6 +278,20 @@ export async function sincronizarRepartos(
 }
 
 /**
+ * El rechazo de una cuenta con un descuento que restó IVA con la regla anterior (`reduccionesQueNoVuelven`): su IVA no se sabe repartir
+ * por producto. Lo comparten quitar un producto y separar la cuenta, con el mismo texto y código.
+ */
+export function rechazarSiRestaronIvaConLaReglaAnterior(heredadas: Array<{ id: string; name?: string | null }>): void {
+  if (heredadas.length > 0) {
+    throw new BadRequestError(
+      'Esta cuenta tiene un descuento que restó IVA con la regla anterior. Quita primero ese descuento (su IVA regresa a la cuenta) y vuelve a quitar el producto.',
+      'DESCUENTO_CON_IVA_ANTERIOR',
+      { descuentos: heredadas.map(f => ({ id: f.id, name: f.name })) },
+    )
+  }
+}
+
+/**
  * R9 (Codex r4 R4-1): baja `Order.taxAmount` por el IVA que se llevan los renglones que SALEN, en la transacción y bajo el
  * candado de quien llama, y devuelve lo retirado (≥ 0; ya escrito). Quien llama la corre ANTES de cualquier devolución o
  * re-reparto de reducciones (el recorte de B2c, `sincronizarRepartos`): así ninguno cuenta como disponible el IVA de lo que se
@@ -285,13 +309,7 @@ export async function retirarImpuestoDeRenglones(
   if (orden.contratoDePrecio === 'IVA_INCLUIDO') return cero
   const filas = await filasDeLaOrden(tx, orderId)
   const heredadas = reduccionesQueNoVuelven(orden.contratoDePrecio, filas)
-  if (heredadas.length > 0) {
-    throw new BadRequestError(
-      'Esta cuenta tiene un descuento que restó IVA con la regla anterior. Quita primero ese descuento (su IVA regresa a la cuenta) y vuelve a quitar el producto.',
-      'DESCUENTO_CON_IVA_ANTERIOR',
-      { descuentos: heredadas.map(f => ({ id: f.id, name: f.name })) },
-    )
-  }
+  rechazarSiRestaronIvaConLaReglaAnterior(heredadas)
   // Ya sin heredadas, toda reducción que quede vuelve en esta transacción (la sincronización o el recorte la recalculan).
   const retirado = impuestoQueSeLlevan(
     orden.contratoDePrecio,

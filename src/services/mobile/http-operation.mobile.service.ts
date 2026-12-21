@@ -1,6 +1,7 @@
 import { createHash } from 'crypto'
 import { Prisma, OrderType, type PosSyncIntent } from '@prisma/client'
 import { z } from 'zod'
+import { llaveDeSepararSchema } from './separarCuenta/desenlaceDeLaLlave'
 import AppError, { BadRequestError, NotFoundError, ForbiddenError, ConflictError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { isDeadlockError, withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
@@ -83,7 +84,12 @@ export const manifestSchema = z.discriminatedUnion('action', [
       .strict(),
   ),
   manifestShape('clearTable', z.object({ tableId: idSchema }).strict(), emptyPayload),
-  manifestShape('splitOrder', orderRefs, z.object({ itemIds: z.array(idSchema).min(1, 'Selecciona productos') }).strict()),
+  manifestShape(
+    'splitOrder',
+    orderRefs,
+    // T-S (hz:cf2c4372:D4): la llave del aparato, opcional; con ella hay un desenlace por llave.
+    z.object({ itemIds: z.array(idSchema).min(1, 'Selecciona productos'), newLocalOrderId: llaveDeSepararSchema.optional() }).strict(),
+  ),
   manifestShape('removeServiceCharge', removeChargeRefs, emptyPayload),
   manifestShape(
     'redeemLoyaltyPoints',

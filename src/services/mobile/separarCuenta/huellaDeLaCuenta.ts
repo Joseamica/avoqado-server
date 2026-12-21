@@ -1,5 +1,6 @@
 // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
 import type { Prisma } from '@prisma/client'
+import { BadRequestError } from '@/errors/AppError'
 import { operationHash } from '@/utils/operationHash'
 
 /**
@@ -186,7 +187,12 @@ export function huellaDe(datos: DatosDeLaCuenta): string {
 const TOPE_DE_FILAS = 2000
 
 function sinCortar<T>(filas: T[], que: string): T[] {
-  if (filas.length > TOPE_DE_FILAS) throw new Error(`huellaDeLaCuentaEnTx: la cuenta es demasiado grande (${que} pasa de ${TOPE_DE_FILAS})`)
+  // Un rechazo de negocio (400) con su código, no un 500: la cola sin red lo deja REJECTED con su razón (Task 1, M1).
+  if (filas.length > TOPE_DE_FILAS)
+    throw new BadRequestError(
+      `Esta cuenta es demasiado grande para separarla o deshacerla (${que} pasa de ${TOPE_DE_FILAS}).`,
+      'CUENTA_DEMASIADO_GRANDE',
+    )
   return filas
 }
 

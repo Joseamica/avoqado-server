@@ -10,6 +10,7 @@ import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ORDER_LOCK_WAIT_BUDGET } from '../../services/shared/paymentShiftClaim'
 import logger from '../../config/logger'
+import { leerLlaveDeSeparar } from '../../services/mobile/separarCuenta/desenlaceDeLaLlave'
 import AppError, { UnauthorizedError } from '../../errors/AppError'
 
 /**
@@ -75,7 +76,9 @@ export async function splitOrder(req: Request, res: Response): Promise<void> {
     const { itemIds } = req.body || {}
     const staffId = (req as any).authContext?.userId as string | undefined
 
-    const result = await orderMobileService.splitOrderItems(venueId, orderId, itemIds, staffId)
+    // T-S (hz:cf2c4372:D4): la llave del aparato, opcional para las terminales viejas.
+    const newLocalOrderId = leerLlaveDeSeparar(req.body?.newLocalOrderId)
+    const result = await orderMobileService.splitOrderItems(venueId, orderId, itemIds, staffId, { newLocalOrderId })
 
     res.status(200).json({ success: true, data: result })
   } catch (error: any) {

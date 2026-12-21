@@ -71,7 +71,7 @@ describe('order-table.tpv.controller — splitOrder', () => {
 
     await controller.splitOrder(req, mockRes())
 
-    expect(splitOrderItemsMock).toHaveBeenCalledWith('venue-a', 'orden-1', ['item-1'], 'staff-real')
+    expect(splitOrderItemsMock).toHaveBeenCalledWith('venue-a', 'orden-1', ['item-1'], 'staff-real', { newLocalOrderId: undefined })
   })
 
   it('delega los argumentos en el orden exacto (venueId, orderId, itemIds, staffId)', async () => {
@@ -85,7 +85,13 @@ describe('order-table.tpv.controller — splitOrder', () => {
     await controller.splitOrder(req, mockRes())
 
     expect(splitOrderItemsMock).toHaveBeenCalledTimes(1)
-    expect(splitOrderItemsMock.mock.calls[0]).toEqual(['venue-a', 'orden-1', ['item-1', 'item-2'], 'staff-real'])
+    expect(splitOrderItemsMock.mock.calls[0]).toEqual([
+      'venue-a',
+      'orden-1',
+      ['item-1', 'item-2'],
+      'staff-real',
+      { newLocalOrderId: undefined },
+    ])
   })
 
   it('responde 200 con la data del servicio', async () => {
@@ -117,7 +123,25 @@ describe('order-table.tpv.controller — splitOrder', () => {
 
     await controller.splitOrder(req, mockRes())
 
-    expect(splitOrderItemsMock).toHaveBeenCalledWith('v', 'o', ['i'], undefined)
+    expect(splitOrderItemsMock).toHaveBeenCalledWith('v', 'o', ['i'], undefined, { newLocalOrderId: undefined })
+  })
+
+  // T-S (hz:cf2c4372:D4): la llave del aparato llega al servicio; una llave mal formada se rechaza en español antes de separar.
+  it('pasa la llave del aparato (newLocalOrderId) y rechaza una mal formada', async () => {
+    splitOrderItemsMock.mockResolvedValue({})
+    const req: any = {
+      params: { venueId: 'v', orderId: 'o' },
+      body: { itemIds: ['i'], newLocalOrderId: 'llave-12345' },
+      authContext: { userId: 's' },
+    }
+    await controller.splitOrder(req, mockRes())
+    expect(splitOrderItemsMock).toHaveBeenCalledWith('v', 'o', ['i'], 's', { newLocalOrderId: 'llave-12345' })
+
+    splitOrderItemsMock.mockClear()
+    const res = mockRes()
+    await controller.splitOrder({ ...req, body: { itemIds: ['i'], newLocalOrderId: 'corta' } }, res)
+    expect(splitOrderItemsMock).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(400)
   })
 })
 
