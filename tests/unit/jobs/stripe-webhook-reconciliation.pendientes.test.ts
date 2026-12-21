@@ -22,11 +22,16 @@ import { StripeWebhookReconciliationJob } from '@/jobs/stripe-webhook-reconcilia
 
 const pasada = () => (new StripeWebhookReconciliationJob() as unknown as { run(): Promise<void> }).run()
 
+// Reloj fijo: la prueba y la pasada leen Date.now() en instantes distintos; sin esto, comparar contra «antes» falla si cae 1 ms de por medio.
+let reloj: jest.SpyInstance<number, []>
 beforeEach(() => {
+  reloj = jest.spyOn(Date, 'now').mockReturnValue(Date.now())
   mockReplay.mockReset().mockResolvedValue({ replayed: true })
   prismaMock.webhookEvent.findMany.mockResolvedValue([])
   prismaMock.webhookEvent.updateMany.mockResolvedValue({ count: 0 })
 })
+
+afterEach(() => reloj.mockRestore())
 
 it('toma los avisos en curso (PENDING o RETRYING) sólo cuando venció su «tomado hasta», o sin plazo y de hace más de 10 min', async () => {
   const antes = Date.now()
