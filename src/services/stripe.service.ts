@@ -2666,14 +2666,16 @@ export async function reintentarLaDeudaSola(subscriptionId: string, reintentar: 
 
 /**
  * La dueña cancela debiendo y Stripe deja de reintentar: ya no habrá un 4.º intento que le corte el plan. Si la fila no trae vencimiento (el
- * cobro falló antes del 21-dic-2026, o se perdió su primer aviso), se le pone el fin de su gracia; sin gracia, 7 días desde hoy.
- * Devuelve hasta cuándo conserva el plan; `null` si ya está suspendido.
+ * cobro falló antes del 21-dic-2026, o su primer aviso no ha llegado), se le pone el fin de su gracia, el mismo día que pondría ese aviso: así
+ * no se contradicen, y al pagar se quita. Devuelve hasta cuándo conserva el plan; `null` si ya está suspendido.
  */
 export async function asegurarElCorteDeLaDeuda(venueFeatureId: string): Promise<Date | null> {
   const fila = await prisma.venueFeature.findUnique({
     where: { id: venueFeatureId },
     select: {
       venueId: true,
+      stripeSubscriptionId: true,
+      paymentFailureCount: true,
       active: true,
       suspendedAt: true,
       endDate: true,
@@ -2684,11 +2686,18 @@ export async function asegurarElCorteDeLaDeuda(venueFeatureId: string): Promise<
   })
   if (!fila?.active || fila.suspendedAt) return null
   if (fila.endDate) return fila.endDate
-  const fin = fila.gracePeriodEndsAt ?? addDays(new Date(), DIAS_DE_GRACIA.RECURRENTE)
+  let fin = fila.gracePeriodEndsAt
+  if (!fin) {
+    const [factura] = (await stripe.invoices.list({ subscription: fila.stripeSubscriptionId!, status: 'open', limit: 1 })).data
+    if (!factura) return null // ya no debe
+    const historial = await historialDePago(fila.stripeSubscriptionId!)
+    fin = addDays(anclaDeLaFactura(factura), DIAS_DE_GRACIA[historial === 'TRAS_PRUEBA' ? 'TRAS_PRUEBA' : 'RECURRENTE'])
+  }
   await escribirLaCobranza(venueConMarca(fila), db =>
     db.venueFeature.updateMany({
       where: { id: venueFeatureId, active: true, suspendedAt: null, endDate: null },
-      data: { endDate: fin, gracePeriodEndsAt: fin },
+      // El intento cuenta: si su aviso llega después, ya no promete «intentaremos cobrar nuevamente».
+      data: { endDate: fin, gracePeriodEndsAt: fin, paymentFailureCount: fila.paymentFailureCount || 1 },
     }),
   )
   return fin

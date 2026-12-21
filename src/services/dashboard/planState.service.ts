@@ -841,25 +841,13 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
   // 🔴 Read-then-flip under ONE lock per venue (full-testing 17-nov): a double click on «Terminar mi Pro» sent two
   // `/plan/downgrade` at once; both read "not canceling" before either flipped it, so there were 2 PLAN_CANCEL_SCHEDULED
   // and 2 emails. The second request now waits and reads what the first one left.
-  // Tolerant read: if Stripe is unreachable we proceed and treat it as "was not canceling" so the flow never blocks.
   const step = await prisma.$transaction(
     async tx => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`plan-cancel-intent:${venueId}`}, 0))::text`
-      let wasCanceling = false
-      let debe = !!vf.gracePeriodEndsAt // si Stripe no contesta la lectura, lo que dice la fila
-      let currentPeriodEnd: Date | null = null
-      try {
-        const prior = await retrievePlanSubscription(subscriptionId)
-        wasCanceling = prior.cancelAtPeriodEnd
-        debe = debeUnCobro(prior)
-        currentPeriodEnd = prior.currentPeriodEnd
-      } catch (error) {
-        logger.warn('setCancelIntent: failed to read prior Stripe state; proceeding', {
-          venueId,
-          subscriptionId,
-          error: error instanceof Error ? error.message : 'Unknown error',
-        })
-      }
+      // Si Stripe no contesta, no se cancela a medias: sin saber si debe, se le diría «ya no intentaremos cobrar» sin haberlo detenido.
+      const prior = await retrievePlanSubscription(subscriptionId)
+      const { cancelAtPeriodEnd: wasCanceling, currentPeriodEnd } = prior
+      const debe = debeUnCobro(prior)
       // Already ending at period end: a repeated cancel/downgrade is a no-op (no Stripe write, no ActivityLog, no email).
       if (cancel && wasCanceling) return { changed: false as const }
       // Cancelar debiendo: Stripe ya no intenta cobrar lo pendiente (y al arrepentirse, vuelve a intentarlo). Va antes: si falla, no

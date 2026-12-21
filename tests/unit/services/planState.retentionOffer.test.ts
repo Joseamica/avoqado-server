@@ -264,10 +264,11 @@ describe('cancelar debiendo un cobro', () => {
     expect(emailService.sendPlanCancellationEmail).not.toHaveBeenCalled()
   })
 
-  it('🔴 Codex cobranza r2 #3: Stripe no contesta la lectura → manda lo que dice la fila: también se detiene el cobro', async () => {
+  it('🔴 Codex cobranza r3 #2: Stripe no contesta si debe → no se cancela a medias ni sale el correo; se repite', async () => {
     mockRetrievePlanSubscription.mockRejectedValue(new Error('Stripe 503'))
-    await cancelPlan(VENUE_ID)
-    expect(mockReintentarLaDeudaSola).toHaveBeenCalledWith(SUB_ID, false)
+    await expect(cancelPlan(VENUE_ID)).rejects.toThrow('Stripe 503')
+    expect(mockSetSubscriptionCancelAtPeriodEnd).not.toHaveBeenCalled()
+    expect(emailService.sendPlanCancellationEmail).not.toHaveBeenCalled()
   })
 
   it('si Stripe no contesta eso, no se programa nada: se puede repetir', async () => {

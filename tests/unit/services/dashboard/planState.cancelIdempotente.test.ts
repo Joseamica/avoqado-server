@@ -158,8 +158,11 @@ describe('«Terminar mi Pro» / «Cancelar plan» son idempotentes', () => {
     expect((logAction as jest.Mock).mock.calls.map(([e]) => e.action)).toEqual(['PLAN_CANCEL_SCHEDULED', 'PLAN_REACTIVATED'])
   })
 
-  it('regresión: si Stripe no contesta la lectura previa, la cancelación sigue (como antes)', async () => {
+  // Hasta el 21-dic-2026 seguía a ciegas: a quien debía le decía «ya no intentaremos cobrar» sin haber detenido el cobro (hz:nube0000:nafc2676).
+  it('si Stripe no contesta la lectura previa, no se cancela a medias; al repetirlo, sí', async () => {
     mockStripe.retrievePlanSubscription.mockRejectedValueOnce(new Error('stripe caído'))
+    await expect(cancelPlan('v1', {})).rejects.toThrow('stripe caído')
+    expect(mockStripe.setSubscriptionCancelAtPeriodEnd).not.toHaveBeenCalled()
     await cancelPlan('v1', {})
     expect(mockStripe.setSubscriptionCancelAtPeriodEnd).toHaveBeenCalledWith('sub_123', true)
   })
