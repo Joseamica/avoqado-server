@@ -32,9 +32,21 @@ const mockCancel = jest.fn(async (sub: string, _params?: unknown) => {
     },
   }
 })
+const mockAnular = jest.fn()
 // Perezoso: varios módulos crean su cliente de Stripe al importarse.
 jest.mock('stripe', () =>
-  jest.fn().mockImplementation(() => ({ subscriptions: { retrieve: jest.fn(), cancel: (...a: [string, unknown]) => mockCancel(...a) } })),
+  jest.fn().mockImplementation(() => ({
+    subscriptions: { retrieve: jest.fn(), cancel: (...a: [string, unknown]) => mockCancel(...a) },
+    // Al cancelar, el job anula lo que quedó sin pagar: la última factura de la suscripción, si sigue abierta.
+    invoices: {
+      list: ({ subscription, status }: { subscription: string; status: string }) => ({
+        async *[Symbol.asyncIterator]() {
+          if (status === 'open' && !mockPagadas.has(subscription)) yield { id: `in_${subscription}` }
+        },
+      }),
+      voidInvoice: (...a: unknown[]) => mockAnular(...a),
+    },
+  })),
 )
 jest.mock('@/services/stripe.service', () => ({
   ...jest.requireActual('@/services/stripe.service'),
@@ -68,6 +80,7 @@ beforeEach(() => {
 
 afterEach(() => {
   correo.mockRestore()
+  mockAnular.mockClear()
   mockAlCancelar.clear()
   mockPagadas.clear()
 })

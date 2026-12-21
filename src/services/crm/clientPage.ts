@@ -242,7 +242,15 @@ export async function planesPorSucursal(organizationIds: string[], now: Date): P
     const { state } = derivePlanState(fila, null)
     const contrato = contratoDe.get(sucursal.id)
     const origen: Origen =
-      fila?.active && fila.stripeSubscriptionId ? 'CLASSIC' : contrato ? 'CONTRACT' : fila && daAcceso(fila, now) ? 'COMP' : 'NONE'
+      fila?.active && fila.stripeSubscriptionId
+        ? 'CLASSIC'
+        : contrato
+          ? 'CONTRACT'
+          : fila && daAcceso(fila, now)
+            ? 'COMP'
+            : fila?.suspendedAt && fila.stripeSubscriptionId
+              ? 'CLASSIC' // suspendido que todavía debe, como «Tu plan» (planState.service.ts)
+              : 'NONE'
 
     // T5-1: «PAGADO»/«PRUEBA_CON_TARJETA» only while the classic row gives access; a Stripe row that no longer does falls
     // to the next canonical rule (the contract, else nothing), so the list never says «pagado» of a plan without access.

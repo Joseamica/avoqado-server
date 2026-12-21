@@ -1078,16 +1078,18 @@ export async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
     logger.warn('⚠️ Could not retrieve payment method details', { invoiceId: invoice.id })
   }
 
-  // Send notifications to venue owners and admins
-  await sendPaymentFailedNotifications(
-    venueFeature.venueId,
-    venueFeature.venue.name,
-    await nombreDeLaFeatureParaAvisos(venueFeature.feature),
-    attemptCount,
-    amountDue,
-    currency,
-    last4,
-  )
+  // Send notifications to venue owners and admins. Como el correo (`handlePaymentFailure`): después del primero, sólo si conserva el plan.
+  if (attemptCount === 1 || daAcceso(venueFeature)) {
+    await sendPaymentFailedNotifications(
+      venueFeature.venueId,
+      venueFeature.venue.name,
+      await nombreDeLaFeatureParaAvisos(venueFeature.feature),
+      attemptCount,
+      amountDue,
+      currency,
+      last4,
+    )
+  }
 
   // Handle payment failure with dunning management
   // This will update failure tracking, set grace periods, and handle suspension
