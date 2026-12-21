@@ -62,7 +62,6 @@ beforeEach(() => jest.clearAllMocks())
 it.each([
   ['product_sales', 'reports:read'],
   ['package_component_sales', 'reports:read'],
-  ['get_venue_downgrade_preview', 'billing:subscriptions:read'],
   ['get_venue_seat_status', 'teams:read'],
 ])('%s exige el mismo permiso del dashboard y lo evalúa por sucursal', async (name, permission) => {
   await expect(tools([])(name)).rejects.toThrow(permission)
@@ -125,4 +124,11 @@ describe('permisos efectivos: misma fuente que REST', () => {
     expect(custom).toContain('billing:subscriptions:read')
     expect(roleHasPermission(StaffRole.WAITER, ['billing:subscriptions:read'], 'billing:subscriptions:read')).toBe(true)
   })
+})
+
+it('get_venue_downgrade_preview (nombres y correos del personal) pide «Ver suscripciones» Y «Ver equipo» (hz:11b514ad:D1)', async () => {
+  await expect(tools(['billing:subscriptions:read'])('get_venue_downgrade_preview')).rejects.toThrow('teams:read')
+  await expect(tools(['teams:read'])('get_venue_downgrade_preview')).rejects.toThrow('billing:subscriptions:read')
+  expect(getDowngradePreview).not.toHaveBeenCalled()
+  await expect(tools(['billing:subscriptions:read', 'teams:read'])('get_venue_downgrade_preview')).resolves.toBeDefined()
 })

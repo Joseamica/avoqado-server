@@ -2457,7 +2457,9 @@ router.post(
 router.get(
   '/venues/:venueId/plan/downgrade-preview',
   authenticateTokenMiddleware,
-  checkPermission('billing:subscriptions:read'),
+  // hz:11b514ad:D1: trae nombre, correo y puesto de cada persona para ELEGIR quién se queda al bajar de plan; sólo la piden los
+  // botones de cambiar o cancelar el plan (que ya exigen «Gestionar»). «Ver suscripciones» sólo ve el plan.
+  checkPermission('billing:subscriptions:manage'),
   validateRequest(downgradePreviewSchema) as RequestHandler,
   venueController.getVenueDowngradePreview,
 )
@@ -3445,7 +3447,8 @@ router.get(
 router.post(
   '/venues/:venueId/invoices/:invoiceId/retry',
   authenticateTokenMiddleware,
-  checkPermission('billing:history:read'),
+  // hz:11b514ad:D1 (founder, 21-dic): reintentar COBRA la tarjeta guardada; «Ver historial» no basta (como «Pagar ahora» en «Tu plan»).
+  checkPermission('billing:subscriptions:manage'),
   venueFeatureController.retryInvoicePayment,
 )
 

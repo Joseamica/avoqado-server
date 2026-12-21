@@ -782,7 +782,7 @@
       "requiredPermissions": []
     },
     "dashboard/configuracion/revisar-billing-detallado": {
-      "sha256": "5bea11c361f5e94652017fb650899efa5f5690c04c5501b0ee1db5d10cff4397",
+      "sha256": "1f1d99c61e9650f6268ce620909ceacf06c32195226a72728ac273fa3cebab1e",
       "requiredPermissions": [
         "billing:read"
       ]
