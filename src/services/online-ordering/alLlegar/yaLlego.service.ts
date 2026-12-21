@@ -12,12 +12,17 @@
  * y el candado y esta petición lo toma primero, crea la cuenta: fue la primera en decidir. `CAMBIO_DE_TOTAL` y `FICHA_INACTIVA` dejan el
  * guardado vivo a propósito (la caja confirma el total nuevo); un vencido nadie lo marca.
  *
+ * Shake al salir (hz:a5bfc2b4:D1): un pedido para la salida de una clase se cotiza a la hora de esa salida, no a la de ahora, y su folio nace
+ * con el plazo de la clase de HOY. Con sus candados tomados la clase sólo se LEE: si ya no sale a la hora con que se cotizó, se suelta todo,
+ * se cotiza otra vez afuera y se repite (`CotizacionVieja`), tanto para crear la cuenta como para cerrar el guardado. Sin clase en pie es un
+ * pedido de los de siempre: ella está ahí.
+ *
  * El `ahora` y el `quitar` de `CAMBIO_DE_TOTAL` salen de una prueba revertida con el mismo escritor (`cambioDeTotal`). La ficha de la
  * clienta se revisa con candado después del canje, en el orden del escritor de hoy (`fichaSirve`); si ya no sirve, nunca se canjea nada
  * de ella (`FICHA_INACTIVA`).
  */
 import { OnlineOrderPaymentMode, OnlineOrderStatus, OrderStatus, Prisma, type OnlineOrderGuardado } from '@prisma/client'
-import AppError, { NotFoundError } from '@/errors/AppError'
+import AppError, { ConflictError, NotFoundError } from '@/errors/AppError'
 import { assertOperationalVenue } from '@/middlewares/resolveOperationalVenueBySlug.middleware'
 import { assertOrderingPlan } from '@/middlewares/requirePublicVenueFeatureStrict.middleware'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
@@ -27,13 +32,14 @@ import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { exigirPinDeOperacionEnTx, pinGastadoEnSuLlave, type AutorizacionAtada } from '@/services/mobile/permission-override.mobile.service'
 import { BENEFIT_UNAVAILABLE, type BeneficioElegido, type EleccionDeBeneficios } from '../beneficios.service'
-import { FOLIO_TIMEOUT_MINUTES, PREFIJO_CUENTA_DE_GUARDADO } from '../constants'
+import { PREFIJO_CUENTA_DE_GUARDADO } from '../constants'
 import { despertarPasesTrasCommit } from '../cortesiaDeFolio'
 import { prepararCierreEnCero, trasCerrarFolioEnCero, type CierreEnCero } from '../folios.service'
 import { crearCuentaEnTx, eleccionNormalizada, prepararPedido, toQuoteSnapshot } from '../order.service'
 import type { QuoteResult } from '../quote.service'
 import { traePaquete } from '../paqueteDeLaTienda'
 import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
+import { pagarFolioAntesDe, plazosDeSalida, type PlazosDeSalida } from '../salida/proyeccion'
 import type { PedidoGuardadoRequest } from './guardado.service'
 import { tomarGuardado } from './tomarGuardado'
 import { guardadoVivo } from './vivo'
@@ -87,6 +93,15 @@ class MasCaroQueLoAceptado extends Error {}
 /** La ficha de la clienta ya no sirve (no existe, está dada de baja o ya no es de este teléfono). Revierte el intento entero. */
 class FichaInactiva extends Error {}
 
+/** Shake al salir: la clase ya no sale a la hora con que se cotizó. Revierte la transacción; quien llama vuelve a cotizar. */
+class CotizacionVieja extends ConflictError {
+  constructor() {
+    super('La clase cambió de hora. Inténtalo otra vez.', 'SALIDA_MOVIDA')
+  }
+}
+/** Cuántas veces se cotiza si la clase sigue cambiando de hora; después, el 409. */
+const COTIZACIONES = 3
+
 type YaLlegoParams = {
   venueId: string
   guardadoId: string
@@ -98,7 +113,13 @@ type YaLlegoParams = {
 }
 
 export async function yaLlego(p: YaLlegoParams): Promise<YaLlegoResultado> {
-  return siYaLoAplicoEstePin(p, await convertir(p))
+  for (let vuelta = 1; ; vuelta++) {
+    try {
+      return await siYaLoAplicoEstePin(p, await convertir(p))
+    } catch (error) {
+      if (!(error instanceof CotizacionVieja) || vuelta === COTIZACIONES) throw error
+    }
+  }
 }
 
 async function convertir(p: YaLlegoParams): Promise<YaLlegoResultado> {
@@ -119,15 +140,19 @@ async function convertir(p: YaLlegoParams): Promise<YaLlegoResultado> {
 
   // Fuera de candados, como la tienda: negocio operativo y plan (la ruta de la caja no los pide), la cotización en modo caja y el cierre
   // en $0. El modo caja no exige caja viva, horario, pedido mínimo ni horario del día de una categoría; la vigencia de un menú, sí.
+  const cotizada = await salidaDeHoy(prisma, leido)
   let preparado: QuoteResult
   let cierreEnCero: { marcarCocina: boolean; minutes: number }
   try {
     await negocioYPlan(venueId)
-    preparado = await prepararPedido({ venueId, items, now: p.now ?? new Date(), customerId: leido.customerId }, { modoCaja: true })
+    preparado = await prepararPedido(
+      { venueId, items, now: cotizada?.salida ?? p.now ?? new Date(), customerId: leido.customerId },
+      { modoCaja: true },
+    )
     cierreEnCero = await prepararCierreEnCero(venueId)
   } catch (error) {
     const desenlace = await desenlaceDeLaPreparacion(venueId, error)
-    if (desenlace) return cerrarSinConvertir(p, desenlace)
+    if (desenlace) return cerrarSinConvertir(p, desenlace, cotizada)
     // Un error que no es desenlace (p. ej. 503 del plan): si mientras tanto otra caja lo cerró o lo convirtió, se contesta eso
     // (Codex servidor-carrera r3). Si releer también falla, sale el error original.
     const ahora = await prisma.onlineOrderGuardado
@@ -139,7 +164,7 @@ async function convertir(p: YaLlegoParams): Promise<YaLlegoResultado> {
   }
   // El criterio de la tienda (`ZERO_TOTAL`): un carrito que por precio de lista vale $0 no se convierte; un $0 por canje sí (lo da el
   // escritor después, con el total estricto).
-  if (preparado.total.isZero()) return cerrarSinConvertir(p, { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'TOTAL_EN_CERO' })
+  if (preparado.total.isZero()) return cerrarSinConvertir(p, { outcome: 'NO_SE_PUEDE_CONVERTIR', motivo: 'TOTAL_EN_CERO' }, cotizada)
 
   const recibidos = p.quitarBeneficios ?? []
   const elegidos = elegidosEn(pedido.beneficios)
@@ -156,6 +181,7 @@ async function convertir(p: YaLlegoParams): Promise<YaLlegoResultado> {
           // Si otra caja ya lo cerró con «cóbralo como venta nueva», aquí se contesta lo mismo y no nace la cuenta.
           const sinVida = await desenlaceSinVida(tx, g, ahora)
           if (sinVida) return { r: sinVida, cerrado: null, despertar: null }
+          const hoy = await exigirMismaSalida(tx, g, cotizada, ahora)
           const tope = new Prisma.Decimal(p.totalAceptado ?? g.total)
           const created = await crearCuentaEnTx(
             tx,
@@ -165,6 +191,7 @@ async function convertir(p: YaLlegoParams): Promise<YaLlegoResultado> {
               quitar: recibidos,
               conFicha,
               ahora,
+              hoy,
               validarTotal: total => {
                 // R2, también sin ficha (Codex r12): nunca más cara que lo aceptado; si queda más barata, nace con el total menor.
                 if (total.gt(tope)) throw new MasCaroQueLoAceptado()
@@ -225,6 +252,25 @@ async function convertir(p: YaLlegoParams): Promise<YaLlegoResultado> {
   return r
 }
 
+/** La clase de HOY de un pedido de salida; `undefined` si no lo es (sin leer nada), si no sigue en pie o si a esa hora no hay barra. */
+const salidaDeHoy = async (
+  db: Prisma.TransactionClient,
+  g: OnlineOrderGuardado,
+  llegoAt: Date | null = null,
+): Promise<PlazosDeSalida | undefined> => (await plazosDeSalida(db, [{ ...g, llegoAt }])).get(g.id)
+
+/** Con los candados tomados: su clase de hoy, que debe salir a la hora con que se cotizó. */
+async function exigirMismaSalida(
+  tx: Prisma.TransactionClient,
+  g: OnlineOrderGuardado,
+  cotizada: PlazosDeSalida | undefined,
+  ahora: Date,
+): Promise<PlazosDeSalida | undefined> {
+  const hoy = await salidaDeHoy(tx, g, ahora)
+  if (hoy?.salida.getTime() !== cotizada?.salida.getTime()) throw new CotizacionVieja()
+  return hoy
+}
+
 /**
  * La cuenta del guardado, armada con la fila tomada bajo candado: la misma en el intento real y en cada vuelta de la prueba. Lo
  * cotizado salió de la lectura sin candado. Una huella distinta es una invariante rota, no un desenlace: hoy ningún escritor la cambia
@@ -239,6 +285,8 @@ function cuentaDelGuardado(
     /** Sin ficha: la cuenta nace sin clienta y sin ningún beneficio (`FICHA_INACTIVA`). */
     conFicha: boolean
     ahora: Date
+    /** Shake al salir: su clase de hoy, leída con esta llegada. La prueba revertida no la trae: su plazo no queda escrito. */
+    hoy?: PlazosDeSalida
     validarTotal: (total: Prisma.Decimal) => void
   },
 ): Parameters<typeof crearCuentaEnTx>[1] {
@@ -258,8 +306,10 @@ function cuentaDelGuardado(
     paymentMode: OnlineOrderPaymentMode.PAY_AT_PICKUP,
     trackingToken: g.trackingToken,
     requestHash: g.requestHash,
-    // El folio normal: 30 min desde que llegó, sin el cierre de la franja (la caja no pide horario).
-    acceptDeadlineAt: new Date(o.ahora.getTime() + FOLIO_TIMEOUT_MINUTES * 60_000),
+    // El folio normal: 30 min desde que llegó, sin el cierre de la franja (la caja no pide horario). El de salida, también 30 min después
+    // de salir, si eso es más tarde.
+    acceptDeadlineAt: pagarFolioAntesDe(o.hoy, o.ahora),
+    ...(g.salidaDeReservaId ? { salidaDeReservaId: g.salidaDeReservaId } : {}),
     whatsappConsent: request.whatsappConsent,
     requiresAcceptance: false,
     channel: request.channel,
@@ -370,6 +420,7 @@ const beneficioQueFalto = (error: unknown): BeneficioElegido | null =>
 async function cerrarSinConvertir(
   p: { venueId: string; guardadoId: string; staffId: string | null; now?: Date; autorizacion?: AutorizacionAtada },
   desenlace: DesenlaceDeCierre,
+  cotizada: PlazosDeSalida | undefined,
 ): Promise<YaLlegoResultado> {
   const escrito = desenlaceLimpio(desenlace)
   return withDeadlockRetry(
@@ -379,6 +430,7 @@ async function cerrarSinConvertir(
       const ahora = p.now ?? new Date()
       const sinVida = await desenlaceSinVida(tx, g, ahora)
       if (sinVida) return sinVida
+      await exigirMismaSalida(tx, g, cotizada, ahora)
       const pin = await gastarPin(tx, p)
       await tx.onlineOrderGuardado.update({
         where: { id: g.id },

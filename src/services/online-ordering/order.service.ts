@@ -54,7 +54,7 @@ import {
 } from './alLlegar/guardado.service'
 import { guardadoNormalVivoWhere, guardadoVivoWhere } from './alLlegar/vivo'
 import { admitirSalida, leerSuSalida, rechazoDeSalida, siYaPidio } from './salida/oferta'
-import { plazosDeSalida } from './salida/proyeccion'
+import { plazosDeSalida, valeHastaDeHoy } from './salida/proyeccion'
 import type { SalidaDeReserva } from './salida/salidaDeLaReserva'
 import { tomarReservaDeHoy } from '@/services/reservation/createOrderFromReservation'
 import { CUENTA_SALDADA, MAX_GERENTES_AVISADOS, ROLES_QUE_RECIBEN_EL_AVISO } from '@/services/shared/cuentaCancelada'
@@ -525,6 +525,8 @@ export async function writeOnlineOrderInTx(
     whatsappConsent: boolean
     requiresAcceptance: boolean
     channel: 'QR' | 'LINK' | null
+    /** Shake al salir (hz:a5bfc2b4:D1): la reserva para cuya salida se pidió; sólo el folio que abre «Ya llegó». */
+    salidaDeReservaId?: string | null
     beneficios?: { customerId: string; eleccion: EleccionDeBeneficios | null } | null
     validarTotal?: (total: Prisma.Decimal) => void
   },
@@ -554,6 +556,7 @@ export async function writeOnlineOrderInTx(
       whatsappConsent: i.whatsappConsent,
       requiresAcceptance: i.requiresAcceptance,
       channel: i.channel,
+      ...(i.salidaDeReservaId ? { salidaDeReservaId: i.salidaDeReservaId } : {}),
     },
   })
   // S3: `verify` para PEDIR no pone nombre (R7: no activa la cuenta de reservas) y la tienda no lo manda al verificar; sin esto
@@ -906,9 +909,8 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
     if (propio) {
       if (propio.requestHash !== requestHash) throw conflictoDeLlave()
       if (!propio.salidaDeReservaId) return guardadoComoResultado(propio, true)
-      // Shake al salir: el cierre de HOY, nunca el techo guardado. Sin plazo (su clase ya no está en pie), no vale después de ahora.
-      const plazo = (await plazosDeSalida(tx, [propio])).get(propio.id)
-      const valeHasta = plazo?.cierre ?? new Date(Math.min(propio.valeHasta.getTime(), reloj().getTime()))
+      // Shake al salir: el cierre de HOY, nunca el techo guardado.
+      const valeHasta = valeHastaDeHoy(propio, (await plazosDeSalida(tx, [propio])).get(propio.id), reloj())
       return guardadoComoResultado({ ...propio, valeHasta }, true)
     }
     const otro = await decisionDeLaLlave(tx, {

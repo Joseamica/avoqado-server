@@ -163,6 +163,11 @@ export interface CasArgs {
   orderExtra?: (now: Date) => Prisma.OrderUncheckedUpdateManyInput
   /** Condición extra del CAS; recibe si la cuenta ya tiene dinero (un pedido cobrado no vence). */
   extraWhere?: (now: Date, hasMoney: boolean) => Prisma.OnlineOrderWhereInput
+  /**
+   * Shake al salir (hz:a5bfc2b4:D1): el plazo de HOY del pedido, leído (sólo leído) bajo el candado de la orden. Si no ha llegado, STALE y
+   * no se escribe nada; si la transición gana, queda en su columna.
+   */
+  plazoDeHoy?: (tx: Prisma.TransactionClient) => Promise<Date>
   /** Fase 2: sólo la captura misma, que termina su propia aceptación o rechazo, corre con el cargo en `CAPTURING`. */
   allowCapturing?: true
   /**
@@ -280,6 +285,8 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
       : null
   const to = items ? estadoDeFolioPagado(items) : rule.to
   const entregadoSinPreparar = to !== rule.to
+  const plazo = await a.plazoDeHoy?.(tx)
+  if (plazo && plazo > now) return stale(row.status)
   const cas = await tx.onlineOrder.updateMany({
     where: {
       id: row.id,
@@ -287,7 +294,12 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
       ...(a.extraWhere?.(now, hasMoney) ?? {}),
       ...(venceSinCancelar ? { requiresAcceptance: false } : {}),
     },
-    data: { status: to, ...a.onlineData(now), ...(entregadoSinPreparar ? { completedAt: now } : {}) },
+    data: {
+      status: to,
+      ...a.onlineData(now),
+      ...(entregadoSinPreparar ? { completedAt: now } : {}),
+      ...(plazo ? { acceptDeadlineAt: plazo } : {}),
+    },
   })
   if (cas.count !== 1) {
     // D661 (Task 4): con sus marcas: si el corte del día ganó, «Entregado» responde «No lo recogió», no éxito.
@@ -654,14 +666,22 @@ export async function rejectOnlineOrder(i: {
   return { outcome: 'OK', status: OnlineOrderStatus.REJECTED }
 }
 
-export async function expireOnlineOrder(i: { venueId: string; orderId: string; now?: Date; reloj?: Reloj }): Promise<TransitionResult> {
+export async function expireOnlineOrder(i: {
+  venueId: string
+  orderId: string
+  now?: Date
+  reloj?: Reloj
+  /** Shake al salir (hz:a5bfc2b4:D1): sólo `ajustarSalidas`. Manda sobre la columna, que puede ser de una clase que ya cambió de hora. */
+  plazoDeHoy?: CasArgs['plazoDeHoy']
+}): Promise<TransitionResult> {
   const r = await casTransition({
     kind: 'EXPIRE',
     venueId: i.venueId,
     orderId: i.orderId,
     now: i.now,
     reloj: i.reloj,
-    extraWhere: now => ({ acceptDeadlineAt: { lte: now } }),
+    extraWhere: now => (i.plazoDeHoy ? {} : { acceptDeadlineAt: { lte: now } }),
+    plazoDeHoy: i.plazoDeHoy,
     onlineData: now => ({ expiredAt: now }),
   })
   if (r.r !== 'OK') return settled(r)

@@ -124,6 +124,7 @@ const pasada = () =>
     syncPaidFolios: jest.fn().mockResolvedValue(0),
     syncPaidClosedFolios: jest.fn().mockResolvedValue(0),
     cerrarFoliosDelDia: jest.fn().mockResolvedValue(0),
+    ajustarSalidas: jest.fn().mockResolvedValue(0),
   }).checkNow()
 
 const sinDinero = (i: number, extra: Partial<Fila> = {}): Fila => ({

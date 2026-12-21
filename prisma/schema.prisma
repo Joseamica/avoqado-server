@@ -23084,8 +23084,6 @@ model OnlineOrderGuardado {
   @@index([venueId, status, valeHasta])
   @@index([venueId, verifiedPhone, status, valeHasta])
   @@index([venueId, folio])
-  // Shake al salir de clase: índice parcial `OnlineOrderGuardado_salida_idx` (venueId, createdAt WHERE salidaDeReservaId IS NOT NULL;
-  // migración 20261222100100). Prisma no expresa índices parciales: vive sólo en la migración.
 }
 
 /// Pedir sin caja prendida: señal de que una caja capaz de abrir pedidos guardados (aparato Y persona) consultó. Sólo decide si se

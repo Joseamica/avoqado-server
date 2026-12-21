@@ -42,6 +42,7 @@ function harness(
     syncPaidFolios?: jest.Mock
     syncPaidClosedFolios?: jest.Mock
     cerrarFoliosDelDia?: jest.Mock
+    ajustarSalidas?: jest.Mock
   } = {},
 ) {
   const cron = { start: jest.fn(), stop: jest.fn() }
@@ -52,6 +53,7 @@ function harness(
   const syncPaidFolios = o.syncPaidFolios ?? jest.fn().mockResolvedValue(0)
   const syncPaidClosedFolios = o.syncPaidClosedFolios ?? jest.fn().mockResolvedValue(0)
   const cerrarFoliosDelDia = o.cerrarFoliosDelDia ?? jest.fn().mockResolvedValue(0)
+  const ajustarSalidas = o.ajustarSalidas ?? jest.fn().mockResolvedValue(0)
   const leerAbonosDevueltos = o.leerAbonosDevueltos ?? jest.fn().mockResolvedValue([])
   const now = jest.fn(() => NOW)
   const job = new OnlineOrderAcceptanceExpiryJob({
@@ -63,6 +65,7 @@ function harness(
     syncPaidFolios,
     syncPaidClosedFolios,
     cerrarFoliosDelDia,
+    ajustarSalidas,
     leerVencidos,
     leerAbonosDevueltos,
     now,
@@ -78,6 +81,7 @@ function harness(
     syncPaidFolios,
     syncPaidClosedFolios,
     cerrarFoliosDelDia,
+    ajustarSalidas,
     now,
   }
 }
@@ -128,6 +132,15 @@ describe('online-order-acceptance-expiry.job', () => {
     await expect(h3.job.checkNow()).resolves.toMatchObject({ expired: 2, errors: 0 })
     const h2 = harness({ syncPaidClosedFolios: jest.fn().mockRejectedValue(new Error('db')) })
     await expect(h2.job.checkNow()).resolves.toMatchObject({ porEntregar: 0, expired: 2, errors: 0 })
+  })
+
+  it('Shake al salir (hz:a5bfc2b4:D1): ajusta las salidas después de lo pagado y ANTES de vencer, con el reloj; si falla, se vence igual', async () => {
+    const h = harness({ ajustarSalidas: jest.fn().mockRejectedValue(new Error('db')) })
+    await expect(h.job.checkNow()).resolves.toMatchObject({ expired: 2, errors: 0 })
+    expect(h.ajustarSalidas).toHaveBeenCalledWith(h.now, expect.any(Function))
+    const orden = (m: jest.Mock) => m.mock.invocationCallOrder[0]
+    expect(orden(h.syncPaidClosedFolios)).toBeLessThan(orden(h.ajustarSalidas))
+    expect(orden(h.ajustarSalidas)).toBeLessThan(orden(h.leerAbonosDevueltos))
   })
 
   it('H7: 100 bloqueados delante no tapan a uno vencible detrás: avanza por llave estable (acceptDeadlineAt, id)', async () => {

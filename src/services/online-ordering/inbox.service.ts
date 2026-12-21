@@ -1,5 +1,6 @@
 import {
   OnlineOrderStatus,
+  PaymentStatus,
   Prisma,
   type OnlineOrderChargeStatus,
   type OnlineOrderPaymentMode,
@@ -22,6 +23,8 @@ import {
   clientaDeLaCuenta,
   horaDelPago,
 } from './beneficiosDeLaCuenta'
+import { plazosDeFolios, salidaALaVista, sinClaseEnPie, type SalidaALaVista } from './salida/proyeccion'
+import { netoCobradoPorCuenta } from './transitions.service'
 import type { Reloj } from './types'
 
 export type InboxFilter = 'pending' | 'active' | 'done' | 'all'
@@ -83,6 +86,8 @@ export interface InboxOrder {
    */
   refund?: DevolucionPublica | null
   needsPrint: boolean
+  /** Shake al salir (hz:a5bfc2b4:D1): sólo en un folio por pagar que se pidió para la salida de una clase; la hora y la clase de HOY. */
+  salida?: SalidaALaVista
   items: Array<{
     productId: string | null
     /** hz:433063d4:D18: sólo en el renglón de un paquete del folio; opcional para las apps viejas. */
@@ -116,6 +121,7 @@ export const INBOX_SELECT = {
   rejectReason: true,
   requiresAcceptance: true,
   channel: true,
+  salidaDeReservaId: true,
   acceptDeadlineAt: true,
   estimatedReadyAt: true,
   printClaimedAt: true,
@@ -234,6 +240,41 @@ export function toInboxOrder(r: Row, now: Date): InboxOrder {
   }
 }
 
+const CLASE_CANCELADA_CON_ABONO = 'Clase cancelada: tiene un abono. Reembólsalo o cóbralo si lo quiere.'
+
+/**
+ * Los folios por pagar, como los ve la caja. Uno de salida (hz:a5bfc2b4:D1) sale con el plazo de su clase de HOY, no el de la columna (la
+ * TPV lo compara por su cuenta), y con `salida`; si tiene un abono vivo y su clase ya no está en pie, su nota lo dice antes que la de ella.
+ * Sin folios de salida, lo de siempre y sin una lectura más.
+ */
+export async function porPagarDeHoy(venueId: string, rows: Row[], now: Date): Promise<InboxOrder[]> {
+  const deSalida = rows.flatMap(r =>
+    r.salidaDeReservaId && r.status === OnlineOrderStatus.PENDING_ACCEPTANCE
+      ? [{ id: r.id, venueId, orderId: r.order.id, salidaDeReservaId: r.salidaDeReservaId, createdAt: r.createdAt, cuenta: r.order }]
+      : [],
+  )
+  if (deSalida.length === 0) return rows.map(r => toInboxOrder(r, now))
+  const plazos = await plazosDeFolios(prisma, deSalida)
+  const conAbono = deSalida.filter(f => !plazos.get(f.id)?.hoy && f.cuenta.paymentStatus === PaymentStatus.PARTIAL)
+  const canceladas = await sinClaseEnPie(prisma, conAbono)
+  const neto = await netoCobradoPorCuenta(
+    prisma,
+    conAbono.map(f => f.orderId),
+  )
+  return rows.map(r => {
+    const o = toInboxOrder(r, now)
+    const plazo = plazos.get(r.id)
+    if (!plazo) return o
+    const avisa = canceladas.has(r.id) && neto.get(r.order.id)?.gt(0)
+    return {
+      ...o,
+      acceptDeadlineAt: plazo.pagarAntesDe.toISOString(),
+      ...(avisa ? { note: [CLASE_CANCELADA_CON_ABONO, o.note].filter(Boolean).join(' · ') } : {}),
+      ...(plazo.hoy ? { salida: salidaALaVista(plazo.hoy) } : {}),
+    }
+  })
+}
+
 /** A8: «<createdAt ISO>_<id>» del último activo de la página: la siguiente sigue DESPUÉS de él (createdAt desc, id desc). */
 export const toActiveCursor = (r: { createdAt: Date; id: string }): string => `${r.createdAt.toISOString()}_${r.id}`
 export function fromActiveCursor(cursor: string): { createdAt: Date; id: string } {
@@ -249,7 +290,7 @@ export function fromActiveCursor(cursor: string): { createdAt: Date; id: string 
  */
 export async function getInboxOrder(p: { venueId: string; orderId: string; now?: Date }): Promise<InboxOrder | null> {
   const row = await prisma.onlineOrder.findFirst({ where: { venueId: p.venueId, orderId: p.orderId }, select: INBOX_SELECT })
-  return row ? toInboxOrder(row, p.now ?? new Date()) : null
+  return row ? (await porPagarDeHoy(p.venueId, [row], p.now ?? new Date()))[0] : null
 }
 
 /**

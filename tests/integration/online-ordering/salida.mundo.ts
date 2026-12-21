@@ -12,6 +12,7 @@ import { updateClassSession } from '@/services/dashboard/classSession.dashboard.
 import { rescheduleClassReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { escribirGuardadoEnTx } from '@/services/online-ordering/alLlegar/guardado.service'
 import { generateOrderNumber } from '@/services/online-ordering/orderNumber'
+import type { CartItemInput } from '@/services/online-ordering/quote.service'
 import { generateTrackingToken } from '@/services/online-ordering/trackingToken'
 
 export const TZ = 'America/Mexico_City'
@@ -165,14 +166,27 @@ export function mundoDeSalida(o: { clave: string }) {
     return { id, telefono, sesion }
   }
 
-  /** Lo que la clienta apuntó para la salida de esa reserva: un pedido guardado con `piezas` repartidas en dos renglones si son más de una. */
+  /**
+   * Lo que la clienta apuntó para la salida de esa reserva (`null`: un pedido guardado normal): `piezas` repartidas en dos renglones si
+   * son más de una, o los `items` que se den.
+   */
   const apuntar = async (
-    reservaId: string,
-    g: { piezas?: number; customerId?: string; valeHasta?: Date; db?: Prisma.TransactionClient } = {},
+    reservaId: string | null,
+    g: {
+      piezas?: number
+      items?: CartItemInput[]
+      nota?: string
+      customerId?: string
+      /** El teléfono probado: con el de su ficha, «Ya llegó» la reconoce. */
+      telefono?: string
+      valeHasta?: Date
+      db?: Prisma.TransactionClient
+    } = {},
   ) => {
     const db = g.db ?? prisma
     const llave = `salida-${o.clave}-${RUN}-${++n}`.padEnd(40, 'x')
     const piezas = g.piezas ?? 1
+    const telefono = g.telefono ?? '+525500000000'
     return escribirGuardadoEnTx(db, {
       venueId: m.venueId,
       folio: generateOrderNumber(),
@@ -180,19 +194,19 @@ export function mundoDeSalida(o: { clave: string }) {
       idempotencyKey: llave,
       requestHash: llave,
       request: {
-        items: [
+        items: g.items ?? [
           { productId: m.yogaId, quantity: Math.max(piezas - 1, 1) },
           ...(piezas > 1 ? [{ productId: m.yogaId, quantity: 1, modifiers: [{ modifierId: 'x', quantity: 9 }] }] : []),
         ],
         expectedTotal: '100.00',
-        customer: { name: 'Clienta ITEST', phone: '+525500000000', email: null },
-        note: null,
+        customer: { name: 'Clienta ITEST', phone: telefono, email: null },
+        note: g.nota ?? null,
         channel: null,
         whatsappConsent: false,
         beneficios: null,
       },
       total: new Prisma.Decimal(100),
-      verifiedPhone: '+525500000000',
+      verifiedPhone: telefono,
       customerId: g.customerId ?? m.clientaId,
       valeHasta: g.valeHasta ?? a('09:00', 60),
       abrimos: null,
@@ -289,13 +303,21 @@ export function mundoDeSalida(o: { clave: string }) {
       await paso(() => prisma.idempotencyRequest.deleteMany({ where: { organizationId: `venue:${id}` } }))
       await paso(() => prisma.activityLog.deleteMany(v))
       await paso(() => prisma.onlineOrderGuardado.deleteMany(v))
+      await paso(() => prisma.kdsOrder.deleteMany(v))
+      await paso(() => prisma.paymentEffect.deleteMany(v))
+      await paso(() => prisma.inventoryPosting.deleteMany(v))
+      await paso(() => prisma.venueTransaction.deleteMany(v))
       await paso(() => prisma.payment.deleteMany(v))
+      await paso(() => prisma.terminalPaymentRequest.deleteMany(v))
+      await paso(() => prisma.shift.deleteMany(v))
       await paso(() => prisma.onlineOrder.deleteMany(v))
       await paso(() => prisma.order.deleteMany(v))
       await paso(() => prisma.onlineOrderingCajaSignal.deleteMany(v))
       await paso(() => prisma.onlineOrderingSettings.deleteMany(v))
       await paso(() => prisma.reservation.deleteMany(v))
       await paso(() => prisma.classSession.deleteMany(v))
+      await paso(() => prisma.menuCategoryAssignment.deleteMany({ where: { menu: { venueId: id } } }))
+      await paso(() => prisma.menu.deleteMany(v))
       await paso(() => prisma.product.deleteMany(v))
       await paso(() => prisma.menuCategory.deleteMany(v))
       await paso(() => prisma.customer.deleteMany(v))

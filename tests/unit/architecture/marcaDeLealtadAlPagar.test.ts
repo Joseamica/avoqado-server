@@ -49,8 +49,10 @@ const CALLERS_EXTRA = {
   // Unión con develop (22-nov): el rechazo lleva las dos banderas, la de D661 y el `toquePersona` de D662; ninguna es orderExtra.
   'services/online-ordering/transitions.service.ts#rejectOnlineOrder:casTransition':
     'b01602f5f5d5d17dc38620bc86ae4813353d2ddcb38bce5a430ce3df2f5947a7',
+  // Shake al salir (hz:a5bfc2b4:D1): vencer un folio de salida pasa `plazoDeHoy`, que sólo LEE la clase bajo el candado de la orden y
+  // decide si ya toca. No es un orderExtra: sigue escribiendo sólo `status: CANCELLED` en la cuenta, y nunca una con dinero.
   'services/online-ordering/transitions.service.ts#expireOnlineOrder:casTransition':
-    '43ec329eb5714ea1ddb13eb7cda9c41b603ce84286521cacb3b3b91dac3329ff',
+    'c46b7d550205b02adc3a4a874877e60bffb7aeece7938e06ced4d80837ef5aba',
   // Permisos 4d-2 (hz:a3cf9914:D28): «Listo» y «Entregado» pasan un `afterCas` (`pinYBitacoraEnTx`) que, sólo con el PIN de un gerente,
   // gasta ese PIN (PermissionOverride) y escribe la bitácora en la misma transacción. No toca la cuenta, el pago ni la lealtad; el
   // orderExtra de «Entregado» es el mismo cuerpo revisado (su huella en ORDER_EXTRA no cambió).

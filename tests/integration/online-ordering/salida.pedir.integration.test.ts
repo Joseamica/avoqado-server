@@ -631,10 +631,11 @@ describe('Shake al salir: pedir para la salida (integración, base real)', () =>
 
     it('el estudio mueve la clase, o la cancela, mientras el pedido se escribe → espera; el pedido sigue a la clase o se queda sin plazo', async () => {
       const [movida, cancelada] = [await clase(a('08:00')), await clase(a('08:00'))]
-      for (const [sesion, cambio, plazo] of [
+      const casos: Array<[typeof movida, () => Promise<unknown>, object | undefined]> = [
         [movida, () => mover(movida, a('10:00')), { salida: a('11:00') }],
         [cancelada, () => cancelClassSession(m.venueId, cancelada.id), undefined],
-      ] as const) {
+      ]
+      for (const [sesion, cambio, plazo] of casos) {
         const r = await deLas9(ana, sesion)
         await cruzar(prisma, () => pedir(r), cambio, /"Reservation"/)
         const [g] = await guardados({ salidaDeReservaId: r.id })

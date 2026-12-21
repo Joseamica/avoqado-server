@@ -282,3 +282,5 @@ export const SALIDA_VENTANA_MIN = 15
 export const SALIDA_PAGO_ANTES_MIN = 10
 /** Shake al salir: techo del `valeHasta` de lo apuntado; quien lo cierra antes es el trabajo periódico, con la clase de hoy. */
 export const SALIDA_VIGENCIA_HORAS = 72
+/** Shake al salir: si a ese techo le quedan menos de estas horas y la clase sigue (la movieron), el trabajo periódico lo alarga. */
+export const SALIDA_TECHO_MIN_HORAS = 48

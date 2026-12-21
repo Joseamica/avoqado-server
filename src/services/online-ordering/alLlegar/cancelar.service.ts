@@ -15,6 +15,7 @@ import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { exigirPinDeOperacionEnTx, pinGastadoEnSuLlave, type AutorizacionAtada } from '@/services/mobile/permission-override.mobile.service'
 import { getTrackingByToken, type PublicTracking } from '../order.service'
+import { plazosDeSalida, valeHastaDeHoy } from '../salida/proyeccion'
 import { cancelOnlineOrderByCustomer, type TransitionResult } from '../transitions.service'
 import { renglonesDeGuardados, type RenglonDelGuardado } from './listaDeLaCaja'
 import { tomarGuardado } from './tomarGuardado'
@@ -101,10 +102,12 @@ export interface VistaDelGuardado {
  */
 export async function vistaDelGuardado(g: OnlineOrderGuardado, ahora: Date): Promise<VistaDelGuardado> {
   const [lines] = await renglonesDeGuardados(g.venueId, [g.request])
+  // Shake al salir (hz:a5bfc2b4:D1): el cierre de su clase de hoy, nunca el techo de la columna.
+  const valeHasta = g.salidaDeReservaId ? valeHastaDeHoy(g, (await plazosDeSalida(prisma, [g])).get(g.id), ahora) : g.valeHasta
   return {
     folio: g.folio,
     status: g.status === 'GUARDADO' ? (guardadoVivo(g, ahora) ? 'GUARDADO' : 'VENCIDO') : 'CANCELADO',
-    valeHasta: g.valeHasta.toISOString(),
+    valeHasta: valeHasta.toISOString(),
     abrimos: g.abrimos?.toISOString() ?? null,
     total: g.total.toFixed(2),
     lines,

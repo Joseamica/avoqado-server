@@ -31,7 +31,7 @@ import {
 // hz:433063d4:D18: el estado de un folio pagado vive en `constants` (lo usan también la reapertura del cobro y la aceptación).
 export { estadoDeFolioPagado } from './constants'
 // Ciclo a propósito: `inbox.service` usa las sincronizaciones de aquí y esta lista usa su forma; todo se usa al llamar, nunca al cargar.
-import { INBOX_SELECT, fromActiveCursor, toActiveCursor, toInboxOrder } from './inbox.service'
+import { INBOX_SELECT, fromActiveCursor, porPagarDeHoy, toActiveCursor, toInboxOrder } from './inbox.service'
 import { GUARDADO_EN_LISTA_SELECT, buscarGuardadoWhere, guardadosEnListaWhere, guardadosParaCaja } from './alLlegar/listaDeLaCaja'
 import { guardadoVivoWhere } from './alLlegar/vivo'
 import { getSettings } from './settings.service'
@@ -565,20 +565,25 @@ export interface CandidatoAVencer {
 export type CursorDeVencer = { at: Date; id: string }
 
 /**
- * R50: lo vencido por pagar con la cuenta abierta, una página por llave estable. El SQL excluye TODO lo que el vencimiento bajo el
- * candado (`casTransitionInTx`, `EXPIRE`) rechazaría de forma durable —cada lectura su dinero (`cuenta`), y las dos la cuenta con un
+ * R50: lo que sigue por pagar con la cuenta abierta (`cuales`), una página por llave estable. El SQL excluye TODO lo que el vencimiento
+ * bajo el candado (`casTransitionInTx`, `EXPIRE`) rechazaría de forma durable —cada lectura su dinero (`cuenta`), y todas la cuenta con un
  * cobro de terminal sin desenlace acreditado, con el MISMO predicado y la misma llave (negocio y orden) que la guarda
  * (`findLiveTerminalCharge`)—, así que lo que se lea y no venza sólo puede ser una carrera pasajera, y no gasta páginas.
  */
-async function leerVencidos(now: Date, despues: CursorDeVencer | null, cuenta: Prisma.Sql): Promise<CandidatoAVencer[]> {
+async function leerPorPagar<F extends CandidatoAVencer>(
+  cuales: Prisma.Sql,
+  cuenta: Prisma.Sql,
+  despues: CursorDeVencer | null,
+  columnas: Prisma.Sql = Prisma.empty,
+): Promise<F[]> {
   // Dinámico, como la guarda (`orderCancelGuard`): el servicio de terminal arrastra sockets y alertas.
   const { unresolvedFinancialOutcomeSql } = await import('@/services/terminal-payment.service')
-  return prisma.$queryRaw<CandidatoAVencer[]>`
-    SELECT oo.id, oo."orderId", oo."venueId", oo."acceptDeadlineAt"
+  return prisma.$queryRaw<F[]>`
+    SELECT oo.id, oo."orderId", oo."venueId", oo."acceptDeadlineAt" ${columnas}
     FROM "OnlineOrder" oo
     JOIN "Order" o ON o.id = oo."orderId"
     WHERE oo.status = 'PENDING_ACCEPTANCE'
-      AND oo."acceptDeadlineAt" <= ${utcTs(now)}
+      AND ${cuales}
       AND o.status::text IN (${Prisma.join([...OPEN_ORDER_STATUSES])})
       AND ${cuenta}
       AND NOT EXISTS (
@@ -590,25 +595,35 @@ async function leerVencidos(now: Date, despues: CursorDeVencer | null, cuenta: P
     LIMIT ${EXPIRY_BATCH_SIZE}`
 }
 
+/** Shake al salir (hz:a5bfc2b4:D1): un folio de salida no vence por su columna, que puede ser de una clase que ya cambió de hora. */
+const vencidos = (now: Date) => Prisma.sql`oo."acceptDeadlineAt" <= ${utcTs(now)} AND oo."salidaDeReservaId" IS NULL`
+const SIN_UN_PESO = Prisma.sql`o."paymentStatus" = 'PENDING'`
+/** El dinero neto (Σ amount + tipAmount de los `Payment` COMPLETED; los reembolsos son filas negativas), en 0. */
+const ABONO_DEVUELTO = Prisma.sql`oo."requiresAcceptance" = false
+      AND o."paymentStatus" = 'PARTIAL'
+      AND COALESCE((SELECT SUM(p.amount + p."tipAmount") FROM "Payment" p WHERE p."orderId" = o.id AND p.status = 'COMPLETED'), 0) <= 0`
+
 /**
  * R1/R49: el barrido principal. Sólo cuentas sin un peso (`PENDING`), de folios y de «Mi equipo»: uno ya cobrado no vence, y un abono
  * (PARTIAL) nunca entra aquí: el devuelto va en `leerFoliosConAbonoDevuelto` y el vivo no vence (R18).
  */
 export const leerPedidosVencidos = (now: Date, despues: CursorDeVencer | null) =>
-  leerVencidos(now, despues, Prisma.sql`o."paymentStatus" = 'PENDING'`)
+  leerPorPagar<CandidatoAVencer>(vencidos(now), SIN_UN_PESO, despues)
 
 /**
- * R44/R49: folios por pagar cuyo abono se devolvió completo (cuenta PARTIAL). El dinero neto (Σ amount + tipAmount de los `Payment`
- * COMPLETED; los reembolsos son filas negativas) se filtra EN esta consulta: un abono vivo nunca sale de aquí (Codex r2). El trabajo
- * vence cada uno bajo el candado de la orden, releyendo el neto (`casTransitionInTx`, R44).
+ * R44/R49: folios por pagar cuyo abono se devolvió completo (cuenta PARTIAL). El dinero neto se filtra EN esta consulta: un abono vivo
+ * nunca sale de aquí (Codex r2). El trabajo vence cada uno bajo el candado de la orden, releyendo el neto (`casTransitionInTx`, R44).
  */
 export const leerFoliosConAbonoDevuelto = (now: Date, despues: CursorDeVencer | null) =>
-  leerVencidos(
-    now,
+  leerPorPagar<CandidatoAVencer>(vencidos(now), ABONO_DEVUELTO, despues)
+
+/** Shake al salir (hz:a5bfc2b4:D1): los folios de salida sin dinero, venzan o no: a ésos los ajusta y los vence sólo `ajustarSalidas`. */
+export const leerFoliosDeSalida = (despues: CursorDeVencer | null) =>
+  leerPorPagar<CandidatoAVencer & { salidaDeReservaId: string; createdAt: Date }>(
+    Prisma.sql`oo."salidaDeReservaId" IS NOT NULL`,
+    Prisma.sql`(${SIN_UN_PESO} OR (${ABONO_DEVUELTO}))`,
     despues,
-    Prisma.sql`oo."requiresAcceptance" = false
-      AND o."paymentStatus" = 'PARTIAL'
-      AND COALESCE((SELECT SUM(p.amount + p."tipAmount") FROM "Payment" p WHERE p."orderId" = o.id AND p.status = 'COMPLETED'), 0) <= 0`,
+    Prisma.sql`, oo."salidaDeReservaId", oo."createdAt"`,
   )
 
 /** `alLlegar` (pedir sin caja prendida): sólo para quien pide la sección (la caja nueva y el panel). */
@@ -795,7 +810,7 @@ export async function listFolios(p: { venueId: string; section?: FolioSection; c
       // Pedir sin caja prendida: los vivos (sin `q`) y, con `q`, todas las coincidencias (vivas y cerradas).
       ...(guardados ? { alLlegar: guardados.vivos, alLlegarCoincidencias: guardados.coincidencias } : {}),
     },
-    toPay: toPay.map(r => toInboxOrder(r, now)),
+    toPay: await porPagarDeHoy(p.venueId, toPay, now),
     toDeliver: toDeliver.map(r => toInboxOrder(r, now)),
     /** D661 (3B): lo apartado que una caja actualizada abre (= cobra); nunca en `toPay`. Opcional para las apps viejas. */
     tarjetasPorAbrir: abrirRows.map(

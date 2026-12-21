@@ -13,6 +13,7 @@ import {
   type CursorDeVencer,
 } from '../services/online-ordering/folios.service'
 import { announceCollectedAutomatically, syncOnlineOrdersOfPaidPickups } from '../services/online-ordering/paidPickupSync'
+import { ajustarSalidas } from '../services/online-ordering/salida/ajustarSalidas'
 import { expireOnlineOrder } from '../services/online-ordering/transitions.service'
 import type { ReadCandidates, Reloj } from '../services/online-ordering/types'
 import prisma from '../utils/prismaClient'
@@ -46,6 +47,8 @@ interface OnlineOrderAcceptanceExpiryDependencies {
   syncPaidClosedFolios: (reloj: Reloj, readEntry: ReadCandidates) => Promise<number>
   /** Decisión 18 (T9b): folios en «Por entregar» cuyo día del negocio terminó pasan a «Entregado», después de lo anterior y antes de vencer. */
   cerrarFoliosDelDia: (reloj: Reloj, readEntry: ReadCandidates) => Promise<number>
+  /** Shake al salir (hz:a5bfc2b4:D1): lo pedido para la salida de una clase, con la clase de hoy; el único que lo vence. */
+  ajustarSalidas: (reloj: Reloj, readEntry: ReadCandidates) => Promise<number>
   /** R1/R49/R50: lo vencido sin un peso con la cuenta abierta (folios y «Mi equipo»). */
   leerVencidos: LeerVencidos
   /** R44/R49/R50: los folios cuyo abono se devolvió completo (neto 0 filtrado en SQL), para su pasada aparte. */
@@ -84,6 +87,7 @@ const defaults: OnlineOrderAcceptanceExpiryDependencies = {
   syncPaidFolios: (reloj, readEntry) => syncPaidFolios({}, reloj, readEntry),
   syncPaidClosedFolios: (reloj, readEntry) => syncPaidClosedFolios({}, reloj, readEntry),
   cerrarFoliosDelDia: (reloj, readEntry) => cerrarFoliosDelDiaTerminado({}, reloj, readEntry),
+  ajustarSalidas,
   leerVencidos: leerPedidosVencidos,
   leerAbonosDevueltos: leerFoliosConAbonoDevuelto,
 }
@@ -175,6 +179,13 @@ export class OnlineOrderAcceptanceExpiryJob {
         await this.dependencies.cerrarFoliosDelDia(reloj, this.readEntry('online-order-acceptance-expiry.cerrarFoliosDelDia'))
       } catch (error) {
         logger.error('Online-order expiry: no se pudieron entregar los folios del día terminado (la pasada sigue)', { error })
+      }
+
+      // Shake al salir: después de lo pagado (un folio cobrado ya salió de «Por pagar») y antes de vencer.
+      try {
+        await this.dependencies.ajustarSalidas(reloj, this.readEntry('online-order-acceptance-expiry.ajustarSalidas'))
+      } catch (error) {
+        logger.error('Online-order expiry: no se pudieron poner al día los pedidos de salida (la pasada sigue)', { error })
       }
 
       let scanned = 0
