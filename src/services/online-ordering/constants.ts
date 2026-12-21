@@ -267,6 +267,8 @@ export const MAX_AL_LLEGAR_PER_VENUE = 60
 export const MAX_AL_LLEGAR_PER_PHONE = 3
 /** Pedir sin caja prendida: la caja capaz de abrir pedidos guardados manda esta cabecera con `1` (la lee la lista de la caja). */
 export const ONLINE_ORDERS_AL_LLEGAR_HEADER = 'x-online-orders-al-llegar'
+/** Tarjeta con la caja apagada (hz:be9ff982:D1): la caja que además sabe mostrar los pedidos PAGADOS que esperan «Ya llegó» manda esta cabecera con `1`. */
+export const ONLINE_ORDERS_PAGADOS_AL_LLEGAR_HEADER = 'x-online-orders-pagados-al-llegar'
 /** Pedir sin caja prendida: los guardados ya cerrados (llegó, cancelado) siguen visibles en la caja y en el seguimiento este rato. */
 export const AL_LLEGAR_CERRADOS_VISIBLES_MS = 2 * 3_600_000
 /** Pedir sin caja prendida: «prender» el ajuste exige una señal de caja capaz en esta ventana (la misma que la de los folios). */

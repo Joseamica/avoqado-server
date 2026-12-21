@@ -348,6 +348,76 @@ describe('pedir sin caja prendida · señales de caja, caja capaz y aviso de caj
     }
   })
 
+  // hz:be9ff982:D1 (Task 3): la caja que muestra los pagados que esperan «Ya llegó» (`x-online-orders-pagados-al-llegar: 1`) anota
+  // `ultimaCapazPagadosAt` en la MISMA señal de caja; `hayCajaCapazDePagados` la lee con las mismas invalidaciones que la caja capaz.
+  const conPagados = (h: Record<string, string>) => ({ ...h, 'x-online-orders-pagados-al-llegar': '1' })
+  const hayPagados = () => cajaSignal.hayCajaCapazDePagados(m.venueId, new Date())
+
+  it('pagados: la TPV nueva CON la cabecera de pagados anota las dos marcas con la misma hora y cuenta; SIN ella sólo la capaz', async () => {
+    expect((await sondear('t', m.cajeraA, TPV_NUEVA(SERIAL_PAX, '2.30.0'))).status).toBe(200)
+    let [fila] = await senales()
+    expect(fila.ultimaCapazAt).not.toBeNull()
+    expect(fila.ultimaCapazPagadosAt).toBeNull()
+    expect(await capaz()).toBe(true)
+    expect(await hayPagados()).toBe(false)
+
+    expect((await sondear('t', m.cajeraA, conPagados(TPV_NUEVA(SERIAL_PAX, '2.31.0')))).status).toBe(200)
+    ;[fila] = await senales()
+    expect(fila.ultimaCapazPagadosAt!.getTime()).toBe(fila.ultimaCapazAt!.getTime())
+    expect(await hayPagados()).toBe(true)
+  })
+
+  it('pagados: la cabecera de pagados sola (sin la de la fase 1) o de una cajera sin orders:update no cuenta', async () => {
+    await sondear('m', m.cajeraA, { ...POS_VIEJO('android-a', '2.26.0'), 'x-online-orders-pagados-al-llegar': '1' })
+    await sondear('m', m.soloCobra, conPagados(POS_NUEVO('android-solo', '2.26.0')))
+    expect((await senales()).every(f => f.ultimaCapazPagadosAt === null)).toBe(true)
+    expect(await hayPagados()).toBe(false)
+  })
+
+  it('pagados: se invalida si la pareja después consultó SIN_PERMISO, si el aparato volvió a la app vieja, o si volvió a CAPAZ sin la cabecera; y vuelve al reportar de nuevo', async () => {
+    const base = { venueId: m.venueId, deviceKey: SERIAL_PAX, staffId: m.cajeraA }
+    const caja = (tipo: 'CAPAZ' | 'SIN_PERMISO' | 'VIEJA', min: number, extra: object = {}, staffId = m.cajeraA) =>
+      cajaSignal.anotarSenalDeCaja({ ...base, staffId, tipo, at: haceMin(min), ...extra })
+
+    await caja('CAPAZ', 30, { pagados: true })
+    expect(await hayPagados()).toBe(true)
+
+    await caja('SIN_PERMISO', 20) // le quitaron orders:update
+    expect(await hayPagados()).toBe(false)
+    await caja('CAPAZ', 15, { pagados: true }) // se lo devolvieron
+    expect(await hayPagados()).toBe(true)
+
+    await caja('VIEJA', 10, {}, m.cajeraB) // el aparato volvió a la app vieja (otra persona)
+    expect(await hayPagados()).toBe(false)
+    await caja('CAPAZ', 8, { pagados: true })
+    expect(await hayPagados()).toBe(true)
+
+    await caja('CAPAZ', 5) // la app volvió a una versión que no manda la cabecera de pagados
+    expect((await senales()).find(f => f.staffId === m.cajeraA)!.ultimaCapazAt!.getTime()).toBeGreaterThan(
+      (await senales()).find(f => f.staffId === m.cajeraA)!.ultimaCapazPagadosAt!.getTime(),
+    )
+    expect(await hayPagados()).toBe(false)
+    expect(await capaz()).toBe(true) // para la fase 1 sigue siendo una caja capaz
+    await caja('CAPAZ', 1, { pagados: true })
+    expect(await hayPagados()).toBe(true)
+  })
+
+  it('pagados: una VIEJA ANTERIOR no la apaga, un sondeo retenido no baja la marca, y sólo cuenta dentro de 7 días', async () => {
+    const base = { venueId: m.venueId, deviceKey: SERIAL_PAX, staffId: m.cajeraA }
+    await cajaSignal.anotarSenalDeCaja({ ...base, staffId: m.cajeraB, tipo: 'VIEJA', at: haceMin(60) })
+    const nuevo = haceMin(10)
+    await cajaSignal.anotarSenalDeCaja({ ...base, tipo: 'CAPAZ', pagados: true, at: nuevo })
+    await cajaSignal.anotarSenalDeCaja({ ...base, tipo: 'CAPAZ', pagados: true, at: haceMin(40) }) // retenido: entró antes
+    const fila = (await senales()).find(f => f.staffId === m.cajeraA)!
+    expect(fila.ultimaCapazPagadosAt!.getTime()).toBe(nuevo.getTime())
+    expect(await hayPagados()).toBe(true)
+
+    await prisma.onlineOrderingCajaSignal.deleteMany({ where: { venueId: m.venueId } })
+    await cajaSignal.anotarSenalDeCaja({ ...base, tipo: 'CAPAZ', pagados: true, at: haceMin(7 * 24 * 60 + 5) })
+    expect(await hayPagados()).toBe(false)
+    expect(await capaz()).toBe(false)
+  })
+
   it('no se prende sin caja capaz (409 NO_AL_LLEGAR_DEVICE) y settingsView lo dice', async () => {
     await prisma.onlineOrderingSettings.update({ where: { venueId: m.venueId }, data: { prepareOnArrival: false } })
     await expect(updateSettings(m.venueId, { prepareOnArrival: true }, m.cajeraA)).rejects.toMatchObject({
