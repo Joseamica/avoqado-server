@@ -184,9 +184,11 @@ import {
 } from '../shared/descuentoDelCliente.service'
 import {
   cubreElImporte,
+  exigirPinDeOperacionEnTx,
   leerAutorizacionDelDescuentoConTope,
   membresiasVivasEnTx,
   reclamarPinDeCuentaEnTx,
+  type AutorizacionAtada,
   type ValorDelPin,
 } from './permission-override.mobile.service'
 import { llaveDeLaCuentaConSaldo } from './llaveDeLaCuentaConSaldo'
@@ -10628,8 +10630,11 @@ export async function cancelOrderInTransaction(
   orderId: string,
   reason?: string,
   performedBy?: string,
-  /** Huella del reducer offline: corre DENTRO de la transacción de la cancelación (plan 2026-10-13-sync-retoma-por-llave). */
-  dentroDeLaTx?: (tx: TxConReintento, cancelada: { orderId: string }) => Promise<void>,
+  /**
+   * Huella del reducer offline: corre DENTRO de la transacción de la cancelación (plan 2026-10-13-sync-retoma-por-llave).
+   * Permisos 4e-2 (hz:1c2e2347:D7): `yaEstabaCancelada` = la misma anulación repetida (ahí no se gasta un PIN).
+   */
+  dentroDeLaTx?: (tx: TxConReintento, cancelada: { orderId: string; yaEstabaCancelada: boolean }) => Promise<void>,
   /** Lo que el panel exige además (`cancelarCuentaSinCobrar`): pagos registrados y «ya cancelada». El POS no lo pasa. */
   opcionesDeGuardia?: OrderCancelGuardOptions & {
     /**
@@ -10695,7 +10700,7 @@ export async function cancelOrderInTransaction(
   await desactivarSobresPendientesDeCuentaEnTx(tx, { venueId, orderId, staffId: performedBy ?? null })
   // 🔴 D6 · B v2 (Codex B r2 #4, founder 5-dic «a»): anular NUNCA devuelve el PIN del descuento de cuenta. Si la anulada revive al
   // sincronizar, ya trae su PIN; la venta que se rehace lo pide otra vez (como Square).
-  await dentroDeLaTx?.(tx, { orderId })
+  await dentroDeLaTx?.(tx, { orderId, yaEstabaCancelada })
   const boundTable = scope.tables.find(table => table.currentOrderId === orderId)
   const { reconcileTableAfterOrderRemovedInTransaction } = await import('../tpv/table.tpv.service')
   const reconciled = await reconcileTableAfterOrderRemovedInTransaction(tx, scope, orderId)
@@ -10825,15 +10830,41 @@ export async function cancelOrder(
   orderId: string,
   reason?: string,
   performedBy?: string,
-  dentroDeLaTx?: (tx: TxConReintento, cancelada: { orderId: string }) => Promise<void>,
+  dentroDeLaTx?: (tx: TxConReintento, cancelada: { orderId: string; yaEstabaCancelada: boolean }) => Promise<void>,
   /** Ola 4: dónde vio la cuenta el POS. Sin él, la llamada de hoy. */
   esperado?: EsperadoDeAnular,
+  /**
+   * Permisos 4e-2 (hz:1c2e2347:D7): el PIN del gerente atado a ESTA cuenta (`requerido`). Se gasta en la MISMA transacción que la
+   * cancela, después de la cuenta y la mesa (como en 4e-1), y ahí mismo se escribe `ORDER_CANCELLED` con quién autorizó. Una cuenta
+   * que ya estaba cancelada no lo gasta (la respuesta perdida o la otra caja).
+   */
+  autorizacion?: AutorizacionAtada,
 ): Promise<void> {
+  const conPin = autorizacion?.requerido ? autorizacion : undefined
+  const hook: typeof dentroDeLaTx = conPin
+    ? async (tx, cancelada) => {
+        await dentroDeLaTx?.(tx, cancelada)
+        if (cancelada.yaEstabaCancelada) return
+        const autorizadoPor = await exigirPinDeOperacionEnTx(tx, venueId, conPin)
+        await tx.activityLog.create({
+          data: {
+            action: 'ORDER_CANCELLED',
+            entity: 'Order',
+            entityId: orderId,
+            staffId: performedBy ?? null,
+            venueId,
+            data: { reason: reason ?? null, autorizadoPor },
+          },
+        })
+      }
+    : dentroDeLaTx
   const result = await withDeadlockRetry(
-    tx => cancelOrderInTransaction(tx, venueId, orderId, reason, performedBy, dentroDeLaTx, esperado ? { esperado } : undefined),
+    tx => cancelOrderInTransaction(tx, venueId, orderId, reason, performedBy, hook, esperado ? { esperado } : undefined),
     { etiqueta: 'cancelOrder', ...ORDER_LOCK_WAIT_BUDGET },
   )
-  await publishCancelledOrder(venueId, result, performedBy, reason)
+  await publishCancelledOrder(venueId, result, performedBy, reason, undefined, {
+    bitacoraEnLaTx: Boolean(conPin && !result.yaEstabaCancelada),
+  })
 }
 
 export interface StampRewardOnOrderResult {

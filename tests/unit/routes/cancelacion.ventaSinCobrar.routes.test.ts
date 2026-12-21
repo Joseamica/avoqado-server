@@ -30,7 +30,11 @@ function permissionOf(router: any, method: string, path: string): string | undef
     const routeLayers: any[] = layer.route.stack ?? []
     if (!routeLayers.some(rl => rl.method === method)) continue
     const permissionLayer = routeLayers.find(rl => typeof (rl.handle as any)?.requiredPermission === 'string')
-    return (permissionLayer?.handle as any)?.requiredPermission
+    if (permissionLayer) return (permissionLayer.handle as any).requiredPermission
+    // Permisos 4e-2 (hz:1c2e2347:D7): el DELETE del POS pide su permiso por `conAutorizacionAtada` (un solo permiso, o el PIN atado).
+    const atada = routeLayers.find(rl => Array.isArray((rl.handle as any)?.requiredPermissions))
+    const permisos: string[] | undefined = (atada?.handle as any)?.requiredPermissions
+    return permisos?.length === 1 ? permisos[0] : undefined
   }
   return undefined
 }
