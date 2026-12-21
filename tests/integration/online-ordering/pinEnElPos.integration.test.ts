@@ -843,10 +843,13 @@ describe('Permisos 4e-1 · «Aceptar» y «Rechazar» con el PIN del gerente en 
     expect((await post(`${a.orderId}/accept`, soloCobra, { autorizacion: tokA })).status).toBe(200)
     const claim = await imprimir(a.orderId, 'claim', tokA)
     expect(claim.status).toBe(200)
-    expect(claim.body.success).toBe(true)
+    // Codex código r1 #5: un 200 también acompaña un reclamo negado; se comprueba que SÍ se reclamó y quedó impresa en la base.
+    expect(claim.body.data).toMatchObject({ claimed: true })
     const confirm = await imprimir(a.orderId, 'confirm', tokA)
     expect(confirm.status).toBe(200)
-    expect(confirm.body.success).toBe(true)
+    expect(confirm.body.data).toEqual({ ok: true })
+    const impresa = await prisma.onlineOrder.findFirstOrThrow({ where: { orderId: a.orderId }, select: { printedAt: true } })
+    expect(impresa.printedAt).not.toBeNull()
     // Ya confirmada: lo de hoy (200, la caja no la vuelve a imprimir).
     const otraVez = await imprimir(a.orderId, 'claim', tokA)
     expect(otraVez.status).toBe(200)
