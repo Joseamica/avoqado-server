@@ -858,6 +858,20 @@ describe('P2 (planes libres): Suscripciones reconoce el plan nuevo que manda', (
     expect(fila.obligacion).toMatchObject({ tipo: 'SUSCRIPCION', planId: 'BASICO_2', importe: 578.84, estado: 'AL_DIA' })
   })
 
+  it('B4: usa un plan clásico y se le cobra uno nuevo: la fila dice el clásico (sin planV2) y la renovación es la del nuevo', async () => {
+    prismaMock.venue.findMany.mockResolvedValue([conMarca('proRegalado')])
+    estados({
+      proRegalado: {
+        manda: { ...plan('PRO', 'Pro', null as unknown as string, 'CLASICO', 'PRO'), contratoId: null, finDeCobertura: null },
+        obligacion: cobro(),
+      },
+    })
+    const [fila] = (await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })).items
+    expect(fila.planV2).toBeUndefined()
+    expect(fila).toMatchObject({ planTier: 'PRO', state: 'active', mrr: 578.84, currentPeriodEnd: fin.toISOString() })
+    expect(fila.obligacion).toMatchObject({ planId: 'BASICO_2', importe: 578.84, seCobraEl: fin.toISOString() })
+  })
+
   it('B4 T2a: lo que usa y lo que se cobra son campos distintos (cortesía Premium sobre un Básico con tarjeta vs. cortesía sola)', async () => {
     prismaMock.venue.findMany.mockResolvedValue([conMarca('conTarjeta'), conMarca('sola')])
     const cortesia = plan('PREMIUM', 'Premium', 'CORTESIA', 'LOCAL', 'PREMIUM')

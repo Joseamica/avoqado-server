@@ -14,7 +14,8 @@ jest.mock('@/services/access/access.service', () => ({
   createAccessCache: jest.fn(() => ({})),
 }))
 
-import { summarizeSubscriptions } from '../../../src/mcp/tools/subscriptions'
+import { getVenueSubscriptions } from '@/services/superadmin/subscription.service'
+import { registerSubscriptionTools, summarizeSubscriptions } from '../../../src/mcp/tools/subscriptions'
 
 const row = (state: SubscriptionState, mrr: number, i = 0): SuperadminVenueSubscription => ({
   venueId: `v${i}`,
@@ -80,5 +81,17 @@ describe('summarizeSubscriptions', () => {
     expect(s.mrrTotal).toBe(0.3) // not 0.30000000000000004
     expect(s.counts.active).toBe(2)
     expect(s.counts.total).toBe(2)
+  })
+})
+
+describe('subscription_status', () => {
+  it('B4: al cliente no le llega lo que sólo sirve para «Corregir fin» del SUPERADMIN (contratos, su revisión, «se puede corregir»)', async () => {
+    const contrato = { contratoId: 'cl1', tipo: 'PREPAGO', planId: 'PRO', planName: 'Pro', revision: 3, puedeCorregir: true }
+    ;(getVenueSubscriptions as jest.Mock).mockResolvedValue([{ ...row('active', 500), contratosLocales: [contrato] }])
+    const tool = jest.fn()
+    registerSubscriptionTools({ tool } as never, { allowedVenueIds: ['v0'], perVenueAccess: new Map([['v0', {}]]) } as never)
+    const handler = tool.mock.calls[0][3] as (a: object) => Promise<{ content: { text: string }[] }>
+    const salida = JSON.parse((await handler({})).content[0].text)
+    expect(salida.venues).toEqual([row('active', 500)])
   })
 })

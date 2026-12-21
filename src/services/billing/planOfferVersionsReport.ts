@@ -82,14 +82,13 @@ const LOS_DOS_PLANES = Prisma.sql`'PLAN_PRO', 'PLAN_PREMIUM'`
 const algunaSucursal = (condicion: Prisma.Sql) =>
   Prisma.sql`EXISTS (SELECT 1 FROM "Venue" v WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL} AND (${condicion}))`
 
-/**
- * Dónde está HOY `o` (un `ResultadoDeHoy`), sobre el alias `o`. Se exporta también para que la integración vea a cada
- * organización por separado. Siempre uno de los siete: cada pregunta es un `EXISTS` (nunca NULL).
- */
 /** Los rangos de la v1 (Gratis 0, Pro 1, Premium 2): los que valen sin una vigente v2 que diga otros. */
 const RANGOS_DE_LA_V1: Readonly<Record<string, number>> = { FREE: 0, PRO: 1, PREMIUM: 2 }
 
 /**
+ * Dónde está HOY `o` (un `ResultadoDeHoy`), sobre el alias `o`. Se exporta también para que la integración vea a cada
+ * organización por separado. Siempre contesta uno: cada pregunta es un `EXISTS` (nunca NULL).
+ *
  * `rangos`: el rango de cada plan en la vigente (`aV2`). Con varios planes pagados en las sucursales de `o`, cuenta el de rango más
  * alto, sea clásico o v2 (Codex b2-s1 r1 #6); con el mismo rango gana el clásico, y entre dos v2, el pago más reciente.
  * `rechazadosV2`: las sucursales con su plan v2 en cobro rechazado hoy (`estadoDeLasCandidatas`). `ilegibles` (B4): las candidatas cuyo

@@ -120,7 +120,8 @@ export function registerSubscriptionTools(server: McpServer, scope: McpScope) {
       return text({
         venuesInScope: venueIds.length,
         overview: { counts: overview.counts, mrrTotal: overview.mrrTotal, currency: overview.currency, ilegibles: overview.ilegibles },
-        venues: rows,
+        // B4: los contratos (con su revisión) son para «Corregir fin» del SUPERADMIN: aquí nada los corrige.
+        venues: rows.map(({ contratosLocales: _contratos, contratosLocalesNoLeidos: _noLeidos, ...fila }) => fila),
       })
     },
   )

@@ -60,8 +60,8 @@ export type SuperadminVenueSubscription = {
     endsAt?: string | null
   }
   /**
-   * B4 (planes libres): lo que se le COBRA (qué, cuándo y cuánto, en pesos), aparte de lo que USA (`planV2`); `null` si no hay cobro.
-   * Ausente con lo clásico. «Renovación» sale de aquí, no del fin de lo que usa.
+   * B4 (planes libres): lo que se le COBRA de un plan nuevo (qué, cuándo y cuánto, en pesos), aparte de lo que USA (`planV2`, o su plan
+   * clásico si es el que manda); `null` si no hay cobro. Ausente con lo clásico. «Renovación» sale de aquí, no del fin de lo que usa.
    */
   obligacion?: ObligacionPublica | null
   /**
@@ -315,12 +315,17 @@ function filaDelPlanNuevo(v: VenueSubscriptionRow, { manda, obligacion: ob, publ
     // Las acciones de la suscripción clásica no aplican a un plan nuevo.
     stripeSubscriptionId: null,
     owner: ownerDe(v),
-    planV2: {
-      planId: manda.planId,
-      planName: manda.planName,
-      origen,
-      ...(manda.contratoId ? { contratoId: manda.contratoId, endsAt: iso(manda.finDelContrato) } : {}),
-    },
+    // Si lo que usa es su plan clásico (`planTier` ya lo dice), no hay plan nuevo que enseñar: sólo lo que se le cobra.
+    ...(manda.fuente === 'CLASICO'
+      ? {}
+      : {
+          planV2: {
+            planId: manda.planId,
+            planName: manda.planName,
+            origen,
+            ...(manda.contratoId ? { contratoId: manda.contratoId, endsAt: iso(manda.finDelContrato) } : {}),
+          },
+        }),
     obligacion: publica,
   }
 }
@@ -455,8 +460,8 @@ const VALOR_DE_ORDEN: Record<SubscriptionSort, (r: SuperadminVenueSubscription) 
   plan: r => r.planV2?.planName ?? r.planTier,
   state: r => r.state,
   mrr: r => r.mrr,
-  // B4 (plan v2 #7): con un plan nuevo, el día del cobro autorizado; sin cobro no hay renovación (el fin de lo que usa va con su plan).
-  renewal: r => (r.planV2 ? (r.obligacion?.seCobraEl ?? null) : (r.currentPeriodEnd ?? r.trialEndsAt)),
+  // B4 (plan v2 #7): el día del cobro autorizado; con un plan nuevo sin cobro no hay renovación (el fin de lo que usa va con su plan).
+  renewal: r => (r.obligacion ? r.obligacion.seCobraEl : r.planV2 ? null : (r.currentPeriodEnd ?? r.trialEndsAt)),
 }
 
 /**
