@@ -52,7 +52,7 @@ import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { MOTIVO_BENEFICIO_REGRESADO } from '../online-ordering/cortesiaDeFolio'
 import { baseDeCargos, recalcularCargosPorServicio } from '../shared/serviceCharges'
-import { devolverUsoDelDescuentoEnTx, usosOcupadosDelTope } from '../shared/usoDelDescuento'
+import { devolverUsoDeLaFilaQueSeQuitaEnTx, usosOcupadosDelTope } from '../shared/usoDelDescuento'
 import {
   alBajarElTotalEnTx,
   cobroDeTerminalEnCurso,
@@ -1716,8 +1716,10 @@ export async function removeDiscountFromOrder(
         // hz:e82938e1:D31 (nae1cfa6 #1): nunca abajo de 0 (`devolverUsoDelDescuentoEnTx`, el mismo piso de Mesas y de la anulación). Un
         // `decrement` sin piso dejaba el contador en −1 y la promoción daba un uso de más. Restar sólo lo que la fila ocupa (la marca en
         // todos los escritores) es el proyecto «contador de usos con un solo dueño» (docs/proyectos/contador-de-usos-un-solo-dueno.md).
+        // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+        // Una parte de una aplicación separada sólo devuelve el uso si ninguna otra parte sigue descontando en otra cuenta.
         if (orderDiscount.discountId && !orderDiscount.couponCodeId && !orderDiscount.usoDevueltoAlAnular) {
-          await devolverUsoDelDescuentoEnTx(tx, order.venueId, orderDiscount.discountId)
+          await devolverUsoDeLaFilaQueSeQuitaEnTx(tx, order.venueId, orderDiscount, 'siempre')
         }
 
         logger.info(`🗑️ Discount removed from order ${orderId}: ${orderDiscount.name} (+$${orderDiscount.amount})`)

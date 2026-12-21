@@ -127,7 +127,7 @@ import {
 } from '../shared/discount.service'
 import {
   apartarUsoDeMesaEnTx,
-  devolverUsoDelDescuentoEnTx,
+  devolverUsoDeLaFilaQueSeQuitaEnTx,
   etiquetarFilaDelImporteLibreEnTx,
   sumarUsosDeVentaEnTx,
   tomarDescuentoEnTx,
@@ -5179,7 +5179,9 @@ export async function removeOrderDiscountInTransaction(
   // D19 (encargo 01765a): devuelve el uso SÓLO si esta fila lo sumó (`usoContado`); una fila vieja o de otro camino no resta lo que no
   // sumó aquí. Va ANTES de escribir cualquier fila de la cuenta (Codex r1 #6): con el gerente borrando ese descuento del catálogo
   // (Discount → poner en NULL las filas que lo usan), tomar Discount primero evita el ciclo con la fila que esta caja borra después.
-  if (row.usoContado && row.discountId) await devolverUsoDelDescuentoEnTx(tx, venueId, row.discountId)
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Una parte de una aplicación separada con una hermana que todavía descuenta en otra cuenta le pasa su marca y no devuelve nada.
+  await devolverUsoDeLaFilaQueSeQuitaEnTx(tx, venueId, row, 'marca')
   // R7-1 (ruling de B2 «al retirar un descuento, antes de borrarlo»): el recálculo de abajo es Σ filas, así que un resto de
   // cabecera sin fila se perdería con ésta; se congela antes de devolver, revertir y borrar.
   await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
@@ -5681,6 +5683,16 @@ export async function splitOrderItemsInTransaction(
       ? f
       : { ...f, aplicacionId: f.id, nacioEnOrderId: f.nacioEnOrderId ?? source.id, beneficiarioCustomerId: source.customerId }
     const { queda, sale } = partirDescuento(fila, movingSet, tasaPb)
+    // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+    // El canje que la original ya tenía de este cupón (registrado antes de separar) pasa a ser el de la aplicación: cobrar la nueva no
+    // canjea otra vez. Si la aplicación ya tiene su canje, no se toca.
+    const aplicacion = fila.aplicacionId ?? f.id
+    if (fila.couponCodeId && !(await tx.couponRedemption.findFirst({ where: { aplicacionId: aplicacion }, select: { id: true } }))) {
+      await tx.couponRedemption.updateMany({
+        where: { orderId: source.id, couponCodeId: fila.couponCodeId, aplicacionId: null },
+        data: { aplicacionId: aplicacion },
+      })
+    }
     await tx.orderDiscount.update({
       where: { id: f.id },
       data: {

@@ -254,6 +254,11 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
     clase: 'SOLO_MARCA',
     marcas: ['data: { usoContado: false, usoDevueltoAlAnular: true }'],
   },
+  // hz:cf2c4372:D4 (T-S): la parte de una aplicación separada que sale sólo mueve la marca del uso (ni importe, ni IVA, ni reparto).
+  'src/services/shared/usoDelDescuento.ts#salidaDeLaParteEnTx': {
+    clase: 'SOLO_MARCA',
+    marcas: ['data: { usoContado: true }', 'data: { usoContado: false, usoDevueltoAlAnular: true }'],
+  },
   // hz:b0c28cec:D17: la fila del importe libre sólo recibe el id de su descuento del catálogo (ni importe, ni IVA, ni reparto cambian).
   'src/services/shared/usoDelDescuento.ts#etiquetarFilaDelImporteLibreEnTx': {
     clase: 'SOLO_MARCA',

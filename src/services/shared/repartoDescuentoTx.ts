@@ -6,6 +6,7 @@ import { Prisma } from '@prisma/client'
 import { BadRequestError } from '../../errors/AppError'
 import { buildItemDiscountRow } from './discount.service'
 import type { TxConReintento } from '@/utils/serializableRetry'
+import { pasarLaMarcaDeLaParteEnTx, tomarFilas } from './usoDelDescuento'
 import {
   aCentavos,
   comoJson,
@@ -376,6 +377,11 @@ export async function recortarDescuentosDeRenglones(
     .filter(d => d.recorte.accion !== 'NADA')
     .sort((a, b) => (a.fila.id < b.fila.id ? -1 : a.fila.id > b.fila.id ? 1 : 0))
   if (decisiones.length === 0) return resultado
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Una parte de una aplicación separada que se RETIRA pasa su marca a la hermana que sigue descontando: sus `Discount` se toman antes de
+  // escribir cualquier fila de la cuenta (el orden de quitar y anular).
+  const partesQueSeRetiran = decisiones.filter(d => d.recorte.accion === 'RETIRAR' && d.fila.aplicacionId && d.fila.discountId)
+  if (partesQueSeRetiran.length > 0) await tomarFilas(tx, o.venueId, [...new Set(partesQueSeRetiran.map(d => d.fila.discountId!))].sort())
   // Import dinámico: los dos módulos importan éste (ciclo).
   const { refundLoyaltyForOrderDiscount } = await import('../mobile/loyalty.mobile.service')
   const { refundStampRewardForOrderDiscount } = await import('../wallet/redeemStampReward.service')
@@ -391,6 +397,7 @@ export async function recortarDescuentosDeRenglones(
       const puntos = await refundLoyaltyForOrderDiscount(tx, o.venueId, fila, o.staffId ?? undefined)
       const premio = await refundStampRewardForOrderDiscount(tx, o.venueId, fila)
       if (o.captureBenefits) resultado.benefits!.push({ orderDiscountId: fila.id, loyaltyRefund: puntos, stampRefund: premio })
+      if (fila.aplicacionId) await pasarLaMarcaDeLaParteEnTx(tx, o.venueId, fila)
       await tx.orderDiscount.delete({ where: { id: fila.id } })
       impuesto = impuesto.plus(guardada)
       resultado.retiradas.push({

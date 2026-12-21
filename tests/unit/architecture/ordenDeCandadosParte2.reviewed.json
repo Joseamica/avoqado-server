@@ -139,11 +139,6 @@
       "clase": "SENTENCIA",
       "etiqueta": "deleteCouponCode"
     },
-    "src/services/dashboard/coupon.dashboard.service.ts#recordCouponRedemption": {
-      "clase": "EN_TX",
-      "etiqueta": "recordCouponRedemption",
-      "nota": "R13: conserva esta raíz/transacción/retry; Order ATRIBUCION FOR NO KEY UPDATE primero, guard/duplicado y después canje/CouponCode/Discount. No espera Order con lock fuerte ni reordena los otros escritores."
-    },
     "src/services/dashboard/coupon.dashboard.service.ts#updateCouponCode": {
       "clase": "SENTENCIA",
       "etiqueta": "updateCouponCode"
@@ -320,6 +315,11 @@
     "src/services/mobile/order.mobile.service.ts#crearVentaDeMostradorEnTx": {
       "clase": "EN_TX",
       "etiqueta": "crearVentaDeMostradorEnTx"
+    },
+    "src/services/mobile/order.mobile.service.ts#splitOrderItemsInTransaction": {
+      "clase": "EN_TX",
+      "etiqueta": "splitOrderItemsInTransaction",
+      "nota": "hz:cf2c4372:D4 (T-S): sólo le escribe aplicacionId al canje que la original ya tenía de su cupón (CouponRedemption), dentro de la transacción de separar (withDeadlockRetry), con la llave de la separación, la mesa y las filas Discount ya tomadas."
     },
     "src/services/onboarding/demoCleanup.service.ts#cleanDemoData": {
       "clase": "EN_TX",

@@ -1628,7 +1628,14 @@ describe('D5: la ruta vieja de cupón aparta como la venta nueva (Codex r3 #1 y 
       validUntil: null,
       _count: { redemptions: 0 },
     })
-    tx.orderDiscount.count.mockResolvedValue(1)
+    // T-S (hz:cf2c4372:D4): los apartados se cuentan una vez por aplicación, en SQL (`apartadosDeCupones`).
+    tx.$queryRaw.mockImplementation(async (plantilla: TemplateStringsArray | Prisma.Sql, ...valores: unknown[]) =>
+      (Array.isArray(plantilla) ? Prisma.sql(plantilla as TemplateStringsArray, ...valores) : (plantilla as Prisma.Sql)).sql.includes(
+        'count(DISTINCT',
+      )
+        ? [{ n: 1 }]
+        : [{ id: 'order' }],
+    )
     await expect(tpv.applyCouponCode('venue', 'order', 'TEN', 'staff')).rejects.toMatchObject({
       statusCode: 400,
       message: 'Este cupón ya alcanzó su límite de usos.',

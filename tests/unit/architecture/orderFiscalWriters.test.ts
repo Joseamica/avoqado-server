@@ -852,6 +852,14 @@ const WRITERS: Record<string, Writer> = {
     residual:
       'with soltarMarca runs only inside devolverCanjesDeVentaAnuladaEnTx, under the Order lock of the cancelling writer (orderCancelWriters, PROTEGIDA); without it (the empty-order sweep) it writes no OrderDiscount row',
   },
+  // hz:cf2c4372:D4 (T-S): la parte de una aplicación separada que sale pasa su marca a la hermana que sigue descontando, o la devuelve.
+  'src/services/shared/usoDelDescuento.ts#salidaDeLaParteEnTx': {
+    class: 'EXCLUDED',
+    reason:
+      'only flips the bookkeeping flags usoContado / usoDevueltoAlAnular of the parts of one split discount application: amount, taxReduction and reparto are untouched, so the documentary capture reads the same totals',
+    residual:
+      'runs with the Discount row already taken (tomarFilas), from the cancel/delete sweep of devolverUsosMarcadosEnTx, from removing one row (mobile and engine) and from RETIRAR, all under the Order lock of their writer',
+  },
   // hz:b0c28cec:D17: la fila del importe libre recibe el id de su descuento del catálogo después de contar su uso.
   'src/services/shared/usoDelDescuento.ts#etiquetarFilaDelImporteLibreEnTx': {
     class: 'EXCLUDED',

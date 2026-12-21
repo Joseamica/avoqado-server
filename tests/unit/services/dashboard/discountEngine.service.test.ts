@@ -14,7 +14,7 @@ import logger from '../../../../src/config/logger'
 import { prismaMock } from '../../../__helpers__/setup'
 import { NotFoundError } from '../../../../src/errors/AppError'
 import { Decimal } from '@prisma/client/runtime/library'
-import { DiscountType, DiscountScope } from '@prisma/client'
+import { DiscountType, DiscountScope, Prisma } from '@prisma/client'
 
 // D1 (hz:bfdfe409:D1): el motor pregunta por el abono leyendo los cobros (`payment.groupBy`); en estas pruebas la cuenta no tiene ninguno.
 beforeEach(() => {
@@ -230,8 +230,11 @@ describe('Discount Engine Service', () => {
       expect((await getEligibleDiscounts('venue-123')).map(d => d.id)).toEqual(['d2'])
       expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1)
       const [sql, ...valores] = prismaMock.$queryRaw.mock.calls[0]
-      expect((sql as unknown as string[]).join('?')).toMatch(/"CouponRedemption"/)
-      expect(valores).toContainEqual(['d1', 'd2'])
+      // T-S (hz:cf2c4372:D4): el «sin canje» y «la parte cuenta» van como fragmentos; se lee la consulta ya armada.
+      const armada = Prisma.sql(sql as unknown as string[], ...valores)
+      expect(armada.sql).toMatch(/"CouponRedemption"/)
+      expect(armada.sql).toMatch(/count\(DISTINCT COALESCE\(od\."aplicacionId", od\.id\)\)/)
+      expect(armada.values).toContainEqual(['d1', 'd2'])
     })
 
     it('D9 (Codex r3 #2): compara contra el tope del mismo instante en que contó, no contra el del catálogo leído antes', async () => {
