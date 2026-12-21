@@ -53,8 +53,14 @@ import { aparatoDe, origenDe, segunElAparato, staffDe } from '@/utils/giftCardRe
 export async function createOrder(req: Request, res: Response) {
   const { venueId } = req.params
   const staffId = staffDe(req)
-  const data = await createGiftCardOrder(venueId, staffId, req.body)
-  if (!data.replay)
+  // Permisos 4e-3 (hz:1c2e2347:D7): con el PIN del gerente, el servicio lo gasta y escribe la bitácora en su transacción
+  // (`bitacoraEnLaTx`, interno: no va en la respuesta).
+  const { bitacoraEnLaTx, ...data } = await createGiftCardOrder(venueId, staffId, req.body, undefined, {
+    autorizacion: autorizacionDelRequest(req),
+    origen: origenDe(req),
+    aparato: segunElAparato(req),
+  })
+  if (!data.replay && !bitacoraEnLaTx)
     auditarTarjetas({
       venueId,
       staffId,

@@ -28,6 +28,7 @@ import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { GiftCardError } from './giftCardErrors'
 import { MAX_SOBRES_POR_CUENTA, assertMontoDeSobre, assertTopeDeOperacion } from './giftCardLimits'
 import { assertGiftCardsSellable, getGiftCardSettings } from './giftCardSettings.service'
+import { exigirPinDeOperacionEnTx, pinGastadoEnSuLlave, type AutorizacionAtada } from '@/services/mobile/permission-override.mobile.service'
 
 export { esCuentaDeTarjetas, rechazarSiEsCuentaDeTarjetas } from './cuentaDeTarjetas'
 
@@ -66,6 +67,17 @@ export interface CreateGiftCardOrderInput {
   }>
 }
 
+/**
+ * Permisos 4e-3 (hz:1c2e2347:D7): el PIN del gerente atado a ESTA venta (`conAutorizacionAtada`, llave `tarjetas:vender:…`). Se gasta
+ * sólo si `autorizacion.requerido` (a la sesión le falta `giftCards:sell`), dentro de la transacción que crea la venta, con su bitácora.
+ */
+export interface PinDeVenta {
+  autorizacion?: AutorizacionAtada
+  origen?: { ipAddress?: string; userAgent?: string }
+  /** `segunElAparato(req)`: nota de bitácora, como la de hoy. */
+  aparato?: Record<string, unknown>
+}
+
 export interface CreateGiftCardOrderResult {
   orderId: string
   orderNumber: string
@@ -97,6 +109,8 @@ export interface CreateGiftCardOrderResult {
     /** A5 r1: estado del sobre al responder (`PENDING` hasta que la cuenta se paga). */
     status?: GiftCardStatus
   }>
+  /** Permisos 4e-3 (hz:1c2e2347:D7): INTERNO, nunca sale en el JSON. La bitácora de la venta ya se escribió en su transacción. */
+  bitacoraEnLaTx?: boolean
 }
 
 const SELECT_CUENTA = {
@@ -239,10 +253,15 @@ function huellaDeLaCuenta(c: CuentaGuardada): string {
  * tiene `CODE_REPLACED` y hoy es el mismo día del negocio de la venta; si no, los tres en `null` con `codigoOculto: true`. La
  * creación (`replay: false`) no cambia: el secreto nace con la venta.
  */
-function respuesta(c: CuentaGuardada, replay: boolean, ctx: { ahora: Date; timezone: string }): CreateGiftCardOrderResult {
+function respuesta(
+  c: CuentaGuardada,
+  replay: boolean,
+  ctx: { ahora: Date; timezone: string },
+  ocultarCodigos = false,
+): CreateGiftCardOrderResult {
   const sobres = c.items.map(i => i.giftCard).filter((s): s is SobreGuardado => s != null)
   const oculto = (s: SobreGuardado) =>
-    replay && (s.activities.length > 0 || !mismoDiaDelVenue(s.activatedAt ?? c.createdAt, ctx.ahora, ctx.timezone))
+    ocultarCodigos || (replay && (s.activities.length > 0 || !mismoDiaDelVenue(s.activatedAt ?? c.createdAt, ctx.ahora, ctx.timezone)))
   return {
     orderId: c.id,
     orderNumber: c.orderNumber,
@@ -278,6 +297,7 @@ function reintentoOConflicto(
   cuenta: CuentaGuardada,
   huellaPedida: string,
   ctx: { ahora: Date; timezone: string },
+  ocultarCodigos: boolean,
 ): CreateGiftCardOrderResult {
   const guardada = cuenta.items[0]?.giftCard?.ventaHuella ?? huellaDeLaCuenta(cuenta)
   if (guardada !== huellaPedida) {
@@ -287,7 +307,24 @@ function reintentoOConflicto(
       409,
     )
   }
-  return respuesta(cuenta, true, ctx)
+  return respuesta(cuenta, true, ctx, ocultarCodigos)
+}
+
+/**
+ * El reenvío de una venta que ya existe. Permisos 4e-3 (hz:1c2e2347:D7), decisión 8: si la venta pasó por el PIN (`requerido`) y ESTE PIN
+ * no se gastó en su llave (la creó otra sesión, o el PIN nunca aplicó), todos sus sobres salen con `codigoOculto`: un PIN sin gastar no
+ * enseña códigos. El reenvío nunca gasta.
+ */
+async function reenvio(
+  venueId: string,
+  cuenta: CuentaGuardada,
+  huellaPedida: string,
+  ahora: Date,
+  pin: PinDeVenta | undefined,
+): Promise<CreateGiftCardOrderResult> {
+  const a = pin?.autorizacion
+  const ocultarCodigos = a?.requerido === true && !(await pinGastadoEnSuLlave(prisma, venueId, a))
+  return reintentoOConflicto(cuenta, huellaPedida, { ahora, timezone: await zonaDelNegocio(venueId) }, ocultarCodigos)
 }
 
 export async function createGiftCardOrder(
@@ -295,6 +332,7 @@ export async function createGiftCardOrder(
   staffId: string,
   input: CreateGiftCardOrderInput,
   ahora: Date = new Date(),
+  pin?: PinDeVenta,
 ): Promise<CreateGiftCardOrderResult> {
   if (!LLAVE.test(input?.idempotencyKey ?? '')) {
     throw new BadRequestError('idempotencyKey debe tener de 8 a 64 caracteres (letras, números, guion o guion bajo).')
@@ -305,7 +343,7 @@ export async function createGiftCardOrder(
 
   // El reintento primero: si el plan venció entre el intento y el reintento, el POS recibe la cuenta que YA existe.
   const previa = await prisma.order.findUnique({ where: { venueId_externalId: { venueId, externalId } }, select: SELECT_CUENTA })
-  if (previa) return reintentoOConflicto(previa, huellaPedida, { ahora, timezone: await zonaDelNegocio(venueId) })
+  if (previa) return reenvio(venueId, previa, huellaPedida, ahora, pin)
 
   // Sólo la venta NUEVA (C3/Q44): un reintento de la 1a nunca recibe estos 400.
   if (!pedido.purchaserName && pedido.sobres.some(s => s.deliveryChannel === 'WHATSAPP' || s.deliveryChannel === 'EMAIL')) {
@@ -370,7 +408,7 @@ export async function createGiftCardOrder(
           })
           ids.push(creado.id)
         }
-        return tx.order.create({
+        const creada = await tx.order.create({
           data: {
             venueId,
             shiftId: turno?.id ?? null,
@@ -409,14 +447,38 @@ export async function createGiftCardOrder(
           },
           select: SELECT_CUENTA,
         })
+        // Permisos 4e-3 (hz:1c2e2347:D7): el PIN se gasta justo después de crear la venta (un gemelo ya chocó antes en el `externalId`
+        // único y su transacción se deshace sin gastar) y su bitácora va en la MISMA transacción, con quién autorizó.
+        if (!pin?.autorizacion?.requerido) return { creada, bitacoraEnLaTx: false }
+        const autorizadoPor = await exigirPinDeOperacionEnTx(tx, venueId, pin.autorizacion)
+        await tx.activityLog.create({
+          data: {
+            action: 'GIFT_CARD_SALE_CREATED',
+            entity: 'Order',
+            entityId: creada.id,
+            staffId,
+            venueId,
+            data: {
+              idempotencyKey: input.idempotencyKey,
+              sobres: pedido.sobres.length,
+              total: Number(creada.total),
+              ...pin.aparato,
+              autorizadoPor,
+            } as Prisma.InputJsonValue,
+            ipAddress: pin.origen?.ipAddress ?? null,
+            userAgent: pin.origen?.userAgent ?? null,
+          },
+        })
+        return { creada, bitacoraEnLaTx: true }
       },
       { etiqueta: 'createGiftCardOrder', timeout: 15_000, maxWait: 5_000 },
     )
-    return respuesta(cuenta, false, { ahora, timezone: DEFAULT_TIMEZONE })
+    const r = respuesta(cuenta.creada, false, { ahora, timezone: DEFAULT_TIMEZONE })
+    return cuenta.bitacoraEnLaTx ? { ...r, bitacoraEnLaTx: true } : r
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       const ganadora = await prisma.order.findUnique({ where: { venueId_externalId: { venueId, externalId } }, select: SELECT_CUENTA })
-      if (ganadora) return reintentoOConflicto(ganadora, huellaPedida, { ahora, timezone: await zonaDelNegocio(venueId) })
+      if (ganadora) return reenvio(venueId, ganadora, huellaPedida, ahora, pin)
     }
     throw error
   }

@@ -207,7 +207,12 @@ describe('vender (cuenta propia de tarjetas)', () => {
     const r = await request(app).post(`${B}/gift-cards/orders`).set('X-Device-Id', 'caja-1').send(VENTA)
     expect(r.status).toBe(201)
     expect(r.body.data).toEqual(CUENTA)
-    expect(createGiftCardOrder).toHaveBeenCalledWith('v1', 'staff-1', VENTA)
+    // Permisos 4e-3 (hz:1c2e2347:D7): sin `autorizacion`, el servicio recibe el PIN vacío y corre como hoy.
+    expect(createGiftCardOrder).toHaveBeenCalledWith('v1', 'staff-1', VENTA, undefined, {
+      autorizacion: undefined,
+      origen: expect.any(Object),
+      aparato: {},
+    })
     expect(audit).toHaveBeenCalledTimes(1)
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({

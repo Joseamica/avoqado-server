@@ -120,6 +120,7 @@ import onlineOrdersMobileRoutes from './mobile/onlineOrders.mobile.routes'
 import { checkAnyPermission, checkPermission } from '../middlewares/checkPermission.middleware'
 import { conAutorizacionAtada } from '../middlewares/conAutorizacionAtada.middleware'
 import { llaveDeCancelarCuenta, llaveDeRegresarSaldo } from '../lib/llavesDeCuenta'
+import { centavosDeLaVenta, llaveDeVenderTarjetas } from '../lib/llavesDeTarjetas'
 import { BadRequestError } from '../errors/AppError'
 import { z } from 'zod'
 import { marcarPermiso, PERMISO_VER_ESPERADO } from '../middlewares/permissionFlag.middleware'
@@ -2166,7 +2167,9 @@ router.post(
   '/venues/:venueId/gift-cards/orders',
   authenticateTokenMiddleware,
   validateRequest(giftCardMobileSchemas.createGiftCardOrderSchema),
-  checkPermission('giftCards:sell'),
+  // Permisos 4e-3 (hz:1c2e2347:D7): sin `giftCards:sell`, el PIN del gerente atado a ESTA venta y a su total (después de validar: la
+  // llave lee `sobres`). El servicio lo gasta en la transacción que crea la venta. Sin `autorizacion`, la cadena de hoy.
+  conAutorizacionAtada(['giftCards:sell'], req => llaveDeVenderTarjetas(req.body.idempotencyKey, centavosDeLaVenta(req.body.sobres))),
   exigirPlanDeTarjetas,
   giftCardMobileController.createOrder,
 )
