@@ -68,6 +68,7 @@ import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.
 import { attachCustomerToOrder, payCashOrder } from '@/services/mobile/order.mobile.service'
 import { cancelarDesdeSeguimiento, seguimientoPorToken } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
+import { CLIENTA_ID_SELECT } from '@/services/online-ordering/beneficiosDeLaCuenta'
 import { listFolios } from '@/services/online-ordering/folios.service'
 import { ajustarSalidas } from '@/services/online-ordering/salida/ajustarSalidas'
 import * as proyeccion from '@/services/online-ordering/salida/proyeccion'
@@ -229,7 +230,21 @@ describe('Shake al salir: lo que ve la clienta (integración, base real)', () =>
         ],
       ]
 
-      it.each(ligas)('ligada a otra desde %s → sin la clase, y con todo lo demás', async (_desde, ligar) => {
+      /** La TPV pone la primaria y después el POS le escribe otra a `Order.customerId`, por el que lista «Mis pedidos». */
+      const conDosFichas = async (orderId: string, primaria: Clienta, delPos: Clienta) => {
+        await addCustomerToOrder(m.venueId, orderId, primaria.id, m.staffId)
+        await attachCustomerToOrder(m.venueId, orderId, delPos.id, m.staffId)
+        expect(await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: CLIENTA_ID_SELECT })).toEqual({
+          customerId: delPos.id,
+          orderCustomers: [{ customerId: primaria.id }],
+        })
+      }
+      const unaDeLasDos: typeof ligas = [
+        ['el POS, con ella de primaria', (orderId, otra) => conDosFichas(orderId, ana, otra)],
+        ['la TPV, con ella en `Order.customerId`', (orderId, otra) => conDosFichas(orderId, otra, ana)],
+      ]
+
+      it.each([...ligas, ...unaDeLasDos])('ligada a otra desde %s → sin la clase, y con todo lo demás', async (_desde, ligar) => {
         const g = await pedido()
         await ligar(await llegaSinFicha(g), await m.conTelefono())
         const folio = await seguir(g)

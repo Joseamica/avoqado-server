@@ -1698,12 +1698,11 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
   // sumar nada aparte (ni filas topadas, ni una suma propia que olvide la propina).
   const pending = row.status === OnlineOrderStatus.PENDING_ACCEPTANCE && row.order.paymentStatus === PaymentStatus.PENDING
   const paid = row.order.paymentStatus === PaymentStatus.PAID
-  const clientaId = clientaIdDeLaCuenta(row.order)
   // S14: «Sumaste» sólo cuando ya se pagó (antes no hay nada que sumar, y el seguimiento se consulta seguido).
   const renglonesDePaquete = row.order.items.filter(i => i.creditPackId).map(i => i.id)
   const [regresado, lealtad, entregados, plazo] = await Promise.all([
     beneficioRegresado(row.orderId, row.order),
-    paid ? lealtadDeLaCuenta({ venueId: row.venueId, orderId: row.orderId, customerId: clientaId }) : null,
+    paid ? lealtadDeLaCuenta({ venueId: row.venueId, orderId: row.orderId, customerId: clientaIdDeLaCuenta(row.order) }) : null,
     // Un pedido sin paquete no lee nada más.
     renglonesDePaquete.length > 0
       ? prisma.creditPackPurchase.findMany({
@@ -1720,6 +1719,7 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
   ])
   const tarjeta = row.paymentMode === OnlineOrderPaymentMode.CARD_ONLINE
   const refund = devolucionPublica(row.charge?.cardRefunds ?? [])
+  const hoy = plazo?.hoy
   return {
     orderNumber: row.order.orderNumber,
     status: row.status,
@@ -1760,7 +1760,9 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
     notPickedUpAt: row.notPickedUpAt?.toISOString() ?? null,
     refundedAt: row.refundedAt?.toISOString() ?? null,
     ...(refund ? { refund } : {}),
-    // La clase es de quien tiene la reserva: si la caja ligó la cuenta a otra, ésa no ve a qué hora sale.
-    ...(plazo?.hoy && (!clientaId || clientaId === plazo.hoy.customerId) ? { salida: salidaALaVista(plazo.hoy) } : {}),
+    // La clase es de quien tiene la reserva: si una de las dos fichas de la cuenta (la primaria o la de «Mis pedidos») es de otra, no va.
+    ...(hoy && [row.order.orderCustomers[0]?.customerId, row.order.customerId].every(id => !id || id === hoy.customerId)
+      ? { salida: salidaALaVista(hoy) }
+      : {}),
   }
 }
