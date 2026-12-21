@@ -2645,12 +2645,33 @@ export async function setDefaultPaymentMethod(customerId: string, paymentMethodI
 }
 
 /**
- * La dueña marcó «Predeterminado» en el panel: también las suscripciones con tarjeta propia pasan a cobrarse con ella, como hace el portal
- * de Stripe (medido 21-dic-2026). Sin esto «Reintentar Pago» y la renovación seguían cobrando la anterior.
+ * La dueña marcó «Predeterminado» en el panel: el plan pasa a cobrarse con esa tarjeta, como hace el portal de Stripe (medido
+ * 21-dic-2026). Sin esto «Reintentar Pago» y la renovación seguían cobrando la anterior, que la suscripción trae como propia.
  */
-export async function usarLaPredeterminadaEnLasSuscripciones(customerId: string): Promise<void> {
-  const { data } = await stripe.subscriptions.list({ customer: customerId, limit: 100 })
-  for (const sub of data) if (sub.default_payment_method) await stripe.subscriptions.update(sub.id, { default_payment_method: '' })
+export async function cobrarConLaPredeterminada(subscriptionId: string): Promise<void> {
+  await stripe.subscriptions.update(subscriptionId, { default_payment_method: '' })
+}
+
+/**
+ * La dueña canceló debiendo un cobro (o se arrepintió): Stripe deja de intentarlo solo, o vuelve a hacerlo. La factura sigue abierta y se
+ * puede pagar a mano. Sin esto, a quien ya había cancelado se le cobraba el siguiente reintento.
+ */
+export async function reintentarLaDeudaSola(subscriptionId: string, reintentar: boolean): Promise<void> {
+  for await (const factura of stripe.invoices.list({ subscription: subscriptionId, status: 'open', limit: 100 })) {
+    await stripe.invoices.update(factura.id, { auto_advance: reintentar })
+  }
+}
+
+/**
+ * Suscripción ya cancelada en Stripe: se anula lo que quedó sin pagar. Si no, la dueña la encuentra en «Facturas», la paga y no recupera
+ * el plan. Repetible: lo ya pagado o anulado no sale en estas listas.
+ */
+export async function anularLoQueQuedoSinPagar(subscriptionId: string): Promise<void> {
+  for (const status of ['open', 'uncollectible'] as const) {
+    for await (const factura of stripe.invoices.list({ subscription: subscriptionId, status, limit: 100 })) {
+      await stripe.invoices.voidInvoice(factura.id)
+    }
+  }
 }
 
 /**
@@ -2789,7 +2810,7 @@ async function guardarLaTarjetaConQuePague(de: { subscriptionId: string } | { cu
     const ids =
       'subscriptionId' in de
         ? [de.subscriptionId]
-        : (await stripe.subscriptions.list({ customer: de.customer, limit: 100 })).data
+        : (await stripe.subscriptions.list({ customer: de.customer, status: 'past_due', limit: 100 })).data
             .filter(sub => sub.payment_settings?.save_default_payment_method !== 'on_subscription')
             .map(sub => sub.id)
     for (const id of ids) await stripe.subscriptions.update(id, { payment_settings: { save_default_payment_method: 'on_subscription' } })
@@ -2917,7 +2938,10 @@ export async function handlePaymentFailure(
   // escribe la misma fecha (codex D6 r2 #1) y un aviso ATRASADO de una factura ya pagada no reabre nada.
   let factura: Stripe.Invoice | null = null
   let historial: HistorialDePago | null = null
-  if (attemptCount === 1 && invoiceData?.invoiceId) {
+  // El 2.º o 3.er aviso repara a quien perdió el primero: la gracia sale de la factura, así que la fecha es la misma.
+  const abreGracia =
+    attemptCount === 1 || (attemptCount < 4 && venueFeature.active && !venueFeature.suspendedAt && !venueFeature.gracePeriodEndsAt)
+  if (attemptCount < 4 && invoiceData?.invoiceId) {
     factura = await stripe.invoices.retrieve(invoiceData.invoiceId) // si Stripe no contesta, el aviso queda FAILED y se reintenta
     if (factura.status === 'paid' || factura.status === 'void') {
       logger.warn('⚠️ Aviso de fallo ATRASADO: la factura ya está pagada o anulada; no se abre gracia ni se avisa', {
@@ -2931,10 +2955,10 @@ export async function handlePaymentFailure(
       return
     }
   }
-  if (attemptCount === 1) historial = await historialDePago(subscriptionId)
+  if (abreGracia) historial = await historialDePago(subscriptionId)
   const isFirstPayment = historial === 'NUEVO'
 
-  if (attemptCount === 1 && historial) {
+  if (abreGracia && historial) {
     if (isFirstPayment) {
       // First-time customer: Immediate suspension, NO grace period
       updateData.gracePeriodEndsAt = null
@@ -3057,7 +3081,9 @@ export async function handlePaymentFailure(
     case 1:
     case 2:
     case 3:
-      // Day 0, 3, 5: Payment failed emails
+      // Payment failed emails, sólo mientras conserva el plan: Stripe vuelve a intentar el día 8 y a quien ya se le suspendió le decía
+      // «si el próximo intento también falla, tu suscripción será cancelada».
+      if (attemptCount > 1 && !daAcceso({ ...venueFeature, ...updateData }, now)) break
       try {
         if (!invoiceData) {
           logger.warn('⚠️ Invoice data not provided, skipping payment failed email', {

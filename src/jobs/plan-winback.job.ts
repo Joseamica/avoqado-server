@@ -35,6 +35,7 @@ import { nombresDeLosPlanes, vigenteV2ParaMostrar } from '@/services/billing/nom
 import { planDisponibleParaVender } from '@/services/billing/planOfferV2'
 import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
 import { estadoDeLaSuscripcion } from '@/services/stripe.service'
+import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
 import { fechaDeCancelacion } from '@/services/access/ventanaDeAcceso'
 
 const DEBE_Y_PUEDE_PAGAR: string[] = ['past_due', 'unpaid']
@@ -82,7 +83,7 @@ export class PlanWinbackJob {
       () =>
         prisma.venueFeature.findMany({
           where: {
-            feature: { code: 'PLAN_PRO' },
+            feature: { code: { in: [...PAID_PLAN_TIER_CODES] } },
             // Suspended ~3 days ago (window 2-4 days back).
             suspendedAt: { not: null, gte: fourDaysAgo, lte: twoDaysAgo },
             // Un sello de antes de la ventana es de OTRA suspensión: quien pagó y volvió a caer recibe el suyo.
@@ -97,6 +98,7 @@ export class PlanWinbackJob {
             stripeSubscriptionId: true,
             gracePeriodEndsAt: true,
             suspendedAt: true,
+            feature: { select: { code: true } },
             venue: { select: { slug: true, conContratosNuevos: true } },
           },
         }),
@@ -114,11 +116,12 @@ export class PlanWinbackJob {
     // (el estado común). No se sella: si vuelve a venderse dentro de la ventana, sale. Ola r9 (B, Codex r7 #2): lo deciden la vigente v2
     // (leída una vez por pasada) y la marca de contratos nuevos del negocio, no el interruptor; con la v1 y sin la marca, como develop.
     const v2 = await vigenteV2ParaMostrar()
-    const proSeVende = !v2 || planDisponibleParaVender(v2, 'PRO').ok
+    const seVende = (plan: 'PRO' | 'PREMIUM') => !v2 || planDisponibleParaVender(v2, plan).ok
 
     for (const vf of features) {
       try {
-        if (!proSeVende) continue
+        const plan = vf.feature.code === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO'
+        if (!seVende(plan)) continue
         if (vf.venue.conContratosNuevos && ['LOCAL', 'HIBRIDO'].includes((await estadoDelPlan(vf.venueId, new Date())).manda.fuente))
           continue
         // El correo pide pagar: sólo si Stripe dice que todavía debe. La fila conserva la suscripción aunque ya esté cancelada, y puede ir
@@ -136,7 +139,7 @@ export class PlanWinbackJob {
           reactivateUrl: billingPageUrl(vf.venue.slug),
           cancelsAt: fechaDeCancelacion(vf.gracePeriodEndsAt, vf.suspendedAt!), // el `where` exige que esté suspendida
           // B4 Task 2: el nombre del plan es el del editor (sin versión, «Pro» como hoy).
-          planName: (await nombresDeLosPlanes()).PRO,
+          planName: (await nombresDeLosPlanes())[plan],
         })
         // `sendEmail` no lanza: contesta `false`. Sin sello, la pasada de mañana lo reintenta (la ventana es de 2 días).
         if (!enviado) {

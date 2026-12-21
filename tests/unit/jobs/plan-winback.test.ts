@@ -39,6 +39,7 @@ const vfRow = (overrides: Record<string, unknown> = {}) => ({
   venueId: 'v1',
   venue: { slug: 'bar-slug' },
   stripeSubscriptionId: 'sub_1',
+  feature: { code: 'PLAN_PRO' },
   gracePeriodEndsAt: FIN_DE_GRACIA,
   suspendedAt: FIN_DE_GRACIA,
   ...overrides,
@@ -65,13 +66,13 @@ describe('PlanWinbackJob.runNow', () => {
   // The DB `where` does the date/suspension/dedup filtering. Assert the filter is
   // correct (this is the part the plan flagged for verification), then assert the
   // send behavior over the rows the query returns.
-  it('filters: PLAN_PRO, suspended ~3 days ago, winbackSentAt null, still suspended (active:false)', async () => {
+  it('filters: planes pagados, suspended ~3 days ago, winbackSentAt null, still suspended (active:false)', async () => {
     mockPrisma.venueFeature.findMany.mockResolvedValue([])
 
     await new PlanWinbackJob().runNow()
 
     const arg = mockPrisma.venueFeature.findMany.mock.calls[0][0]
-    expect(arg.where.feature).toEqual({ code: 'PLAN_PRO' })
+    expect(arg.where.feature).toEqual({ code: { in: ['PLAN_PRO', 'PLAN_PREMIUM'] } })
     // Sin sello, o con el de una suspensión anterior (de antes de la ventana): quien pagó y volvió a caer recibe el suyo.
     expect(arg.where.OR).toEqual([{ winbackSentAt: null }, { winbackSentAt: { lt: arg.where.suspendedAt.gte } }])
     expect(arg.where.stripeSubscriptionId).toEqual({ not: null })
@@ -135,6 +136,14 @@ describe('PlanWinbackJob.runNow', () => {
       where: { id: 'vf1' },
       data: { winbackSentAt: expect.any(Date) },
     })
+  })
+
+  it('🔴 Codex cobranza r1 #12: a Premium también le llega, con su nombre', async () => {
+    mockPrisma.venueFeature.findMany.mockResolvedValue([vfRow({ feature: { code: 'PLAN_PREMIUM' } })])
+
+    await new PlanWinbackJob().runNow()
+
+    expect(sendSpy.mock.calls[0][1]).toMatchObject({ planName: 'Premium' })
   })
 
   it('🔴 si el correo no sale (`false`), no se sella: mañana se reintenta', async () => {

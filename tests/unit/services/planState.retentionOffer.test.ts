@@ -23,6 +23,7 @@ jest.mock('@/services/access/basePlan.service', () => {
   return { __esModule: true, ...actual, getVenueBaseTier: (...args: any[]) => mockGetVenueBaseTier(...args) }
 })
 
+const mockReintentarLaDeudaSola = jest.fn()
 const mockApplySubscriptionCoupon = jest.fn()
 const mockPauseSubscriptionCollection = jest.fn()
 const mockRetrievePlanSubscription = jest.fn()
@@ -33,6 +34,7 @@ jest.mock('@/services/stripe.service', () => ({
   pauseSubscriptionCollection: (...a: any[]) => mockPauseSubscriptionCollection(...a),
   retrievePlanSubscription: (...a: any[]) => mockRetrievePlanSubscription(...a),
   setSubscriptionCancelAtPeriodEnd: (...a: any[]) => mockSetSubscriptionCancelAtPeriodEnd(...a),
+  reintentarLaDeudaSola: (...a: any[]) => mockReintentarLaDeudaSola(...a),
 }))
 
 // Email + notification: applyRetentionOffer doesn't email, but planState.service imports them
@@ -44,7 +46,7 @@ jest.mock('@/services/access/planNotification.service', () => ({
 }))
 
 import { prismaMock } from '../../__helpers__/setup'
-import { applyRetentionOffer, cancelPlan, RETENTION_DISCOUNT_COUPON } from '@/services/dashboard/planState.service'
+import { applyRetentionOffer, cancelPlan, reactivatePlan, RETENTION_DISCOUNT_COUPON } from '@/services/dashboard/planState.service'
 import { BadRequestError } from '@/errors/AppError'
 import emailService from '@/services/email.service'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
@@ -218,6 +220,49 @@ describe('🔴 N3: la pausa tiene tope', () => {
     await applyRetentionOffer(VENUE_ID, 'discount')
 
     expect(mockApplySubscriptionCoupon).toHaveBeenCalled()
+  })
+})
+
+// Codex cobranza r1 #9: Stripe reintenta el día 8 y le cobraba a quien ya había cancelado; y el correo prometía el periodo sin pagar.
+describe('cancelar debiendo un cobro', () => {
+  const MANANA = new Date(Date.now() + DAY_MS)
+  beforeEach(() => {
+    ;(resolvePlanNotificationTarget as jest.Mock).mockResolvedValue({
+      email: 'owner@x.com',
+      locale: 'es',
+      venueName: 'Bar',
+      ownerName: 'Ana',
+    })
+    mockSetSubscriptionCancelAtPeriodEnd.mockResolvedValue({ id: SUB_ID })
+    mockReintentarLaDeudaSola.mockResolvedValue(undefined)
+    mockRetrievePlanSubscription.mockResolvedValue(subSummary({ status: 'past_due' }))
+    prismaMock.venueFeature.findMany.mockResolvedValue([{ ...planProFeature, endDate: MANANA, gracePeriodEndsAt: MANANA }])
+  })
+
+  it('🔴 Stripe deja de intentar lo pendiente ANTES de programar la baja, y el correo dice el fin de su gracia', async () => {
+    await cancelPlan(VENUE_ID)
+    expect(mockReintentarLaDeudaSola).toHaveBeenCalledWith(SUB_ID, false)
+    expect(mockReintentarLaDeudaSola.mock.invocationCallOrder[0]).toBeLessThan(
+      mockSetSubscriptionCancelAtPeriodEnd.mock.invocationCallOrder[0],
+    )
+    expect((emailService.sendPlanCancellationEmail as jest.Mock).mock.calls[0][1].accessUntil).toEqual(MANANA)
+  })
+
+  it('si Stripe no contesta eso, no se programa nada: se puede repetir', async () => {
+    mockReintentarLaDeudaSola.mockRejectedValue(new Error('Stripe 503'))
+    await expect(cancelPlan(VENUE_ID)).rejects.toThrow('Stripe 503')
+    expect(mockSetSubscriptionCancelAtPeriodEnd).not.toHaveBeenCalled()
+  })
+
+  it('se arrepiente (Reanudar) → Stripe vuelve a intentarlo', async () => {
+    await reactivatePlan(VENUE_ID)
+    expect(mockReintentarLaDeudaSola).toHaveBeenCalledWith(SUB_ID, true)
+  })
+
+  it('REGRESIÓN: al corriente no se toca ninguna factura', async () => {
+    mockRetrievePlanSubscription.mockResolvedValue(subSummary())
+    await cancelPlan(VENUE_ID)
+    expect(mockReintentarLaDeudaSola).not.toHaveBeenCalled()
   })
 })
 

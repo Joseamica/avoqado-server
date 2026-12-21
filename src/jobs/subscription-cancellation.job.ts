@@ -23,7 +23,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import Stripe from 'stripe'
-import { estadoDeLaSuscripcion } from '../services/stripe.service'
+import { anularLoQueQuedoSinPagar, estadoDeLaSuscripcion } from '../services/stripe.service'
 import { subDays } from 'date-fns'
 import { DIAS_PARA_CANCELAR } from '@/services/access/ventanaDeAcceso'
 import emailService from '@/services/email.service'
@@ -522,6 +522,24 @@ export class SubscriptionCancellationJob {
                 errorCount++
                 continue
               }
+            }
+
+            // Lo que quedó sin pagar se anula: si no, la dueña lo paga después en «Facturas» y no recupera el plan (Codex cobranza r1 #1). Si
+            // Stripe no contesta, la fila se queda ligada y la noche siguiente se repite.
+            try {
+              await anularLoQueQuedoSinPagar(venueFeature.stripeSubscriptionId)
+            } catch (error) {
+              logger.error(
+                '🚨 No se pudo anular la factura pendiente de la suscripción cancelada: la fila se queda para la noche siguiente',
+                {
+                  venueFeatureId: venueFeature.id,
+                  venueId: venueFeature.venueId,
+                  subscriptionId: venueFeature.stripeSubscriptionId,
+                  error: error instanceof Error ? error.message : 'Unknown error',
+                },
+              )
+              errorCount++
+              continue
             }
 
             // hz:e0fc2249:D2: el tope de usuarios de Gratis, con el mismo ajuste que el aviso de borrado de Stripe. Ese aviso llega

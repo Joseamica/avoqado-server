@@ -13,9 +13,16 @@ const mockInvoicesRetrieve = jest.fn()
 const mockSubRetrieve = jest.fn()
 const mockSubUpdate = jest.fn()
 const mockSubList = jest.fn()
+const mockInvoiceUpdate = jest.fn()
+const mockInvoiceVoid = jest.fn()
 jest.mock('stripe', () =>
   jest.fn().mockImplementation(() => ({
-    invoices: { list: (...a: unknown[]) => mockInvoicesList(...a), retrieve: (...a: unknown[]) => mockInvoicesRetrieve(...a) },
+    invoices: {
+      list: (...a: unknown[]) => mockInvoicesList(...a),
+      retrieve: (...a: unknown[]) => mockInvoicesRetrieve(...a),
+      update: (...a: unknown[]) => mockInvoiceUpdate(...a),
+      voidInvoice: (...a: unknown[]) => mockInvoiceVoid(...a),
+    },
     subscriptions: {
       retrieve: (...a: unknown[]) => mockSubRetrieve(...a),
       update: (...a: unknown[]) => mockSubUpdate(...a),
@@ -32,11 +39,13 @@ import emailService from '@/services/email.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { prismaMock } from '../../__helpers__/setup'
 import {
+  anularLoQueQuedoSinPagar,
+  cobrarConLaPredeterminada,
   createCustomerPortalSession,
   handlePaymentFailure,
   historialDePago,
+  reintentarLaDeudaSola,
   suspenderPorGraciaVencida,
-  usarLaPredeterminadaEnLasSuscripciones,
 } from '@/services/stripe.service'
 
 const DIA = 86_400_000
@@ -227,10 +236,35 @@ describe('primer fallo: la gracia se ancla a la factura que falló', () => {
     expect(emailService.sendPaymentFailedEmail).not.toHaveBeenCalled()
   })
 
-  it('REGRESIÓN: los intentos 2 y 3 sólo llevan el contador', async () => {
+  it.each([2, 3])('REGRESIÓN: con la gracia ya puesta, el intento %s sólo lleva el contador', async intento => {
+    prismaMock.venueFeature.findFirst.mockResolvedValue(fila({ gracePeriodEndsAt: new Date(Date.now() + DIA) }) as never)
+    await handlePaymentFailure('sub_1', intento, INVOICE)
+    expect(datos()).toEqual({ lastPaymentAttempt: expect.any(Date), paymentFailureCount: intento })
+  })
+
+  it.each([2, 3])('🔴 Codex cobranza r1 #4: se perdió el primer aviso → el intento %s pone la MISMA fecha de gracia', async intento => {
+    pagadas = [pagada(169900)]
+    prismaMock.venueFeature.findFirst.mockResolvedValue(fila({ endDate: null }) as never)
+    await handlePaymentFailure('sub_1', intento, INVOICE)
+    const fin = new Date(FINALIZADA.getTime() + 7 * DIA)
+    expect(datos()).toMatchObject({ gracePeriodEndsAt: fin, endDate: fin, paymentFailureCount: intento })
+  })
+
+  it('🔴 un segundo aviso atrasado, con la factura ya pagada → ni escribe ni manda correo', async () => {
+    mockInvoicesRetrieve.mockResolvedValue(factura({ status: 'paid' }))
     await handlePaymentFailure('sub_1', 2, INVOICE)
-    expect(datos()).toEqual({ lastPaymentAttempt: expect.any(Date), paymentFailureCount: 2 })
-    expect(mockInvoicesRetrieve).not.toHaveBeenCalled()
+    expect(prismaMock.venueFeature.updateMany).not.toHaveBeenCalled()
+    expect(emailService.sendPaymentFailedEmail).not.toHaveBeenCalled()
+  })
+
+  // En producción el 2.º intento cae el día 8: el correo decía «si el próximo intento también falla, tu suscripción será cancelada».
+  it.each([
+    ['ya suspendida', { active: false, suspendedAt: new Date() }],
+    ['vencida la gracia, todavía sin suspender', { endDate: new Date(Date.now() - DIA), gracePeriodEndsAt: new Date(Date.now() - DIA) }],
+  ])('🔴 Codex cobranza r1 #10: %s → el 2.º intento no manda el correo de «cobro fallido»', async (_caso, over) => {
+    prismaMock.venueFeature.findFirst.mockResolvedValue(fila(over) as never)
+    await handlePaymentFailure('sub_1', 2, INVOICE)
+    expect(emailService.sendPaymentFailedEmail).not.toHaveBeenCalled()
   })
 })
 
@@ -239,7 +273,8 @@ describe('primer fallo: la gracia se ancla a la factura que falló', () => {
 describe('la liga de los correos de cobro lleva al panel, nunca a una sesión del portal de Stripe', () => {
   const PANEL = '/venues/friedbros/settings/billing/subscriptions'
 
-  it('🔴 cobro rechazado (días 0, 3 y 5)', async () => {
+  it('🔴 cobro rechazado, mientras conserva el plan', async () => {
+    prismaMock.venueFeature.findFirst.mockResolvedValue(fila({ gracePeriodEndsAt: new Date(Date.now() + DIA) }) as never)
     await handlePaymentFailure('sub_1', 2, INVOICE)
     const enviado = (emailService.sendPaymentFailedEmail as jest.Mock).mock.calls[0][1]
     expect(enviado.billingPortalUrl).toContain(PANEL)
@@ -325,6 +360,7 @@ describe('la tarjeta con la que paga se queda para el plan', () => {
       ],
     })
     await expect(createCustomerPortalSession('cus_1', 'https://panel')).resolves.toBe('https://portal.test')
+    expect(mockSubList).toHaveBeenCalledWith({ customer: 'cus_1', status: 'past_due', limit: 100 }) // sólo las que deben
     expect(mockSubUpdate.mock.calls).toEqual([['sub_1', { payment_settings: { save_default_payment_method: 'on_subscription' } }]])
   })
 
@@ -333,15 +369,8 @@ describe('la tarjeta con la que paga se queda para el plan', () => {
     await expect(createCustomerPortalSession('cus_1', 'https://panel')).resolves.toBe('https://portal.test')
   })
 
-  it('🔴 «Predeterminado» en el panel: sólo se tocan las suscripciones que traían tarjeta propia', async () => {
-    mockSubList.mockResolvedValue({
-      data: [
-        { id: 'sub_1', default_payment_method: 'pm_vieja' },
-        { id: 'sub_2', default_payment_method: null },
-      ],
-    })
-    await usarLaPredeterminadaEnLasSuscripciones('cus_1')
-    expect(mockSubList).toHaveBeenCalledWith({ customer: 'cus_1', limit: 100 })
+  it('🔴 «Predeterminado» en el panel: la suscripción del plan suelta su tarjeta propia', async () => {
+    await cobrarConLaPredeterminada('sub_1')
     expect(mockSubUpdate.mock.calls).toEqual([['sub_1', { default_payment_method: '' }]])
   })
 })
@@ -400,5 +429,26 @@ describe('suspenderPorGraciaVencida — nadie usa el plan sin pagarlo, sin esper
     mockSubRetrieve.mockRejectedValue(new Error('Stripe 503'))
     await expect(suspenderPorGraciaVencida('vf1')).rejects.toThrow('Stripe 503')
     expect(prismaMock.venueFeature.updateMany).not.toHaveBeenCalled()
+  })
+})
+
+describe('lo que quedó sin pagar', () => {
+  const paginas = (data: unknown[]) => ({ data, async *[Symbol.asyncIterator]() { yield* data } }) // prettier-ignore
+
+  it.each([
+    ['cancela debiendo → Stripe deja de intentarlo', false],
+    ['se arrepiente → vuelve a intentarlo', true],
+  ])('🔴 %s, sin anular nada (todavía la puede pagar)', async (_caso, reintentar) => {
+    mockInvoicesList.mockImplementation(() => paginas([{ id: 'in_1' }]))
+    await reintentarLaDeudaSola('sub_1', reintentar)
+    expect(mockInvoicesList).toHaveBeenCalledWith({ subscription: 'sub_1', status: 'open', limit: 100 })
+    expect(mockInvoiceUpdate.mock.calls).toEqual([['in_1', { auto_advance: reintentar }]])
+    expect(mockInvoiceVoid).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex cobranza r1 #1: ya cancelada en Stripe → anula lo abierto y lo incobrable (las dos se pueden pagar)', async () => {
+    mockInvoicesList.mockImplementation((q: { status: string }) => paginas(q.status === 'open' ? [{ id: 'in_1' }] : [{ id: 'in_0' }]))
+    await anularLoQueQuedoSinPagar('sub_1')
+    expect(mockInvoiceVoid.mock.calls).toEqual([['in_1'], ['in_0']])
   })
 })

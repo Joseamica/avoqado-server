@@ -1485,12 +1485,14 @@ ${t.textSignoff}
       year: 'numeric',
       month: 'long',
       day: 'numeric',
+      timeZone: 'America/Mexico_City',
     })
     const cancellationDateFormatted = data.gracePeriodEndsAt.toLocaleDateString(dateLocale, {
       weekday: 'long',
       year: 'numeric',
       month: 'long',
       day: 'numeric',
+      timeZone: 'America/Mexico_City',
     })
 
     const t =
