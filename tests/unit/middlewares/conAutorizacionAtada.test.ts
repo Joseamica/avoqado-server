@@ -108,6 +108,23 @@ describe('conAutorizacionAtada', () => {
     expect(autorizacionDelRequest(rq)).toMatchObject({ requerido: false, faltan: [] })
   })
 
+  it('Permisos 4e-1 (hz:1c2e2347:D7) · soloAplicada (la comanda): sólo sirve un PIN ya gastado en su llave; sin gastar, 403 NO_SIRVE', async () => {
+    ;(permisosEnElVenue as jest.Mock).mockResolvedValue({ 'orders:update': false })
+    const mw = conAutorizacionAtada(['orders:update'], llave, { soloAplicada: true })
+    ;(autorizacionValeParaLeer as jest.Mock).mockResolvedValue({ vale: true, aplicada: false })
+    const sinGastar = req({ autorizacion: TOKEN })
+    const e = (await correr(mw, sinGastar, res())).mock.calls[0][0]
+    expect(e).toBeInstanceOf(AutorizacionNoSirveError)
+    expect(autorizacionDelRequest(sinGastar)).toBeUndefined()
+    ;(autorizacionValeParaLeer as jest.Mock).mockResolvedValue({ vale: true, aplicada: true })
+    const gastado = req({ autorizacion: TOKEN })
+    expect(await correr(mw, gastado, res())).toHaveBeenCalledWith()
+    expect(autorizacionDelRequest(gastado)).toMatchObject({ requerido: true })
+    // Sin la opción, el mismo PIN sin gastar pasa (lo gasta el servicio): el default no cambia.
+    ;(autorizacionValeParaLeer as jest.Mock).mockResolvedValue({ vale: true, aplicada: false })
+    expect(await correr(conAutorizacionAtada(['orders:update'], llave), req({ autorizacion: TOKEN }), res())).toHaveBeenCalledWith()
+  })
+
   it('sesión sin membresía en el negocio: cae a la cadena de hoy (su 403 de membresía)', async () => {
     prismaMock.staffVenue.findUnique.mockResolvedValue(null)
     ;(globalThis as any).__niega = true

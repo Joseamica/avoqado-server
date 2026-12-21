@@ -26,7 +26,19 @@ function enOrden(cadena: RequestHandler[], req: Request, res: Response, next: Ne
   return paso(0)
 }
 
-export function conAutorizacionAtada(permisos: string[], llave: (req: Request) => string): RequestHandler {
+/**
+ * Permisos 4e-1 (hz:1c2e2347:D7): `soloAplicada` = la ruta no escribe nada que el PIN autorice (la comanda): sólo sirve un PIN que YA se
+ * gastó en su llave, y nunca se gasta aquí. Sin la opción, todo igual que hoy.
+ */
+export interface OpcionesDeAutorizacion {
+  soloAplicada?: boolean
+}
+
+export function conAutorizacionAtada(
+  permisos: string[],
+  llave: (req: Request) => string,
+  opciones: OpcionesDeAutorizacion = {},
+): RequestHandler {
   const deHoy = permisos.map(p => checkPermission(p))
   return async (req, res, next) => {
     const token = typeof req.body?.autorizacion === 'string' ? req.body.autorizacion : undefined
@@ -48,6 +60,7 @@ export function conAutorizacionAtada(permisos: string[], llave: (req: Request) =
       if (a.requerido) {
         const v = await autorizacionValeParaLeer(prisma, venueId, a)
         if (!v.vale) return next(new AutorizacionNoSirveError(v.motivo))
+        if (opciones.soloAplicada && !v.aplicada) return next(new AutorizacionNoSirveError('NO_SIRVE'))
       }
       ;(req as any)[MARCA] = a
       return next()

@@ -1,21 +1,21 @@
-import { Router, type Request } from 'express'
+import { Router, type Request, type RequestHandler } from 'express'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
 import { checkPermission } from '@/middlewares/checkPermission.middleware'
 import { conAutorizacionAtada } from '@/middlewares/conAutorizacionAtada.middleware'
-import { llaveDeFolio, llaveDeGuardado, llaveDeYaLlego } from '@/services/online-ordering/llavesDeAutorizacion'
+import { llaveDeFolio, llaveDeGuardado, llaveDeYaLlego, type AccionDeFolio } from '@/services/online-ordering/llavesDeAutorizacion'
 import { cuentaPagadaDelPedido } from '@/services/online-ordering/folios.service'
 import { validateRequest } from '@/middlewares/validation'
 import * as ctrl from '@/controllers/mobile/onlineOrders.mobile.controller'
 import { getOnlineOrderHandler } from '@/controllers/dashboard/onlineOrdering.dashboard.controller'
 import {
-  acceptSchema,
+  acceptConPinSchema,
   accionConPinSchema,
   cancelarGuardadoConPinSchema,
   deliveryCashSchema,
   inboxSchema,
   orderActionSchema,
   pauseSchema,
-  rejectSchema,
+  rejectConPinSchema,
   toPaySchema,
   yaLlegoConPinSchema,
 } from '@/schemas/online-ordering.schema'
@@ -71,11 +71,23 @@ router.post(
   ctrl.cancelarGuardado,
 )
 
-router.post('/:orderId/accept', authenticateTokenMiddleware, validateRequest(acceptSchema), checkPermission('orders:update'), ctrl.accept)
-router.post('/:orderId/reject', authenticateTokenMiddleware, validateRequest(rejectSchema), checkPermission('orders:update'), ctrl.reject)
-// Permisos 4e-1 (hz:1c2e2347:D7): «Listo», «Entregado» y «Cancelar folio», con el permiso o con el PIN de un gerente atado a ESE folio y
-// ESA acción (las mismas llaves y esquemas que la TPV).
-const folio = (accion: 'listo' | 'entregado' | 'cancelar') => (req: Request) => llaveDeFolio(accion, req.params.orderId)
+// Permisos 4e-1 (hz:1c2e2347:D7): «Aceptar», «Rechazar», «Listo», «Entregado» y «Cancelar folio», con el permiso o con el PIN de un gerente
+// atado a ESE folio y ESA acción (las mismas llaves que la TPV). Sin `autorizacion`, la misma cadena de `checkPermission` de hoy.
+const folio = (accion: AccionDeFolio) => (req: Request) => llaveDeFolio(accion, req.params.orderId)
+router.post(
+  '/:orderId/accept',
+  authenticateTokenMiddleware,
+  validateRequest(acceptConPinSchema),
+  conAutorizacionAtada(['orders:update'], folio('aceptar')),
+  ctrl.accept,
+)
+router.post(
+  '/:orderId/reject',
+  authenticateTokenMiddleware,
+  validateRequest(rejectConPinSchema),
+  conAutorizacionAtada(['orders:update'], folio('rechazar')),
+  ctrl.reject,
+)
 router.post(
   '/:orderId/ready',
   authenticateTokenMiddleware,
@@ -107,13 +119,12 @@ router.post(
 const puedeImprimirComanda = checkPermission('orders:update', {
   otroPermiso: { permiso: 'payments:create', basta: (req, venueId) => cuentaPagadaDelPedido(venueId, req.params.orderId) },
 })
-router.post('/:orderId/print/claim', authenticateTokenMiddleware, validateRequest(orderActionSchema), puedeImprimirComanda, ctrl.printClaim)
-router.post(
-  '/:orderId/print/confirm',
-  authenticateTokenMiddleware,
-  validateRequest(orderActionSchema),
-  puedeImprimirComanda,
-  ctrl.printConfirm,
-)
+// Permisos 4e-1 (hz:1c2e2347:D7): la caja que aceptó con el PIN de un gerente imprime la comanda de ESE pedido con ese mismo PIN, sólo si
+// ya se gastó en su aceptación (nunca se gasta aquí). Sin `autorizacion` (una app vieja, «Reimprimir»), `puedeImprimirComanda` tal cual.
+const comandaConElPinDeAceptar = conAutorizacionAtada(['orders:update'], folio('aceptar'), { soloAplicada: true })
+const puedeImprimir: RequestHandler = (req, res, next) =>
+  typeof req.body?.autorizacion === 'string' ? comandaConElPinDeAceptar(req, res, next) : puedeImprimirComanda(req, res, next)
+router.post('/:orderId/print/claim', authenticateTokenMiddleware, validateRequest(accionConPinSchema), puedeImprimir, ctrl.printClaim)
+router.post('/:orderId/print/confirm', authenticateTokenMiddleware, validateRequest(accionConPinSchema), puedeImprimir, ctrl.printConfirm)
 
 export default router

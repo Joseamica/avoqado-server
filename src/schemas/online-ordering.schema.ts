@@ -171,6 +171,20 @@ const autorizacion = z.string().uuid('Autorización inválida').optional()
 export const accionConPinSchema = orderActionSchema.extend({ body: z.object({ autorizacion }).default({}) })
 export const cancelarGuardadoConPinSchema = cancelarGuardadoSchema.extend({ body: z.object({ autorizacion }).default({}) })
 export const yaLlegoConPinSchema = yaLlegoSchema.extend({ body: yaLlegoSchema.shape.body.extend({ autorizacion }) })
+/**
+ * Permisos 4e-1 (hz:1c2e2347:D7): «Aceptar» y «Rechazar» del POS, con los campos de hoy y la autorización opcional. El PIN sólo autoriza
+ * aceptar: abrir un pedido pagado en línea de «Nadie» lo COBRA y pide el permiso de cobrar (hz:1c2e2347:D4), así que juntos son un 400.
+ */
+export const acceptConPinSchema = acceptSchema.extend({
+  body: acceptSchema.shape.body
+    .extend({ autorizacion })
+    .refine(b => !(b.autorizacion && b.abrirPagadoEnLinea === true), {
+      message: 'El PIN del gerente sirve para aceptar el pedido, no para abrir un pedido pagado en línea. Ábrelo con el permiso de cobrar.',
+      path: ['autorizacion'],
+    })
+    .default({}),
+})
+export const rejectConPinSchema = rejectSchema.extend({ body: rejectSchema.shape.body.extend({ autorizacion }) })
 /** Fase 2 (T10): devolver a la tarjeta. El monto va en PESOS (como todo el panel), con hasta dos decimales. */
 /** La llave idempotente de «Devolver a la tarjeta»: en el encabezado `Idempotency-Key` (como la TPV) o, por compatibilidad, en el cuerpo. */
 export const cardRefundKey = z

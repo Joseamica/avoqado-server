@@ -74,6 +74,16 @@ const FOLIOS = { serverTime: 'x', counts: { toPay: 0, toDeliver: 0 }, toPay: [],
 const TIENDA_ABIERTA = { status: 'OPEN', reason: null, pausedUntil: null, manualPause: false, autoPausedAt: null }
 /** La fila de `StaffVenue` que `resolveUserRoleForVenue` lee para el rol en este negocio. */
 const enElNegocio = (role: string) => ({ role, active: true, permissionSetId: null, permissionSet: null })
+/**
+ * Permisos 4e-1 (hz:1c2e2347:D7): las capas de permiso de una ruta POST real del POS, entre la validación y el controlador. Con el PIN
+ * atado es UNA capa (`conAutorizacionAtada`) que, sin `autorizacion`, corre la misma cadena de `checkPermission` de hoy.
+ */
+const capasDePermiso = (ruta: string) => {
+  const capa = (mobileRouter as any).stack.find((l: any) => l.route?.path === ruta && l.route.methods.post)
+  const capas = capa.route.stack.slice(2, -1).map((s: any) => s.handle)
+  expect(capas).toHaveLength(1)
+  return capas
+}
 
 function mock(over: { query?: object; body?: object; headers?: Record<string, string> } = {}) {
   const headers: Record<string, string> = { 'x-device-id': 'dev1', ...(over.headers ?? {}) }
@@ -601,14 +611,13 @@ describe('POST /guardados/:guardadoId/ya-llego: los dos permisos de cobrar un fo
 
   /** Las capas de permiso de la ruta real, corridas en orden como Express: la segunda sólo si la primera dejó pasar. */
   const pasar = async () => {
-    const capa = (mobileRouter as any).stack.find((l: any) => l.route?.path === '/guardados/:guardadoId/ya-llego' && l.route.methods.post)
-    const permisos = capa.route.stack.map((s: any) => s.handle).filter((h: any) => h.requiredPermission)
-    expect(permisos.map((h: any) => h.requiredPermission)).toEqual(['payments:create', 'orders:update'])
+    const permisos = capasDePermiso('/guardados/:guardadoId/ya-llego')
     const res: any = {}
     res.status = jest.fn(() => res)
     res.json = jest.fn(() => res)
     const req: any = {
       params: { venueId: 'v1', guardadoId: 'g1' },
+      body: {},
       headers: {},
       authContext: { userId: 'staff1' },
       method: 'POST',
@@ -618,6 +627,8 @@ describe('POST /guardados/:guardadoId/ya-llego: los dos permisos de cobrar un fo
     for (const permiso of permisos) {
       const next = jest.fn()
       await permiso(req, res, next)
+      // `conAutorizacionAtada` encadena los dos `checkPermission` sin esperar al segundo: se deja terminar la cadena.
+      await new Promise(s => setImmediate(s))
       if (next.mock.calls.length === 0) return { paso: false, res }
     }
     return { paso: true, res }
@@ -1184,9 +1195,7 @@ describe('hz:1c2e2347:D4 · abrir y cobrar pide payments:create', () => {
 
   /** Codex D4 r1 #4: la ruta REAL (`orders:update`) y luego el controlador (`payments:create`), en orden, como Express. */
   const porLaRuta = async () => {
-    const capa = (mobileRouter as any).stack.find((l: any) => l.route?.path === '/:orderId/accept' && l.route.methods.post)
-    const deLaRuta = capa.route.stack.map((s: any) => s.handle).filter((h: any) => h.requiredPermission)
-    expect(deLaRuta.map((h: any) => h.requiredPermission)).toEqual(['orders:update'])
+    const deLaRuta = capasDePermiso('/:orderId/accept')
     const a = abrir()
     const next = jest.fn()
     await deLaRuta[0](a.req, a.res, next)

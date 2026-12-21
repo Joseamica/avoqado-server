@@ -37,7 +37,16 @@ import { guardadoVivoWhere } from './alLlegar/vivo'
 import { getSettings } from './settings.service'
 import { notifyOrderEvent } from './notifications.service'
 import { claimOnlineOrderPrint, comandasPorImprimirWhere } from './printClaim.service'
-import { announceAccepted, casTransitionInTx, prepMinutes, settled, type CasResult, type TransitionResult } from './transitions.service'
+import {
+  announceAccepted,
+  casTransitionInTx,
+  pinYBitacoraEnTx,
+  prepMinutes,
+  settled,
+  type CasResult,
+  type TransitionResult,
+} from './transitions.service'
+import type { AutorizacionAtada } from '@/services/mobile/permission-override.mobile.service'
 import { emitOnlineOrderUpdated } from './traySocket'
 import type { ReadCandidates, Reloj } from './types'
 
@@ -226,11 +235,25 @@ export async function prepararFolioPagado(i: {
   now?: Date
   /** R52: el reloj de la pasada que lo llama; se lee bajo el candado. */
   reloj?: Reloj
+  /** Permisos 4e-1 (hz:1c2e2347:D7): el PIN de un gerente atado a «aceptar» ESTE folio (sólo el «Aceptar» del POS; nunca las pasadas). */
+  autorizacion?: AutorizacionAtada
 }): Promise<TransitionResult> {
   const minutes = await prepMinutes(i.venueId, i.estimatedMinutes)
   const marcarCocina = await debeMarcarCocina(i.venueId, { orderId: i.orderId }) // nunca lanza
   const r = await withDeadlockRetry(
-    tx => prepararFolioPagadoEnTx(tx, { venueId: i.venueId, orderId: i.orderId, marcarCocina, minutes, now: i.now, reloj: i.reloj }),
+    async tx => {
+      const cas = await prepararFolioPagadoEnTx(tx, {
+        venueId: i.venueId,
+        orderId: i.orderId,
+        marcarCocina,
+        minutes,
+        now: i.now,
+        reloj: i.reloj,
+      })
+      // Permisos 4e-1 (hz:1c2e2347:D7): sólo si ESTA transacción lo pasó a «Por entregar»; si el PIN no sirve, lanza y no queda nada.
+      if (cas.r === 'OK') await pinYBitacoraEnTx(tx, i, 'ONLINE_ORDER_ACCEPTED', cas, { estimatedMinutes: minutes })
+      return cas
+    },
     { etiqueta: 'prepararFolioPagado', ...ORDER_LOCK_WAIT_BUDGET },
   )
   if (r.r === 'NOT_FOLIO') return { outcome: 'NOT_FOUND' }
@@ -243,7 +266,10 @@ export async function prepararFolioPagado(i: {
   // y de la bandeja; nunca lanza y, si Stripe no contesta, el conciliador libera todo RELEASING.
   if (r.releaseChargeId) void releaseCharge(r.releaseChargeId)
   // Con OK la cuenta quedó marcada (en su escritura o aparte): se arma aquí, también cuando la cuenta no se escribió.
-  const result = announceAccepted({ venueId: i.venueId, orderId: i.orderId, staffId: i.staffId, minutes, marcarCocina: false }, r)
+  const result = announceAccepted(
+    { venueId: i.venueId, orderId: i.orderId, staffId: i.staffId, minutes, marcarCocina: false, bitacoraEnTx: i.autorizacion?.requerido },
+    r,
+  )
   if (marcarCocina && r.onlineStatus !== OnlineOrderStatus.COMPLETED) void armarComandasTrasCommit(i.venueId, i.orderId, 'ROUND')
   return result
 }

@@ -38,14 +38,17 @@ const CALLERS_EXTRA = {
   // cerrarFolioEnCeroEnTx, que nunca escribe loyaltyEligibleAt: ver EXENTAS); su orderExtra no cambió.
   // D662 parte 2: aceptar y rechazar pasan `toquePersona` (guarda `staffAnsweredAt` del pedido en línea, nunca la cuenta ni la
   // lealtad); su orderExtra no cambió.
+  // Permisos 4e-1 (hz:1c2e2347:D7): «Aceptar» y «Rechazar» del POS con el PIN de un gerente: el `afterCas` gasta ese PIN
+  // (PermissionOverride) y escribe la bitácora en la misma transacción, antes de lo que ya hacía (cerrar en $0; el cargo del rechazo).
+  // No toca la cuenta, el pago ni la lealtad; ninguno es orderExtra (sus huellas en ORDER_EXTRA no cambiaron).
   'services/online-ordering/transitions.service.ts#acceptWithoutCapture:casTransition':
-    '7757714c01b4400665f027821960c0eb2443478f8b18990ad7867751179f4673',
+    '4f462cef7dabbf23ee6f29b6873bedc4f2ca3c67c48e26f05df1332e69598cd9',
   // D661 (3A, revisado en 3C): sólo se agregó `...(porFalloDeCobro ? { porFalloDeCobro: true } : {})`, la bandera de la excepción
   // R46 (rechazar un apartado de tarjeta cuando lo pide el escritor del cargo). No es un orderExtra: el rechazo sigue sin orderExtra,
   // escribe sólo `status: CANCELLED` en la cuenta y, como toda cancelación, no corre si la cuenta ya tiene dinero (HAS_PAYMENTS).
   // Unión con develop (22-nov): el rechazo lleva las dos banderas, la de D661 y el `toquePersona` de D662; ninguna es orderExtra.
   'services/online-ordering/transitions.service.ts#rejectOnlineOrder:casTransition':
-    '2e2bf2033c426537caded3e1b9dd8fa945dc15ab1c747fa5f700a17302e7c17f',
+    'b01602f5f5d5d17dc38620bc86ae4813353d2ddcb38bce5a430ce3df2f5947a7',
   'services/online-ordering/transitions.service.ts#expireOnlineOrder:casTransition':
     '43ec329eb5714ea1ddb13eb7cda9c41b603ce84286521cacb3b3b91dac3329ff',
   // Permisos 4d-2 (hz:a3cf9914:D28): «Listo» y «Entregado» pasan un `afterCas` (`pinYBitacoraEnTx`) que, sólo con el PIN de un gerente,

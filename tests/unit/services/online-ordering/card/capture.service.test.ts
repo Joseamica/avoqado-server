@@ -32,6 +32,7 @@ jest.mock('@/services/online-ordering/transitions.service', () => ({
   acceptWithoutCapture: jest.fn(async () => ({ outcome: 'OK', status: 'ACCEPTED' })),
   announceAccepted: jest.fn(() => ({ outcome: 'OK', status: 'ACCEPTED', estimatedReadyAt: 'x' })),
   avanzarCorteTrasCommit: jest.fn(),
+  pinYBitacoraEnTx: jest.fn(async () => undefined),
 }))
 
 import logger from '@/config/logger'
@@ -49,6 +50,7 @@ import {
   avanzarCorteTrasCommit,
   casTransitionInTx,
   expireOnlineOrder,
+  pinYBitacoraEnTx,
   rejectOnlineOrder,
 } from '@/services/online-ordering/transitions.service'
 
@@ -69,10 +71,11 @@ const CHARGE = {
 const row = (
   o: { charge?: Record<string, unknown> | null; order?: Record<string, unknown>; status?: string; acceptDeadlineAt?: Date } = {},
 ) => ({
+  id: 'oo1',
   status: o.status ?? 'PENDING_ACCEPTANCE',
   acceptDeadlineAt: o.acceptDeadlineAt ?? new Date(NOW.getTime() + 300_000),
   charge: o.charge === null ? null : { ...CHARGE, ...(o.charge ?? {}) },
-  order: { status: 'PENDING', total: D('250.00'), paymentStatus: 'PENDING', paidAmount: D('0'), ...(o.order ?? {}) },
+  order: { status: 'PENDING', total: D('250.00'), paymentStatus: 'PENDING', paidAmount: D('0'), orderNumber: 'WABCD', ...(o.order ?? {}) },
 })
 const succeeded = (funding = 'credit') => ({
   sessionStatus: null,
@@ -515,5 +518,55 @@ describe('D662 parte 2 (v3) · aceptar con tarjeta: el toque de la persona al pa
     const toques = (prismaMock.onlineOrder.updateMany.mock.calls as any[]).filter(c => 'staffAnsweredAt' in (c[0].data ?? {}))
     expect(toques).toEqual([])
     expect(avanzarCorteTrasCommit).not.toHaveBeenCalled()
+  })
+})
+
+describe('Permisos 4e-1 (hz:1c2e2347:D7) · aceptar con tarjeta con el PIN de un gerente', () => {
+  const autorizacion = {
+    token: 't1',
+    llave: 'pedido-en-linea:aceptar:ord1',
+    permisos: ['orders:update'],
+    pidio: 'sv1',
+    requerido: true,
+    faltan: ['orders:update'],
+  }
+
+  it('el PIN se gasta en la transacción que pasa el cargo a CAPTURING (después del CAS del cargo), una vez, antes de Stripe', async () => {
+    capture.mockImplementation(async () => {
+      expect(pinYBitacoraEnTx).toHaveBeenCalledTimes(1)
+      return succeeded()
+    })
+    await acceptCardOnlineOrder({ ...base, autorizacion })
+    expect(pinYBitacoraEnTx).toHaveBeenCalledWith(
+      prismaMock,
+      expect.objectContaining({ autorizacion }),
+      'ONLINE_ORDER_CAPTURE_AUTHORIZED',
+      { onlineOrderId: 'oo1', orderNumber: 'WABCD' },
+      { estimatedMinutes: 15 },
+    )
+    const cas = (prismaMock.onlineOrderCharge.updateMany as jest.Mock).mock.invocationCallOrder[0]
+    expect((pinYBitacoraEnTx as jest.Mock).mock.invocationCallOrder[0]).toBeGreaterThan(cas)
+  })
+
+  it('si otro ya pasó el cargo a CAPTURING (el CAS no gana), el PIN no se toca', async () => {
+    prismaMock.onlineOrderCharge.updateMany.mockResolvedValue({ count: 0 })
+    await acceptCardOnlineOrder({ ...base, autorizacion }).catch(() => undefined)
+    expect(pinYBitacoraEnTx).not.toHaveBeenCalled()
+  })
+
+  it.each(['RELEASED', 'CAPTURE_FAILED'])(
+    'cargo %s: el rechazo por el pago NO lleva el PIN de aceptar (queda sin gastar)',
+    async status => {
+      prismaMock.onlineOrder.findFirst.mockResolvedValue(row({ charge: { status } }) as any)
+      await acceptCardOnlineOrder({ ...base, autorizacion })
+      expect(rejectOnlineOrder).toHaveBeenCalledWith(expect.not.objectContaining({ autorizacion: expect.anything() }))
+      expect(pinYBitacoraEnTx).not.toHaveBeenCalled()
+    },
+  )
+
+  it('la cuenta ya trae dinero: aceptar sin capturar SÍ conserva el PIN (es la misma aceptación)', async () => {
+    prismaMock.onlineOrder.findFirst.mockResolvedValue(row({ order: { paymentStatus: 'PAID', paidAmount: D('250.00') } }) as any)
+    await acceptCardOnlineOrder({ ...base, autorizacion })
+    expect(acceptWithoutCapture).toHaveBeenCalledWith({ ...base, autorizacion })
   })
 })

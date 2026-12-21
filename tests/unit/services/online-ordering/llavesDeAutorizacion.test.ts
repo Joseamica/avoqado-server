@@ -4,7 +4,7 @@
  */
 import { llaveDeFolio, llaveDeGuardado, llaveDeYaLlego, leerLlaveDePedido } from '@/services/online-ordering/llavesDeAutorizacion'
 import { createPermissionOverrideSchema } from '@/schemas/mobile/permissionOverride.mobile.schema'
-import { accionConPinSchema, cancelarGuardadoConPinSchema } from '@/schemas/online-ordering.schema'
+import { acceptConPinSchema, accionConPinSchema, cancelarGuardadoConPinSchema, rejectConPinSchema } from '@/schemas/online-ordering.schema'
 
 const ORDEN = 'cmn3a6xr8000kn227eg8zeh50'
 const GUARDADO = 'cmo9b1zz2000ab12cd34ef567'
@@ -14,6 +14,9 @@ describe('llaves del PIN de los pedidos en línea', () => {
     expect(llaveDeFolio('listo', ORDEN)).toBe(`pedido-en-linea:listo:${ORDEN}`)
     expect(llaveDeFolio('entregado', ORDEN)).toBe(`pedido-en-linea:entregado:${ORDEN}`)
     expect(llaveDeFolio('cancelar', ORDEN)).toBe(`pedido-en-linea:cancelar:${ORDEN}`)
+    // Permisos 4e-1 (hz:1c2e2347:D7): «Aceptar» y «Rechazar» del POS.
+    expect(llaveDeFolio('aceptar', ORDEN)).toBe(`pedido-en-linea:aceptar:${ORDEN}`)
+    expect(llaveDeFolio('rechazar', ORDEN)).toBe(`pedido-en-linea:rechazar:${ORDEN}`)
   })
 
   it('guardado: cancelar', () => expect(llaveDeGuardado(GUARDADO)).toBe(`pedido-guardado:cancelar:${GUARDADO}`))
@@ -30,6 +33,8 @@ describe('llaves del PIN de los pedidos en línea', () => {
 
   it('se lee de vuelta', () => {
     expect(leerLlaveDePedido(llaveDeFolio('entregado', ORDEN))).toEqual({ tipo: 'folio', accion: 'entregado', id: ORDEN })
+    expect(leerLlaveDePedido(`pedido-en-linea:aceptar:${ORDEN}`)).toEqual({ tipo: 'folio', accion: 'aceptar', id: ORDEN })
+    expect(leerLlaveDePedido(`pedido-en-linea:rechazar:${ORDEN}`)).toEqual({ tipo: 'folio', accion: 'rechazar', id: ORDEN })
     expect(leerLlaveDePedido(llaveDeGuardado(GUARDADO))).toEqual({ tipo: 'guardado', accion: 'cancelar', id: GUARDADO })
     expect(leerLlaveDePedido(llaveDeYaLlego(GUARDADO, '1'))).toEqual({ tipo: 'ya-llego', accion: 'ya-llego', id: GUARDADO })
     expect(leerLlaveDePedido('pay-out:loc-1:5')).toBeNull()
@@ -45,6 +50,8 @@ describe('el validador del PIN acepta las llaves de los pedidos en línea (Codex
     ['orders:update', llaveDeFolio('listo', ORDEN)],
     ['orders:update', llaveDeFolio('entregado', ORDEN)],
     ['orders:cancel-unpaid', llaveDeFolio('cancelar', ORDEN)],
+    ['orders:update', llaveDeFolio('aceptar', ORDEN)],
+    ['orders:update', llaveDeFolio('rechazar', ORDEN)],
     ['orders:cancel-unpaid', llaveDeGuardado(GUARDADO)],
     ['payments:create', llaveDeYaLlego(GUARDADO)],
     ['payments:create', llaveDeYaLlego(GUARDADO, '125.5', ['CUPON', 'PREMIO', 'PUNTOS'])],
@@ -81,5 +88,32 @@ describe('los esquemas con PIN de la TPV no rompen a las terminales viejas', () 
       body: { autorizacion: 'x' },
     })
     expect(r.success).toBe(false)
+  })
+})
+
+describe('Permisos 4e-1 (hz:1c2e2347:D7): los esquemas con PIN de «Aceptar» y «Rechazar» del POS', () => {
+  const params = { venueId: 'cmn3a6xr8000kn227eg8zeh51', orderId: ORDEN }
+  const TOKEN = '6f1c2a8e-1234-4abc-9def-0123456789ab'
+
+  it('«Aceptar» sin cuerpo, con los campos de hoy o con la autorización', () => {
+    expect(acceptConPinSchema.safeParse({ params }).success).toBe(true)
+    expect(acceptConPinSchema.safeParse({ params, body: { estimatedMinutes: 20 } }).success).toBe(true)
+    expect(acceptConPinSchema.safeParse({ params, body: { abrirPagadoEnLinea: true } }).success).toBe(true)
+    const r = acceptConPinSchema.safeParse({ params, body: { estimatedMinutes: 20, autorizacion: TOKEN } })
+    expect(r.success).toBe(true)
+    if (r.success) expect(r.data.body).toEqual({ estimatedMinutes: 20, autorizacion: TOKEN })
+  })
+
+  it('«Aceptar» con la autorización y abrir un pedido pagado en línea: 400 (abrir cobra; el PIN es para aceptar)', () => {
+    const r = acceptConPinSchema.safeParse({ params, body: { abrirPagadoEnLinea: true, autorizacion: TOKEN } })
+    expect(r.success).toBe(false)
+    if (!r.success) expect(r.error.issues[0].message).toMatch(/PIN/)
+  })
+
+  it('«Rechazar» pide su motivo como hoy y acepta la autorización', () => {
+    expect(rejectConPinSchema.safeParse({ params, body: { reason: 'TOO_BUSY' } }).success).toBe(true)
+    expect(rejectConPinSchema.safeParse({ params, body: { reason: 'OTHER', note: 'x', autorizacion: TOKEN } }).success).toBe(true)
+    expect(rejectConPinSchema.safeParse({ params, body: { autorizacion: TOKEN } }).success).toBe(false)
+    expect(rejectConPinSchema.safeParse({ params, body: { reason: 'OTHER', autorizacion: 'x' } }).success).toBe(false)
   })
 })
