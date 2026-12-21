@@ -602,7 +602,7 @@ describe('plan_offer_versions (B3)', () => {
     expect(versionesConResultados).toHaveBeenCalledWith({ page: 1 })
     expect(r).toMatchObject({ ok: true, total: 2, page: 1, pageSize: 10 })
     expect(r.comoSeCuenta).toMatch(/con las reglas del CRM/)
-    expect(r.comoSeCuenta).toMatch(/cobro rechazado que no se ha pagado van aparte/)
+    expect(r.comoSeCuenta).toMatch(/cobro fallido que no se ha pagado van aparte/) // Codex código r5: no siempre lo rechazó el banco
     const v = r.versiones[0]
     expect(v).toMatchObject({
       number: 2,

@@ -109,15 +109,36 @@ describe('subscription_status', () => {
     expect(salida.overview).toMatchObject({ ilegibles: 1, mrrTotal: 0, counts: { active: 0, total: 0 } })
   })
 
-  // Codex código r4 H7: el asistente explica el cobro con este texto; prometer «un cobro futuro» de uno rechazado engaña a la dueña.
-  it('su descripción explica cada tipo y estado del cobro, y no promete como futuro uno que ya venció', () => {
+  // Codex código r4 y r5 H7: los datos no dicen POR QUÉ no se cobró ni cuándo se queda sin acceso; decirlo aquí le miente a la dueña.
+  it('su descripción define cada tipo y estado del cobro, sin causas, sin prometer un cobro y sin decir cuándo pierde el acceso', () => {
     const texto = registrada()[1] as string
-    // Tipado con el producto: un tipo o estado nuevo no compila aquí hasta explicarlo.
-    const tipos: Record<ObligacionDeCobro['tipo'], 1> = { SUSCRIPCION: 1, APUNTE: 1 }
-    const estados: Record<ObligacionDeCobro['estado'], 1> = { AL_DIA: 1, COBRANDO: 1, FALLO: 1, REVISAR: 1 }
-    for (const valor of [...Object.keys(tipos), ...Object.keys(estados)]) expect(texto).toContain(`${valor} = `)
-    expect(texto).toMatch(/seCobraEl.*already (?:be )?in the past/)
-    expect(texto).not.toMatch(/future charge|up to date with its charge|end of everything already paid/)
+    // Tipado con el producto: un tipo o estado nuevo no compila aquí hasta definirlo.
+    const tipos: Record<ObligacionDeCobro['tipo'], string> = {
+      SUSCRIPCION: 'SUSCRIPCION = a subscription that renews',
+      APUNTE: 'APUNTE = a saved card for when the days already paid or granted run out',
+    }
+    const noSeCobro = 'FALLO and REVISAR = not charged, send the owner to «Tu plan»'
+    const estados: Record<ObligacionDeCobro['estado'], string> = {
+      AL_DIA: 'AL_DIA = not attempted yet',
+      COBRANDO: 'COBRANDO = being processed',
+      FALLO: noSeCobro,
+      REVISAR: noSeCobro,
+    }
+    for (const definicion of [...Object.values(tipos), ...Object.values(estados)]) expect(texto).toContain(definicion)
+    expect(texto).toMatch(
+      /they do not tell why a charge did not go through, do not guarantee a future one and do not tell the day access ends/,
+    )
+    expect(texto).toMatch(/seCobraEl.*already be in the past/)
+    // Una suscripción que sigue cobrando tras un reembolso sale `active` sin dar acceso.
+    expect(texto).toMatch(/SIN_ACCESO = no newer plan gives access right now, whatever state says/)
+    expect(texto).not.toMatch(/future charge|up to date with its charge|end of everything already paid/) // r4
+    expect(texto).not.toMatch(/reject|no longer there|no longer the one authorized|before losing/) // r5
+  })
+
+  it('su descripción dice qué fecha queda vacía con una prórroga sola y qué suma al ingreso', () => {
+    const texto = registrada()[1] as string
+    expect(texto).toMatch(/currentPeriodEnd.*null when only an extension gives access/)
+    expect(texto).toMatch(/monthly revenue counts only a SUSCRIPCION in AL_DIA or COBRANDO/)
   })
 
   it('su descripción no deja leer un negocio clásico como «sin cobro» ni fuera del ingreso: esas reglas son de los planes nuevos', () => {
