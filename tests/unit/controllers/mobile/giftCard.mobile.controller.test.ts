@@ -819,6 +819,16 @@ describe('Q36: repetir la venta y el código', () => {
     expect(salida.mock.calls.flatMap(c => c[1])).toEqual([])
   })
 
+  // Permisos 4e-3 (hz:1c2e2347:D7): la venta nueva con el PIN (bitácora ya escrita en su transacción) no es un reenvío.
+  it('la creación con el PIN (`bitacoraEnLaTx`) no escribe salidas ni otra bitácora, responde 201 sin ese campo', async () => {
+    m(createGiftCardOrder).mockResolvedValue({ ...conEstado(['ACTIVE', 'ACTIVE']), replay: false, bitacoraEnLaTx: true })
+    const r = await request(app).post(`${B}/gift-cards/orders`).send(VENTA)
+    expect(r.status).toBe(201)
+    expect(r.body.data).not.toHaveProperty('bitacoraEnLaTx')
+    expect(salida).not.toHaveBeenCalled()
+    expect(audit).not.toHaveBeenCalled()
+  })
+
   it('🔴 Q110: la venta es de la sesión y la bitácora lleva «según el aparato» (no entra a la huella: el servicio recibe el cuerpo)', async () => {
     const ANA = 'cl9ana0000000000000000000'
     m(createGiftCardOrder).mockResolvedValue(CUENTA)

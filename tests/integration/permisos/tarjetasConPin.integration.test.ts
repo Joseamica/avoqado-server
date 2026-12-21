@@ -200,8 +200,9 @@ describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente 
         userAgent: UA,
       },
     ])
-    // El controlador no escribe una segunda.
+    // El controlador no escribe una segunda, ni salidas del código: es una venta nueva, no un reenvío.
     expect(despues(r.body.data.orderId)).toHaveLength(0)
+    expect(await reveladas(r.body.data.sobres.map((s: any) => s.id))).toBe(0)
   })
 
   it('reenvío de la misma venta con el mismo PIN: 200 con el mismo orderId y una sola bitácora', async () => {
@@ -210,6 +211,8 @@ describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente 
 
     const primera = await vender(sinVender, cuerpo(k, { autorizacion: token }))
     expect(primera.status).toBe(201)
+    const ids = primera.body.data.sobres.map((s: any) => s.id)
+    expect(await reveladas(ids)).toBe(0)
     const gastado = (await delPin(token)).consumedAt!
     const otraVez = await vender(sinVender, cuerpo(k, { autorizacion: token }))
     expect(otraVez.status).toBe(200)
@@ -219,6 +222,8 @@ describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente 
     expect((await delPin(token)).consumedAt!.getTime()).toBe(gastado.getTime())
     expect(await enLaBase(primera.body.data.orderId)).toHaveLength(1)
     expect(await ventasCon(k)).toBe(1)
+    // El reenvío sí entrega los códigos: una salida por sobre.
+    expect(await reveladas(ids)).toBe(2)
   })
 
   it('reenvío con un PIN válido que no se gastó en esa venta: 200 con el folio y codigoOculto en todos los sobres', async () => {

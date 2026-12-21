@@ -60,18 +60,20 @@ export async function createOrder(req: Request, res: Response) {
     origen: origenDe(req),
     aparato: segunElAparato(req),
   })
-  if (!data.replay && !bitacoraEnLaTx)
-    auditarTarjetas({
-      venueId,
-      staffId,
-      action: 'GIFT_CARD_SALE_CREATED',
-      entity: 'Order',
-      entityId: data.orderId,
-      // Q110: la venta es de la sesión; si el aparato dice que la empezó otra persona, va como nota.
-      data: { idempotencyKey: req.body.idempotencyKey, sobres: data.sobres.length, total: data.total, ...segunElAparato(req) },
-      ...origenDe(req),
-    })
-  else {
+  if (!data.replay) {
+    // Con el PIN, la bitácora de la venta ya va en su transacción; una venta nueva nunca es un reenvío (no escribe salidas).
+    if (!bitacoraEnLaTx)
+      auditarTarjetas({
+        venueId,
+        staffId,
+        action: 'GIFT_CARD_SALE_CREATED',
+        entity: 'Order',
+        entityId: data.orderId,
+        // Q110: la venta es de la sesión; si el aparato dice que la empezó otra persona, va como nota.
+        data: { idempotencyKey: req.body.idempotencyKey, sobres: data.sobres.length, total: data.total, ...segunElAparato(req) },
+        ...origenDe(req),
+      })
+  } else {
     // Q36 + Q102: el reenvío que entrega el código (o la liga) de un sobre es una salida del secreto, esté como esté el sobre
     // (M1 de S4: un BLOCKED o un PENDING de hoy también lo trae). Lo decide lo que se devuelve, no el estado. Su renglón se guarda
     // ANTES de responder; si no, 503 y la venta no se responde (la app reintenta con la misma llave). La creación no escribe aquí.
