@@ -42,7 +42,7 @@ describe('bebidasPorSalida', () => {
     await expect(getSettings('v1')).resolves.toMatchObject({ bebidasPorSalida: 12 })
   })
 
-  it.each([0, 101, 2.5])('PATCH %s → se rechaza (400 por el esquema)', valor => {
+  it.each([0, 101, 2.5])('%s no pasa el esquema del PATCH: sólo enteros de 1 a 100', valor => {
     const r = settingsPatchBody.safeParse({ bebidasPorSalida: valor })
     expect(r.success).toBe(false)
   })

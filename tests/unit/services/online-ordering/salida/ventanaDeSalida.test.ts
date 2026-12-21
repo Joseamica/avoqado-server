@@ -76,6 +76,12 @@ describe('ventanaDeSalida', () => {
       expect(ventana(mx('01:50'), mx('02:50'), { hours: noche })?.cierre).toEqual(mx('05:00'))
     })
 
+    it('franja 18:00–05:00, en el límite: clase 2:30–3:30, que recoge hasta las 4:00 en punto → null; un minuto antes, sí', () => {
+      const noche = todosLosDias(['18:00', '05:00'])
+      expect(ventana(mx('02:30'), mx('03:30'), { hours: noche })).toBeNull()
+      expect(ventana(mx('02:29'), mx('03:29'), { hours: noche })?.cierre).toEqual(mx('05:00'))
+    })
+
     it('el corte se mide desde que se prepara, no desde que paga: clase 4:00–5:00 con barra desde las 3:00 → sí', () => {
       expect(ventana(mx('04:00'), mx('05:00'), { hours: todosLosDias(['03:00', '21:00']) })?.prepararDesde).toEqual(mx('04:45'))
     })
