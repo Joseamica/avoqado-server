@@ -36,6 +36,7 @@ import { errorDePaquete } from '../creditPacks/erroresDelPaquete'
 import { esRenglonDePaquete } from '../shared/baseSinPaquete'
 import { importesDeLasFilas } from '../shared/repartoDescuento'
 import { baseDeCargos, importeDeCargo } from '../shared/serviceCharges'
+import { guardarCargoPorRenglonesEnTx } from '../shared/cargoPorRenglones'
 import {
   RENGLON_PARA_REPARTO_SELECT,
   conservarDescuentoHistorico,
@@ -341,9 +342,13 @@ export async function recalculateOrderTotals(
   // (Codex r3 #2 de «Anular producto»: quitar otro cargo bajaba el % un centavo sin cambiar la mercancía).
   const baseDec = baseDeCargos(newSubtotal, newDiscountAmount)
   const serviceCharges = await db.orderServiceCharge.findMany({ where: { orderId } })
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Una parte de un cargo separado cobra la suma de sus renglones vivos (sin anulados ni cortesías), y la guarda.
+  const vivos = new Set(items.filter(i => !i.isCortesia).map(i => i.id))
   let cargosDec = new Prisma.Decimal(0)
   for (const sc of serviceCharges) {
-    const amountDec = sc.type === 'PERCENTAGE' ? importeDeCargo(sc.type, sc.value, baseDec) : new Prisma.Decimal(sc.amount)
+    const amountDec =
+      sc.type === 'PERCENTAGE' ? importeDeCargo(sc.type, sc.value, baseDec) : await guardarCargoPorRenglonesEnTx(db, sc, vivos)
     const amount = amountDec.toNumber()
     // Un % se re-calcula cuando cambia la cuenta; un monto fijo se respeta.
     if (sc.type === 'PERCENTAGE' && !amountDec.equals(sc.amount)) {

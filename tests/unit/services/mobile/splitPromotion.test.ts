@@ -8,6 +8,21 @@ jest.mock('@/services/shared/cuentaConAbono', () => ({
   alBajarElTotalEnTx: jest.fn(),
 }))
 
+// hz:cf2c4372:D4 (T-S): separar lee lo que cobraba cada renglón, exige que cuadre y guarda su desenlace con la huella de cada cuenta;
+// eso lo prueban las de integración (`separarCuenta.int.test.ts`). Aquí sólo se prueba qué se mueve.
+jest.mock('@/services/fiscal/cobradoDeLaOrden', () => ({
+  ...jest.requireActual('@/services/fiscal/cobradoDeLaOrden'),
+  leerCobradoDeLaOrden: jest.fn(async () => ({ atribuible: false, motivo: null, renglones: [], cobradoCents: new Map() })),
+}))
+jest.mock('@/services/mobile/separarCuenta/separacionCuadra', () => ({
+  ...jest.requireActual('@/services/mobile/separarCuenta/separacionCuadra'),
+  exigirQueLaSeparacionCuadre: jest.fn(),
+}))
+jest.mock('@/services/mobile/separarCuenta/huellaDeLaCuenta', () => ({
+  ...jest.requireActual('@/services/mobile/separarCuenta/huellaDeLaCuenta'),
+  huellaDeLaCuentaEnTx: jest.fn(async () => 'huella'),
+}))
+
 const prismaMock = prisma as any
 
 const fuente = (items: Array<{ id: string; orderPromotionId?: string | null }>) => ({
@@ -51,6 +66,7 @@ beforeEach(() => {
   prismaMock.orderDiscount.findMany.mockResolvedValue([])
   prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
   prismaMock.order.update.mockResolvedValue({ total: 0, version: 2 })
+  prismaMock.separacionDeCuenta = { create: jest.fn(async () => ({ id: 'separacion-1' })) }
 })
 
 describe('splitOrderItems — una promoción se mueve completa o no se mueve', () => {

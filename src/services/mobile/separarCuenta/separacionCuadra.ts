@@ -56,7 +56,8 @@ export async function exigirQueLaSeparacionCuadre(
   const cobradoDespues = new Map<string, number>()
   for (const id of ids) for (const [renglon, c] of (await leerCobradoDeLaOrden(tx, id)).cobradoCents) cobradoDespues.set(renglon, c)
   for (const [renglon, c] of cobradoAntes.cobradoCents) {
-    if (cobradoDespues.get(renglon) !== undefined && cobradoDespues.get(renglon) !== c) fallas.push(`cobrado ${renglon}`)
+    // Un renglón que ya no se sabe cuánto cobra (una cuenta que dejó de ser atribuible) también es una falla.
+    if (cobradoDespues.get(renglon) !== c) fallas.push(`cobrado ${renglon}`)
   }
   if (antes.contratoDePrecio === 'IVA_APARTE') {
     if (sumaDe('taxAmount') !== aCentavos(antes.taxAmount)) fallas.push('taxAmount')
@@ -75,8 +76,12 @@ export async function exigirQueLaSeparacionCuadre(
   }
   if (fallas.length > 0) {
     logger.error('[separar cuenta] la separación no cuadra; se deshace', { orderId: antes.id, fallas })
-    throw new BadRequestError('La separación no cuadra al centavo: no se hizo ningún cambio. Intenta otra vez.', 'SEPARAR_NO_CUADRA', {
-      fallas,
-    })
+    throw new BadRequestError(
+      'Esta cuenta no se puede separar: sus importes no cuadran al centavo y no se movió nada. Pide a un gerente que revise la cuenta.',
+      'SEPARAR_NO_CUADRA',
+      {
+        fallas,
+      },
+    )
   }
 }

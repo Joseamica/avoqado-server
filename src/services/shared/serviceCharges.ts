@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { guardarCargoPorRenglonesEnTx } from './cargoPorRenglones'
 
 /**
  * Los cargos por servicio de una orden: UNA sola definición de cómo se recalculan.
@@ -67,7 +68,16 @@ export function importeDeCargo(
 }
 
 /** Lo mínimo que necesita esta función de un cliente de Prisma: las filas de cargo. */
-export type ClienteDeCargos = Pick<Prisma.TransactionClient, 'orderServiceCharge'>
+export type ClienteDeCargos = Pick<Prisma.TransactionClient, 'orderServiceCharge' | 'orderItem'>
+
+/** Tope de renglones que se leen para saber cuáles siguen vivos (más de 2000 renglones no se separa: `TOPE_DE_FILAS_AL_SEPARAR`). */
+const TOPE_DE_RENGLONES_VIVOS = 2001
+
+/** Los renglones que cuentan para un cargo partido: los que siguen en la cuenta y no son cortesía. */
+export async function renglonesVivosDeCargos(db: Pick<Prisma.TransactionClient, 'orderItem'>, orderId: string): Promise<Set<string>> {
+  const vivos = await db.orderItem.findMany({ where: { orderId, isCortesia: false }, select: { id: true }, take: TOPE_DE_RENGLONES_VIVOS })
+  return new Set(vivos.map(r => r.id))
+}
 
 /**
  * Recalcula los cargos de una orden contra una base NUEVA, persiste las filas porcentuales
@@ -84,10 +94,18 @@ export async function recalcularCargosPorServicio(db: ClienteDeCargos, orderId: 
   const baseDec = new Prisma.Decimal(base).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
 
   let total = new Prisma.Decimal(0)
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Una parte de un cargo separado guarda sus centavos por renglón: su importe es la suma de los vivos (`guardarCargoPorRenglonesEnTx`).
+  const vivos = charges.some(c => c.type !== 'PERCENTAGE' && c.renglones != null) ? await renglonesVivosDeCargos(db, orderId) : null
   for (const charge of charges) {
     // Un % se re-calcula cuando cambia la cuenta; un MONTO FIJO (descorche, entrega) se
     // respeta tal cual — no depende de cuánto se consumió.
-    const amount = charge.type === 'PERCENTAGE' ? importeDeCargo(charge.type, charge.value, baseDec) : new Prisma.Decimal(charge.amount)
+    const amount =
+      charge.type === 'PERCENTAGE'
+        ? importeDeCargo(charge.type, charge.value, baseDec)
+        : vivos
+          ? await guardarCargoPorRenglonesEnTx(db, charge, vivos)
+          : new Prisma.Decimal(charge.amount)
     if (charge.type === 'PERCENTAGE' && !amount.equals(charge.amount)) {
       await db.orderServiceCharge.update({ where: { id: charge.id }, data: { amount } })
     }

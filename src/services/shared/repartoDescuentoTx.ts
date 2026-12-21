@@ -405,7 +405,15 @@ export async function recortarDescuentosDeRenglones(
       }
       if (orden.contratoDePrecio === 'IVA_APARTE') {
         disponible = disponible.plus(guardada)
-        const nueva = reduccionDeImpuestoCobrado(orden.contratoDePrecio, recorte.reparto.renglones, vivos, disponible)
+        // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+        // Con su IVA guardado por renglón, se queda exactamente lo de los renglones que siguen (nunca se recalcula).
+        const porRenglon = recorte.reparto.reduccionPorRenglon
+        const nueva = porRenglon
+          ? Math.min(
+              Object.values(porRenglon).reduce((s, c) => s + c, 0),
+              Math.max(0, disponible.times(100).round().toNumber()),
+            ) / 100
+          : reduccionDeImpuestoCobrado(orden.contratoDePrecio, recorte.reparto.renglones, vivos, disponible)
         disponible = disponible.minus(nueva)
         data.taxReduction = nueva
         impuesto = impuesto.plus(guardada).minus(nueva)

@@ -5437,7 +5437,19 @@ export async function splitOrderItemsInTransaction(
     const desenlace = await desenlaceDeLaLlave(tx, venueId, llave)
     if (desenlace && 'aplicada' in desenlace) {
       const hecha = desenlace.aplicada
-      const pedidos = [...new Set(itemIds)].sort()
+      let pedidos = [...new Set(itemIds)].sort()
+      // Sin la regla estricta, lo que no era de la cuenta se ignoró al separar (`toMove`): al repetir se ignora igual. Un producto que
+      // hoy está en alguna de las dos cuentas y no se separó sí hace otra separación.
+      const extra = pedidos.filter(id => !hecha.movidos.includes(id))
+      if (!strictItems && extra.length > 0 && hecha.sourceOrderId === orderId) {
+        const deLasCuentas = await tx.orderItem.findMany({
+          where: { id: { in: extra }, orderId: { in: [hecha.sourceOrderId, hecha.newOrderId] } },
+          select: { id: true },
+          take: extra.length,
+        })
+        const siguen = new Set(deLasCuentas.map(r => r.id))
+        pedidos = pedidos.filter(id => hecha.movidos.includes(id) || siguen.has(id))
+      }
       if (hecha.sourceOrderId !== orderId || pedidos.join('\u0000') !== hecha.movidos.join('\u0000')) {
         throw new ConflictError(
           'Esta separación ya se hizo con otros productos. Revisa la cuenta antes de volver a separarla.',
@@ -5511,6 +5523,7 @@ export async function splitOrderItemsInTransaction(
           areaTicketLineId: true,
           releasedAreaTicketLineId: true,
           total: true,
+          isCortesia: true,
           taxAmount: true,
           ivaTratamiento: true,
           product: { select: { taxRate: true, ivaTratamiento: true } },
@@ -5519,6 +5532,9 @@ export async function splitOrderItemsInTransaction(
     },
   })
   if (!source) throw new NotFoundError('Order not found')
+  // R7-1: un resto de descuento que sólo vive en la cabecera se congela en su fila antes de leerlas; esa fila no se sabe partir y
+  // `sePuedePartir` rechaza con su texto (sin esto, la separación no cuadraba al centavo y pedía «intenta otra vez» sin remedio).
+  await conservarDescuentoHistorico(tx, source.id, source.discountAmount)
   // Filas completas: cada parte es una copia ENTERA de su fila (`partirDescuento`, `partirCargo`).
   const filas = await tx.orderDiscount.findMany({ where: { orderId: source.id }, orderBy: { id: 'asc' }, take: TOPE_DE_FILAS_AL_SEPARAR })
   const cargos = await tx.orderServiceCharge.findMany({
@@ -5689,8 +5705,19 @@ export async function splitOrderItemsInTransaction(
   const baseDelCargo = Object.fromEntries(
     source.items.map(it => [it.id, Math.max(0, aCentavos(it.total) - (quitaDeDescuentos.get(it.id) ?? 0))] as const),
   )
+  // Un cargo ya partido cobra sólo sus renglones vivos (`guardarCargoPorRenglonesEnTx`): lo de un renglón anulado o en cortesía no se
+  // vuelve a partir.
+  const vivosDelCargo = new Set(source.items.filter(it => !it.isCortesia).map(it => it.id))
   for (const sc of cargos) {
-    const { queda, sale } = partirCargo({ ...sc, aplicacionId: sc.aplicacionId ?? sc.id }, baseDelCargo, movingSet)
+    const renglonesVivos =
+      sc.renglones != null && typeof sc.renglones === 'object' && !Array.isArray(sc.renglones)
+        ? Object.fromEntries(Object.entries(sc.renglones as Record<string, unknown>).filter(([id]) => vivosDelCargo.has(id)))
+        : sc.renglones
+    const { queda, sale } = partirCargo(
+      { ...sc, renglones: renglonesVivos, aplicacionId: sc.aplicacionId ?? sc.id },
+      baseDelCargo,
+      movingSet,
+    )
     await tx.orderServiceCharge.update({
       where: { id: sc.id },
       data: { type: queda.type, amount: queda.amount, renglones: queda.renglones, aplicacionId: queda.aplicacionId },
@@ -5870,7 +5897,7 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
       areaTicketCheckoutSession: { select: { id: true } },
       items: { select: { id: true, seat: true, areaTicketLineId: true, releasedAreaTicketLineId: true } },
       orderDiscounts: { select: { id: true } },
-      serviceCharges: { select: { id: true, isAutomatic: true } },
+      serviceCharges: { select: { id: true, isAutomatic: true, aplicacionId: true } },
     },
   })
   if (!source) throw new NotFoundError('Order not found')
@@ -5899,6 +5926,11 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
   }
   if (source.serviceCharges.some(sc => !sc.isAutomatic)) {
     throw new BadRequestError('Quita los cobros por servicio antes de dividir por puesto.')
+  }
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Un cargo que ya se partió guarda sus centavos por producto: dividir por puesto lo volvería a calcular sobre cada cuenta.
+  if (source.serviceCharges.some(sc => sc.aplicacionId != null)) {
+    throw new BadRequestError('Esta cuenta ya se separó con su cargo por servicio: para dividirla usa «Separar cuenta».')
   }
 
   // Agrupar por asiento; las líneas sin asiento no se mueven.

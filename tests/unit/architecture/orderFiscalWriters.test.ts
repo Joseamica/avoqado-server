@@ -427,6 +427,8 @@ const WRITERS: Record<string, Writer> = {
       'src/services/mobile/loyalty.mobile.service.ts#redeemPointsToOrderInTransaction',
       'src/services/mobile/order.mobile.service.ts#applyOrderDiscountInTransaction',
       'src/services/mobile/order.mobile.service.ts#removeOrderDiscountInTransaction',
+      // hz:cf2c4372:D4 (Task 4): separar congela el resto de cabecera antes de leer las filas; esa fila no se parte y se rechaza.
+      'src/services/mobile/order.mobile.service.ts#splitOrderItemsInTransaction',
       'src/services/promotions/promotion.service.ts#removePromotionFromOrder',
       'src/services/tpv/discount.tpv.service.ts#applyCouponCode',
       'src/services/online-ordering/beneficios.service.ts#aplicarCuponEnTx',
@@ -521,6 +523,20 @@ const WRITERS: Record<string, Writer> = {
       'tests/integration/payments/abonoDevueltoVuelveADeberse.integration.test.ts',
       'issueRefund',
       '🔴 el panel devuelve el abono de $50: la cuenta vuelve a deber $100, guardado y calculado',
+    ),
+  },
+  // hz:cf2c4372:D4 (Task 4): una parte de un cargo separado cobra la suma de sus renglones vivos; la escriben los dos recalculadores,
+  // con el tx y el candado de quien los llama.
+  'src/services/shared/cargoPorRenglones.ts#guardarCargoPorRenglonesEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: [
+      'src/services/mobile/comp-item.mobile.service.ts#recalculateOrderTotals',
+      'src/services/shared/serviceCharges.ts#recalcularCargosPorServicio',
+    ],
+    proof: proof(
+      'tests/integration/mobile/separarCuentaDespues.int.test.ts',
+      'voidItems',
+      'anular el Pozole en «Mesa 4 - 2» queda $39.60 y su fila de servicio guarda amount 3.60',
     ),
   },
   'src/services/shared/serviceCharges.ts#recalcularCargosPorServicio': {

@@ -103,6 +103,8 @@ export type FilaParaReparto = {
   createdAt?: Date | string | null
   /** D16 (B2b): lo que la fila restó de `Order.taxAmount`; `sincronizarRepartos` lo recalcula si participa. */
   taxReduction?: unknown
+  /** Una parte de una aplicación ya separada (T-S): sus centavos por renglón mandan (`calcular`, `dar`). */
+  aplicacionId?: string | null
 }
 
 /** Pesos → centavos enteros (mitad hacia arriba, sin flotante). Nulo, basura o infinito ⇒ 0. */
@@ -704,6 +706,31 @@ function calcular(
   const dar = (fila: FilaParaReparto, r: RepartoDescuento, ids: string[], pesos: number[]) => {
     const monto = aCentavos(fila.amount)
     const tope = (id: string) => capacidad.get(id) ?? 0
+    if (fila.aplicacionId && r.alcance === 'DIRIGIDO') {
+      // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+      // R6-3: cada renglón conserva sus centavos guardados mientras le quepan; lo que ya no cabe NO pasa a otro producto (la fila baja
+      // con `guardaLoQueCabe`). Su IVA restado baja en la misma proporción, con un redondeo por renglón.
+      const partes = ids.map((id, i) => Math.max(0, Math.min(pesos[i], tope(id))))
+      ids.forEach((id, i) => capacidad.set(id, tope(id) - partes[i]))
+      const guardada = r.reduccionPorRenglon
+      const reduccionPorRenglon = guardada
+        ? Object.fromEntries(
+            ids
+              .map((id, i) => [id, i] as const)
+              .filter(([id]) => Object.prototype.hasOwnProperty.call(guardada, id))
+              .map(([id, i]) => [
+                id,
+                pesos[i] > 0 && partes[i] < pesos[i] ? Math.round((guardada[id] * partes[i]) / pesos[i]) : guardada[id],
+              ]),
+          )
+        : undefined
+      finales.set(fila.id, {
+        ...r,
+        renglones: Object.fromEntries(ids.map((id, i) => [id, partes[i]] as const)),
+        ...(reduccionPorRenglon ? { reduccionPorRenglon } : {}),
+      })
+      return
+    }
     const partes = repartirConTopes(
       monto,
       ids.map((id, i) => ({ peso: pesos[i], tope: tope(id) })),
