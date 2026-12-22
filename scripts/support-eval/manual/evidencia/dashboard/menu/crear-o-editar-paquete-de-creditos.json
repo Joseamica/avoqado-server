@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5",
-  "version": "develop (sin publicar; hz:b32ef103:D3 y hz:b32ef103:D1 y hz:c222f6db:D2)",
+  "sourceRef": "33ec3b1eae7f821449c6efdcf12c429e455cf08f",
+  "version": "develop (sin publicar; hz:b32ef103:D3 y hz:b32ef103:D1 y hz:c222f6db:D2 y hz:c222f6db:D4)",
   "pasos": [
     {
       "paso": 1,
@@ -309,7 +309,7 @@
     {
       "permiso": "creditPacks:update",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 402
+      "linea": 401
     }
   ],
   "plan": [],
@@ -648,7 +648,7 @@
     {
       "ruta": "Desde la primera clase: en Compras, una compra sin estrenar dice «Empieza en su primera clase · N días»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 392
+      "linea": 391
     },
     {
       "ruta": "Desde la primera clase: el texto de la compra sin estrenar",
@@ -668,7 +668,7 @@
     {
       "ruta": "Redimir varios (hz:b32ef103:D1): «Cantidad a redimir», sólo si no es Ilimitado",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 580
+      "linea": 579
     },
     {
       "ruta": "Redimir varios (hz:b32ef103:D1): texto del campo",
@@ -683,12 +683,12 @@
     {
       "ruta": "Redimir varios (hz:b32ef103:D1): «Sólo quedan 2 créditos: no alcanzan…» y no descuenta ninguno",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 642
+      "linea": 654
     },
     {
       "ruta": "«¿Es otro?» (hz:16b4e757:D3): la ventana",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 637
+      "linea": 636
     },
     {
       "ruta": "«¿Es otro?»: su título",
@@ -758,7 +758,7 @@
     {
       "ruta": "«Cambiar vencimiento» en ⋯ de Compras (activa, agotada o vencida; no reembolsada)",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 402
+      "linea": 401
     },
     {
       "ruta": "«Cambiar vencimiento» en la ficha de la clienta › Créditos",
@@ -799,6 +799,21 @@
       "ruta": "«Cambiar vencimiento»: otra persona la cambió, la ventana se cierra",
       "archivo": "src/pages/CreditPacks/CambiarVencimiento.tsx",
       "linea": 59
+    },
+    {
+      "ruta": "«Estado» › «Expirado» en Compras",
+      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 238
+    },
+    {
+      "ruta": "La etiqueta «Expirado» de una compra vencida que aún tenía créditos",
+      "archivo": "src/pages/CreditPacks/creditBalanceDisplay.ts",
+      "linea": 24
+    },
+    {
+      "ruta": "«Expirado»: el SERVIDOR lo decide con la fecha",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
+      "linea": 416
     }
   ],
   "aparato": {

@@ -224,7 +224,7 @@ describe('customer_credit_balance (read, creditPacks:read)', () => {
           creditPack: { name: 'Paquete 10 clases' },
           status: 'ACTIVE',
           purchasedAt: new Date('2026-06-01T10:00:00Z'),
-          expiresAt: new Date('2026-12-01T10:00:00Z'),
+          expiresAt: new Date('2099-12-01T10:00:00Z'),
           amountPaid: 1500,
           itemBalances: [{ product: { name: 'Clase Yoga' }, remainingQuantity: 6, originalQuantity: 10 }],
         },
@@ -319,6 +319,26 @@ describe('customer_credit_balance (read, creditPacks:read)', () => {
     mockGetPurchases.mockResolvedValueOnce({ purchases: [], total: 0 })
     await call('customer_credit_balance', { venueId: 'v1', search: 'juan', includeInactive: true })
     expect(mockGetPurchases).toHaveBeenCalledWith('v1', { customerId: 'cust1', limit: 50 })
+  })
+
+  // hz:c222f6db:D4: en la base una compra vencida sigue ACTIVE; aquí se dice EXPIRED, como en el panel.
+  it('una compra vencida sale como EXPIRED; agotada o reembolsada conserva su estado', async () => {
+    mockCustomerFindMany.mockResolvedValueOnce([{ id: 'cust1', firstName: 'Juan', lastName: 'Pérez' }])
+    const compra = (status: string, expiresAt: Date | null) => ({
+      creditPack: { name: 'P' },
+      status,
+      purchasedAt: new Date('2020-01-01T10:00:00Z'),
+      expiresAt,
+      amountPaid: 100,
+      itemBalances: [],
+    })
+    const pasada = new Date('2020-02-01T10:00:00Z')
+    mockGetPurchases.mockResolvedValueOnce({
+      purchases: [compra('ACTIVE', pasada), compra('ACTIVE', null), compra('EXHAUSTED', pasada), compra('REFUNDED', pasada)],
+      total: 4,
+    })
+    const out = parse(await call('customer_credit_balance', { venueId: 'v1', search: 'juan', includeInactive: true }))
+    expect(out.purchases.map((p: { status: string }) => p.status)).toEqual(['EXPIRED', 'ACTIVE', 'EXHAUSTED', 'REFUNDED'])
   })
 
   it('returns ambiguous when several customers match (no balance leaked)', async () => {

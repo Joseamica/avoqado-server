@@ -829,11 +829,11 @@ describe('Credit Pack Dashboard Service', () => {
       prismaMock.creditPackPurchase.findMany.mockResolvedValue([])
       prismaMock.creditPackPurchase.count.mockResolvedValue(0)
 
-      await getCustomerPurchases('venue-123', { status: CreditPurchaseStatus.ACTIVE })
+      await getCustomerPurchases('venue-123', { status: CreditPurchaseStatus.EXHAUSTED })
 
       expect(prismaMock.creditPackPurchase.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { venueId: 'venue-123', status: CreditPurchaseStatus.ACTIVE },
+          where: { venueId: 'venue-123', status: CreditPurchaseStatus.EXHAUSTED },
         }),
       )
     })

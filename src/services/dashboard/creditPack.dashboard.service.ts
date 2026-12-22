@@ -406,6 +406,18 @@ export async function deactivateCreditPack(venueId: string, id: string) {
 // PURCHASE & BALANCE MANAGEMENT
 // ==========================================
 
+/**
+ * hz:c222f6db:D4: una compra vencida se queda ACTIVE en la base (nadie escribe EXPIRED: así, cambiarle el vencimiento la revive), así que
+ * «Activo» y «Expirado» se deciden con su fecha. El panel pinta la etiqueta con la misma regla (`estadoVisible`).
+ */
+function dondeElEstado(status: CreditPurchaseStatus): Prisma.CreditPackPurchaseWhereInput {
+  const ahora = new Date()
+  if (status === CreditPurchaseStatus.ACTIVE) return { status, OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }] }
+  if (status === CreditPurchaseStatus.EXPIRED)
+    return { OR: [{ status }, { status: CreditPurchaseStatus.ACTIVE, expiresAt: { lte: ahora } }] }
+  return { status }
+}
+
 export async function getCustomerPurchases(
   venueId: string,
   filters: {
@@ -425,7 +437,7 @@ export async function getCustomerPurchases(
   const where: Prisma.CreditPackPurchaseWhereInput = {
     venueId,
     ...(filters.customerId && { customerId: filters.customerId }),
-    ...(filters.status && { status: filters.status }),
+    ...(filters.status && dondeElEstado(filters.status)),
   }
 
   const [purchases, total] = await Promise.all([
