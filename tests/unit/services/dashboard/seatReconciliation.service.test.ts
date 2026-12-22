@@ -54,6 +54,7 @@ jest.mock('@/services/stripe.service', () => ({
 import * as planState from '@/services/dashboard/planState.service'
 import { getActiveSeatCount, getVenueSeatCap } from '@/services/access/seatCap.service'
 import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
+import * as planQueLeSirve from '@/services/planesLibres/planQueLeSirve'
 import {
   getDowngradePreview,
   scheduleDowngradeToFree,
@@ -1285,9 +1286,10 @@ describe('seatReconciliation.service', () => {
 
       it('si truena buscar a qué plan subir, la respuesta sale igual y queda en el log, con su negocio', async () => {
         conPlanNuevo(2)
-        mockVigenteV2.mockRejectedValue(new Error('sin base'))
+        const busca = jest.spyOn(planQueLeSirve, 'primerPlanQueLeSirve').mockRejectedValueOnce(new Error('sin plan que ofrecer'))
         expect(await getVenueSeatStatus('venue_1')).not.toHaveProperty('limite')
-        expect(logger.warn).toHaveBeenCalledWith(expect.any(String), { venueId: 'venue_1', error: 'sin base' })
+        expect(logger.warn).toHaveBeenCalledWith(expect.any(String), { venueId: 'venue_1', error: 'sin plan que ofrecer' })
+        busca.mockRestore()
       })
     })
   })

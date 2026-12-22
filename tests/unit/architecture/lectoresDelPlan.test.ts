@@ -13,7 +13,8 @@
  *    estado, `planTier` y los códigos. Quien la lea por su cuenta vuelve a ver como «Gratis» a un negocio con un plan nuevo. Que la cuenta
  *    cambie pide abrir el archivo y actualizar su renglón: así también se ve una segunda lectura en un archivo ya revisado.
  *
- * Límite aceptado de la 4: no ve un acceso armado con texto (`prisma[nombre]`). Busca el descuido, no a quien quiera saltársela.
+ * Límites aceptados de la 4: no ve un acceso armado con texto (`prisma[nombre]`) ni sigue una constante partida en varios renglones
+ * (cuenta lo que guarda, no dónde se usa). Busca el descuido, no a quien quiera saltársela.
  */
 import fs from 'fs'
 import path from 'path'
@@ -33,6 +34,8 @@ const VIEJAS = [
 ] as const
 
 const DINERO = 'dinero: relee bajo tomarCandadosDelPlan, no muestra el plan'
+const COBRA_AL_VENCER = 'dinero: cobra la tarjeta guardada sólo en la gracia del plan que venció y si no lo reemplazó otro; lo relee al aceptar'
+const COTIZA = 'dinero: cotiza la transferencia: qué plan cambia o renueva, cuántos días le quedan y con qué versión de la oferta'
 const ACCESO = 'acceso (la puerta, el tope de usuarios): decide, no muestra el plan'
 const ESCRITOR = 'escritor de contratos o del tier'
 
@@ -59,13 +62,13 @@ const LECTORES_VIEJOS: Record<string, { usa: string[]; porque: string }> = {
     porque: '¿el aviso del corte aún aplica?: la misma lectura estricta que el barrido',
   },
   'services/planesLibres/barrido.service.ts': { usa: ['planQueManda'], porque: DINERO },
-  'services/planesLibres/cobroAlVencer/cobrar.service.ts': { usa: ['loQueVence', 'sigueEnSuPlan'], porque: DINERO },
+  'services/planesLibres/cobroAlVencer/cobrar.service.ts': { usa: ['loQueVence', 'sigueEnSuPlan'], porque: COBRA_AL_VENCER },
   'services/planesLibres/cobroAlVencer/tarjeta.service.ts': { usa: ['loQueVence', 'finDeCobertura'], porque: DINERO },
   'services/planesLibres/conciliadorDelTier.service.ts': { usa: ['resolverLoteCompleto'], porque: ESCRITOR },
   'services/planesLibres/contratoLocal.service.ts': { usa: ['planQueManda'], porque: ESCRITOR },
   'services/planesLibres/cortesia.service.ts': { usa: ['planQueManda'], porque: ESCRITOR },
-  'services/planesLibres/pagoManual/confirmar.service.ts': { usa: ['planQueManda'], porque: DINERO },
-  'services/planesLibres/pagoManual/cotizacion.ts': { usa: ['planQueManda'], porque: DINERO },
+  'services/planesLibres/pagoManual/confirmar.service.ts': { usa: ['planQueManda'], porque: ESCRITOR },
+  'services/planesLibres/pagoManual/cotizacion.ts': { usa: ['planQueManda'], porque: COTIZA },
   'services/planesLibres/pruebaLocal.service.ts': { usa: ['planQueManda'], porque: ESCRITOR },
   'services/planesLibres/toques.service.ts': {
     usa: ['planQueManda'],
@@ -110,7 +113,15 @@ const FORMAS = {
   /** La fila que escribe el conciliador. Leerla sin el plan clásico diría «Gratis» de quien sólo tiene ése. */
   foto: ['[fF]otoDelPlan'],
   /** De un plan nuevo contestan «ninguno». */
-  clasico: ['getVenueBaseTier', 'planMasAltoWhere', 'planDelNegocio', 'planVigenteSql', 'venueHasActiveBasePlan'],
+  clasico: [
+    'getVenueBaseTier',
+    'planMasAltoWhere',
+    'planDelNegocio',
+    'planVigenteSql',
+    'venueHasActiveBasePlan',
+    'pagaSql',
+    'concesionComercialSql',
+  ],
   /** Los contratos nuevos, sus periodos pagados y sus cobros. */
   contratos: [
     '[hH]ybridContract(?:s|Selections?)?',
@@ -137,8 +148,6 @@ const AVISO_CLASICO = 'correos del plan clásico: antes de mandarlos revisa que 
 const COMPRA_CLASICA = 'compra de un plan clásico: compara la fila o el estado que le pasan'
 const ALTA = 'el alta: activa el plan que se eligió ahí y pone su nivel, sólo sin contratos nuevos'
 const YA_COBRA = 'dinero: qué ya se cobra, para evitar o detectar un cobro doble; no muestra el plan'
-const YA_PAGADO = 'dinero: qué días ya pagó y con qué versión de la oferta; qué plan manda lo dice el estado común'
-const COBRO = 'dinero: el apunte de la tarjeta guardada o la factura por pagar; qué plan debe lo dice el estado común'
 const EN_VENTA = 'la oferta y sus precios: lo que se vende, no el plan de un negocio'
 const CAMPANA = 'LaunchCampaign.planTier: el plan que vende una campaña, no el de un negocio'
 const INFORME = 'informe de la oferta: los clásicos por su plan y los nuevos por su contrato'
@@ -154,7 +163,11 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
   'controllers/tpv/terminal.tpv.controller.ts': { usa: { estado: 2 }, porque: ESTADO_COMUN },
   'jobs/pagada-aparte.job.ts': { usa: { contratos: 1, planTier: 1, codigos: 2 }, porque: YA_COBRA },
   'jobs/plan-access-reconciliation.job.ts': { usa: { codigos: 2 }, porque: CLASICO },
-  'jobs/plan-renewal-reminder.job.ts': { usa: { estado: 3, codigos: 11 }, porque: AVISO_CLASICO },
+  // No conviven: el clásico no se vende sobre uno nuevo (autorizarObligacionNueva) y el nuevo lo cancela al entregarse (hybridDelivery).
+  'jobs/plan-renewal-reminder.job.ts': {
+    usa: { estado: 3, codigos: 11 },
+    porque: 'correos del plan clásico que cobra Stripe: con uno nuevo no convive; la prueba regalada sí puede, y ahí pregunta quién manda',
+  },
   'jobs/plan-winback.job.ts': { usa: { codigos: 4 }, porque: AVISO_CLASICO },
   'jobs/subscription-cancellation.job.ts': { usa: { codigos: 6 }, porque: CLASICO },
   'jobs/weekly-new-customers-report.job.ts': { usa: { foto: 3, planTier: 11 }, porque: LA_FILA },
@@ -202,12 +215,12 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
     usa: { planTier: 3 },
     porque: 'regla pura sobre el estado que le pasan: si ya trae un plan nuevo, lo respeta',
   },
-  'services/billing/planOfferVersionsReport.ts': { usa: { contratos: 4, codigos: 8 }, porque: INFORME },
+  'services/billing/planOfferVersionsReport.ts': { usa: { clasico: 2, contratos: 4, codigos: 8 }, porque: INFORME },
   'services/billing/precioDelPlan.ts': { usa: { codigos: 1 }, porque: EN_VENTA },
   'services/cleanup/liveDemoCleanup.service.ts': { usa: { contratos: 1 }, porque: 'borra los cobros de una demo vencida; no lee el plan' },
-  'services/crm/clientFacts.ts': { usa: { foto: 4, contratos: 3, planTier: 4, codigos: 8 }, porque: LA_FILA },
+  'services/crm/clientFacts.ts': { usa: { foto: 4, clasico: 6, contratos: 3, planTier: 4, codigos: 8 }, porque: LA_FILA },
   'services/crm/clientPage.ts': { usa: { planTier: 1, codigos: 5 }, porque: LA_FILA },
-  'services/crm/clientPageSql.ts': { usa: { foto: 1, contratos: 1, planTier: 3 }, porque: LA_FILA },
+  'services/crm/clientPageSql.ts': { usa: { foto: 1, clasico: 5, contratos: 1, planTier: 3 }, porque: LA_FILA },
   'services/crm/clients.service.ts': { usa: { clasico: 1, estado: 2, planTier: 1 }, porque: ESTADO_COMUN },
   'services/crm/clientsSql.ts': { usa: { clasico: 2, contratos: 1, planTier: 1, codigos: 3 }, porque: LA_FILA },
   'services/crm/email/audience.service.ts': { usa: { clasico: 3 }, porque: LA_FILA },
@@ -278,10 +291,16 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
     porque: 'a quién avisar y por qué compra o cobro; lo que dice el correo sale del estado común',
   },
   'services/planesLibres/barrido.service.ts': { usa: { contratos: 21 }, porque: DINERO },
-  'services/planesLibres/cobroAlVencer/cobrar.service.ts': { usa: { contratos: 12 }, porque: COBRO },
-  'services/planesLibres/cobroAlVencer/pagarAhora.service.ts': { usa: { contratos: 3 }, porque: COBRO },
+  'services/planesLibres/cobroAlVencer/cobrar.service.ts': { usa: { contratos: 12 }, porque: COBRA_AL_VENCER },
+  'services/planesLibres/cobroAlVencer/pagarAhora.service.ts': {
+    usa: { contratos: 3 },
+    porque: 'dinero: el apunte de la tarjeta guardada o la factura por pagar; qué plan debe lo dice el estado común',
+  },
   'services/planesLibres/cobroAlVencer/tarjeta.service.ts': { usa: { contratos: 24 }, porque: DINERO },
-  'services/planesLibres/compraDePlan.service.ts': { usa: { contratos: 4 }, porque: YA_PAGADO },
+  'services/planesLibres/compraDePlan.service.ts': {
+    usa: { contratos: 4 },
+    porque: 'dinero: qué días ya pagó y con qué versión de la oferta; qué plan manda lo dice el estado común',
+  },
   'services/planesLibres/conciliadorDelTier.service.ts': {
     usa: { foto: 2, planTier: 6 },
     porque: 'el único escritor de la fila FotoDelPlan, y pone al día Venue.planTier',
@@ -291,7 +310,7 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
   'services/planesLibres/cortesia.service.ts': { usa: { contratos: 10 }, porque: ESCRITOR },
   'services/planesLibres/entregaDePlan.ts': { usa: { contratos: 5 }, porque: ESCRITOR },
   'services/planesLibres/pagoManual/confirmar.service.ts': { usa: { contratos: 4 }, porque: ESCRITOR },
-  'services/planesLibres/pagoManual/cotizacion.ts': { usa: { contratos: 11 }, porque: YA_PAGADO },
+  'services/planesLibres/pagoManual/cotizacion.ts': { usa: { contratos: 11 }, porque: COTIZA },
   'services/planesLibres/planQueManda.ts': {
     usa: { contratos: 16, planTier: 4, codigos: 5 },
     porque: 'aquí vive el estado común: lee todas las fuentes y decide qué plan manda',
