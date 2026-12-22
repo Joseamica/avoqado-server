@@ -345,6 +345,17 @@ describe('lo que ya entró', () => {
     const sinNombre = { ...ficha('c1', '', null, telefono, 'ana@correo.mx'), firstName: null }
     expect(uno(ocho({ correo: 'ana@correo.mx' }), estado({ fichas: [sinNombre] as never })).error).toMatch(texto)
   })
+  it.each([null, 'Ana'])(
+    'la persona ya tiene ficha con su teléfono y su correo está en otra (nombre: %s): la salida es quitar el correo del renglón (código r3 #2)',
+    nombre => {
+      const otra = { ...ficha('c9', 'Ana', 'López', null, 'ana@correo.mx'), firstName: nombre }
+      const e = estado({ fichas: [ana, otra] as never })
+      expect(uno(ocho({ correo: 'ana@correo.mx' }), e).error).toBe(
+        'El correo ana@correo.mx está en otra ficha de Clientes. Borra el correo de este renglón y vuelve a subir el archivo',
+      )
+      expect(uno(ocho(), e).error).toBeUndefined()
+    },
+  )
   it('una tocaya nueva en el mismo archivo: se pregunta en las dos desde la vista previa (código r2 #4)', () => {
     const e = estado({ fichas: [ana] })
     expect(decidir([ocho({ telefono: '5587654321' }), ocho()], e).map(codigos)).toEqual([['MISMO_NOMBRE'], ['MISMO_NOMBRE']])

@@ -241,7 +241,10 @@ function buscarFicha(l: Limpio, fichas: Ficha[]): { ficha: Ficha | null; avisos:
   if (conEseTelefono.length > 1) mal('Hay dos fichas con ese teléfono. Escríbele a soporte de Avoqado para juntarlas')
   const ficha = conEseTelefono[0] ?? null
   const delCorreo = l.correo ? fichas.find(f => f.email?.toLowerCase() === l.correo) : undefined
-  if (delCorreo && delCorreo.id !== ficha?.id)
+  // Con dos fichas ya hechas, completar la del correo choca con el teléfono de la otra: lo que sí tiene salida es el renglón.
+  if (delCorreo && ficha && delCorreo.id !== ficha.id)
+    mal(`El correo ${l.correo} está en otra ficha de Clientes. Borra el correo de este renglón y vuelve a subir el archivo`)
+  if (delCorreo && !ficha)
     mal(
       nombreDe(delCorreo)
         ? `Ese correo es de «${nombreDe(delCorreo)}», que ${delCorreo.phone ? 'tiene otro teléfono. Corrige el renglón o su ficha' : 'no tiene teléfono: agrégaselo en su ficha y vuelve a revisar'}`
