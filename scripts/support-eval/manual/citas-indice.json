@@ -13,8 +13,16 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/articles/data/ArticlesRepository.kt": [
       {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      },
+      {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
         "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
@@ -717,12 +725,20 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/EnvioConLlave.kt": [
       {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      },
+      {
         "pagina": "android/clientes/crear-cliente",
         "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
         "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -971,6 +987,10 @@
         "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
       },
       {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      },
+      {
         "pagina": "android/clientes/crear-cliente",
         "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
       },
@@ -1093,6 +1113,10 @@
       {
         "pagina": "windows/clientes/agregar-cliente-a-una-venta-cobrada",
         "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -1393,6 +1417,26 @@
         "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt": [
+      {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt": [
+      {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt": [
       {
         "pagina": "android/lealtad/ajustar-sellos",
@@ -1423,6 +1467,10 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/customers/presentation/CustomersScreen.kt": [
       {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      },
+      {
         "pagina": "android/clientes/crear-cliente",
         "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
       },
@@ -1433,6 +1481,10 @@
       {
         "pagina": "android/lealtad/ajustar-sellos",
         "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -3045,6 +3097,10 @@
         "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
       },
       {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      },
+      {
         "pagina": "android/clientes/crear-cliente",
         "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
       },
@@ -3171,6 +3227,10 @@
       {
         "pagina": "windows/clientes/agregar-cliente-a-una-venta-cobrada",
         "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -4647,10 +4707,24 @@
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartCreditsCard.kt": [
+      {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt": [
       {
         "pagina": "android/clientes/agregar-cliente-a-la-venta",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "android/clientes/capturar-codigo-de-referido",
@@ -4707,6 +4781,10 @@
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "windows/clientes/capturar-codigo-de-referido",
@@ -6011,6 +6089,10 @@
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
       },
       {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      },
+      {
         "pagina": "android/clientes/crear-cliente",
         "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
       },
@@ -6137,6 +6219,10 @@
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
         "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -6331,6 +6417,10 @@
         "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      },
+      {
         "pagina": "android/clientes/crear-cliente",
         "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
       },
@@ -6353,6 +6443,10 @@
       {
         "pagina": "windows/ayuda/ajustes-de-este-aparato",
         "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -7617,6 +7711,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      },
+      {
         "pagina": "android/clientes/crear-cliente",
         "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
       },
@@ -7807,6 +7905,10 @@
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "windows/clientes/crear-cliente",

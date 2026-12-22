@@ -77,6 +77,14 @@
         "orders:attach-customer"
       ]
     },
+    "android/clientes/canjear-credito": {
+      "sha256": "53d38fe6d789a39b7dd8e1a42257d98c6a940d62b866086f7ed89977e19a4532",
+      "requiredPermissions": [
+        "customers:read",
+        "creditPacks:read",
+        "creditPacks:redeem"
+      ]
+    },
     "android/clientes/capturar-codigo-de-referido": {
       "sha256": "6339044220118a61d66a0019be01abd9892ade39339a2ac92ab3670a539d43b6",
       "requiredPermissions": [
@@ -1776,6 +1784,14 @@
         "payments:pos-section",
         "customers:read",
         "orders:attach-customer"
+      ]
+    },
+    "windows/clientes/canjear-credito": {
+      "sha256": "d3d11ff90cc1b70628de7bc279221812cad5385122c07768b5608ebe3f041bf0",
+      "requiredPermissions": [
+        "customers:read",
+        "creditPacks:read",
+        "creditPacks:redeem"
       ]
     },
     "windows/clientes/capturar-codigo-de-referido": {
