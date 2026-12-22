@@ -1,4 +1,3 @@
-import type Stripe from 'stripe'
 import { Prisma, type HybridPaymentPeriod } from '@prisma/client'
 import { fromStripeAmount } from '@/services/payments/providers/money'
 import type { CasoNuevo } from './abrirCasos'
@@ -67,7 +66,7 @@ export function casoDeFacturaSinEntregar(
 /** Una devolución que el banco no completó: el dinero volvió a Avoqado y la dueña lo sigue esperando. Un caso por devolución. */
 export function casoDeDevolucionFallida(
   { venueId, compra, suscripcion, factura }: FacturaDelPlan,
-  devolucion: Pick<Stripe.Refund, 'id' | 'amount'>,
+  devolucion: { id: string; amount: number },
 ): CasoNuevo {
   return {
     category: CATEGORIA_FACTURA_SIN_ENTREGAR,
