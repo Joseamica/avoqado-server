@@ -547,8 +547,11 @@ describe('«¿Es otro?»', () => {
   })
 
   it('con el último ya usado pregunta antes de decir que no hay', async () => {
-    const id = await saldoNuevo(1, await otraClienta())
+    const id = await saldoNuevo(2, await otraClienta())
     expect((await canjear(id, null)).status).toBe(200)
+    const quedaUno = await canjear(id, null)
+    expect(quedaUno.body.message).toMatch(/ Queda 1\.$/)
+    expect((await canjear(id, quedaUno.body.details.lastTransactionId)).status).toBe(200)
     const otroLado = await canjear(id, null)
     expect(otroLado.status).toBe(409)
     expect(otroLado.body.message).toMatch(/^MANAGER D3 ya descontó 1 de Yoga a las .+ Ya no queda ninguno\.$/)
