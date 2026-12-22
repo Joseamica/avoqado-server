@@ -38,11 +38,9 @@ export const PLANES_LIBRES_LISTOS: boolean = false
  * falla si el interruptor se prende con esta lista no vacía, y si la lista trae una clave fuera de estas siete: sólo puede encoger.
  */
 // P1 (cuadrícula con la versión histórica de la titular) y P3 (el informe de impacto distingue un plan de una función suelta) ya
-// salieron: Codex b2-s1 r2 y r3 los dan por cerrados (`direccion.md` del workspace, 20-dic). P2 y P4 se rehacen en B2-S1b con la
-// dirección de Astra (`obligacion` aparte de lo que usa y lectura por lotes) antes de prender.
+// salieron: Codex b2-s1 r2 y r3 los dan por cerrados (`direccion.md` del workspace, 20-dic). P2 (la suscripción del
+// SUPERADMIN y `subscription_status` leen el contrato nuevo) y P4 («Versiones») salieron en B4: una sola lectura por lotes del estado común.
 export const PENDIENTES_PARA_PRENDER: readonly string[] = [
-  'P2', // `subscription_status` del MCP y la suscripción del SUPERADMIN reconocen el contrato v2.
-  'P4', // el historial de versiones muestra los planes v2.
   'P5', // guardia por fuente de datos, en vez de por nombre de función.
   'P6', // prueba conjunta de escenarios.
   'P7', // coherencia y tarjeta con 0 bloqueantes, y recorrido completo.
