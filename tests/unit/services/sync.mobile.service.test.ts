@@ -1323,6 +1323,16 @@ describe('sync.mobile.service processIntents', () => {
     expect(acks[0]).toEqual({ id: 'i12-d18', status: 'ACKED', result: { orderId: 'order-10', version: 5 } })
   })
 
+  it('🔴 Codex r4 #6: SIN lista (apps de hoy), «todo ya era cortesía» sigue REJECTED como siempre: el descuento del catálogo no entró', async () => {
+    ;(orderMobileService.applyOrderDiscount as jest.Mock).mockRejectedValueOnce(
+      new BadRequestError('La cuenta no tiene productos por dar de cortesía', 'CUENTA_YA_DE_CORTESIA'),
+    )
+    const acks = await processIntents(
+      baseParams([{ id: 'i12-r46', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'cortesia-1' } }]),
+    )
+    expect(acks[0]).toMatchObject({ status: 'REJECTED', message: 'La cuenta no tiene productos por dar de cortesía' })
+  })
+
   it('hz:6d7988af:D3 (control): cualquier otro 400 del descuento de la cola sigue REJECTED', async () => {
     ;(orderMobileService.applyOrderDiscount as jest.Mock).mockRejectedValueOnce(
       new BadRequestError('No se puede descontar una orden ya pagada'),

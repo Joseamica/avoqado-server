@@ -65,7 +65,12 @@ import { FOLIO_VALIDO } from '../kds/kitchenTicketPlanning'
 import { applyKitchenPreparation, preparationActionSchema, preparationCommandSchema } from '../kds/kitchenPreparation.service'
 import { preparationPermissions } from '../kds/kitchenPreparation'
 import { motivoDelDescuento } from '../shared/motivoDelDescuento'
-import { DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
+import {
+  avisoDeLaCobertura,
+  coberturaDeLaCortesiaEnTx,
+  CORTESIA_NO_CUBRE_LO_VISTO,
+  DESCUENTO_YA_APLICADO,
+} from '../shared/llaveDelDescuentoDeMesa'
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { TIPO_CIERRE_DE_LLAVE } from '../giftCards/giftCardPayKey'
 import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
@@ -2612,6 +2617,7 @@ async function applyOrderMutation(
             }
           )
         const { aplicarDescuentoConRecibo } = await import('./descuentoConRecibo.mobile.service')
+        const { CUENTA_YA_DE_CORTESIA } = await import('./comp-item.mobile.service')
         const reply = await aplicarDescuentoConRecibo({
           venueId,
           orderId,
@@ -2625,7 +2631,15 @@ async function applyOrderMutation(
           cola: { soloSusMesas: await soloPuedeTocarSusMesas(venueId, staffId) },
         })
         const noAplicado = ackDelReciboNoAplicado(intent, reply)
-        if (noAplicado && !DESCUENTO_QUE_YA_ESTA.has(noAplicado.errorCode ?? '')) return noAplicado
+        if (!noAplicado) break
+        const codigo = noAplicado.errorCode ?? ''
+        if (!DESCUENTO_QUE_YA_ESTA.has(codigo) && codigo !== CUENTA_YA_DE_CORTESIA) return noAplicado
+        // 🔴 Codex r4 #1: ese «ya está» pudo decirlo el POST, que no traía lo que veía la caja (otra la dio antes por menos). Antes de dar
+        // el toque por hecho se mira si algo de eso se sigue debiendo; entonces sale a la vista, nunca un «ya está» que lo cobre.
+        const cobertura = await coberturaDeLaCortesiaEnTx(prisma, { venueId, orderId, discountId, vistos: base })
+        const aviso =
+          avisoDeLaCobertura(cobertura) ?? (cobertura === 'FALTA' && codigo === DESCUENTO_YA_APLICADO ? CORTESIA_NO_CUBRE_LO_VISTO : null)
+        if (aviso) return { id: intent.id, status: 'REJECTED', errorCode: 'BUSINESS_RULE', message: aviso }
         break
       }
       try {
@@ -2926,7 +2940,7 @@ async function cuentaAparteDelAparatoSaldada(venueId: string, tableId: string, d
 }
 
 /** Lo que pedía el toque ya es cierto (o no había nada que rebajar) y no se escribió nada: la cola lo contesta hecho, sin «por revisar». */
-const DESCUENTO_QUE_YA_ESTA: ReadonlySet<string> = new Set([DESCUENTO_YA_APLICADO, 'DESCUENTO_SIN_IMPORTE', 'CUENTA_YA_DE_CORTESIA'])
+const DESCUENTO_QUE_YA_ESTA: ReadonlySet<string> = new Set([DESCUENTO_YA_APLICADO, 'DESCUENTO_SIN_IMPORTE'])
 
 /** Tope de renglones de `baseItemIds` (una cuenta real trae decenas; esto sólo acota un payload hostil). */
 export const TOPE_BASE_DE_LA_COLA = 500

@@ -126,9 +126,8 @@ import {
 } from '../shared/usoDelDescuento'
 import {
   anotarCortesiaEnTx,
+  avisoDeLaCobertura,
   coberturaDeLaCortesiaEnTx,
-  CORTESIA_EN_OTRA_CUENTA,
-  CORTESIA_NO_CUBRE_LO_VISTO,
   anotarEnvioEnTx,
   cortesiaYaDadaEnTx,
   DESCUENTO_YA_APLICADO,
@@ -4596,16 +4595,23 @@ export async function applyOrderDiscountInTransaction(
   // D13-B (Codex de publicación r8 #1, r10 #1, r11 #2): en la COLA, si la cuenta ya está cancelada, la constancia de la cortesía sin
   // tope que ya regaló esta cuenta contesta «ya está» (el POST entró y se perdió la respuesta), no un rechazo. Se pregunta DESPUÉS de
   // esperar el candado: lo que el POST en línea confirmó mientras tanto ya se ve.
-  const yaDadaEnLaCola = async () =>
-    opciones.enLaCola && typeof discountId === 'string' && (await cortesiaYaDadaEnTx(tx, venueId, orderId, discountId))
+  // 🔴 Codex r4 #3 (D23): con la lista de lo que veía la caja no manda la constancia (pudo ser de otro toque), sino si eso se sigue
+  // debiendo: al juntar cuentas, los productos siguen vivos en la otra.
+  const siYaEstaEnLaColaTrasCancelar = async () => {
+    if (!opciones.enLaCola || typeof discountId !== 'string') return
+    const cobertura = await coberturaDeLaCortesiaEnTx(tx, { venueId, orderId, discountId, vistos: opciones.baseDeLaCola })
+    const aviso = avisoDeLaCobertura(cobertura)
+    if (aviso) throw new BadRequestError(aviso)
+    if (cobertura ? cobertura === 'YA_ESTA' : await cortesiaYaDadaEnTx(tx, venueId, orderId, discountId))
+      throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
+  }
   // 🔴 Candado de la orden (Plan3b) ANTES de leer: estado, subtotal, descuentos ya aplicados y la regla del catálogo
   // se leen bajo él, y la fila del descuento y los totales se escriben en la MISMA transacción.
   let existe: boolean
   try {
     existe = await bloquearCuentaParaEditar(tx, { venueId, orderId })
   } catch (error) {
-    if ((error as { code?: string })?.code === 'ORDER_CANCELLED_NO_EDIT' && (await yaDadaEnLaCola()))
-      throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
+    if ((error as { code?: string })?.code === 'ORDER_CANCELLED_NO_EDIT') await siYaEstaEnLaColaTrasCancelar()
     throw error
   }
   if (!existe) throw new NotFoundError('Order not found')
@@ -4804,8 +4810,8 @@ export async function applyOrderDiscountInTransaction(
     // una por cuenta, como en línea) y no cubre lo que veía, rechazo a la vista: nunca un «ya está» que cobre lo que el mesero regaló.
     const cobertura = await coberturaDeLaCortesiaEnTx(tx, { venueId, orderId, discountId: id, vistos: opciones.baseDeLaCola })
     if (cobertura === 'YA_ESTA') throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
-    if (cobertura === 'FALTA_CON_REBAJA') throw new BadRequestError(CORTESIA_NO_CUBRE_LO_VISTO)
-    if (cobertura === 'EN_OTRA_CUENTA') throw new BadRequestError(CORTESIA_EN_OTRA_CUENTA)
+    const aviso = avisoDeLaCobertura(cobertura)
+    if (aviso) throw new BadRequestError(aviso)
     if (cobertura) return
     // D13-B (Codex de publicación r8 #1): la cortesía sin tope no deja fila; en la COLA su constancia es el «ya está» (el POST entró y se
     // perdió la respuesta): ACKED, sin regalar la ronda que llegó después ni gastar otro uso. En línea, aplicarla otra vez regala lo
@@ -5048,7 +5054,13 @@ export async function applyOrderDiscountInTransaction(
   const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx)
   // Codex D17/D18 r1 #3: la respuesta dice lo que la fila quedó valiendo tras el recálculo, como el manual (el recálculo ordena por
   // `createdAt`, la hora del ALTA de cada fila —medido: no la del inicio de su transacción—, y recorta primero la más nueva).
-  const final = (await tx.orderDiscount.findFirst({ where: { id: row.id, orderId }, select: { amount: true } }))?.amount ?? row.amount
+  const quedo = await tx.orderDiscount.findFirst({ where: { id: row.id, orderId }, select: { amount: true, reparto: true } })
+  const final = quedo?.amount ?? row.amount
+  // Codex r4 #2 (D15): lo que dio la mesa es lo que quedó tras ese recálculo (un % ya puesto ocupaba parte de lo que la caja veía): si
+  // después lo quitan, la cortesía no crece.
+  if (vistos && quedo && aCentavos(final) < aCentavos(amount)) {
+    await tx.orderDiscount.update({ where: { id: row.id }, data: { reparto: { ...(quedo.reparto as object), tope: Number(final) } } })
+  }
   // 🔴 D18 (hz:a3cf9914:D18): un descuento que no rebaja nada no gasta el uso. Lo decide el recálculo REAL, en esta misma tx (un % de
   // cuenta deja fuera los combos, las promociones y lo ya regalado): si la fila quedó en $0 se deshace TODO, también el uso, y la caja
   // recibe el motivo. Antes la caja decía «Descuento aplicado», la cuenta seguía igual y un «primeros N» perdía un uso. Codex r3 #1:

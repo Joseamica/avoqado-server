@@ -1,5 +1,5 @@
 import { createHash } from 'crypto'
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { ConflictError } from '../../errors/AppError'
 import { aCentavos, aportacionCents } from './repartoDescuento'
 
@@ -204,13 +204,15 @@ export async function anotarCortesiaEnTx(
 }
 
 /**
- * hz:a3cf9914:D23 · OTRO toque de una cortesía (con o sin tope) que trae los renglones que veía su caja: ¿le falta algo por regalar?
- * El reenvío del MISMO toque no llega aquí: lo contesta su recibo.
+ * hz:a3cf9914:D23 · un toque de cortesía (con o sin tope) que trae los renglones que veía su caja: ¿le falta algo por regalar? Con la
+ * lista, ésta es la ÚNICA pieza que dice «ya está» (Codex r4 #1, #3 y #4: la constancia, un rechazo guardado o el tope gastado lo decían
+ * sin mirar si se seguía debiendo). Un reenvío cuyo toque SÍ entró no llega aquí: lo contesta su recibo.
  *  - `null`: no aplica (sin lista, o el descuento de hoy no es una cortesía): decide lo de siempre.
  *  - `YA_ESTA`: nada de lo que veía se sigue debiendo, o la rebaja de ese descuento ya llegó a su tope.
  *  - `FALTA`: queda algo y ese descuento no tiene rebaja en la cuenta (o lo que veía ya no está): sigue el camino de siempre.
  *  - `FALTA_CON_REBAJA`: queda algo y ya hay una rebaja de ese descuento (va una por cuenta) que no lo cubre.
- *  - `EN_OTRA_CUENTA`: algo de lo que veía se debe en otra cuenta (la separaron). Un paquete nunca es cortesía (hz:433063d4:D18).
+ *  - `EN_OTRA_CUENTA`: algo de lo que veía se debe en otra cuenta (la separaron o la juntaron). Un paquete nunca es cortesía
+ *    (hz:433063d4:D18).
  */
 export async function coberturaDeLaCortesiaEnTx(
   tx: Prisma.TransactionClient,
@@ -233,18 +235,27 @@ export async function coberturaDeLaCortesiaEnTx(
   const seDeben = renglones.filter(r => aportacionCents(r) > 0)
   if (seDeben.length === 0) return renglones.some(r => r.isCortesia) ? 'YA_ESTA' : 'FALTA'
 
-  // Lo que cada fila le rebaja a cada renglón, sin la marca de reporte de un cobro de vales V7 (como `descuentoYaRebaja`).
-  const filas = await tx.$queryRaw<{ discountId: string | null; amount: Prisma.Decimal; renglones: Record<string, number> | null }[]>`
-    SELECT "discountId", amount, reparto->'renglones' AS renglones FROM "OrderDiscount"
-    WHERE "orderId" = ${orderId} AND (reparto IS NULL OR NOT (reparto @> '{"deValeV7": true}'::jsonb))`
+  // Lo que cada fila le rebaja a cada renglón, en su cuenta de hoy, sin la marca de reporte de un cobro de vales V7 (`descuentoYaRebaja`).
+  const cuentas = [...new Set([orderId, ...seDeben.map(r => r.orderId)])]
+  const filas = await tx.$queryRaw<
+    { orderId: string; discountId: string | null; amount: Prisma.Decimal; renglones: Record<string, number> | null }[]
+  >`
+    SELECT "orderId", "discountId", amount, reparto->'renglones' AS renglones FROM "OrderDiscount"
+    WHERE "orderId" IN (${Prisma.join(cuentas)}) AND (reparto IS NULL OR NOT (reparto @> '{"deValeV7": true}'::jsonb))`
+  const delRenglon = (fs: typeof filas, id: string) => fs.reduce((suma, f) => suma + Number(f.renglones?.[id] ?? 0), 0)
   const rebajas = filas.filter(f => f.discountId === discountId)
-  if (rebajas.length > 0) {
-    const dado = rebajas.reduce((s, r) => s + aCentavos(r.amount), 0)
-    if (hoy.maxDiscountAmount != null && dado > 0 && dado >= aCentavos(hoy.maxDiscountAmount)) return 'YA_ESTA'
-    const cubierto = (r: (typeof seDeben)[number]) =>
-      r.orderId === orderId && filas.reduce((s, f) => s + Number(f.renglones?.[r.id] ?? 0), 0) >= aportacionCents(r)
-    if (dado > 0 && seDeben.every(cubierto)) return 'YA_ESTA'
-  }
-  if (seDeben.some(r => r.orderId !== orderId)) return 'EN_OTRA_CUENTA'
-  return rebajas.length > 0 ? 'FALTA_CON_REBAJA' : 'FALTA'
+  const faltan = seDeben.filter(r => delRenglon(filas, r.id) < aportacionCents(r))
+  const enOtra = faltan.some(r => r.orderId !== orderId)
+  // Si parte está en otra cuenta, sólo cuenta lo que esa rebaja le dio a lo que esta caja veía (el tope pudo gastarse en otra cosa).
+  const dado = enOtra
+    ? seDeben.reduce((suma, r) => suma + delRenglon(rebajas, r.id), 0)
+    : rebajas.reduce((suma, f) => suma + aCentavos(f.amount), 0)
+  const topeGastado = hoy.maxDiscountAmount != null && dado >= aCentavos(hoy.maxDiscountAmount)
+  if (dado > 0 && (topeGastado || faltan.length === 0)) return 'YA_ESTA'
+  if (enOtra) return 'EN_OTRA_CUENTA'
+  return rebajas.some(f => f.orderId === orderId) ? 'FALTA_CON_REBAJA' : 'FALTA'
 }
+
+/** Lo que la mesa lee cuando su cortesía NO quedó completa, o null si la cobertura no lo impide. */
+export const avisoDeLaCobertura = (cobertura: Awaited<ReturnType<typeof coberturaDeLaCortesiaEnTx>>): string | null =>
+  cobertura === 'FALTA_CON_REBAJA' ? CORTESIA_NO_CUBRE_LO_VISTO : cobertura === 'EN_OTRA_CUENTA' ? CORTESIA_EN_OTRA_CUENTA : null
