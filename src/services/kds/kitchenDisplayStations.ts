@@ -158,6 +158,19 @@ export async function estacionesDelNegocio(venueId: string, db: Db = prisma): Pr
   }
 }
 
+/** Las estaciones cuya pantalla enseñará lo agregado desde [momento]. Nunca lanza (lo agregado ya entró): undefined = no se sabe. */
+export async function pantallasDesde(venueId: string, momento: Date): Promise<string[] | undefined> {
+  try {
+    return (await estacionesDelNegocio(venueId)).screens.filter(s => s.since <= momento).map(s => s.id)
+  } catch (error) {
+    logger.warn('[KDS] no se pudo decir qué estaciones tienen pantalla; la caja usa lo que sabía', {
+      venueId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return undefined
+  }
+}
+
 /**
  * Uber: su comanda (una por pedido, sin partir) va a la estación DEFAULT con pantalla, o a la primera con
  * pantalla. Así sólo esa pantalla puede avisarle a Uber «listo». Nunca lanza: si falla, la comanda nace

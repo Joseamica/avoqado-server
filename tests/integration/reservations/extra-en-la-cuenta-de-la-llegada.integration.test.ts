@@ -15,6 +15,7 @@ import { checkInReservationAndOpenOrder } from '@/services/reservation/checkIn.s
 import { cancelOrder, createOrderWithItems, getOrder, payCashOrder } from '@/services/mobile/order.mobile.service'
 import { authorKitchenTickets } from '@/services/kds/kitchenTicketAuthoring.service'
 import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
+import { addItemsToOrder as rutaDeAgregar } from '@/controllers/mobile/order.mobile.controller'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
   const broadcastToVenue = jest.fn()
@@ -279,6 +280,44 @@ describe('hz:nube0000:na59c6c6 — agregar a la cuenta que abrió la llegada (in
 
     const comandas = await prisma.kdsOrder.findMany({ where: { venueId, orderId }, include: { items: true }, take: 5 })
     expect(comandas.map(c => c.items.map(i => i.productName).sort())).toEqual([['Corte', 'Shampoo']])
+  })
+
+  it('🔴 la respuesta dice qué estaciones tenían pantalla al agregar: la caja puede no saber que el dueño la acaba de apagar o prender', async () => {
+    const barra = await prisma.printStation.findFirstOrThrow({ where: { venueId } })
+    const porLaRuta = async (orderId: string) => {
+      const { version } = await getOrder(venueId!, orderId)
+      const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() }
+      const next = jest.fn()
+      await rutaDeAgregar(
+        {
+          params: { venueId, orderId },
+          body: { version, items: [{ productId: shampooId, quantity: 1 }] },
+          authContext: { userId: staffId },
+        } as any,
+        res,
+        next,
+      )
+      expect(next).not.toHaveBeenCalled()
+      return res.json.mock.calls[0][0].data
+    }
+    const cuenta = await cuentaDeUnaLlegada()
+    try {
+      expect((await porLaRuta(cuenta)).estacionesConPantalla).toEqual([barra.id])
+      await prisma.printStation.update({ where: { id: barra.id }, data: { hasKitchenDisplay: false } })
+      expect((await porLaRuta(cuenta)).estacionesConPantalla).toEqual([])
+      // Prendida mientras se guardaba: esa pantalla no enseña lo agregado antes, así que va en papel.
+      await prisma.printStation.update({
+        where: { id: barra.id },
+        data: { hasKitchenDisplay: true, kitchenDisplaySince: new Date(Date.now() + 60_000) },
+      })
+      expect((await porLaRuta(cuenta)).estacionesConPantalla).toEqual([])
+    } finally {
+      await prisma.printStation.update({
+        where: { id: barra.id },
+        data: { hasKitchenDisplay: true, kitchenDisplaySince: barra.kitchenDisplaySince },
+      })
+    }
+    expect(await porLaRuta(await ventaEnLaCaja({ payLater: true }))).not.toHaveProperty('estacionesConPantalla')
   })
 
   it('una ronda en cualquier otra cuenta sigue saliendo marcada como enviada a cocina', async () => {
