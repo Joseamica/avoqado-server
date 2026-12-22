@@ -129,12 +129,20 @@ export async function redeemItem(req: Request, res: Response, next: NextFunction
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     const { balanceId } = req.params
-    const { reason, quantity } = req.body || {}
+    const { reason, quantity, lastSeenTransactionId } = req.body || {}
 
     // Get staffVenueId for createdBy
     const staffVenueId = await getStaffVenueId(venueId, userId)
 
-    const result = await creditPackService.redeemItemManually(venueId, balanceId, staffVenueId, reason, llaveDeLaPeticion(req), quantity)
+    const result = await creditPackService.redeemItemManually(
+      venueId,
+      balanceId,
+      staffVenueId,
+      reason,
+      llaveDeLaPeticion(req),
+      quantity,
+      lastSeenTransactionId,
+    )
     res.json(result)
   } catch (error) {
     next(error)
@@ -146,11 +154,19 @@ export async function adjustBalance(req: Request, res: Response, next: NextFunct
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     const { balanceId } = req.params
-    const { quantity, reason } = req.body
+    const { quantity, reason, lastSeenTransactionId } = req.body
 
     const staffVenueId = await getStaffVenueId(venueId, userId)
 
-    const result = await creditPackService.adjustItemBalance(venueId, balanceId, quantity, reason, staffVenueId, llaveDeLaPeticion(req))
+    const result = await creditPackService.adjustItemBalance(
+      venueId,
+      balanceId,
+      quantity,
+      reason,
+      staffVenueId,
+      llaveDeLaPeticion(req),
+      lastSeenTransactionId,
+    )
     res.json(result)
   } catch (error) {
     next(error)
