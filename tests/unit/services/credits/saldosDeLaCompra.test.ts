@@ -2,7 +2,7 @@
  * hz:cf6cbc51:D5 · con qué clases y con cuánto nace un saldo. Lo que se guarda de verdad en cada venta se prueba en
  * `paqueteEnTotal.entregas.integration.test.ts`.
  */
-import { clasesAEntregar, crearSaldos, datosDelSaldo } from '@/services/credits/saldosDeLaCompra'
+import { clasesAEntregar, crearSaldos, datosDelSaldo, renglonesDeLaFoto } from '@/services/credits/saldosDeLaCompra'
 
 const estan =
   (...ids: string[]) =>
@@ -30,6 +30,22 @@ describe('clasesAEntregar', () => {
     expect(clasesAEntregar({ productId: 'h' }, estan('h'))).toEqual({ productId: 'h', alsoProductIds: [] })
     expect(clasesAEntregar({ productId: 'h' }, estan())).toBeNull()
   })
+})
+
+describe('renglonesDeLaFoto', () => {
+  const foto = [
+    { productId: 'h', alsoProductIds: ['y', 'v'], quantity: 8 },
+    { productId: 'm', quantity: 99_999, unlimited: true },
+  ]
+
+  it('cada renglón con las clases que existen, y sin liga al catálogo', () =>
+    expect(renglonesDeLaFoto(foto, estan('y', 'v', 'm'))).toEqual([
+      { id: null, productId: 'y', alsoProductIds: ['v'], quantity: 8 },
+      { id: null, productId: 'm', alsoProductIds: [], quantity: 99_999, unlimited: true },
+    ]))
+
+  it('a uno solo no le queda ninguna: null, nunca el paquete a medias', () =>
+    expect(renglonesDeLaFoto(foto, estan('h', 'y', 'v'))).toBeNull())
 })
 
 describe('datosDelSaldo', () => {

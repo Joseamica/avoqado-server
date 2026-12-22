@@ -122,7 +122,9 @@ describe('D5 · la venta entrega un saldo con todas sus clases (integración, ba
     expect(await cubre((await compraDe(f)).id)).toEqual(cinco)
   })
 
-  it('no queda ninguna: el folio se retiene y la caja contesta 400', async () => {
+  it('a un renglón no le queda ninguna: el folio se retiene, la caja contesta 400 y retirarlo sólo enseña el otro', async () => {
+    const { masaje } = estudio.servicios
+    await prisma.creditPackItem.create({ data: { creditPackId: pack, productId: masaje, quantity: 2 } })
     const [foto, f] = [await fotoDeLaTablet(), await folio()]
     await borrar(...seis)
 
@@ -135,6 +137,8 @@ describe('D5 · la venta entrega un saldo con todas sus clases (integración, ba
       category: CREDIT_PACK_LINE_HELD,
       observedState: { motivo: 'un producto de la foto no es del negocio de la orden' },
     })
+    await retenerYRetirar(f)
+    expect(await cubre((await compraDe(f)).id)).toEqual([[2, 0, [masaje]]])
   })
 
   it('un paquete normal crea lo mismo que hoy: sin filas en CreditItemBalanceProduct', async () => {

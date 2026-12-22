@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { ACCESS_TOKEN_SECRET } from '@/config/env'
 import logger from '@/config/logger'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
-import { clasesAEntregar, type RenglonVendido } from '@/services/credits/saldosDeLaCompra'
+import { renglonesDeLaFoto, type RenglonVendido } from '@/services/credits/saldosDeLaCompra'
 import { grantPackInTx } from '@/services/mobile/creditPack.mobile.service'
 import type { TxConReintento } from '@/utils/serializableRetry'
 
@@ -309,11 +309,8 @@ export async function fulfillCreditPacksForOrder(
       if (!titular) return { motivo: 'la orden no tiene clienta' }
       if (!clientasDelVenue.has(titular)) return { motivo: 'la titular no es clienta del negocio' }
       if (!packsDelVenue.has(foto.data.creditPackId)) return { motivo: 'el paquete no es del negocio de la orden' }
-      const items = foto.data.items.flatMap(i => {
-        const clases = clasesAEntregar(i, id => productosDelVenue.has(id))
-        return clases ? [{ id: null, ...clases, quantity: i.quantity, unlimited: i.unlimited }] : []
-      })
-      if (items.length !== foto.data.items.length) return { motivo: 'un producto de la foto no es del negocio de la orden' }
+      const items = renglonesDeLaFoto(foto.data.items, id => productosDelVenue.has(id))
+      if (!items) return { motivo: 'un producto de la foto no es del negocio de la orden' }
       return { f: foto.data, customerId: titular, items }
     }
     const r = revisar()
