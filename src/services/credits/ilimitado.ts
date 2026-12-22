@@ -24,6 +24,7 @@ export const CREDIT_UNLIMITED_AFTER_EXPIRY = 'CREDIT_UNLIMITED_AFTER_EXPIRY'
 export const CREDIT_UNLIMITED_TITULAR = 'CREDIT_UNLIMITED_TITULAR'
 export const CREDIT_UNLIMITED_NAME_LOCKED = 'CREDIT_UNLIMITED_NAME_LOCKED'
 export const CREDIT_UNLIMITED_NO_ADJUST = 'CREDIT_UNLIMITED_NO_ADJUST'
+export const CREDIT_UNLIMITED_ONE_AT_A_TIME = 'CREDIT_UNLIMITED_ONE_AT_A_TIME'
 export const CREDIT_UNLIMITED_NEEDS_VALIDITY = 'CREDIT_UNLIMITED_NEEDS_VALIDITY'
 export const CREDIT_UNLIMITED_EDIT_IN_PANEL = 'CREDIT_UNLIMITED_EDIT_IN_PANEL'
 export const CREDIT_RESERVATION_NOT_ALIVE = 'CREDIT_RESERVATION_NOT_ALIVE'
@@ -36,6 +37,7 @@ const TEXTOS = {
     'Esta reserva se pagó con un Ilimitado y va a nombre de su titular: no se le puede cambiar el nombre ni el contacto.',
   [CREDIT_UNLIMITED_NAME_LOCKED]: 'Tu nombre está ligado a tu Ilimitado. Para corregirlo, pídeselo al estudio.',
   [CREDIT_UNLIMITED_NO_ADJUST]: 'Un paquete Ilimitado no tiene saldo que ajustar.',
+  [CREDIT_UNLIMITED_ONE_AT_A_TIME]: 'Un paquete Ilimitado se canjea de uno en uno.',
   [CREDIT_UNLIMITED_NEEDS_VALIDITY]: 'Un paquete Ilimitado necesita días de vigencia.',
   [CREDIT_UNLIMITED_EDIT_IN_PANEL]: 'Este paquete tiene un renglón Ilimitado: cambia sus productos desde el panel actualizado.',
   [CREDIT_RESERVATION_NOT_ALIVE]: 'La reserva ya no está activa.',

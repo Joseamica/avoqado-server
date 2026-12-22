@@ -196,6 +196,7 @@ export async function getTeamMembers(
   const [staffVenues, totalCount] = await prisma.$transaction([
     prisma.staffVenue.findMany({
       where: whereCondition,
+      omit: { pin: false },
       include: {
         staff: {
           select: {
@@ -339,6 +340,7 @@ export async function getTeamMember(venueId: string, teamMemberId: string, veElP
       id: teamMemberId,
       venueId,
     },
+    omit: { pin: false },
     include: {
       staff: true,
       venue: {
@@ -984,6 +986,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
       id: teamMemberId,
       venueId,
     },
+    omit: { pin: false },
     include: {
       staff: true,
     },
@@ -1122,6 +1125,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
           ...(updates.active !== undefined && { active: updates.active, deactivatedBySeatCap: false }),
           ...(pinToStore !== undefined && { pin: pinToStore }),
         },
+        omit: { pin: false },
         include: {
           staff: true,
           permissionSet: { select: { id: true, name: true } },

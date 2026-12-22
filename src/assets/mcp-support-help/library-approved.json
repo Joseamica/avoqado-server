@@ -148,7 +148,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "f35cf8e0b396f3392334ccc241ac6c4b35c673ef8abdcbdc1023ceff16a0fe86",
+      "sha256": "edf24d36bc53d5616b55d1b00d73aca8956a359361b4fecee4a0f1f6171823ba",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1085,7 +1085,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "e35a53a1815c6a7d8c5315c3554f8f80d883529893c3152786841bb900e43eeb",
+      "sha256": "8b02b831bfd8930ec17a23996e805d8fb726a0b39ac1fb298bdefe46a5f9a5cb",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
@@ -1627,7 +1627,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "d96e9622bdb7eaeddd0c480585d722626933d1e238e207d662e7d062ee945170",
+      "sha256": "fa4d8123d2ce2bf4f7f4365ee59458d6439cc338f618af320b59d19ef8e6fed1",
       "requiredPermissions": [
         "discounts:apply"
       ],
@@ -1857,7 +1857,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "3f9b924a29a969704396c61069446fb5f5d3c7f5cc9d63fff9b0c8e962339924",
+      "sha256": "1709514d383c40016c559fffcd1360f1f1e20895186da44ec448684102989236",
       "requiredPermissions": [
         "discounts:apply"
       ]

@@ -466,6 +466,7 @@ export async function acceptInvitation(
         // the loop below decides create-vs-update in memory.
         const existingAssignments = await tx.staffVenue.findMany({
           where: { staffId: staff.id, venueId: { in: venueIds } },
+          omit: { pin: false }, // va en el `where` de abajo
         })
         const existingByVenue = new Map(existingAssignments.map(a => [a.venueId, a]))
 
