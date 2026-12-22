@@ -628,7 +628,9 @@ describe('coherencia #4: el plan nuevo que manda', () => {
     )
     // Con el mes anterior todavía en sus 3 días (la renovación se devolvió), su plan manda: también cuándo se le cobra.
     const enSus3Dias = { ...v2({ currentPeriodEnd: D('2026-11-11') }), planesLibres: true as const, ...ob('AL_DIA', D('2026-12-11')) }
-    expect(text(enSus3Dias as PlanState)).toBe('Plan de Café de Prueba (corte 14:32): Plus. Tu tarjeta paga tu plan Básico el 11-dic-2026.')
+    expect(text(enSus3Dias as unknown as PlanState)).toBe(
+      'Plan de Café de Prueba (corte 14:32): Plus. Tu tarjeta paga tu plan Básico el 11-dic-2026.',
+    )
     // Sin nada que cobrarle, o con el interruptor apagado, letra por letra lo de hoy.
     expect(text(gratis({ obligacion: null, cobroFallido: null }, true))).toBe(enGratis)
     expect(text(gratis(ob('AL_DIA', D('2026-12-05'))))).toBe(enGratis)
