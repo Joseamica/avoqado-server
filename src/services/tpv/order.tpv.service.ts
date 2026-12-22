@@ -750,6 +750,9 @@ function normalizeNotes(notes?: string | null): string | null {
   return trimmed.length > 0 ? trimmed : null
 }
 
+/** Lo lee la CAJERA (o el MESERO): el menú de su aparato iba atrás. Cuáles faltan va al log. */
+const PRODUCTO_FUERA_DEL_MENU = 'Uno de los productos ya no está en el menú. Quítalo y vuelve a intentar.'
+
 function normalizeExternalId(externalId?: string | null): string | null {
   if (!externalId) return null
   const trimmed = externalId.trim()
@@ -1359,7 +1362,8 @@ export async function createOrderWithItems(
   if (products.length !== productIds.length) {
     const foundIds = products.map(product => product.id)
     const missingIds = productIds.filter(id => !foundIds.includes(id))
-    throw new BadRequestError(`Products not found or do not belong to this venue: ${missingIds.join(', ')}`)
+    logger.warn('🛒 [ORDER SERVICE] Piden productos que ya no están en el menú', { venueId, missingIds })
+    throw new BadRequestError(PRODUCTO_FUERA_DEL_MENU)
   }
 
   const allModifierIds = [...new Set(input.items.flatMap(item => item.modifierIds || []))]
@@ -2232,7 +2236,8 @@ export async function addItemsToOrder(
       if (products.length !== uniqueProductIds.length) {
         const foundIds = products.map(p => p.id)
         const missingIds = uniqueProductIds.filter(id => !foundIds.includes(id))
-        throw new BadRequestError(`Products not found or do not belong to this venue: ${missingIds.join(', ')}`)
+        logger.warn('🛒 [ORDER SERVICE] Piden productos que ya no están en el menú', { venueId, missingIds })
+        throw new BadRequestError(PRODUCTO_FUERA_DEL_MENU)
       }
 
       // Un producto en 0 NO se rechaza (hz:bddf63f4:D2): vender sin existencia se puede, la caja avisa y queda en negativo, como

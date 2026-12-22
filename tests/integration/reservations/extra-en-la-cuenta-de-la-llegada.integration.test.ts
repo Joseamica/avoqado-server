@@ -257,6 +257,17 @@ describe('hz:nube0000:na59c6c6 — agregar a la cuenta que abrió la llegada (in
     })
   })
 
+  it('un producto que ya no está en el menú (el catálogo del aparato iba atrás): no entra nada, y lo dice sin jerga', async () => {
+    const orderId = await cuentaDeUnaLlegada()
+    const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { version: true } })
+    const conUnoBorrado = [shampooId, `c${'0'.repeat(24)}`].map(productId => ({ productId, quantity: 1 }))
+    await expect(addItemsToOrder(venueId!, orderId, conUnoBorrado as any, version, true)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'Uno de los productos ya no está en el menú. Quítalo y vuelve a intentar.',
+    })
+    expect(await shampoos(orderId)).toBe(0)
+  })
+
   it('🔴 la pantalla de cocina recibe lo agregado al cobrar, en la misma comanda que lo de la cita', async () => {
     const orderId = await cuentaDeUnaLlegada()
     const { version } = await getOrder(venueId!, orderId)
