@@ -270,7 +270,7 @@ const otraBase = (c: Cuenta) => {
     !!premio &&
     fijo &&
     c.renglones.some(y => y.orderPromotionId) &&
-    c.filas.some(f => !f.aplicacionId && f.type === 'PERCENTAGE' && f.createdAt > premio.createdAt)
+    c.filas.some(f => !f.aplicacionId && f.type === 'PERCENTAGE' && f.createdAt! > premio.createdAt!)
   )
 }
 
