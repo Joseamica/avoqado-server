@@ -11,6 +11,7 @@ import { getVenuePlanInfo } from '@/services/access/basePlan.service'
 import { entradaDesdeDefinicion, ofertaVigente } from '@/services/billing/planOffer'
 import { precioDeLaRanura, vistaPreviaDeLaOferta } from '@/services/billing/planOfferPreview'
 import { sinPlanNuevoSql, sinPlanNuevoWhere } from '@/services/crm/clientFacts'
+import { recorrerAudiencia } from '@/services/crm/email/audience.service'
 import { crearContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { FOTO_ILEGIBLE, type Foto } from '@/services/planesLibres/fotoDelPlan'
 import * as interruptor from '@/services/billing/planesLibresListos'
@@ -23,7 +24,7 @@ const CLAVE = `informes${Date.now()}`
 const MINUTO = 60_000
 const DIA = 86_400_000
 const OFERTA = 700_000 + (Date.now() % 90_000)
-const ids = { org: '', oferta: '', venues: [] as string[], staff: [] as string[], anuncios: [] as string[] }
+const ids = { org: '', oferta: '', campana: '', venues: [] as string[], staff: [] as string[], anuncios: [] as string[] }
 let n = 0
 
 beforeAll(async () => {
@@ -41,6 +42,16 @@ afterAll(async () => {
     await prisma.capabilityGrant.deleteMany({ where: deEstos })
     await prisma.contratoLocal.deleteMany({ where: deEstos })
     await prisma.staffVenue.deleteMany({ where: deEstos })
+    // La compra y la publicación son inmutables por trigger: se borran con los triggers apagados SÓLO aquí y SÓLO lo sembrado.
+    await prisma.$transaction(async tx => {
+      await tx.$executeRaw`SET LOCAL session_replication_role = replica`
+      await tx.hybridContract.deleteMany({ where: deEstos })
+      await tx.hybridPurchase.deleteMany({ where: deEstos })
+      if (ids.campana) {
+        await tx.hybridOfferPublication.deleteMany({ where: { campaignId: ids.campana } })
+        await tx.hybridCampaign.deleteMany({ where: { id: ids.campana } })
+      }
+    })
     await prisma.venue.deleteMany({ where: { id: { in: ids.venues } } })
   }
   if (ids.staff.length) await prisma.staff.deleteMany({ where: { id: { in: ids.staff } } })
@@ -51,9 +62,9 @@ afterAll(async () => {
 /** Legible y vacía: manda su plan clásico, o nada. */
 const NADA: Foto = { ...FOTO_ILEGIBLE, legible: true }
 
-/** Una sucursal con la marca y su foto (`null` = todavía sin fila); sin `foto`, una clásica. */
+/** Una sucursal con la marca y su foto (`null` = todavía sin fila); sin `foto`, una clásica. `compra`: el estado de su compra con tarjeta. */
 async function sucursal(
-  o: { foto?: Partial<Foto> | null; hace?: number; planTier?: PlanTier | null; onboardingCompletedAt?: Date } = {},
+  o: { foto?: Partial<Foto> | null; hace?: number; planTier?: PlanTier | null; onboardingCompletedAt?: Date; compra?: string } = {},
 ): Promise<string> {
   const key = `${CLAVE}-${++n}`
   const { id } = await prisma.venue.create({
@@ -70,8 +81,13 @@ async function sucursal(
   ids.venues.push(id)
   if (o.foto)
     await prisma.fotoDelPlan.create({ data: { venueId: id, leidaEn: new Date(Date.now() - (o.hace ?? MINUTO)), ...NADA, ...o.foto } })
+  if (o.compra) await comprar(id, o.compra)
   return id
 }
+const comprar = (venueId: string, status: string) =>
+  prisma.hybridPurchase.create({
+    data: { venueId, quotedById: CLAVE, quote: {}, quoteHash: CLAVE, quoteExpiresAt: hoyMas(1), status },
+  })
 const usa = (nivel: Foto['nivel'], nombre: string, condicion: Foto['condicion']) => ({ nivel, planId: nombre, nombre, condicion })
 const hoyMas = (dias: number) => new Date(Date.now() + dias * DIA)
 /** Un contrato local de la versión `OFERTA`; sin decir más, una cortesía de Básico. */
@@ -207,7 +223,8 @@ describe('anuncios a «Gratis»', () => {
   const estado = async (id: string) => (await prisma.platformAnnouncement.findUniqueOrThrow({ where: { id } })).status
 
   /** Todo lo que puede decir una sucursal; `gratis`, si «Gratis» le toca. */
-  const CASOS: Array<[string, boolean, Parameters<typeof sucursal>[0]]> = [
+  type Caso = [nombre: string, gratis: boolean, o: Parameters<typeof sucursal>[0]]
+  const CASOS: Caso[] = [
     ['clásica en Gratis', true, {}],
     ['con la marca y sin nada nuevo', true, { foto: {} }],
     ['usa Básico', false, { foto: usa('OTRO', 'Básico', 'PAGADO') }],
@@ -217,6 +234,12 @@ describe('anuncios a «Gratis»', () => {
     ['sin foto', false, { foto: null }],
     ['foto ilegible', false, { foto: FOTO_ILEGIBLE }],
     ['foto de hace 16 minutos', false, { foto: {}, hace: 16 * MINUTO }],
+    // Lo que su foto no dice: aceptó comprar y todavía no termina (los diez estados de una compra).
+    ...['ACCEPTED', 'PROVISIONING', 'PAYMENT_PENDING', 'PAID', 'DELIVERING', 'REQUIRES_REVIEW'].map(
+      (compra): Caso => [`compra ${compra}`, false, { foto: {}, compra }],
+    ),
+    ...['QUOTED', 'CANCELLED', 'EXPIRED', 'COMPLETED'].map((compra): Caso => [`compra ${compra}`, true, { foto: {}, compra }]),
+    ['clásica en Gratis, con una compra de hoy sin terminar', true, { compra: 'PAYMENT_PENDING' }],
   ]
 
   it('🔴 sólo a quien no usa, no pagó ni se le cobra un plan nuevo; y las dos formas de la condición dicen lo mismo', async () => {
@@ -249,6 +272,72 @@ describe('anuncios a «Gratis»', () => {
       })
       expect(nombres(where.map(v => v.id))).toEqual(nombres(sql.map(v => v.id)))
     }
+  })
+
+  /** La deja `provisionHybridPurchase` al enseñarle la página para pagar: la marca y su contrato de Básico, sin ningún periodo pagado. */
+  async function conLaPaginaAbierta(venueId: string) {
+    const { id: purchaseId } = await comprar(venueId, 'PAYMENT_PENDING')
+    const { publications } = await prisma.hybridCampaign.create({
+      data: {
+        code: CLAVE,
+        slug: CLAVE,
+        name: CLAVE,
+        draftDefinition: {},
+        startsAt: hoyMas(-1),
+        endsAt: hoyMas(1),
+        capacity: 1,
+        audience: 'ALL',
+        createdById: CLAVE,
+        publications: {
+          create: {
+            version: 1,
+            name: CLAVE,
+            definition: { schemaVersion: 1, kind: 'PLAN', planId: 'BASICO_2' },
+            definitionHash: 'a'.repeat(64),
+            includedFeatureCodes: [],
+            createdById: CLAVE,
+          },
+        },
+      },
+      include: { publications: true },
+    })
+    const [{ id: publicationId, campaignId }] = publications
+    ids.campana = campaignId
+    await prisma.hybridContract.create({
+      data: {
+        venueId,
+        purchaseId,
+        publicationId,
+        stripeSubscriptionId: `sub_${CLAVE}`,
+        stripeItemId: `si_${CLAVE}`,
+        featureCodes: ['LOYALTY_PROGRAM'],
+        planId: 'BASICO_2',
+        ofertaNumero: OFERTA,
+        startsAt: new Date(),
+      },
+    })
+  }
+
+  it('🔴 a quien tiene abierta la página para pagar un plan nuevo no le llega ni el anuncio ni la campaña a «Gratis»', async () => {
+    const gratis = await conDuena({ foto: {} })
+    const pagando = await conDuena({ foto: null })
+    await conLaPaginaAbierta(pagando)
+
+    const id = await anuncio([gratis, pagando], ['GRATIS'])
+    await publishAnnouncement(id)
+    // Su foto recién leída dice lo mismo que la de quien no contrató nada: por eso no basta.
+    expect(await prisma.fotoDelPlan.findUnique({ where: { venueId: pagando } })).toMatchObject(NADA)
+    expect(await leLlego(id)).toEqual([gratis])
+
+    // Las dos en su propia ciudad, y su organización ya es cliente porque otra de sus sucursales pagó.
+    const city = `Pagando ${CLAVE}`
+    await prisma.venue.updateMany({ where: { id: { in: [gratis, pagando] } }, data: { city } })
+    await sucursal({ foto: { yaPago: true } })
+    const negocios: unknown[] = []
+    await recorrerAudiencia({ segmentos: [{ tipo: 'CLIENTES', ciudades: [city], planes: ['GRATIS'] }] }, async lote => {
+      negocios.push(...lote.map(d => d.vars.negocio))
+    })
+    expect(negocios).toEqual([(await prisma.venue.findUniqueOrThrow({ where: { id: gratis } })).name])
   })
 
   it('🔴 publicar revisa antes el plan de cada negocio: quien contrató Básico hace un minuto no lo recibe', async () => {

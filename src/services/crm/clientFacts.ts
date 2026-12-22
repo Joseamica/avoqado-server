@@ -12,6 +12,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { utcTs } from '../../utils/sqlDates'
+import { COMPRA_SIN_TERMINAR } from '../launchCampaigns/launchCampaignEnums'
 import { VIGENCIA_DE_LA_FOTO_MS } from '../planesLibres/fotoDelPlan'
 import { NIVELES_DE_MAYOR_A_MENOR } from './clientCodes'
 import { REAL_VENUE_SQL, VENUE_HAS_MONEY_SQL } from './realVenueSql'
@@ -162,11 +163,13 @@ export const conFotoSql = (now: Date, condition: Prisma.Sql) => conFilaSql(Prism
 
 /**
  * La sucursal `v` puede contar como «Gratis» por sus contratos nuevos: no los tiene, o su foto vigente dice que no usa, no ha pagado ni
- * se le cobra ninguno. Sin foto vigente no se sabe, y no cuenta. Falta la otra mitad, que no use ni pague un plan clásico: esa la pone
- * cada lista. La preguntan las campañas del CRM (SQL) y los anuncios (Prisma): una prueba compara las dos formas, no cambies sólo una.
+ * se le cobra ninguno, y no tiene una compra sin terminar (con la página para pagar abierta, la foto todavía no dice nada). Sin foto
+ * vigente no se sabe, y no cuenta. Falta la otra mitad, que no use ni pague un plan clásico: esa la pone cada lista. La preguntan las
+ * campañas del CRM (SQL) y los anuncios (Prisma): una prueba compara las dos formas, no cambies sólo una.
  */
 export const sinPlanNuevoSql = (now: Date) =>
-  Prisma.sql`(NOT v."conContratosNuevos" OR ${conFotoSql(now, Prisma.sql`fp."nivel" IS NULL AND NOT fp."yaPago" AND fp."cobroTipo" IS NULL`)})`
+  Prisma.sql`(NOT v."conContratosNuevos" OR (${conFotoSql(now, Prisma.sql`fp."nivel" IS NULL AND NOT fp."yaPago" AND fp."cobroTipo" IS NULL`)}
+    AND NOT EXISTS (SELECT 1 FROM "HybridPurchase" hp WHERE hp."venueId" = v."id" AND hp."status" IN (${Prisma.join(COMPRA_SIN_TERMINAR)}))))`
 export const sinPlanNuevoWhere = (now: Date): Prisma.VenueWhereInput => ({
   OR: [
     { conContratosNuevos: false },
@@ -180,6 +183,7 @@ export const sinPlanNuevoWhere = (now: Date): Prisma.VenueWhereInput => ({
           cobroTipo: null,
         },
       },
+      hybridPurchases: { none: { status: { in: COMPRA_SIN_TERMINAR } } },
     },
   ],
 })
