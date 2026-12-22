@@ -16,6 +16,7 @@ import {
   ponerComandasConSuCuenta,
   tomarCandadoDeComandas,
 } from '@/services/kds/kitchenTicketAuthoring.service'
+import { updateKdsOrderStatus } from '@/services/mobile/kds.mobile.service'
 import { mergeOrders, splitOrderBySeat, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
@@ -646,6 +647,23 @@ describe('qué hora es cuál', () => {
     expect((await leer({ q: 'rapido' })).rows).toHaveLength(2) // sin cuenta, sólo por su propio folio
   })
 
+  it('del flujo anterior marcada «Listo»: lista, sin hora y fuera del tiempo típico', async () => {
+    const { id } = await prisma.kdsOrder.create({
+      data: {
+        venueId,
+        orderNumber: 'RÁPIDO-9',
+        printStationId: cocina,
+        preparationVersion: 0,
+        createdAt: a('14:00'),
+        items: { create: [{ productName: 'Sopa', quantity: 1 }] },
+      },
+    })
+    await updateKdsOrderStatus(venueId, id, 'READY')
+
+    expect(await laUnica()).toMatchObject({ estado: 'LISTA', lista: null, segundos: null, productos: [{ lista: null, segundos: null }] })
+    expect((await leer()).resumen).toMatchObject({ listas: 1, sinMarcar: 0, tiempoTipico: null })
+  })
+
   it('sin marcar: en cocina si es de hoy; si ya se archivó o es de antes de las 4:00 de hoy, sin marcar', async () => {
     const hoy = hoyDeNegocio(TZ)
     const inicioDeHoy = inicioDelDiaDeNegocio(hoy, TZ)
@@ -877,6 +895,12 @@ describe('búsqueda y orden', () => {
     }
     expect(ids).toEqual([nueva, ...mismas.reverse()])
     expect(await leer({ page: 4, pageSize: 2 })).toMatchObject({ rows: [], resumen: { comandas: 6 }, pagination: { total: 6 } })
+  })
+
+  it('un rango que termina antes de empezar se dice, no sale vacío', async () => {
+    const alReves = 'El rango termina antes de empezar'
+    await expect(leer({ from: SIGUIENTE, to: DIA })).rejects.toThrow(alReves)
+    await expect(leer({ from: undefined, to: '2026-01-01' })).rejects.toThrow(alReves) // sólo «hasta», con una fecha vieja
   })
 
   it('el día va de 4:00 a 4:00', async () => {

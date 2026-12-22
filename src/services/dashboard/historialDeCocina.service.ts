@@ -146,6 +146,7 @@ export async function leerHistorialDeCocina(venueId: string, filtros: FiltrosDeH
   if (!venue) throw new NotFoundError('No encontramos ese negocio.')
   // Sin fechas: los últimos 7 días, con hoy.
   const { from, to } = parseDbDateRange(filtros.from, filtros.to, venue.timezone, 6, filtros.diaDeNegocio ? HORA_DE_CORTE : undefined)
+  if (from > to) throw new BadRequestError('El rango termina antes de empezar')
   if (Math.round((to.getTime() - from.getTime()) / 86_400_000) > DIAS_MAXIMOS) {
     throw new BadRequestError(`El rango máximo es de ${DIAS_MAXIMOS} días`)
   }
@@ -165,7 +166,7 @@ export async function leerHistorialDeCocina(venueId: string, filtros: FiltrosDeH
            AND a.action = 'PRINT_STATION_KITCHEN_DISPLAY_SET' AND a.data->>'enabled' = 'true'),
         (SELECT min(s."kitchenDisplaySince") FROM "PrintStation" s WHERE s."venueId" = ${venueId})) AS desde
     ), comandas AS MATERIALIZED (
-      -- Un día más por cada lado, sólo para contar a las vecinas de «De golpe»: así la misma comanda lleva la misma marca en cualquier periodo.
+      -- Un día más por cada lado, sólo para contar a las vecinas de «De golpe»: así la misma comanda lleva la misma marca en cualquier periodo, salvo lo que siguió pendiente más de un día.
       SELECT k.id, k."createdAt" AS entro, k."createdAt" BETWEEN ${utcTs(from)} AND ${utcTs(to)} AS dentro, k."printStationId" AS est, k."preparationVersion" AS v,
              k.status::text AS status, k."completedAt", k."archivedAt", k."orderId", k."orderNumber", k."orderType", k."customerName"
       FROM "KdsOrder" k, primera p
@@ -197,7 +198,7 @@ export async function leerHistorialDeCocina(venueId: string, filtros: FiltrosDeH
              CASE WHEN i."removedAt" IS NOT NULL THEN i.quantity ELSE COALESCE((i.preparation->>'CANCELLED')::int, 0) END AS cancelados,
              i."removedAt" IS NULL AND COALESCE((i.preparation->>'CANCELLED')::int < i.quantity, true) AS viva,
              i."removedAt" IS NULL AND COALESCE((i.preparation->>'HELD')::int + (i.preparation->>'PENDING')::int + (i.preparation->>'PREPARING')::int > 0,
-                                                i."estadoDeLaComanda" <> 'COMPLETED') AS debe
+                                                i."estadoDeLaComanda" NOT IN ('READY', 'COMPLETED')) AS debe
       FROM productos i LEFT JOIN horas h ON h.renglon = i.id
     ), armadas AS (
       SELECT c.*, r.pausada,
