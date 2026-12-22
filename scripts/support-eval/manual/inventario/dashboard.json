@@ -4013,6 +4013,14 @@
       "paginas": ["dashboard/clientes/agregar-o-editar-cliente"]
     },
     {
+      "id": "accion:ruta:venue/customers/importar-clientes",
+      "tipo": "accion",
+      "nombre": "Importar",
+      "origen": "src/pages/Customers/Customers.tsx:372",
+      "quienLaVe": "Permiso customers:create (src/pages/Customers/Customers.tsx:369); si el archivo trae paquetes, el SERVIDOR pide además creditPacks:sell y creditPacks:update.",
+      "paginas": ["dashboard/clientes/importar-clientes"]
+    },
+    {
       "id": "accion:ruta:venue/customers/editar-cliente",
       "tipo": "accion",
       "nombre": "Editar",

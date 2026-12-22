@@ -125,7 +125,12 @@ describe('autorizacionValeParaLeer (antes de contestar un camino que no escribe,
 
   it('ya gastada en SU llave por quien la pidió: sirve como aplicada, aunque luego se apague el interruptor o venza', async () => {
     const db = base({ fila: fila({ consumedAt: AHORA, consumedRoute: LLAVE, expiresAt: new Date('2026-12-01') }), switchOn: false })
-    await expect(autorizacionValeParaLeer(db, VENUE, a, AHORA)).resolves.toEqual({ vale: true, aplicada: true })
+    // Permisos 4e-3 (hz:1c2e2347:D7): y dice quién autorizó, para la bitácora de lo que se enseña con ella.
+    await expect(autorizacionValeParaLeer(db, VENUE, a, AHORA)).resolves.toEqual({
+      vale: true,
+      aplicada: true,
+      autorizadoPor: 'sv-gerente',
+    })
   })
 
   it.each([

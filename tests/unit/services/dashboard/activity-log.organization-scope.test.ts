@@ -21,6 +21,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     activityLog: { findMany: jest.fn(), count: jest.fn(), create: jest.fn() },
     venue: { findMany: jest.fn(), findUnique: jest.fn() },
+    staffVenue: { findMany: jest.fn() },
   },
 }))
 
@@ -32,6 +33,7 @@ jest.mock('@/config/logger', () => ({
 const mockPrisma = prisma as unknown as {
   activityLog: { findMany: jest.Mock; count: jest.Mock; create: jest.Mock }
   venue: { findMany: jest.Mock; findUnique: jest.Mock }
+  staffVenue: { findMany: jest.Mock }
 }
 const mockLogger = logger as unknown as { error: jest.Mock }
 
@@ -148,6 +150,34 @@ describe('organization ActivityLog queries', () => {
       distinct: ['action'],
       orderBy: { action: 'asc' },
     })
+  })
+})
+
+// Permisos 4e-3 (hz:1c2e2347:D7): el nombre de quien autorizó, nunca el de alguien de otra organización.
+describe('personas (quién autorizó)', () => {
+  it('la consulta va acotada a sus sucursales', async () => {
+    const GERENTE = `c${'g'.repeat(24)}`
+    mockPrisma.activityLog.findMany.mockResolvedValue([
+      {
+        id: 'activity-1',
+        action: 'GIFT_CARD_SALE_CREATED',
+        entity: 'Order',
+        entityId: 'order-1',
+        data: { autorizadoPor: GERENTE },
+        ipAddress: null,
+        createdAt: new Date('2026-12-21T18:00:00.000Z'),
+        staff: null,
+        venueId: 'venue-2',
+      },
+    ])
+    mockPrisma.staffVenue.findMany.mockResolvedValue([{ id: GERENTE, staff: { firstName: 'Gerente', lastName: 'Prueba' } }])
+
+    const result = await queryActivityLogs({ organizationId: ORGANIZATION_ID })
+
+    expect(mockPrisma.staffVenue.findMany).toHaveBeenCalledTimes(1)
+    expect(mockPrisma.staffVenue.findMany.mock.calls[0][0].where).toEqual({ id: { in: [GERENTE] }, venueId: { in: VENUE_IDS } })
+    expect(result.personas).toEqual({ [GERENTE]: 'Gerente Prueba' })
+    expect(result.logs[0].data).toEqual({ autorizadoPor: GERENTE })
   })
 })
 
