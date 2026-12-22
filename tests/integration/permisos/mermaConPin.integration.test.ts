@@ -3,6 +3,8 @@
  * Integration (REAL DB) — Permisos como Square 4e-4 (hz:1c2e2347:D7): «Registrar merma» del POS (`POST /mobile/venues/:venueId/inventory/
  * waste`) con el PIN de un gerente atado al FOLIO de esa merma (`autorizacion` en el cuerpo, llave `merma:<folio>`). El PIN se gasta UNA
  * vez, en la MISMA transacción que descuenta la existencia y escribe la bitácora con quién autorizó. Sin `autorizacion`, lo de hoy.
+ * Con ese mismo PIN, sin gastarlo, se busca el artículo (`GET …/waste-items`, en el encabezado), y quien lo pidió puede descartar su folio
+ * (`POST …/waste/void`).
  *
  * La llave va escrita a mano, como la arma el POS. El arranque de integración simula `logAction`: toda bitácora que está en la base la
  * escribió la transacción. Dos envíos a la vez se fuerzan con candados de verdad, no con la suerte de un `Promise.all`.
@@ -41,6 +43,7 @@ pos.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
 
 const PERMISO = 'inventory:log-waste'
 const YA_NO_SIRVE = 'La autorización ya no sirve para esta merma. Pide el PIN otra vez.'
+const EL_GERENTE_YA_NO_PUEDE = 'El gerente que autorizó ya no puede autorizar esto. Pide el PIN a otro.'
 const SIN_GASTAR = { consumedAt: null, consumedRoute: null }
 const UNA_MERMA = { existencia: '8', reportes: 1, bitacoras: 1 }
 const SIN_MERMA = { existencia: '10', reportes: 0, bitacoras: 0 }
@@ -167,6 +170,12 @@ describe('Permisos 4e-4 · «Registrar merma» del POS con el PIN del gerente at
       .post(`/m/venues/${venueId}/inventory/waste`)
       .set('x-test-staff', staffId)
       .send({ itemType: 'RAW_MATERIAL', itemId, quantity: '2', unit: 'KILOGRAM', reasonCode: 'DROPPED', idempotencyKey: folio, ...extra })
+  /** Una lectura con el PIN en su encabezado: buscar el artículo o, con otra `ruta`, el historial. */
+  const buscar = (staffId: string, token: string, query: string | Record<string, unknown>, ruta = 'waste-items') =>
+    request(pos).get(`/m/venues/${venueId}/inventory/${ruta}`).set('x-test-staff', staffId).set('X-Autorizacion-Atada', token).query(query)
+  /** Descartar una merma sin subir: su folio queda ocupado. */
+  const anular = (staffId: string, folio: string) =>
+    request(pos).post(`/m/venues/${venueId}/inventory/waste/void`).set('x-test-staff', staffId).send({ idempotencyKey: folio })
 
   const bitacoras = (itemId: string) =>
     prisma.activityLog.findMany({
@@ -358,6 +367,33 @@ describe('Permisos 4e-4 · «Registrar merma» del POS con el PIN del gerente at
     }
   })
 
+  // El PIN pasó el candado de la ruta y ya no sirve al gastarlo. Con la baja, no con el interruptor: ése se lee de la foto de la
+  // transacción y la merma entraría, con razón, como si hubiera ido antes.
+  it('dan de baja al gerente con la merma ya en curso: 403 con su texto, nada descontado y el PIN sin gastar', async () => {
+    const itemId = await insumo()
+    const folio = randomUUID()
+    const gerente = await persona('MANAGER')
+    const autorizacion = await pin(folio, { authorizedById: gerente.sv })
+
+    const aparcada = aparcarLaSiguienteTransaccion(prisma)
+    try {
+      const insumoTomado = enEspera(prisma.$transaction(tx => tx.$queryRaw`SELECT 1 FROM "RawMaterial" WHERE id = ${itemId} FOR UPDATE`))
+      const pid = await aTiempo(aparcada.pid, 20_000, 'no se pudo tomar el insumo')
+      const envio = enEspera(registrar(mesero.staffId, itemId, folio, { autorizacion }).then(r => r))
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /FROM "RawMaterial"/ })).not.toBeNull()
+      await prisma.staffVenue.update({ where: { id: gerente.sv }, data: { active: false } })
+      aparcada.soltar()
+      await insumoTomado
+      const r = await envio
+      expect([r.status, r.body]).toEqual([403, { code: 'AUTORIZACION_NO_SIRVE', error: EL_GERENTE_YA_NO_PUEDE }])
+    } finally {
+      aparcada.soltar()
+      aparcada.restaurar()
+    }
+    expect(await quedo(itemId)).toEqual(SIN_MERMA)
+    expect(await delPin(autorizacion)).toEqual(SIN_GASTAR)
+  })
+
   it('con el permiso, la autorización no se gasta', async () => {
     const itemId = await insumo()
     const folio = randomUUID()
@@ -412,5 +448,162 @@ describe('Permisos 4e-4 · «Registrar merma» del POS con el PIN del gerente at
     expect(sinPermiso.body).toMatchObject({ required: PERMISO, overridable: true })
     expect((await registrar(conPermiso.staffId, itemId, randomUUID(), { autorizacion: null })).status).toBe(201)
     expect(await quedo(itemId)).toEqual(UNA_MERMA)
+  })
+
+  it('busca con el PIN en todas las páginas y no lo gasta', async () => {
+    const itemId = await insumo()
+    await insumo()
+    const folio = randomUUID()
+    const autorizacion = await pin(folio)
+
+    const una = await buscar(mesero.staffId, autorizacion, { folio, page: 1, pageSize: 1 })
+    const otra = await buscar(mesero.staffId, autorizacion, { folio, page: 2, pageSize: 1 })
+    expect([una.status, otra.status]).toEqual([200, 200])
+    // Dos artículos distintos y sólo qué son: ni existencia ni costo.
+    const articulo = { itemType: 'RAW_MATERIAL', itemId: expect.any(String), name: 'Jitomate', sku: expect.any(String), unit: 'KILOGRAM' }
+    expect([una.body.items, otra.body.items]).toEqual([[articulo], [articulo]])
+    expect(otra.body.items[0].itemId).not.toBe(una.body.items[0].itemId)
+    expect(await delPin(autorizacion)).toEqual(SIN_GASTAR)
+
+    expect((await registrar(mesero.staffId, itemId, folio, { autorizacion })).status).toBe(201)
+    expect(await delPin(autorizacion)).toEqual(gastadoEn(folio))
+  })
+
+  it('con el PIN ya gastado en ese folio, la lectura sigue', async () => {
+    const folio = randomUUID()
+    const autorizacion = await pin(folio)
+    expect((await registrar(mesero.staffId, await insumo(), folio, { autorizacion })).status).toBe(201)
+
+    expect((await buscar(mesero.staffId, autorizacion, { folio })).status).toBe(200)
+  })
+
+  // La lista es de HOY, no el resultado de algo ya aplicado: gastado o no, el PIN tiene que seguir valiendo.
+  it.each<[string, string, (autorizacion: string, gerente: string) => Promise<unknown>]>([
+    [
+      'vencido',
+      YA_NO_SIRVE,
+      token => prisma.permissionOverride.update({ where: { token }, data: { expiresAt: new Date(Date.now() - 1_000) } }),
+    ],
+    ['con el interruptor apagado', YA_NO_SIRVE, () => interruptor(false)],
+    [
+      'con el gerente dado de baja',
+      EL_GERENTE_YA_NO_PUEDE,
+      (_token, id) => prisma.staffVenue.update({ where: { id }, data: { active: false } }),
+    ],
+  ])('ya gastado y además %s: 403 AUTORIZACION_NO_SIRVE', async (_caso, texto, dejaDeValer) => {
+    const folio = randomUUID()
+    const gerente = await persona('MANAGER')
+    const autorizacion = await pin(folio, { authorizedById: gerente.sv })
+    expect((await registrar(mesero.staffId, await insumo(), folio, { autorizacion })).status).toBe(201)
+    try {
+      await dejaDeValer(autorizacion, gerente.sv)
+      const r = await buscar(mesero.staffId, autorizacion, { folio })
+      expect([r.status, r.body]).toEqual([403, { code: 'AUTORIZACION_NO_SIRVE', error: texto }])
+    } finally {
+      await interruptor(true)
+    }
+  })
+
+  it('otro folio, sin folio, u otra persona: 403 AUTORIZACION_NO_SIRVE', async () => {
+    const folio = randomUUID()
+    const autorizacion = await pin(folio)
+
+    const intentos = [
+      await buscar(mesero.staffId, autorizacion, { folio: randomUUID() }),
+      await buscar(mesero.staffId, autorizacion, {}),
+      // El bueno, pero repetido; y uno que ni es texto: tampoco, y nunca un 500.
+      await buscar(mesero.staffId, autorizacion, `folio=${folio}&folio=${folio}`),
+      await buscar(mesero.staffId, autorizacion, 'folio[toString]=x'),
+      await buscar(otroMesero.staffId, autorizacion, { folio }),
+    ]
+    expect(intentos.map(r => [r.status, r.body])).toEqual(intentos.map(() => [403, { code: 'AUTORIZACION_NO_SIRVE', error: YA_NO_SIRVE }]))
+    // Con su folio (también en MAYÚSCULAS) y quien lo pidió sí sirve: lo de arriba no cayó por otra cosa.
+    expect((await buscar(mesero.staffId, autorizacion, { folio: folio.toUpperCase() })).status).toBe(200)
+  })
+
+  it('el encabezado no registra', async () => {
+    const itemId = await insumo()
+    const folio = randomUUID()
+    const autorizacion = await pin(folio)
+
+    const r = await registrar(mesero.staffId, itemId, folio).set('X-Autorizacion-Atada', autorizacion)
+    expect(r.status).toBe(403)
+    expect(r.body).toMatchObject({ required: PERMISO, overridable: true })
+    expect(await quedo(itemId)).toEqual(SIN_MERMA)
+    expect(await delPin(autorizacion)).toEqual(SIN_GASTAR)
+  })
+
+  it('el historial no acepta el PIN atado', async () => {
+    const folio = randomUUID()
+    const autorizacion = await pin(folio)
+
+    const r = await buscar(mesero.staffId, autorizacion, { folio }, 'waste-reports')
+    expect(r.status).toBe(403)
+    expect(r.body).toMatchObject({ required: PERMISO, overridable: true })
+  })
+
+  it('quien pidió el PIN anula ese folio aunque ya venció', async () => {
+    const itemId = await insumo()
+    const folio = randomUUID()
+    const autorizacion = await pin(folio, { expiresAt: new Date(Date.now() - 1_000) })
+
+    const r = await anular(mesero.staffId, folio)
+    expect([r.status, r.body]).toEqual([200, { outcome: 'VOIDED', voidedByStaffId: mesero.staffId, voidedAt: expect.any(String) }])
+    expect(await delPin(autorizacion)).toEqual(SIN_GASTAR)
+
+    const tarde = await registrar(mesero.staffId, itemId, folio, { autorizacion })
+    expect([tarde.status, tarde.body.code]).toEqual([409, 'WASTE_VOIDED'])
+    expect(await quedo(itemId)).toEqual(SIN_MERMA)
+  })
+
+  it('si ya se registró: ALREADY_APPLIED y la existencia no cambia', async () => {
+    const itemId = await insumo()
+    const folio = randomUUID()
+    const registrada = await registrar(mesero.staffId, itemId, folio, { autorizacion: await pin(folio) })
+
+    const r = await anular(mesero.staffId, folio)
+    expect([r.status, r.body]).toEqual([200, { outcome: 'ALREADY_APPLIED', report: registrada.body }])
+    expect(await quedo(itemId)).toEqual(UNA_MERMA)
+
+    // La registró otra persona: haber pedido el PIN no enseña cuánto se descontó.
+    const deOtro = randomUUID()
+    await pin(deOtro)
+    await registrar(conPermiso.staffId, itemId, deOtro)
+    expect((await anular(mesero.staffId, deOtro)).body).toEqual({ outcome: 'ALREADY_APPLIED' })
+  })
+
+  it('otro folio, u otra persona sin permiso: 403 WASTE_PERMISSION_DENIED', async () => {
+    const [folio, otroFolio, deOtroPermiso] = [randomUUID(), randomUUID(), randomUUID()]
+    await pin(folio)
+    await pin(deOtroPermiso, { permission: 'payments:refund' })
+
+    const intentos = [
+      await anular(mesero.staffId, otroFolio),
+      await anular(otroMesero.staffId, folio),
+      await anular(mesero.staffId, deOtroPermiso),
+    ]
+    expect(intentos.map(r => [r.status, r.body])).toEqual(
+      intentos.map(() => [403, { code: 'WASTE_PERMISSION_DENIED', error: 'No tienes permiso para anular este folio.' }]),
+    )
+    // Ningún folio quedó ocupado.
+    const ocupados = { venueId, idempotencyKey: { in: [folio, otroFolio, deOtroPermiso] } }
+    expect(await prisma.inventoryWasteReport.count({ where: ocupados })).toBe(0)
+  })
+
+  // El dueño de la organización entra aunque su fila de esta sucursal esté dada de baja; con un Conjunto sin «Registrar merma», haber pedido
+  // el PIN ya no le basta.
+  it('quien pidió el PIN, dado de baja en la sucursal: 403 WASTE_PERMISSION_DENIED', async () => {
+    const folio = randomUUID()
+    const { permissionSetId } = await prisma.staffVenue.findUniqueOrThrow({ where: { id: mesero.sv }, select: { permissionSetId: true } })
+    const duena = await persona('WAITER', permissionSetId ?? undefined)
+    await prisma.staffOrganization.create({ data: { staffId: duena.staffId, organizationId, role: 'OWNER' } })
+    await pin(folio, { requestedById: duena.sv })
+
+    await prisma.staffVenue.update({ where: { id: duena.sv }, data: { active: false } })
+    const r = await anular(duena.staffId, folio)
+    expect([r.status, r.body.code]).toEqual([403, 'WASTE_PERMISSION_DENIED'])
+    // Con su fila activa sí: lo de arriba no cayó por otra cosa.
+    await prisma.staffVenue.update({ where: { id: duena.sv }, data: { active: true } })
+    expect((await anular(duena.staffId, folio)).body.outcome).toBe('VOIDED')
   })
 })

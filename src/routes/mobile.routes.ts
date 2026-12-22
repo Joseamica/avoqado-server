@@ -3542,6 +3542,7 @@ router.get(
  * 🔴 PIN de gerente (Ruling 18): TODO rechazo va ANTES de `checkPermission` —la query y la
  * activación/cuenta (`requireActivation`)— porque `checkPermission` gasta el token de un solo uso
  * de `X-Permission-Override`. Después de él sólo queda leer.
+ * Permisos 4e-4 (hz:1c2e2347:D7): con `X-Autorizacion-Atada` y `?folio`, el PIN atado a ESA merma abre la lista sin gastarse.
  */
 router.get(
   '/venues/:venueId/inventory/waste-items',
@@ -3550,7 +3551,10 @@ router.get(
   wasteController.parseItemsQuery,
   checkFeatureAccess('INVENTORY_TRACKING'),
   wasteController.requireActivation,
-  checkPermission('inventory:log-waste'),
+  // Un `folio` que no es UN texto (falta, repetido o `folio[x]=…`) no arma ninguna llave que exista.
+  conAutorizacionAtada(['inventory:log-waste'], req => llaveDeRegistrarMerma(typeof req.query.folio === 'string' ? req.query.folio : ''), {
+    enEncabezado: true,
+  }),
   wasteController.listItems,
 )
 
@@ -3604,6 +3608,7 @@ router.post(
  * propósito (Ruling 12): la autorización es de `voidWasteKey` (membresía + log-waste O adjust).
  * Un candado aquí dejaría en el aparato folios imposibles de cerrar, y un `checkPermission`
  * dejaría fuera al gerente que sólo tiene `inventory:adjust`.
+ * Permisos 4e-4 (hz:1c2e2347:D7): también anula un folio quien pidió el PIN de gerente de ESE folio, aunque ya haya vencido.
  */
 router.post('/venues/:venueId/inventory/waste/void', authenticateTokenMiddleware, requireVenueMembership, wasteController.voidKey)
 

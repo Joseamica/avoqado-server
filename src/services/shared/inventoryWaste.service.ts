@@ -13,7 +13,7 @@ import { SELECT_FILA_DE_ROL } from '../../lib/permisosDelRol'
 import { resolveUserRoleForVenue } from '../../middlewares/checkPermission.middleware'
 import { exigirPinDeOperacionEnTx, type AutorizacionAtada } from '../mobile/permission-override.mobile.service'
 import { isWasteReasonCode, WasteReasonCode, WASTE_REASONS } from './wasteReasons'
-import { WASTE_KEY_PATTERN } from './wasteKey'
+import { llaveDeRegistrarMerma, WASTE_KEY_PATTERN } from './wasteKey'
 import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 
 const Decimal = Prisma.Decimal.clone({
@@ -726,6 +726,23 @@ function voidResult(report: InventoryWasteReport, actorStaffId: string, canAdjus
 }
 
 /**
+ * Permisos 4e-4 (hz:1c2e2347:D7): ¿esta persona pidió el PIN de gerente de ESTE folio? Basta para descartar lo suyo, aunque el PIN haya
+ * vencido o se haya gastado: anular no mueve existencia. Entra por `venueId` (la tabla no tiene índice por llave).
+ */
+async function pidioElPinDelFolio(venueId: string, staffId: string, folio: string): Promise<boolean> {
+  const sesion = await prisma.staffVenue.findUnique({
+    where: { staffId_venueId: { staffId, venueId } },
+    select: { id: true, active: true },
+  })
+  if (!sesion?.active) return false
+  const pin = await prisma.permissionOverride.findFirst({
+    where: { venueId, permission: 'inventory:log-waste', operationKey: llaveDeRegistrarMerma(folio), requestedById: sesion.id },
+    select: { id: true },
+  })
+  return !!pin
+}
+
+/**
  * La ÚNICA forma de anular un folio: el aparato se deshace de un envío con desenlace
  * desconocido sin arriesgarse a que el servidor lo aplique después. Si el folio no existe,
  * inserta una lápida VOIDED que ocupa el índice único; si ya se aplicó, lo dice y no toca nada.
@@ -741,7 +758,7 @@ export async function voidWasteKey(
   const idempotencyKey = normalizeWasteKey(key)
   const access = await getWasteVoidAccess(actorStaffId, venueId)
   const canAdjust = hasPermission(access, 'inventory:adjust')
-  if (!canAdjust && !hasPermission(access, 'inventory:log-waste')) {
+  if (!canAdjust && !hasPermission(access, 'inventory:log-waste') && !(await pidioElPinDelFolio(venueId, actorStaffId, idempotencyKey))) {
     throw new ForbiddenError('No tienes permiso para anular este folio.', 'WASTE_PERMISSION_DENIED')
   }
 

@@ -642,22 +642,24 @@ export async function exigirPinDeOperacionEnTx(tx: DbDelPin, venueId: string, a:
 /**
  * Sin gastar nada (Codex plan r2 #5): ¿la autorización sirve para contestar un camino que no escribe? Ya gastada en SU llave por quien la
  * pidió cuenta como aplicada (aunque después venza o se apague el interruptor: consultar un resultado confirmado sigue sirviendo).
+ * Permisos 4e-4 (hz:1c2e2347:D7): con `vigente` lo que se lee es información de hoy, no ese resultado: la gastada pasa por las mismas
+ * revisiones que la libre.
  */
 export async function autorizacionValeParaLeer(
   db: DbDelPin,
   venueId: string,
   a: AutorizacionAtada,
   ahora: Date = new Date(),
+  { vigente = false }: { vigente?: boolean } = {},
 ): Promise<{ vale: true; aplicada: boolean; autorizadoPor?: string } | { vale: false; motivo: MotivoDelPin }> {
   const f = await filaDelPin(db, venueId, a.token)
   if (!f || !esDeEsta(f, a)) return { vale: false, motivo: 'NO_SIRVE' }
-  if (f.consumedAt) {
-    if (f.consumedRoute !== a.llave) return { vale: false, motivo: 'NO_SIRVE' }
-    return { vale: true, aplicada: true, autorizadoPor: f.authorizedById }
+  if (f.consumedAt && f.consumedRoute !== a.llave) return { vale: false, motivo: 'NO_SIRVE' }
+  if (!f.consumedAt || vigente) {
+    if (!(f.expiresAt > ahora) || !(await interruptorPrendido(db, venueId))) return { vale: false, motivo: 'NO_SIRVE' }
+    if (!(await gerentePuedeTodosEnTx(db, venueId, f.authorizedById, a.permisos))) return { vale: false, motivo: 'GERENTE' }
   }
-  if (!(f.expiresAt > ahora) || !(await interruptorPrendido(db, venueId))) return { vale: false, motivo: 'NO_SIRVE' }
-  if (!(await gerentePuedeTodosEnTx(db, venueId, f.authorizedById, a.permisos))) return { vale: false, motivo: 'GERENTE' }
-  return { vale: true, aplicada: false }
+  return f.consumedAt ? { vale: true, aplicada: true, autorizadoPor: f.authorizedById } : { vale: true, aplicada: false }
 }
 
 /** ¿Este mismo PIN ya aplicó su llave? (el reenvío tras una respuesta perdida reconoce «se aplicó», como la llave de Stripe). */

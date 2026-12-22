@@ -123,8 +123,8 @@ export async function create(req: Request, res: Response, next: NextFunction): P
 /**
  * Anula un folio (spec §4.3). Sin candado de plan ni `checkPermission` en la ruta, a propósito
  * (Ruling 12): la autorización la hace `voidWasteKey` — membresía vigente y
- * (`inventory:log-waste` O `inventory:adjust`) — para que perder el plan o el permiso de registrar
- * nunca deje en el aparato un folio imposible de cerrar.
+ * (`inventory:log-waste`, `inventory:adjust` O haber pedido el PIN de ese folio) — para que perder el
+ * plan o el permiso de registrar nunca deje en el aparato un folio imposible de cerrar.
  */
 export async function voidKey(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {

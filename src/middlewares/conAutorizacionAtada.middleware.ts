@@ -32,6 +32,11 @@ function enOrden(cadena: RequestHandler[], req: Request, res: Response, next: Ne
  */
 export interface OpcionesDeAutorizacion {
   soloAplicada?: boolean
+  /**
+   * Permisos 4e-4 (hz:1c2e2347:D7): una lectura presenta el PIN en `X-Autorizacion-Atada`, nunca en el cuerpo; sin la opción, nunca en el
+   * encabezado. Enseña información de hoy: el PIN tiene que seguir vigente aunque ya se haya gastado en su llave. Aquí nunca se gasta.
+   */
+  enEncabezado?: boolean
 }
 
 /** Permisos 4e-3 (hz:1c2e2347:D7): `llave` puede leer la base (la venta de tarjetas); sólo se calcula si viene `autorizacion`. */
@@ -42,7 +47,8 @@ export function conAutorizacionAtada(
 ): RequestHandler {
   const deHoy = permisos.map(p => checkPermission(p))
   const middleware: RequestHandler = async (req, res, next) => {
-    const token = typeof req.body?.autorizacion === 'string' ? req.body.autorizacion : undefined
+    const recibido = opciones.enEncabezado ? req.get('x-autorizacion-atada') : req.body?.autorizacion
+    const token = typeof recibido === 'string' ? recibido : undefined
     if (!token) return enOrden(deHoy, req, res, next)
     try {
       const venueId = req.params.venueId
@@ -59,7 +65,7 @@ export function conAutorizacionAtada(
       const faltan = permisos.filter(p => !tiene[p])
       const a: AutorizacionAtada = { token, llave: await llave(req), permisos, pidio: sesion.id, requerido: faltan.length > 0, faltan }
       if (a.requerido) {
-        const v = await autorizacionValeParaLeer(prisma, venueId, a)
+        const v = await autorizacionValeParaLeer(prisma, venueId, a, undefined, { vigente: opciones.enEncabezado })
         if (!v.vale) return next(new AutorizacionNoSirveError(v.motivo, a.llave))
         if (opciones.soloAplicada && !v.aplicada) return next(new AutorizacionNoSirveError('NO_SIRVE', a.llave))
         // Permisos 4e-3 (hz:1c2e2347:D7): un PIN ya aplicado no se vuelve a gastar; aquí se sabe quién autorizó.
