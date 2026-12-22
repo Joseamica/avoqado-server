@@ -294,6 +294,43 @@ describe('el corte de un contrato v2 vencido por su periodo', () => {
     expect(s.subsCancel).not.toHaveBeenCalled()
   })
 
+  // Codex P5 r6 #1: con más de 100 facturas se paraba en cada pasada y el negocio nunca se cortaba.
+  describe('🔴 una suscripción con más de 100 facturas', () => {
+    /** Stripe da la primera página, de la más nueva a la más vieja; la base, sin un orden pedido, los periodos como se escribieron. */
+    const conHistoria = (entregadas: number, masNuevas: Row[] = []) => {
+      const id = (i: number) => `in_mes_${String(i).padStart(3, '0')}`
+      facturas = [...masNuevas, ...Array.from({ length: entregadas }, (_, i) => sinPagar(id(entregadas - 1 - i), 'paid'))]
+      const periodos = Array.from({ length: entregadas }, (_, i) => ({
+        id: `cper${i}`,
+        stripeInvoiceId: id(i),
+        endsAt: new Date(i * 30 * DIA),
+      }))
+      s.invoiceList.mockImplementation(async ({ limit }: { limit: number }) => ({
+        data: facturas.slice(0, limit).map(f => ({ ...f })),
+        has_more: facturas.length > limit,
+      }))
+      prismaMock.hybridPaymentPeriod.findMany.mockImplementation((async ({ orderBy, take }: Row) =>
+        (orderBy?.[0]?.endsAt === 'desc' ? [...periodos].reverse() : periodos).slice(0, take)) as never)
+    }
+
+    it('la más nueva sin pagar y 100 entregadas → se anula sólo la pendiente, se cancela UNA vez y se corta', async () => {
+      conHistoria(100, [sinPagar('in_abierta', 'open')])
+      expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
+      expect(s.invoiceVoid.mock.calls.map(c => c[0])).toEqual(['in_abierta'])
+      expect(s.subsCancel).toHaveBeenCalledTimes(1)
+      expect(reconcileHybridInvoice).not.toHaveBeenCalled()
+      expect(prismaMock.hybridContract.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { endedAt: FIN } }))
+    })
+
+    it('101 periodos, todos pagados y entregados → ninguno se vuelve a entregar: se cancela UNA vez y se corta', async () => {
+      conHistoria(101)
+      expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
+      expect(reconcileHybridInvoice).not.toHaveBeenCalled()
+      expect(s.invoiceVoid).not.toHaveBeenCalled()
+      expect(s.subsCancel).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('un borrador → se apaga, se finaliza sin avanzar y se anula, en ese orden; después se cancela', async () => {
     facturas = [sinPagar('in_vieja', 'paid'), sinPagar('in_borrador', 'draft')]
     expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')

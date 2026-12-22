@@ -72,10 +72,10 @@ jest.mock('@/services/stripe.service', () => {
         },
       },
       invoices: {
-        list: async ({ subscription }: { subscription: string }) => ({
-          data: (mockStripe.facturas.get(subscription) ?? []).map(f => ({ ...f })),
-          has_more: false,
-        }),
+        list: async ({ subscription, limit }: { subscription: string; limit: number }) => {
+          const todas = mockStripe.facturas.get(subscription) ?? []
+          return { data: todas.slice(0, limit).map(f => ({ ...f })), has_more: todas.length > limit }
+        },
         retrieve: async (id: string) => ({ ...factura(id) }),
         voidInvoice: async (id: string) => {
           if (mockStripe.noSeAnulan.has(id)) throw Object.assign(new Error('procesando'), { type: 'StripeInvalidRequestError' })
@@ -711,6 +711,34 @@ describe('E7 · el corte de un plan v2 pagado con tarjeta (Postgres de verdad, S
     expect(await prisma.cobroAlVencer.findUniqueOrThrow({ where: { id: cobro.id } })).toMatchObject({ estado: 'VENCIDO' })
     expect(await pasosAGratis(a.venueId)).toHaveLength(1)
     expect(await avisos(a.venueId)).toEqual([expect.objectContaining({ tipo: 'PASO_A_GRATIS', estado: 'PENDIENTE' })])
+  }, 60_000)
+
+  // Codex P5 r6 #1: la historia no cabe en la página de Stripe ni en la lectura de periodos; se cruzan las más nuevas de cada lado.
+  it('🔴 102 facturas (la más nueva sin pagar, 101 entregadas) → se anula sólo la pendiente, se cancela UNA vez y se corta', async () => {
+    const a = await negocioV2(new Date(Date.now() - 4 * DIA))
+    const ultimo = await prisma.hybridPaymentPeriod.findFirstOrThrow({ where: { venueId: a.venueId } })
+    const [vieja, abierta] = mockStripe.facturas.get(a.sub)!
+    const antes = Array.from({ length: 100 }, (_, i) => ({ id: `${vieja.id}_${i + 1}`, status: 'paid', amount_paid: 99900 }))
+    mockStripe.facturas.set(a.sub, [abierta, vieja, ...antes])
+    // Se escriben de la más vieja a la más nueva, y la última al final, como en la vida real.
+    await prisma.hybridPaymentPeriod.delete({ where: { id: ultimo.id } })
+    await prisma.hybridPaymentPeriod.createMany({
+      data: [...antes.map((f, i) => ({ f, meses: i + 1 })).reverse(), { f: vieja, meses: 0 }].map(({ f, meses }) => ({
+        ...ultimo,
+        id: undefined,
+        composition: ultimo.composition as object,
+        stripeInvoiceId: f.id,
+        startsAt: new Date(ultimo.startsAt.getTime() - meses * 30 * DIA),
+        endsAt: new Date(ultimo.endsAt.getTime() - meses * 30 * DIA),
+      })),
+    })
+
+    expect(await barrerNegocio(a.venueId, new Date())).toBe('A_GRATIS')
+
+    expect(mockStripe.facturas.get(a.sub)!.filter(f => f.status === 'void')).toEqual([expect.objectContaining({ id: a.abierta })])
+    expect(mockStripe.cancelaciones.filter(id => id === a.sub)).toHaveLength(1)
+    expect((await contratoV2(a.contratoId)).endedAt).not.toBeNull()
+    expect(await pasosAGratis(a.venueId)).toHaveLength(1)
   }, 60_000)
 
   // Ola r3 #5 (Codex b1e r2 #7): un solo escritor cierra un plan v2 al terminar su gracia. Antes, el conciliador de la compra lo cerraba

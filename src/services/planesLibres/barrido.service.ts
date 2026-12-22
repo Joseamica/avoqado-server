@@ -294,6 +294,8 @@ export async function cerrarLaSuscripcion(venueId: string, h: SuscripcionDelCont
   const periodos = await prisma.hybridPaymentPeriod.findMany({
     where: { venueId, stripeSubscriptionId: h.stripeSubscriptionId },
     select: { stripeInvoiceId: true },
+    // Los más nuevos, como la página de facturas de Stripe: cada pagada de esa página encuentra aquí su periodo.
+    orderBy: [{ endsAt: 'desc' }, { id: 'desc' }],
     take: 100,
   })
   const facturas = await cerrarFacturasSinPagar(h.stripeSubscriptionId, new Set(periodos.map(p => p.stripeInvoiceId)))
