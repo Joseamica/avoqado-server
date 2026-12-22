@@ -1,4 +1,4 @@
-import { esMensualidad, fotoDe, VIGENCIA_DE_LA_FOTO_MS, type CondicionDelPlan } from '@/services/planesLibres/fotoDelPlan'
+import { esMensualidad, FOTO_ILEGIBLE, fotoDe, VIGENCIA_DE_LA_FOTO_MS, type CondicionDelPlan } from '@/services/planesLibres/fotoDelPlan'
 import type { ObligacionDeCobro, PlanQueManda } from '@/services/planesLibres/planQueManda'
 
 const FIN = new Date('2027-01-15T06:00:00.000Z')
@@ -139,14 +139,21 @@ describe('B4 P5 T1 · fotoDe: lo que dice la foto del plan', () => {
       })
   })
 
-  it('lo que no se sabe del cobro sale vacío: sin nombre, su id; sin importe, sin intervalo o sin nivel, null (nunca 0)', () => {
-    const cobro = cobra('SUSCRIPCION', 'AL_DIA', { importeCents: null, intervalo: null })
-    expect(fotoDe({ manda: usa(), obligacion: cobro, yaPago: false }, undefined, ANTES)).toMatchObject({
-      cobroNombre: 'BASICO_2',
-      cobroNivel: null,
+  it('el importe o el intervalo de un cobro que no se saben salen vacíos (nunca 0)', () => {
+    expect(foto(usa(), cobra('SUSCRIPCION', 'AL_DIA', { importeCents: null, intervalo: null }))).toMatchObject({
+      legible: true,
+      cobroNivel: 'OTRO',
       cobroCents: null,
       cobroIntervalo: null,
     })
+  })
+
+  it.each([
+    ['no se leyó nada de él', undefined],
+    ['sólo se supo su id', { nombre: 'BASICO_2', nivel: null }],
+  ])('un cobro cuyo nivel no se pudo leer (%s) deja la foto por confirmar: sin nivel es sólo «no se le cobra nada»', (_, delCobro) => {
+    for (const manda of [usa(), NADA])
+      expect(fotoDe({ manda, obligacion: cobra('SUSCRIPCION', 'AL_DIA'), yaPago: true }, delCobro, ANTES)).toEqual(FOTO_ILEGIBLE)
   })
 
   it('un tipo de contrato que no se conoce no recibe una condición por descarte: queda por confirmar', () => {

@@ -30,6 +30,7 @@ export interface Foto {
   cobroTipo: ObligacionDeCobro['tipo'] | null
   cobroPlanId: string | null
   cobroNombre: string | null
+  /** En una foto legible, `null` es sólo «no se le cobra nada»: un cobro cuyo nivel no se pudo leer la deja ilegible entera. */
   cobroNivel: NivelDelPlan | null
   cobroIntervalo: ObligacionDeCobro['intervalo']
   /** Con IVA. */
@@ -89,8 +90,8 @@ export function fotoDe(
 ): Foto {
   const nuevo = manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO'
   const condicion = nuevo ? condicionDe(manda, cobro, ahora) : null
-  // Un tipo de contrato que aquí no se conoce no se adivina: por confirmar.
-  if (nuevo && !condicion) return FOTO_ILEGIBLE
+  // Ni un tipo de contrato que aquí no se conoce ni el nivel de un cobro que no se pudo leer se adivinan: por confirmar.
+  if ((nuevo && !condicion) || (cobro && !delCobro?.nivel)) return FOTO_ILEGIBLE
   return {
     legible: true,
     nivel: nuevo ? nivelDe(manda.baseTier) : null,
@@ -101,7 +102,7 @@ export function fotoDe(
     yaPago: yaPago || cobro?.tipo === 'SUSCRIPCION',
     cobroTipo: cobro?.tipo ?? null,
     cobroPlanId: cobro?.planId ?? null,
-    cobroNombre: cobro ? (delCobro?.nombre ?? cobro.planId) : null,
+    cobroNombre: (cobro && delCobro?.nombre) ?? null,
     cobroNivel: (cobro && delCobro?.nivel) ?? null,
     cobroIntervalo: cobro?.intervalo ?? null,
     cobroCents: cobro?.importeCents ?? null,

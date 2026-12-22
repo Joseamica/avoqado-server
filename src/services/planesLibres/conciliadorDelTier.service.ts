@@ -9,8 +9,8 @@
  * - Lee cada página por lotes con los cuatro resultados (LOCAL, HIBRIDO, CLASICO, NINGUNO): nunca con `contratosNuevosQueMandan`, que
  *   deja fuera a quien manda el clásico (se leería como Gratis).
  * - Un negocio que la lectura del lote no pudo decidir (se pasó de un tope, la versión de un contrato vivo falta o no se puede interpretar:
- *   Codex b1d r10 #2) se relee solo; si sigue incompleto, no se repara (un resultado incompleto jamás baja a Gratis): se registra y lo
- *   intenta la siguiente pasada. Si lo que no contesta es la base, la pasada entera termina ahí (`LECTURA_INCOMPLETA`).
+ *   Codex b1d r10 #2) se relee, junto con los demás así de su página; si sigue incompleto, no se repara (un resultado incompleto jamás baja
+ *   a Gratis): se registra y lo intenta la siguiente pasada. Si lo que no contesta es la base, la pasada entera termina ahí.
  * - Repara en una transacción corta con los candados del plan SIN esperar, el reloj leído después de tomarlos y el ganador leído otra
  *   vez: si el plan cambió mientras tanto, se escribe lo de ahora (o nada, si la copia ya quedó bien). Candado ocupado: se registra y lo
  *   intenta la siguiente pasada, sin frenar a los demás.
@@ -27,6 +27,7 @@
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
+import { isDatabaseUnavailableError } from '@/utils/serializableRetry'
 import { utcTs } from '@/utils/sqlDates'
 import { Prisma, type PlanTier } from '@prisma/client'
 import { FOTO_ILEGIBLE, fotoDe, type Foto } from './fotoDelPlan'
@@ -151,9 +152,10 @@ async function guardarFotos({ estados, ilegibles }: LoteLeido, leidaEn: Date, r:
 }
 
 /**
- * Compara sin escribir: los negocios cuya copia no es la del plan que manda. Un ilegible del estado común se relee solo preguntando
- * únicamente qué plan manda (puede fallarle el cobro, o un contrato que todavía no empieza, y eso no decide el tier); el que sigue
- * incompleto se queda pendiente.
+ * Compara sin escribir: los negocios cuya copia no es la del plan que manda. Los ilegibles del estado común se releen preguntando
+ * únicamente qué plan manda (puede fallarles el cobro, o un contrato que todavía no empieza, y eso no decide el tier): todos los de la
+ * página en UN lote, porque una versión rota deja ilegibles a todos los suyos a la vez, y uno por uno sólo si ese lote no quedó completo.
+ * El que sigue incompleto, o cuya relectura truena, se queda pendiente.
  */
 async function diferenciasDe(
   pagina: { id: string; planTier: PlanTier | null }[],
@@ -162,12 +164,14 @@ async function diferenciasDe(
   r: ResultadoDelConciliador,
 ): Promise<{ venueId: string; debe: PlanTier }[]> {
   const diferencias: { venueId: string; debe: PlanTier }[] = []
+  const ilegibles = pagina.filter(v => !leido.estados.has(v.id)).map(v => v.id)
+  const juntos = ilegibles.length ? await releer(ilegibles, ahora) : null
   for (const v of pagina) {
     let plan = leido.estados.get(v.id)?.manda
     if (!plan) {
-      const solo = await resolverLoteCompleto([v.id], ahora)
-      if (!legible(solo, v.id)) {
-        r.pendientes.push({ venueId: v.id, motivo: 'LECTURA_INCOMPLETA' })
+      const solo = juntos?.completa ? juntos : await releer([v.id], ahora)
+      if (!solo || !legible(solo, v.id)) {
+        r.pendientes.push({ venueId: v.id, motivo: solo ? 'LECTURA_INCOMPLETA' : 'ERROR' })
         continue
       }
       plan = solo.planes.get(v.id)
@@ -176,6 +180,17 @@ async function diferenciasDe(
     if (debe && debe !== v.planTier) diferencias.push({ venueId: v.id, debe })
   }
   return diferencias
+}
+
+/** Qué plan manda en estos negocios, o `null` si la lectura tronó. Si lo que no contesta es la base, lanza: la pasada termina ahí. */
+async function releer(venueIds: string[], ahora: Date) {
+  try {
+    return await resolverLoteCompleto(venueIds, ahora)
+  } catch (error) {
+    if (isDatabaseUnavailableError(error)) throw error
+    logger.error('Conciliador del tier: una relectura tronó', { negocios: venueIds.length, venueIds: venueIds.slice(0, 5), error })
+    return null
+  }
 }
 
 /** El plan de ese negocio se puede usar para reparar: la lectura quedó completa y ninguno de sus contratos vivos es ilegible. */

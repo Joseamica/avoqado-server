@@ -367,6 +367,109 @@ describe('ola 10 · el conciliador no repara con un contrato vivo que no puede l
     expect(await tier(sano)).toBe('GRATIS')
     expect(await tier(roto)).toBe('PRO')
   })
+
+  // B4 P5 (ronda 1): los ilegibles del estado común se releen JUNTOS para el tier; uno por uno, sólo si ese lote no quedó completo.
+  const VERSION_QUE_NO_EXISTE = 1_700_000_000 - (Number(stamp.slice(-6)) % 1_000_000)
+  /** Una pasada sobre SÓLO estos negocios (la base trae los de las demás pruebas), y cuántas consultas del lector hizo. */
+  async function pasadaDe(venueIds: string[]) {
+    const pagina = await prisma.venue.findMany({
+      where: { id: { in: venueIds } },
+      select: { id: true, planTier: true },
+      orderBy: { id: 'asc' },
+      take: venueIds.length,
+    })
+    const espias = [prisma.contratoLocal, prisma.hybridContract, prisma.venueFeature, prisma.planOfferVersion].map(tabla =>
+      jest.spyOn(tabla as typeof prisma.contratoLocal, 'findMany'),
+    )
+    const venues = jest.spyOn(prisma.venue, 'findMany').mockImplementationOnce((async () => pagina) as never)
+    try {
+      const r = await conciliarTiers()
+      return { r, consultas: espias.reduce((suma, e) => suma + e.mock.calls.length, 0) }
+    } finally {
+      for (const espia of [venues, ...espias]) espia.mockRestore()
+    }
+  }
+  /** Ilegible para la foto (un contrato FUTURO sin su versión), pero qué plan manda hoy sí se puede leer. */
+  async function conFuturoIlegible() {
+    const venueId = await negocio('vivo')
+    await prisma.contratoLocal.create({
+      data: {
+        venueId,
+        tipo: 'PREPAGO',
+        ofertaNumero: VERSION_QUE_NO_EXISTE,
+        ...BASICO,
+        startsAt: new Date(Date.now() + 5 * DIA),
+        endsAt: new Date(Date.now() + 35 * DIA),
+      },
+    })
+    await copia(venueId, 'PREMIUM')
+    return venueId
+  }
+  /** En la siguiente `pasadaDe`, truena toda lectura que incluya a `venueId`, como con un dato corrupto; las demás van a la base. */
+  function truenaAlLeer(venueId: string) {
+    const deVerdad = prisma.contratoLocal.findMany.bind(prisma.contratoLocal)
+    return jest
+      .spyOn(prisma.contratoLocal, 'findMany')
+      .mockImplementation(((q: { where: { venueId: { in: string[] } } }) =>
+        q.where.venueId.in.includes(venueId) ? Promise.reject(new Error('dato corrupto')) : deVerdad(q as never)) as never)
+  }
+
+  it('muchos ilegibles en la página se releen juntos: las consultas no crecen con cuántos sean', async () => {
+    const rotos: string[] = []
+    for (let i = 0; i < 6; i++) rotos.push(await conContratoVivo(VERSION_QUE_NO_EXISTE))
+
+    const conUno = await pasadaDe(rotos.slice(0, 1))
+    const conSeis = await pasadaDe(rotos)
+
+    expect(conUno.consultas).toBeGreaterThan(0)
+    expect(conSeis.consultas).toBe(conUno.consultas)
+    expect(conSeis.r.pendientes).toEqual(rotos.map(venueId => ({ venueId, motivo: 'LECTURA_INCOMPLETA' })))
+  })
+
+  it('si ese lote se pasa de un tope, se ven uno por uno: el que se pasa queda pendiente y el otro se repara', async () => {
+    const pasado = await conContratoVivo(OFERTA)
+    // El tope de un lote de dos es 1,000 locales: estos lo pasan solos.
+    await prisma.contratoLocal.createMany({
+      data: Array.from({ length: 1000 }, () => ({
+        venueId: pasado,
+        tipo: 'CORTESIA',
+        ofertaNumero: OFERTA,
+        ...BASICO,
+        startsAt: new Date(Date.now() - DIA),
+        endsAt: new Date(Date.now() + 5 * DIA),
+        inicioProcesadoEn: new Date(),
+      })),
+    })
+    const futuro = await conFuturoIlegible()
+
+    const { r } = await pasadaDe([pasado, futuro])
+    expect(r).toMatchObject({ pendientes: [{ venueId: pasado, motivo: 'LECTURA_INCOMPLETA' }], reparados: [futuro] })
+  })
+
+  it('una relectura que truena queda pendiente con ERROR y no corta la pasada: los que siguen en la página se reparan', async () => {
+    const [truena, futuro, sano] = [await negocio('terminado'), await conFuturoIlegible(), await negocio('terminado')]
+    for (const id of [truena, sano]) await copia(id, 'PREMIUM')
+    truenaAlLeer(truena)
+
+    const { r } = await pasadaDe([truena, futuro, sano])
+
+    expect(r).toMatchObject({ pendientes: [{ venueId: truena, motivo: 'ERROR' }], reparados: [futuro, sano] })
+    expect([await tier(truena), await tier(futuro), await tier(sano)]).toEqual(['PREMIUM', 'GRATIS', 'GRATIS'])
+  })
+
+  it('si en la relectura lo que no contesta es la base, la pasada termina ahí y lo dice: nunca «pendiente» negocio por negocio', async () => {
+    const [futuro, sano] = [await conFuturoIlegible(), await negocio('terminado')]
+    await copia(sano, 'PREMIUM')
+    const deVerdad = prisma.contratoLocal.findMany.bind(prisma.contratoLocal)
+    // La primera lectura es la del estado común; de la segunda en adelante, la base ya no contesta.
+    jest
+      .spyOn(prisma.contratoLocal, 'findMany')
+      .mockImplementation((() => Promise.reject(Object.assign(new Error('sin conexión'), { code: 'P1001' }))) as never)
+      .mockImplementationOnce(((q: never) => deVerdad(q)) as never)
+
+    await expect(pasadaDe([futuro, sano])).rejects.toMatchObject({ code: 'P1001' })
+    expect([await tier(futuro), await tier(sano)]).toEqual(['PREMIUM', 'PREMIUM'])
+  })
 })
 
 // B4 (P5 T1): la misma pasada deja `FotoDelPlan`, lo que leen las listas y los envíos del equipo de Avoqado.
