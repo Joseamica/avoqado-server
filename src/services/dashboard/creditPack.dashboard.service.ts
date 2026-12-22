@@ -19,9 +19,11 @@ import { devueltoPorRenglon } from '@/services/creditPacks/paqueteEnElFolio'
 import type { DecisionDelPaquete } from '@/services/creditPacks/puertaDelPaquete'
 import { omitirPorDemo } from '@/services/demo/candadoDemo'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
+import { productIdsDeLaReserva } from '@/services/reservation/loYaPagadoDeLaReserva'
 import { preguntarSiEsOtro, unaSolaVez } from '@/services/credits/llaveDelMovimiento'
 import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { UNLIMITED_LATE_CANCEL_MARK, UNLIMITED_QUANTITY, errorIlimitado, marcaDelRenglon } from '@/services/credits/ilimitado'
+import { conNombreJunto, listaDeNombres, otrasClases, OTRAS_NOMBRES } from '@/services/credits/coberturaDelSaldo'
 
 /** Lo que pide el panel por renglón (D679): un Ilimitado no trae cantidad; el editor viejo no trae `unlimited`. */
 type RenglonPedido = { productId: string; quantity?: number; unlimited?: boolean }
@@ -561,6 +563,54 @@ async function conOrigenYDevolucion<
   })
 }
 
+/**
+ * hz:cf6cbc51:D5: lo que se movió de un saldo para varias clases dice en `usedFor` cuál pagó y cuándo es. La hora es la de la clase: si el
+ * estudio la mueve, una reserva cancelada conserva la de antes. Una cita, o una clase que ya no existe, sale con los servicios y la hora de la
+ * reserva. Sin reserva (la compra, un canje a mano) queda el nombre junto del saldo; el de una sola clase sale como siempre.
+ */
+async function conLaClaseQuePago<
+  M extends {
+    reservationId: string | null
+    creditItemBalance: { product: { name: string }; alsoCovers: { productId: string; product: { name: string } }[] }
+  },
+>(venueId: string, movimientos: M[]) {
+  const reservaQuePago = (m: M) => (otrasClases(m.creditItemBalance).length > 0 ? m.reservationId : null)
+  const ids = [...new Set(movimientos.flatMap(m => reservaQuePago(m) ?? []))]
+  const reservas = ids.length
+    ? await prisma.reservation.findMany({
+        where: { id: { in: ids }, venueId },
+        select: {
+          id: true,
+          startsAt: true,
+          productId: true,
+          productIds: true,
+          classSession: { select: { startsAt: true, product: { select: { name: true } } } },
+        },
+        take: ids.length,
+      })
+    : []
+  // También los archivados: el movimiento cuenta lo que pasó.
+  const productIds = [...new Set(reservas.flatMap(r => (r.classSession ? [] : productIdsDeLaReserva(r))))]
+  const servicios = productIds.length
+    ? await prisma.product.findMany({
+        where: { id: { in: productIds }, venueId },
+        select: { id: true, name: true },
+        take: productIds.length,
+      })
+    : []
+  const nombre = new Map(servicios.map(p => [p.id, p.name]))
+  const usos = new Map(
+    reservas.map(r => {
+      const nombres = r.classSession ? [r.classSession.product.name] : productIdsDeLaReserva(r).flatMap(id => nombre.get(id) ?? [])
+      return [r.id, { name: listaDeNombres(nombres), startsAt: (r.classSession ?? r).startsAt.toISOString() }]
+    }),
+  )
+  return movimientos.map(m => {
+    const usedFor = usos.get(reservaQuePago(m) ?? '')
+    return { ...m, creditItemBalance: conNombreJunto(m.creditItemBalance), ...(usedFor?.name && { usedFor }) }
+  })
+}
+
 export async function getTransactionHistory(
   venueId: string,
   filters: {
@@ -590,6 +640,7 @@ export async function getTransactionHistory(
         creditItemBalance: {
           include: {
             product: { select: { id: true, name: true } },
+            ...OTRAS_NOMBRES,
           },
         },
         creditPackPurchase: {
@@ -606,7 +657,7 @@ export async function getTransactionHistory(
     prisma.creditTransaction.count({ where }),
   ])
 
-  return { transactions, total, page, limit, totalPages: Math.ceil(total / limit) }
+  return { transactions: await conLaClaseQuePago(venueId, transactions), total, page, limit, totalPages: Math.ceil(total / limit) }
 }
 
 // ==========================================
