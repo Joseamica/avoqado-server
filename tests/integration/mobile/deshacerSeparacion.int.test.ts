@@ -4,7 +4,8 @@
  * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
  *
  * - «Deshacer separación» (`deshacerSeparacion: true`): la pareja exacta, una vez y sólo si nada cambió. Vuelve la cuenta de antes, tal cual.
- * - «Juntar cuentas» (sin el campo): las partes de una aplicación se funden con sus centavos; ningún producto cambia de precio.
+ * - «Juntar cuentas» (sin el campo): las partes de una aplicación se funden en una. Lo que ya estaba al separar conserva sus centavos; lo
+ *   agregado después se reparte como en una cuenta sin separar.
  *
  * La mesa es la Mesa 4 de `mesaSeparada`: $247.50 sin separar; separada, «Mesa 4» $118.80 y «Mesa 4 - 2» $128.70.
  */
@@ -20,6 +21,8 @@ import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { removePromotionFromOrder } from '@/services/promotions/promotion.service'
 import { apartadosDeCupones } from '@/services/shared/aplicacionDelDescuento'
 import { nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
+import { applyCouponCode } from '@/services/tpv/discount.tpv.service'
+import { voidItems } from '@/services/tpv/order.tpv.service'
 import * as activityLog from '@/services/dashboard/activity-log.service'
 import {
   borrarLasMesas,
@@ -52,11 +55,11 @@ afterAll(borrarLasMesas)
 
 type Mesa = { venueId: string; staffId: string; tableId: string; orderId: string }
 const DESHACER = { porCuenta: true, deshacerSeparacion: true as const }
-const DISTINTOS = 'Las dos cuentas tienen descuentos o cargos distintos: quita uno antes de juntarlas.'
+const DISTINTOS = 'Las dos cuentas tienen descuentos o cargos distintos: quita uno o cóbralas por separado.'
 const CAMBIO = {
   statusCode: 409,
   code: 'SEPARACION_CAMBIO',
-  message: 'La cuenta cambió después de separar. Para unirlas usa «Juntar cuentas»: se quedan los importes de ahora.',
+  message: 'La cuenta cambió después de separar. Para unirlas usa «Fusionar cuentas»: se quedan los importes de ahora.',
 }
 
 const deshacer = (m: Mesa, nueva: string, original = m.orderId) => mergeOrders(m.venueId, original, nueva, m.staffId, DESHACER)
@@ -122,6 +125,29 @@ async function tercera(m: Mesa, pesos: number, { covers = 2, cortesia = false } 
   await recalcular(id)
   return { id, postre, galleta }
 }
+
+/** Un cupón de `pesos` de toda la cuenta, como lo pone la terminal. */
+async function cuponFijo(m: Mesa, orderId: string, pesos: number) {
+  const code = `FIJO-${randomUUID()}`.toUpperCase()
+  await prisma.discount.create({
+    data: {
+      venueId: m.venueId,
+      name: 'Cupón fijo',
+      type: 'FIXED_AMOUNT',
+      value: pesos,
+      scope: 'ORDER',
+      couponCodes: { create: { code } },
+    },
+  })
+  expect(await applyCouponCode(m.venueId, orderId, code, undefined)).toMatchObject({ success: true, amount: pesos })
+}
+const anular = async (m: Mesa, orderId: string, itemId: string) =>
+  voidItems(m.venueId, orderId, {
+    itemIds: [itemId],
+    reason: 'Se equivocó',
+    staffId: m.staffId,
+    expectedVersion: (await dinero(orderId)).version,
+  })
 
 /** La ruta real (POS o TPV), con o sin la llave del toque. */
 async function post(ruta: typeof unirEnElPos | typeof unirEnLaTpv, m: Mesa, destino: string, body: Record<string, unknown>) {
@@ -395,7 +421,7 @@ describe('«Juntar cuentas»: las partes de una separación se funden con sus ce
     expect(Number((await dinero(m.orderId)).taxAmount)).toBe(34.65)
   })
 
-  it('el tope del catálogo se suma: con 10 % y tope de $30, separar, agregar y juntar respeta los $30', async () => {
+  it('el tope del catálogo se suma: con 10 % y tope de $30, agregar y juntar, o juntar y agregar, da lo mismo que sin separar', async () => {
     const conTope = {
       type: 'PERCENTAGE' as const,
       name: '10 % hasta $30',
@@ -403,12 +429,26 @@ describe('«Juntar cuentas»: las partes de una separación se funden con sus ce
       amount: 25,
       reparto: nuevoRepartoDeCuenta({ conPromociones: false, tope: 30 }) as unknown as Prisma.InputJsonValue,
     }
-    const m = await mesa4({ conCupon: false, descuentos: [conTope], total: 247.5 })
-    const nueva = await separarRefrescoYPozole(m)
-    await juntar(m, m.orderId, nueva)
-    expect(mapasDe(await parteDeDescuento(m.orderId)).tope).toBe(30)
-    await cerveza(m.venueId, m.orderId)
-    expect(Number((await dinero(m.orderId)).discountAmount)).toBe(30)
+    const armar = () => mesa4({ conCupon: false, descuentos: [conTope], total: 247.5 })
+    const descuentoYTotal = async (orderId: string) => {
+      const cuenta = await dinero(orderId)
+      return [Number(cuenta.discountAmount), Number(cuenta.total)]
+    }
+    const gemela = await armar()
+    await cerveza(gemela.venueId, gemela.orderId)
+    expect(await descuentoYTotal(gemela.orderId)).toEqual([30, 352]) // 350 − 30 + 32
+
+    const agrega = await armar()
+    const conCerveza = await separarRefrescoYPozole(agrega)
+    await cerveza(agrega.venueId, conCerveza)
+    await juntar(agrega, agrega.orderId, conCerveza)
+    expect(await descuentoYTotal(agrega.orderId)).toEqual([30, 352])
+
+    const junta = await armar()
+    await juntar(junta, junta.orderId, await separarRefrescoYPozole(junta))
+    expect(mapasDe(await parteDeDescuento(junta.orderId)).tope).toBe(30)
+    await cerveza(junta.venueId, junta.orderId)
+    expect(await descuentoYTotal(junta.orderId)).toEqual([30, 352])
   })
 
   it('juntar «Mesa 4 - 2» con una tercera cuenta sin descuento pasa la parte tal cual: $128.70 + lo de la tercera', async () => {
@@ -470,6 +510,45 @@ describe('«Juntar cuentas»: las partes de una separación se funden con sus ce
     const antes = [await foto(otra.id), await foto(nueva)]
     await expect(juntar(m, otra.id, nueva)).rejects.toMatchObject({ statusCode: 400, message: DISTINTOS })
     expect([await foto(otra.id), await foto(nueva)]).toEqual(antes)
+  })
+
+  it('dos cuentas separadas, cada una con su cupón FIJO: una parte de cada una no se junta (al cobrar sólo se canjearía uno)', async () => {
+    const m = await mesa4({ conCupon: false })
+    await cuponFijo(m, m.orderId, 20)
+    const nueva = await separarRefrescoYPozole(m)
+    const otra = await tercera(m, 100)
+    const cafe = await renglon(otra.id, 'Café', 50, 0, 42)
+    await recalcular(otra.id)
+    await cuponFijo(m, otra.id, 30)
+    const suParte = await separar(m, otra.id, [cafe])
+    const todas = () => Promise.all([m.orderId, nueva, otra.id, suParte].map(foto))
+
+    const antes = await todas()
+    await expect(juntar(m, suParte, nueva)).rejects.toMatchObject({ statusCode: 400, message: DISTINTOS })
+    await expect(juntar(m, nueva, suParte)).rejects.toMatchObject({ statusCode: 400, message: DISTINTOS })
+    expect(await todas()).toEqual(antes)
+  })
+
+  it('una parte de un cupón FIJO en una tercera cuenta: baja lo suyo, no crece con lo agregado y la tercera sigue a su precio', async () => {
+    const m = await mesa4({ conCupon: false })
+    await cuponFijo(m, m.orderId, 20)
+    const nueva = await separarRefrescoYPozole(m)
+    expect(await total(nueva)).toBe(131.56) // 130 − 10.40 + 11.96
+    const otra = await tercera(m, 100)
+    expect((await juntar(m, otra.id, nueva)).target.total).toBe(231.56)
+    await cerveza(m.venueId, otra.id) // sus $100 y su 10 % de servicio
+    expect(await total(otra.id)).toBe(341.56)
+    expect(Number((await dinero(otra.id)).discountAmount)).toBe(10.4)
+  })
+
+  it('anular un producto de «Mesa 4 - 2» y juntar da lo mismo que anularlo sin separar: $207.90', async () => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    await anular(m, nueva, m.refresco)
+    expect((await juntar(m, m.orderId, nueva)).target.total).toBe(207.9)
+    const gemela = await mesa4()
+    await anular(gemela, gemela.orderId, gemela.refresco)
+    expect(await total(gemela.orderId)).toBe(207.9)
   })
 
   // Leer de menos sin avisar dejaría productos del destino sin su 0 guardado: empezarían a llevar el % y el servicio.

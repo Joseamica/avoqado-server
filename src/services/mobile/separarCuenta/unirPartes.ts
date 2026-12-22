@@ -13,8 +13,10 @@ import { TOPE_DE_FILAS_AL_SEPARAR } from './separacionCuadra'
  *
  * - «Deshacer separación» (`deshacerSeparacion: true`): la pareja exacta, una vez y sólo si nada cambió. Se repone lo de antes tal cual
  *   (el %, el cargo, el canje y el uso); nada se recalcula.
- * - «Juntar cuentas» (sin el campo): las partes de una misma aplicación se funden en una fila con la suma por renglón. Ningún producto
- *   cambia de precio: la parte que llega a una cuenta que no la tenía guarda en 0 los renglones que esa cuenta ya tenía.
+ * - «Juntar cuentas» (sin el campo): las partes de una misma aplicación se funden en una fila con la suma por renglón. Lo que ya estaba al
+ *   separar conserva sus centavos; lo agregado después se reparte como en una cuenta sin separar (con un tope en pesos puede moverse). La
+ *   parte que llega a una cuenta que no la tenía guarda en 0 lo que esa cuenta ya tenía, que sigue a su precio; lo que llega a una cuenta
+ *   con un descuento de cuenta o un cargo separado también lo lleva.
  */
 
 /** Lo que piden las rutas de unir (POS, TPV) y su cola. */
@@ -79,7 +81,7 @@ export async function exigirQueNadaCambioEnTx(tx: TxConReintento, venueId: strin
     cuentas.reduce((s, c) => s + aCentavos(c.total), 0) !== aCentavos(loDeAntes(separacion).cuenta.total)
   ) {
     throw new ConflictError(
-      'La cuenta cambió después de separar. Para unirlas usa «Juntar cuentas»: se quedan los importes de ahora.',
+      'La cuenta cambió después de separar. Para unirlas usa «Fusionar cuentas»: se quedan los importes de ahora.',
       'SEPARACION_CAMBIO',
     )
   }
@@ -143,10 +145,16 @@ const alcanzaALoQueLlega = (f: OrderDiscount) => {
   return reparto?.alcance !== 'DIRIGIDO' || !!reparto.ambito || esParteDePorcentaje(f)
 }
 
+/** ¿`a` trae un descuento ya separado que `b` no tiene? */
+const deOtra = (a: OrderDiscount[], b: OrderDiscount[]) =>
+  a.some(f => f.aplicacionId !== null && !b.some(o => o.aplicacionId === f.aplicacionId))
+
 /**
- * ¿Se pueden juntar sin que ningún producto cambie de precio? Todo descuento y cargo del origen es una parte de una aplicación (el cargo
- * AUTOMÁTICO que nunca se separó no cuenta: se va con el origen, como siempre), y el destino no trae otro descuento de cuenta ni otro
- * cargo de la misma regla fuera de esas aplicaciones.
+ * ¿Se pueden juntar? Todo descuento y cargo del origen es una parte de una aplicación (el cargo AUTOMÁTICO que nunca se separó no cuenta:
+ * se va con el origen, como siempre), y el destino no trae, fuera de esas aplicaciones, otro descuento de cuenta ni otro cargo de la misma
+ * regla (uno de otra regla o puesto a mano no lo impide: lo que llega también lo lleva). Tampoco si CADA cuenta trae un descuento ya
+ * separado que la otra no tiene, aunque sean fijos: con dos cupones, al cobrar sólo se canjea uno. De un solo lado sí se juntan: al
+ * separar, un fijo que no le tocó a nada de lo que se fue se queda completo en la original.
  */
 export function compatibilidadDeLaUnion(origen: FilasDeLaCuenta, destino: FilasDeLaCuenta): boolean {
   const cargos = origen.cargos.filter(c => c.aplicacionId || !c.isAutomatic)
@@ -155,6 +163,7 @@ export function compatibilidadDeLaUnion(origen: FilasDeLaCuenta, destino: FilasD
   const suyas = (f: { aplicacionId: string | null }) => f.aplicacionId !== null && aplicaciones.has(f.aplicacionId)
   return (
     !destino.descuentos.some(f => !suyas(f) && alcanzaALoQueLlega(f)) &&
+    !(deOtra(origen.descuentos, destino.descuentos) && deOtra(destino.descuentos, origen.descuentos)) &&
     !destino.cargos.some(f => !suyas(f) && f.serviceChargeId && cargos.some(c => c.serviceChargeId === f.serviceChargeId))
   )
 }
@@ -177,7 +186,7 @@ export async function partesQueSeJuntanEnTx(tx: TxConReintento, venueId: string,
   const enCero: Centavos = Object.fromEntries(yaTenia.map(i => [i.id, 0] as const))
   const partes = { origen: de(origenId), destino: de(destinoId), enCero }
   if (!compatibilidadDeLaUnion(partes.origen, partes.destino)) {
-    throw new BadRequestError('Las dos cuentas tienen descuentos o cargos distintos: quita uno antes de juntarlas.')
+    throw new BadRequestError('Las dos cuentas tienen descuentos o cargos distintos: quita uno o cóbralas por separado.')
   }
   return partes
 }

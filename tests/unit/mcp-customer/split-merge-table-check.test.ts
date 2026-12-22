@@ -252,7 +252,7 @@ describe('undo_table_check_split', () => {
   })
 
   it('undo_table_check_split: si la cuenta cambió, contesta SEPARACION_CAMBIO sin auditar', async () => {
-    const mensaje = 'La cuenta cambió después de separar. Para unirlas usa «Juntar cuentas»: se quedan los importes de ahora.'
+    const mensaje = 'La cuenta cambió después de separar. Para unirlas usa «Fusionar cuentas»: se quedan los importes de ahora.'
     mockMergeOrders.mockRejectedValueOnce(new ConflictError(mensaje, 'SEPARACION_CAMBIO'))
 
     expect(parse(await deshacer())).toEqual({ ok: false, error: mensaje, code: 'SEPARACION_CAMBIO' })

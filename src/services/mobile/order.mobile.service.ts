@@ -6127,7 +6127,6 @@ export async function mergeOrdersInTransaction(
   /**
    * Rutas de unir del POS (y su cola) y de la TPV: `porCuenta` = el cliente une cuenta por cuenta (`rechazarUnionDePosViejo`);
    * `esperado` (Ola 4) = dónde vio el destino y el origen (`exigirLugarEsperado`); `deshacerSeparacion` = la pareja exacta que se separó.
-   * El MCP no lo pasa.
    */
   unir?: PedidoDeUnir,
 ) {
