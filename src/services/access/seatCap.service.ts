@@ -152,20 +152,30 @@ async function seatCapReachedMessage(venueId: string, cap: number | null, plan?:
 }
 
 /**
- * Coherencia B1 r1 #10: la frase de cómo subir un tope de `cap` usuarios del negocio `venueId`. Con el interruptor prendido y una v2
+ * Coherencia B1 r1 #10: a qué plan subir desde un tope de `cap` usuarios del negocio `venueId`. Con el interruptor prendido y una v2
  * vigente (la misma lectura que `src/mcp/planGate.ts`), el primer plan que le da más usuarios tal como la compra se lo vendería
- * (`primerPlanQueLeSirve`, ola r3 #10: nunca Gratis, ni su mismo plan si su versión no cambia); sin ninguno, «Escríbenos». Apagado,
- * con la v1 o si la oferta no se lee, `null`: quien llama dice el texto de hoy. Nunca lanza.
+ * (`primerPlanQueLeSirve`, ola r3 #10: nunca Gratis, ni su mismo plan si su versión no cambia); `null` si no hay ninguno. Apagado,
+ * con la v1 o si la oferta no se lee, `undefined`: no se sabe. Nunca lanza.
  */
-export async function comoSubirElTope(cap: number, venueId: string): Promise<string | null> {
-  if (!PLANES_LIBRES_LISTOS) return null
+export async function planQueSubeElTope(
+  cap: number,
+  venueId: string,
+): Promise<{ plan: string; usuarios: number | null } | null | undefined> {
+  if (!PLANES_LIBRES_LISTOS) return undefined
   const v2 = await vigenteV2ParaMostrar()
-  if (!v2) return null
+  if (!v2) return undefined
   const plan = await primerPlanQueLeSirve(v2, venueId, p => p.usuarios === null || p.usuarios > cap)
-  if (!plan) return 'Escríbenos para agregar más usuarios.'
-  return plan.usuarios === null
-    ? `Mejora a ${plan.displayName} para agregar usuarios ilimitados.`
-    : `Mejora a ${plan.displayName} para tener hasta ${plan.usuarios} usuarios.`
+  return plan && { plan: plan.displayName, usuarios: plan.usuarios }
+}
+
+/** La frase de {@link planQueSubeElTope}; sin ninguno, «Escríbenos». `null` si no se sabe: quien llama dice el texto de hoy. */
+export async function comoSubirElTope(cap: number, venueId: string): Promise<string | null> {
+  const sube = await planQueSubeElTope(cap, venueId)
+  if (sube === undefined) return null
+  if (sube === null) return 'Escríbenos para agregar más usuarios.'
+  return sube.usuarios === null
+    ? `Mejora a ${sube.plan} para agregar usuarios ilimitados.`
+    : `Mejora a ${sube.plan} para tener hasta ${sube.usuarios} usuarios.`
 }
 
 /**

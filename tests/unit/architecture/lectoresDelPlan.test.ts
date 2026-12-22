@@ -74,15 +74,20 @@ const SIN_NEGOCIO: Record<string, { veces: number; porque: string }> = {
   'routes/delivery-channels.routes.ts': { veces: 1, porque: 'la ruta no trae el negocio: el texto público de la vigente' },
 }
 
-/** Un nombre de plan escrito a mano en un texto (`plan Pro`, `'Gratis'`…). */
-const NOMBRE_A_MANO = /\bplan (Gratis|Pro|Premium|Básico)\b|['"`](Gratis|Básico)['"`]/g
+/** Un nombre de plan escrito a mano en un texto (`plan Pro`, `plan PREMIUM`, `'Gratis'`…). */
+const NOMBRE_A_MANO = /\bplan (Gratis|Pro|PRO|Premium|PREMIUM|Básico)\b|['"`](Gratis|Básico)['"`]/g
+const aMano = (src: string) => (src.match(NOMBRE_A_MANO) ?? []).length
 
 const NOMBRES_A_MANO: Record<string, { veces: number; porque: string }> = {
   'mcp/instructions.ts': { veces: 1, porque: 'guía general para el modelo' },
   'mcp/planGate.ts': { veces: 1, porque: 'A8: con la v1, los nombres de siempre' },
   'mcp/tools/crm.ts': { veces: 1, porque: 'CRM interno' },
+  'mcp/tools/deliveryChannels.ts': { veces: 2, porque: 'descripción de la herramienta' },
   'mcp/tools/help.ts': { veces: 1, porque: 'guía general para el modelo' },
   'mcp/tools/hybridBilling.ts': { veces: 1, porque: 'descripción de la herramienta' },
+  'mcp/tools/promotions.ts': { veces: 1, porque: 'descripción de la herramienta' },
+  'mcp/tools/seats.ts': { veces: 2, porque: 'la baja del plan clásico (PRO → FREE): los planes nuevos toman otro camino' },
+  'mcp/tools/upsell.ts': { veces: 1, porque: 'descripción de la herramienta' },
   'services/billing/cotizacionDeLaOferta.ts': { veces: 1, porque: 'Plan Básico clásico (v1)' },
   'services/billing/nombresDeLosPlanes.ts': { veces: 1, porque: 'la fuente de los nombres' },
   'services/billing/planOffer.ts': { veces: 1, porque: 'la definición de la v1' },
@@ -149,7 +154,7 @@ describe('🔴 todo lo que dice el plan lee el estado común (inventario fijo)',
   it('ningún texto nuevo escribe a mano el nombre de un plan', () => {
     const encontrados: Record<string, number> = {}
     for (const { rel, src } of fuentes()) {
-      const veces = (src.match(NOMBRE_A_MANO) ?? []).length
+      const veces = aMano(src)
       if (veces) encontrados[rel] = veces
     }
     expect(encontrados).toEqual(Object.fromEntries(Object.entries(NOMBRES_A_MANO).map(([p, r]) => [p, r.veces])))
@@ -167,5 +172,21 @@ describe('🔴 todo lo que dice el plan lee el estado común (inventario fijo)',
     expect(sinNegocio("await textoDePlanRequerido('X', 'Y')")).toBe(1)
     expect(sinNegocio("await textoDePlanRequerido('X', 'Y', venueId)")).toBe(0)
     expect(sinNegocio("await nombreDelPlanParaTexto(f('a'), 'Y', venueIdDelTexto)")).toBe(0)
+  })
+
+  it('el detector ve cada forma de escribir un plan a mano (y no un código ni otro «plan»)', () => {
+    for (const texto of [
+      "'es del plan Pro'",
+      "'es del plan PRO.'",
+      "'requiere el plan PREMIUM'",
+      "'del plan Premium'",
+      "'plan Básico'",
+      "'Gratis'",
+    ]) {
+      expect([texto, aMano(texto)]).toEqual([texto, 1])
+    }
+    for (const texto of ["conPlan('PRO')", "'PLAN_PRO'", "'el plan PROMOCIONAL'", '`el plan ${plan}`']) {
+      expect([texto, aMano(texto)]).toEqual([texto, 0])
+    }
   })
 })

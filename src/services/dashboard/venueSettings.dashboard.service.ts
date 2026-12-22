@@ -14,6 +14,7 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '../../errors/App
 import logger from '../../config/logger'
 import { logAction } from './activity-log.service'
 import { VenueSettings, Prisma } from '@prisma/client'
+import { fraseDelCandado } from '../../mcp/planGate'
 import { CASH_RECONCILIATION_FEATURE } from '../access/cashReconciliationAccess.service'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { withSerializableRetry } from '../../utils/serializableRetry'
@@ -116,6 +117,26 @@ export async function getVenueSettings(venueId: string): Promise<VenueSettings> 
   }
 
   return settings
+}
+
+/**
+ * El candado del conteo de efectivo: con planes libres, en español y con el plan que la compra le vendería a ese negocio; apagado o
+ * con la v1 (sin nombre de plan), el de develop letra por letra.
+ */
+export function mensajeCorteSinPlan(venueId: string): Promise<string> {
+  return fraseDelCandado(
+    'CASH_RECONCILIATION',
+    venueId,
+    {
+      conPlan: plan =>
+        plan
+          ? `El conteo de efectivo en cada corte es del plan ${plan}. Mejora tu plan para prenderlo.`
+          : 'Cash reconciliation requires an eligible PRO plan or explicit grant.',
+      retirada: 'El conteo de efectivo en cada corte ya no se incluye en los planes.',
+      escribenos: 'El conteo de efectivo en cada corte no viene en tu plan. Escríbenos para agregarlo.',
+    },
+    '',
+  )
 }
 
 /**
@@ -246,7 +267,7 @@ export async function updateVenueSettings(
     if (requestedValue) {
       const entitled = await venueHasFeatureAccess(venueId, CASH_RECONCILIATION_FEATURE)
       if (!entitled) {
-        throw new ForbiddenError('Cash reconciliation requires an eligible PRO plan or explicit grant.', 'CASH_RECONCILIATION_REQUIRES_PRO')
+        throw new ForbiddenError(await mensajeCorteSinPlan(venueId), 'CASH_RECONCILIATION_REQUIRES_PRO')
       }
     }
 

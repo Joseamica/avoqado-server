@@ -15,6 +15,7 @@ import { isProductionVenue } from '../../lib/venueStatus.constants'
 import { enParaleloAcotado } from '../../utils/concurrencyLimiter'
 import { DEFAULT_TIMEZONE, formatInVenueTimezone } from '../../utils/datetime'
 import prisma from '../../utils/prismaClient'
+import { PLANES_LIBRES_LISTOS } from '../billing/planesLibresListos'
 import { logAction } from '../dashboard/activity-log.service'
 import { getPlanState, type PlanState } from '../dashboard/planState.service'
 import { ensureCrmDefaults, lockEditableTx, touchNoEarlierTx } from './accounts.service'
@@ -170,6 +171,8 @@ export async function listClients(access: CrmAccess, filters: ClientFilters = {}
     legible: 1 as const,
     /** C1b: this server paints and filters «Ingreso»; a new SUPERADMIN sends no `ingreso` filter before seeing it. */
     ingreso: 1 as const,
+    /** B4 P5: con planes libres, un SUPERADMIN nuevo ofrece los filtros «Otro plan» y «Plan por confirmar». Apagado no va. */
+    ...(PLANES_LIBRES_LISTOS ? { planesNuevos: 1 as const } : {}),
   }
 }
 

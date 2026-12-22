@@ -52,6 +52,7 @@ jest.mock('@/services/stripe.service', () => ({
 
 import * as planState from '@/services/dashboard/planState.service'
 import { getActiveSeatCount, getVenueSeatCap } from '@/services/access/seatCap.service'
+import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
 import {
   getDowngradePreview,
   scheduleDowngradeToFree,
@@ -1212,6 +1213,74 @@ describe('seatReconciliation.service', () => {
       expect(where.status).toBe(InvitationStatus.PENDING)
       expect(where.role).toEqual({ not: StaffRole.SUPERADMIN })
       expect(where.expiresAt.gt).toBeInstanceOf(Date)
+    })
+
+    // B4 P5: el tope de un plan nuevo va con su nombre y con el plan que da más lugares: el panel no dice «Gratis» ni adivina a cuál subir.
+    describe('limite', () => {
+      const { definicionV2DePrueba } = jest.requireActual<typeof import('@tests/__helpers__/planOfferFixtures')>(
+        '@tests/__helpers__/planOfferFixtures',
+      )
+      const mandan = contratosNuevosQueMandan as jest.Mock
+      const conV2 = (cambiar: (d: ReturnType<typeof definicionV2DePrueba>) => void = () => undefined) => {
+        const definition = definicionV2DePrueba()
+        cambiar(definition)
+        mockVigenteV2.mockResolvedValue({ number: 4, definition })
+      }
+      /** El tope de `seatCap` lo da un contrato nuevo, con `activos` lugares usados. */
+      const conPlanNuevo = (seatCap: number | null, activos = 1, seatCapExempt = false) => {
+        prismaMock.venue.findUnique.mockResolvedValue({ seatCapExempt, conContratosNuevos: true })
+        mandan.mockResolvedValue(new Map([['venue_1', { fuente: 'HIBRIDO', contratoId: 'cc', seatCap, planName: 'Esencial' }]]))
+        activeCountMock.mockResolvedValue(activos)
+      }
+      beforeEach(() => {
+        mockListos = true
+        conV2()
+        prismaMock.invitation.count.mockResolvedValue(0)
+      })
+      afterEach(() => {
+        mockListos = false
+        mockVigenteV2.mockReset().mockResolvedValue(null)
+        mandan.mockReset().mockResolvedValue(new Map())
+      })
+
+      it('con lugares libres y al llegar al límite: el nombre de su plan y el primero que da más', async () => {
+        conPlanNuevo(2)
+        const limite = { plan: 'Esencial', sube: { plan: 'Básico', usuarios: 3 } }
+        expect(await getVenueSeatStatus('venue_1')).toEqual({
+          cap: 2,
+          active: 1,
+          pending: 0,
+          current: 1,
+          allowed: true,
+          exempt: false,
+          ...nadieEspera,
+          limite,
+        })
+        conPlanNuevo(2, 2)
+        expect(await getVenueSeatStatus('venue_1')).toMatchObject({ cap: 2, current: 2, allowed: false, limite })
+      })
+
+      it('el que sube puede ser sin límite (null usuarios), y sin ninguno a la venta `sube` es null: «Escríbenos»', async () => {
+        conPlanNuevo(3)
+        expect((await getVenueSeatStatus('venue_1')).limite).toEqual({ plan: 'Esencial', sube: { plan: 'Pro', usuarios: null } })
+        conV2(d => d.planes.slice(1).forEach(p => (p.estado = 'RETIRADO')))
+        expect((await getVenueSeatStatus('venue_1')).limite).toEqual({ plan: 'Esencial', sube: null })
+      })
+
+      it.each<[string, () => unknown]>([
+        ['el tope es el de Gratis (nada nuevo manda)', () => mandan.mockResolvedValue(new Map())],
+        ['su plan nuevo no tiene límite', () => conPlanNuevo(null)],
+        ['está exento', () => conPlanNuevo(2, 1, true)],
+        ['el interruptor está apagado', () => (mockListos = false)],
+        ['vende la v1', () => mockVigenteV2.mockResolvedValue(null)],
+        ['no se pudo leer la oferta', () => mockVigenteV2.mockRejectedValue(new Error('sin base'))],
+      ])('no va cuando %s, y la respuesta sale igual', async (_caso, preparar) => {
+        conPlanNuevo(2)
+        preparar()
+        const status = await getVenueSeatStatus('venue_1')
+        expect(status).not.toHaveProperty('limite')
+        expect(status).toMatchObject({ active: 1, pending: 0, allowed: true })
+      })
     })
   })
 })

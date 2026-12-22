@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/errors/AppError'
+import { fraseDelCandado } from '@/mcp/planGate'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { lockTerminalRow } from '@/services/shared/terminalScopedWrites'
 import { esEsperaVencida, esInterbloqueo, esperaCortaAleatoria } from '@/services/shared/lockWait'
@@ -14,6 +15,7 @@ import {
   FACTORY_DESIGN,
   MAX_COPY_TARGETS,
   MAX_SLIDES,
+  promosDelPlan,
   validateDesignDraft,
   type DesignDraft,
   type DesignValues,
@@ -114,6 +116,23 @@ export function designValuesOf(row: DesignRow | null): DesignValues {
 export async function readEntitlements(venueId: string): Promise<Entitlements> {
   // UNA regla para toda la pantalla del cliente: la del snapshot del plan (Task 3 de F0-B).
   return entitlementsFrom(await readPlanGrants(venueId))
+}
+
+/**
+ * El candado de las promociones (borrador, guardado y subida de imágenes): con planes libres, el plan que la compra le vendería a ese
+ * negocio; apagado o con la v1, el de develop.
+ */
+export function mensajePromosSinPlan(venueId: string): Promise<string> {
+  return fraseDelCandado(
+    'CUSTOMER_DISPLAY_PROMOS',
+    venueId,
+    {
+      conPlan: promosDelPlan,
+      retirada: 'Las promociones en reposo ya no se incluyen en los planes.',
+      escribenos: 'Las promociones en reposo no vienen en tu plan. Escríbenos para agregarlas.',
+    },
+    'PRO',
+  )
 }
 
 let bucketAvisado = false
@@ -399,9 +418,9 @@ export async function listCustomerDisplayDevices(input: {
   }
 }
 
-/** Traduce el resultado de la validación a la excepción HTTP que le toca. */
-export function aplicarValidacion(draft: DesignDraft, actual: DesignValues, entitlements: Entitlements): DesignValues {
-  const r = validateDesignDraft(draft, actual, { puedeUsarPromos: entitlements.slides })
+/** Traduce el resultado de la validación a la excepción HTTP que le toca. `sinPromos`: la frase del candado, si no tiene las promociones. */
+export function aplicarValidacion(draft: DesignDraft, actual: DesignValues, entitlements: Entitlements, sinPromos?: string): DesignValues {
+  const r = validateDesignDraft(draft, actual, { puedeUsarPromos: entitlements.slides, sinPromos })
   if (r.ok) return r.value
   if (r.code === 'FEATURE_REQUIRES_PRO') throw new ForbiddenError(r.message, r.code)
   throw new BadRequestError(r.message, r.code)
@@ -415,7 +434,8 @@ export async function previewCustomerDisplay(
 ): Promise<{ ficha: FichaEfectiva; assetRejected: string[]; previewSeq: number }> {
   const terminal = await loadTerminalForCustomerDisplay(venueId, terminalId)
   const ctx = await readFichaContext(venueId)
-  const values = aplicarValidacion(draft, designValuesOf(terminal.customerDisplayDesign), ctx.entitlements)
+  const sinPromos = ctx.entitlements.slides ? undefined : await mensajePromosSinPlan(venueId)
+  const values = aplicarValidacion(draft, designValuesOf(terminal.customerDisplayDesign), ctx.entitlements, sinPromos)
   const resultado = await armarFicha(terminal, values, ctx)
   // 🔴 El número es el de la PETICIÓN, puesto por el editor: el servidor no lo inventa ni lo reordena.
   return { ...resultado, previewSeq }
@@ -653,6 +673,8 @@ export async function saveCustomerDisplayDesign(input: {
   const terminal = await loadTerminalForCustomerDisplay(input.venueId, input.terminalId)
   // El plan y el bucket se leen UNA vez: la validación y la ficha que se devuelve usan los mismos.
   const ctx = await readFichaContext(input.venueId)
+  // Fuera de la transacción: nombrar el plan lee la oferta, y adentro la terminal está bloqueada.
+  const sinPromos = ctx.entitlements.slides ? undefined : await mensajePromosSinPlan(input.venueId)
 
   const { editToken, design } = await escribirConCandado(
     input.venueId,
@@ -660,7 +682,7 @@ export async function saveCustomerDisplayDesign(input: {
     input.expectedEditToken,
     input.staffId,
     ctx.entitlements,
-    actual => aplicarValidacion(input.draft, actual, ctx.entitlements),
+    actual => aplicarValidacion(input.draft, actual, ctx.entitlements, sinPromos),
     'CUSTOMER_DISPLAY_DESIGN_UPDATED',
   )
 
