@@ -124,10 +124,8 @@ const token = () =>
   jwt.sign({ sub: staffId, orgId, venueId, role: 'OWNER', origen: 'POS' }, process.env.ACCESS_TOKEN_SECRET as string, { expiresIn: '15m' })
 const base = () => `/api/v1/dashboard/venues/${venueId}/reservations`
 function llamar(metodo: 'post' | 'put' | 'delete', ruta: string, cuerpo: object | undefined, llave?: string) {
-  let req = (request(server) as any)
-    [metodo](`${base()}${ruta}`)
-    .set('Authorization', `Bearer ${token()}`)
-    .set('X-Device-Platform', 'android')
+  const agente = request(server) as any
+  let req = agente[metodo](`${base()}${ruta}`).set('Authorization', `Bearer ${token()}`).set('X-Device-Platform', 'android')
   if (llave) req = req.set('Idempotency-Key', llave)
   return cuerpo === undefined ? req.send() : req.send(cuerpo)
 }
