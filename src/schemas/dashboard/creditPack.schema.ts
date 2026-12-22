@@ -225,6 +225,29 @@ export const refundBodySchema = z.object({
   }),
 })
 
+/** hz:c222f6db:D2: `lastSeenUpdatedAt` es el `updatedAt` de la compra que se veía al decidir. */
+export const changeExpirationBodySchema = z.object({
+  body: z.object({
+    expiresOn: z
+      .string({ required_error: 'Elige la fecha de vencimiento', invalid_type_error: 'Elige la fecha de vencimiento' })
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'La fecha debe tener formato AAAA-MM-DD')
+      // 2027-02-30 pasa el formato y JavaScript la corre al 2 de marzo: se compara de ida y vuelta.
+      .refine(d => {
+        const t = new Date(`${d}T00:00:00.000Z`)
+        return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d
+      }, 'Esa fecha no existe'),
+    reason: z
+      .string({ required_error: 'Escribe la razón' })
+      .trim()
+      .min(1, 'Escribe la razón')
+      .max(500, 'La razón es de máximo 500 caracteres'),
+    lastSeenUpdatedAt: z
+      .string({ required_error: 'Falta la versión del paquete que se vio' })
+      .datetime()
+      .transform(d => new Date(d)),
+  }),
+})
+
 export const purchasesQuerySchema = z.object({
   query: z
     .object({

@@ -1,0 +1,398 @@
+/**
+ * hz:c222f6db:D2, contra Postgres REAL y por la RUTA real: un gerente corrige el día en que vence un paquete ya comprado.
+ *
+ * La fecha vale todo ese día en la zona del negocio, se queda fija (ya no la mueve la primera clase), no pisa en silencio lo que otra
+ * persona cambió, y cada cambio deja su renglón en la bitácora con la fecha de antes y la de después.
+ */
+import type { Server } from 'http'
+import { CreditPurchaseStatus, Prisma } from '@prisma/client'
+import jwt from 'jsonwebtoken'
+import request from 'supertest'
+
+jest.setTimeout(60000)
+
+import app from '@/app'
+import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
+import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
+import { redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
+import prisma from '@/utils/prismaClient'
+import { addCivilDays, firstInstantOfDay, venueDayKey } from '@/utils/venueDateKeys'
+import { enFila } from './enFila'
+
+const TZ = 'America/Mexico_City'
+const RUN = `${Date.now()}-${process.pid}`
+const H = 3_600_000
+const hoy = () => venueDayKey(new Date(), TZ)
+const dia = (n: number) => addCivilDays(hoy(), n)
+const finDe = (d: string) => new Date(firstInstantOfDay(addCivilDays(d, 1), TZ) - 1)
+const enDias = (n: number) => new Date(Date.now() + n * 24 * H)
+
+let server: Server
+let orgId: string
+let venueId: string
+let otroVenueId: string
+let gerente: { id: string; sv: string }
+let cajera: { id: string; sv: string }
+let clientaId: string
+let yogaId: string
+let packId: string
+let n = 0
+
+beforeAll(async () => {
+  const url = new URL(process.env.TEST_DATABASE_URL ?? '')
+  expect(['localhost', '127.0.0.1']).toContain(url.hostname)
+  expect(url.pathname).toMatch(/^\/avoqado_[a-z0-9_]+_test_/)
+  orgId = (
+    await prisma.organization.create({ data: { name: `D2 vence ${RUN}`, email: `d2-vence-${RUN}@example.test`, phone: '5550000000' } })
+  ).id
+  const sucursal = async (slug: string) =>
+    (
+      await prisma.venue.create({
+        data: {
+          name: slug,
+          slug: `${slug}-${RUN}`,
+          organizationId: orgId,
+          address: 'X',
+          city: 'X',
+          state: 'X',
+          country: 'MX',
+          zipCode: '00000',
+          timezone: TZ,
+        },
+      })
+    ).id
+  venueId = await sucursal('d2-vence')
+  otroVenueId = await sucursal('d2-otra')
+  const persona = async (role: 'CASHIER' | 'MANAGER') => {
+    const s = await prisma.staff.create({
+      data: {
+        email: `${role.toLowerCase()}-vence-${RUN}@example.test`,
+        firstName: role,
+        lastName: 'D2',
+        organizations: { create: { organizationId: orgId, role: 'MEMBER', isPrimary: true, isActive: true } },
+        venues: { create: { venueId, role, active: true } },
+      },
+      include: { venues: true },
+    })
+    return { id: s.id, sv: s.venues[0].id }
+  }
+  cajera = await persona('CASHIER')
+  gerente = await persona('MANAGER')
+  const categoria = await prisma.menuCategory.create({ data: { venueId, name: 'Clases', slug: `clases-vence-${RUN}` } })
+  yogaId = (
+    await prisma.product.create({
+      data: { venueId, sku: `VN-${RUN}`, name: 'Yoga', type: 'CLASS', categoryId: categoria.id, price: new Prisma.Decimal(200) },
+    })
+  ).id
+  packId = (await prisma.creditPack.create({ data: { venueId, name: 'Paquete', price: new Prisma.Decimal(2000), validityDays: 90 } })).id
+  clientaId = (await prisma.customer.create({ data: { venueId, firstName: 'Ana' } })).id
+  server = app.listen(0, '127.0.0.1')
+  await new Promise<void>(listo => server.once('listening', () => listo()))
+})
+
+afterAll(async () => {
+  if (server) await new Promise<void>(listo => server.close(() => listo()))
+  if (!venueId || !orgId) return
+  const step = (fn: () => Promise<unknown>) => fn().catch(() => undefined)
+  const where = { venueId }
+  await step(() => prisma.creditTransaction.deleteMany({ where }))
+  await step(() => prisma.creditItemBalance.deleteMany({ where: { creditPackPurchase: where } }))
+  await step(() => prisma.creditPackPurchase.deleteMany({ where }))
+  await step(() => prisma.creditPack.deleteMany({ where }))
+  await step(() => prisma.reservation.deleteMany({ where }))
+  await step(() => prisma.product.deleteMany({ where }))
+  await step(() => prisma.menuCategory.deleteMany({ where }))
+  await step(() => prisma.activityLog.deleteMany({ where }))
+  await step(() => prisma.customer.deleteMany({ where }))
+  await step(() => prisma.staffVenue.deleteMany({ where }))
+  await step(() => prisma.venue.deleteMany({ where: { organizationId: orgId } }))
+  await step(() => prisma.staffOrganization.deleteMany({ where: { organizationId: orgId } }))
+  await step(() => prisma.staff.deleteMany({ where: { email: { endsWith: `-vence-${RUN}@example.test` } } }))
+  await step(() => prisma.organization.deleteMany({ where: { id: orgId } }))
+})
+
+const compra = async (
+  o: { expiresAt?: Date | null; dias?: number | null; status?: CreditPurchaseStatus; quedan?: number; ilimitado?: boolean } = {},
+) => {
+  const quedan = o.ilimitado ? 99_999 : (o.quedan ?? 10)
+  const c = await prisma.creditPackPurchase.create({
+    data: {
+      venueId,
+      customerId: clientaId,
+      creditPackId: packId,
+      amountPaid: new Prisma.Decimal(2000),
+      expiresAt: o.expiresAt === undefined ? enDias(90) : o.expiresAt,
+      daysFromFirstClass: o.dias ?? null,
+      status: o.status ?? 'ACTIVE',
+      itemBalances: {
+        create: { productId: yogaId, originalQuantity: Math.max(quedan, 10), remainingQuantity: quedan, unlimited: !!o.ilimitado },
+      },
+    },
+    include: { itemBalances: true },
+  })
+  return { ...c, balanceId: c.itemBalances[0].id }
+}
+type Compra = Awaited<ReturnType<typeof compra>>
+
+/** Una reserva de Ana a esa hora, pagada con 1 clase de ese paquete. */
+const reservar = async (c: Compra, startsAt: Date) => {
+  n += 1
+  const endsAt = new Date(startsAt.getTime() + H)
+  const r = await prisma.reservation.create({
+    data: {
+      venueId,
+      confirmationCode: `VN-${RUN}-${n}`,
+      startsAt,
+      endsAt,
+      blockedEndsAt: endsAt,
+      duration: 60,
+      status: 'CONFIRMED',
+      customerId: clientaId,
+      productId: yogaId,
+    },
+  })
+  const mov = (type: 'REDEEM' | 'REFUND', quantity: number) =>
+    prisma.creditTransaction.create({
+      data: {
+        venueId,
+        customerId: clientaId,
+        creditPackPurchaseId: c.id,
+        creditItemBalanceId: c.balanceId,
+        type,
+        quantity,
+        reservationId: r.id,
+      },
+    })
+  await mov('REDEEM', -1)
+  return { id: r.id, devolver: () => mov('REFUND', 1) }
+}
+
+const cambiar = (
+  c: { id: string; expiresAt: Date | null },
+  cuerpo: Record<string, unknown> = {},
+  quien = gerente,
+  role = 'MANAGER',
+  en = venueId,
+) =>
+  request(server)
+    .put(`/api/v1/dashboard/venues/${en}/credit-packs/purchases/${c.id}/expiration`)
+    .set('Authorization', `Bearer ${jwt.sign({ sub: quien.id, orgId, venueId, role }, process.env.ACCESS_TOKEN_SECRET!)}`)
+    .send({ expiresOn: dia(30), reason: 'Lo compró antes', lastSeenUpdatedAt: c.updatedAt.toISOString(), ...cuerpo })
+
+const leer = (id: string) => prisma.creditPackPurchase.findUniqueOrThrow({ where: { id } })
+const bitacora = (id: string) =>
+  prisma.activityLog.findMany({ where: { venueId, entityId: id, action: 'CREDIT_PACK_EXPIRATION_CHANGED' }, orderBy: { createdAt: 'asc' } })
+
+describe('hz:c222f6db:D2 · cambiar el vencimiento de un paquete ya comprado', () => {
+  it('adelanta la fecha: sirve todo ese día en la zona del negocio, y queda quién, de qué fecha a cuál y por qué', async () => {
+    const c = await compra()
+    const r = await cambiar(c, { reason: '  Lo compró el 9 de diciembre  ' })
+    expect(r.status).toBe(200)
+    const despues = await leer(c.id)
+    expect(r.body).toEqual({
+      id: c.id,
+      expiresAt: finDe(dia(30)).toISOString(),
+      daysFromFirstClass: null,
+      updatedAt: despues.updatedAt.toISOString(),
+      reservationsAfter: 0,
+    })
+    expect(despues.expiresAt).toEqual(finDe(dia(30)))
+    expect(despues.purchasedAt).toEqual(c.purchasedAt)
+    expect(await bitacora(c.id)).toEqual([
+      expect.objectContaining({
+        staffId: gerente.id,
+        entity: 'CreditPackPurchase',
+        data: {
+          reason: 'Lo compró el 9 de diciembre',
+          customerId: clientaId,
+          from: c.expiresAt!.toISOString(),
+          to: finDe(dia(30)).toISOString(),
+        },
+      }),
+    ])
+  })
+
+  it('un paquete vencido vuelve a servir', async () => {
+    const c = await compra({ expiresAt: enDias(-5) })
+    await expect(redeemItemManually(venueId, c.balanceId, gerente.sv)).rejects.toThrow('Los creditos han expirado')
+    expect((await cambiar(c)).status).toBe(200)
+    await expect(redeemItemManually(venueId, c.balanceId, gerente.sv)).resolves.toMatchObject({ type: 'REDEEM' })
+  })
+
+  it('le pone fecha a uno sin vencimiento, a un Ilimitado y a uno agotado, sin tocar su estado ni su saldo', async () => {
+    for (const c of [
+      await compra({ expiresAt: null }),
+      await compra({ ilimitado: true }),
+      await compra({ quedan: 0, status: 'EXHAUSTED', expiresAt: enDias(-1) }),
+    ]) {
+      expect((await cambiar(c)).status).toBe(200)
+      expect(await leer(c.id)).toMatchObject({ expiresAt: finDe(dia(30)), status: c.status })
+      expect((await prisma.creditItemBalance.findUniqueOrThrow({ where: { id: c.balanceId } })).remainingQuantity).toBe(
+        c.itemBalances[0].remainingQuantity,
+      )
+    }
+  })
+
+  it('de los que empiezan en la primera clase: la fecha queda fija y ningún recálculo ni canje la mueve', async () => {
+    const c = await compra({ expiresAt: null, dias: 30 })
+    expect((await cambiar(c, { expiresOn: dia(60) })).status).toBe(200)
+    await reservar(c, enDias(3))
+    await prisma.$transaction(tx => recalcularVigencia(tx, [c.id]))
+    await redeemItemManually(venueId, c.balanceId, gerente.sv)
+    expect(await leer(c.id)).toMatchObject({ expiresAt: finDe(dia(60)), daysFromFirstClass: null })
+    expect((await bitacora(c.id))[0].data).toMatchObject({ from: null, fromDaysFromFirstClass: 30 })
+  })
+
+  it('avisa cuántas reservas quedan después de la fecha nueva; la de ese mismo día y la cancelada no cuentan', async () => {
+    const c = await compra()
+    await reservar(c, enDias(40))
+    await reservar(c, new Date(finDe(dia(30)).getTime() - H))
+    await (await reservar(c, enDias(41))).devolver()
+    // Cancelada sin devolverle la clase: el crédito se quedó gastado, pero el lugar ya no es suyo.
+    await prisma.reservation.update({ where: { id: (await reservar(c, enDias(42))).id }, data: { status: 'CANCELLED' } })
+    const r = await cambiar(c)
+    expect(r.body.reservationsAfter).toBe(1)
+  })
+
+  it('hoy sí se puede; ayer, más de cinco años, una fecha que no existe y sin motivo, no', async () => {
+    const c = await compra()
+    for (const cuerpo of [
+      { expiresOn: dia(-1) },
+      { expiresOn: addCivilDays(`${Number(hoy().slice(0, 4)) + 5}${hoy().slice(4)}`, 1) },
+      { expiresOn: '2027-02-30' },
+      { expiresOn: '30/01/2027' },
+      { reason: '   ' },
+      { lastSeenUpdatedAt: undefined },
+    ]) {
+      expect([JSON.stringify(cuerpo), (await cambiar(c, cuerpo)).status]).toEqual([JSON.stringify(cuerpo), 400])
+    }
+    expect((await leer(c.id)).expiresAt).toEqual(c.expiresAt)
+    expect(await bitacora(c.id)).toHaveLength(0)
+    expect((await cambiar(c, { expiresOn: hoy() })).status).toBe(200)
+  })
+
+  it('repetir la misma petición (respuesta perdida) contesta lo mismo y deja un solo renglón', async () => {
+    const c = await compra()
+    const [a, b] = [await cambiar(c), await cambiar(c)]
+    expect([a.status, b.status]).toEqual([200, 200])
+    expect(b.body).toEqual(a.body)
+    expect(await bitacora(c.id)).toHaveLength(1)
+  })
+
+  it('si otra persona ya la cambió, no la pisa: 409 con la fecha de ahora', async () => {
+    const c = await compra()
+    await cambiar(c, { expiresOn: dia(20) })
+    const r = await cambiar(c, { expiresOn: dia(50) })
+    expect(r.status).toBe(409)
+    expect(r.body).toMatchObject({ code: 'CREDIT_PACK_EXPIRATION_CHANGED' })
+    expect((await leer(c.id)).expiresAt).toEqual(finDe(dia(20)))
+  })
+
+  it('una petición vieja que llega tarde no deshace la corrección de otro, aunque la fecha haya vuelto a ser la que vio', async () => {
+    const c = await compra({ expiresAt: finDe(dia(31)) })
+    await cambiar(c, { expiresOn: dia(15) })
+    await cambiar(await leer(c.id), { expiresOn: dia(31) }, gerente)
+    expect((await cambiar(c, { expiresOn: dia(15) })).status).toBe(409)
+    expect((await leer(c.id)).expiresAt).toEqual(finDe(dia(31)))
+    expect(await bitacora(c.id)).toHaveLength(2)
+  })
+
+  it.each(['Serializable', 'ReadCommitted'] as const)(
+    'una reserva a la vez (%s) se ve en el aviso o se rechaza por la fecha nueva, nunca ninguna de las dos',
+    async isolationLevel => {
+      const c = await compra()
+      const startsAt = enDias(40)
+      n += 1
+      const r = await prisma.reservation.create({
+        data: {
+          venueId,
+          confirmationCode: `VN-${RUN}-${n}`,
+          startsAt,
+          endsAt: new Date(startsAt.getTime() + H),
+          blockedEndsAt: new Date(startsAt.getTime() + H),
+          duration: 60,
+          status: 'CONFIRMED',
+          customerId: clientaId,
+          productId: yogaId,
+        },
+      })
+      let cambio: Promise<request.Response>
+      const canje = await prisma
+        .$transaction(
+          async tx => {
+            // La foto de la reserva es de ANTES del cambio.
+            await tx.creditPackPurchase.findUniqueOrThrow({ where: { id: c.id } })
+            cambio = cambiar(c).then(x => x)
+            await new Promise(listo => setTimeout(listo, 700))
+            await redeemCreditsForReservation(tx, {
+              venueId,
+              reservationId: r.id,
+              confirmationCode: r.id,
+              balanceIds: [c.balanceId],
+              creditsPerBalance: 1,
+              customerId: clientaId,
+            })
+          },
+          { isolationLevel, timeout: 30_000 },
+        )
+        .then(
+          () => 'reservada',
+          () => 'rechazada',
+        )
+      const respuesta = await cambio!
+      expect(respuesta.status).toBe(200)
+      expect([canje, respuesta.body.reservationsAfter]).toEqual(canje === 'reservada' ? ['reservada', 1] : ['rechazada', 0])
+    },
+  )
+
+  it('de una clienta eliminada: no se revive', async () => {
+    const c = await compra({ expiresAt: enDias(-5) })
+    await prisma.customer.update({ where: { id: clientaId }, data: { active: false } })
+    try {
+      expect((await cambiar(c)).status).toBe(400)
+    } finally {
+      await prisma.customer.update({ where: { id: clientaId }, data: { active: true } })
+    }
+    expect((await leer(c.id)).expiresAt).toEqual(c.expiresAt)
+  })
+
+  it('dos gerentes a la vez: entra una y la otra se entera', async () => {
+    const c = await compra()
+    const rs = await enFila(
+      tx => tx.$queryRaw`SELECT id FROM "CreditPackPurchase" WHERE id = ${c.id} FOR UPDATE`,
+      [() => cambiar(c, { expiresOn: dia(20) }).then(r => r), () => cambiar(c, { expiresOn: dia(50) }).then(r => r)],
+    )
+    expect(rs.map(r => r.status)).toEqual([200, 409])
+    expect((await leer(c.id)).expiresAt).toEqual(finDe(dia(20)))
+    expect(await bitacora(c.id)).toHaveLength(1)
+  })
+
+  it('un recálculo que esperaba mientras se fijaba la fecha no la pisa', async () => {
+    const c = await compra({ expiresAt: null, dias: 30 })
+    await reservar(c, enDias(3))
+    await enFila(
+      tx => tx.$queryRaw`SELECT id FROM "CreditPackPurchase" WHERE id = ${c.id} FOR UPDATE`,
+      [() => cambiar(c, { expiresOn: dia(60) }).then(r => r), () => prisma.$transaction(tx => recalcularVigencia(tx, [c.id]))],
+    )
+    expect((await leer(c.id)).expiresAt).toEqual(finDe(dia(60)))
+  })
+
+  it('devuelto mientras esperaba, de otra sucursal o inexistente: no se cambia', async () => {
+    const c = await compra()
+    const [r] = await enFila(
+      tx => tx.creditPackPurchase.update({ where: { id: c.id }, data: { status: 'REFUNDED' } }),
+      [() => cambiar(c).then(x => x)],
+    )
+    expect([r.status, r.body.code]).toEqual([409, 'PACK_ALREADY_REFUNDED'])
+    expect((await cambiar({ id: 'cxxxxxxxxxxxxxxxxxxxxxxxx', updatedAt: new Date() })).status).toBe(404)
+    const mia = await compra()
+    expect([403, 404]).toContain((await cambiar(mia, {}, gerente, 'MANAGER', otroVenueId)).status)
+    expect((await leer(mia.id)).expiresAt).toEqual(mia.expiresAt)
+  })
+
+  it('la cajera no puede: es el permiso de «Ajustar»', async () => {
+    const c = await compra()
+    expect((await cambiar(c, {}, cajera, 'CASHIER')).status).toBe(403)
+    expect((await leer(c.id)).expiresAt).toEqual(c.expiresAt)
+  })
+})
