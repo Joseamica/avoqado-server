@@ -4468,6 +4468,8 @@ export async function applyDiscount(
       // hoy; si después llega otra fila, `conservarDescuentoHistorico` la congela.
       // B2b (Codex r4 R4-2): lo que la sincronización devuelva a `Order.taxAmount` en ESTA transacción entra al total de abajo.
       let impuestoDevuelto = new Prisma.Decimal(0)
+      // Update order: add to existing discount
+      let newDiscountAmount = Number(order.discountAmount) + discountAmount
       if (discountAmount > 0 && order.items.length > 0) {
         await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
         const conArticulos = !!input.itemIds && input.itemIds.length > 0
@@ -4497,13 +4499,22 @@ export async function applyDiscount(
             ),
           },
         })
+        const filas = await filasDeLaOrden(tx, orderId)
+        const separada =
+          filas.some(f => f.aplicacionId) ||
+          (await tx.orderServiceCharge.findFirst({ where: { orderId, aplicacionId: { not: null } }, select: { id: true } }))
         // Re-repartir otra fila que participa en D16 mueve el impuesto en esta misma transacción.
-        const sincronizado = await sincronizarRepartos(tx, orderId)
-        impuestoDevuelto = sincronizado.impuestoDevuelto
+        if (separada) {
+          // T-S (hz:cf2c4372:D4): en una cuenta separada cada parte vale según lo que hoy le queda a su producto, así que los importes y la
+          // cabecera salen de la regla única, como en `compItems` y `voidItems`. Una sin separar sigue como siempre.
+          const renglones = await renglonesParaReparto(tx, orderId)
+          const { montosRederivados, descuento } = importesDeLasFilas(renglones, filas)
+          impuestoDevuelto = (await sincronizarRepartos(tx, orderId, { renglones, filas, montosRederivados })).impuestoDevuelto
+          newDiscountAmount = descuento
+        } else {
+          impuestoDevuelto = (await sincronizarRepartos(tx, orderId, { filas })).impuestoDevuelto
+        }
       }
-
-      // Update order: add to existing discount
-      const newDiscountAmount = Number(order.discountAmount) + discountAmount
 
       const currentPaidAmount = Number(order.paidAmount || 0)
       let newTotal = 0

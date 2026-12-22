@@ -297,6 +297,8 @@ const RECALCULADORES = [
   'src/services/tpv/discount.tpv.service.ts#applyCouponCode',
   // hz:f0b1dac7:D3: el % manual de la ruta vieja de la TPV recalcula igual que el cupón: con combos guardaba lo que la ronda no.
   'src/services/dashboard/discountEngine.service.ts#applyManualDiscount',
+  // hz:cf2c4372:D4: sólo en una cuenta separada; en una sin separar sigue sumando lo suyo a la cabecera.
+  'src/services/tpv/order.tpv.service.ts#applyDiscount',
   // B2c T4b (ruling de la revisión de T4): la cortesía de la terminal re-deriva los % sin lo regalado, como la del móvil.
   'src/services/tpv/order.tpv.service.ts#compItems',
   'src/services/tpv/order.tpv.service.ts#removeOrderItem',
@@ -324,7 +326,7 @@ const ORIGEN_DE_LA_CABECERA: Record<string, Origen> = {
   },
   'src/services/tpv/order.tpv.service.ts#applyDiscount': {
     origen: 'FILAS',
-    nota: 'P2: el descuento heredado de la terminal ya tiene fila',
+    nota: 'P2: el descuento heredado de la terminal ya tiene fila; en una cuenta separada, importesDeLasFilas (hz:cf2c4372:D4)',
   },
   'src/services/tpv/discount.tpv.service.ts#applyCouponCode': {
     origen: 'RECALCULO',
