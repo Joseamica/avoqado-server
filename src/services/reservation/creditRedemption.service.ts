@@ -10,6 +10,7 @@
 import { CreditPurchaseStatus, Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import { BadRequestError, UnauthorizedError } from '@/errors/AppError'
+import { cubreElProducto, OTRAS_IDS } from '@/services/credits/coberturaDelSaldo'
 import {
   type Audiencia,
   LUGAR_DEL_PASE,
@@ -248,11 +249,11 @@ export async function exigirCreditoDeLosServicios(
     balanceIds.length > 0
       ? await db.creditItemBalance.findMany({
           where: { id: { in: balanceIds }, creditPackPurchase: { venueId } },
-          select: { productId: true },
+          select: { productId: true, ...OTRAS_IDS },
           take: balanceIds.length,
         })
       : []
-  const sinSaldo = exigen.filter(p => !saldos.some(s => s.productId === p.id))
+  const sinSaldo = exigen.filter(p => !saldos.some(s => cubreElProducto(s, p.id)))
   if (sinSaldo.length > 0) {
     throw new BadRequestError(
       'Este servicio se paga con créditos: entra a tu cuenta en la página de reservas del negocio y usa o compra un paquete.',
@@ -353,7 +354,15 @@ export async function redeemCreditsForReservation(
     }
     const balance = balances[0]
 
-    if (args.expectedProductIds && !args.expectedProductIds.includes(balance.productId)) {
+    // hz:cf6cbc51:D5: si no es la primera clase del saldo, basta con que sea una de las adicionales.
+    if (
+      args.expectedProductIds &&
+      !args.expectedProductIds.includes(balance.productId) &&
+      !(await tx.creditItemBalanceProduct.findFirst({
+        where: { creditItemBalanceId: balanceId, productId: { in: args.expectedProductIds } },
+        select: { productId: true },
+      }))
+    ) {
       throw new BadRequestError(textos.otroProducto)
     }
 
