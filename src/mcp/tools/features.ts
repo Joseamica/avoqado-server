@@ -15,7 +15,7 @@ export function registerFeatureTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'venue_entitlements',
-    'Plan y códigos de funciones contratadas vigentes del negocio. Incluye compras individuales y paquetes sin cambiar el nivel del plan. No contiene precios; los módulos, ajustes y permisos de cada persona se comprueban por separado.',
+    'Plan y códigos de funciones contratadas vigentes del negocio. Si viene planName, ése es su plan; tier es para versiones anteriores de las apps y puede no coincidir. Sin planName, su plan es tier. Incluye compras individuales y paquetes sin cambiar el nivel del plan. No contiene precios; los módulos, ajustes y permisos de cada persona se comprueban por separado.',
     { venueId: z.string().describe('Negocio dentro de tu acceso') },
     async ({ venueId }) => {
       guard.venueFilter(venueId)

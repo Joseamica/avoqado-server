@@ -7,11 +7,14 @@ import { publishScheduledAnnouncements } from '@/jobs/publishScheduledAnnounceme
 import { weeklyNewCustomersReportJob } from '@/jobs/weekly-new-customers-report.job'
 import { publishAnnouncement } from '@/services/announcements/announcement.service'
 import { resolveAudience } from '@/services/announcements/audience.service'
+import { getVenuePlanInfo } from '@/services/access/basePlan.service'
 import { entradaDesdeDefinicion, ofertaVigente } from '@/services/billing/planOffer'
 import { precioDeLaRanura, vistaPreviaDeLaOferta } from '@/services/billing/planOfferPreview'
 import { sinPlanNuevoSql, sinPlanNuevoWhere } from '@/services/crm/clientFacts'
-import { crearContratoLocal } from '@/services/planesLibres/contratoLocal.service'
+import { crearContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { FOTO_ILEGIBLE, type Foto } from '@/services/planesLibres/fotoDelPlan'
+import * as interruptor from '@/services/billing/planesLibresListos'
+import * as nombres from '@/services/billing/nombresDeLosPlanes'
 import * as lector from '@/services/planesLibres/planQueManda'
 import prisma from '@/utils/prismaClient'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
@@ -70,6 +73,26 @@ async function sucursal(
   return id
 }
 const usa = (nivel: Foto['nivel'], nombre: string, condicion: Foto['condicion']) => ({ nivel, planId: nombre, nombre, condicion })
+const hoyMas = (dias: number) => new Date(Date.now() + dias * DIA)
+/** Un contrato local de la versión `OFERTA`; sin decir más, una cortesía de Básico. */
+async function contratar(venueId: string, o: Pick<NuevoContratoLocal, 'startsAt' | 'endsAt'> & Partial<NuevoContratoLocal>) {
+  ids.oferta ||= (
+    await prisma.planOfferVersion.create({
+      data: { status: 'SUPERSEDED', number: OFERTA, definition: definicionV2DePrueba() as object, createdById: CLAVE },
+    })
+  ).id
+  await prisma.$transaction(tx =>
+    crearContratoLocal(tx, {
+      venueId,
+      tipo: 'CORTESIA',
+      ofertaNumero: OFERTA,
+      planId: 'BASICO_2',
+      featureCodes: ['LOYALTY_PROGRAM'],
+      seatCap: null,
+      ...o,
+    }),
+  )
+}
 
 describe('correo semanal de altas', () => {
   it('trae las sucursales de paga y las que tienen la marca, cada una con SU plan aunque sean de la misma dueña', async () => {
@@ -161,25 +184,7 @@ describe('anuncios a «Gratis»', () => {
     return venueId
   }
   /** Contrata Básico (una cortesía) ahora mismo: su foto no se entera hasta la siguiente pasada. */
-  async function contratarBasico(venueId: string) {
-    ids.oferta ||= (
-      await prisma.planOfferVersion.create({
-        data: { status: 'SUPERSEDED', number: OFERTA, definition: definicionV2DePrueba() as object, createdById: CLAVE },
-      })
-    ).id
-    await prisma.$transaction(tx =>
-      crearContratoLocal(tx, {
-        venueId,
-        tipo: 'CORTESIA',
-        ofertaNumero: OFERTA,
-        planId: 'BASICO_2',
-        featureCodes: ['LOYALTY_PROGRAM'],
-        seatCap: null,
-        startsAt: new Date(Date.now() - DIA),
-        endsAt: new Date(Date.now() + 30 * DIA),
-      }),
-    )
-  }
+  const contratarBasico = (venueId: string) => contratar(venueId, { startsAt: hoyMas(-1), endsAt: hoyMas(30) })
   async function anuncio(venues: string[], targetPlanTiers: PlanTier[], scheduledFor?: Date) {
     const { id } = await prisma.platformAnnouncement.create({
       data: {
@@ -289,5 +294,31 @@ describe('anuncios a «Gratis»', () => {
     pasada.mockClear()
     await expect(publishAnnouncement(id)).resolves.toMatchObject({ alreadyPublished: true })
     expect(pasada).not.toHaveBeenCalled()
+  })
+})
+
+// Coherencia r8 #3: la recomendación («qué plan trae esta función») y la escalera salían de listas distintas.
+describe('`data.plan` con un plan que ya no se vende', () => {
+  it('quien ya pagó Pro para después, con Pro oculto en la vigente: todo plan que se le recomienda está en su escalera, con su nombre', async () => {
+    const venue = await sucursal({ foto: {} })
+    await contratar(venue, { startsAt: hoyMas(-1), endsAt: hoyMas(10) })
+    const pro = definicionV2DePrueba().planes.find(p => p.id === 'PRO')!
+    await contratar(venue, { tipo: 'PREPAGO', planId: 'PRO', featureCodes: pro.features, startsAt: hoyMas(10), endsAt: hoyMas(40) })
+    const definition = definicionV2DePrueba()
+    Object.assign(definition.planes.find(p => p.id === 'PRO')!, { estado: 'OCULTO', displayName: 'Pro renombrado' })
+    jest.replaceProperty(interruptor, 'PLANES_LIBRES_LISTOS', true)
+    jest.spyOn(nombres, 'nombresYVigenteV2').mockResolvedValue({
+      nombres: { FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' },
+      v2: { number: OFERTA + 1, versionId: 'vigente', respaldo: false, definition },
+    })
+
+    const info = await getVenuePlanInfo(venue)
+
+    expect(info).toMatchObject({ planId: 'BASICO_2', planName: 'Básico' })
+    const recomendados = new Set(Object.values(info.planFeaturePlans!).filter(id => id !== 'NONE'))
+    expect(recomendados).toContain('PRO')
+    // El nombre es el de la versión que pagó, no el de la vigente.
+    expect(info.planLadder).toContainEqual({ id: 'PRO', nombre: 'Pro', rango: pro.rango })
+    expect([...recomendados].filter(id => !info.planLadder!.some(p => p.id === id))).toEqual([])
   })
 })
