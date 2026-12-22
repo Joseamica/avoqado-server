@@ -57,7 +57,7 @@ describe('la clienta de la cabecera en el panel', () => {
     expect(deLaCabecera).toEqual(deLaLista)
   })
 
-  it('el exporte dice la misma clienta que la columna: primaria, cabecera, y sin ficha el nombre de la cuenta', () => {
+  it('el exporte dice la misma clienta que la columna: primaria, cabecera, y sin clienta el nombre de la cuenta', () => {
     const cliente = ORDENES_COLUMNAS.find(c => c.id === 'customerName')!.value as (r: any) => unknown
     const BETO = { firstName: 'Beto', lastName: 'Ruiz' }
     const fila = (x: object) => cliente({ customerName: 'Nombre de la cuenta', customer: null, orderCustomers: [], ...x })
@@ -65,7 +65,7 @@ describe('la clienta de la cabecera en el panel', () => {
     expect(fila({ customer: ANA, orderCustomers: [{ isPrimary: true, customer: BETO }] })).toBe('Beto Ruiz')
     expect(fila({ customer: ANA, orderCustomers: [{ isPrimary: false, customer: BETO }] })).toBe('Ana López')
     expect(fila({ orderCustomers: [{ isPrimary: false, customer: BETO }] })).toBe('Beto Ruiz')
-    expect(fila({ customer: { firstName: null, lastName: null } })).toBe('Nombre de la cuenta')
+    expect(fila({ customer: { firstName: null, lastName: null } })).toBe('Cliente sin nombre')
     expect(fila({})).toBe('Nombre de la cuenta')
     expect(fila({ customerName: null })).toBe('')
   })

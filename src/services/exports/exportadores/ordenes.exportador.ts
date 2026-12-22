@@ -7,16 +7,17 @@ import type { Exportador } from './types'
 
 export type FilaOrden = Awaited<ReturnType<typeof fetchOrdersExportPage>>[number]
 
-/** La misma clienta que enseña la columna «Cliente» del panel (`clienteDeLaVenta.ts`); sin ella o sin nombre, el nombre de la cuenta. */
+/** La misma clienta que enseña la columna «Cliente» del panel (`clienteDeLaVenta.ts`); sin clienta, el nombre de la cuenta. */
 function nombreParaExportar(r: FilaOrden): string {
   const deLaLista = r.orderCustomers[0]
   const ficha = beneficiarioDeLaVenta(deLaLista?.isPrimary ? deLaLista.customer : null, r.customer) ?? deLaLista?.customer
+  if (!ficha) return r.customerName ?? ''
+  // El nombre de la cuenta puede ser el de la clienta anterior: el POS lo conserva al cambiarla.
   return (
-    [ficha?.firstName, ficha?.lastName]
+    [ficha.firstName, ficha.lastName]
       .map(p => p?.trim())
       .filter(Boolean)
-      .join(' ') ||
-    (r.customerName ?? '')
+      .join(' ') || 'Cliente sin nombre'
   )
 }
 

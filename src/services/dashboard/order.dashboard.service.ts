@@ -93,11 +93,14 @@ function flattenOrderModifiers(order: any): any {
  */
 const CLIENTA_DE_LA_CABECERA = { select: { id: true, firstName: true, lastName: true } } satisfies Prisma.Order$customerArgs
 
+/** La primaria primero; sin primaria, siempre la misma, para que el listado, el detalle y el exporte digan a la misma persona. */
+const ORDEN_DE_CLIENTES = [{ isPrimary: 'desc' }, { id: 'asc' }] satisfies Prisma.OrderCustomerOrderByWithRelationInput[]
+
 /** De quién es la venta en el exporte: lo que `nombreParaExportar` necesita. */
 const CLIENTA_DEL_EXPORTE = {
   customer: { select: { firstName: true, lastName: true } },
   orderCustomers: {
-    orderBy: { isPrimary: 'desc' },
+    orderBy: ORDEN_DE_CLIENTES,
     take: 1,
     select: { isPrimary: true, customer: { select: { firstName: true, lastName: true } } },
   },
@@ -168,6 +171,7 @@ export async function getOrders(
         customer: CLIENTA_DE_LA_CABECERA,
         orderCustomers: {
           // Para identificar órdenes pay-later
+          orderBy: ORDEN_DE_CLIENTES,
           include: {
             customer: {
               select: {
@@ -525,9 +529,7 @@ export async function getOrderById(venueId: string, orderId: string) {
             },
           },
         },
-        orderBy: {
-          isPrimary: 'desc', // Primary customer first
-        },
+        orderBy: ORDEN_DE_CLIENTES,
       },
     },
   })
