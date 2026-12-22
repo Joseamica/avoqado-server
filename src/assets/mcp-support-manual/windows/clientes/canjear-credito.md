@@ -46,5 +46,5 @@ El cliente necesita un paquete activo con créditos; sale en *Membresías*. *Can
 ## Sin internet
 
 - Si sale «Sin conexión: para canjear necesitas internet.», no se descontó nada: canjea cuando regrese la red.
-- Si sale «No supimos si quedó…», no llegó la respuesta, casi siempre por el internet. Toca *Canjear* otra vez: si ya se descontó, no se descuenta otra vez. Si cerraste la ventana o la app, busca otra vez al cliente y canjéalo de nuevo: si ya había quedado, sale «¿Es otro?» y no se descuenta nada. Si ese servicio ya no sale en *Membresías*, era su último crédito y ya se descontó.
+- Si sale «No supimos si quedó…», no llegó la respuesta, casi siempre por el internet. Toca *Canjear* otra vez: si ya se descontó, no se descuenta otra vez. Si cerraste la ventana o la app, busca otra vez al cliente y canjéalo de nuevo: si ya había quedado, sale «¿Es otro?» y no se descuenta nada. Si ese servicio ya no sale en *Membresías*, casi siempre era su último crédito y ya se descontó: un gerente lo confirma en el panel, en *Paquetes de Créditos*, *Transacciones*.
 - En versiones anteriores la ventana se cerraba al tocar *Canjear* aunque fallara el internet: revisa cuántos quedan antes de repetirlo.
