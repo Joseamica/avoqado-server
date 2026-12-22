@@ -254,6 +254,16 @@ const toResult = (charge: OnlineOrderCharge, replay: boolean, status: PublicTrac
   replay,
 })
 
+/** El borrador con su página de pago: la que ya tiene o, si espera el pago y se quedó sin ella, la de la misma clave en Stripe. */
+const conSuPagina = async (charge: OnlineOrderCharge, now: Date) =>
+  charge.checkoutUrl || charge.status !== OnlineOrderChargeStatus.PENDING_AUTH ? charge : requestCardCheckout(charge, now)
+
+/** Un borrador que ya existe, como lo recibe quien lo repite o pregunta por él (`resolverLlave`): su estado real y su página. */
+export async function recuperarBorrador(charge: OnlineOrderCharge, now: Date): Promise<CardDraftResult> {
+  const ready = await conSuPagina(charge, now)
+  return toResult(ready, true, await trackingStatus(ready), now)
+}
+
 const findCharge = (db: Prisma.TransactionClient, venueId: string, idempotencyKey: string) =>
   db.onlineOrderCharge.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey } } })
 
@@ -552,7 +562,5 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
   if ('rechazo' in decided) throw decided.rechazo
 
   const { charge, replay } = decided
-  const ready =
-    charge.checkoutUrl || charge.status !== OnlineOrderChargeStatus.PENDING_AUTH ? charge : await requestCardCheckout(charge, now)
-  return toResult(ready, replay, replay ? await trackingStatus(ready) : 'AWAITING_PAYMENT', now)
+  return replay ? recuperarBorrador(charge, now) : toResult(await conSuPagina(charge, now), false, 'AWAITING_PAYMENT', now)
 }

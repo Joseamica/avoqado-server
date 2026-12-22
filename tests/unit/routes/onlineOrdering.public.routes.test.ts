@@ -675,6 +675,7 @@ describe('cableado: qué candados corre cada ruta', () => {
         () => request(app).get(`/venues/${slug}/ordering/menu`),
         () => request(app).post(`/venues/${slug}/ordering/quote`).send({ items: body.items }),
         () => request(app).post(`/venues/${slug}/ordering/orders`).set('Idempotency-Key', KEY).set('x-test-customer', '1').send(body),
+        () => request(app).post(`/venues/${slug}/ordering/orders/resolve`).set('Idempotency-Key', KEY),
         () => request(app).get(`/venues/${slug}/ordering/orders/${TOKEN}`),
         () => request(app).post(`/venues/${slug}/ordering/orders/${TOKEN}/cancel`),
         () => request(app).post(`/venues/${slug}/ordering/orders/${TOKEN}/abandon-payment`),

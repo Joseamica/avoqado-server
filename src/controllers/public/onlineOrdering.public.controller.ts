@@ -20,6 +20,7 @@ import { cuentaConBeneficios } from '@/services/online-ordering/cuentaConBenefic
 import { buildVenueContact } from '@/services/online-ordering/settings.service'
 import { toPublicQuote } from '@/services/online-ordering/quote.service'
 import { cotizarConBeneficios, type EleccionDeBeneficios } from '@/services/online-ordering/beneficios.service'
+import { resolverLlave } from '@/services/online-ordering/resolverLlave.service'
 import { cancelarDesdeSeguimiento, seguimientoPorToken } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { leerSuSalida, ofertaParaLaTienda, ofertaPublicaDeSalida } from '@/services/online-ordering/salida/oferta'
 
@@ -225,18 +226,24 @@ export async function getSalida(req: Request, res: Response) {
   }
 }
 
+/** La `Idempotency-Key` de la solicitud, o `null` si no viene o no tiene la forma de una. */
+const llaveDe = (req: Request) => {
+  const key = (req.header('Idempotency-Key') ?? '').trim()
+  return IDEMPOTENCY_KEY.test(key) ? key : null
+}
+const faltaLaLlave = (res: Response) =>
+  res.status(400).json({
+    success: false,
+    code: 'IDEMPOTENCY_KEY_REQUIRED',
+    error: 'Falta la llave de idempotencia (cabecera Idempotency-Key, de 32 a 64 caracteres).',
+  })
+
 /** POST /orders — `Idempotency-Key` obligatoria (32–64) y `expectedTotal`; 201 al crear, 200 si es una repetición. */
 export async function postOrder(req: Request, res: Response) {
   try {
     const venue = venueOf(req)
-    const key = (req.header('Idempotency-Key') ?? '').trim()
-    if (!IDEMPOTENCY_KEY.test(key)) {
-      return res.status(400).json({
-        success: false,
-        code: 'IDEMPOTENCY_KEY_REQUIRED',
-        error: 'Falta la llave de idempotencia (cabecera Idempotency-Key, de 32 a 64 caracteres).',
-      })
-    }
+    const key = llaveDe(req)
+    if (!key) return faltaLaLlave(res)
 
     const body = req.body as {
       items: any[]
@@ -314,6 +321,17 @@ export async function postOrder(req: Request, res: Response) {
     return res.status(result.replay ? 200 : 201).json({ success: true, data: result })
   } catch (error) {
     return fail(res, error, 'No se pudo crear tu pedido')
+  }
+}
+
+/** POST /orders/resolve — hz:16b4e757:D4: cómo terminó el pedido de esa `Idempotency-Key`; si no se creó, queda cerrada para siempre. */
+export async function postResolve(req: Request, res: Response) {
+  try {
+    const key = llaveDe(req)
+    if (!key) return faltaLaLlave(res)
+    return res.json({ success: true, data: await resolverLlave(venueOf(req).id, key) })
+  } catch (error) {
+    return fail(res, error, 'No se pudo comprobar tu pedido')
   }
 }
 
