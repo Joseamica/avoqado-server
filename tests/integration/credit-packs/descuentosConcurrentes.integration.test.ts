@@ -4,12 +4,13 @@
  *
  * El canje manual y el ajuste negativo validan el saldo FUERA de su transacción. Para que la carrera sea determinista,
  * una tercera transacción toma el candado de la fila del saldo, deja que las dos llamadas lean (una lectura no espera al
- * candado) y lleguen a su escritura, y sólo entonces suelta. Sin la escritura condicionada las dos escriben: saldo −1.
+ * candado) y se formen, y sólo entonces suelta. Sin la escritura condicionada las dos escriben: saldo −1.
  */
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { adjustItemBalance, redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
 import { refundCreditsForReservation } from '@/services/dashboard/creditPack.public.service'
+import { elSaldo, enFila } from './enFila'
 
 const RUN = Date.now()
 
@@ -40,30 +41,14 @@ describe('Descuentos de clases a la vez y devolución de un «No asistió» (int
   }
 
   /**
-   * Corre `llamadas` mientras otra transacción tiene la fila del saldo, y suelta cuando todas ya esperan para escribir.
-   * Se consulta desde la MISMA transacción (así bastan 3 conexiones); `pg_stat_clear_snapshot` porque Postgres congela
-   * `pg_stat_activity` dentro de una transacción.
+   * Corre `llamadas` mientras otra transacción tiene la fila del saldo, y suelta cuando todas ya esperan: la primera en su escritura y la segunda
+   * detrás de ella, en el candado por clienta y servicio (`preguntarSiEsOtro`, hz:16b4e757:D3).
    */
-  const aLaVez = async (balanceId: string, llamadas: Array<() => Promise<unknown>>) => {
-    let enCurso!: Promise<PromiseSettledResult<unknown>[]>
-    await prisma.$transaction(
-      async tx => {
-        await tx.$queryRaw`SELECT id FROM "CreditItemBalance" WHERE id = ${balanceId} FOR UPDATE`
-        enCurso = Promise.allSettled(llamadas.map(f => f()))
-        const limite = Date.now() + 10_000
-        while (Date.now() < limite) {
-          await tx.$executeRaw`SELECT pg_stat_clear_snapshot()`
-          const [{ n: esperando }] = await tx.$queryRaw<{ n: number }[]>`
-            SELECT count(*)::int AS n FROM pg_stat_activity
-            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%CreditItemBalance%'`
-          if (esperando >= llamadas.length) break
-          await new Promise(r => setTimeout(r, 50))
-        }
-      },
-      { timeout: 20_000 },
+  const aLaVez = (balanceId: string, llamadas: Array<() => Promise<unknown>>): Promise<PromiseSettledResult<unknown>[]> =>
+    enFila(
+      elSaldo(balanceId),
+      llamadas.map(f => () => Promise.allSettled([f()]).then(([r]) => r)),
     )
-    return enCurso
-  }
 
   const saldo = async (balanceId: string) =>
     (await prisma.creditItemBalance.findUniqueOrThrow({ where: { id: balanceId }, select: { remainingQuantity: true } })).remainingQuantity
