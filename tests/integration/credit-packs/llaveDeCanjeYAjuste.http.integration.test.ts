@@ -445,6 +445,16 @@ describe('Lo que enseñaba la pantalla (`expectedRemaining`)', () => {
     expect(await movimientos(id)).toBe(0)
   })
 
+  it('la repetición sola llega con el primero todavía en camino (misma llave): todos contestan lo mismo y se mueve una vez', async () => {
+    const id = await saldoNuevo(5)
+    const llave = randomUUID()
+    const respuestas = await Promise.all(Array.from({ length: 5 }, () => redimir(id, 5, llave)))
+    expect(respuestas.map(r => r.status)).toEqual([200, 200, 200, 200, 200])
+    for (const r of respuestas) expect(r.body).toEqual(respuestas[0].body)
+    expect(await quedan(id)).toBe(4)
+    expect(await movimientos(id)).toBe(1)
+  })
+
   it('«Redimir» y «Ajustar» a la vez sobre el mismo número: entra uno solo', async () => {
     const id = await saldoNuevo(5)
     const respuestas = await Promise.all([redimir(id, 5), ajustar(id, 5, -1)])
