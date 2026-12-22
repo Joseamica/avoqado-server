@@ -377,6 +377,7 @@ export interface WebhookProcessingResult {
  *   5. Inline reconcile (5s retry) scoped to the resolved venueId — if Blumon
  *      arrives before TPV finishes recording the payment, the retries cover
  *      common races (<5s). Anything slower is handled by the cron worker.
+ *      Own-engine sales are never matched here: the 30s pass links them.
  *   6. Update event row with final status + errorReason + paymentId.
  *
  * The webhook controller treats every case as 200 OK (Blumon must not retry —
@@ -629,6 +630,7 @@ export async function reconcileBlumonEvent(
  *
  * Safe to call on every Payment.create — it's a single indexed query and a
  * no-op when no pending webhook exists.
+ * Own-engine sales stay PENDING here: the 30s pass links them.
  */
 export async function reconcileWebhooksForPayment(payment: {
   id: string

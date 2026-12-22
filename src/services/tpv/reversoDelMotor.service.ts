@@ -4,7 +4,8 @@
  * `POST /api/v1/tpv/venues/:venueId/terminal-payment/attempts/:folio/reverso/resultado`. La terminal (`ReversoDelServidorHttp` de
  * `:cobropropio`) manda cómo terminó el reverso de una venta del motor; aquí se guarda UNA fila de `ProviderEventLog` por folio
  * (`motor-reverso-<folio>`, tipo `REVERSO_TERMINAL`). Es un registro, no trabajo: nace `PROCESSED` y ningún barrido la toma (todos
- * exigen `blumon-tpv-`, `angelpay-` o `send_transaction`). La lee el aviso al dueño (`avisoDelMotor.ts`).
+ * exigen `blumon-tpv-`, `angelpay-` o `send_transaction`). La leen los pasos de la vuelta de 30 s (`avisoDelMotor.ts`) para abrir o
+ * cerrar el caso de dinero de ese cobro.
  *
  *  · El clasificador es el de la terminal (`ResultadoDelReverso.deLaFila`): «REVERSADA» ⇒ `reversed`; «SIN_RESPUESTA» ⇒
  *    `reverse_unconfirmed`; otro código ⇒ `reverse_failed`; ninguno ⇒ 400.
@@ -12,7 +13,7 @@
  *  · 🔴 Lo ajeno contesta 404, nunca 403: la terminal toma el 403 como final y el 404 como «sigue pendiente».
  *  · Las respuestas van en la raíz del JSON y con las llaves EXACTAS que lee la terminal: 200 `{estado, eventLogId, attemptId}` y
  *    409 `{code: 'REVERSAL_RESULT_CONFLICT', estado}`.
- *  · Sin tool del MCP: es plomería interna de la terminal (lo ve el dueño por el aviso).
+ *  · Sin tool del MCP: es plomería interna de la terminal (se ve en su caso de dinero, en SUPERADMIN).
  */
 import { EventStatus, Prisma, ProviderType } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
@@ -70,7 +71,7 @@ export async function guardarResultadoDelReverso(e: {
   if (!e.jwtVenueId || e.jwtVenueId !== e.venueId || !e.terminalSerial) return NO_ENCONTRADO
 
   // La terminal del token, DENTRO de la sucursal de la ruta, con la misma tolerancia que el latido
-  // (`touchTerminalHeartbeat.middleware.ts`): así el latido que lee el aviso al dueño es el de esta misma fila.
+  // (`touchTerminalHeartbeat.middleware.ts`). Esa sucursal es la que lleva el caso de dinero de ese cobro.
   const serial = e.terminalSerial
   const terminal = await prisma.terminal.findFirst({
     where: {

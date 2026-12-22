@@ -2,7 +2,7 @@
  * Negocio de prueba del motor del SDK propio (S-motor-1 y S-motor-2). NO es una suite: jest sólo corre `*.test.ts`.
  *
  * La forma de producción de Blumon TPV: una terminal PAX (`AVQD-<serial>`) con su afiliación (el serial crudo en la cuenta y en la
- * configuración de pagos de la sucursal), un dueño y un gerente (los que reciben el aviso) y un cajero (la sesión de la terminal y
+ * configuración de pagos de la sucursal), un dueño, un gerente y un cajero (la sesión de la terminal y
  * de `/fast`). Los seriales salen al azar en cada corrida (`99` + 8 dígitos): nunca chocan con otra suite de la misma base. Todo lo
  * que la prueba crea se borra por su sucursal, sus folios y sus seriales.
  */
@@ -267,11 +267,11 @@ export async function crearNegocioDelMotor(etiqueta: string) {
   }
 
   /**
-   * Borra lo que dejó una prueba: avisos (también los de un serial que no es de nadie, por su folio) y sus casos de dinero, marcadores,
-   * reportes, notificaciones, cobros y cuentas.
+   * Borra lo que dejó una prueba: avisos (también los de un serial que no es de nadie, por su folio) y sus casos de dinero, reportes,
+   * notificaciones, cobros y cuentas.
    */
   const limpiarEventos = async () => {
-    const llaves = [...folios].flatMap(f => [`aviso-motor-${f}`, `aviso-motor-correccion-${f}`, `motor-reverso-${f}`])
+    const llaves = [...folios].map(f => `motor-reverso-${f}`)
     const eventos = await prisma.providerEventLog.findMany({
       where: {
         OR: [

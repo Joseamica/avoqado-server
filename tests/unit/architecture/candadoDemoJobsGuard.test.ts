@@ -29,8 +29,6 @@ const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
   'altas-a-medio-pago.job.ts': 'altas de la landing a medio pagar; un negocio demo no pasa por el alta',
   'altas-a-medias.job.ts':
     'sólo le escribe al equipo de Avoqado (los destinatarios guardados del alta, o el buzón de prueba) quién se quedó a medias; nunca a personas de un negocio',
-  'blumon-webhook-reconciliation.job.ts':
-    'avisos de Blumon TPV: el demo no tiene terminal ni cuenta de cobro (capa 1), y el aviso del motor (avisoDelMotor) exige la cuenta que la sucursal le entrega a su terminal; sólo avisa por socket y push, nunca por correo',
   'campaign-sender.job.ts': 'sólo manda lo que se publicó (bloqueado en el demo, capa 1) o encoló cumpleaños (sólo negocios ACTIVE)',
   'cash-drawer-reconciler.job.ts':
     'los avisos de caja se entregan con conNegocio(fila.venueId) en avisosDeCaja.entregar (la prueba de abajo lo exige)',

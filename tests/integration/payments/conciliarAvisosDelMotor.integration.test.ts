@@ -644,6 +644,48 @@ describe('a los 30 min, el aprobado que nada explica abre UN caso de dinero', ()
     expect(await casos(...ids)).toBe(51)
   })
 
+  it('50 más viejos con su pago o su reverso no tapan al que sí vence', async () => {
+    for (let i = 0; i < 50; i++) {
+      const folio = f.folio()
+      await f.avisoDeVenta({ reference: folio, haceMs: 29 * DIA, operationNumber: 7001 })
+      if (i % 3 === 0) await f.pago(folio)
+      else if (i % 3 === 1) await f.reporte(folio, { descripcion: 'REVERSADA' })
+      else await f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7001 })
+    }
+    const siguiente = await f.avisoDeVenta({ reference: f.folio(), haceMs: 31 * MIN })
+
+    await vuelta()
+
+    expect(await caso(siguiente.id)).not.toBeNull()
+  })
+
+  it('un aviso que truena al abrir no tapa al siguiente, y la vuelta que sigue abre el suyo', async () => {
+    const folio = f.folio()
+    const primero = await f.avisoDeVenta({ reference: folio, haceMs: 32 * MIN })
+    const segundo = await f.avisoDeVenta({ reference: f.folio(), haceMs: 31 * MIN })
+    const real = prisma.moneyAnomaly.createMany.bind(prisma.moneyAnomaly) as (a: unknown) => Promise<unknown>
+    const espia = jest.spyOn(prisma.moneyAnomaly, 'createMany').mockImplementation((async (a: { data: { stripeEventId: string }[] }) => {
+      if (a.data[0].stripeEventId === llaveDeBlumonHuerfano(primero.id)) throw new Error('se cayó la base')
+      return real(a)
+    }) as never)
+    try {
+      await vuelta()
+    } finally {
+      espia.mockRestore()
+    }
+
+    expect(await caso(primero.id)).toBeNull()
+    expect(await caso(segundo.id)).not.toBeNull()
+    expect(logger.error).toHaveBeenCalledWith(
+      '❌ [Motor] no se pudo abrir un caso',
+      expect.objectContaining({ eventLogId: primero.id, reference: `…${folio.slice(-4)}` }),
+    )
+
+    await vuelta()
+
+    expect(await caso(primero.id)).not.toBeNull()
+  })
+
   it('dos vueltas a la vez: un caso y una sola alarma', async () => {
     const aviso = await f.avisoDeVenta({ reference: f.folio(), haceMs: 31 * MIN })
     // Las dos ya eligieron el mismo aviso cuando la primera escribe: a la otra la detiene la llave única, no su lectura.
