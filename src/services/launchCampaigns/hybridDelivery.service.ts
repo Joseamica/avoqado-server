@@ -216,7 +216,25 @@ async function reconcileInvoice(
     purchase.status !== 'COMPLETED' && sub.status === 'canceled' && invoice.status === 'paid' && invoiceId === purchase.initialInvoiceId
       ? await hybridFundingReader(venueId).invoice(invoice)
       : null
-  if (leido && !leido.disputed && Number(leido.refunded) > 0 && new Prisma.Decimal(leido.refunded).gte(leido.funded)) {
+  const devueltaEntera = ({ disputed, refunded, funded }: NonNullable<typeof leido>) =>
+    !disputed && new Prisma.Decimal(refunded).gte(funded)
+  // Antes de cerrar: si Stripe también le cobró una renovación, ese dinero sigue en Avoqado y al cerrar nadie lo miraría. Queda abierta, con
+  // un caso que nombra ESA factura; si una renovación sí se entregó, tampoco se cierra: su plan corre.
+  // ponytail: sólo se mira la última factura; otra renovación cobrada antes que ella serían dos meses con el caso de 3 días sin atender.
+  const quedaOtroCobro = async () => {
+    const ultima = idOf(sub.latest_invoice)
+    if (!ultima || ultima === invoiceId) return false
+    if (purchase.contracts.some(contract => contract.paidThrough)) return true
+    const factura = await stripe.invoices.retrieve(ultima, {}, STRIPE_DENTRO_DEL_CANDADO)
+    if (factura.status !== 'paid') return false
+    const dinero = await hybridFundingReader(venueId).invoice(factura)
+    if (devueltaEntera(dinero)) return false
+    await abrirCasos(prisma, [
+      casoDeFacturaSinEntregar({ venueId, compra: purchaseId, suscripcion: sub.id, factura: ultima }, new Prisma.Decimal(dinero.funded)),
+    ])
+    return true
+  }
+  if (leido && Number(leido.refunded) > 0 && devueltaEntera(leido) && !(await quedaOtroCobro())) {
     await assertLive()
     await ajustarElEquipo()
     const { cerrarIntentoEnLaBase } = await import('./hybridLifecycle.service')

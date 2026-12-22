@@ -2440,6 +2440,89 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       expect(await prisma.staffVenue.count({ where: { venueId, deactivatedBySeatCap: true } })).toBeGreaterThan(0)
     }, 60_000)
 
+    const casos = (venueId: string) =>
+      prisma.moneyAnomaly.findMany({ where: { venueId }, select: { category: true, stripeEventId: true, amount: true }, take: 5 })
+    const casoDe = (llave: string) => ({
+      category: 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR',
+      stripeEventId: llave,
+      amount: new Prisma.Decimal('578.84'),
+    })
+
+    // La entrega falló un mes y Stripe cobró la renovación: devolver sólo la primera dejaba ese dinero en Avoqado sin nadie que lo mirara.
+    describe('si Stripe también le cobró una renovación', () => {
+      /** La renovación de esa compra, como la deja Stripe: la última factura de su suscripción. */
+      const renovar = ({ factura, sub }: Compra, status = 'paid') => {
+        const key = unico('st').replace(/-/g, '')
+        const [linea] = factura.lines.data
+        const { end } = linea.period
+        const [pago] = payments.get(factura.id)!
+        const renovacion = {
+          ...factura,
+          id: `in_${key}`,
+          status,
+          lines: { has_more: false, data: [{ ...linea, id: `il_${key}`, period: { start: end, end: end + 30 * 86400 } }] },
+        }
+        const cargo = { ...pago.payment.charge, id: `ch_${key}`, amount_refunded: 0 }
+        invoices.set(renovacion.id, renovacion)
+        payments.set(renovacion.id, status === 'paid' ? [{ ...pago, payment: { ...pago.payment, charge: cargo } }] : [])
+        sub.latest_invoice = renovacion
+        return { factura: renovacion, cargo }
+      }
+
+      it('sigue abierta y ese dinero queda en UN caso con su factura; al devolverla también, termina', async () => {
+        const { venueId } = await conCliente()
+        const compra = await comprar(venueId, BASICO_P6)
+        const renovacion = renovar(compra)
+        devolver(compra)
+        cancelada(compra)
+        for (let vuelta = 0; vuelta < 2; vuelta++) {
+          await expect(reconcileHybridPurchase(venueId, compra.id)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+          expect(await estadoDe(compra.id)).toBe('PAID')
+          expect(await casos(venueId)).toEqual([casoDe(`factura-pagada-sin-entregar:${renovacion.factura.id}`)])
+        }
+        expect(await cierres(compra.id)).toEqual([])
+
+        // La mitad no alcanza.
+        renovacion.cargo.amount_refunded = 20_000
+        await reconcileHybridPurchase(venueId, compra.id)
+        expect(await estadoDe(compra.id)).toBe('PAID')
+
+        // Entera: el aviso de esa devolución guarda su periodo, sellado, que nunca le dio nada.
+        renovacion.cargo.amount_refunded = renovacion.cargo.amount
+        await reconcileHybridInvoice(venueId, compra.id, renovacion.factura.id)
+        await expect(reconcileHybridPurchase(venueId, compra.id)).resolves.toEqual({ status: 'CANCELLED' })
+        expect(await cierres(compra.id)).toEqual(CERRADA)
+        expect(await casos(venueId)).toHaveLength(1)
+      }, 60_000)
+
+      it('la renovación no se pagó: no queda dinero, y termina', async () => {
+        const { venueId } = await conCliente()
+        const compra = await comprar(venueId, BASICO_P6)
+        renovar(compra, 'open')
+        devolver(compra)
+        cancelada(compra)
+        await expect(reconcileHybridPurchase(venueId, compra.id)).resolves.toEqual({ status: 'CANCELLED' })
+        expect(await casos(venueId)).toEqual([])
+      }, 60_000)
+
+      it('la renovación sí se entregó: no se cierra por aquí, conserva su plan y no hay caso', async () => {
+        const { venueId } = await conCliente()
+        const compra = await comprar(venueId, BASICO_P6)
+        const renovacion = renovar(compra)
+        await expect(reconcileHybridInvoice(venueId, compra.id, renovacion.factura.id)).resolves.toMatchObject({ status: 'ACTIVE' })
+        devolver(compra)
+        cancelada(compra)
+        await expect(reconcileHybridPurchase(venueId, compra.id)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+        expect(await estadoDe(compra.id)).toBe('PAID')
+        const contrato = await contratoDe(compra.id)
+        expect(contrato.endedAt).toBeNull()
+        const suyas = await concesiones(contrato.id)
+        expect(suyas.length).toBeGreaterThan(0)
+        expect(suyas.every(g => !g.revokedAt)).toBe(true)
+        expect(await casos(venueId)).toEqual([])
+      }, 60_000)
+    })
+
     // «El pago ya fue confirmado» protege el dinero que Avoqado tiene. La única excepción es la compra devuelta, y nunca una entregada.
     it.each(['PAID', 'DELIVERING', 'COMPLETED'] as const)('el candado de una compra %s', async status => {
       const { venueId } = await conCliente()
