@@ -69,6 +69,7 @@ import { DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { TIPO_CIERRE_DE_LLAVE } from '../giftCards/giftCardPayKey'
 import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
+import { horaDeLaVenta } from './precioQueVioElCliente'
 import { esLlaveDeRonda, llavesDeLaRonda, rondaDeLaLlave, rondaSegura } from './llaveDeRonda'
 import {
   CARGO_CON_ABONO_REPETIDO,
@@ -1719,7 +1720,11 @@ async function applyAddItems(
   const conPromocion = items.filter(it => it.promotionRef)
   const normales = items.filter(it => !it.promotionRef)
 
-  const soldAt = clampSoldAt(intent.createdAtLocal ?? (intent.payload.createdAtLocal as string | number | undefined), new Date())
+  const createdAtLocal = intent.createdAtLocal ?? (intent.payload.createdAtLocal as string | number | undefined)
+  const soldAt = clampSoldAt(createdAtLocal, new Date())
+  // «Se cobra el precio que vio el cliente» (hz:nube0000:na04be1d): con la hora en que se tomó la ronda, no la de su llegada.
+  const llegada = llegadaDeLaPeticion()
+  const precioMostrado = { horaDeLaVenta: horaDeLaVenta({ isOfflineReplay: true, createdAtLocal }, llegada), llegada, staffId }
   if (conPromocion.length > 0) {
     // Mismo candado que la ruta online del catálogo: el reducer gatea POR
     // INTENT, igual que el resto (regla offline-first del repo).
@@ -1778,6 +1783,7 @@ async function applyAddItems(
       itemsWithKey,
       combos,
       soldAt,
+      precioMostrado,
       dejarHuella,
     })
   }
@@ -1803,6 +1809,7 @@ async function applyAddItems(
       // productos; agregarlo al reproducir dejaba «Por pagar» en una mesa ya cobrada (como Square: lo cobrado sin red manda). El
       // cargo viejo que esto conserva en una ronda durante un cobro queda como en develop (deuda conocida del cargo automático).
       // La réplica que no trae nada nuevo la reconoce el escritor, con la cuenta bloqueada (Codex r13).
+      { precioMostrado },
     )
   } catch (error) {
     // La cuenta se canceló o se juntó en otra (también entre la lectura de arriba y la transacción): hz:ad478f92:D2.
@@ -1813,7 +1820,12 @@ async function applyAddItems(
   return {
     id: intent.id,
     status: 'ACKED',
-    result: { orderId, version: (updated as any).version ?? current.version + 1, total: Number((updated as any).total ?? 0) },
+    result: {
+      orderId,
+      version: (updated as any).version ?? current.version + 1,
+      total: Number((updated as any).total ?? 0),
+      ...(updated.priceChanges ? { priceChanges: updated.priceChanges } : {}),
+    },
   }
 }
 
@@ -2063,6 +2075,7 @@ async function aplicarRondaTardia(p: {
   itemsWithKey: any[]
   combos: any[]
   soldAt: Date
+  precioMostrado: { horaDeLaVenta: Date; llegada: Date; staffId: string }
   dejarHuella?: DejarHuella
 }): Promise<SyncIntentAck> {
   const { venueId, staffId, intent, original } = p
@@ -2123,12 +2136,14 @@ async function aplicarRondaTardia(p: {
     true,
     p.dejarHuella ? (tx, ronda) => p.dejarHuella!(tx, { ...ronda, cuentaOriginal: original.id }) : undefined,
     p.combos.length > 0 ? p.soldAt : undefined,
+    { precioMostrado: p.precioMostrado },
   )
   return {
     id: intent.id,
     status: 'ACKED',
     result: {
       ...pedida,
+      ...(updated.priceChanges ? { priceChanges: updated.priceChanges } : {}),
       cuentaAparte: {
         orderId: aparte.orderId,
         orderNumber: (updated as any).orderNumber ?? null,

@@ -303,14 +303,12 @@ import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import {
   CODIGO_PRECIO_CAMBIADO,
   cambiosDeOrdenExistente,
-  clasificarLinea,
+  decidirPrecios,
   horaDeLaVenta,
-  precioDeExtraMostrado,
   precioMostradoValido,
-  preciosDeExtrasQueFueronVigentes,
-  preciosQueFueronVigentes,
-  ventanaDeLaLinea,
+  rastroDePreciosRespetados,
   type CambioDePrecio,
+  type PrecioRespetado,
 } from './precioQueVioElCliente'
 import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
@@ -1745,86 +1743,17 @@ export async function buildOrderItemsData(
     throw sinAprobacionDelDescuento()
   }
 
-  // «Se cobra el precio que vio el cliente» (`precioQueVioElCliente.ts`): el precio de cada línea es el de la base, salvo
-  // que la tablet haya mostrado uno MENOR que fue real en su ventana. Cada línea se decide sola (el mismo producto puede
-  // venir dos veces con precios distintos), y cada extra de la línea también. Sin activación, `precioDeLinea` es
-  // `product.price`, los extras su `price`, y nada más cambia.
-  const precioDeLinea: Prisma.Decimal[] = productInputs.map(item => products.find(p => p.id === item.productId)!.price)
-  // Los extras respetados de cada línea, por `modifierId`; los demás se cobran a su precio de hoy.
-  const precioDeExtra: Array<Map<string, Prisma.Decimal>> = productInputs.map(() => new Map())
-  const respetadas = new Set<number>()
-  const cambiosDePrecio: CambioDePrecio[] = []
-  if (precioMostrado) {
-    const { horaDeLaVenta, llegada } = precioMostrado
-    // Cada precio a decidir: el del producto (`modifierId` null) y, si la línea trae `catalogAt`, el de cada extra suyo.
-    const precios = productInputs.flatMap((item, k) => {
-      const catalogAt = typeof item.catalogAt === 'string' ? new Date(item.catalogAt) : null
-      const precio = (modifierId: string | null, actual: Prisma.Decimal, mostradoCents: number | null) => {
-        const actualCents = Math.round(Number(actual) * 100)
-        const veredicto = clasificarLinea({ actualCents, mostradoCents, catalogAt, horaDeLaVenta, llegada })
-        return { k, item, modifierId, mostradoCents, catalogAt, actualCents, veredicto }
-      }
-      const extras = catalogAt
-        ? [...new Set(Array.isArray(item.modifierIds) ? item.modifierIds : [])].flatMap(id => {
-            const extra = modifiers.find(m => m.id === id)
-            return extra ? [precio(id, extra.price, precioDeExtraMostrado(item.displayedModifierPrices, id))] : []
-          })
-        : []
-      return [precio(null, precioDeLinea[k], precioMostradoValido(item.displayedUnitPrice)), ...extras]
+  // «Se cobra el precio que vio el cliente» (`decidirPrecios`): el precio de cada línea es el de la base, salvo que la tablet haya
+  // mostrado uno MENOR que fue real en su ventana; cada extra de la línea, igual. Sin activación, `precios` es `null`: cada línea va a
+  // `product.price`, los extras a su `price`, y nada más cambia.
+  const precios = precioMostrado ? await decidirPrecios(venueId, productInputs, { products, modifiers }, precioMostrado, cliente) : null
+  const cambiosDePrecio: CambioDePrecio[] = precios?.cambios ?? []
+  // En línea el cajero todavía no cobra: se le dice el total nuevo antes de tomar el dinero. Desde la cola, nunca.
+  if (precioMostrado?.rechazarSiNoSeReconoce && precios?.sinReconocer) {
+    throw new ConflictError('El precio de algunos productos cambió. Revisa el total antes de cobrar.', CODIGO_PRECIO_CAMBIADO, {
+      priceChanges: cambiosDePrecio,
     })
-    const buscar = precios.filter(l => l.veredicto === 'BUSCAR')
-    const deProducto = buscar.filter(l => l.modifierId === null)
-    const deExtra = buscar.filter(l => l.modifierId !== null)
-    const ventana = (l: (typeof buscar)[number]) => ({
-      mostradoCents: l.mostradoCents!,
-      ...ventanaDeLaLinea(l.catalogAt!, horaDeLaVenta, llegada),
-    })
-    const vigentesDeProducto = deProducto.length
-      ? await preciosQueFueronVigentes(
-          venueId,
-          deProducto.map(l => ({ productId: l.item.productId, ...ventana(l) })),
-          cliente,
-        )
-      : []
-    const vigentesDeExtra = deExtra.length
-      ? await preciosDeExtrasQueFueronVigentes(
-          venueId,
-          deExtra.map(l => ({ modifierId: l.modifierId!, ...ventana(l) })),
-          cliente,
-        )
-      : []
-    const respetados = new Set([...deProducto.filter((_, j) => vigentesDeProducto[j]), ...deExtra.filter((_, j) => vigentesDeExtra[j])])
-    for (const l of respetados) {
-      const mostrado = new Prisma.Decimal(l.mostradoCents!).div(100)
-      if (l.modifierId !== null) precioDeExtra[l.k].set(l.modifierId, mostrado)
-      else {
-        respetadas.add(l.k)
-        precioDeLinea[l.k] = mostrado
-      }
-    }
-    let sinReconocer = false
-    for (const l of precios) {
-      if (l.mostradoCents === null || l.mostradoCents === l.actualCents || respetados.has(l)) continue
-      // Bajó ⇒ se cobra el actual y sólo se avisa. Subió sin reconocerse ⇒ el actual, y en línea se rechaza.
-      if (l.veredicto !== 'BAJO') sinReconocer = true
-      cambiosDePrecio.push({
-        externalId: typeof l.item.externalId === 'string' ? l.item.externalId : null,
-        productId: l.item.productId,
-        productName: products.find(p => p.id === l.item.productId)!.name,
-        ...(l.modifierId !== null ? { modifierId: l.modifierId } : {}),
-        catalogAt: typeof l.item.catalogAt === 'string' ? l.item.catalogAt : null,
-        displayedUnitPriceCents: l.mostradoCents,
-        unitPriceCents: l.actualCents,
-      })
-    }
-    // En línea el cajero todavía no cobra: se le dice el total nuevo antes de tomar el dinero. Desde la cola, nunca.
-    if (precioMostrado.rechazarSiNoSeReconoce && sinReconocer) {
-      throw new ConflictError('El precio de algunos productos cambió. Revisa el total antes de cobrar.', CODIGO_PRECIO_CAMBIADO, {
-        priceChanges: cambiosDePrecio,
-      })
-    }
   }
-  const preciosRespetados: PrecioRespetado[] = []
 
   // Calculate totals and prepare items data.
   // NOTE: Prices are treated as tax-inclusive (Mexico: IVA is already in price).
@@ -1840,7 +1769,8 @@ export async function buildOrderItemsData(
     const notasDelRenglon = notasDeLasPartes(item.modifierNotes, itemModifierIds)
 
     // Calculate modifier total — cada extra a su precio decidido (el que vio el cliente, si se respetó).
-    const precioDelExtra = (modifierId: string) => precioDeExtra[k].get(modifierId) ?? modifiers.find(m => m.id === modifierId)?.price
+    const decidido = precios?.decididas[k]
+    const precioDelExtra = (modifierId: string) => decidido?.extras.get(modifierId) ?? modifiers.find(m => m.id === modifierId)?.price
     const modifierTotal = itemModifierIds.reduce((sum, modifierId) => {
       const precio = precioDelExtra(modifierId)
       return sum + (precio ? Number(precio) : 0)
@@ -1875,37 +1805,10 @@ export async function buildOrderItemsData(
     // Weighted: base = la cuenta de las apps, round(kg × centavos/kg), + modifiers (quantity is 1); iOS < 1.15.2 y la TPV,
     // la vieja (`importePorPesoDeLaPeticionCents`).
     // El precio es el de la LÍNEA (el respetado o el de la base); peso, extras y descuento de línea no cambian.
-    const precio = precioDeLinea[k]
+    const precio = decidido?.producto ?? product.price
     const lineBase = product.soldByWeight
       ? importePorPesoDeLaPeticionCents(Number(precio), weightKg!) / 100
       : Number(precio) * item.quantity
-    if (respetadas.has(k)) {
-      preciosRespetados.push({
-        externalId: typeof item.externalId === 'string' ? item.externalId : null,
-        productId: product.id,
-        producto: product.name,
-        cantidad: item.quantity,
-        pesoKg: product.soldByWeight ? weightKg : null,
-        precioRespetado: Number(precio),
-        precioActual: Number(product.price),
-        horaDelCatalogo: new Date(item.catalogAt!).toISOString(),
-      })
-    }
-    for (const [modifierId, precioRespetado] of precioDeExtra[k]) {
-      const extra = modifiers.find(m => m.id === modifierId)!
-      preciosRespetados.push({
-        externalId: typeof item.externalId === 'string' ? item.externalId : null,
-        productId: product.id,
-        producto: product.name,
-        modifierId,
-        extra: extra.name,
-        cantidad: item.quantity * itemModifierIds.filter(id => id === modifierId).length,
-        pesoKg: null,
-        precioRespetado: Number(precioRespetado),
-        precioActual: Number(extra.price),
-        horaDelCatalogo: new Date(item.catalogAt!).toISOString(),
-      })
-    }
     const itemTotal = lineBase + modifierTotal * item.quantity
     subtotal += itemTotal
 
@@ -1991,6 +1894,8 @@ export async function buildOrderItemsData(
     }
   })
 
+  const preciosRespetados = precios ? rastroDePreciosRespetados(productInputs, precios.decididas, { products, modifiers }) : []
+
   // Custom line items ("Otro importe"): no productId, client-provided name + unitPrice (cents).
   const customItemsData = customInputs.map(item => {
     const unitPrice = (item.unitPrice ?? 0) / 100 // cents -> decimal
@@ -2065,23 +1970,6 @@ export interface RenglonDistinto {
 
 function roundPesos(value: number): number {
   return Math.round(value * 100) / 100
-}
-
-/**
- * Una línea (o un extra de ella, con `modifierId`) cobrada al precio MENOR que vio el cliente (rastro
- * `ORDER_PREVIOUS_PRICE_HONORED`). Dinero en pesos; en un extra, por unidad del extra y `cantidad` = las que se cobraron.
- */
-export type PrecioRespetado = {
-  externalId: string | null
-  productId: string
-  producto: string
-  modifierId?: string
-  extra?: string
-  cantidad: number
-  pesoKg: number | null
-  precioRespetado: number
-  precioActual: number
-  horaDelCatalogo: string
 }
 
 /** Enums del body validados ANTES de tocar la DB (la creación de mostrador y `pay-new-order`). */
