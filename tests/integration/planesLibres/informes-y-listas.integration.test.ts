@@ -239,7 +239,10 @@ describe('anuncios a «Gratis»', () => {
       (compra): Caso => [`compra ${compra}`, false, { foto: {}, compra }],
     ),
     ...['QUOTED', 'CANCELLED', 'EXPIRED', 'COMPLETED'].map((compra): Caso => [`compra ${compra}`, true, { foto: {}, compra }]),
-    ['clásica en Gratis, con una compra de hoy sin terminar', true, { compra: 'PAYMENT_PENDING' }],
+    // La marca se escribe después de que Stripe creó el cobro: la compra se pregunta también sin ella.
+    ['clásica en Gratis, con una compra de hoy sin terminar', false, { compra: 'PAYMENT_PENDING' }],
+    ['sin la marca, compra PROVISIONING', false, { compra: 'PROVISIONING' }],
+    ['sin la marca, compra EXPIRED', true, { compra: 'EXPIRED' }],
   ]
 
   it('🔴 sólo a quien no usa, no pagó ni se le cobra un plan nuevo; y las dos formas de la condición dicen lo mismo', async () => {

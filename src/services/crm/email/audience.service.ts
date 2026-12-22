@@ -132,10 +132,10 @@ function filtrosDeNegocio(segmento: { giros?: string[]; ciudades?: string[] }): 
 const NO_OCULTA = Prisma.sql`NOT EXISTS (SELECT 1 FROM "CrmHiddenClient" h WHERE h."organizationId" = o."id")`
 
 /**
- * `planes` con la regla clásica de «Clientes» (`planVigenteSql`): GRATIS es no tener ninguno vigente. Con contratos nuevos (Planes
- * libres B4) manda la foto vigente de la sucursal, como en la celda: si trae `nivel`, a PRO o PREMIUM entra sólo por ése; si no trae,
- * decide la regla clásica. A GRATIS entra además sólo si dice que no usa, no ha pagado ni se le cobra ninguno nuevo. Sin foto vigente
- * no se sabe, y no entra a ninguno.
+ * `planes` con la regla clásica de «Clientes» (`planVigenteSql`): GRATIS es no tener ninguno vigente ni una compra sin terminar. Con
+ * contratos nuevos (Planes libres B4) manda la foto vigente de la sucursal, como en la celda: si trae `nivel`, a PRO o PREMIUM entra
+ * sólo por ése; si no trae, decide la regla clásica. A GRATIS entra además sólo si dice que no usa, no ha pagado ni se le cobra ninguno
+ * nuevo. Sin foto vigente no se sabe, y no entra a ninguno.
  */
 function filtroDePlanes(planes: Array<'GRATIS' | PaidPlan>, ahora: Date): Prisma.Sql {
   const mandaLoClasico = Prisma.sql`(NOT v."conContratosNuevos" OR ${conFotoSql(ahora, Prisma.sql`fp."nivel" IS NULL`)})`
