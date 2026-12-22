@@ -185,6 +185,20 @@ describe('Descuentos de clases a la vez y devolución de un «No asistió» (int
     expect(await prisma.creditTransaction.count({ where: { creditItemBalanceId: balanceId, type: 'ADJUST' } })).toBe(2)
   })
 
+  it('hz:b32ef103:D3: ajustar un renglón a 0 no agota la compra si otro renglón todavía tiene saldo', async () => {
+    const balanceId = await saldoConUnaClase()
+    const { creditPackPurchaseId } = await prisma.creditItemBalance.findUniqueOrThrow({ where: { id: balanceId } })
+    const otro = await prisma.creditItemBalance.create({
+      data: { creditPackPurchaseId, productId: yoga.id, originalQuantity: 1, remainingQuantity: 1 },
+    })
+    const estado = async () => (await prisma.creditPackPurchase.findUniqueOrThrow({ where: { id: creditPackPurchaseId } })).status
+
+    await adjustItemBalance(venueId!, balanceId, -1, 'Corrección', staffVenueId)
+    expect(await estado()).toBe('ACTIVE')
+    await adjustItemBalance(venueId!, otro.id, -1, 'Corrección', staffVenueId)
+    expect(await estado()).toBe('EXHAUSTED')
+  })
+
   it('la devolución de un «No asistió» no escribe si la reserva ya es CHECKED_IN, y sí cuando sigue en NO_SHOW', async () => {
     const balanceId = await saldoConUnaClase()
     const startsAt = new Date(Date.now() - 3_600_000)
