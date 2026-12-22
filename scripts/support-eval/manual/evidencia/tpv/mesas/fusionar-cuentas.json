@@ -84,12 +84,27 @@
     {
       "ruta": "Problema: las dos cuentas traen descuentos o cargos distintos",
       "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
-      "linea": 180
+      "linea": 189
     },
     {
       "ruta": "Problema: la cuenta origen trae un descuento",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 6268
+      "linea": 6257
+    },
+    {
+      "ruta": "Problema: si después de quitarlo en una vuelve a salir, la otra cuenta trae uno que ésta no tiene",
+      "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
+      "linea": 159
+    },
+    {
+      "ruta": "Problema: la app enseña «Quitar» si el SERVIDOR no manda el cobro por servicio como automático",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
+      "linea": 544
+    },
+    {
+      "ruta": "Problema: el SERVIDOR sólo dice «automático» (que la app no deja quitar) si la cuenta no se ha separado",
+      "archivo": "avoqado-server/src/services/shared/cargoPorRenglones.ts",
+      "linea": 29
     }
   ],
   "aparato": {

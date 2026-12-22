@@ -6969,6 +6969,10 @@
         "sourceRef": "eae03a684d6b06530c6bc188fce4acfc5a286202"
       },
       {
+        "pagina": "android/mesas/mover-o-unir-cuentas",
+        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
       },
@@ -7011,6 +7015,10 @@
       {
         "pagina": "windows/mesas/cliente-y-comensales-de-la-mesa",
         "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+      },
+      {
+        "pagina": "windows/mesas/mover-o-unir-cuentas",
+        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -8643,6 +8651,24 @@
       {
         "pagina": "windows/reservas/atender-una-cita",
         "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
+      }
+    ],
+    "avoqado-android:avoqado-server/src/services/shared/cargoPorRenglones.ts": [
+      {
+        "pagina": "android/mesas/mover-o-unir-cuentas",
+        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "android/mesas/separar-en-otra-cuenta",
+        "sourceRef": "d0a3aacba8f022206d71312a9ad67e9257b56d4a"
+      },
+      {
+        "pagina": "windows/mesas/mover-o-unir-cuentas",
+        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/mesas/separar-en-otra-cuenta",
+        "sourceRef": "d0a3aacba8f022206d71312a9ad67e9257b56d4a"
       }
     ],
     "avoqado-android:avoqado-server/src/services/shared/cuentaConAbono.ts": [
@@ -10609,6 +10635,10 @@
         "sourceRef": "744f19298bfe21ef345db77a6e1aa4a40ba0558e"
       },
       {
+        "pagina": "tpv/mesas/fusionar-cuentas",
+        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+      },
+      {
         "pagina": "tpv/mesas/separar-cuenta",
         "sourceRef": "4feb2a8faba07d4bac47e18b3eb0e71087ab11be"
       }
@@ -11001,6 +11031,20 @@
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
         "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
+      }
+    ],
+    "avoqado-tpv:avoqado-server/src/services/shared/cargoPorRenglones.ts": [
+      {
+        "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
+        "sourceRef": "744f19298bfe21ef345db77a6e1aa4a40ba0558e"
+      },
+      {
+        "pagina": "tpv/mesas/fusionar-cuentas",
+        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+      },
+      {
+        "pagina": "tpv/mesas/separar-cuenta",
+        "sourceRef": "4feb2a8faba07d4bac47e18b3eb0e71087ab11be"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/shared/cuentaConAbono.ts": [

@@ -376,7 +376,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/mover-o-unir-cuentas": {
-      "sha256": "46d5972237c260322c8e30322d4ef4fd10018557b1f7220dddf4b39c7a7d04e6",
+      "sha256": "622a0d3b734332431db5c9d88555c9c3f17542677b351c6abbdf44fbc59efefb",
       "requiredPermissions": [
         "tables:read"
       ],
@@ -393,7 +393,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/separar-en-otra-cuenta": {
-      "sha256": "8f68bbf6f22abbcd2b74bca7e1c63852673e4536f40e995bb705ed4ded506287",
+      "sha256": "fea1a141f098f045692014ca12805c17f242506e30636266e6882b0beb9507f9",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -1635,7 +1635,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "d96e9622bdb7eaeddd0c480585d722626933d1e238e207d662e7d062ee945170",
+      "sha256": "9565c25d41d345a6fc4b459bb20ed622acee6d9f1bf294749be7a64637788be3",
       "requiredPermissions": [
         "discounts:apply"
       ],
@@ -1643,7 +1643,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/fusionar-cuentas": {
-      "sha256": "ff3226bbdad0ff9b02cdf389ac7d2617ac461135df73cf28c55b5a7b908ebab4",
+      "sha256": "7f3b911ef1335e769540fa45c0f2d13ef39923b0d10a0577e1cd5f715d596f13",
       "requiredPermissions": [
         "orders:merge"
       ],
@@ -1667,7 +1667,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/separar-cuenta": {
-      "sha256": "cab4cd9692f2259a39d2d9709509f41e0706b791029e6aa4ef80608018c108d3",
+      "sha256": "bb82227afc1c0b1c9d8383021cee737601a67564b1c780e26692871f41a079c4",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -2098,7 +2098,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/mover-o-unir-cuentas": {
-      "sha256": "3c921d57321e1ed1b9d1774859f12d6ba4e53d3a5bc94b5b447ef0414fe02dc2",
+      "sha256": "af56bbb81e97ff3c04c0422d2bfbb44a56397c3187fbf514a51f06be8123b6f7",
       "requiredPermissions": [
         "tables:read"
       ],
@@ -2115,7 +2115,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/separar-en-otra-cuenta": {
-      "sha256": "2dddde71554e5c2418cd9ea9fedd6178772f3b24fee2358ab922ad953c928e34",
+      "sha256": "605f633e938f75201f4ef586240c5a536eb2b5c5471d32dc6ac0fcc9d951538f",
       "requiredPermissions": [
         "orders:update"
       ],

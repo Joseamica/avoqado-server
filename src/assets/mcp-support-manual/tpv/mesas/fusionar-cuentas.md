@@ -32,5 +32,5 @@ Abre la cuenta que se queda: en *Mesas*, toca esa mesa y luego *Ver cuenta*.
 
 - «No hay otras mesas con cuenta abierta ahora mismo.»: no hay otra cuenta que juntar.
 - «No se pudo verificar qué otras cuentas están abiertas — revisa tu conexión.»: revisa el internet y toca *Reintentar*.
-- «Las dos cuentas tienen descuentos o cargos distintos: quita uno antes de juntarlas.»: abre una de las dos, toca *Pagar* y luego *Quitar* junto a su descuento o cargo; junta las cuentas y vuelve a ponerlo. Un cobro por servicio automático no trae *Quitar*: cobra esas cuentas por separado.
+- «Las dos cuentas tienen descuentos o cargos distintos: quita uno o cóbralas por separado.»: abre una de las dos, toca *Pagar* y luego *Quitar* junto a su descuento o cargo; junta las cuentas y vuelve a ponerlo. Si vuelve a salir, quítalo también en la otra. Un cobro por servicio automático no trae *Quitar*, salvo en una cuenta que ya se separó: si no lo trae, cobra esas cuentas por separado.
 - «Quita los descuentos (o la recompensa) de la cuenta origen antes de fusionarla: su monto se calculó sobre esa cuenta.»: la cuenta origen es la de la mesa que eliges. Ábrela, toca *Pagar* y luego *Quitar* junto a él; junta las cuentas y vuelve a ponerlo (una recompensa, desde el POS).

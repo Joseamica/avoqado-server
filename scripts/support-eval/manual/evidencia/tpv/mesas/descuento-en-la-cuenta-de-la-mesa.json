@@ -172,6 +172,16 @@
       "ruta": "Fijo o cortesía automáticos de toda la cuenta: a lo más lo que les queda a los demás productos, sin el combo (hz:6bbbf4a8:D2)",
       "archivo": "avoqado-server/src/services/dashboard/discountEngine.service.ts",
       "linea": 1094
+    },
+    {
+      "ruta": "El cargo por servicio automático: la app enseña «Quitar» si el SERVIDOR no lo manda como automático",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
+      "linea": 833
+    },
+    {
+      "ruta": "El cargo por servicio automático: el SERVIDOR sólo dice «automático» (que la app no deja quitar) si la cuenta no se ha separado",
+      "archivo": "avoqado-server/src/services/shared/cargoPorRenglones.ts",
+      "linea": 29
     }
   ],
   "aparato": {
@@ -189,7 +199,7 @@
     "filasCreadas": [
       "av-db-25: mesas de prueba con el descuento FULLTEST-D2 Bebidas 20% (categoría) y uno de toda la cuenta; cuentas canceladas y descuento borrado al terminar; sin cobro con tarjeta"
     ],
-    "nota": "8-dic (D2), con el APK de f8d33b15: Mesas › mesa › Pagar › «+ Agregar descuento» › FULLTEST-D2 Bebidas 20% con el WiFi apagado y dos toques: la hoja se cierra, abajo sale «Sin conexión: no pudimos confirmar el descuento. Cuando la cuenta se sincronice, revisa el total…» hasta «Entendido», se encola uno solo y Efectivo queda frenado («Falta confirmar el último cambio…»). Con red, en ~13 s: el SERVIDOR lo rechaza, la mesa se libera ($30 sin descuento) y sale en «Acciones rechazadas» con «El descuento no estaba en la cuenta…». Los demás casos se midieron ese mismo día con el APK anterior del mismo arreglo (47e0679a, b7f6a5c2…, fotos 17–51 de la misma carpeta): SERVIDOR colgado (aviso a los ~29 s, mismo final), respuesta perdida (el SERVIDOR sí lo aplicó; el reenvío contesta «ya está», un solo descuento), red lenta (3 s ± 1 s: «Descuento aplicado» a los ~13 s, sin aviso falso) y descuento de toda la cuenta sin red («guardado», se aplica al volver). La evidencia anterior (26-nov, D51: cortesía en gris y gerente) sigue en docs/audit/2026-11-25-defectos-lealtad-referidos/d51/pax/."
+    "nota": "8-dic (D2), con el APK de f8d33b15: Mesas › mesa › Pagar › «+ Agregar descuento» › FULLTEST-D2 Bebidas 20% con el WiFi apagado y dos toques: la hoja se cierra, abajo sale «Sin conexión: no pudimos confirmar el descuento. Cuando la cuenta se sincronice, revisa el total…» hasta «Entendido», se encola uno solo y Efectivo queda frenado («Falta confirmar el último cambio…»). Con red, en ~13 s: el SERVIDOR lo rechaza, la mesa se libera ($30 sin descuento) y sale en «Acciones rechazadas» con «El descuento no estaba en la cuenta…». Los demás casos se midieron ese mismo día con el APK anterior del mismo arreglo (47e0679a, b7f6a5c2…, fotos 17–51 de la misma carpeta): SERVIDOR colgado (aviso a los ~29 s, mismo final), respuesta perdida (el SERVIDOR sí lo aplicó; el reenvío contesta «ya está», un solo descuento), red lenta (3 s ± 1 s: «Descuento aplicado» a los ~13 s, sin aviso falso) y descuento de toda la cuenta sin red («guardado», se aplica al volver). La evidencia anterior (26-nov, D51: cortesía en gris y gerente) sigue en docs/audit/2026-11-25-defectos-lealtad-referidos/d51/pax/. Quitar el cobro por servicio automático de una cuenta ya separada no se probó en un aparato: sólo con las pruebas del SERVIDOR (hz:cf2c4372:D4)."
   },
   "codex": {
     "lote": 4,

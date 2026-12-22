@@ -218,12 +218,12 @@
     {
       "ruta": "Problema: con pago parcial (PARTIAL) separar se rechaza aunque el cobro se haya devuelto",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5621
+      "linea": 5608
     },
     {
       "ruta": "Con descuento: qué descuentos se parten por producto (de toda la cuenta) y cuáles no",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5866
+      "linea": 5852
     },
     {
       "ruta": "Problema: el texto de quitar los descuentos",
@@ -233,19 +233,34 @@
     {
       "ruta": "Problema: un cobro por servicio puesto a mano se quita antes",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5645
+      "linea": 5632
     },
     {
       "ruta": "Problema: una promoción se mueve completa",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5677
+      "linea": 5663
+    },
+    {
+      "ruta": "Con cobro por servicio: la app enseña «Quitar» si el SERVIDOR no lo manda como automático",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 3842
+    },
+    {
+      "ruta": "Con cobro por servicio: el SERVIDOR sólo dice «automático» (que la app no deja quitar) si la cuenta no se ha separado",
+      "archivo": "avoqado-server/src/services/shared/cargoPorRenglones.ts",
+      "linea": 29
+    },
+    {
+      "ruta": "Problema: uno de los productos ya no está en la cuenta (otra persona lo movió o lo quitó): no se separa nada",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 5641
     }
   ],
   "aparato": {
     "estado": "NO PROBADO EN APARATO",
     "fotos": [],
     "filasCreadas": [],
-    "nota": "Visto el 21 y 22-dic-2026 en una D3 con el POS 2.25.83 (no la publicada): separar con descuento y cobro por servicio, sin internet, con la respuesta perdida y con el servidor lento, y volver a juntarlas con el mismo total."
+    "nota": "Visto el 21 y 22-dic-2026 en una D3 con el POS 2.25.83 (no la publicada): separar con descuento y cobro por servicio, sin internet, con la respuesta perdida y con el servidor lento, y volver a juntarlas con el mismo total. Quitar el cobro por servicio automático de una cuenta ya separada y el rechazo de un producto que ya no está en ella no se probaron en un aparato: sólo con las pruebas del SERVIDOR (hz:cf2c4372:D4)."
   },
   "codex": {
     "lote": 4,
