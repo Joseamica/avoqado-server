@@ -28,7 +28,11 @@ export interface EsperaDeSalida {
   devuelta: boolean
 }
 
+/** ¿Ya toca el que se pagó antes y espera? */
 export const tocaPreparar = (e: EsperaDeSalida, ahora: Date): boolean => !e.sale || e.sale <= ahora
+
+/** ¿Toca al pagarlo? También si su clase ya terminó, aunque el horario diga que la barra está cerrada: alguien le está cobrando. */
+export const tocaAlPagar = (e: EsperaDeSalida, ahora: Date): boolean => tocaPreparar(e, ahora) || (!!e.hoy && e.hoy.salida <= ahora)
 
 /**
  * Shake al salir (hz:a5bfc2b4:D1): a qué hora sale a la cocina cada pedido ya pagado, y con qué avisos. La hora no depende de cuándo se

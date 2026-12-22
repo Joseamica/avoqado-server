@@ -6,7 +6,13 @@ jest.mock('@/config/logger', () => ({
 
 import type { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
-import { esperasDeSalida, textoParaLaBarra, tocaPreparar, type AvisoDeSalida } from '@/services/online-ordering/salida/tocaPreparar'
+import {
+  esperasDeSalida,
+  textoParaLaBarra,
+  tocaAlPagar,
+  tocaPreparar,
+  type AvisoDeSalida,
+} from '@/services/online-ordering/salida/tocaPreparar'
 
 const TZ = 'America/Mexico_City'
 /** Martes 22-dic-2026 a esa hora en la Ciudad de México; `dia` 23 = miércoles. */
@@ -124,12 +130,27 @@ describe('esperasDeSalida', () => {
   it('la reserva o su clase ya no existen: toca ya', async () => {
     const e = (await esperasDeSalida(base([]).db, [fila()])).get('f1')!
     expect(e).toEqual({ sale: null, hoy: undefined, avisos: [], devuelta: false })
-    expect(tocaPreparar(e, a('07:55'))).toBe(true)
+    expect([tocaPreparar(e, a('07:55')), tocaAlPagar(e, a('07:55'))]).toEqual([true, true])
   })
 
   it('toca justo a su hora, ni un segundo antes', async () => {
     const e = await espera({})
     expect([new Date(a('08:45').getTime() - 1000), a('08:45'), a('09:20')].map(t => tocaPreparar(e, t))).toEqual([false, true, true])
+  })
+
+  it.each<[string, Record<string, unknown>]>([
+    ['en pie', {}],
+    ['cancelada: con la salida que tenía', { enPie: false }],
+  ])('su clase termina con la barra cerrada: si paga al salir toca ya; si pagó antes, al abrir · %s', async (_caso, extra) => {
+    const e = await espera({ ...de('22:00', '23:00'), ...extra })
+    expect([a('22:59'), a('23:00')].map(t => tocaAlPagar(e, t))).toEqual([false, true])
+    expect([a('23:05'), a('07:00', 23)].map(t => tocaPreparar(e, t))).toEqual([false, true])
+  })
+
+  it('con la barra abierta, al pagar toca a la misma hora que si pagó antes', async () => {
+    const e = await espera({})
+    for (const toca of [tocaAlPagar, tocaPreparar])
+      expect([a('08:44'), a('08:45'), a('09:00'), a('09:20')].map(t => toca(e, t))).toEqual([false, true, true, true])
   })
 
   it.each<[string, Record<string, unknown>, Record<string, unknown>, AvisoDeSalida[]]>([
