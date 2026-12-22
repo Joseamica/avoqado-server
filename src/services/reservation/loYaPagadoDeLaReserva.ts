@@ -10,9 +10,10 @@
  * extras se siguen cobrando. La cuenta sigue ABIERTA aunque quede en $0: se le puede agregar un consumo, deshacer la llegada no deja
  * una venta, y el turno y el cobro corren como siempre (Codex 0-r1 #4-#6, #9).
  *
- * Créditos = el NETO por producto de los movimientos de ESTA reserva: canjes (`REDEEM`, cantidad negativa) menos devoluciones
- * positivas (`REFUND` > 0; un `REFUND` de 0 es sólo la marca de una cancelación tardía). Un pase Ilimitado deja el mismo `REDEEM −1`
- * y se trata igual. 🔴 Nunca se leen los saldos (`remainingQuantity`, `originalQuantity`): en un Ilimitado valen 99,999 por dentro.
+ * Créditos = el NETO, por las clases que paga cada saldo, de los movimientos de ESTA reserva: canjes (`REDEEM`, cantidad negativa)
+ * menos devoluciones positivas (`REFUND` > 0; un `REFUND` de 0 es sólo la marca de una cancelación tardía). Un pase Ilimitado deja el
+ * mismo `REDEEM −1` y se trata igual. 🔴 Nunca se leen los saldos (`remainingQuantity`, `originalQuantity`): en un Ilimitado valen
+ * 99,999 por dentro.
  * No se depende de `creditPackItemId` (puede ser null). Un canje ya hecho cubre aunque después marquen la compra «reembolsada»: esa
  * marca sólo anula lo que quedaba (`refundPurchase`).
  *
@@ -20,29 +21,31 @@
  * no como precio rebajado (perdería extras y comisiones a precio de lista; Codex 0-r1 #1, #7, #14). Va a la deuda.
  */
 import { Prisma } from '@prisma/client'
+import { clasesDe, OTRAS_IDS } from '@/services/credits/coberturaDelSaldo'
 
 export const NOTA_PAGADA_CON_PAQUETE = 'Pagada con paquete'
 
 /** Una reserva tiene pocos movimientos (uno por servicio y lugar, más su devolución); el tope sólo cuida la consulta. */
 const TOPE_DE_MOVIMIENTOS = 200
 
+/** La llave son las clases que paga el saldo, ordenadas y unidas con «|»; con una sola, su id. */
 export async function creditosDeLaReserva(
   tx: Prisma.TransactionClient,
   args: { venueId: string; reservationId: string },
 ): Promise<Map<string, number>> {
   const movimientos = await tx.creditTransaction.findMany({
     where: { venueId: args.venueId, reservationId: args.reservationId, type: { in: ['REDEEM', 'REFUND'] } },
-    select: { type: true, quantity: true, creditItemBalance: { select: { productId: true } } },
+    select: { type: true, quantity: true, creditItemBalance: { select: { productId: true, ...OTRAS_IDS } } },
     take: TOPE_DE_MOVIMIENTOS,
   })
-  const porProducto = new Map<string, number>()
+  const porClases = new Map<string, number>()
   for (const m of movimientos) {
     const gastados = m.type === 'REDEEM' ? Math.abs(m.quantity) : m.quantity > 0 ? -m.quantity : 0
-    const pid = m.creditItemBalance.productId
-    porProducto.set(pid, (porProducto.get(pid) ?? 0) + gastados)
+    const clave = clasesDe(m.creditItemBalance).sort().join('|')
+    porClases.set(clave, (porClases.get(clave) ?? 0) + gastados)
   }
-  for (const [pid, n] of porProducto) if (n <= 0) porProducto.delete(pid)
-  return porProducto
+  for (const [clave, n] of porClases) if (n <= 0) porClases.delete(clave)
+  return porClases
 }
 
 /** Un tramo de lugares de un servicio: `pagado` = esos lugares ya los pagó un crédito. */
@@ -50,16 +53,40 @@ export type Tramo = { quantity: number; pagado: boolean }
 
 /**
  * Los tramos de cada servicio (por su posición en la reserva): primero los lugares pagados con créditos, luego los demás. Sin créditos
- * es un solo tramo con todos los lugares, igual que antes. Los créditos de un producto se gastan una vez aunque se repita en la reserva.
+ * es un solo tramo con todos los lugares, igual que antes. Los créditos de un saldo se gastan una vez aunque el servicio se repita.
+ *
+ * Se reparten persona por persona, en el orden de la cita. Un saldo puede pagar varios servicios (hz:cf6cbc51:D5): si ya se gastó en uno
+ * que también paga otro saldo, ése se pasa al otro. Así nunca queda por cobrar algo que los créditos alcanzaban a pagar.
  */
 export function tramosPorCreditos(productIds: string[], lugares: number, creditos: Map<string, number>): Tramo[][] {
-  const quedan = new Map(creditos)
-  return productIds.map(pid => {
-    const pagados = Math.min(lugares, quedan.get(pid) ?? 0)
-    quedan.set(pid, (quedan.get(pid) ?? 0) - pagados)
+  const saldos = [...creditos].map(([clave, cantidad]) => ({ cubre: clave.split('|'), cantidad }))
+  const quedan = saldos.map(c => c.cantidad)
+  const uso = saldos.map(() => productIds.map(() => 0)) // uso[c][s]: lugares del servicio s que paga el saldo c
+  const pagados = productIds.map(() => 0)
+  const pagar = (s: number, vistos: Set<number>): boolean => {
+    for (const [c, saldo] of saldos.entries()) {
+      if (vistos.has(c) || !saldo.cubre.includes(productIds[s])) continue
+      vistos.add(c)
+      if (quedan[c] > 0) {
+        quedan[c]--
+        uso[c][s]++
+        return true
+      }
+      const otro = uso[c].findIndex((n, o) => n > 0 && o !== s && pagar(o, vistos)) // ese servicio se pasa a otro saldo
+      if (otro >= 0) {
+        uso[c][otro]--
+        uso[c][s]++
+        return true
+      }
+    }
+    return false
+  }
+  for (let lugar = 0; lugar < lugares; lugar++) for (let s = 0; s < productIds.length; s++) if (pagar(s, new Set())) pagados[s]++
+
+  return pagados.map(n => {
     const tramos: Tramo[] = []
-    if (pagados > 0) tramos.push({ quantity: pagados, pagado: true })
-    if (lugares - pagados > 0) tramos.push({ quantity: lugares - pagados, pagado: false })
+    if (n > 0) tramos.push({ quantity: n, pagado: true })
+    if (lugares - n > 0) tramos.push({ quantity: lugares - n, pagado: false })
     return tramos
   })
 }
