@@ -129,12 +129,12 @@ export async function redeemItem(req: Request, res: Response, next: NextFunction
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     const { balanceId } = req.params
-    const { reason } = req.body || {}
+    const { reason, quantity } = req.body || {}
 
     // Get staffVenueId for createdBy
     const staffVenueId = await getStaffVenueId(venueId, userId)
 
-    const result = await creditPackService.redeemItemManually(venueId, balanceId, staffVenueId, reason, llaveDeLaPeticion(req))
+    const result = await creditPackService.redeemItemManually(venueId, balanceId, staffVenueId, reason, llaveDeLaPeticion(req), quantity)
     res.json(result)
   } catch (error) {
     next(error)
