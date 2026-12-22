@@ -11,8 +11,10 @@
  * Las definiciones viven sólo en `avisosDelMotorSql`. Pago acreditado: exactamente UN `Payment` COMPLETED, no reembolso, con ese
  * folio y sin otra operación (un `10`, aprobado en parte, nunca lo tiene); con él se liga. Pago que cuadra: el acreditado cuyo
  * importe + propina es, al centavo, lo que cobró Blumon; al abrir y al cerrar sólo ése explica el cobro. Con otro importe, el aviso
- * se liga y su caso queda abierto diciendo los dos. Reverso acreditado: el que la terminal reportó confirmado, o uno de Blumon
- * aprobado de esa misma operación.
+ * se liga y su caso queda abierto diciendo los dos. Reverso acreditado: el que la terminal reportó confirmado, o un `REVERSO`
+ * aprobado de Blumon con ese folio; se busca sólo por folio, porque trae un número de operación propio (medido en producción el
+ * 22-dic). Una `DEVOLUCION` o `CANCELACION` hecha a mano en su portal no cuenta: puede ser de una parte, y el caso lo cierra
+ * quien la hizo.
  *
  * El segundo aviso de un folio (Blumon aprobó dos veces) siempre abre caso y sólo lo cierra una persona: un pago o un reverso no
  * dice cuál de las dos operaciones explica (r3-6).
@@ -30,7 +32,6 @@ import {
   AVISO_DEL_MOTOR_SQL,
   BLUMON_WEBHOOK_ERROR_REASONS,
   escribirEnlaceDelAviso,
-  REVERSAL_OPERATION_TYPES,
   type BlumonWebhookPayload,
 } from './blumon-webhook.service'
 import { abrirCasos, type CasoNuevo } from '../moneyCases/abrirCasos'
@@ -39,15 +40,6 @@ import { CATEGORIA_BLUMON_HUERFANO, llaveDeBlumonHuerfano, montoDelAviso } from 
 const MIN = 60_000
 
 const cola = (folio: string) => '…' + folio.slice(-4)
-
-/** Un reverso de Blumon APROBADO de la misma operación (lleva su `(operationNumber, reference)`); uno rechazado no cuenta. */
-const reversoDeBlumon = (eventIdDeLaVenta: Prisma.Sql, ref: Prisma.Sql, op: Prisma.Sql) =>
-  Prisma.sql`EXISTS (SELECT 1 FROM "ProviderEventLog" v WHERE v."provider" = 'PAYMENT_PROCESSOR'
-    AND v."eventId" IN (${Prisma.join(
-      REVERSAL_OPERATION_TYPES.map(t => Prisma.sql`${`blumon-tpv-reversal-${t.toLowerCase()}-`}::text || substr(${eventIdDeLaVenta}, 12)`),
-    )})
-    AND v."payload"->>'codeResponse' = '00' AND v."payload"->>'reference' = ${ref}
-    AND v."payload"->>'operationNumber' IS NOT DISTINCT FROM ${op})`
 
 const DIA_MS = 24 * 60 * MIN
 const VENTANA_MS = 30 * DIA_MS
@@ -59,20 +51,24 @@ const ESPERA_DEL_CASO_MS = 30 * MIN
  *  regla de `montoDelAviso`, y si no lo es no cuadra (un «1,234.50» sin ese `CASE` tumbaría la consulta entera, en cada vuelta).
  *  Adentro lee un día más, para reconocer al segundo aviso de un folio al abrir su caso; desde ahí lo recuerda el caso
  *  (`observedState.repetido`). */
-const avisosDelMotorSql = (ahora: Date): Prisma.Sql => Prisma.sql`avisos AS (
+const avisosDelMotorSql = (ahora: Date): Prisma.Sql => {
+  const desde = utcTs(new Date(ahora.getTime() - VENTANA_MS - DIA_MS))
+  return Prisma.sql`avisos AS (
   SELECT a0.*, CASE WHEN p.n = 1 THEN p.id END AS "pagoId", COALESCE(p.n, 0) AS pagos, CASE WHEN p.n = 1 THEN p.total END AS registrado,
     COALESCE(CASE WHEN p.n = 1 AND a0.importe ~ '^[0-9]{1,10}([.][0-9]{1,2})?$' THEN a0.importe::numeric = p.total END, false) AS cuadra,
     r."venueId" AS "reporteVenueId", COALESCE(NULLIF(btrim(r."payload"->>'codigo'), ''), r."payload"->>'descripcion') AS reporte,
-    (COALESCE(r."payload"->>'estado' = 'reversed', false)
-      OR ${reversoDeBlumon(Prisma.sql`a0."eventId"`, Prisma.sql`a0.folio`, Prisma.sql`a0.operacion`)}) AS reversado
+    (COALESCE(r."payload"->>'estado' = 'reversed', false) OR a0.folio IN (
+      SELECT v."payload"->>'reference' FROM "ProviderEventLog" v
+      WHERE v."provider" = 'PAYMENT_PROCESSOR' AND v."type" = 'REVERSO' AND v."createdAt" >= ${desde}
+        AND v."payload"->>'codeResponse' = '00' AND v."payload"->>'reference' IS NOT NULL)) AS reversado
   FROM (
-    SELECT e."id", e."eventId", e."createdAt", e."venueId" AS estampada, e."paymentId", e."payload",
+    SELECT e."id", e."createdAt", e."venueId" AS estampada, e."paymentId", e."payload",
       e."payload"->>'reference' AS folio, e."payload"->>'operationNumber' AS operacion,
       COALESCE(e."payload"->>'codeResponse', '') AS codigo,
       regexp_replace(COALESCE(e."payload"->>'amount', ''), ${PATRON_SQL_TRIM_COMO_JS}, '', 'g') AS importe,
       row_number() OVER w > 1 AS repetido, lag(e."payload"->>'operationNumber') OVER w AS "operacionAnterior"
     FROM "ProviderEventLog" e
-    WHERE ${Prisma.raw(AVISO_DEL_MOTOR_SQL)} AND e."createdAt" >= ${utcTs(new Date(ahora.getTime() - VENTANA_MS - DIA_MS))}
+    WHERE ${Prisma.raw(AVISO_DEL_MOTOR_SQL)} AND e."createdAt" >= ${desde}
       AND COALESCE(e."payload"->>'codeResponse', '') IN ('', '00', '10')
     WINDOW w AS (PARTITION BY e."payload"->>'reference' ORDER BY e."createdAt", e."id")
   ) a0
@@ -85,6 +81,7 @@ const avisosDelMotorSql = (ahora: Date): Prisma.Sql => Prisma.sql`avisos AS (
   ) p ON a0.codigo <> '10'
   WHERE a0."createdAt" >= ${utcTs(new Date(ahora.getTime() - VENTANA_MS))}
 )`
+}
 
 /** Todo motivo termina con lo que sigue. */
 const LO_QUE_SIGUE = '; confirma en el portal de Blumon y revisa que siga abierto antes de hablar con el negocio.'

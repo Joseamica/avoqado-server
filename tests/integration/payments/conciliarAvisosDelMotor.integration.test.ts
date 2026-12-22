@@ -503,7 +503,8 @@ describe('a los 30 min, el aprobado que nada explica abre UN caso de dinero', ()
     ['el pago', folio => f.pago(folio)],
     ['el pago con su propina: 18 + 2 son los 20 que cobró Blumon', folio => f.pago(folio, { amount: 18, propina: 2 })],
     ['el reverso que reportó la terminal', folio => f.reporte(folio, { descripcion: 'REVERSADA' })],
-    ['el reverso de Blumon de esa operación', folio => f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7001 })],
+    // Como llega de producción: con el folio de la venta y un número de operación propio.
+    ['el REVERSO de Blumon', folio => f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7009 })],
   ])('no abre si consta %s', async (_, llega) => {
     const folio = f.folio()
     const aviso = await f.avisoDeVenta({ reference: folio, haceMs: 31 * MIN, operationNumber: 7001 })
@@ -528,10 +529,15 @@ describe('a los 30 min, el aprobado que nada explica abre UN caso de dinero', ()
     ['el folio sólo en la llave del pago', folio => f.pago(folio, { por: 'llave' })],
     ['un pago con su folio y otra operación', folio => f.pago(folio, { operacion: 7002 })],
     [
-      'un reverso de Blumon rechazado',
-      folio => f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7001, codeResponse: '05' }),
+      'un REVERSO de Blumon rechazado',
+      folio => f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7009, codeResponse: 'TX_009' }),
     ],
-    ['el reverso de otra operación', folio => f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7002 })],
+    ['el REVERSO de otro folio', () => f.webhook({ reference: f.folio(), operationType: 'REVERSO', operationNumber: 7001 })],
+    ['un REVERSO de Blumon sin folio', () => f.webhook({ reference: undefined as never, operationType: 'REVERSO', operationNumber: 7001 })],
+    [
+      'una devolución hecha a mano en Blumon, que puede ser de una parte',
+      folio => f.webhook({ reference: folio, operationType: 'DEVOLUCION', operationNumber: 7001, amount: '4.00' }),
+    ],
     ['un reverso que la terminal reportó sin respuesta', folio => f.reporte(folio, { codigo: 'SIN_RESPUESTA' })],
     ['un reverso que la terminal reportó fallido', folio => f.reporte(folio, { codigo: 'TX_013' })],
   ])('sí abre con lo que no acredita: %s', async (_, llega) => {
@@ -677,7 +683,7 @@ describe('a los 30 min, el aprobado que nada explica abre UN caso de dinero', ()
       await f.avisoDeVenta({ reference: folio, haceMs: 29 * DIA, operationNumber: 7001 })
       if (i < 50) await f.pago(folio)
       else if (i < 75) await f.reporte(folio, { descripcion: 'REVERSADA' })
-      else await f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7001 })
+      else await f.webhook({ reference: folio, operationType: 'REVERSO' })
     }
     const siguiente = await f.avisoDeVenta({ reference: f.folio(), haceMs: 31 * MIN })
 
@@ -868,7 +874,7 @@ describe('el caso se cierra solo cuando llega el pago o consta el reverso, sin p
 
   it.each<[string, (folio: string) => Promise<unknown>]>([
     ['el que reporta la terminal', folio => f.reporte(folio, { descripcion: 'REVERSADA' })],
-    ['el de Blumon de esa operación', folio => f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7001 })],
+    ['el que avisa Blumon', folio => f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7009 })],
   ])('el reverso llega después: %s', async (_, llega) => {
     const { folio, id } = await conCaso()
     await llega(folio)
@@ -876,6 +882,15 @@ describe('el caso se cierra solo cuando llega el pago o consta el reverso, sin p
     await vuelta()
 
     expect(await caso(id)).toMatchObject(CON_REVERSO)
+  })
+
+  it.each(['DEVOLUCION', 'CANCELACION'])('una %s hecha a mano en Blumon no lo cierra: puede ser de una parte', async operationType => {
+    const { folio, id } = await conCaso()
+    await f.webhook({ reference: folio, operationType, operationNumber: 7001, amount: '4.00' })
+
+    await vuelta()
+
+    expect(await caso(id)).toMatchObject(ABIERTO)
   })
 
   it('un 10 sólo lo cierra su reverso', async () => {
@@ -901,7 +916,7 @@ describe('el caso se cierra solo cuando llega el pago o consta el reverso, sin p
     await f.reporte(folio, { descripcion: 'REVERSADA' })
     await vuelta()
     const segundo = await f.avisoDeVenta({ reference: folio, haceMs: 31 * MIN, operationNumber: 7002 })
-    await f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7002 })
+    await f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7009 })
 
     await vuelta()
     await vuelta()
@@ -920,7 +935,7 @@ describe('el caso se cierra solo cuando llega el pago o consta el reverso, sin p
     const folio = f.folio()
     await f.avisoDeVenta({ reference: folio, haceMs: 30 * DIA + 23 * HORA, operationNumber: 7001 })
     const segundo = await f.avisoDeVenta({ reference: folio, haceMs: 31 * MIN, operationNumber: 7002 })
-    await f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7002 })
+    await f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7009 })
     const deUnaPersona = { ...ABIERTO, observedState: { repetido: true } }
 
     await conciliarAvisosDelMotor()

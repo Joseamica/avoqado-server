@@ -37,7 +37,8 @@ const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
  * are recorded but never run the sale-matching path, and never orphan-alert.
  * Single source of truth shared with the reconciliation job.
  * `REVERSO` added on 2026-11-25 after being observed in production: it carries
- * the same (operationNumber, reference) as the sale it reverses.
+ * the `reference` of the sale it reverses and its OWN operationNumber
+ * (measured 2026-12-22; this comment used to say both were the same).
  * Exact uppercase match only (as Blumon sends it).
  */
 export const REVERSAL_OPERATION_TYPES = ['DEVOLUCION', 'CANCELACION', 'REVERSO'] as const

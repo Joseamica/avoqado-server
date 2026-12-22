@@ -538,8 +538,8 @@ describe('Task 5 — reversals never run sale logic and get their own event id',
     )
   })
 
-  // REVERSO was observed in production; it carries the same (operationNumber,
-  // reference) as its sale, so without the namespace it collides with it.
+  // REVERSO was observed in production with its sale's reference and its own
+  // operationNumber. The namespace keeps them apart even with the same pair.
   it('REVERSO gets the reversal namespace, distinct from its own sale', () => {
     const sale = { operationNumber: 100001, reference: '20990101000000', operationType: 'VENTA' } as any
     const reverso = buildBlumonEventId({ ...sale, operationType: 'REVERSO' })
