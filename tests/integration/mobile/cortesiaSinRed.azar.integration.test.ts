@@ -322,7 +322,9 @@ async function caso(n: number) {
       expect({ nadaPendiente, v }).toMatchObject({ nadaPendiente: true })
       return
     }
-    // La aplicó la cola AHORA.
+    // La aplicó la cola AHORA: gasta exactamente UN uso.
+    const usosDe = (f: string) => (JSON.parse(f)[1] as Array<{ id: string; currentUses: number }>).find(d => d.id === id)!.currentUses
+    expect(usosDe(despues)).toBe(usosDe(antes) + 1)
     if (type !== 'COMP') {
       expect({ rebaja: v.rebaja, v }).toMatchObject({ rebaja: true })
       return
@@ -339,6 +341,7 @@ async function caso(n: number) {
       ...v.original!.orderDiscounts.filter(f => f.discountId === id && !eranFilas.has(f.id)).flatMap(f => Object.keys(rebajasDe(f))),
     ]
     expect(tocados.filter(r => !enLista.has(r))).toEqual([])
+    expect(v.original!.orderDiscounts.filter(f => !eranFilas.has(f.id) && tope !== null && cents(f.amount) > tope)).toEqual([])
     // Y nunca se aplica (ni gasta un uso) para regalar $0.
     const valian = new Set(cuentasAntes.flatMap(c => c.items.filter(r => cents(r.total) > 0).map(r => r.id)))
     expect({ regalaAlgo: tocados.some(r => valian.has(r)), v }).toMatchObject({ regalaAlgo: true })
