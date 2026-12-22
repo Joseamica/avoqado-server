@@ -19,7 +19,8 @@ const mockVence = jest.fn()
 /** Ola E r4: lo que ella autorizó pagar en el estado común (null = nada; su cálculo se prueba en `planQueManda`). */
 const mockObligacion = jest.fn()
 /** (B4 P6) Lo que ella paga y hasta cuándo llega lo ya pagado de ESE plan: lo único que «Quitar tarjeta» puede prometer. */
-const loPagadoLlega = (id: string, sigueHasta: Date | null) => mockObligacion.mockResolvedValue({ id, sigueHasta })
+const loPagadoLlega = (id: string, sigueHasta: Date | null, estado = 'AL_DIA') =>
+  mockObligacion.mockResolvedValue({ id, sigueHasta, estado })
 /** Con qué se leyó el estado común (el candado o la base suelta). */
 const mockEstadoLeido = jest.fn()
 /** B4 P6: las suscripciones con un periodo pagado y válido que corre hoy (su cálculo se prueba en `planQueManda`). */
@@ -816,10 +817,21 @@ describe('(B4 P6) «Quitar tarjeta» sólo dice hasta cuándo llega lo pagado de
     expect(await mensaje()).toBe('Listo. Ya no se cobrará tu plan')
   })
 
-  it('suscripción que se cierra ya (se le devolvió el mes): «No volveremos a intentar el cobro», aunque una cortesía siga', async () => {
+  it('suscripción que se cierra ya (se le devolvió el mes): ningún cobro falló, «Ya no se cobrará tu plan», aunque una cortesía siga', async () => {
     prismaMock.hybridContract.findFirst.mockResolvedValue(CONTRATO as any)
     mockCerrarSuscripcion.mockReset().mockResolvedValue('CANCELADA')
     loPagadoLlega('hc_1', null)
+    expect(await mensaje()).toBe('Listo. Ya no se cobrará tu plan')
+  })
+
+  it.each([
+    ['su renovación rechazada', 'hc_1', 'FALLO'],
+    ['su renovación todavía cobrándose', 'hc_1', 'COBRANDO'],
+    ['al corriente otra cosa, no ella', 'cav_1', 'AL_DIA'],
+  ])('suscripción que se cierra ya, con %s: «No volveremos a intentar el cobro»', async (_, id, estado) => {
+    prismaMock.hybridContract.findFirst.mockResolvedValue(CONTRATO as any)
+    mockCerrarSuscripcion.mockReset().mockResolvedValue('CANCELADA')
+    loPagadoLlega(id, null, estado)
     expect(await mensaje()).toBe('Listo. No volveremos a intentar el cobro')
   })
 

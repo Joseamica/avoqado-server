@@ -390,7 +390,7 @@ export async function quitarTarjeta(
     if (c.obligacionId !== undefined && (c.obligacionId !== id || c.revision !== revision))
       throw new ConflictError('Tu tarjeta o tu plan cambiaron después. Revisa tu plan y vuelve a intentarlo.', 'CONFIRMACION_VIEJA')
   }
-  const { camino, fin, sigueHasta, zona } = await conLosCandados(venueId, async tx => {
+  const { camino, fin, obligacion, sigueHasta, zona } = await conLosCandados(venueId, async tx => {
     const venue = await tx.venue.update({
       where: { id: venueId },
       data: { revisionDeTarjeta: { increment: 1 } },
@@ -487,7 +487,7 @@ export async function quitarTarjeta(
       },
     })
     const quitado = camino.tipo === 'CONTRATO' ? camino.contractId : camino.tipo === 'APUNTE' ? guardada?.id : null
-    return { camino, fin, sigueHasta: obligacion?.id === quitado ? obligacion?.sigueHasta : null, zona: venue.timezone }
+    return { camino, fin, obligacion, sigueHasta: obligacion?.id === quitado ? obligacion?.sigueHasta : null, zona: venue.timezone }
   })
   const f = (d: Date) => fechaCorta(d, zona)
   // B4 P6: «Tu plan sigue hasta el…» sólo con lo ya pagado de ESE plan (`sigueHasta`). Qué pasa después (otro plan, una cortesía, Gratis) y
@@ -540,7 +540,9 @@ export async function quitarTarjeta(
       entityId: camino.id,
       data: { purchaseId: camino.purchaseId, subscriptionId: camino.stripeSubscriptionId },
     })
-    return { mensaje: noVolveremos, quitada: true }
+    // Al día (se le devolvió el mes) no hay un cobro que haya fallado: «No volveremos a intentar…» sólo con una renovación sin cobrar.
+    const alDia = obligacion?.id === camino.id && obligacion.estado === 'AL_DIA'
+    return { mensaje: alDia ? yaNoSeCobra : noVolveremos, quitada: true }
   }
   if (camino.tipo === 'CONTRATO') {
     await cancelHybridContract(venueId, camino.contractId, staffId, { expectedRevision: camino.revision })

@@ -1894,7 +1894,8 @@ describe('P6 · lo que se le cobra se ve, y se puede quitar', () => {
 
     const { confirmacion } = await laQueVe(venueId)
     const cancelar = jest.spyOn(stripe.subscriptions, 'cancel')
-    expect((await quitarTarjeta(venueId, ids.staff, confirmacion)).quitada).toBe(true)
+    // Ningún cobro falló: no dice «No volveremos a intentar el cobro».
+    expect(await quitarTarjeta(venueId, ids.staff, confirmacion)).toEqual({ mensaje: 'Listo. Ya no se cobrará tu plan', quitada: true })
     expect(cancelar.mock.calls.map(([id]) => id)).toEqual([sub])
     expect(anular).not.toHaveBeenCalled()
     // Se cerró en el momento: nada quedó programado para el fin del periodo.
