@@ -99,6 +99,9 @@ export function clientSql(teamOrgId: string | null, now: Date): Prisma.Sql {
 /** A typed «%» or «_» is a letter, not a wildcard: `ILIKE`'s default escape is the backslash. */
 const likeContaining = (text: string) => `%${text.replace(/[\\%_]/g, '\\$&')}%`
 
+/** Alguna sucursal real de `o` tiene la marca (contratos nuevos), con su foto o todavía sin ella. */
+const CON_PLAN_NUEVO = Prisma.sql`EXISTS (SELECT 1 FROM "Venue" v WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL} AND v."conContratosNuevos")`
+
 /**
  * The clients «Clientes» lists, as a filter over `o`: the client rule, the hidden ones out — or only them (ruling 39) —
  * and the name search, all in the database, before the page and in the total.
@@ -110,10 +113,9 @@ export function clientsFilter(
 ): Prisma.Sql {
   const hidden = Prisma.sql`EXISTS (SELECT 1 FROM "CrmHiddenClient" h WHERE h."organizationId" = o."id")`
   // The stalled signups (P1 = A) join only when the request asks; `clientSql` itself never changes (campaigns read it).
-  // También quien ya tiene un plan nuevo aunque no venda ni pague. Se pregunta por su foto y no por la marca: antes de la pasada no sale.
-  const conFila = Prisma.sql`EXISTS (SELECT 1 FROM "Venue" v WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL} AND ${conFilaSql(Prisma.sql`true`)})`
+  // También quien ya tiene un plan nuevo aunque no venda ni pague. Se pregunta por la marca: sin su foto sale «Plan por confirmar».
   const universe = opts.conAltas
-    ? Prisma.sql`(${clientSql(teamOrgId, now)} OR (${teamOrgId ? Prisma.sql`o."id" <> ${teamOrgId} AND ` : Prisma.empty}(${altaPropiaPendienteSql()} OR ${conFila})))`
+    ? Prisma.sql`(${clientSql(teamOrgId, now)} OR (${teamOrgId ? Prisma.sql`o."id" <> ${teamOrgId} AND ` : Prisma.empty}(${altaPropiaPendienteSql()} OR ${CON_PLAN_NUEVO})))`
     : clientSql(teamOrgId, now)
   return Prisma.sql`${universe}
     AND ${opts.onlyHidden ? hidden : Prisma.sql`NOT ${hidden}`}${opts.q ? Prisma.sql` AND o."name" ILIKE ${likeContaining(opts.q)}` : Prisma.empty}`
@@ -228,7 +230,7 @@ export function ingresoDeOrganizacionSql(organizationId: string, now: Date, conV
 export function hechosDeUnaOrganizacion(organizationId: string, now: Date): Prisma.Sql {
   return Prisma.sql`SELECT f."usaMedido", ${USA_VISTO} AS "usaVisto", ${USA_AVISO} AS "usaAviso", ca."usaManual" IS NOT NULL AS "usaEscrito",
       f."estado", f."ultimoCobroAt", f."nivel",
-      EXISTS (SELECT 1 FROM "Venue" v WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL} AND v."conContratosNuevos") AS "conPlanNuevo"
+      ${CON_PLAN_NUEVO} AS "conPlanNuevo"
     FROM "Organization" o
     LEFT JOIN "CrmAccount" ca ON ca."organizationId" = o."id"
     ${clientFactsLateral(now)}

@@ -356,6 +356,8 @@ describe('los quince negocios', () => {
       .filter(cual)
       .map(s => s.nombre)
       .sort()
+  /** Tiene la marca, con su foto o todavía sin ella (04). */
+  const marcado = (s: Sembrado) => !s.sinFila || s.nombre.startsWith('04')
 
   beforeAll(async () => {
     for (const caso of QUINCE) {
@@ -366,14 +368,16 @@ describe('los quince negocios', () => {
     }
   })
 
-  it('¿es cliente?: la regla de hoy o su foto; con las altas sale además quien tiene fila, y nunca como Gratis', async () => {
+  it('¿es cliente?: la regla de hoy o su foto; con las altas sale además quien tiene la marca, aunque le falte su foto, y nunca como Gratis', async () => {
     const sinAltas = await pagina({ q: `${CLAVE} q`, altas: undefined })
     expect(nombresDe(sinAltas.rows)).toEqual(los(s => s.esperado.cliente))
     expect(sinAltas.total).toBe(sinAltas.rows.length)
 
     const conAltas = await pagina({ q: `${CLAVE} q` })
-    expect(nombresDe(conAltas.rows)).toEqual(los(s => s.esperado.cliente || !s.sinFila))
+    expect(nombresDe(conAltas.rows)).toEqual(los(s => s.esperado.cliente || marcado(s)))
     expect(conAltas.total).toBe(conAltas.rows.length)
+    const sinFoto = sembrados.find(s => s.nombre.startsWith('04'))!
+    expect(conAltas.rows.find(row => row.id === sinFoto.organizationId)?.plan.nivel).toBe('POR_CONFIRMAR')
   })
 
   describe('una vez que todos son clientes (ya vendieron)', () => {
@@ -462,20 +466,25 @@ describe('los quince negocios', () => {
 
     it('🔴 la ficha dice lo mismo que la celda; sin contratos nuevos, es la de hoy (sin campos de más)', async () => {
       const { rows } = await pagina({ q: `${CLAVE} q` })
-      for (const { nombre, organizationId, venueId, esperado, sinFila } of sembrados) {
+      for (const s of sembrados) {
+        const { nombre, organizationId, venueId, esperado } = s
         const ficha = viaja(await getClientLive(acceso, organizationId, NOW))
         const celda = viaja(rows.find(row => row.id === organizationId)!)
-        const marcado = !sinFila || nombre.startsWith('04')
-        expect({ nombre, plan: ficha.plan }).toEqual({ nombre, plan: marcado ? celda.plan : undefined })
+        expect({ nombre, plan: ficha.plan }).toEqual({ nombre, plan: marcado(s) ? celda.plan : undefined })
         expect({ nombre, ingreso: ficha.ingreso }).toEqual({ nombre, ingreso: celda.ingreso })
         // Cada sucursal: lo de siempre, y con contratos nuevos también lo suyo.
         const [suya] = ficha.venues
         expect(suya.id).toBe(venueId)
         expect({ nombre, llaves: Object.keys(suya.plan).sort() }).toEqual({
           nombre,
-          llaves: ['tier', 'origen', 'estado', ...(marcado ? ['nivel', 'condicion', ...(esperado.nombre ? ['nombre'] : [])] : [])].sort(),
+          llaves: [
+            'tier',
+            'origen',
+            'estado',
+            ...(marcado(s) ? ['nivel', 'condicion', ...(esperado.nombre ? ['nombre'] : [])] : []),
+          ].sort(),
         })
-        if (marcado) expect(suya.plan).toMatchObject({ nivel: esperado.nivel, condicion: esperado.condicion })
+        if (marcado(s)) expect(suya.plan).toMatchObject({ nivel: esperado.nivel, condicion: esperado.condicion })
       }
     })
   })
