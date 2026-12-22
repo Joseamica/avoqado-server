@@ -4,23 +4,22 @@
  * Prendido (T8a), lo que regresa vale `I` = Σ de lo que esas salidas tomaron (su `costImpact`; una salida sin él, `cantidad ×
  * costo vigente` del insumo, como E20; a centavos); se reparte con R2
  * usando lo que pagó deuda con el saldo de ANTES de regresar: sólo `valorDelLote` va al lote (el de origen o uno nuevo) y el
- * movimiento lleva `+I`. A un lote retenido le suma `I` entero (sin deuda) y su movimiento sigue en 0 sin importe. Promedia el
- * costo del insumo como una entrada y recalcula sus recetas al terminar.
+ * movimiento lleva `+I`. A un lote retenido le suma `I` entero (sin deuda) y su movimiento sigue en 0 sin importe.
  *
- * Apagado, como hoy: mismo SQL, mismo `data`, sin importe en el movimiento y sin tocar el costo del insumo.
+ * Apagado, como hoy: mismo SQL, mismo `data` y sin importe en el movimiento.
+ *
+ * En los dos modos el costo del insumo no se toca: la venta no lo movió (hz:nube0000:na8087e3).
  */
 import { BatchStatus, Prisma } from '@prisma/client'
 import { prismaMock } from '../../../__helpers__/setup'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
 import { crearLoteEnTx } from '@/services/dashboard/fifoBatch.service'
-import { recalcularRecetasDeInsumosSinEsperar } from '@/services/dashboard/costRecalculationTrigger.service'
 import { fijarInterruptorDeLotes } from '@/services/inventory/importeDelLote'
 
 jest.mock('@/services/dashboard/fifoBatch.service', () => ({
   ...jest.requireActual('@/services/dashboard/fifoBatch.service'),
   crearLoteEnTx: jest.fn(),
 }))
-jest.mock('@/services/dashboard/costRecalculationTrigger.service', () => ({ recalcularRecetasDeInsumosSinEsperar: jest.fn() }))
 
 const D = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v)
 const cancelar = () => reverseSalePosting({ venueId: 'v1', orderId: 'o1', reason: 'cancelado' })
@@ -71,7 +70,6 @@ describe('sin lote (lo que salió en negativo, D14), ya sin deuda', () => {
     expect(movimiento()).not.toHaveProperty('costImpact')
     expect(movimiento().batchId).toBe('lote-nuevo')
     expect(prismaMock.rawMaterial.update).toHaveBeenCalledTimes(1) // sólo el saldo
-    expect(recalcularRecetasDeInsumosSinEsperar).not.toHaveBeenCalled()
   })
 
   it('prendido: el lote nuevo vale lo que salió ($1.50, no el vigente × cantidad = $1.01) y el movimiento lleva +$1.50', async () => {
@@ -84,17 +82,14 @@ describe('sin lote (lo que salió en negativo, D14), ya sin deuda', () => {
     expect(D(movimiento().costImpact as Prisma.Decimal).toString()).toBe('1.5')
   })
 
-  it('prendido: el costo del insumo promedia lo que había (2 a $0.335) con lo que regresa ($1.50) y recalcula sus recetas', async () => {
+  it('prendido: el costo del insumo ($0.335) tampoco se toca, aunque lo que regresa valga otra cosa ($0.50 por pieza)', async () => {
     fijarInterruptorDeLotes(new Date())
 
     await cancelar()
 
-    // (2 × 0.335 + 1.50) ÷ 5 = 0.434
-    const costo = prismaMock.rawMaterial.update.mock.calls[1][0]
-    expect(costo.where).toEqual({ id: 'rm-1' })
-    expect(D(costo.data.costPerUnit as Prisma.Decimal).toString()).toBe('0.434')
-    expect(D(costo.data.avgCostPerUnit as Prisma.Decimal).toString()).toBe('0.434')
-    expect(recalcularRecetasDeInsumosSinEsperar).toHaveBeenCalledWith('v1', ['rm-1'])
+    expect(prismaMock.rawMaterial.update.mock.calls.map((llamada: any[]) => llamada[0].data)).toEqual([
+      { currentStock: { increment: D(3) } },
+    ])
   })
 })
 
@@ -134,9 +129,7 @@ it('prendido, con el saldo en −2: todo paga deuda, no se crea lote y el movimi
   expect(crearLoteEnTx).not.toHaveBeenCalled()
   expect(movimiento().batchId).toBeNull()
   expect(D(movimiento().costImpact as Prisma.Decimal).toString()).toBe('20')
-  // Sin saldo positivo y con deuda, el costo se queda como estaba ($10): no se reescribe ni se recalculan recetas.
-  expect(prismaMock.rawMaterial.update).toHaveBeenCalledTimes(1)
-  expect(recalcularRecetasDeInsumosSinEsperar).not.toHaveBeenCalled()
+  expect(prismaMock.rawMaterial.update).toHaveBeenCalledTimes(1) // sólo el saldo
 })
 
 describe('al lote de origen', () => {

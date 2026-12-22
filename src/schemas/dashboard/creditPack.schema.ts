@@ -190,6 +190,13 @@ export const customerIdParamsSchema = z.object({
 
 export const redeemBodySchema = z.object({
   body: z.object({
+    // hz:b32ef103:D1: sin cantidad es 1 (el POS y iOS no la mandan).
+    quantity: z
+      .number({ invalid_type_error: 'La cantidad debe ser un número' })
+      .int('La cantidad debe ser un número entero')
+      .min(1, 'La cantidad debe ser 1 o más')
+      .max(99_999, 'La cantidad no puede pasar de 99,999')
+      .optional(),
     reason: z.string().optional(),
   }),
 })
@@ -199,6 +206,9 @@ export const adjustBodySchema = z.object({
     quantity: z
       .number({ required_error: 'Escribe la cantidad', invalid_type_error: 'La cantidad debe ser un número' })
       .int('La cantidad debe ser un número entero')
+      // Lo que no cabe en la columna contestaba 500, y un 500 no dice si el ajuste entró (hz:16b4e757:D3).
+      .min(-99_999, 'La cantidad no puede pasar de 99,999')
+      .max(99_999, 'La cantidad no puede pasar de 99,999')
       .refine(n => n !== 0, 'La cantidad no puede ser 0'),
     reason: z.string({ required_error: 'Escribe la razón' }).min(1, 'Escribe la razón'),
   }),

@@ -174,6 +174,33 @@ describe('lotes con importe · caducar, retener y liberar (T4)', () => {
       if (prendido) expect(await pagoDeDeuda(batchId, '10.00')).toBe('0.00')
     })
 
+    // hz:nube0000:na8087e3: retener no mueve el costo del insumo, así que liberar tampoco. Si promediara con lo que vale el lote,
+    // retenerlo y liberarlo sin nada en medio dejaría $6.27 en vez de $8 (5 kg: 2 a $8 y 3 que valen $10).
+    it('retener → liberar deja el costo del insumo como estaba, aunque el lote haya costado otra cosa', async () => {
+      const { rm, batchId } = await insumoConLote({ prendido, saldo: '5' })
+      await prisma.stockBatch.create({
+        data: {
+          rawMaterialId: rm,
+          venueId,
+          batchNumber: `L-${tag()}`,
+          initialQuantity: N(2),
+          remainingQuantity: N(2),
+          unit: Unit.KILOGRAM,
+          costPerUnit: N(15),
+          receivedDate: new Date(),
+          status: BatchStatus.ACTIVE,
+          ...(prendido ? { remainingValue: N(30) } : {}),
+        },
+      })
+      await prisma.rawMaterial.update({ where: { id: rm }, data: { costPerUnit: N(8), avgCostPerUnit: N(8) } })
+
+      await quarantineBatch(venueId, batchId, 'llegó golpeado')
+      await releaseBatchFromQuarantine(venueId, batchId, 'revisado')
+
+      const mp = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: rm } })
+      expect([txt(mp.currentStock), txt(mp.costPerUnit), txt(mp.avgCostPerUnit)]).toEqual(['5', '8', '8'])
+    })
+
     it('retener → liberar con el saldo en −2: la deuda se paga con su parte y el lote queda con el resto', async () => {
       const { rm, batchId } = await insumoConLote({ prendido })
       await quarantineBatch(venueId, batchId, 'Empaque roto')
