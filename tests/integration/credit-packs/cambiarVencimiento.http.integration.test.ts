@@ -422,7 +422,7 @@ describe('hz:c222f6db:D2 · cambiar el vencimiento de un paquete ya comprado', (
       },
       { timeout: 30_000 },
     )
-    expect((await cambio!).status).toBe(400)
+    expect((await cambio!).body.code).toBe('CUSTOMER_DELETED')
     expect((await leer(uno.c.id)).expiresAt).toEqual(uno.c.expiresAt)
 
     const dos = await ficha()
@@ -444,7 +444,7 @@ describe('hz:c222f6db:D2 · cambiar el vencimiento de un paquete ya comprado', (
     const c = await compra({ expiresAt: enDias(-5) })
     await prisma.customer.update({ where: { id: clientaId }, data: { active: false } })
     try {
-      expect((await cambiar(c)).status).toBe(400)
+      expect((await cambiar(c)).body.code).toBe('CUSTOMER_DELETED')
     } finally {
       await prisma.customer.update({ where: { id: clientaId }, data: { active: true } })
     }

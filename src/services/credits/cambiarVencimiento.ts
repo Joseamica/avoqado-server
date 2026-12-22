@@ -1,6 +1,7 @@
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { usosVivos } from '@/services/credits/vigenciaDesdePrimeraClase'
+import { exigirClienteVivo } from '@/services/customers/clienteVivo'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { addCivilDays, firstInstantOfDay, venueDayKey } from '@/utils/venueDateKeys'
@@ -45,8 +46,9 @@ export async function cambiarVencimiento(
         select: { customerId: true, itemBalances: { select: { id: true } } },
       })
       if (!vista) throw new NotFoundError('Compra no encontrada')
-      // La ficha primero, como la baja del cliente: o ella espera y ve el paquete vigente, o aquí se ve que ya no está activa.
-      await tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${vista.customerId} FOR SHARE`
+      // La ficha primero, como la baja del cliente: o ella espera y ve el paquete vigente, o aquí se ve que ya no está viva (revivir su
+      // paquete le dejaría saldo a nadie).
+      await exigirClienteVivo(tx, venueId, vista.customerId)
       await bloquearSaldosYComprasPorId(
         tx,
         vista.itemBalances.map(s => s.id),
@@ -59,7 +61,6 @@ export async function cambiarVencimiento(
           expiresAt: true,
           daysFromFirstClass: true,
           updatedAt: true,
-          customer: { select: { active: true } },
           venue: { select: { timezone: true } },
         },
       })
@@ -76,8 +77,6 @@ export async function cambiarVencimiento(
         if (expiresOn < hoy) throw new BadRequestError('La fecha de vencimiento no puede ser anterior a hoy')
         if (expiresOn > `${Number(hoy.slice(0, 4)) + TOPE_ANIOS}${hoy.slice(4)}`)
           throw new BadRequestError(`La fecha de vencimiento no puede pasar de ${TOPE_ANIOS} años`)
-        // Una ficha eliminada no tiene quien use el paquete: revivirlo le dejaría saldo a nadie.
-        if (!compra.customer.active) throw new BadRequestError('Este cliente ya no está activo: su paquete no se puede cambiar.')
         if (compra.updatedAt.getTime() !== lastSeenUpdatedAt.getTime())
           throw new ConflictError(
             'Este paquete cambió mientras lo editabas. Revisa la fecha de ahora y vuelve a intentar.',
