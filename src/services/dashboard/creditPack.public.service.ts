@@ -24,11 +24,13 @@ import { sendPurchaseConfirmationWhatsApp } from '@/services/whatsapp.service'
 import { resolveChargeableStripeMerchant } from '@/services/payments/ecommerceCapability'
 import { calculateApplicationFeeWithVAT, toStripeAmount } from '@/services/payments/providers/money'
 import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
-import { UNLIMITED_LATE_CANCEL_MARK, renglonesVivos, vigenciaAlEntregar } from '@/services/credits/ilimitado'
+import { UNLIMITED_LATE_CANCEL_MARK, vigenciaAlEntregar } from '@/services/credits/ilimitado'
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { LUGAR_DEL_PASE } from '@/services/credits/ilimitado'
 import { llegaAlHorario, veredictoDelSaldo } from '@/services/credits/veredictoDelSaldo'
 import { PAQUETE_VENDIBLE_EN_LINEA } from '@/services/credits/paqueteVendible'
+import { listaDeNombres, OTRAS_IDS, otrasClases } from '@/services/credits/coberturaDelSaldo'
+import { clasesAEntregar, crearSaldos, type RenglonVendido } from '@/services/credits/saldosDeLaCompra'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
 import { noAntesDe, recalcularVigencia, usosVivos } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
@@ -39,6 +41,7 @@ import {
   type CreditPackSnapshot,
 } from '@/services/shared/creditPacksOnPaidOrder'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
+import { versionDelPaquete } from '@/services/online-ordering/paqueteDeLaTienda'
 
 /**
  * hz:e681e423:D1: un paquete pagado en línea que no se pudo entregar completo. No es `CREDIT_PACK_LINE_HELD`: ese lo cierra el folio
@@ -51,6 +54,7 @@ export const CREDIT_PACK_ONLINE_LINE_MISSING = 'CREDIT_PACK_ONLINE_LINE_MISSING'
  * caracteres (el tope de Stripe por valor). Si la dueña edita el paquete mientras la clienta paga, se entrega lo que vio.
  * ponytail: Stripe acepta 50 llaves por sesión: caben ~250 productos. Un paquete más grande abre el pago SIN foto y se entrega
  * el vigente, como antes (Codex r1 #3). Si alguno llega a eso, guardar la foto en una fila propia y mandar sólo su id.
+ * Uno con renglones para varias clases siempre cabe: suman a lo más 100 (`TOPE_CLASES_COMPARTIDAS`).
  */
 const LLAVES_DE_STRIPE = 50
 const FOTO_EN_STRIPE = 'packFoto'
@@ -306,8 +310,20 @@ export async function lookupCustomerCredits(
   }
 }
 
-/** Lo que la lista enseñó antes de cobrar (kiosco y página de reservas); `startsOnFirstClass` desde hz:79185340:D6. */
-export type PaqueteMostrado = { priceCents: number; validityDays: number | null; startsOnFirstClass?: boolean }
+/** Lo que la lista enseñó antes de cobrar (kiosco y página de reservas). `startsOnFirstClass`: hz:79185340:D6; `version`: hz:cf6cbc51:D5. */
+export type PaqueteMostrado = { priceCents: number; validityDays: number | null; startsOnFirstClass?: boolean; version?: string }
+
+/**
+ * hz:cf6cbc51:D5: la `version` que la lista manda con cada paquete y vuelve en `shown`: dice también qué clases trae. Va sin ella el que no se
+ * podría entregar y el que pasa del tope de la foto: ése abre el pago sin foto y, con `version`, ya nunca se podría comprar. No lanza.
+ */
+export function versionDeLoMostrado(pack: Parameters<typeof buildCreditPackSnapshot>[0]): string | undefined {
+  try {
+    return pack.items.length > RENGLONES_EN_LA_FOTO_TOPE ? undefined : versionDelPaquete(buildCreditPackSnapshot(pack))
+  } catch {
+    return undefined
+  }
+}
 
 /**
  * Create a Stripe Checkout Session for purchasing a credit pack
@@ -351,7 +367,7 @@ export async function createCheckoutSession(
     tx =>
       tx.creditPack.findFirst({
         where: { id: packId, venueId, active: true, ...PAQUETE_VENDIBLE_EN_LINEA },
-        include: { items: { orderBy: { id: 'asc' }, take: RENGLONES_EN_LA_FOTO_TOPE + 1 } },
+        include: { items: { orderBy: { id: 'asc' }, take: RENGLONES_EN_LA_FOTO_TOPE + 1, include: OTRAS_IDS } },
       }),
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   )
@@ -360,18 +376,23 @@ export async function createCheckoutSession(
     throw new NotFoundError('Paquete no encontrado o no disponible')
   }
   // hz:e681e423:D1: la foto se toma de la MISMA fila que arma el precio; un paquete que no se podría entregar no abre el pago.
-  const fotoDelPaquete = pack.items.length > RENGLONES_EN_LA_FOTO_TOPE ? null : buildCreditPackSnapshot(pack)
+  const fotoDelPaquete =
+    pack.items.length > RENGLONES_EN_LA_FOTO_TOPE
+      ? null
+      : buildCreditPackSnapshot({ ...pack, items: pack.items.map(i => ({ ...i, alsoProductIds: otrasClases(i) })) })
 
   // Kiosco: lo que la alumna vio en pantalla debe ser lo que se cobra. El cotejo va con ESTA fila, la
   // misma que arma el precio de Stripe: una lectura aparte dejaría colar una edición entre las dos.
   // hz:79185340:D6: también «desde la primera clase», si quien enseñó la lista lo manda (un cliente anterior no lo manda).
+  // hz:cf6cbc51:D5: igual la `version`, que además dice qué clases trae. Si vino y hoy ya no hay foto con qué compararla, cambió.
   const shown = identity?.shown
   const desdeLaPrimera = pack.validityStartsOnFirstClass === true && !!pack.validityDays
   if (
     shown &&
     (new Prisma.Decimal(pack.price).mul(100).toNumber() !== shown.priceCents ||
       pack.validityDays !== shown.validityDays ||
-      (shown.startsOnFirstClass !== undefined && shown.startsOnFirstClass !== desdeLaPrimera))
+      (shown.startsOnFirstClass !== undefined && shown.startsOnFirstClass !== desdeLaPrimera) ||
+      (shown.version !== undefined && (!fotoDelPaquete || shown.version !== versionDelPaquete(fotoDelPaquete))))
   ) {
     throw new ConflictError('El paquete cambió. Revísalo antes de pagar.', 'KIOSK_PACK_CHANGED')
   }
@@ -581,7 +602,13 @@ const RECIBO_SELECT = {
 
 type CompraParaRecibo = Prisma.CreditPackPurchaseGetPayload<{ select: typeof RECIBO_SELECT }>
 
-type RenglonDelRecibo = { name: string; qty: number; unlimited: boolean }
+type RenglonDelRecibo = {
+  name: string
+  qty: number
+  unlimited: boolean
+  /** hz:cf6cbc51:D5: sólo en un renglón para varias clases (`name` las trae todas): cómo se cuenta su total. */
+  unidad?: 'clases' | 'créditos'
+}
 
 /** La foto que guarda la entrega: lo que se vendió, con los nombres de ese momento. */
 export type FotoDelRecibo = {
@@ -635,7 +662,8 @@ function leerFoto(foto: Prisma.JsonValue | null): FotoDelRecibo | null {
 
 function reciboDeCompra(c: CompraParaRecibo): ReciboDeCompra {
   const foto = leerFoto(c.receiptSnapshot)
-  const items = foto?.items ?? c.itemBalances.map(b => ({ name: b.product.name, qty: b.originalQuantity, unlimited: b.unlimited }))
+  const items: RenglonDelRecibo[] =
+    foto?.items ?? c.itemBalances.map(b => ({ name: b.product.name, qty: b.originalQuantity, unlimited: b.unlimited }))
   const unlimited = items.some(i => i.unlimited)
   return {
     ref: refDeCompra(c.id),
@@ -840,7 +868,7 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
   // Find credit pack with items — scoped to the venue in the metadata (Fase 0.B).
   const pack = await prisma.creditPack.findFirst({
     where: { id: packId, venueId },
-    include: { items: true },
+    include: { items: { include: OTRAS_IDS } },
   })
 
   if (!pack) {
@@ -898,22 +926,26 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
   // `firstClass` con los días vendidos; sin las dos, normal, aunque el paquete hoy lo tenga prendido.
   const fotoCobrada = fotoDeMetadata(metadata, pack.id)
   const diasDesdeLaPrimera = /^\d+$/.test(metadata.firstClass ?? '') ? Number(metadata.firstClass) : 0
+  const vigente = { ...pack, items: pack.items.map((i): RenglonVendido => ({ ...i, alsoProductIds: otrasClases(i) })) }
   const entregar = fotoCobrada
     ? {
         id: pack.id,
         name: fotoCobrada.name,
         validityDays: fotoCobrada.validityDays,
         validityStartsOnFirstClass: fotoCobrada.validityStartsOnFirstClass === true,
-        items: fotoCobrada.items.map(i => ({
-          id: pack.items.find(it => it.productId === i.productId)?.id ?? null,
-          productId: i.productId,
-          quantity: i.quantity,
-          unlimited: !!i.unlimited,
-        })),
+        items: fotoCobrada.items.map(
+          (i): RenglonVendido => ({
+            id: pack.items.find(it => it.productId === i.productId)?.id ?? null,
+            productId: i.productId,
+            alsoProductIds: i.alsoProductIds,
+            quantity: i.quantity,
+            unlimited: !!i.unlimited,
+          }),
+        ),
       }
     : diasDesdeLaPrimera > 0
-      ? { ...pack, validityDays: diasDesdeLaPrimera, validityStartsOnFirstClass: true }
-      : { ...pack, validityStartsOnFirstClass: false }
+      ? { ...vigente, validityDays: diasDesdeLaPrimera, validityStartsOnFirstClass: true }
+      : { ...vigente, validityStartsOnFirstClass: false }
 
   // Create everything in a transaction
   const { purchase, receiptSnapshot } = await withDeadlockRetry(
@@ -924,7 +956,7 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
       // La foto del recibo (código r1 y r2 #16), con los MISMOS renglones del paquete con que se entregan las clases y en la
       // misma transacción: un folio nunca cambia de paquete si la dueña renombra algo después. Si los nombres no se pueden
       // leer, la compra no se entrega y Stripe reintenta, igual que cuando falla la lectura del paquete.
-      const itemProductIds = [...new Set(entregar.items.map(i => i.productId).filter((v): v is string => !!v))]
+      const itemProductIds = [...new Set(entregar.items.flatMap(i => [i.productId, ...(i.alsoProductIds ?? [])]))]
       const itemProducts =
         itemProductIds.length > 0
           ? await tx.product.findMany({
@@ -933,31 +965,51 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
               select: {
                 id: true,
                 name: true,
+                type: true,
                 active: true,
                 deletedAt: true,
-                _count: { select: { creditPackItems: { where: { creditPackId: pack.id } } } },
+                _count: {
+                  select: {
+                    creditPackItems: { where: { creditPackId: pack.id } },
+                    alsoInCreditPackItems: { where: { creditPackItem: { creditPackId: pack.id } } },
+                  },
+                },
               },
               take: itemProductIds.length,
             })
           : []
-      const itemNameById = new Map(itemProducts.map(p => [p.id, p.name]))
+      const productos = new Map(itemProducts.map(p => [p.id, p]))
       // Codex r1 #4: un producto de la foto que ya no existe en este negocio (borrado de verdad) tumbaría la entrega entera y
       // Stripe reintentaría sin fin. Se entrega lo demás y se abre un caso de dinero. Sin foto, los renglones vigentes existen.
       // Codex r3 #2: igual si la dueña lo archivó Y lo sacó del paquete mientras la clienta pagaba (ya no se podría reservar).
       // Archivado pero todavía en el paquete es como ella lo vende hoy: se entrega como siempre. Codex r4 #1 y r5 #1: las dos cosas
       // se leen aquí dentro y juntas; con dos lecturas, una edición de la dueña entre ellas mezclaba dos momentos.
       const archivadoYFuera = new Set(
-        itemProducts.filter(p => (p.active === false || p.deletedAt != null) && p._count.creditPackItems === 0).map(p => p.id),
+        itemProducts
+          .filter(p => (p.active === false || p.deletedAt != null) && p._count.creditPackItems + p._count.alsoInCreditPackItems === 0)
+          .map(p => p.id),
       )
-      const faltan = fotoCobrada ? entregar.items.filter(i => !itemNameById.has(i.productId) || archivadoYFuera.has(i.productId)) : []
-      const aEntregar = faltan.length ? entregar.items.filter(i => !faltan.includes(i)) : entregar.items
+      // hz:cf6cbc51:D5: a un renglón para varias clases le basta una que se pueda reservar: el saldo nace en ella y conserva las demás que
+      // existen. Sólo falta el renglón al que no le queda ninguna.
+      const existe = (id: string) => !fotoCobrada || productos.has(id)
+      const viva = (id: string) => !fotoCobrada || !archivadoYFuera.has(id)
+      const faltan = entregar.items.filter(i => !clasesAEntregar(i, existe, viva))
+      const aEntregar = entregar.items.flatMap(i => {
+        const clases = clasesAEntregar(i, existe, viva)
+        return clases ? [{ ...i, ...clases }] : []
+      })
       const foto: FotoDelRecibo = {
         packName: entregar.name,
-        items: aEntregar.map(it => ({
-          name: it.productId ? (itemNameById.get(it.productId) ?? 'Servicio') : 'Servicio',
-          qty: it.quantity,
-          unlimited: !!it.unlimited,
-        })),
+        items: aEntregar.map(({ productId, alsoProductIds, quantity, unlimited }) => {
+          const clases = [productId, ...alsoProductIds].map(id => productos.get(id))
+          const unidad: RenglonDelRecibo['unidad'] = clases.every(c => c?.type === 'CLASS') ? 'clases' : 'créditos'
+          return {
+            name: listaDeNombres(clases.map(c => c?.name ?? 'Servicio')),
+            qty: quantity,
+            unlimited: !!unlimited,
+            ...(clases.length > 1 ? { unidad } : {}),
+          }
+        }),
       }
 
       // Create purchase
@@ -993,32 +1045,7 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
         ])
       }
 
-      // Create item balances and transactions
-      const vivos = await renglonesVivos(tx, aEntregar)
-      for (const item of aEntregar) {
-        const balance = await tx.creditItemBalance.create({
-          data: {
-            creditPackPurchaseId: newPurchase.id,
-            creditPackItemId: item.id && vivos.has(item.id) ? item.id : null,
-            productId: item.productId,
-            originalQuantity: item.quantity,
-            remainingQuantity: item.quantity,
-            // D679 (W9): la marca del renglón del paquete al entregar.
-            ...(item.unlimited ? { unlimited: true } : {}),
-          },
-        })
-
-        await tx.creditTransaction.create({
-          data: {
-            venueId,
-            customerId: customer.id,
-            creditPackPurchaseId: newPurchase.id,
-            creditItemBalanceId: balance.id,
-            type: 'PURCHASE',
-            quantity: item.quantity,
-          },
-        })
-      }
+      await crearSaldos(tx, { id: newPurchase.id, venueId, customerId: customer.id }, aEntregar)
 
       // Update customer totalSpent. En la ficha donde quedó el paquete: si se juntó con otra, la base lo guardó en la que quedó (D13).
       await tx.customer.update({
@@ -1080,6 +1107,11 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
       try {
         // Los nombres de la foto del recibo: el correo dice «5 sesiones de Yoga», no ids.
         const itemLines = receiptSnapshot.items.map(it => {
+          // hz:cf6cbc51:D5: el total que sirve para varias dice para cuáles: «8 clases para usar en Hatha, Vinyasa y Yin».
+          if (it.unidad) {
+            if (it.unlimited) return `Ilimitado en ${it.name}`
+            return `${it.qty} ${it.qty === 1 ? it.unidad.slice(0, -1) : it.unidad} para usar en ${it.name}`
+          }
           // D679 (N3): nunca «99999 sesiones».
           if (it.unlimited) return `Ilimitado de ${it.name}`
           return `${it.qty} ${it.qty === 1 ? 'sesión' : 'sesiones'} de ${it.name}`

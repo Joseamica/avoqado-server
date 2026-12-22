@@ -273,7 +273,8 @@ export const transactionsQuerySchema = z.object({
 
 /**
  * Lo que la lista enseñó antes de cobrar (kiosco y página de reservas). Si el paquete ya no es eso, 409 `KIOSK_PACK_CHANGED`.
- * `startsOnFirstClass` es opcional: un cliente anterior no lo manda y compra como antes (hz:79185340:D6).
+ * `startsOnFirstClass` es opcional: un cliente anterior no lo manda y compra como antes (hz:79185340:D6). Igual `version`, la que venía en
+ * la lista (hz:cf6cbc51:D5).
  */
 export const paqueteMostradoSchema = z.object(
   {
@@ -286,6 +287,7 @@ export const paqueteMostradoSchema = z.object(
       .int('Vigencia mostrada inválida')
       .nullable(),
     startsOnFirstClass: z.boolean({ invalid_type_error: 'La vigencia desde la primera clase debe ser sí o no' }).optional(),
+    version: z.string({ invalid_type_error: 'Versión mostrada inválida' }).max(64, 'Versión mostrada inválida').optional(),
   },
   { invalid_type_error: 'Paquete mostrado inválido' },
 )
