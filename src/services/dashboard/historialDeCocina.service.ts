@@ -221,11 +221,11 @@ export async function leerHistorialDeCocina(venueId: string, filtros: FiltrosDeH
     ), relojes AS (
       -- Cuánto va corrido el reloj de cada tablet: lo menos que tardó en llegar una marca suya, de ese día y los de al lado. Menos de un minuto es la red.
       -- Un reloj corrido retrasa lo mismo a todas, lleguen cuando lleguen; tras un corte de internet cada una trae su retraso, o llegan juntas. Por eso sólo es el reloj si 5 o
-      -- más, llegadas en minutos distintos, tardaron casi igual. Si no, se le cree a la tablet.
+      -- más, llegadas en minutos distintos, tardaron casi igual. Si no, se le cree a la tablet. Se cruza día por día: con BETWEEN, Postgres compara cada marca con todos los días.
       SELECT d.aparato, d.dia, d.corrido
       FROM (SELECT aparato, llego::date AS dia, min(min(llego - "enTablet")) OVER (PARTITION BY aparato ORDER BY llego::date RANGE BETWEEN '1 day' PRECEDING AND '1 day' FOLLOWING) AS corrido
-            FROM marcas WHERE aparato IS NOT NULL GROUP BY 1, 2) d
-        JOIN marcas m ON m.aparato = d.aparato AND m.llego::date BETWEEN d.dia - 1 AND d.dia + 1 AND m.llego - m."enTablet" < d.corrido + INTERVAL '1 minute'
+            FROM marcas WHERE aparato IS NOT NULL GROUP BY 1, 2) d CROSS JOIN generate_series(-1, 1) junto
+        JOIN marcas m ON m.aparato = d.aparato AND m.llego::date = d.dia + junto AND m.llego - m."enTablet" < d.corrido + INTERVAL '1 minute'
       WHERE abs(EXTRACT(EPOCH FROM d.corrido)) >= 60 GROUP BY 1, 2, 3 HAVING count(DISTINCT date_trunc('minute', m.llego)) >= 5
     ), pasos AS (
       -- La hora del toque en la tablet, si es creíble (entre que entró la comanda y que llegó la marca); si no, la de llegada. En el orden de su revisión, ninguna queda antes
