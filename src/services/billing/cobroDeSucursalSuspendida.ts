@@ -23,9 +23,12 @@ const MARCA = 'pausaPorSuspension'
 
 /** Caso de dinero: Stripe cobró una renovación con la sucursal suspendida. Llave: la factura. */
 export const CATEGORIA_COBRADA_SUSPENDIDA = 'SUBSCRIPTION_RENEWED_WHILE_SUSPENDED'
-/** Caso de dinero: lleva más de `ESPERA_ANTES_DEL_CASO_MS` suspendida y no se pudo pausar su cobro. Llave: sucursal + suspensión. */
+/** Caso de dinero: suspendida y con `ESPERA_ANTES_DEL_CASO_MS` SEGUIDAS sin poder revisar o pausar su cobro. Llave: sucursal + suspensión. */
 export const CATEGORIA_SIN_PODER_PAUSAR = 'SUBSCRIPTION_NOT_PAUSED_WHILE_SUSPENDED'
-const ESPERA_ANTES_DEL_CASO_MS = 2 * 60 * 60 * 1000
+const ESPERA_ANTES_DEL_CASO_MS = 110 * 60 * 1000 // la tercera falla seguida del barrido de cada hora
+/** Desde cuándo falla cada sucursal sin un acierto en medio: una falla suelta de Stripe no es un caso (el cobro ya puede estar en pausa). */
+// ponytail: en memoria (una sola instancia); un reinicio vuelve a contar y el caso nace a lo más 2 h después.
+const fallandoDesde = new Map<string, number>()
 
 type Marca = { venueId: string; desde: Date; anterior: { behavior: string; resumes_at: number } | null }
 
@@ -96,6 +99,9 @@ async function conciliarSuscripcion(
     await abrirCasos(prisma, [casoCobradaSuspendida(venueId, venue.statusChangedAt, sub.id, factura)])
 
   if (!marca) {
+    // Suspendió minutos después de su renovación: la factura de ese periodo sigue en borrador (~1 h) y pausar ahora la ANULA, o sea, le
+    // regala el periodo (medido en Stripe de prueba, 22-dic). Se espera a que se cobre; la pausa el siguiente barrido.
+    if (factura?.status === 'draft' && inicio && venue.statusChangedAt && inicio <= venue.statusChangedAt) return
     await stripe.subscriptions.update(
       sub.id,
       { pause_collection: { behavior: 'void' }, metadata: { [MARCA]: escribirMarca(venueId, sub.pause_collection) } },
@@ -144,13 +150,16 @@ const casoCobradaSuspendida = (venueId: string, suspendidaDesde: Date, subscript
 export async function conciliarSinFrenar(venueId: string): Promise<void> {
   try {
     await conciliarCobroDeLaSucursal(venueId)
+    fallandoDesde.delete(venueId)
   } catch (error) {
+    const primeraFalla = fallandoDesde.get(venueId) ?? Date.now()
+    fallandoDesde.set(venueId, primeraFalla)
     logger.error('🚨 No se pudo dejar el cobro del plan como manda el estado de la sucursal; se repite cada hora', { venueId, error })
     try {
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true, statusChangedAt: true } })
       const desde = venue?.statusChangedAt
       if (!venue || !desde || !NON_OPERATIONAL_VENUE_STATUSES.includes(venue.status)) return
-      if (Date.now() - desde.getTime() < ESPERA_ANTES_DEL_CASO_MS) return
+      if (Date.now() - primeraFalla < ESPERA_ANTES_DEL_CASO_MS) return
       await abrirCasos(prisma, [
         {
           category: CATEGORIA_SIN_PODER_PAUSAR,

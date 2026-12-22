@@ -170,6 +170,18 @@ describe('conciliarCobroDeLaSucursal', () => {
     expect(mockCancel).not.toHaveBeenCalled()
   })
 
+  it('si suspende justo tras la renovación (factura en borrador), espera a que se cobre: pausar ahí la anula y regala el periodo', async () => {
+    alta('s_plan')
+    pasaLaFecha('s_plan', { status: 'draft' })
+    sucursal(VenueStatus.SUSPENDED, new Date('2027-01-15T12:10:00Z'))
+    await conciliarCobroDeLaSucursal(V)
+    expect(enStripe.get('s_plan')).toMatchObject({ pause_collection: null, metadata: { venueId: V } })
+    pasaLaFecha('s_plan', { status: 'paid', amount_paid: 115884 })
+    await conciliarCobroDeLaSucursal(V) // el barrido de la hora siguiente
+    expect(enStripe.get('s_plan').pause_collection).toEqual({ behavior: 'void' })
+    expect(mockAbrirCasos).not.toHaveBeenCalled() // se renovó ANTES de suspender: no es un cobro indebido
+  })
+
   it('quien ya debía ANTES de suspender no pierde su plan: su periodo empezó antes de la pausa', async () => {
     alta('s_plan')
     enStripe.set('s_plan', {
@@ -251,16 +263,32 @@ describe('conciliarCobroDeLaSucursal', () => {
 })
 
 describe('conciliarSinFrenar', () => {
+  const HORA = 3_600_000
+  /** Una corrida por hora; `falla[i]` dice si en ésa Stripe no contesta. Cada caso usa su sucursal: la cuenta de fallas vive en memoria. */
+  const horas = async (venueId: string, falla: boolean[]) => {
+    const bueno = mockInventario.getMockImplementation()!
+    for (const f of falla) {
+      mockInventario.mockImplementation(f ? async () => Promise.reject(new Error('503')) : bueno)
+      await expect(conciliarSinFrenar(venueId)).resolves.toBeUndefined()
+      jest.setSystemTime(Date.now() + HORA)
+    }
+  }
+
   it.each([
-    ['recién suspendida: sólo se reintenta', VenueStatus.SUSPENDED, '2027-01-10T17:00:00Z', 0],
-    ['más de 2 h sin poder pausar: caso de dinero', VenueStatus.SUSPENDED, '2027-01-10T15:00:00Z', 1],
-    ['ya opera: no es un caso', VenueStatus.ACTIVE, '2027-01-10T15:00:00Z', 0],
-  ])('nunca lanza; %s', async (_n, status, desde, casos) => {
-    sucursal(status, new Date(desde))
-    mockInventario.mockRejectedValue(new Error('503'))
-    await expect(conciliarSinFrenar(V)).resolves.toBeUndefined()
+    ['una falla suelta tras semanas suspendida no es un caso', 'cven00000000000000000000a', [true], 0],
+    ['dos fallas con un acierto en medio, tampoco', 'cven00000000000000000000b', [true, true, false, true, true], 0],
+    ['tres fallas seguidas, una por hora: caso de dinero', 'cven00000000000000000000c', [true, true, true], 1],
+  ])('nunca lanza; %s', async (_n, venueId, falla, casos) => {
+    sucursal(VenueStatus.SUSPENDED, new Date('2026-12-20T17:00:00Z'))
+    await horas(venueId, falla)
     expect(mockAbrirCasos).toHaveBeenCalledTimes(casos)
-    if (casos) expect(mockAbrirCasos.mock.calls[0][1][0]).toMatchObject({ category: CATEGORIA_SIN_PODER_PAUSAR, venueId: V })
+    if (casos) expect(mockAbrirCasos.mock.calls[0][1][0]).toMatchObject({ category: CATEGORIA_SIN_PODER_PAUSAR, venueId })
+  })
+
+  it('si ya opera no es un caso, aunque falle tres horas', async () => {
+    sucursal(VenueStatus.ACTIVE)
+    await horas('cven00000000000000000000d', [true, true, true])
+    expect(mockAbrirCasos).not.toHaveBeenCalled()
   })
 })
 
