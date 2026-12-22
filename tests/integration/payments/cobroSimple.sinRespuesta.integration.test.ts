@@ -444,6 +444,22 @@ describe('S1.3 · lo que leen las apps sin temporizador (publicación del SERVID
     expect(r).toMatchObject({ resuelta: true, request: expect.objectContaining(NO_COBRADO) })
   })
 
+  it('hz:29b088b2:D1 · la terminal sólo puede abrir el lector con la solicitud en vuelo de verdad, no en los 10 s de «sin respuesta»', async () => {
+    const consultar = (requestId: string) =>
+      terminalPaymentService.consultarSolicitudDeTerminal({ requestId, venueId: f.venueId, terminalSerial: f.serial })
+    const viva = await f.solicitud({ status: 'SENT' })
+    expect(await consultar(viva.requestId)).toMatchObject({ ejecutable: true })
+    // El caso: se proyecta SENT para las apps viejas, pero ya se va a soltar y la tablet podrá volver a cobrar.
+    const soltandose = await f.solicitud({ status: 'UNKNOWN', noResponseAt: hace(2_000) })
+    expect(await consultar(soltandose.requestId)).toMatchObject({ ejecutable: false, request: expect.objectContaining({ status: 'SENT' }) })
+    const soltada = await f.solicitud({
+      status: 'UNKNOWN',
+      noResponseAt: hace(DIEZ_S + 1_000),
+      resultJson: { noChargeCause: 'NO_RESPONSE' },
+    })
+    expect(await consultar(soltada.requestId)).toMatchObject({ ejecutable: false, resuelta: true })
+  })
+
   it('el vigía cierra las vencidas y no toca las que todavía no cumplen sus 10 s', async () => {
     const vencida = await f.solicitud({ status: 'UNKNOWN', noResponseAt: hace(DIEZ_S + 1_000) })
     const fresca = await f.solicitud({ status: 'UNKNOWN', noResponseAt: hace(2_000) })
