@@ -97,8 +97,8 @@ describe('audience.service', () => {
     expect(where.venue.OR).toEqual([{ planTier: { in: [PlanTier.GRATIS, PlanTier.PRO] } }, { planTier: null }])
   })
 
-  // Planes libres B4: quien paga Básico tiene `planTier` GRATIS. La marca, su foto y su compra deciden; Pro y Premium siguen por `planTier`.
-  it('GRATIS pide además que no tenga un plan nuevo: sin contratos nuevos, o con foto vigente que diga que no usa, ni pagó, ni se le cobra; y, en los dos casos, sin una compra a medias', async () => {
+  // Planes libres B4: quien paga Básico tiene `planTier` GRATIS. La marca y su foto deciden; Pro y Premium siguen por `planTier`.
+  it('GRATIS pide además que no tenga un plan nuevo: sin contratos nuevos, o con foto vigente que diga que no usa, ni pagó, ni se le cobra', async () => {
     mockFindMany.mockResolvedValue([])
     const antes = Date.now()
     await resolveAudience({ ...sinFiltros, targetPlanTiers: [PlanTier.GRATIS] })
@@ -113,9 +113,6 @@ describe('audience.service', () => {
             },
           },
         ],
-        hybridPurchases: {
-          none: { status: { in: ['ACCEPTED', 'PROVISIONING', 'PAYMENT_PENDING', 'PAID', 'DELIVERING', 'REQUIRES_REVIEW'] } },
-        },
       },
     ])
     const desde = AND[0].OR[1].fotoDelPlan.is.leidaEn.gt.getTime()

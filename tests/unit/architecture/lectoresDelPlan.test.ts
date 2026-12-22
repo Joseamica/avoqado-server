@@ -15,7 +15,8 @@
  *
  * Límites aceptados de la 4: no ve un acceso armado con texto (`prisma[nombre]`) ni sigue una constante partida en varios renglones
  * (cuenta lo que guarda, no dónde se usa); tampoco ve una búsqueda que no nombre la fuente ni su prefijo (por la categoría de la función,
- * por ejemplo). Busca el descuido, no a quien quiera saltársela.
+ * por ejemplo) ni una relación escrita abreviada (`select: { contract }`, con la variable declarada aparte).
+ * Busca el descuido, no a quien quiera saltársela.
  */
 import fs from 'fs'
 import path from 'path'

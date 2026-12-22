@@ -12,7 +12,6 @@
  */
 import { Prisma } from '@prisma/client'
 import { utcTs } from '../../utils/sqlDates'
-import { COMPRA_SIN_TERMINAR } from '../launchCampaigns/launchCampaignEnums'
 import { VIGENCIA_DE_LA_FOTO_MS } from '../planesLibres/fotoDelPlan'
 import { NIVELES_DE_MAYOR_A_MENOR } from './clientCodes'
 import { REAL_VENUE_SQL, VENUE_HAS_MONEY_SQL } from './realVenueSql'
@@ -163,15 +162,12 @@ export const conFotoSql = (now: Date, condition: Prisma.Sql) => conFilaSql(Prism
 
 /**
  * La sucursal `v` puede contar como «Gratis»: no tiene contratos nuevos, o su foto vigente dice que no usa, no ha pagado ni se le cobra
- * ninguno (sin foto vigente no se sabe, y no cuenta); y, con la marca o sin ella, no tiene una compra sin terminar: la marca se escribe
- * después de que Stripe creó el cobro, y con la página para pagar abierta la foto todavía no dice nada. Cuenta cualquier compra, también
- * la de un Básico o una función de las de hoy: quien está pagando no es «Gratis» para una campaña mientras la termina. Falta la otra
- * mitad, que no use ni pague un plan clásico: esa la pone cada lista. La preguntan las campañas del CRM (SQL) y los anuncios (Prisma):
- * una prueba compara las dos formas, no cambies sólo una.
+ * ninguno (sin foto vigente no se sabe, y no cuenta). Falta la otra mitad, que no use ni pague un plan clásico: esa la pone cada lista.
+ * La preguntan las campañas del CRM (SQL) y los anuncios (Prisma): una prueba compara las dos formas, no cambies sólo una.
+ * Quien está comprando y todavía no paga cuenta como «Gratis» (22-dic: `docs/audit/2026-12-04-planes-libres/direccion.md` del workspace).
  */
 export const sinPlanNuevoSql = (now: Date) =>
-  Prisma.sql`((NOT v."conContratosNuevos" OR ${conFotoSql(now, Prisma.sql`fp."nivel" IS NULL AND NOT fp."yaPago" AND fp."cobroTipo" IS NULL`)})
-    AND NOT EXISTS (SELECT 1 FROM "HybridPurchase" hp WHERE hp."venueId" = v."id" AND hp."status" IN (${Prisma.join(COMPRA_SIN_TERMINAR)})))`
+  Prisma.sql`(NOT v."conContratosNuevos" OR ${conFotoSql(now, Prisma.sql`fp."nivel" IS NULL AND NOT fp."yaPago" AND fp."cobroTipo" IS NULL`)})`
 export const sinPlanNuevoWhere = (now: Date): Prisma.VenueWhereInput => ({
   OR: [
     { conContratosNuevos: false },
@@ -187,7 +183,6 @@ export const sinPlanNuevoWhere = (now: Date): Prisma.VenueWhereInput => ({
       },
     },
   ],
-  hybridPurchases: { none: { status: { in: COMPRA_SIN_TERMINAR } } },
 })
 
 /**
