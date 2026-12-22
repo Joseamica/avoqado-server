@@ -125,6 +125,12 @@ const STAFF = 'staff-juan'
 const PRECIO_MOSTRADO = { precioMostrado: { horaDeLaVenta: expect.any(Date), llegada: expect.any(Date), staffId: STAFF } }
 const DEVICE = 'device-a'
 
+/** Lo que la cola ya contestó, por id local. Ninguno es la llave de una separación: esa consulta (`localRefCreado`) no encuentra nada. */
+const yaContestado = (cuentas: Record<string, string>) =>
+  (prisma.posSyncIntent.findFirst as jest.Mock).mockImplementation(async ({ where }: any) =>
+    where.localRef in cuentas ? { resultJson: { orderId: cuentas[where.localRef] } } : null,
+  )
+
 const baseParams = (intents: any[]) => ({
   venueId: VENUE,
   staffId: STAFF,
@@ -630,7 +636,7 @@ describe('sync.mobile.service processIntents', () => {
   })
 
   it('ADD_ITEMS en request separado resuelve localOrderId desde PosSyncIntent', async () => {
-    ;(prisma.posSyncIntent.findFirst as jest.Mock).mockResolvedValue({ resultJson: { orderId: 'order-3' } })
+    yaContestado({ 'local-C': 'order-3' })
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 2, status: 'PENDING' })
     ;(orderTpvService.addItemsToOrder as jest.Mock).mockResolvedValue({ version: 3, total: 80 })
 
@@ -1174,7 +1180,7 @@ describe('sync.mobile.service processIntents', () => {
   })
 
   it('APPLY_DISCOUNT delega con orderId resuelto y devuelve versión fresca', async () => {
-    ;(prisma.posSyncIntent.findFirst as jest.Mock).mockResolvedValue({ resultJson: { orderId: 'order-10' } })
+    yaContestado({ 'local-D': 'order-10' })
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 4 })
     const acks = await processIntents(
       baseParams([{ id: 'i12', type: 'APPLY_DISCOUNT', payload: { localOrderId: 'local-D', discountId: 'disc-1' } }]),
@@ -2139,9 +2145,7 @@ describe('sync.mobile.service processIntents', () => {
 
   it('MERGE_ORDERS resuelve destino y origen (ambos pueden ser ids locales)', async () => {
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 5, tableId: 't1', servedById: STAFF })
-    ;(prisma.posSyncIntent.findFirst as jest.Mock)
-      .mockResolvedValueOnce({ resultJson: { orderId: 'order-40' } }) // destino
-      .mockResolvedValueOnce({ resultJson: { orderId: 'order-41' } }) // origen
+    yaContestado({ 'local-T': 'order-40', 'local-S': 'order-41' }) // destino y origen
 
     const acks = await processIntents(
       baseParams([{ id: 'i40', type: 'MERGE_ORDERS', payload: { localOrderId: 'local-T', sourceLocalOrderId: 'local-S' } }]),

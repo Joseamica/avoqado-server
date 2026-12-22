@@ -276,6 +276,103 @@ describe('La cuenta del efectivo de una separación', () => {
   })
 })
 
+describe('La llave de una separación rechazada no es otro nombre de «Mesa 4» (9-j.2, 9-k)', () => {
+  const NO_SE_CREO = 'La cuenta separada no se pudo crear. Revisa la cuenta original.'
+
+  it.each<[string, (m: Mesa, cobro: SyncIntentInput, resto: SyncIntentInput[]) => Promise<SyncIntentAck[]>]>([
+    ['en el mismo envío', async (m, cobro, resto) => (await subir(m, [cobro, ...resto])).slice(1)],
+    [
+      'en otro envío',
+      async (m, cobro, resto) => {
+        await subirUno(m, cobro)
+        return subir(m, resto)
+      },
+    ],
+    [
+      'detrás del acuse repetido de su efectivo',
+      async (m, cobro, resto) => {
+        await subirUno(m, cobro)
+        return (await subir(m, [cobro, ...resto])).slice(1)
+      },
+    ],
+  ])('su efectivo cae en «Mesa 4»; descontar, mover o cancelar «Mesa 4 - 2» %s se rechaza y no toca «Mesa 4»', async (_cuando, mandar) => {
+    const m = await mesa()
+    await rechazar(m, separar(m))
+    const otraMesa = await prisma.table.create({
+      data: { venueId: m.venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() },
+      select: { id: true },
+    })
+
+    const acks = await mandar(m, cobrar(m.llave), [
+      intento('CLEAR_TABLE', { tableId: m.tableId, localOrderId: m.llave }),
+      intento('APPLY_DISCOUNT', { localOrderId: m.llave, manual: { type: 'PERCENTAGE', value: 50, llave: randomUUID() } }),
+      intento('MOVE_ORDER', { localOrderId: m.llave, targetTableId: otraMesa.id }),
+      intento('CANCEL_ORDER', { localOrderId: m.llave }),
+    ])
+
+    expect(acks.map(({ id: _id, ...ack }) => ack)).toEqual([
+      // Esa cuenta nunca nació: no hay nada suyo que liberar, y la mesa sigue con lo que debe «Mesa 4».
+      { status: 'ACKED', result: { tableId: m.tableId, mesaSinCambios: true } },
+      { status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: NO_SE_CREO },
+      { status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: NO_SE_CREO },
+      { status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: NO_SE_CREO },
+    ])
+    const original = await prisma.order.findUniqueOrThrow({ where: { id: m.orderId } })
+    expect(original).toMatchObject({ status: 'PENDING', paymentStatus: 'PARTIAL', tableId: m.tableId })
+    expect([original.discountAmount, original.total, original.paidAmount, original.remainingBalance].map(Number)).toEqual([
+      25, 247.5, 128.7, 118.8,
+    ])
+    expect(await prisma.table.findUniqueOrThrow({ where: { id: m.tableId } })).toMatchObject({
+      status: 'OCCUPIED',
+      currentOrderId: m.orderId,
+    })
+  })
+
+  it.each([
+    ['repetido', false],
+    ['repetido que otra petición acababa de guardar', true],
+  ])('la llave en el campo directo, detrás del acuse %s de su efectivo, es una cuenta que nadie conoce', async (_cual, tarde) => {
+    const m = await mesa()
+    await rechazar(m, separar(m))
+    const cobro = { ...cobrar(m.llave), seq: 1 }
+    await subirUno(m, cobro)
+    // La primera búsqueda todavía no lo ve; lo encuentra la que protege la secuencia del aparato.
+    if (tarde) jest.spyOn(prisma.posSyncIntent, 'findUnique').mockResolvedValueOnce(null)
+    const [repetido, conLaLlave, desconocida, liberar] = await subir(m, [
+      cobro,
+      { ...intento('CANCEL_ORDER', { orderId: m.llave }), seq: 2 },
+      { ...intento('CANCEL_ORDER', { orderId: randomUUID() }), seq: 3 },
+      { ...intento('CLEAR_TABLE', { tableId: m.tableId, orderId: m.llave }), seq: 4 },
+    ])
+    expect(repetido).toMatchObject({ status: 'ACKED', result: { orderId: m.orderId } })
+    expect(conLaLlave).toEqual({ ...desconocida, id: conLaLlave.id })
+    expect(liberar).toMatchObject({ status: 'ACKED', result: { mesaSinCambios: true } })
+    expect((await cuenta(m.orderId)).status).toBe('PENDING')
+  })
+
+  it('separarla, dividirla por asiento o deshacerla también dice qué revisar; una referencia que nadie conoce, lo de siempre', async () => {
+    const m = await mesa()
+    await rechazar(m, separar(m))
+    const mensajes = async (localOrderId: string) =>
+      (
+        await subir(m, [
+          intento('SPLIT_ORDER', { localOrderId, itemRefs: [{ id: m.pozole }], newLocalOrderId: randomUUID() }),
+          intento('SPLIT_BY_SEAT', { localOrderId }),
+          intento('MERGE_ORDERS', { orderId: m.orderId, sourceLocalOrderId: localOrderId, porCuenta: true, deshacerSeparacion: true }),
+          intento('CANCEL_ORDER', { localOrderId }),
+        ])
+      ).map(a => [a.status, a.errorCode, a.message])
+
+    expect(await mensajes(m.llave)).toEqual(Array(4).fill(['REJECTED', 'INVALID_PAYLOAD', NO_SE_CREO]))
+    expect(await mensajes(randomUUID())).toEqual([
+      ['REJECTED', 'INVALID_PAYLOAD', 'SPLIT_ORDER requiere orderId/localOrderId'],
+      ['REJECTED', 'INVALID_PAYLOAD', 'SPLIT_BY_SEAT requiere orderId/localOrderId'],
+      ['REJECTED', 'INVALID_PAYLOAD', 'MERGE_ORDERS requiere el cheque destino y el origen (orderId/localOrderId)'],
+      ['REJECTED', 'INVALID_PAYLOAD', 'CANCEL_ORDER requiere orderId/localOrderId'],
+    ])
+  })
+})
+
 describe('El dinero de más lo abre el vigilante (R6-9)', () => {
   it('dos cobros tardíos de $100 sobre una cuenta ya pagada: la corrida del vigilante deja UN caso WATCHDOG_OVERPAYMENT de $200', async () => {
     const m = await mesa()

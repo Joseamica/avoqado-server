@@ -1669,7 +1669,8 @@ const ID_DEL_SERVIDOR = /^c[a-z0-9]{24}$/
  */
 async function traducirIdDirecto(venueId: string, id: string, localRefMap: Map<string, string>): Promise<string> {
   const mapeado = localRefMap.get(id)
-  if (mapeado) return mapeado
+  // 9-j.2: el acuse repetido del efectivo de una separación rechazada apunta su llave a la original; no es otro nombre de ella.
+  if (mapeado && !(await esLlaveCerrada(venueId, id))) return mapeado
   if (ID_DEL_SERVIDOR.test(id)) return id
   const prior = await prisma.posSyncIntent.findFirst({
     where: { venueId, localRef: id, status: 'ACKED', type: 'OPEN_TABLE' },
@@ -1706,6 +1707,10 @@ async function resolveOrderId(venueId: string, payload: Record<string, unknown>,
   const localRef = typeof payload.localOrderId === 'string' && payload.localOrderId.length > 0 ? payload.localOrderId : null
   if (direct && !localRef) return direct
   if (localRef) {
+    // 9-j.2: la llave de una separación nombra la cuenta que nació con ella, o ninguna: nunca la original, aunque su efectivo haya caído
+    // ahí. Va antes del mapa y de los acuses, que sí guardan ese alias.
+    const desenlace = await desenlaceDeLaLlave(prisma, venueId, localRef)
+    if (desenlace) return 'aplicada' in desenlace ? desenlace.aplicada.newOrderId : null
     const mapped = localRefMap.get(localRef)
     if (mapped) return mapped
     // Replay en request separado: buscar el OPEN_TABLE ya ackeado. D75: desde ANDROID D75 un CLEAR_TABLE también lleva la cuenta
@@ -2730,9 +2735,7 @@ async function applyOrderMutation(
       : { id: await resolveOrderId(venueId, intent.payload, localRefMap), choque: false }
   if (cuenta.choque) return invalid(intent, `${intent.type}: el id directo y el local nombran cuentas distintas`)
   const orderId = cuenta.id
-  if (!orderId) {
-    return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: `${intent.type} requiere orderId/localOrderId` }
-  }
+  if (!orderId) return sinCuenta(venueId, intent, `${intent.type} requiere orderId/localOrderId`)
   // hz:95925cb6:D16 (Codex r2 #4): la cuenta ya es de quien pide el intent (el POST entró y se perdió la respuesta). No se escribe nada y
   // va ANTES de la propiedad: quien pasó su mesa a otra persona ya no es su dueña y la repetición chocaba con su propio cambio.
   if (intent.type === 'ASSIGN_ORDER') {
@@ -2970,6 +2973,11 @@ async function applyClearTable(
   if (!tableId) return invalid(intent, 'CLEAR_TABLE requiere tableId')
 
   const suCuenta = await cuentaQueQuisoSoltar(venueId, intent.payload, localRefMap)
+  // 9-j.2: la cuenta que nombra iba a nacer de una separación que se rechazó: no hay nada suyo que liberar, y la mesa sigue con la original.
+  if (!suCuenta && (await esLlaveCerrada(venueId, intent.payload.localOrderId || intent.payload.orderId))) {
+    logger.info(`🪑 [POS SYNC] CLEAR_TABLE ${intent.id}: la cuenta separada que nombra no se pudo crear — sin cambios`)
+    return { id: intent.id, status: 'ACKED', result: { tableId, mesaSinCambios: true } }
+  }
   // naf9f31c: ¿la cuenta que nombra es de la sucursal? Si sí, sólo se libera la mesa si sigue en ella (se vuelve a comprobar
   // bajo el candado al liberar, Codex r1 #1). Si no es de nadie, como hoy.
   const cuentaConocida = suCuenta ? await cuentaDeLaSucursal(venueId, suCuenta) : null
@@ -3210,7 +3218,7 @@ async function applySplitOrder(
 
   await assertTableService(venueId)
   const orderId = await resolveOrderId(venueId, intent.payload, localRefMap)
-  if (!orderId) return invalid(intent, 'SPLIT_ORDER requiere orderId/localOrderId')
+  if (!orderId) return sinCuenta(venueId, intent, 'SPLIT_ORDER requiere orderId/localOrderId')
   await assertOwnership(venueId, staffId, orderId)
 
   // Con llave, un renglón que ya no está en la cuenta también se resuelve: quizá se lo llevó la llamada directa de este mismo toque.
@@ -3251,7 +3259,7 @@ async function applySplitBySeat(
 ): Promise<SyncIntentAck> {
   await assertTableService(venueId)
   const orderId = await resolveOrderId(venueId, intent.payload, localRefMap)
-  if (!orderId) return invalid(intent, 'SPLIT_BY_SEAT requiere orderId/localOrderId')
+  if (!orderId) return sinCuenta(venueId, intent, 'SPLIT_BY_SEAT requiere orderId/localOrderId')
   await assertOwnership(venueId, staffId, orderId)
 
   const seatMapRaw = intent.payload.seatLocalOrderIds
@@ -3309,7 +3317,7 @@ async function applyMergeOrders(
   const targetOrderId = destino.id
   const sourceOrderId = origen.id
   if (!targetOrderId || !sourceOrderId) {
-    return invalid(intent, 'MERGE_ORDERS requiere el cheque destino y el origen (orderId/localOrderId)')
+    return sinCuenta(venueId, intent, 'MERGE_ORDERS requiere el cheque destino y el origen (orderId/localOrderId)')
   }
   // Ola 4/5: `esperado` (dónde los vio el POS). Su origen se traduce igual (id del servidor o local) y debe ser la MISMA cuenta que el
   // origen; mal formado u otra cuenta ⇒ REJECTED INVALID_PAYLOAD. ORDER_MOVED también es definitivo.
@@ -3405,6 +3413,19 @@ async function ackDeLoYaHecho(
 
 function invalid(intent: SyncIntentInput, message: string): SyncIntentAck {
   return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message }
+}
+
+/** ¿Es la llave de una separación que se rechazó? Esa cuenta nunca nació. */
+async function esLlaveCerrada(venueId: string, llave: unknown): Promise<boolean> {
+  const desenlace = typeof llave === 'string' && llave ? await desenlaceDeLaLlave(prisma, venueId, llave) : null
+  return !!desenlace && 'cerrada' in desenlace
+}
+
+/** La operación no encontró su cuenta: si iba a nacer de una separación rechazada, dice qué revisar. */
+async function sinCuenta(venueId: string, intent: SyncIntentInput, message: string): Promise<SyncIntentAck> {
+  const { localOrderId, sourceLocalOrderId } = intent.payload
+  const cerrada = (await esLlaveCerrada(venueId, localOrderId)) || (await esLlaveCerrada(venueId, sourceLocalOrderId))
+  return invalid(intent, cerrada ? 'La cuenta separada no se pudo crear. Revisa la cuenta original.' : message)
 }
 
 /**
