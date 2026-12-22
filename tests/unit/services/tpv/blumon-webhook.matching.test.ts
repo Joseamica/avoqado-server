@@ -619,3 +619,32 @@ describe('escribirEnlaceDelAviso', () => {
     )
   })
 })
+
+/** hz:4583764e:D3 — el aviso de una venta del motor no busca pago ni aquí ni en el barrido: lo liga la vuelta de 30 s, por su folio. */
+describe('aviso de una venta del motor', () => {
+  const folio = '0123456789abcdef0123456789abcdef'
+  const delMotor = { ...ventaPayload, reference: folio, serialNumber: '2800000001' }
+
+  it('ni el barrido ni el receptor buscan pago', async () => {
+    mockedTerminalFindUnique.mockResolvedValue({ id: 'term_1', venueId: 'venue_1', serialNumber: 'AVQD-2800000001' })
+
+    const barrido = await reconcileBlumonEvent('evt_motor', delMotor, { scopeVenueIds: ['venue_1'] })
+    const receptor = await processBlumonPaymentWebhook(delMotor)
+
+    expect(barrido).toMatchObject({ success: true, action: 'PENDING' })
+    expect(receptor).toMatchObject({ success: true, action: 'PENDING', eventLogId: 'evt_row' })
+    expect(receptor.paymentId).toBeUndefined()
+    expect(mockedFindMany).not.toHaveBeenCalled()
+    expect(mockedEventLogUpdate).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['en mayúsculas', folio.toUpperCase()],
+    ['con guiones', '01234567-89ab-cdef-0123-456789abcdef'],
+    ['de 31 caracteres', folio.slice(1)],
+  ])('una referencia %s no es del motor: sí busca', async (_, reference) => {
+    await reconcileBlumonEvent('evt_no_motor', { ...delMotor, reference }, { scopeVenueIds: ['venue_1'] })
+
+    expect(mockedFindMany).toHaveBeenCalled()
+  })
+})

@@ -4,9 +4,8 @@
  *
  * Cada regla sólo con su condición; lo que calla al aviso (un cobro registrado, un reverso confirmado del motor o de Blumon) y lo que
  * no (un pendiente, un reembolso, un reverso rechazado); la sucursal (reporte, aviso, cuenta); las fallas a la mitad (la segunda
- * notificación, el socket, el push); el tope de 50 por vuelta; la convivencia con el job real; la llave de `/fast` con un folio del
- * motor (un solo cobro, también a la vez, y ese cobro calla al aviso); y la venta del motor con el cuerpo de la TPV y su aviso por
- * el webhook, en los dos órdenes de llegada: se empareja con su cobro y a las 24 h no queda huérfana.
+ * notificación, el socket, el push); y el tope de 50 por vuelta. El enlace del aviso con su cobro y `/fast` con un folio del motor:
+ * `conciliarAvisosDelMotor.integration.test.ts`.
  *
  * Correr (base desechable): TEST_DATABASE_URL=… npx jest --selectProjects=integration --runInBand \
  *   --testPathPattern avisoDelMotor.integration --detectOpenHandles=false --ci
@@ -16,20 +15,16 @@ jest.mock('@/services/mobile/push.mobile.service', () => ({
   sendPushToStaff: jest.fn(),
 }))
 
-import type { Server } from 'http'
 import { randomUUID } from 'crypto'
-import request from 'supertest'
 import type { Prisma } from '@prisma/client'
-import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import socketManager from '@/communication/sockets'
 import { sendPushToStaff } from '@/services/mobile/push.mobile.service'
 import { avisarAprobadosDelMotorSinPago, candidatosDelAvisoSql } from '@/services/tpv/avisoDelMotor'
 import { buildBlumonEventId, type BlumonWebhookPayload } from '@/services/tpv/blumon-webhook.service'
-import { BlumonWebhookReconciliationJob } from '@/jobs/blumon-webhook-reconciliation.job'
 import { exigirBaseDesechable } from './webhookCheckpoint.fixture'
-import { avisoAprobado, crearNegocioDelMotor, type NegocioDelMotor } from './motorDelSdkPropio.fixture'
+import { crearNegocioDelMotor, type NegocioDelMotor } from './motorDelSdkPropio.fixture'
 
 jest.setTimeout(120_000)
 
@@ -40,18 +35,12 @@ const PUSH_OK = { success: true, successCount: 1, failureCount: 0, failedTokens:
 let f: NegocioDelMotor
 let otro: NegocioDelMotor
 let virtual: { merchantId: string; serial: string }
-let server: Server
-const latidoAntes = process.env.TOUCH_HEARTBEAT_ENABLED
 
 beforeAll(async () => {
   exigirBaseDesechable()
-  // El middleware de `/tpv` toca el latido de la terminal en cada petición: aquí el latido lo pone cada prueba.
-  process.env.TOUCH_HEARTBEAT_ENABLED = 'false'
   f = await crearNegocioDelMotor('aviso')
   otro = await crearNegocioDelMotor('aviso-otro')
   virtual = await f.afiliacionVirtual()
-  server = app.listen(0, '127.0.0.1')
-  await new Promise<void>(listo => server.once('listening', () => listo()))
 })
 beforeEach(async () => {
   jest.clearAllMocks()
@@ -67,15 +56,11 @@ afterEach(async () => {
   await otro.limpiarEventos()
 })
 afterAll(async () => {
-  await new Promise<void>(listo => server.close(() => listo()))
   await otro.destruir()
   await f.destruir()
-  if (latidoAntes === undefined) delete process.env.TOUCH_HEARTBEAT_ENABLED
-  else process.env.TOUCH_HEARTBEAT_ENABLED = latidoAntes
 })
 
 const vuelta = () => avisarAprobadosDelMotorSinPago()
-const vueltaDelJob = (job: BlumonWebhookReconciliationJob) => (Reflect.get(job, 'run').bind(job) as () => Promise<void>)()
 const porLlave = (eventId: string) =>
   prisma.providerEventLog.findUnique({ where: { provider_eventId: { provider: 'PAYMENT_PROCESSOR', eventId } } })
 const marcador = (folio: string) => porLlave(`aviso-motor-${folio}`)
@@ -465,255 +450,6 @@ describe('S-motor-2 · aviso al dueño de un cobro del motor que no está en Avo
         expect(x.title).toBe('Corrección: ese cobro ya se canceló')
         expect(x.message).toContain('No le devuelvas nada por ese cobro.')
       }
-    })
-  })
-
-  it('convivencia por el job real: una venta del SDK, un reverso de Blumon y un aviso de AngelPay siguen como hoy; el del motor avisa', async () => {
-    const ventaDelSdk = randomUUID()
-    const venta = await f.avisoDeVenta({ reference: ventaDelSdk, haceMs: 31 * MIN })
-    const folioDelReverso = f.folio()
-    const reverso = await f.webhook({ operationType: 'REVERSO', reference: folioDelReverso }, 31 * MIN)
-    const folioDeAngel = f.folio()
-    const angel = await prisma.providerEventLog.create({
-      data: {
-        provider: 'PAYMENT_PROCESSOR',
-        eventId: `angelpay-${randomUUID()}`,
-        type: 'send_transaction',
-        status: 'PENDING',
-        venueId: f.venueId,
-        payload: { reference: folioDeAngel, codeResponse: '00', amount: '20.00' },
-        createdAt: new Date(Date.now() - 31 * MIN),
-      },
-    })
-    const motor = f.folio()
-    await f.avisoDeVenta({ reference: motor, haceMs: 31 * MIN })
-    const estados = () =>
-      prisma.providerEventLog.findMany({
-        where: { id: { in: [venta.id, reverso.id, angel.id] } },
-        select: { id: true, status: true, errorReason: true, processedAt: true },
-        orderBy: { id: 'asc' },
-        take: 3,
-      })
-    const antes = await estados()
-
-    await vueltaDelJob(new BlumonWebhookReconciliationJob())
-
-    expect(await estados()).toEqual(antes)
-    expect(antes.find(e => e.id === venta.id)).toMatchObject({ status: 'PENDING', errorReason: null })
-    for (const referencia of [ventaDelSdk, folioDelReverso, folioDeAngel]) {
-      expect(await marcador(referencia)).toBeNull()
-    }
-    await avisado(motor)
-  })
-
-  describe('`/fast` con el folio del motor como llave', () => {
-    const cobrar = (folio: string) =>
-      request(server).post(`/api/v1/tpv/venues/${f.venueId}/fast`).set('Authorization', `Bearer ${f.token()}`).send({
-        venueId: f.venueId,
-        amount: 2000,
-        tip: 0,
-        status: 'COMPLETED',
-        method: 'CREDIT_CARD',
-        source: 'TPV',
-        splitType: 'FULLPAYMENT',
-        staffId: f.cajeroId,
-        paidProductsId: [],
-        currency: 'MXN',
-        isInternational: false,
-        authorizationNumber: '123456',
-        referenceNumber: folio,
-        idempotencyKey: folio,
-        merchantAccountId: f.merchantId,
-        blumonSerialNumber: f.crudo,
-      })
-    const cobros = (folio: string) =>
-      prisma.payment.findMany({
-        where: { venueId: f.venueId, referenceNumber: folio },
-        select: { id: true, status: true, type: true },
-        take: 5,
-      })
-    const es2xx = (status: number) => status >= 200 && status < 300
-    // Lo que `/fast` hace después de contestar sigue corriendo un momento: se espera antes de que la limpieza borre el cobro.
-    afterEach(() => new Promise(listo => setTimeout(listo, 1500)))
-
-    it('el mismo folio dos veces ⇒ UN solo cobro, y las dos respuestas 2xx con ese cobro', async () => {
-      const folio = f.folio()
-
-      const a = await cobrar(folio)
-      const b = await cobrar(folio)
-
-      expect(a.status).toBe(201)
-      expect(es2xx(b.status)).toBe(true)
-      expect(b.body.data.id).toBe(a.body.data.id)
-      expect(await cobros(folio)).toHaveLength(1)
-    })
-
-    it('los dos a la vez ⇒ UN solo cobro y dos 2xx con ese cobro', async () => {
-      const folio = f.folio()
-
-      const [a, b] = await Promise.all([cobrar(folio), cobrar(folio)])
-
-      expect([es2xx(a.status), es2xx(b.status)]).toEqual([true, true])
-      const [unico, ...mas] = await cobros(folio)
-      expect(mas).toHaveLength(0)
-      expect([a.body.data.id, b.body.data.id]).toEqual([unico.id, unico.id])
-    })
-
-    it('el cobro que deja `/fast` con el folio calla al aviso', async () => {
-      const folio = f.folio()
-      await f.avisoDeVenta({ reference: folio, haceMs: 31 * MIN })
-
-      expect((await cobrar(folio)).status).toBe(201)
-      expect(await cobros(folio)).toEqual([expect.objectContaining({ status: 'COMPLETED', type: 'FAST' })])
-      await vuelta()
-
-      expect(await marcador(folio)).toBeNull()
-    })
-  })
-
-  describe('la venta del motor por `/fast` y su aviso por el webhook se emparejan: a las 24 h no queda huérfana', () => {
-    const IP_DE_BLUMON = '3.132.184.158'
-    /**
-     * El cuerpo que manda la TPV a `/fast` por una venta del motor (Pago rápido, sin propina, registro en vivo), campo por campo
-     * como su `buildFastPaymentRequest`; Gson omite los nulos (turno, cola, edad del intento, solicitud del POS). La operación sólo
-     * viaja si cabe en Int (D5).
-     */
-    const cuerpoDeLaTpv = (folio: string, operacion: number | null) => ({
-      venueId: f.venueId,
-      amount: 2000,
-      tip: 0,
-      status: 'COMPLETED',
-      method: 'CREDIT_CARD',
-      source: 'AVOQADO_TPV',
-      splitType: 'FULLPAYMENT',
-      staffId: f.cajeroId,
-      authorizationNumber: '123456',
-      referenceNumber: folio,
-      merchantAccountId: f.merchantId,
-      blumonSerialNumber: f.crudo,
-      maskedPan: '411111******1234',
-      cardBrand: 'VISA',
-      entryMode: 'CONTACTLESS',
-      currency: 'MXN',
-      isInternational: false,
-      ...(operacion === null ? {} : { blumonOperationNumber: operacion }),
-      deviceSerialNumber: `AVQD-${f.crudo}`,
-      idempotencyKey: folio,
-    })
-    /** Cada tira del emparejador de Blumon que devolvió cobros de este negocio: la primera que devuelve uno es la que empareja. */
-    let tiras: { tira: string; ids: string[] }[]
-    let espia: jest.SpyInstance
-    beforeEach(() => {
-      tiras = []
-      const real = prisma.payment.findMany.bind(prisma.payment)
-      espia = jest.spyOn(prisma.payment, 'findMany').mockImplementation((async (args: { where?: any }) => {
-        const filas = (await real(args as never)) as { id: string }[]
-        const w = args?.where
-        if (w?.type?.not === 'REFUND' && w?.order?.venueId?.in?.includes(f.venueId) && filas.length > 0) {
-          const tira = w.OR
-            ? 'OP_NUMBER'
-            : typeof w.referenceNumber === 'string'
-              ? 'REFERENCE_EXACT'
-              : w.authorizationNumber
-                ? 'AUTH_CODE'
-                : 'REFERENCE_PARTIAL'
-          tiras.push({ tira, ids: filas.map(x => x.id) })
-        }
-        return filas
-      }) as never)
-    })
-    // Lo que `/fast` hace después de contestar sigue corriendo un momento: se espera antes de que la limpieza borre el cobro.
-    afterEach(async () => {
-      espia.mockRestore()
-      await new Promise(listo => setTimeout(listo, 1500))
-    })
-    /** La alerta de Better Stack de un cobro sin pago: lleva la referencia completa. */
-    const huerfanos = (folio: string) =>
-      (logger.error as unknown as jest.Mock).mock.calls.filter(
-        ([m, datos]) => String(m).startsWith('🚨 [Blumon recon] ORPHANED') && datos?.reference === folio,
-      )
-
-    it.each([
-      ['el /fast llega antes del aviso', false, true, 'OP_NUMBER'],
-      ['el aviso llega antes del /fast', true, true, 'OP_NUMBER'],
-      ['el /fast antes del aviso, con una operación que no cabe en Int', false, false, 'REFERENCE_EXACT'],
-      ['el aviso antes del /fast, con una operación que no cabe en Int', true, false, 'REFERENCE_EXACT'],
-    ])('%s', async (_, avisoPrimero, cabeEnInt, tiraEsperada) => {
-      const folio = f.folio()
-      // El aviso de esa venta: el folio en `reference`, su operación y el serial de la afiliación con la que cobró el motor.
-      const aviso = avisoAprobado(f.crudo, folio)
-      if (!cabeEnInt) aviso.operationNumber = 2 ** 31 + Math.floor(Math.random() * 1_000_000)
-      const eventId = buildBlumonEventId(aviso)!
-      const cobrar = () =>
-        request(server)
-          .post(`/api/v1/tpv/venues/${f.venueId}/fast`)
-          .set('Authorization', `Bearer ${f.token()}`)
-          .send(cuerpoDeLaTpv(folio, cabeEnInt ? aviso.operationNumber! : null))
-      const avisar = () => request(server).post('/api/v1/webhooks/blumon/tpv').set('CF-Connecting-IP', IP_DE_BLUMON).send(aviso)
-      const job = new BlumonWebhookReconciliationJob()
-
-      let pagoId: string
-      if (avisoPrimero) {
-        const a = await avisar()
-        expect([a.status, a.body.action]).toEqual([200, 'NOT_FOUND'])
-        const c = await cobrar()
-        expect(c.status).toBe(201)
-        pagoId = c.body.data.id
-        // Hoy el relleno de `/fast` no lo alcanza (busca `blumon-tpv-<folio>` y la llave es `blumon-tpv-<operación>-<folio>`): lo
-        // empareja la vuelta del job, cada 30 s. Si un día el relleno lo alcanza, sólo esta línea cambia.
-        await new Promise(listo => setTimeout(listo, 1500))
-        const fila = await porLlave(eventId)
-        expect(fila?.status).toBe('PENDING')
-        // La vuelta toma los 100 pendientes más viejos de las últimas 24 h: con 100 delante, éste esperaría a la siguiente.
-        const delante = await prisma.providerEventLog.count({
-          where: {
-            provider: 'PAYMENT_PROCESSOR',
-            status: 'PENDING',
-            eventId: { startsWith: 'blumon-tpv-' },
-            createdAt: { gte: new Date(Date.now() - 24 * 60 * MIN), lt: fila!.createdAt },
-          },
-        })
-        expect(delante).toBeLessThan(100)
-        await vueltaDelJob(job)
-      } else {
-        const c = await cobrar()
-        expect(c.status).toBe(201)
-        pagoId = c.body.data.id
-        const a = await avisar()
-        expect([a.status, a.body.action, a.body.paymentId]).toEqual([200, 'MATCHED', pagoId])
-      }
-
-      expect(await porLlave(eventId)).toMatchObject({ status: 'PROCESSED', paymentId: pagoId, errorReason: null })
-
-      // A los 31 min (sin el cobro, ya saldría el aviso al dueño) y a las 25 h (sin el cobro, la alerta de huérfano), la vuelta
-      // del job no hace nada.
-      const envejecer = (ms: number) =>
-        prisma.providerEventLog.update({
-          where: { provider_eventId: { provider: 'PAYMENT_PROCESSOR', eventId } },
-          data: { createdAt: new Date(Date.now() - ms) },
-        })
-      await envejecer(31 * MIN)
-      await vueltaDelJob(job)
-      expect(await marcador(folio)).toBeNull()
-      await envejecer(25 * 60 * MIN)
-      await vueltaDelJob(job)
-
-      expect(await porLlave(eventId)).toMatchObject({ status: 'PROCESSED', paymentId: pagoId, errorReason: null })
-      expect(huerfanos(folio)).toEqual([])
-      expect(await marcador(folio)).toBeNull()
-      expect(await prisma.notification.count({ where: { venueId: f.venueId, title: TITULO } })).toBe(0)
-      // Una sola vez el emparejador encontró cobro: con esta tira y con ESE cobro.
-      expect(tiras).toEqual([{ tira: tiraEsperada, ids: [pagoId] }])
-    })
-
-    it('testigo: el mismo aviso SIN su cobro sí queda huérfano a las 24 h, y la prueba ve la alarma', async () => {
-      const folio = f.folio()
-      const fila = await f.avisoDeVenta({ reference: folio, haceMs: 25 * 60 * MIN })
-
-      await vueltaDelJob(new BlumonWebhookReconciliationJob())
-
-      expect(await porLlave(fila.eventId!)).toMatchObject({ status: 'ERROR', errorReason: 'ORPHANED', paymentId: null })
-      expect(huerfanos(folio)).toHaveLength(1)
     })
   })
 })

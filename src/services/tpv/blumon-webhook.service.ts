@@ -42,6 +42,14 @@ const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
  */
 export const REVERSAL_OPERATION_TYPES = ['DEVOLUCION', 'CANCELACION', 'REVERSO'] as const
 
+/** Aviso de una venta del motor propio: folio de 32 hex en minúsculas. Sólo lo liga `conciliarAvisosDelMotor`, por folio exacto. */
+export const esVentaDelMotor = (p: BlumonWebhookPayload): boolean =>
+  (p.operationType ?? 'VENTA') === 'VENTA' && typeof p.reference === 'string' && /^[0-9a-f]{32}$/.test(p.reference)
+/** Lo mismo sobre una fila `e` de "ProviderEventLog". Puede dar NULL (sin `type` o sin folio): para excluir, `IS NOT TRUE`, nunca `NOT (…)`. */
+export const AVISO_DEL_MOTOR_SQL = `(e."provider" = 'PAYMENT_PROCESSOR' AND e."type" IN ('VENTA', 'UNKNOWN')
+  AND e."eventId" LIKE 'blumon-tpv-%' AND e."eventId" NOT LIKE 'blumon-tpv-reversal-%'
+  AND COALESCE(e."payload"->>'operationType', 'VENTA') = 'VENTA' AND (e."payload"->>'reference') ~ '^[0-9a-f]{32}$')`
+
 export const BLUMON_WEBHOOK_ERROR_REASONS = {
   /** Blumon's `serialNumber` is not registered as a Terminal in our DB */
   UNKNOWN_TERMINAL: 'UNKNOWN_TERMINAL',
@@ -793,8 +801,10 @@ export async function escribirEnlaceDelAviso(
   // exactly the tip).
   const recordedAmount = parseFloat(payment.amount.toString()) + parseFloat((payment.tipAmount ?? 0).toString())
   const difference = Math.abs(blumonAmount - recordedAmount)
+  // hz:4583764e:D3: exact cents. In pesos, `10.01 - 10` is 0.00999… in JS, so a one-cent mismatch passed as `< 0.01`.
+  const centavos = (v: { toString(): string } | null) => Math.round(parseFloat((v ?? 0).toString()) * 100)
 
-  if (difference < 0.01) {
+  if (centavos(payload.amount) === centavos(payment.amount) + centavos(payment.tipAmount)) {
     // Amounts match - perfect reconciliation
     logger.info('✅ Blumon webhook: Payment verified', {
       correlationId,
@@ -819,7 +829,7 @@ export async function escribirEnlaceDelAviso(
     })
     // ONE statement (Codex r5 #2: a separate re-read was a second step that could fail on its own): lock the row, read its
     // CURRENT number (the row lock sees a concurrent TPV write), patch only if it is empty or the same, and report both.
-    // FOR NO KEY UPDATE = the same lock the UPDATE takes anyway; it runs outside any transaction and holds this one row.
+    // FOR NO KEY UPDATE = the lock the UPDATE takes anyway, on this one row: freed at once if called alone, at commit in `ligarAvisosDelMotor`.
     const [link] = await db.$queryRaw<{ written: number; op: string | null }[]>`
         WITH cur AS (
           SELECT CASE WHEN jsonb_typeof("processorData") = 'object' THEN "processorData" END AS pd
@@ -945,6 +955,17 @@ async function attemptPaymentMatch(
         success: true,
         action: 'REVERSAL_RECEIVED',
         message: `Reversal event (${payload.operationType}) recorded`,
+        details: { blumonAmount },
+      }
+    }
+
+    // hz:4583764e:D3: el aviso de una venta del motor no busca pago aquí: lo liga UN solo escritor, la vuelta de 30 s, por su folio
+    // exacto. `PENDING` y no `NOT_FOUND`: éste reescribe `status = PENDING` y una corrida atrasada despintaría un aviso ya ligado.
+    if (esVentaDelMotor(payload)) {
+      return {
+        success: true,
+        action: 'PENDING',
+        message: 'Own-engine sale — linked by the 30s pass, by its exact reference',
         details: { blumonAmount },
       }
     }

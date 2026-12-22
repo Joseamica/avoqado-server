@@ -32,7 +32,14 @@ import { DEFAULT_TIMEZONE, formatInVenueTimezone } from '../../utils/datetime'
 import { isValidIANATimezone } from '../../utils/sanitizeTimezone'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { comoDevolverlo, duenosYGerentes } from './avisoDeCobroTardio'
-import { REVERSAL_OPERATION_TYPES, resolveBlumonScope } from './blumon-webhook.service'
+import {
+  AVISO_DEL_MOTOR_SQL,
+  BLUMON_WEBHOOK_ERROR_REASONS,
+  escribirEnlaceDelAviso,
+  REVERSAL_OPERATION_TYPES,
+  resolveBlumonScope,
+  type BlumonWebhookPayload,
+} from './blumon-webhook.service'
 import { afiliacionesQueEntregaConfig } from '../superadmin/sdkPropioDeTerminal.service'
 
 export type ReglaDelAviso = 'a' | 'b' | 'c'
@@ -441,6 +448,98 @@ export async function avisarAprobadosDelMotorSinPago(
         error: err instanceof Error ? err.message : String(err),
       })
     }
+  }
+  return resultado
+}
+
+// ── hz:4583764e:D3 ── La vuelta de 30 s ya sólo llama a `conciliarAvisosDelMotor`; lo de arriba, menos `cola` y `reversoDeBlumon`,
+// ya no lo llama nadie y se borra en el último commit de este mismo trabajo.
+
+const DIA_MS = 24 * 60 * MIN
+const VENTANA_MS = 30 * DIA_MS
+
+/** ÚNICA definición de «pago acreditado» (`pagoId`) y «reverso acreditado» (`reversado`); la usan los tres pasos. Adentro lee un día
+ *  más, para reconocer al segundo aviso de un folio al abrir su caso; desde ahí lo recuerda el caso (`observedState.repetido`). */
+export const avisosDelMotorSql = (ahora: Date): Prisma.Sql => Prisma.sql`avisos AS (
+  SELECT a0.*, CASE WHEN p.n = 1 THEN p.id END AS "pagoId", COALESCE(p.n, 0) AS pagos, r."venueId" AS "reporteVenueId",
+    (COALESCE(r."payload"->>'estado' = 'reversed', false)
+      OR ${reversoDeBlumon(Prisma.sql`a0."eventId"`, Prisma.sql`a0.folio`, Prisma.sql`a0.operacion`)}) AS reversado
+  FROM (
+    SELECT e."id", e."eventId", e."createdAt", e."venueId" AS estampada, e."paymentId", e."payload",
+      e."payload"->>'reference' AS folio, e."payload"->>'operationNumber' AS operacion,
+      COALESCE(e."payload"->>'codeResponse', '') AS codigo,
+      row_number() OVER w > 1 AS repetido, lag(e."payload"->>'operationNumber') OVER w AS "operacionAnterior"
+    FROM "ProviderEventLog" e
+    WHERE ${Prisma.raw(AVISO_DEL_MOTOR_SQL)} AND e."createdAt" >= ${utcTs(new Date(ahora.getTime() - VENTANA_MS - DIA_MS))}
+      AND COALESCE(e."payload"->>'codeResponse', '') IN ('', '00', '10')
+    WINDOW w AS (PARTITION BY e."payload"->>'reference' ORDER BY e."createdAt", e."id")
+  ) a0
+  LEFT JOIN "ProviderEventLog" r ON r."provider" = 'PAYMENT_PROCESSOR' AND r."eventId" = 'motor-reverso-' || a0.folio
+  LEFT JOIN LATERAL (
+    SELECT count(*)::int AS n, min(c."id") AS id FROM "Payment" c
+    WHERE c."referenceNumber" = a0.folio AND c."status" = 'COMPLETED' AND c."type" IS DISTINCT FROM 'REFUND'
+      AND (a0.operacion IS NULL OR c."processorData"->>'blumonOperationNumber' IS NULL
+        OR c."processorData"->>'blumonOperationNumber' = a0.operacion)
+  ) p ON a0.codigo <> '10'
+  WHERE a0."createdAt" >= ${utcTs(new Date(ahora.getTime() - VENTANA_MS))}
+)`
+
+/** Liga cada aviso, en el estado que esté, con el pago de su folio: sello del pago y enlace del aviso, en UNA transacción por aviso. */
+async function ligarAvisosDelMotor(ahora: Date): Promise<number> {
+  const porLigar =
+    (await retry(
+      () => prisma.$queryRaw<{ id: string; folio: string; payload: Prisma.JsonValue; pagoId: string }[]>`
+        WITH ${avisosDelMotorSql(ahora)}
+        SELECT a."id", a.folio, a."payload", a."pagoId" FROM avisos a
+        WHERE a."paymentId" IS NULL AND a."pagoId" IS NOT NULL
+        ORDER BY a."createdAt", a."id" LIMIT 50`,
+      { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'motor.ligar' },
+    )) ?? []
+  let ligados = 0
+  for (const a of porLigar) {
+    try {
+      ligados += await prisma.$transaction(async tx => {
+        const pago = await tx.payment.findUniqueOrThrow({
+          where: { id: a.pagoId },
+          select: {
+            id: true,
+            amount: true,
+            tipAmount: true,
+            order: { select: { venueId: true, venue: { select: { name: true, status: true } } } },
+          },
+        })
+        const r = await escribirEnlaceDelAviso(tx, pago, a.payload as unknown as BlumonWebhookPayload, 'motor-' + a.id.slice(-8))
+        if (r.action === 'NOT_FOUND') return 0 // el pago tomó otra operación en ese instante: ya no es el de este aviso
+        const cuadra = r.action === 'MATCHED'
+        const { count } = await tx.providerEventLog.updateMany({
+          where: { id: a.id, paymentId: null },
+          data: {
+            paymentId: pago.id,
+            processedAt: new Date(),
+            status: cuadra ? EventStatus.PROCESSED : EventStatus.ERROR,
+            errorReason: cuadra ? null : BLUMON_WEBHOOK_ERROR_REASONS.AMOUNT_MISMATCH,
+          },
+        })
+        return count
+      })
+    } catch (err) {
+      logger.error('❌ [Motor] no se pudo ligar un aviso', {
+        eventLogId: a.id,
+        reference: cola(a.folio),
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
+  return ligados
+}
+
+/** Una vuelta de los avisos de venta del motor. Cada paso va en su `try`: uno que truena no detiene a los demás. */
+export async function conciliarAvisosDelMotor(ahora = new Date()): Promise<{ ligados: number; abiertos: number; cerrados: number }> {
+  const resultado = { ligados: 0, abiertos: 0, cerrados: 0 }
+  try {
+    resultado.ligados = await ligarAvisosDelMotor(ahora)
+  } catch (err) {
+    logger.error('❌ [Motor] falló el paso de ligar', { error: err instanceof Error ? err.message : String(err) })
   }
   return resultado
 }

@@ -1,0 +1,660 @@
+/**
+ * El aviso de Blumon de una venta del MOTOR contra Postgres real (hz:4583764e:D3): lo liga con su cobro UN solo escritor, la vuelta
+ * de 30 s (`conciliarAvisosDelMotor`), y sólo por su folio exacto. El receptor lo guarda y el barrido del SDK ni lo lee.
+ *
+ * Qué acredita un cobro y qué no (estado, reembolso, llave, dos cobros, la operación, un `10`); la ventana de 30 días y los avisos
+ * que ya quedaron en error; el importe en centavos exactos, con propina; la afiliación virtual y la compartida; dos vueltas a la vez
+ * y una que truena; el aviso que llega mientras `/fast` registra; y que lo del SDK, un reverso y AngelPay siguen como estaban.
+ * Al final, `/fast` con un folio del motor como llave: un solo cobro.
+ *
+ * La base la comparten otras suites: cada prueba afirma por su folio o su llave; sólo «dos vueltas a la vez» mira los totales.
+ *
+ * Correr (base desechable): TEST_DATABASE_URL=… npx jest --selectProjects=integration --runInBand \
+ *   --testPathPattern conciliarAvisosDelMotor.integration --detectOpenHandles=false --ci
+ */
+import type { Server } from 'http'
+import { randomUUID } from 'crypto'
+import request from 'supertest'
+import { Prisma } from '@prisma/client'
+import app from '@/app'
+import prisma from '@/utils/prismaClient'
+import logger from '@/config/logger'
+import * as blumon from '@/services/tpv/blumon-webhook.service'
+import { conciliarAvisosDelMotor } from '@/services/tpv/avisoDelMotor'
+import { llaveDeBlumonHuerfano } from '@/services/moneyCases/casosDelVigilante'
+import { BlumonWebhookReconciliationJob } from '@/jobs/blumon-webhook-reconciliation.job'
+import { aparcarLaSiguienteTransaccion, aTiempo, enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
+import { exigirBaseDesechable } from './webhookCheckpoint.fixture'
+import { avisoAprobado, crearNegocioDelMotor, serialAlAzar, type NegocioDelMotor } from './motorDelSdkPropio.fixture'
+
+jest.setTimeout(120_000)
+
+const MIN = 60_000
+const HORA = 60 * MIN
+const DIA = 24 * HORA
+
+let f: NegocioDelMotor
+let otro: NegocioDelMotor
+/** UNA afiliación virtual: la tiene la terminal de `f` y ninguna configuración, salvo donde la prueba la pone. */
+let v: { merchantId: string; serial: string }
+let server: Server
+
+beforeAll(async () => {
+  exigirBaseDesechable()
+  f = await crearNegocioDelMotor('ligar')
+  otro = await crearNegocioDelMotor('ligar-otro')
+  v = await f.afiliacionVirtual()
+  server = app.listen(0, '127.0.0.1')
+  await new Promise<void>(listo => server.once('listening', () => listo()))
+})
+beforeEach(async () => {
+  jest.clearAllMocks()
+  await prisma.venuePaymentConfig.updateMany({
+    where: { venueId: { in: [f.venueId, otro.venueId] } },
+    data: { secondaryAccountId: null, tertiaryAccountId: null },
+  })
+})
+afterEach(async () => {
+  await f.limpiarEventos()
+  await otro.limpiarEventos()
+})
+afterAll(async () => {
+  await new Promise<void>(listo => server.close(() => listo()))
+  await otro.destruir()
+  await f.destruir()
+})
+
+/** Un método del job en una instancia NUEVA: la de producción se salta el tick si el anterior sigue corriendo. */
+const delJob = (metodo: 'run' | 'reconcilePending') => {
+  const job = new BlumonWebhookReconciliationJob()
+  return (Reflect.get(job, metodo) as () => Promise<unknown>).call(job)
+}
+const vuelta = () => delJob('run')
+
+const fila = (id: string) => prisma.providerEventLog.findUniqueOrThrow({ where: { id } })
+const porLlave = (eventId: string) =>
+  prisma.providerEventLog.findUniqueOrThrow({ where: { provider_eventId: { provider: 'PAYMENT_PROCESSOR', eventId } } })
+const enlace = (id: string) =>
+  prisma.providerEventLog.findUniqueOrThrow({ where: { id }, select: { status: true, paymentId: true, errorReason: true } })
+const ligadoA = (paymentId: string) => ({ status: 'PROCESSED', paymentId, errorReason: null })
+const SIN_LIGAR = { status: 'PENDING', paymentId: null, errorReason: null }
+const mover = (id: string, haceMs: number) =>
+  prisma.providerEventLog.update({ where: { id }, data: { createdAt: new Date(Date.now() - haceMs) } })
+/** Deja el aviso como lo dejaba el código de antes: en error, con su razón. */
+const enError = (id: string, errorReason: string) =>
+  prisma.providerEventLog.update({ where: { id }, data: { status: 'ERROR', errorReason, processedAt: new Date() } })
+/** Los casos de dinero de esos avisos. */
+const casos = (...ids: string[]) => prisma.moneyAnomaly.count({ where: { stripeEventId: { in: ids.map(llaveDeBlumonHuerfano) } } })
+const datos = async (pagoId: string) =>
+  ((await prisma.payment.findUniqueOrThrow({ where: { id: pagoId }, select: { processorData: true } })).processorData ?? {}) as Record<
+    string,
+    unknown
+  >
+async function sinSello(...pagos: { id: string }[]) {
+  for (const { id } of pagos) {
+    const d = await datos(id)
+    expect(d).not.toHaveProperty('blumonWebhookReceived')
+    expect(d).not.toHaveProperty('blumonDiscrepancy')
+  }
+}
+/** La alerta de Better Stack de un cobro sin pago: lleva la referencia completa. */
+const huerfanos = (folio: string) =>
+  (logger.error as unknown as jest.Mock).mock.calls.filter(
+    ([m, datosDelLog]) => String(m).startsWith('🚨 [Blumon recon] ORPHANED') && datosDelLog?.reference === folio,
+  )
+/** Lo que otra suite haya dejado por ligar no debe contar en los totales de una vuelta. */
+const vaciar = async () => {
+  for (let i = 0; i < 5; i++) if ((await conciliarAvisosDelMotor()).ligados === 0) return
+}
+async function hasta(condicion: () => boolean, ms = 5000) {
+  const fin = Date.now() + ms
+  while (!condicion()) {
+    if (Date.now() > fin) throw new Error('la condición no llegó a tiempo')
+    await new Promise(listo => setTimeout(listo, 50))
+  }
+}
+
+describe('el aviso de una venta del motor se liga sólo por su folio', () => {
+  it('r3-3: el aviso de un cobro no se lleva el pago de otro folio', async () => {
+    // B: mismo importe, misma marca y misma autorización que el aviso de A. Su cobro ya está; el de A todavía no.
+    const [folioA, folioB] = [f.folio(), f.folio()]
+    const b = await f.pago(folioB, { autorizacion: '123456' })
+
+    const aviso = await f.webhook({ reference: folioA })
+
+    expect(await enlace(aviso.id)).toEqual(SIN_LIGAR)
+    await sinSello(b)
+
+    const a = await f.pago(folioA)
+    await vuelta()
+
+    expect(await enlace(aviso.id)).toEqual(ligadoA(a.id))
+    await sinSello(b)
+  })
+
+  it('caja puesta sólo en la terminal: se liga aunque ninguna sucursal tenga esa afiliación en su configuración', async () => {
+    const folio = f.folio()
+    const aviso = await f.avisoDeVenta({ reference: folio, haceMs: MIN, serial: v.serial })
+    const pago = await f.pago(folio, { cuenta: v.merchantId })
+
+    await vuelta()
+
+    expect(await enlace(aviso.id)).toEqual(ligadoA(pago.id))
+  })
+
+  it('dos sucursales con la misma afiliación: cada aviso, con el pago de su folio', async () => {
+    await f.enLaConfiguracion(v.merchantId, 'secondaryAccountId')
+    await otro.enLaConfiguracion(v.merchantId, 'secondaryAccountId')
+    const [folioA, folioB] = [f.folio(), otro.folio()]
+    const avisoA = await f.avisoDeVenta({ reference: folioA, haceMs: MIN, serial: v.serial })
+    const avisoB = await otro.avisoDeVenta({ reference: folioB, haceMs: MIN, serial: v.serial })
+    const a = await f.pago(folioA, { cuenta: v.merchantId })
+    const b = await otro.pago(folioB, { cuenta: v.merchantId })
+
+    await vuelta()
+
+    expect(await enlace(avisoA.id)).toEqual(ligadoA(a.id))
+    expect(await enlace(avisoB.id)).toEqual(ligadoA(b.id))
+  })
+
+  it.each(['ORPHANED', 'UNKNOWN_TERMINAL'])('un aviso de hace 3 días que ya estaba en %s se liga cuando llega su pago', async razon => {
+    const folio = f.folio()
+    // Con UNKNOWN_TERMINAL, el serial no era de nadie: ni terminal ni afiliación.
+    const serial = razon === 'UNKNOWN_TERMINAL' ? serialAlAzar() : undefined
+    const aviso = await f.avisoDeVenta({ reference: folio, haceMs: 3 * DIA, serial })
+    await enError(aviso.id, razon)
+    const pago = await f.pago(folio)
+
+    await vuelta()
+
+    expect(await enlace(aviso.id)).toEqual(ligadoA(pago.id))
+  })
+
+  it('ventana de 30 días: el de 29 se liga y el de 31 queda como estaba', async () => {
+    const [reciente, viejo] = [f.folio(), f.folio()]
+    const de29 = await f.avisoDeVenta({ reference: reciente, haceMs: 29 * DIA })
+    const de31 = await f.avisoDeVenta({ reference: viejo, haceMs: 31 * DIA })
+    await enError(de29.id, 'ORPHANED')
+    const antes = await enError(de31.id, 'ORPHANED')
+    const pago = await f.pago(reciente)
+    const pagoViejo = await f.pago(viejo)
+
+    await vuelta()
+
+    expect(await enlace(de29.id)).toEqual(ligadoA(pago.id))
+    expect(await fila(de31.id)).toEqual(antes)
+    await sinSello(pagoViejo)
+  })
+
+  it.each([
+    ['20.00', 15, { blumonAmount: 20, recordedAmount: 15, difference: 5 }],
+    ['10.01', 10, { blumonAmount: 10.01, recordedAmount: 10 }],
+    ['10.00', 10.01, { blumonAmount: 10, recordedAmount: 10.01 }],
+    ['1,234.50', 1234.5, { blumonAmount: 1, recordedAmount: 1234.5 }],
+  ])('importe distinto: Blumon dice %s y el cobro es de %s', async (amount, delCobro, blumonDiscrepancy) => {
+    const folio = f.folio()
+    const aviso = await f.webhook({ reference: folio, amount })
+    const pago = await f.pago(folio, { amount: delCobro })
+
+    await vuelta()
+
+    expect(await enlace(aviso.id)).toEqual({ status: 'ERROR', paymentId: pago.id, errorReason: 'AMOUNT_MISMATCH' })
+    expect(await datos(pago.id)).toMatchObject({ blumonDiscrepancy })
+  })
+
+  it('la propina cuenta: 18 + 2 de propina es el 20 que cobró Blumon', async () => {
+    const folio = f.folio()
+    const aviso = await f.avisoDeVenta({ reference: folio, haceMs: MIN })
+    const pago = await f.pago(folio, { amount: 18, propina: 2 })
+
+    await vuelta()
+
+    expect(await enlace(aviso.id)).toEqual(ligadoA(pago.id))
+  })
+
+  it.each([
+    ['otra', 7002, false],
+    ['ninguna: queda con la del aviso', undefined, true],
+    ['la misma, guardada como texto', '7001', true],
+  ])('la operación decide: el aviso trae la 7001 y el cobro, %s', async (_, operacion, seLiga) => {
+    const folio = f.folio()
+    const aviso = await f.avisoDeVenta({ reference: folio, haceMs: MIN, operationNumber: 7001 })
+    const pago = await f.pago(folio, { operacion })
+
+    await vuelta()
+
+    if (seLiga) {
+      expect(await enlace(aviso.id)).toEqual(ligadoA(pago.id))
+      expect(await datos(pago.id)).toMatchObject({ blumonOperationNumber: 7001 })
+    } else {
+      expect(await enlace(aviso.id)).toEqual(SIN_LIGAR)
+      await sinSello(pago)
+    }
+  })
+
+  it('un 10 nunca se liga: el banco aprobó sólo una parte', async () => {
+    const folio = f.folio()
+    const aviso = await f.webhook({ reference: folio, codeResponse: '10' })
+    const pago = await f.pago(folio)
+
+    await vuelta()
+
+    expect(await enlace(aviso.id)).toEqual({ status: 'ERROR', paymentId: null, errorReason: 'NOT_APPROVED' })
+    await sinSello(pago)
+  })
+
+  it.each<[string, (folio: string) => Promise<{ id: string }[]>]>([
+    ['un cobro PENDIENTE', async folio => [await f.pago(folio, { status: 'PENDING' })]],
+    ['sólo un reembolso', async folio => [await f.pago(folio, { type: 'REFUND', amount: -20 })]],
+    ['el folio sólo en la llave', async folio => [await f.pago(folio, { por: 'llave' })]],
+    ['dos cobros con el mismo folio', async folio => [await f.pago(folio), await f.pago(folio)]],
+  ])('lo que no acredita: %s', async (_, crear) => {
+    const folio = f.folio()
+    const aviso = await f.avisoDeVenta({ reference: folio, haceMs: MIN })
+    const pagos = await crear(folio)
+
+    await vuelta()
+
+    expect((await enlace(aviso.id)).paymentId).toBeNull()
+    await sinSello(...pagos)
+  })
+
+  it('r2-3: una corrida atrasada no despinta el enlace', async () => {
+    // La afiliación sólo está en la configuración de la OTRA sucursal: el emparejador del SDK busca ahí y no halla el cobro.
+    await otro.enLaConfiguracion(v.merchantId, 'secondaryAccountId')
+    const folio = f.folio()
+    const aviso = await f.avisoDeVenta({ reference: folio, haceMs: MIN, serial: v.serial })
+    const pago = await f.pago(folio, { cuenta: v.merchantId })
+    await vuelta()
+    const antes = await fila(aviso.id)
+    expect(antes).toMatchObject(ligadoA(pago.id))
+
+    await blumon.reconcileBlumonEvent(aviso.id, aviso.payload as unknown as blumon.BlumonWebhookPayload)
+
+    expect(await fila(aviso.id)).toEqual(antes)
+  })
+
+  it('dos vueltas a la vez: un solo enlace', async () => {
+    await vaciar()
+    const folio = f.folio()
+    const aviso = await f.avisoDeVenta({ reference: folio, haceMs: MIN })
+    const pago = await f.pago(folio)
+    const aparcada = aparcarLaSiguienteTransaccion(prisma)
+    try {
+      const primera = enEspera(conciliarAvisosDelMotor())
+      const pid = await aTiempo(aparcada.pid, 10_000, 'la primera vuelta no llegó a su transacción')
+      const segunda = enEspera(conciliarAvisosDelMotor())
+
+      // La segunda ya eligió el mismo aviso y espera la fila del cobro que tiene la primera (aún sin commit): el cruce se COMPRUEBA.
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /"Payment"/ })).not.toBeNull()
+      aparcada.soltar()
+      const totales = await Promise.all([primera, segunda])
+
+      expect(totales.map(t => t.ligados).sort()).toEqual([0, 1])
+      expect(await enlace(aviso.id)).toEqual(ligadoA(pago.id))
+    } finally {
+      aparcada.soltar()
+      aparcada.restaurar()
+    }
+  })
+
+  it('un aviso que truena no tapa al siguiente, y la vuelta que sigue lo liga', async () => {
+    await vaciar()
+    const [folioA, folioB] = [f.folio(), f.folio()]
+    const primero = await f.avisoDeVenta({ reference: folioA, haceMs: 2 * MIN })
+    const segundo = await f.avisoDeVenta({ reference: folioB, haceMs: MIN })
+    const a = await f.pago(folioA)
+    const b = await f.pago(folioB)
+    const espia = jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(new Error('se cayó la base'))
+    try {
+      await conciliarAvisosDelMotor()
+
+      expect(await enlace(primero.id)).toEqual(SIN_LIGAR)
+      expect(await enlace(segundo.id)).toEqual(ligadoA(b.id))
+      expect(logger.error).toHaveBeenCalledWith(
+        '❌ [Motor] no se pudo ligar un aviso',
+        expect.objectContaining({ eventLogId: primero.id, reference: `…${folioA.slice(-4)}` }),
+      )
+
+      await conciliarAvisosDelMotor()
+
+      expect(await enlace(primero.id)).toEqual(ligadoA(a.id))
+    } finally {
+      espia.mockRestore()
+    }
+  })
+
+  it('el cobro toma otra operación justo antes de ligarlo: ni se liga ni se sella', async () => {
+    await vaciar()
+    const folio = f.folio()
+    const aviso = await f.avisoDeVenta({ reference: folio, haceMs: MIN, operationNumber: 7001 })
+    const pago = await f.pago(folio)
+    // La vuelta ya eligió ese cobro (sin operación) cuando la terminal le guarda la 7002.
+    const real = prisma.$transaction.bind(prisma) as (...a: unknown[]) => Promise<unknown>
+    const espia = jest.spyOn(prisma, '$transaction').mockImplementationOnce((async (...a: unknown[]) => {
+      await prisma.payment.update({ where: { id: pago.id }, data: { processorData: { blumonOperationNumber: 7002 } } })
+      return real(...a)
+    }) as never)
+    try {
+      await conciliarAvisosDelMotor()
+    } finally {
+      espia.mockRestore()
+    }
+
+    expect(await datos(pago.id)).toEqual({ blumonOperationNumber: 7002 })
+    expect(await enlace(aviso.id)).toEqual(SIN_LIGAR)
+  })
+
+  it('«aviso del motor» es lo mismo en TS y en SQL', async () => {
+    const avisos: [caso: string, cambios: Partial<blumon.BlumonWebhookPayload>][] = [
+      ['una venta', { reference: f.folio() }],
+      ['sin operationType', { reference: f.folio(), operationType: undefined }],
+      ['con código 05', { reference: f.folio(), codeResponse: '05' }],
+      ['un REVERSO', { reference: f.folio(), operationType: 'REVERSO' }],
+      ['en mayúsculas', { reference: `a${f.folio().slice(1)}`.toUpperCase() }],
+      ['un UUID con guiones', { reference: randomUUID() }],
+      ['de 31', { reference: f.folio().slice(1) }],
+      ['de 33', { reference: `${f.folio()}0` }],
+      ['con un espacio al final', { reference: `${f.folio()} ` }],
+      ['sin folio', { reference: undefined }],
+    ]
+    const filas: { id: string; caso: string; payload: blumon.BlumonWebhookPayload }[] = []
+    for (const [caso, cambios] of avisos) {
+      // Como llega por JSON: lo que no viene, no existe.
+      const payload: blumon.BlumonWebhookPayload = JSON.parse(JSON.stringify({ ...avisoAprobado(f.crudo, ''), ...cambios }))
+      const { id } = await prisma.providerEventLog.create({
+        data: {
+          provider: 'PAYMENT_PROCESSOR',
+          eventId: blumon.buildBlumonEventId(payload),
+          type: payload.operationType ?? 'UNKNOWN',
+          payload: payload as unknown as Prisma.InputJsonValue,
+          venueId: f.venueId,
+        },
+      })
+      filas.push({ id, caso, payload })
+    }
+
+    const enSql = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT e."id" FROM "ProviderEventLog" e
+      WHERE e."id" IN (${Prisma.join(filas.map(x => x.id))}) AND ${Prisma.raw(blumon.AVISO_DEL_MOTOR_SQL)}`
+
+    const delMotor = ['una venta', 'sin operationType', 'con código 05']
+    expect(filas.filter(x => blumon.esVentaDelMotor(x.payload)).map(x => x.caso)).toEqual(delMotor)
+    expect(filas.filter(x => enSql.some(s => s.id === x.id)).map(x => x.caso)).toEqual(delMotor)
+  })
+})
+
+describe('lo que no es del motor sigue como estaba', () => {
+  it('convivencia por el job real: una venta del SDK, un reverso de Blumon y un aviso de AngelPay quedan iguales y sin caso', async () => {
+    const venta = await f.avisoDeVenta({ reference: randomUUID(), haceMs: 31 * MIN })
+    const reverso = await f.webhook({ operationType: 'REVERSO', reference: f.folio() }, 31 * MIN)
+    const angel = await prisma.providerEventLog.create({
+      data: {
+        provider: 'PAYMENT_PROCESSOR',
+        eventId: `angelpay-${randomUUID()}`,
+        type: 'send_transaction',
+        status: 'PENDING',
+        venueId: f.venueId,
+        payload: { reference: f.folio(), codeResponse: '00', amount: '20.00' },
+        createdAt: new Date(Date.now() - 31 * MIN),
+      },
+    })
+    const ids = [venta.id, reverso.id, angel.id]
+    const estados = () => prisma.providerEventLog.findMany({ where: { id: { in: ids } }, orderBy: { id: 'asc' }, take: 3 })
+    const antes = await estados()
+
+    await vuelta()
+
+    expect(await estados()).toEqual(antes)
+    expect(antes.find(e => e.id === venta.id)).toMatchObject(SIN_LIGAR)
+    expect(await casos(...ids)).toBe(0)
+  })
+
+  it('una venta del SDK se sigue ligando en el receptor, sin esperar la vuelta', async () => {
+    const reference = randomUUID()
+    const pago = await f.pago(reference)
+
+    const aviso = await f.webhook({ reference })
+
+    expect(await enlace(aviso.id)).toEqual(ligadoA(pago.id))
+  })
+
+  it('una venta del SDK sin folio se sigue barriendo: la liga su operación', async () => {
+    const aviso = await f.avisoDeVenta({ reference: randomUUID(), haceMs: MIN, operationNumber: 7001 })
+    // Sin folio, la condición SQL del motor da NULL y no falso: con `NOT (…)` este aviso saldría del barrido en silencio.
+    await prisma.$executeRaw`UPDATE "ProviderEventLog" SET "payload" = "payload" - 'reference' WHERE "id" = ${aviso.id}`
+    const pago = await f.pago(randomUUID(), { operacion: 7001 })
+
+    await delJob('reconcilePending')
+
+    expect(await enlace(aviso.id)).toEqual(ligadoA(pago.id))
+  })
+
+  it('los avisos del motor no le quitan lugar al barrido del SDK', async () => {
+    // 100 = el tope de una pasada; los del motor son más viejos y siguen sin cobro.
+    const delMotor = await Promise.all(Array.from({ length: 100 }, () => f.avisoDeVenta({ reference: f.folio(), haceMs: 2 * HORA })))
+    const reference = randomUUID()
+    const delSdk = await f.avisoDeVenta({ reference, haceMs: HORA })
+    const pago = await f.pago(reference)
+    const los100 = () =>
+      prisma.providerEventLog.findMany({ where: { id: { in: delMotor.map(a => a.id) } }, orderBy: { id: 'asc' }, take: 100 })
+    const antes = await los100()
+    expect(antes).toHaveLength(100)
+
+    await delJob('reconcilePending')
+
+    expect(await enlace(delSdk.id)).toEqual(ligadoA(pago.id))
+    expect(await los100()).toEqual(antes)
+  })
+})
+
+describe('la venta del motor por `/fast` y su aviso por el webhook', () => {
+  const IP_DE_BLUMON = '3.132.184.158'
+  /**
+   * El cuerpo que manda la TPV a `/fast` por una venta del motor (Pago rápido, sin propina, registro en vivo), campo por campo
+   * como su `buildFastPaymentRequest`; Gson omite los nulos (turno, cola, edad del intento, solicitud del POS). La operación sólo
+   * viaja si cabe en Int (D5).
+   */
+  const cuerpoDeLaTpv = (folio: string, operacion: number | null) => ({
+    venueId: f.venueId,
+    amount: 2000,
+    tip: 0,
+    status: 'COMPLETED',
+    method: 'CREDIT_CARD',
+    source: 'AVOQADO_TPV',
+    splitType: 'FULLPAYMENT',
+    staffId: f.cajeroId,
+    authorizationNumber: '123456',
+    referenceNumber: folio,
+    merchantAccountId: f.merchantId,
+    blumonSerialNumber: f.crudo,
+    maskedPan: '411111******1234',
+    cardBrand: 'VISA',
+    entryMode: 'CONTACTLESS',
+    currency: 'MXN',
+    isInternational: false,
+    ...(operacion === null ? {} : { blumonOperationNumber: operacion }),
+    deviceSerialNumber: `AVQD-${f.crudo}`,
+    idempotencyKey: folio,
+  })
+  const cobrar = (folio: string, operacion: number | null) =>
+    request(server)
+      .post(`/api/v1/tpv/venues/${f.venueId}/fast`)
+      .set('Authorization', `Bearer ${f.token()}`)
+      .send(cuerpoDeLaTpv(folio, operacion))
+      .then(r => r)
+  const avisar = (aviso: blumon.BlumonWebhookPayload) =>
+    request(server).post('/api/v1/webhooks/blumon/tpv').set('CF-Connecting-IP', IP_DE_BLUMON).send(aviso)
+  /** Las búsquedas del emparejador del SDK en este negocio: para un aviso del motor, ninguna. */
+  let tiras: unknown[]
+  let espia: jest.SpyInstance
+  beforeEach(() => {
+    tiras = []
+    const real = prisma.payment.findMany.bind(prisma.payment)
+    espia = jest.spyOn(prisma.payment, 'findMany').mockImplementation(((args: { where?: any }) => {
+      const w = args?.where
+      if (w?.type?.not === 'REFUND' && w?.order?.venueId?.in?.includes(f.venueId)) tiras.push(w)
+      return real(args as never)
+    }) as never)
+  })
+  // Lo que `/fast` hace después de contestar sigue corriendo un momento: se espera antes de que la limpieza borre el cobro.
+  afterEach(async () => {
+    espia.mockRestore()
+    await new Promise(listo => setTimeout(listo, 1500))
+  })
+
+  it.each([
+    ['el /fast llega antes del aviso', false, true],
+    ['el aviso llega antes del /fast', true, true],
+    ['el /fast antes del aviso, con una operación que no cabe en Int', false, false],
+    ['el aviso antes del /fast, con una operación que no cabe en Int', true, false],
+  ])('%s: el receptor sólo lo guarda y la vuelta lo liga', async (_, avisoPrimero, cabeEnInt) => {
+    const folio = f.folio()
+    // El aviso de esa venta: el folio en `reference`, su operación y el serial de la afiliación con la que cobró el motor.
+    const aviso = avisoAprobado(f.crudo, folio)
+    if (!cabeEnInt) aviso.operationNumber = 2 ** 31 + Math.floor(Math.random() * 1_000_000)
+    const registrar = async () => {
+      const c = await cobrar(folio, cabeEnInt ? aviso.operationNumber! : null)
+      expect(c.status).toBe(201)
+      return c.body.data.id as string
+    }
+    const recibir = async () => {
+      const a = await avisar(aviso)
+      expect([a.status, a.body.action, a.body.paymentId]).toEqual([200, 'PENDING', undefined])
+    }
+
+    let pagoId: string
+    if (avisoPrimero) {
+      await recibir()
+      pagoId = await registrar()
+    } else {
+      pagoId = await registrar()
+      await recibir()
+    }
+    const { id } = await porLlave(blumon.buildBlumonEventId(aviso)!)
+    await vuelta()
+
+    expect(await enlace(id)).toEqual(ligadoA(pagoId))
+    // A los 31 min y a las 25 h (sin el cobro, ahí sale la alerta de huérfano), la vuelta no hace nada.
+    for (const edad of [31 * MIN, 25 * HORA]) {
+      await mover(id, edad)
+      await vuelta()
+      expect(await enlace(id)).toEqual(ligadoA(pagoId))
+    }
+    expect(await casos(id)).toBe(0)
+    expect(huerfanos(folio)).toEqual([])
+    expect(tiras).toEqual([])
+  })
+
+  it('testigo: el mismo aviso SIN su cobro sí queda huérfano a las 24 h, y la prueba ve la alarma', async () => {
+    const folio = f.folio()
+    const aviso = await f.avisoDeVenta({ reference: folio, haceMs: 25 * HORA })
+
+    await vuelta()
+
+    expect(await enlace(aviso.id)).toEqual({ status: 'ERROR', errorReason: 'ORPHANED', paymentId: null })
+    expect(huerfanos(folio)).toHaveLength(1)
+  })
+
+  it.each([
+    ['con operación', true],
+    ['sin operación, que sí alcanza el relleno de /fast', false],
+  ])('el aviso llega MIENTRAS se registra (%s): espera su vuelta y queda UN enlace', async (_, conOperacion) => {
+    const folio = f.folio()
+    const aviso = avisoAprobado(f.crudo, folio)
+    if (!conOperacion) delete aviso.operationNumber
+    const relleno = jest.spyOn(blumon, 'reconcileWebhooksForPayment')
+    const aparcada = aparcarLaSiguienteTransaccion(prisma)
+    const cobro = enEspera(cobrar(folio, aviso.operationNumber ?? null))
+    try {
+      const pid = await aTiempo(aparcada.pid, 15_000, 'el /fast no llegó a su transacción')
+      // La detenida es la que registra: ya escribió en "Payment" y nadie más ve ese cobro.
+      const [{ escribio }] = await prisma.$queryRaw<{ escribio: boolean }[]>`
+        SELECT EXISTS (SELECT 1 FROM pg_locks l
+          WHERE l.pid = ${pid} AND l.relation = '"Payment"'::regclass AND l.mode = 'RowExclusiveLock') AS escribio`
+      expect(escribio).toBe(true)
+
+      const a = await avisar(aviso)
+      expect([a.status, a.body.action]).toEqual([200, 'PENDING'])
+      const { id } = await porLlave(blumon.buildBlumonEventId(aviso)!)
+      await vuelta()
+      expect(await enlace(id)).toEqual(SIN_LIGAR)
+
+      aparcada.soltar()
+      const c = await cobro
+      expect(c.status).toBe(201)
+      const pagoId = c.body.data.id as string
+      // El relleno que `/fast` lanza después de contestar ya terminó, y no lo ligó.
+      await hasta(() => relleno.mock.results.length > 0)
+      await relleno.mock.results[0].value
+      expect(await enlace(id)).toEqual(SIN_LIGAR)
+
+      await vuelta()
+      expect(await enlace(id)).toEqual(ligadoA(pagoId))
+      await mover(id, 31 * MIN)
+      await vuelta()
+      expect(await enlace(id)).toEqual(ligadoA(pagoId))
+      expect(await prisma.providerEventLog.count({ where: { paymentId: pagoId } })).toBe(1)
+      expect(await casos(id)).toBe(0)
+    } finally {
+      aparcada.soltar()
+      aparcada.restaurar()
+      await cobro.catch(() => undefined)
+      relleno.mockRestore()
+    }
+  })
+})
+
+describe('`/fast` con el folio del motor como llave', () => {
+  const cobrar = (folio: string) =>
+    request(server).post(`/api/v1/tpv/venues/${f.venueId}/fast`).set('Authorization', `Bearer ${f.token()}`).send({
+      venueId: f.venueId,
+      amount: 2000,
+      tip: 0,
+      status: 'COMPLETED',
+      method: 'CREDIT_CARD',
+      source: 'TPV',
+      splitType: 'FULLPAYMENT',
+      staffId: f.cajeroId,
+      paidProductsId: [],
+      currency: 'MXN',
+      isInternational: false,
+      authorizationNumber: '123456',
+      referenceNumber: folio,
+      idempotencyKey: folio,
+      merchantAccountId: f.merchantId,
+      blumonSerialNumber: f.crudo,
+    })
+  const cobros = (folio: string) =>
+    prisma.payment.findMany({
+      where: { venueId: f.venueId, referenceNumber: folio },
+      select: { id: true, status: true, type: true },
+      take: 5,
+    })
+  const es2xx = (status: number) => status >= 200 && status < 300
+  // Lo que `/fast` hace después de contestar sigue corriendo un momento: se espera antes de que la limpieza borre el cobro.
+  afterEach(() => new Promise(listo => setTimeout(listo, 1500)))
+
+  it('el mismo folio dos veces ⇒ UN solo cobro, y las dos respuestas 2xx con ese cobro', async () => {
+    const folio = f.folio()
+
+    const a = await cobrar(folio)
+    const b = await cobrar(folio)
+
+    expect(a.status).toBe(201)
+    expect(es2xx(b.status)).toBe(true)
+    expect(b.body.data.id).toBe(a.body.data.id)
+    expect(await cobros(folio)).toHaveLength(1)
+  })
+
+  it('los dos a la vez ⇒ UN solo cobro y dos 2xx con ese cobro', async () => {
+    const folio = f.folio()
+
+    const [a, b] = await Promise.all([cobrar(folio), cobrar(folio)])
+
+    expect([es2xx(a.status), es2xx(b.status)]).toEqual([true, true])
+    const [unico, ...mas] = await cobros(folio)
+    expect(mas).toHaveLength(0)
+    expect([a.body.data.id, b.body.data.id]).toEqual([unico.id, unico.id])
+  })
+})
