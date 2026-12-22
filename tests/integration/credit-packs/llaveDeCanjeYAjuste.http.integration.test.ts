@@ -381,3 +381,89 @@ describe('«Cantidad a redimir» del panel', () => {
     expect(await movimientos(id)).toBe(1)
   })
 })
+
+/**
+ * hz:16b4e757:D3 (Codex r5): el panel manda cuántos enseñaba su pantalla. Otra pestaña, otra computadora o la caja pudieron mover el saldo sin
+ * que ésta se enterara: con el número viejo no se mueve nada, y se contesta cuántos quedan. La llave se mira ANTES: repetir no es tocar otra vez.
+ */
+describe('Lo que enseñaba la pantalla (`expectedRemaining`)', () => {
+  const redimir = (id: string, visto: number, llave = randomUUID()) =>
+    mandar(enElPanel(id, 'redeem'), { quantity: 1, expectedRemaining: visto }, { llave })
+  const ajustar = (id: string, visto: number, quantity: number, llave = randomUUID()) =>
+    mandar(enElPanel(id, 'adjust'), { quantity, reason: 'Corrección', expectedRemaining: visto }, { llave })
+
+  it.each([
+    ['«Redimir»', redimir, 4, 'ahora quedan 4'],
+    ['«Ajustar» sumando', (id: string, visto: number, llave?: string) => ajustar(id, visto, 2, llave), 7, 'ahora quedan 7'],
+    ['«Ajustar» restando', (id: string, visto: number, llave?: string) => ajustar(id, visto, -4, llave), 1, 'ahora queda 1'],
+  ])('%s desde una pantalla con el número viejo no mueve nada; repetir con su llave sí contesta lo hecho', async (_n, tocar, deja, dice) => {
+    const id = await saldoNuevo(5)
+    const llave = randomUUID()
+    const primera = await tocar(id, 5, llave)
+    expect(primera.status).toBe(200)
+
+    const pantallaVieja = await tocar(id, 5)
+    expect(pantallaVieja.status).toBe(409)
+    expect(pantallaVieja.body.code).toBe('CREDIT_BALANCE_CHANGED')
+    expect(pantallaVieja.body.message).toBe(
+      `Este saldo cambió mientras lo veías: ${dice}. No se movió nada; revísalo antes de volver a intentarlo.`,
+    )
+    const repetida = await tocar(id, 5, llave)
+    expect(repetida.status).toBe(200)
+    expect(repetida.body).toEqual(primera.body)
+    expect(await quedan(id)).toBe(deja)
+    expect(await movimientos(id)).toBe(1)
+  })
+
+  it('con el número de hoy el siguiente sí pasa, también desde 0', async () => {
+    const id = await saldoNuevo(2)
+    expect((await redimir(id, 2)).status).toBe(200)
+    expect((await redimir(id, 1)).status).toBe(200)
+    expect((await ajustar(id, 0, 3)).status).toBe(200)
+    expect(await quedan(id)).toBe(3)
+    expect(await movimientos(id)).toBe(3)
+  })
+
+  it('el saldo cambia mientras éste espera su turno: se relee ya con el candado', async () => {
+    const id = await saldoNuevo(5)
+    let canje: ReturnType<typeof redimir> | undefined
+    await prisma.$transaction(
+      async tx => {
+        const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
+        await tx.creditItemBalance.update({ where: { id }, data: { remainingQuantity: 4 } })
+        canje = redimir(id, 5)
+        void Promise.resolve(canje).catch(() => undefined)
+        expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /"CreditItemBalance"/ })).not.toBeNull()
+      },
+      { timeout: 20_000 },
+    )
+    expect((await canje!).status).toBe(409)
+    expect(await quedan(id)).toBe(4)
+    expect(await movimientos(id)).toBe(0)
+  })
+
+  it('«Redimir» y «Ajustar» a la vez sobre el mismo número: entra uno solo', async () => {
+    const id = await saldoNuevo(5)
+    const respuestas = await Promise.all([redimir(id, 5), ajustar(id, 5, -1)])
+    expect(respuestas.map(r => r.status).sort()).toEqual([200, 409])
+    expect(await quedan(id)).toBe(4)
+    expect(await movimientos(id)).toBe(1)
+  })
+
+  it('en un Ilimitado tampoco se repite, y nunca enseña su 99,999', async () => {
+    const id = await saldoNuevo(99_999)
+    await prisma.creditItemBalance.update({ where: { id }, data: { unlimited: true, originalQuantity: 99_999 } })
+    expect((await redimir(id, 99_999)).status).toBe(200)
+    const pantallaVieja = await redimir(id, 99_999)
+    expect(pantallaVieja.status).toBe(409)
+    expect(pantallaVieja.body.message).toBe('Este paquete cambió mientras lo veías. No se movió nada; revísalo antes de volver a intentarlo.')
+    expect(await movimientos(id)).toBe(1)
+  })
+
+  it.each([1.5, '5', null])('un número que no sirve (%p) se rechaza sin mover nada', async expectedRemaining => {
+    const id = await saldoNuevo(5)
+    expect((await mandar(enElPanel(id, 'redeem'), { quantity: 1, expectedRemaining })).status).toBe(400)
+    expect((await mandar(enElPanel(id, 'adjust'), { quantity: 1, reason: 'x', expectedRemaining })).status).toBe(400)
+    expect(await movimientos(id)).toBe(0)
+  })
+})
