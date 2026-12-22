@@ -14,7 +14,7 @@ import type { Request, Response } from 'express'
 import prisma from '@/utils/prismaClient'
 import { addItemsToOrder as rutaConRed } from '@/controllers/mobile/order.mobile.controller'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
-import { payCashOrder } from '@/services/mobile/order.mobile.service'
+import { payCashOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { assignTable, clearTable } from '@/services/tpv/table.tpv.service'
 import { addItemsToOrder, getOrder } from '@/services/tpv/order.tpv.service'
 import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
@@ -106,6 +106,20 @@ const caidaConHuella = (orderId: string, ronda: ReturnType<typeof intent>) =>
       resultJson: { protocolo: 'huella-v1', retomable: true, huella: { orderId } },
     },
   })
+/** Lo que el gerente lee en Actividad. Se escribe después del cobro y sin esperarlo: se le da hasta 2 s. */
+async function avisoAlGerente(action: string, orderId: string) {
+  for (let i = 0; i < 40; i++) {
+    const fila = await prisma.activityLog.findFirst({ where: { venueId, action, entityId: orderId } })
+    if (fila) return fila.data
+    await new Promise(r => setTimeout(r, 50))
+  }
+  return null
+}
+/** Otra caja: «Separar en otra cuenta» con el primer renglón de la ronda. Mover conserva su llave. */
+async function separarElPrimero(orderId: string) {
+  const [primero] = await prisma.orderItem.findMany({ where: { orderId }, orderBy: { externalId: 'asc' }, select: { id: true } })
+  await splitOrderItems(venueId, orderId, [primero.id], caja)
+}
 /** Un combo de un solo producto, como lo manda la tableta. */
 async function combo() {
   const pan = await prisma.product.create({ data: { venueId, categoryId, name: 'Pan', sku: randomUUID(), price: 30 } })
@@ -248,34 +262,35 @@ describe('MESAS · la ronda de la cola sin red', () => {
     expect(await rastroDe(orderId)).toHaveLength(0)
   })
 
-  it('el efectivo ya recibido supera la cuenta (el producto subió y el extra bajó): se guarda completo y queda la diferencia', async () => {
+  // Con lo que la tableta manda de verdad: la mesa abierta sin internet no dice qué saldo esperaba (Codex código r3 #2); la que ya existía
+  // y se cobra sin internet, sí. En las dos el gerente ve cuánto sobró.
+  it.each([
+    { cual: 'abierta sin internet', nueva: true },
+    { cual: 'que ya existía', nueva: false },
+  ])('el efectivo ya recibido supera la cuenta de la mesa $cual: se guarda completo y queda dicho cuánto sobró', async ({ nueva }) => {
     const m = await menu(15)
-    const t = await mesa()
-    const local = randomUUID()
+    const cuenta = nueva ? { localOrderId: randomUUID() } : { orderId: (await cuentaAbierta()).orderId }
     const pedido = [
-      intent('OPEN_TABLE', { tableId: t, covers: 2, localOrderId: local }),
-      intent('ADD_ITEMS', { localOrderId: local, items: [visto(m)] }),
-      intent('PAY_CASH', { localOrderId: local, amountCents: 3000, tipCents: 0, method: 'CASH', expectedBalanceBeforeCents: 3000 }),
+      ...(nueva ? [intent('OPEN_TABLE', { tableId: await mesa(), covers: 2, ...cuenta })] : []),
+      intent('ADD_ITEMS', { ...cuenta, items: [visto(m)] }),
+      intent('PAY_CASH', { ...cuenta, amountCents: 3000, method: 'CASH', ...(nueva ? {} : { expectedBalanceBeforeCents: 3000 }) }),
     ]
     await prisma.product.update({ where: { id: m.cafe }, data: { price: 20 } })
     await prisma.modifier.update({ where: { id: m.avena }, data: { price: 10 } })
 
-    const acks = await replay(pedido)
+    const ronda = (await replay(pedido)).at(-2)!
 
     // El café, a lo que vio ($15); el extra, a lo de hoy ($10). El cliente entregó $30: ningún peso se esconde.
-    const orderId = String((acks[0].result as any).orderId)
+    const orderId = String((ronda.result as any).orderId)
     expect(await cuentaDe(orderId)).toMatchObject({ total: 25, debe: 0, estado: 'PAID', renglones: [{ producto: 15, extras: [10] }] })
-    expect((acks[1].result as any).priceChanges).toEqual([
+    expect((ronda.result as any).priceChanges).toEqual([
       expect.objectContaining({ modifierId: m.avena, displayedUnitPriceCents: 1500, unitPriceCents: 1000 }),
     ])
     const pagos = await prisma.payment.findMany({ where: { orderId }, select: { amount: true } })
     expect(pagos.map(p => Number(p.amount))).toEqual([30])
-    let diferencia: any = null
-    for (let i = 0; i < 40 && !diferencia; i++) {
-      diferencia = await prisma.activityLog.findFirst({ where: { venueId, action: 'COBRO_SIN_RED_CON_DIFERENCIA', entityId: orderId } })
-      if (!diferencia) await new Promise(r => setTimeout(r, 50))
-    }
-    expect(diferencia?.data).toMatchObject({ saldoEsperado: 30, saldoDelServidor: 25, diferencia: 5 })
+    expect(await avisoAlGerente('SOBREPAGO_DETECTADO', orderId)).toMatchObject({ totalPaid: 30, orderTotal: 25, overpaidBy: 5 })
+    if (!nueva)
+      expect(await avisoAlGerente('COBRO_SIN_RED_CON_DIFERENCIA', orderId)).toMatchObject({ saldoEsperado: 30, saldoDelServidor: 25 })
   })
 
   it('un precio que nunca fue real entra al de hoy: la ronda no se rechaza ni se frena la cola', async () => {
@@ -354,14 +369,16 @@ describe('MESAS · «Enviar» con internet', () => {
     },
     { cuando: 'el SERVIDOR cayó antes de guardar su acuse', pasa: caidaConHuella },
     { cuando: 'llevaba un combo', pasa: async () => {}, conCombo: true },
-  ])('reenviada cuando $cuando: el acuse también dice lo que se cobró distinto', async ({ pasa, conCombo }) => {
+    { cuando: 'otra caja separó uno de sus dos cafés a otra cuenta', pasa: separarElPrimero, cafes: 2 },
+  ])('reenviada cuando $cuando: el acuse también dice lo que se cobró distinto', async ({ pasa, conCombo, cafes = 1 }) => {
     const m = await menu(20)
     const { orderId, version } = await cuentaAbierta()
     await cambiarPrecios(m, 15)
     const id = randomUUID()
-    const items = [visto(m, 2000, { externalId: `sync:${id}:0` }), ...(conCombo ? [await combo()] : [])]
+    const losCafes = Array.from({ length: cafes }, (_, n) => visto(m, 2000, { externalId: `sync:${id}:${n}` }))
+    const items = [...losCafes, ...(conCombo ? [await combo()] : [])]
     const primera = await enviar(orderId, version, items)
-    expect(primera.body.data.priceChanges).toHaveLength(2)
+    expect(primera.body.data.priceChanges).toHaveLength(2 * cafes)
     const ronda = { ...intent('ADD_ITEMS', { orderId, items }), id }
     await pasa(orderId, ronda)
     const antes = await cuentaDe(orderId)

@@ -380,6 +380,23 @@ export async function resolverPreciosDeLineas(
 }
 
 /**
+ * Lo GUARDADO de esos renglones de ronda, en la cuenta del negocio en que estén: separar y juntar los mueven con su llave, así que la
+ * cuenta a la que se mandaron puede ya no traerlos.
+ */
+export const renglonesPorLlave = (db: Pick<Prisma.TransactionClient, 'orderItem'>, venueId: string, llaves: string[]) =>
+  db.orderItem.findMany({
+    where: { externalId: { in: llaves }, order: { venueId } },
+    select: {
+      externalId: true,
+      productId: true,
+      productName: true,
+      unitPrice: true,
+      modifiers: { select: { modifierId: true, price: true } },
+    },
+    take: llaves.length * 2,
+  })
+
+/**
  * Reintento de una orden que ya existe (respuesta perdida), o una ronda de Mesas, nueva o reenviada: reconstruye `priceChanges`
  * comparando cada línea que trae precio mostrado con la línea guardada del MISMO `externalId`. Sin `externalId` o sin guardada ⇒
  * nada; nunca adivina por `productId` (el mismo producto puede venir en dos líneas con precios distintos). `catalogAt` = el de ESTE

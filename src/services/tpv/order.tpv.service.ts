@@ -8,6 +8,7 @@ import {
   cambiosDeOrdenExistente,
   decidirPrecios,
   rastroDePreciosRespetados,
+  renglonesPorLlave,
   type CambioDePrecio,
   type PrecioDecidido,
 } from '../mobile/precioQueVioElCliente'
@@ -412,7 +413,7 @@ export async function getOrder(
     if (item.modifiers && item.modifiers.length > 0) {
       item.modifiers.forEach((om: any) => {
         logger.info(`         - OrderItemModifier ID: ${om.id}`)
-        logger.info(`         - Modifier: ${om.modifier?.name || om.name || 'NULL'} (${om.modifier?.price || om.price || 'NULL'})`)
+        logger.info(`         - Modifier: ${om.modifier?.name || om.name || 'NULL'} (${om.price ?? 'NULL'})`)
       })
     }
   })
@@ -2128,7 +2129,7 @@ export async function addItemsToOrder(
   const conflictoDeVersion = () =>
     Object.assign(new Error('La orden cambió en otro dispositivo — vuelve a intentar'), { code: 'VERSION_CONFLICT', statusCode: 409 })
 
-  const { updatedOrder, newOrderItems, marcarCocina } = await prisma.$transaction(
+  const { updatedOrder, newOrderItems, marcarCocina, renglonesEnOtraCuenta } = await prisma.$transaction(
     async tx => {
       // hz:e313e873:D1: esta operación compara la versión y la sube ella misma; el disparador de la cuenta no la toca aquí.
       await declararVersionPropia(tx, orderId)
@@ -2288,6 +2289,9 @@ export async function addItemsToOrder(
             llavesDeRonda.filter(llave => !llavesGuardadas.has(llave)),
           )
         : new Set<string>()
+      // Lo que se cobró distinto en ellos también se avisa, y la cuenta que se devuelve ya no los trae (precio que vio, Codex código r3 #1).
+      const renglonesEnOtraCuenta =
+        precioMostrado && llavesEnOtraCuenta.size > 0 ? await renglonesPorLlave(tx, venueId, [...llavesEnOtraCuenta]) : []
       // «Anular producto» (Codex r1 #1): la llave de un renglón ANULADO no vuelve a crearse. El reenvío de una ronda (respuesta
       // perdida, cola sin red) o el carrito de la TPV deduplican por llave, y la fila anulada ya no existe: sin esto el producto
       // volvía a la cuenta y se cobraba. Se trata como réplica: ni se valida contra el catálogo de hoy ni se escribe.
@@ -2349,7 +2353,7 @@ export async function addItemsToOrder(
         const updatedOrder = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: CUENTA_DE_LA_RONDA })
         // Como en develop, el reenvío vuelve a intentar armar la comanda tras el commit (Codex r14 #3): si el servidor se reinició
         // entre guardar la ronda y armarla, la cocina no espera al barrido. Armar es idempotente y nunca tumba la ronda.
-        return { updatedOrder, newOrderItems: [], marcarCocina }
+        return { updatedOrder, newOrderItems: [], marcarCocina, renglonesEnOtraCuenta }
       }
 
       // Fetch all modifiers if any items have modifiers
@@ -3025,7 +3029,7 @@ export async function addItemsToOrder(
         }
       })
 
-      return { updatedOrder, newOrderItems, marcarCocina }
+      return { updatedOrder, newOrderItems, marcarCocina, renglonesEnOtraCuenta }
     },
     { timeout: 15_000, maxWait: 5_000 },
   )
@@ -3061,7 +3065,7 @@ export async function addItemsToOrder(
   // Lo que se cobró distinto de lo que mostró la tableta, contra lo GUARDADO: así lo dice también el reenvío de una ronda que ya entró
   // (se perdió su respuesta). Lo de cortesía no se cobra: no se anuncia. Ausente si nada cambió.
   const vistos = precioMostrado ? normalizedItems.filter(item => !item.isCortesia) : []
-  const priceChanges = cambiosDeOrdenExistente(vistos, updatedOrder.items)
+  const priceChanges = cambiosDeOrdenExistente(vistos, [...updatedOrder.items, ...renglonesEnOtraCuenta])
 
   return {
     ...flattenOrderModifiers(updatedOrder),

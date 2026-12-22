@@ -69,7 +69,7 @@ import { DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { TIPO_CIERRE_DE_LLAVE } from '../giftCards/giftCardPayKey'
 import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
-import { cambiosDeOrdenExistente, horaDeLaVenta } from './precioQueVioElCliente'
+import { cambiosDeOrdenExistente, horaDeLaVenta, renglonesPorLlave } from './precioQueVioElCliente'
 import { esLlaveDeRonda, llavesDeLaRonda, rondaDeLaLlave, rondaSegura } from './llaveDeRonda'
 import {
   CARGO_CON_ABONO_REPETIDO,
@@ -1090,17 +1090,8 @@ async function conCambiosDePrecio(venueId: string, intent: SyncIntentInput, ack:
     // Lo de cortesía no se cobra: su precio no se anuncia.
     const vistos = llavesDeLaRonda(productos, intent.id).filter(it => it.displayedUnitPrice != null && !it.isCortesia)
     if (vistos.length === 0) return ack
-    const guardados = await prisma.orderItem.findMany({
-      where: { externalId: { in: vistos.map(it => it.externalId) }, order: { venueId } },
-      select: {
-        externalId: true,
-        productId: true,
-        productName: true,
-        unitPrice: true,
-        modifiers: { select: { modifierId: true, price: true } },
-      },
-      take: vistos.length * 2,
-    })
+    const llaves = vistos.map(it => it.externalId)
+    const guardados = await renglonesPorLlave(prisma, venueId, llaves)
     const priceChanges = cambiosDeOrdenExistente(vistos, guardados)
     return priceChanges.length > 0 ? { ...ack, result: { ...ack.result, priceChanges } } : ack
   } catch (error) {
