@@ -97,39 +97,7 @@ describe('registerDeviceMiddleware', () => {
           osVersion: 'iOS 17.2',
           appVersion: '1.4.0',
         }),
-        vistoEn: expect.any(Date),
       })
-    })
-
-    it('manda la hora en que LLEGÓ la petición, no la hora en que terminó (hz:23ae0a89:D1)', () => {
-      jest.useFakeTimers({ now: new Date('2026-12-21T18:00:00Z') })
-      try {
-        let terminar: () => void = () => undefined
-        const res = { locals: {}, on: (evento: string, fn: () => void) => void (evento === 'finish' && (terminar = fn)) } as any
-        registerDeviceMiddleware(makeReq(), res, jest.fn())
-        jest.advanceTimersByTime(20_000) // la consulta tarda 20 s
-        terminar()
-        expect(mockRegister.mock.calls[0][0].vistoEn).toEqual(new Date('2026-12-21T18:00:00Z'))
-      } finally {
-        jest.useRealTimers()
-      }
-    })
-
-    it('una petición que llegó antes y termina después no vuelve a escribir: la fecha nunca retrocede (hz:23ae0a89:D1)', () => {
-      jest.useFakeTimers({ now: new Date('2026-12-21T18:00:00Z') })
-      try {
-        let terminarLaLenta: () => void = () => undefined
-        const res = { locals: {}, on: (evento: string, fn: () => void) => void (evento === 'finish' && (terminarLaLenta = fn)) } as any
-        registerDeviceMiddleware(makeReq(), res, jest.fn()) // llega a las :00 y se queda
-        jest.advanceTimersByTime(5_000)
-        run(makeReq()) // llega y termina a las :05
-        jest.advanceTimersByTime(65_000)
-        terminarLaLenta() // a las 1:10, ya vencida la ventana de :05
-        expect(mockRegister).toHaveBeenCalledTimes(1)
-        expect(mockRegister.mock.calls[0][0].vistoEn).toEqual(new Date('2026-12-21T18:00:05Z'))
-      } finally {
-        jest.useRealTimers()
-      }
     })
 
     it('acepta plataforma en minúsculas', () => {

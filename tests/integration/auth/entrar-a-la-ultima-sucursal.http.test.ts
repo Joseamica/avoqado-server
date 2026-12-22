@@ -136,20 +136,33 @@ it('un relevo por PIN que nunca se usó no cuenta como la última sucursal de la
   expect((await entrar(correo, `tras-relevo-${SUF}`)).selectedVenueId).toBe(venues.A)
 })
 
-it('una consulta lenta de la sucursal anterior, que contesta después del cambio, no le gana al cambio', async () => {
+it('ninguna consulta ni reporte de la sucursal anterior cambia a dónde se entra, por tarde que termine', async () => {
   const { id, correo } = await persona('lenta', 'A', 'B')
   const aparato = `lenta-${SUF}`
   const primera = await entrar(correo, aparato)
   expect(primera.selectedVenueId).toBe(venues.A)
-  const llegoAntesDelCambio = new Date()
   await cambiarDeSucursal(primera.refreshToken, venues.B, aparato)
-  // Lo que hace el registro pasivo cuando por fin termina la consulta de A.
-  await registerDeviceSeen({
-    venueId: venues.A,
-    staffId: id,
-    identity: { deviceUid: aparato, platform: 'ANDROID' },
-    vistoEn: llegoAntesDelCambio,
-  })
+  // Lo que hace el registro pasivo cuando por fin termina la consulta de A: su última actividad queda después del cambio.
+  await registerDeviceSeen({ venueId: venues.A, staffId: id, identity: { deviceUid: aparato, platform: 'ANDROID' } })
+
+  expect((await entrar(correo, aparato)).selectedVenueId).toBe(venues.B)
+})
+
+it('si otra petición da de alta el aparato en ese mismo instante, la entrada se anota igual', async () => {
+  const { id, correo } = await persona('carrera', 'A', 'B')
+  const aparato = `carrera-${SUF}`
+  const primera = await entrar(correo, aparato)
+  // El alta que pierde contra otra (índice único) sólo relee la fila de la que ganó.
+  const alta = jest.spyOn(prisma.terminal, 'create').mockImplementationOnce((async () => {
+    await prisma.terminal.create({
+      data: { venueId: venues.B, name: 'La que ganó', type: 'POS_ANDROID', status: 'ACTIVE', deviceUid: aparato, lastHeartbeat: new Date() },
+    })
+    throw Object.assign(new Error('unique'), { code: 'P2002' })
+  }) as never)
+  await cambiarDeSucursal(primera.refreshToken, venues.B, aparato)
+  expect(alta).toHaveBeenCalled()
+  alta.mockRestore()
+  await registerDeviceSeen({ venueId: venues.A, staffId: id, identity: { deviceUid: aparato, platform: 'ANDROID' } })
 
   expect((await entrar(correo, aparato)).selectedVenueId).toBe(venues.B)
 })
@@ -176,12 +189,12 @@ it('nunca entra a la última si ya está suspendida, ni a una de la que ya la qu
   expect((await entrar(correo, aparato)).selectedVenueId).toBe(venues.C)
 })
 
-it('un aparato retirado de una sucursal ya no decide a dónde se entra', async () => {
+it('un aparato retirado en el panel sigue entrando a la última que usó: retirarlo no le quita la entrada', async () => {
   const { correo } = await persona('retirada', 'A', 'B')
   const aparato = `retirado-${SUF}`
   const primera = await entrar(correo, aparato)
   await cambiarDeSucursal(primera.refreshToken, venues.B, aparato)
   await prisma.terminal.updateMany({ where: { deviceUid: aparato, venueId: venues.B }, data: { status: TerminalStatus.RETIRED } })
 
-  expect((await entrar(correo, aparato)).selectedVenueId).toBe(venues.A)
+  expect((await entrar(correo, aparato)).selectedVenueId).toBe(venues.B)
 })

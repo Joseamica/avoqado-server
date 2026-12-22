@@ -8,7 +8,7 @@
  * - Passkey (WebAuthn) authentication for passwordless login
  */
 
-import { AuthMethod, TerminalStatus, type Prisma, type VenueStatus, type Session } from '@prisma/client'
+import { AuthMethod, type Prisma, type VenueStatus, type Session } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import crypto from 'crypto'
@@ -824,13 +824,13 @@ export async function ordenarSucursalesParaEntrar<T extends { venueId: string; s
   return [...operativas.filter(sv => sv.venueId === ultima), ...operativas.filter(sv => sv.venueId !== ultima), ...demas]
 }
 
-/** El registro de aparatos lleva una fila por sucursal con su última actividad; sigue los cambios de sucursal del POS. */
+/** Donde alguien entró o se cambió por última vez con este aparato (`asegurarAparatoAlEntrar`), aunque el panel lo haya retirado. */
 async function ultimaSucursalDelAparato(deviceId: string | undefined, venueIds: string[]): Promise<string | undefined> {
   const deviceUid = deviceId?.trim()
   if (!deviceUid) return undefined
   const aparato = await prisma.terminal.findFirst({
-    where: { deviceUid, venueId: { in: venueIds }, lastHeartbeat: { not: null }, status: { not: TerminalStatus.RETIRED } },
-    orderBy: { lastHeartbeat: 'desc' },
+    where: { deviceUid, venueId: { in: venueIds }, lastPosEntryAt: { not: null } },
+    orderBy: { lastPosEntryAt: 'desc' },
     select: { venueId: true },
   })
   return aparato?.venueId

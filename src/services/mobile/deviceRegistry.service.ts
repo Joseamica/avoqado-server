@@ -145,8 +145,6 @@ export async function ensureDeviceTerminal(params: {
   venueId: string
   staffId: string
   identity: DeviceIdentity
-  /** Cuándo LLEGÓ la petición (por defecto, ahora). Decide la última sucursal del aparato (hz:23ae0a89:D1). */
-  vistoEn?: Date
 }): Promise<RegisterDeviceResult | null> {
   const { venueId, staffId, identity } = params
 
@@ -154,7 +152,7 @@ export async function ensureDeviceTerminal(params: {
 
   try {
     const resolved = resolveDeviceModel(identity.manufacturer, identity.modelIdentifier, identity.formFactor)
-    const now = params.vistoEn ?? new Date()
+    const now = new Date()
 
     // ── ¿Ya existe este dispositivo en este venue? ────────────────────────────────
     const existing = await prisma.terminal.findFirst({
@@ -302,9 +300,23 @@ export async function registerDeviceSeen(params: {
   venueId: string
   staffId: string
   identity: DeviceIdentity
-  vistoEn?: Date
 }): Promise<RegisterDeviceResult | null> {
   return ensureDeviceTerminal(params)
+}
+
+/**
+ * Alguien entró a esta sucursal con este aparato, o se cambió a ella (hz:23ae0a89:D1): ahí entra la siguiente persona. Va aparte del
+ * registro porque quien pierde el alta contra otra petición sólo relee su fila. Nunca regresa la fecha y nunca lanza.
+ */
+export async function anotarEntradaDelPos(venueId: string, deviceUid: string, cuando: Date): Promise<void> {
+  try {
+    await prisma.terminal.updateMany({
+      where: { venueId, deviceUid, OR: [{ lastPosEntryAt: null }, { lastPosEntryAt: { lt: cuando } }] },
+      data: { lastPosEntryAt: cuando },
+    })
+  } catch (error) {
+    logger.error(`[DEVICE REGISTRY] No se anotó la entrada del aparato (no bloqueante) | venue=${venueId}`, error)
+  }
 }
 
 // ─── IVA por producto (spec planes 6-7, §5.5, D12): sesión del POS sin identidad de aparato ─────────────────────────────

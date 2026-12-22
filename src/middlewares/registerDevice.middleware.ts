@@ -55,6 +55,7 @@ import logger from '../config/logger'
 import { resolveUserRoleForVenue } from './checkPermission.middleware'
 import {
   POS_SIN_APARATO_MUESTREO_MS,
+  anotarEntradaDelPos,
   registerDeviceSeen,
   registerPosSinAparato,
   type DeviceIdentity,
@@ -168,15 +169,22 @@ const ALTA_AL_ENTRAR_TOPE_MS = 2_000
  * DEVICE_NOT_FOUND y 409 DEVICE_NOT_REGISTERED en los ocho lugares que lo exigen. La raíz es el momento del alta, no
  * cada uno de esos lugares. Nunca lanza y nunca frena más que [ALTA_AL_ENTRAR_TOPE_MS]; si no alcanza, todo sigue como
  * antes (el pasivo lo da de alta en la primera petición).
+ *
+ * Y es el ÚNICO lugar que anota a qué sucursal entra este aparato la próxima vez (hz:23ae0a89:D1): por aquí pasan sólo las entradas y los
+ * cambios de sucursal, nunca una consulta.
  */
 export async function asegurarAparatoAlEntrar(req: Request, venueId: string | undefined, staffId: string | undefined): Promise<void> {
   try {
     const identity = readDeviceIdentityFromRequest(req)
     if (!identity || !venueId || !staffId) return
 
+    const entro = new Date()
     let tope: ReturnType<typeof setTimeout> | undefined
     const dadoDeAlta = await Promise.race([
-      registerDeviceSeen({ venueId, staffId, identity }).then(r => r !== null),
+      registerDeviceSeen({ venueId, staffId, identity }).then(async r => {
+        if (r) await anotarEntradaDelPos(venueId, identity.deviceUid, entro)
+        return r !== null
+      }),
       new Promise<boolean>(resolve => {
         tope = setTimeout(() => resolve(false), ALTA_AL_ENTRAR_TOPE_MS)
       }),
@@ -254,7 +262,7 @@ function anotarPosSinAparato(req: Request, res: Response): void {
  * Hace el registro. Se llama cuando la respuesta ya se envió.
  * Nunca lanza: cualquier error se traga y se registra.
  */
-function registerFromRequest(req: Request, res: Response, llego: number): void {
+function registerFromRequest(req: Request, res: Response): void {
   try {
     const identity = readDeviceIdentityFromRequest(req)
     if (!identity) {
@@ -278,8 +286,7 @@ function registerFromRequest(req: Request, res: Response, llego: number): void {
     // El debounce se evalúa AQUÍ y no al entrar: si marcáramos la ventana antes de
     // saber si hay authContext, un endpoint público quemaría el turno del dispositivo
     // y retrasaría su registro real hasta 60s.
-    // La ventana y la hora que se escribe cuentan desde que LLEGÓ: así una petición vieja que termina tarde nunca regresa la fecha.
-    if (!shouldWrite(`${venueId}:${identity.deviceUid}`, llego)) return
+    if (!shouldWrite(`${venueId}:${identity.deviceUid}`, Date.now())) return
 
     // `registerDeviceSeen` está escrito para no lanzar nunca, pero el .catch queda como
     // cinturón: una promesa rechazada sin manejar tumbaría el proceso en Node.
@@ -287,9 +294,6 @@ function registerFromRequest(req: Request, res: Response, llego: number): void {
       venueId,
       staffId,
       identity,
-      // Una consulta lenta de la sucursal anterior que contesta después de cambiarse no puede quedar como la última que usó el
-      // aparato: de aquí sale a cuál entra (hz:23ae0a89:D1).
-      vistoEn: new Date(llego),
     }).catch(error => {
       logger.error('[DEVICE REGISTRY] Error no esperado en registro de dispositivo (no bloqueante)', error)
     })
@@ -304,8 +308,7 @@ function registerFromRequest(req: Request, res: Response, llego: number): void {
  */
 export function registerDeviceMiddleware(req: Request, res: Response, next: NextFunction): void {
   try {
-    const llego = Date.now()
-    res.on('finish', () => registerFromRequest(req, res, llego))
+    res.on('finish', () => registerFromRequest(req, res))
     // Abortada (sin `finish`): sólo la observación del POS sin aparato; el registro de aparatos sigue esperando `finish`.
     res.on('close', () => {
       try {

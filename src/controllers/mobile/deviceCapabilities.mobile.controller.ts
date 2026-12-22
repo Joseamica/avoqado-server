@@ -14,9 +14,6 @@ export async function reportDeviceCapabilities(req: Request, res: Response, next
   // Debe marcarse antes de intentar el registro explícito, incluso si éste falla:
   // el finish hook no debe repetir a ciegas una operación cuyo resultado importa.
   res.locals.deviceRegistrationHandled = true
-  // Al llegar, antes de esperar a la base: un reporte de la sucursal anterior que termina tarde no puede quedar como lo último que usó
-  // el aparato (hz:23ae0a89:D1).
-  const observedAt = new Date()
 
   try {
     const authContext = (req as any).authContext
@@ -31,7 +28,7 @@ export async function reportDeviceCapabilities(req: Request, res: Response, next
       return next(new BadRequestError('X-Device-ID y X-Device-Platform: ANDROID son requeridos'))
     }
 
-    const registration = await ensureDeviceTerminal({ venueId, staffId, identity, vistoEn: observedAt })
+    const registration = await ensureDeviceTerminal({ venueId, staffId, identity })
     if (!registration) {
       return next(
         new ServiceUnavailableError(
@@ -40,6 +37,8 @@ export async function reportDeviceCapabilities(req: Request, res: Response, next
         ),
       )
     }
+
+    const observedAt = new Date()
 
     // El binding vive en la MISMA escritura (dentro del servicio). Una lectura previa seguida de update por
     // id dejaría una ventana TOCTOU si el dispositivo cambia de venue/UID entre ambas.
