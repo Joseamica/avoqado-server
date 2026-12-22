@@ -872,43 +872,39 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
     expect(await snapshot(o.id)).toMatchObject({ total: 70 })
   })
 
-  // Codex r2 #2: dos cajas dan la MISMA cortesía sin red viendo cosas distintas. La segunda veía además la ronda: antes salía «ya está» y la
-  // ronda se cobraba sin que nadie lo supiera.
-  it('🔴 D15: otra caja dio la misma cortesía sin tope viendo también la ronda ⇒ la ronda se regala (dos toques, dos usos); repetirla no', async () => {
+  // Codex r3 #1: la fila guardaba lo que la caja VEÍA y no lo que la mesa DIO: al quitar otro descuento la cortesía crecía y dejaba sin
+  // lugar a un fijo puesto después (la cabecera decía más descuento que la cuenta).
+  it('🔴 D15: con otro descuento ya puesto, la cortesía con tope vale lo que dio; si lo quitan, no crece', async () => {
     const o = await newOrder()
-    const antes = await usos()
-    expect((await replay(o.id, randomUUID(), compId, o.items))[0]).toMatchObject({ status: 'ACKED' })
-    await ronda(o.id)
-    expect(await snapshot(o.id)).toMatchObject({ total: 70 })
-    const todo = (await prisma.orderItem.findMany({ where: { orderId: o.id }, select: { id: true } })).map(i => i.id)
-    expect((await replay(o.id, randomUUID(), compId, todo))[0]).toMatchObject({ status: 'ACKED' })
-    expect(await snapshot(o.id)).toMatchObject({ discounts: [], total: 0 })
-    expect(await usos()).toBe(antes + 2)
-    expect((await replay(o.id, randomUUID(), compId, todo))[0]).toMatchObject({ status: 'ACKED' })
-    expect(await usos()).toBe(antes + 2)
+    const todo = Number((await snapshot(o.id)).total)
+    await prisma.discount.update({ where: { id: topadaId }, data: { maxDiscountAmount: todo } })
+    try {
+      const mitad = await applyOrderDiscount(venueId, o.id, { type: 'PERCENTAGE', value: 50, name: '', llave: randomUUID() }, staffId, true)
+      expect((await replay(o.id, randomUUID(), topadaId, o.items))[0]).toMatchObject({ status: 'ACKED' })
+      expect(await snapshot(o.id)).toMatchObject({ total: 0 })
+      await removeOrderDiscount(venueId, o.id, mitad.orderDiscountId!, staffId)
+      expect(await snapshot(o.id)).toMatchObject({ discount: todo / 2, total: todo / 2 })
+    } finally {
+      await prisma.discount.update({ where: { id: topadaId }, data: { maxDiscountAmount: 40 } })
+    }
   })
 
-  it('🔴 D15: con tope, la segunda que veía además la ronda queda «por revisar» (nunca «ya está»); el reenvío de lo mismo sí es «ya está»', async () => {
+  // Límite declarado (hz:a3cf9914:D23, igual que sin la lista): dos cajas dan la MISMA cortesía sin red. La segunda sale «ya está» y lo que
+  // sólo ella veía se cobra. No se adivina con la lista: un reenvío trae lo mismo que otro toque, y acusarlo daba «por revisar» falsos.
+  it.each([
+    ['sin tope', () => compId, 70],
+    ['con tope', () => topadaId, 180],
+  ])('D15 %s: la misma cortesía de otra caja que veía más es «ya está», un solo uso; también con un abono', async (_, cual, total) => {
     const o = await newOrder()
-    const antes = await usos(topadaId)
-    expect((await replay(o.id, randomUUID(), topadaId, o.items))[0]).toMatchObject({ status: 'ACKED' })
+    const antes = await usos(cual())
+    expect((await replay(o.id, randomUUID(), cual(), o.items))[0]).toMatchObject({ status: 'ACKED' })
     await ronda(o.id)
     const todo = (await prisma.orderItem.findMany({ where: { orderId: o.id }, select: { id: true } })).map(i => i.id)
-    expect((await replay(o.id, randomUUID(), topadaId, todo))[0]).toMatchObject({
-      status: 'REJECTED',
-      message: 'Ese descuento ya está aplicado a otros productos de la cuenta',
-    })
-    expect((await replay(o.id, randomUUID(), topadaId, o.items))[0]).toMatchObject({ status: 'ACKED' })
-    expect(await snapshot(o.id)).toMatchObject({ discount: 40, total: 180 })
-    expect(await usos(topadaId)).toBe(antes + 1)
-  })
-
-  it('🔴 D15: con un abono de por medio, tampoco sale «ya está» si la lista trae algo que se sigue cobrando', async () => {
-    const o = await newOrder()
-    expect((await replay(o.id, randomUUID(), compId, [o.items[0]]))[0]).toMatchObject({ status: 'ACKED' })
+    expect((await replay(o.id, randomUUID(), cual(), todo))[0]).toMatchObject({ status: 'ACKED' })
     await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PARTIAL', paidAmount: 20 } })
-    expect((await replay(o.id, randomUUID(), compId, o.items))[0]).toMatchObject({ status: 'REJECTED' })
-    expect((await replay(o.id, randomUUID(), compId, [o.items[0]]))[0]).toMatchObject({ status: 'ACKED' })
+    expect((await replay(o.id, randomUUID(), cual(), todo))[0]).toMatchObject({ status: 'ACKED' })
+    expect(await snapshot(o.id)).toMatchObject({ total })
+    expect(await usos(cual())).toBe(antes + 1)
   })
 
   it('🔴 la segunda cortesía EN LÍNEA sobre la ronda nueva sigue regalándola (como dejó #857), sin chocar con la constancia', async () => {

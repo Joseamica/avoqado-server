@@ -618,6 +618,14 @@ describe('D15 (Codex r1 #4) · la cortesía CON tope que llega de la cola no des
     })
   })
 
+  it('🔴 Codex r3 #1: con otros descuentos ya puestos guarda lo que DIO ($60), no lo que veía ($120): nunca crece más que hoy', async () => {
+    const { tx, create } = cuenta(catalogo({ maxDiscountAmount: new Prisma.Decimal(150) }), { discountAmount: 440 })
+    tx.orderItem = { findMany: jest.fn().mockResolvedValue([{ id: 'r-cafe', total: new Prisma.Decimal(120) }]) }
+    await desdeLaCola(tx, ['r-cafe'])
+    expect(Number(create.mock.calls[0][0].data.amount)).toBe(60)
+    expect(create.mock.calls[0][0].data.reparto).toMatchObject({ base: ['r-cafe'], tope: 60 })
+  })
+
   it('🔴 lo que veía la caja ya no está ⇒ 400 «nada por descontar» y no gasta uso', async () => {
     const { tx, create } = cuenta(catalogo({ maxDiscountAmount: new Prisma.Decimal(150) }))
     tx.orderItem = { findMany: jest.fn().mockResolvedValue([]) }

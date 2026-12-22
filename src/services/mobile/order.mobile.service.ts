@@ -4555,31 +4555,6 @@ async function yaRebajaSinDetenerLaCola(tx: Prisma.TransactionClient, orderId: s
 }
 
 /**
- * hz:a3cf9914:D15 (Codex r2 #2): la cola va a contestar «ya está» y trae los platillos que veía la caja: ¿alguno se sigue cobrando y la
- * cortesía ya dada no lo cubre? Pasa si DOS cajas dan la misma cortesía sin red viendo cosas distintas. Sin lista (app publicada), o si la
- * fila no es de una lista (cubre la cuenta entera), «no»: queda el «ya está» de siempre.
- */
-async function quedaPorRegalar(tx: Prisma.TransactionClient, orderId: string, discountId: string, lista?: string[]): Promise<boolean> {
-  if (!lista?.length) return false
-  const fila = await tx.orderDiscount.findFirst({ where: { orderId, discountId }, select: { reparto: true } })
-  const r = fila ? leerReparto(fila.reparto) : null
-  const cubiertos = r?.alcance === 'CUENTA' && r.guardaLoQueCabe ? r.base : null
-  if (fila && !cubiertos) return false
-  const falta = await tx.orderItem.findFirst({
-    where: {
-      orderId,
-      isCortesia: false,
-      creditPackId: null,
-      total: { gt: 0 },
-      id: { notIn: cubiertos ?? [] },
-      OR: [{ id: { in: lista } }, { externalId: { in: lista } }],
-    },
-    select: { id: true },
-  })
-  return falta !== null
-}
-
-/**
  * TABLE_SERVICE — applies a catalog ORDER-scope discount to the open check
  * and recomputes totals (same recalc the comp path uses, so % discounts
  * re-derive consistently).
@@ -4707,7 +4682,6 @@ export async function applyOrderDiscountInTransaction(
     if (
       opciones.enLaCola &&
       typeof discountId === 'string' &&
-      !(await quedaPorRegalar(tx, orderId, discountId, opciones.baseDeLaCola)) &&
       ((await cortesiaYaDadaEnTx(tx, venueId, orderId, discountId)) || (await yaRebajaSinDetenerLaCola(tx, orderId, discountId)))
     )
       throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
@@ -4821,13 +4795,8 @@ export async function applyOrderDiscountInTransaction(
   const rechazarSiYaAplicado = async (id: string) => {
     // D13-B (Codex de publicación r8 #1): la cortesía sin tope no deja fila; en la COLA su constancia es el «ya está» (el POST entró y se
     // perdió la respuesta): ACKED, sin regalar la ronda que llegó después ni gastar otro uso. En línea, aplicarla otra vez regala lo
-    // nuevo (#857). Límite aceptado (extremadamente raro): ver `cortesiaYaDadaEnTx`. D15: con la lista de lo que veía la caja no hay duda:
-    // si algo de ella se sigue cobrando, este toque es otro y lo regala (abajo).
-    if (
-      opciones.enLaCola &&
-      (await cortesiaYaDadaEnTx(tx, venueId, orderId, id)) &&
-      !(await quedaPorRegalar(tx, orderId, id, opciones.baseDeLaCola))
-    )
+    // nuevo (#857). Límite aceptado (extremadamente raro): ver `cortesiaYaDadaEnTx`.
+    if (opciones.enLaCola && (await cortesiaYaDadaEnTx(tx, venueId, orderId, id)))
       throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
     const dup = await tx.orderDiscount.findFirst({ where: { orderId, discountId: id } })
     // Tarjeta na24531d (Codex r6 #1, r7 #2): la fila marcada de un cobro de vales V7 es sólo reporte y no cuenta como «ya aplicado» (p. ej.
@@ -4843,10 +4812,6 @@ export async function applyOrderDiscountInTransaction(
       // fila de verdad rebaja; una de $0 (el recálculo la dejó sin nada que descontar) no cumple lo que pedía el toque: sigue el rechazo de
       // siempre, sin código. Contado igual que arriba (la fila marcada de vales V7 no cuenta).
       const rebaja = await descuentoYaRebaja(tx, orderId, id)
-      // D15 (Codex r2 #2): la misma cortesía con tope, dada sin red por otra caja que veía más: sin código ⇒ «por revisar» (en línea, la
-      // segunda también se rechaza). Antes salía «ya está» y lo que falta se cobraba sin que nadie lo supiera.
-      if (rebaja && opciones.enLaCola && (await quedaPorRegalar(tx, orderId, id, opciones.baseDeLaCola)))
-        throw new BadRequestError('Ese descuento ya está aplicado a otros productos de la cuenta')
       // D13-B (Codex r8 #1, deshace r7 #1): una fila positiva del mismo descuento basta, también con la cuenta debiendo. La TPV guarda
       // una cortesía por producto (o sin un combo) como fila parcial y su reenvío es «ya está». Límite aceptado: una fila de OTRO toque
       // (servidor anterior a D13-B, otra caja) también lo da por hecho; extremadamente raro (estimado). Se cierra con un recibo por toque.
@@ -5015,7 +4980,7 @@ export async function applyOrderDiscountInTransaction(
   const tope = discount.type === 'PERCENTAGE' ? topeDelCatalogo : null
   // D15 (Codex r1 #4 y r2 #1): la cortesía CON tope que llega de la cola con lo que veía la caja se queda en esos platillos: no descuenta
   // más que ellos y se reparte SÓLO sobre ellos (la base del reparto), así que lo que otra caja agregó —aunque luego anulen lo visto— se
-  // cobra. En el reparto viaja lo que dio la mesa (`tope`): cada recálculo parte de ahí (Codex r2 #1). Sin la lista, como D13-B. La lista trae ≤ 500 (`TOPE_BASE_DE_LA_COLA`); el `take` sólo acota.
+  // cobra. En el reparto viaja lo que dio la mesa (`tope`, el importe con que nació): cada recálculo parte de ahí y nunca lo pasa (Codex r2 #1, r3 #1). Sin la lista, como D13-B. La lista trae ≤ 500 (`TOPE_BASE_DE_LA_COLA`); el `take` sólo acota.
   const vistos =
     discount.type === 'COMP' && opciones.baseDeLaCola
       ? await tx.orderItem.findMany({
@@ -5030,8 +4995,7 @@ export async function applyOrderDiscountInTransaction(
         })
       : null
   const loQueVeiaLaCaja = vistos ? vistos.reduce((s, v) => s + Number(v.total), 0) : Infinity
-  const loQueDioLaMesa = Math.min(topeDelCatalogo ?? Infinity, loQueVeiaLaCaja)
-  const amount = Math.min(rawAmount, loQueDioLaMesa, remainingDiscountable)
+  const amount = Math.min(rawAmount, topeDelCatalogo ?? Infinity, remainingDiscountable, loQueVeiaLaCaja)
   // D13 (Codex plan-b r1 #7): una cortesía sobre una cuenta que ya no tiene nada por descontar no gasta un uso por $0.
   if (discount.type === 'COMP' && amount <= 0) throw new BadRequestError('La cuenta ya no tiene nada por descontar')
 
@@ -5057,7 +5021,7 @@ export async function applyOrderDiscountInTransaction(
         nuevoRepartoDeCuenta({
           conPromociones: true,
           tope,
-          ...(vistos ? { base: vistos.map(v => v.id), guardaLoQueCabe: true, tope: loQueDioLaMesa } : {}),
+          ...(vistos ? { base: vistos.map(v => v.id), guardaLoQueCabe: true, tope: amount } : {}),
         }),
       ),
       appliedById: aplico,

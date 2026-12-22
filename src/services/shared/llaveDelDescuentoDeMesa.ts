@@ -129,8 +129,8 @@ export async function anotarEnvioEnTx(
  * GERENTE da la misma cortesía sin tope dos veces en una cuenta (llega una ronda en medio) y la SEGUNDA vez no hay red, ese segundo
  * toque sale ACKED sin regalar la ronda nueva; la ronda se ve cobrada en la cuenta y se puede volver a dar con red. Extremadamente raro
  * (estimado: la misma cortesía sin tope dos veces en una cuenta y la segunda justo sin red); el mismo límite que tenía la fila de
- * descuento antes de #857. Lo cierra el recibo por toque (hz:a3cf9914:D23). hz:a3cf9914:D15: con la lista de lo que veía la caja
- * (`baseItemIds`) ya no pasa: si algo de ella se sigue cobrando, el toque lo regala.
+ * descuento antes de #857. Lo cierra el recibo por toque (hz:a3cf9914:D23). La lista de lo que veía la caja (hz:a3cf9914:D15)
+ * NO lo cierra ni debe intentarlo: con ella no se distingue un reenvío de otro toque (dirección de Codex, 21-dic).
  */
 // 🔴 `customerPortal.public.service.ts` (`cteDeDescuentos`) arma este mismo texto en SQL: si cambia aquí, cambia allá.
 export const endpointDeLaCortesiaDeMesa = (discountId: string) => `POST /mobile/discounts/${discountId}/cortesia-de-mesa`
