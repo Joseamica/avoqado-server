@@ -11,7 +11,14 @@ import AppError from '@/errors/AppError'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { moveOrderToTable, assignOrderWaiter, setTableStatusInTransaction } from '@/services/tpv/table.tpv.service'
 import { compWholeOrder } from '@/services/mobile/comp-item.mobile.service'
-import { PROMOCION_NO_SE_ANULA_SUELTA, VOID_ITEM_PROMOTION, voidOrderItem } from '@/services/mobile/void-item.mobile.service'
+import {
+  LO_DE_LA_CITA_NO_SE_CANCELA,
+  PROMOCION_NO_SE_ANULA_SUELTA,
+  VOID_ITEM_PROMOTION,
+  VOID_ITEM_RESERVED,
+  voidOrderItem,
+} from '@/services/mobile/void-item.mobile.service'
+import { esLlaveDeRonda } from '@/services/mobile/llaveDeRonda'
 import { isTableOwnershipEnforced, staffCanManageAllTables } from '@/middlewares/checkTableOwnership.middleware'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { planGateMessage } from '../planGate'
@@ -441,36 +448,64 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'void_table_check_item',
-    'TABLE_SERVICE: «Anular producto» — quita UN producto de la cuenta abierta de una mesa, aunque ya se haya mandado a cocina (el cliente cambió de parecer, se capturó mal). El producto sale de la cuenta y el total se recalcula; no se cobra ni descuenta inventario. Pide el motivo, que queda en la bitácora. No se puede si la cuenta ya tiene pagos, con el único producto de la cuenta (eso es anular la cuenta completa, desde el POS) ni con una pieza de una promoción. Con la regla de dueño de mesa, sólo su mesero o quien administra todas las mesas. Para regalarlo en vez de quitarlo es una cortesía. Sin confirm:true sólo muestra qué se anularía; la confirmación anula exactamente el renglón que mostró. This WRITES money; requires orders:void. Pass venueId + table number + the product (its line id, or part of its name) + reason.',
+    'TABLE_SERVICE: «Anular producto» — quita UN producto de la cuenta abierta de una mesa, aunque ya se haya mandado a cocina (el cliente cambió de parecer, se capturó mal). También quita lo que se AGREGÓ por error a la cuenta de una cita (sin mesa, folio RES-…): pasa `folio` en vez de `number`; lo reservado no sale por aquí, el anticipo pagado en línea no lo impide y un pago hecho en la caja sí. El producto sale de la cuenta y el total se recalcula; no se cobra ni descuenta inventario. Pide el motivo, que queda en la bitácora. No se puede si la cuenta ya tiene pagos, con el único producto de la cuenta (eso es anular la cuenta completa, desde el POS) ni con una pieza de una promoción. Con la regla de dueño de mesa, sólo su mesero o quien administra todas las mesas. Para regalarlo en vez de quitarlo es una cortesía. Sin confirm:true sólo muestra qué se anularía; la confirmación anula exactamente el renglón que mostró. This WRITES money; requires orders:void. Pass venueId + table number (or the appointment check folio) + the product (its line id, or part of its name) + reason.',
     {
       venueId: z.string().describe('Venue that owns the table (must be in your scope)'),
-      number: z.string().min(1).describe('Table number whose check has the product, e.g. "8"'),
+      number: z.string().min(1).optional().describe('Table number whose check has the product, e.g. "8"'),
+      folio: z
+        .string()
+        .trim()
+        .min(1)
+        .optional()
+        .describe('Instead of number: folio of the check opened by an appointment arrival, e.g. "RES-12345678"'),
       item: z.string().min(1).describe('Line id of the product on the check, or part of its name (e.g. "agua de pepino")'),
       reason: z.string().trim().min(1).max(120).describe('Reason (e.g. "El cliente cambió de parecer", "Error de entrada")'),
       confirm: z.boolean().optional().describe('true to void it for real, only after the user authorized it'),
       resolvedOrderItemId: z.string().optional().describe('The line the preview showed; the confirmation fills it, never invent it'),
       expectedVersion: z.number().int().optional().describe('The check version the preview showed; the confirmation fills it'),
     },
-    async ({ venueId, number, item, reason, confirm, resolvedOrderItemId, expectedVersion }) => {
+    async ({ venueId, number, folio, item, reason, confirm, resolvedOrderItemId, expectedVersion }) => {
       const where = guard.venueFilter(venueId)
       guard.requirePermission('orders:void', venueId)
       requireWriteScopeAlways(scope, 'orders:void', 'quita un producto de la cuenta de una mesa')
       // El mismo candado de plan que la ruta del POS (Codex r2 #5).
       const gate = await planGateMessage(venueId, 'TABLE_SERVICE', 'El servicio de mesas')
       if (gate) return text({ ok: false, planRequired: true, error: gate })
-      const table = await prisma.table.findFirst({
-        where: { ...where, number, active: true },
-        select: { id: true, currentOrderId: true },
-      })
-      if (!table) return text({ ok: false, error: `No encontré la mesa "${number}" activa en este local.` })
-      if (!table.currentOrderId) return text({ ok: false, error: `La mesa ${number} no tiene cuenta abierta.` })
-      const cuenta = await prisma.order.findFirst({
-        where: { id: table.currentOrderId, venueId },
-        select: { version: true, servedById: true, servedBy: { select: { firstName: true, lastName: true } } },
-      })
-      if (!cuenta) return text({ ok: false, error: `La mesa ${number} no tiene cuenta abierta.` })
-      // Dueño de la mesa, como la ruta del POS (`checkTableOwnership`; Codex r1 #3).
-      if (await isTableOwnershipEnforced(venueId)) {
+      if (!number === !folio) return text({ ok: false, error: 'Dime la mesa o el folio de la cuenta de la cita (sólo uno).' })
+      const select = { id: true, version: true, servedById: true, servedBy: { select: { firstName: true, lastName: true } } } as const
+      const lugar = folio ? `la cuenta ${folio}` : `la mesa ${number}`
+      let cuenta
+      if (folio) {
+        // El folio no es único y el panel lo puede editar (Codex D4 r1): con dos abiertas iguales no se adivina.
+        const abiertas = await prisma.order.findMany({
+          where: {
+            ...where,
+            orderNumber: { equals: folio, mode: 'insensitive' },
+            source: 'TPV',
+            reservationId: { not: null },
+            tableId: null,
+            status: { notIn: [...LIVE_CHECK_EXCLUDED] },
+          },
+          select,
+          take: 2,
+        })
+        if (abiertas.length > 1)
+          return text({ ok: false, error: `Hay más de una cuenta abierta con el folio ${folio}: hazlo desde el POS.` })
+        if (abiertas.length === 0) return text({ ok: false, error: `No encontré una cuenta de cita abierta con el folio ${folio}.` })
+        cuenta = abiertas[0]
+      } else {
+        const table = await prisma.table.findFirst({
+          where: { ...where, number, active: true },
+          select: { id: true, currentOrderId: true },
+        })
+        if (!table) return text({ ok: false, error: `No encontré la mesa "${number}" activa en este local.` })
+        if (!table.currentOrderId) return text({ ok: false, error: `La mesa ${number} no tiene cuenta abierta.` })
+        cuenta = await prisma.order.findFirst({ where: { id: table.currentOrderId, venueId }, select })
+        if (!cuenta) return text({ ok: false, error: `La mesa ${number} no tiene cuenta abierta.` })
+      }
+      const orderId = cuenta.id
+      // Dueño de la mesa, como la ruta del POS (`checkTableOwnership`; Codex r1 #3). La cuenta de una cita no tiene mesa: ahí tampoco.
+      if (!folio && (await isTableOwnershipEnforced(venueId))) {
         if (cuenta.servedById && cuenta.servedById !== scope.staffId && !(await staffCanManageAllTables(scope.staffId, venueId))) {
           const dueno = cuenta.servedBy ? `${cuenta.servedBy.firstName} ${cuenta.servedBy.lastName}`.trim() : 'otro mesero'
           return text({
@@ -480,7 +515,7 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
         }
       }
       const lineas = await prisma.orderItem.findMany({
-        where: { orderId: table.currentOrderId },
+        where: { orderId },
         select: {
           id: true,
           productName: true,
@@ -489,6 +524,7 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
           sentToKitchenAt: true,
           isCortesia: true,
           orderPromotionId: true,
+          externalId: true,
         },
         orderBy: { createdAt: 'asc' },
         take: 200, // una cuenta de mesa no llega ni cerca; es el techo del listado
@@ -511,7 +547,11 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
         ...(l.isCortesia ? { cortesia: true } : {}),
       })
       if (candidatas.length === 0) {
-        return text({ ok: false, error: `No encontré "${item}" en la cuenta de la mesa ${number}.`, productos: lineas.map(ver) })
+        return text({
+          ok: false,
+          error: `No encontré "${item}" en ${folio ? lugar : `la cuenta de ${lugar}`}.`,
+          productos: lineas.map(ver),
+        })
       }
       if (candidatas.length > 1) {
         return text({
@@ -523,6 +563,8 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
       }
       const linea = candidatas[0]
       if (linea.orderPromotionId) return text({ ok: false, error: PROMOCION_NO_SE_ANULA_SUELTA, code: VOID_ITEM_PROMOTION })
+      if (folio && !esLlaveDeRonda(linea.externalId))
+        return text({ ok: false, error: LO_DE_LA_CITA_NO_SE_CANCELA, code: VOID_ITEM_RESERVED })
       if (!confirm) {
         return text({
           ok: false,
@@ -532,11 +574,12 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
           // renglón), el SERVIDOR contesta que cambió y hay que pedir otra vista previa.
           expectedVersion: cuenta.version,
           preview: {
-            mesa: number,
+            ...(folio ? { cuenta: folio } : { mesa: number }),
             producto: ver(linea),
             motivo: reason,
-            efecto:
-              'El producto sale de la cuenta y el total se recalcula (con sus descuentos, IVA y cargos). Si la cuenta ya tiene pagos o es su único producto, no se anula y se dice por qué.',
+            efecto: folio
+              ? 'El producto sale de la cuenta de la cita y el total se recalcula. El anticipo pagado en línea no lo impide; si la caja ya le cobró una parte, no se anula y se dice por qué.'
+              : 'El producto sale de la cuenta y el total se recalcula (con sus descuentos, IVA y cargos). Si la cuenta ya tiene pagos o es su único producto, no se anula y se dice por qué.',
           },
           mensaje: 'Vuelve a llamar con confirm:true para anularlo.',
         })
@@ -544,7 +587,7 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
       try {
         const result = await voidOrderItem({
           venueId,
-          orderId: table.currentOrderId,
+          orderId,
           itemId: linea.id,
           reason,
           actorId: scope.staffId,
@@ -553,11 +596,20 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
         await auditMcpWrite(scope, {
           action: 'TABLE_CHECK_ITEM_VOIDED',
           entity: 'Order',
-          entityId: table.currentOrderId,
+          entityId: orderId,
           venueId,
-          data: { table: number, itemId: linea.id, product: linea.productName, amount: Number(linea.total), reason },
+          data: {
+            ...(folio ? { folio } : { table: number }),
+            itemId: linea.id,
+            product: linea.productName,
+            amount: Number(linea.total),
+            reason,
+          },
         })
-        return text({ ok: true, anulado: { mesa: number, producto: linea.productName, nuevoTotal: result.total } })
+        return text({
+          ok: true,
+          anulado: { ...(folio ? { cuenta: folio } : { mesa: number }), producto: linea.productName, nuevoTotal: result.total },
+        })
       } catch (err) {
         // Sólo el 409 de VERSIÓN (sin código, o `VERSION_CONFLICT`) es «la cuenta cambió». Los 409 con su propio código (un cobro
         // en curso en la terminal, vales) traen el motivo verdadero y la salida: pedir otra vista previa no sirve (Codex r3 #3).

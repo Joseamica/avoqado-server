@@ -3842,6 +3842,11 @@ interface VoidItemsInput {
    * mesa (sí `cancelOrder`): la mesa quedaría ocupada sin cuenta. Para eso está «Anular cuenta».
    */
   sinCancelarLaCuenta?: boolean
+  /**
+   * hz:97e5caff:D4: quitar lo AGREGADO a la cuenta de una cita. El anticipo pagado en línea no lo frena (pagó la cita, y la caja no lo
+   * devuelve); un abono de la caja sí, y la cuenta nunca queda en lo ya cobrado o por debajo.
+   */
+  deLaCita?: boolean
 }
 
 export const VOID_ITEM_HAS_PAYMENTS = 'ORDER_ITEM_VOID_HAS_PAYMENTS'
@@ -3993,7 +3998,7 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
       // antes, hasta lo cobrado (P2-8, que se queda de respaldo). «Anular producto» del POS conserva su código y su texto, y anular
       // TODO con PARTIAL el suyo (D21, abajo): ahí devolver el pago no basta, la cuenta no se cancela con pagos registrados.
       if (!input.soloSinCobros && !(isVoidingAllItems && order.paymentStatus === 'PARTIAL')) {
-        await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId }, order)
+        await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId, sinElAnticipo: input.deLaCita }, order)
       }
       if (!isVoidingAllItems && itemsToVoid.some(esRenglonDeVale)) {
         throw new ConflictError(
@@ -4131,6 +4136,15 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
         throw new BadRequestError(MENSAJE_ANULAR_CON_PAGOS, VOID_ITEM_HAS_PAYMENTS)
       }
       const totalNuevo = new Prisma.Decimal(newTotal).toDecimalPlaces(2)
+      if (input.deLaCita) {
+        await alBajarElTotalEnTx(tx, {
+          venueId,
+          orderId,
+          cabecera: order,
+          antesSinPropina: totalSinPropinaDeLaCabecera(order),
+          nuevoSinPropina: totalNuevo.minus(new Prisma.Decimal(order.tipAmount ?? 0)),
+        })
+      }
       if (totalNuevo.lessThan(pagado)) {
         throw new BadRequestError(
           `Cancelar estos productos dejaría la cuenta en $${totalNuevo.toFixed(2)} y ya se cobraron $${pagado.toFixed(2)}. Cancela menos productos; si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.`,
