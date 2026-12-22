@@ -1074,13 +1074,17 @@ async function ackDesdeHuella(
 }
 
 /**
- * «Se cobra el precio que vio el cliente» (hz:nube0000:na04be1d): agrega al acuse de una ronda lo que se cobró distinto de lo que mostró la
- * tableta. Va en UN punto, antes de guardar el acuse, para que lo digan todas las puertas que confirman una ronda: la nueva, la que ya
- * estaba (con combo, o en una cuenta cobrada, juntada o cancelada), la de la cuenta aparte y la que se recupera con su huella (Codex código
- * r1 #3). Sale de lo GUARDADO, en la cuenta que esté. Es sólo un aviso: si no se puede leer, el acuse sale sin él.
+ * «Se cobra el precio que vio el cliente» (hz:nube0000:na04be1d): el acuse de una ronda dice lo que se cobró distinto de lo que mostró la
+ * tableta (`priceChanges`; ausente si nada). Va en UN punto, antes de guardar el acuse, para que lo digan todas las puertas que confirman
+ * una ronda (Codex código r1 #3). La que la acaba de escribir ya lo trae calculado, aunque sea vacío: no se vuelve a leer, así que una base
+ * que deja de contestar justo ahí no lo borra (Codex código r2 #2). Las que la RECONOCEN (con combo, en una cuenta cobrada, juntada o
+ * cancelada, por su huella) lo leen de lo GUARDADO, en la cuenta que esté. Es sólo un aviso: si esa lectura falla, el acuse sale sin él,
+ * porque detener la cola detendría también los cobros que vienen detrás; la cuenta que se relee trae el precio cobrado.
  */
 async function conCambiosDePrecio(venueId: string, intent: SyncIntentInput, ack: SyncIntentAck): Promise<SyncIntentAck> {
   if (intent.type !== 'ADD_ITEMS' || ack.status !== 'ACKED') return ack
+  const { priceChanges: deLaEscritura, ...result } = ack.result ?? {}
+  if (Array.isArray(deLaEscritura)) return deLaEscritura.length > 0 ? ack : { ...ack, result }
   try {
     const productos = (intent.payload.items as any[]).filter(it => !it.promotionRef)
     // Lo de cortesía no se cobra: su precio no se anuncia.
@@ -1858,6 +1862,7 @@ async function applyAddItems(
       orderId,
       version: (updated as any).version ?? current.version + 1,
       total: Number((updated as any).total ?? 0),
+      priceChanges: updated.priceChanges ?? [],
     },
   }
 }
@@ -2182,6 +2187,7 @@ async function aplicarRondaTardia(p: {
         version: (updated as any).version ?? aparte.version + 1,
         total: Number((updated as any).total ?? 0),
       },
+      priceChanges: updated.priceChanges ?? [],
     },
   }
 }

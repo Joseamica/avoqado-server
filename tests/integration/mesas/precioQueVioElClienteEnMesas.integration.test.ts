@@ -373,6 +373,45 @@ describe('MESAS · «Enviar» con internet', () => {
     expect(await cuentaDe(orderId)).toEqual(antes)
   })
 
+  // La escritura ya calculó qué cobró distinto: perder una lectura de después no puede borrar el aviso para siempre (Codex código r2 #2).
+  it.each([
+    { donde: 'su cuenta', yaCobrada: false },
+    { donde: 'su cuenta aparte', yaCobrada: true },
+  ])(
+    'la base deja de contestar en cuanto guardó la ronda en $donde: el acuse dice igual lo que se cobró distinto',
+    async ({ yaCobrada }) => {
+      const m = await menu(20)
+      const { orderId, version } = await cuentaAbierta()
+      if (yaCobrada) {
+        await addItemsToOrder(venueId, orderId, [{ productId: m.cafe, quantity: 1 }] as any, version, true)
+        await payCashOrder(venueId, orderId, { amount: 2000, tip: 0, staffId: caja, idempotencyKey: `caja-${orderId}` })
+      }
+      const ronda = intent('ADD_ITEMS', { orderId, items: [visto(m, 2000)] })
+      await cambiarPrecios(m, 15)
+      const deVerdad = prisma.orderItem.findMany.bind(prisma.orderItem) as any
+      const lecturaDelAcuse = (q: any) => q?.select?.externalId && q.select.modifiers && q.where?.order?.venueId
+      const lectura = jest
+        .spyOn(prisma.orderItem, 'findMany')
+        .mockImplementation(((q: any) => (lecturaDelAcuse(q) ? Promise.reject(new Error('la base no contesta')) : deVerdad(q))) as any)
+
+      const [ack] = await replay([ronda])
+      // La misma ronda, reconocida por su huella: ahí sí hace falta leer. Sin lectura se confirma igual, sin el aviso.
+      await caidaConHuella(orderId, { ...ronda, id: `${ronda.id}-b`, seq: ++seq })
+      const [recuperada] = await replay([{ ...ronda, id: `${ronda.id}-b`, seq }])
+      const lecturas = lectura.mock.calls.filter(([q]) => lecturaDelAcuse(q)).length
+      lectura.mockRestore()
+
+      expect(lecturas).toBe(1) // sólo la recuperada volvió a leer
+      expect(ack.status).toBe('ACKED')
+      expect((ack.result as any).priceChanges).toEqual([
+        expect.objectContaining({ displayedUnitPriceCents: 2000, unitPriceCents: 1500 }),
+        expect.objectContaining({ modifierId: m.avena, displayedUnitPriceCents: 2000, unitPriceCents: 1500 }),
+      ])
+      expect(recuperada).toMatchObject({ status: 'ACKED' })
+      expect(recuperada.result).not.toHaveProperty('priceChanges')
+    },
+  )
+
   it('un catálogo de hace 4 días no se reconoce: entra al de hoy (nunca un 409) y la respuesta lo dice', async () => {
     const m = await menu(15)
     const { orderId, version } = await cuentaAbierta()
