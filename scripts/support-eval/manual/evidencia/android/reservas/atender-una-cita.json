@@ -1,7 +1,7 @@
 {
   "pagina": "android/reservas/atender-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "4062f18e19ccaa61ad42b6aa4c7a915128426e5e",
+  "sourceRef": "aed197fc1c3984118592331eb898b98f71e839f2",
   "version": "sin publicar; sale en 2.25.85 o después",
   "pasos": [
     {
@@ -107,6 +107,11 @@
       "permiso": "orders:create",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
       "linea": 249
+    },
+    {
+      "permiso": "orders:void",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 4146
     }
   ],
   "plan": [
@@ -123,7 +128,7 @@
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/AgregarProductosACuenta.kt",
-      "linea": 319
+      "linea": 322
     },
     {
       "featureCode": "TABLE_SERVICE",
@@ -292,7 +297,7 @@
     {
       "ruta": "Problema (D14): el POS lo recibe como 409 al crear la venta ligada a la reserva",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 2392
+      "linea": 2395
     },
     {
       "ruta": "Problema (D14): en Ventas el método OTHER se pinta «Otro»",
@@ -317,7 +322,7 @@
     {
       "ruta": "Problema (hz:bdaccc8f:D2): lo que Cuentas pinta como «Pagado en línea»; lo que falta lo dice el botón «Cobrar»",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 956
+      "linea": 959
     },
     {
       "ruta": "Problema (hz:62375354:D2): al tocar «Cobrar», la caja pregunta si la cita todavía se puede cobrar y, si no, sale «No se cobró» antes de elegir cómo pagar",
@@ -342,7 +347,7 @@
     {
       "ruta": "Problema (hz:62375354:D2): la revisión usa las mismas reglas y textos que el alta de la venta",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 2400
+      "linea": 2403
     },
     {
       "ruta": "Problema (hz:539f3754:D1): la caja manda con cuántas personas se armó el carrito de la clase",
@@ -357,12 +362,12 @@
     {
       "ruta": "Problema (hz:539f3754:D1): texto exacto «… ahora es de N personas y el carrito trae M…»",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 2344
+      "linea": 2347
     },
     {
       "ruta": "Problema (hz:539f3754:D1): sin internet la venta entra y abre un caso para que lo revise Avoqado",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 2515
+      "linea": 2518
     },
     {
       "ruta": "Problema (hz:0fd37c8c:D1): «Pagar después» manda la reserva de la clase (si el carrito sabe cuál es), con el mismo pedido que el cobro",
@@ -442,12 +447,12 @@
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, agregar productos): sólo en la cuenta abierta que nació al llegar, sin mesa (lo decide el SERVIDOR)",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 4244
+      "linea": 4102
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, agregar productos): sale en la cuenta, junto a «Cobrar»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
-      "linea": 1316
+      "linea": 1402
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, agregar productos): por peso y combos no: «se cobran aparte, en Cobrar»",
@@ -457,7 +462,7 @@
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, agregar productos): su comanda sale en papel al agregar; lo de pantalla, al cobrar",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/AgregarProductosACuenta.kt",
-      "linea": 142
+      "linea": 143
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, agregar productos): «Esta cuenta cambió: ahora dice $…. Revísala antes de agregar.»",
@@ -477,12 +482,47 @@
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, agregar productos): «Reimprimir comanda» en la cuenta",
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
-      "linea": 1032
+      "linea": 1029
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, agregar productos): lo agregado por error: «Cancelar orden» en Cuentas por cobrar del panel",
       "archivo": "avoqado-web-dashboard/src/locales/es/reports.json",
       "linea": 467
+    },
+    {
+      "ruta": "Problema (hz:97e5caff:D4): «Cancelar producto» sale sólo donde el SERVIDOR dice que se puede (lo agregado, no lo reservado)",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CancelarProductoDeLaCuenta.kt",
+      "linea": 229
+    },
+    {
+      "ruta": "Problema (hz:97e5caff:D4): apagado sin internet, con su texto",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CancelarProductoDeLaCuenta.kt",
+      "linea": 60
+    },
+    {
+      "ruta": "Problema (hz:97e5caff:D4): apagado con un pago hecho en caja, con su texto; el anticipo en línea no cuenta",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CancelarProductoDeLaCuenta.kt",
+      "linea": 61
+    },
+    {
+      "ruta": "Problema (hz:97e5caff:D4): texto exacto cuando no se sabe si se canceló",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CancelarProductoDeLaCuenta.kt",
+      "linea": 66
+    },
+    {
+      "ruta": "Problema (hz:97e5caff:D4): texto exacto cuando el producto ya no está",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CancelarProductoDeLaCuenta.kt",
+      "linea": 63
+    },
+    {
+      "ruta": "Problema (hz:97e5caff:D4): texto exacto cuando la cuenta cambió",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CancelarProductoDeLaCuenta.kt",
+      "linea": 69
+    },
+    {
+      "ruta": "Problema (hz:97e5caff:D4): lo que venía en la reserva no se cancela así",
+      "archivo": "avoqado-server/src/services/mobile/void-item.mobile.service.ts",
+      "linea": 25
     }
   ],
   "aparato": {
