@@ -125,6 +125,36 @@ describe('conAutorizacionAtada', () => {
     expect(await correr(conAutorizacionAtada(['orders:update'], llave), req({ autorizacion: TOKEN }), res())).toHaveBeenCalledWith()
   })
 
+  it('Permisos 4e-3 (hz:1c2e2347:D7) · llave asíncrona: se revisa y se marca con la llave ya leída; sin autorizacion ni se calcula', async () => {
+    ;(permisosEnElVenue as jest.Mock).mockResolvedValue({ 'orders:update': false })
+    ;(autorizacionValeParaLeer as jest.Mock).mockResolvedValue({ vale: true, aplicada: true })
+    const deLaBase = jest.fn(async (r: any) => llave(r))
+    const mw = conAutorizacionAtada(['orders:update'], deLaBase, { soloAplicada: true })
+    expect(await correr(mw, req(), res())).toHaveBeenCalledWith()
+    expect(cadena).toEqual(['orders:update'])
+    expect(deLaBase).not.toHaveBeenCalled()
+
+    const rq = req({ autorizacion: TOKEN })
+    expect(await correr(mw, rq, res())).toHaveBeenCalledWith()
+    const marcada = autorizacionDelRequest(rq)
+    expect(marcada).toMatchObject({ llave: 'pedido-en-linea:listo:cmn3a6xr8000kn227eg8zeh50', requerido: true })
+    expect((autorizacionValeParaLeer as jest.Mock).mock.calls[0][2]).toBe(marcada)
+  })
+
+  it('Permisos 4e-3 · llave asíncrona que falla (la orden no existe): ese error va al manejador, sin revisar el PIN', async () => {
+    ;(permisosEnElVenue as jest.Mock).mockResolvedValue({ 'orders:update': false })
+    const noExiste = new Error('No encontramos esa venta')
+    const rq = req({ autorizacion: TOKEN })
+    const next = await correr(
+      conAutorizacionAtada(['orders:update'], () => Promise.reject(noExiste)),
+      rq,
+      res(),
+    )
+    expect(next.mock.calls).toEqual([[noExiste]])
+    expect(autorizacionValeParaLeer).not.toHaveBeenCalled()
+    expect(autorizacionDelRequest(rq)).toBeUndefined()
+  })
+
   it('sesión sin membresía en el negocio: cae a la cadena de hoy (su 403 de membresía)', async () => {
     prismaMock.staffVenue.findUnique.mockResolvedValue(null)
     ;(globalThis as any).__niega = true

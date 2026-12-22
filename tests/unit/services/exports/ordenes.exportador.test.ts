@@ -20,6 +20,8 @@ const fila = {
   tipAmount: '10.50',
   total: '110.5',
   customerName: null,
+  customer: null,
+  orderCustomers: [],
 }
 const v = (id: string, f: object = fila) => ORDENES_COLUMNAS.find(c => c.id === id)!.value(f as never)
 

@@ -9,8 +9,8 @@ requiredPermissions:
 money: true
 versionMin: 2.25.22
 sourceRepo: avoqado-android
-sourceRef: 248d4bbe5df1a8dd23741e29f92993460f671250
-deviceTested: 2026-11-18
+sourceRef: ce4ad5c0e4718de77c7d77a5036ee12f0c71150f
+deviceTested: 2026-12-22
 keywords:
   - tarjeta de regalo
   - vender tarjeta de regalo
@@ -23,11 +23,16 @@ keywords:
   - pide a alguien con permiso de tarjetas de regalo
   - el saldo de la tarjeta no alcanza
   - no salió la comanda al pagar con tarjeta de regalo
+  - pide código de gerente al vender tarjeta de regalo
+  - se necesita autorización tarjeta de regalo
+  - esta venta la empezó otra persona
 ---
 
 ## Antes de empezar
 
 Si en *Atajos* no sale *Tarjeta de regalo*, este aparato no tiene las tarjetas de regalo disponibles para el negocio. Vender pide el permiso de vender tarjetas de regalo, consultar el de consultarlas y pagar con saldo el de cobrar con ellas (de fábrica los traen cajero, gerente, administrador y dueño).
+
+Si el negocio tiene prendido el PIN de gerente, quien puede consultar tarjetas pero no venderlas también puede tocar *Vender tarjeta*: al tocar *Cobrar …* sale «Se necesita autorización · Vender tarjetas de regalo por $…» y un gerente pone su código. Ese código vale sólo para esa venta y ese total. Para imprimir o mostrar el QR de esas tarjetas el mismo día no pide otro; al día siguiente, sí. Con el PIN de gerente apagado, o en una versión del POS que todavía no lo pide, *Vender tarjeta* sale apagado con «No tienes permiso para vender tarjetas de regalo. Pídeselo a tu gerente.»
 
 ## Pasos
 
@@ -50,7 +55,11 @@ Si en *Atajos* no sale *Tarjeta de regalo*, este aparato no tiene las tarjetas d
 - Si en el cobro la fila *Tarjeta de regalo* sale apagada con «Para pagar con tarjeta de regalo, la venta necesita productos del catálogo.» (en una versión anterior, «…necesita artículos del catálogo.»), la venta sólo trae montos tecleados: con saldo se pagan ventas con productos del catálogo.
 - Si al salir sin cobrar lo que falta aparece «La cuenta sigue abierta con saldo por cobrar. También la encuentras en Más › Cuentas.», toca *Ver cuenta* para volver a cobrarla, o búscala después en *Más* › *Cuentas*. Su comanda sale hasta que la cobres completa.
 - Si el aviso «Cobro con saldo recuperado» (o la ventana de la cuenta, después de «Ya pagó … con saldo de la tarjeta…») dice «La venta quedó pagada. Si falta su ticket o su comanda, reimprímelos en Más › Cuentas.», el cobro sí se hizo y la venta ya está pagada: entra a *Más* › *Cuentas*, abre esa venta y toca *Reimprimir comanda* o imprime su ticket si no salieron. Ese texto llega con una versión nueva de la app.
+- Si sale «Esta venta la empezó …: que la retome con su sesión.», la venta quedó guardada a nombre de otra persona, con el código que le dio un gerente: que esa persona entre por *Cambiar usuario* y toque *Reintentar*. No se borra ni se cobra dos veces.
+- Si sale «La autorización ya no sirve para esta venta de tarjetas de regalo. Pide el PIN otra vez.», toca *Cobrar …* otra vez y que un gerente ponga su código.
+- Si el teclado dice «Ese código no autoriza «vender tarjetas de regalo»», el código no es de alguien que pueda venderlas: que lo ponga otro gerente o el dueño.
 
 ## Sin internet
 
 - Si aparece «Sin conexión: las tarjetas de regalo necesitan internet», no se puede vender, consultar ni pagar con saldo hasta que vuelva la conexión.
+- Si al pedir el código sale «Necesitas conexión para pedir autorización», espera a que vuelva la conexión.

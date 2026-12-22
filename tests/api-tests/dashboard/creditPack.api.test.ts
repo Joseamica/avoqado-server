@@ -61,6 +61,7 @@ beforeAll(async () => {
     redeemItem: (_req: any, res: any) => res.status(200).json({ type: 'REDEEM' }),
     adjustBalance: (_req: any, res: any) => res.status(200).json({ type: 'ADJUST' }),
     refundPurchase: (_req: any, res: any) => res.status(200).json({ refunded: true }),
+    changeExpiration: (_req: any, res: any) => res.status(200).json({ reservationsAfter: 0 }),
   }))
 
   const mod = await import('@/app')
@@ -1219,6 +1220,34 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
       const res = await api().post(`${BASE}/purchases/${PURCHASE_ID}/refund`).set('Authorization', `Bearer ${token}`).send({ reason: '' })
       expect(res.status).toBe(400)
       expect(res.body).toHaveProperty('message')
+    })
+  })
+
+  describe('PUT /credit-packs/purchases/:purchaseId/expiration', () => {
+    const cuerpo = { expiresOn: '2027-01-08', reason: 'Lo compró antes', lastSeenUpdatedAt: '2026-12-22T15:00:00.000Z' }
+    const cambiar = (role: string, body: object = cuerpo) =>
+      api()
+        .put(`${BASE}/purchases/${PURCHASE_ID}/expiration`)
+        .set('Authorization', `Bearer ${makeToken(role)}`)
+        .send(body)
+
+    it('sin sesión: 401', async () => {
+      expect((await api().put(`${BASE}/purchases/${PURCHASE_ID}/expiration`).send(cuerpo)).status).toBe(401)
+    })
+
+    it.each(['KITCHEN', 'WAITER', 'VIEWER', 'CASHIER'])('%s, sin creditPacks:update: 403', async role => {
+      clearCustomPermissions()
+      expect((await cambiar(role)).status).toBe(403)
+    })
+
+    it('con creditPacks:update: 200', async () => {
+      mockCustomPermissions(['creditPacks:update'])
+      expect((await cambiar('MANAGER')).status).toBe(200)
+    })
+
+    it.each([{ expiresOn: '08/01/2027' }, { reason: '   ' }, { lastSeenUpdatedAt: undefined }])('un dato mal (%j): 400', async mal => {
+      mockCustomPermissions(['creditPacks:update'])
+      expect((await cambiar('MANAGER', { ...cuerpo, ...mal })).status).toBe(400)
     })
   })
 
