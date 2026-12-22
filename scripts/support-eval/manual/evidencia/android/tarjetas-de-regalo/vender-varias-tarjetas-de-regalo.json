@@ -1,73 +1,73 @@
 {
   "pagina": "android/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff",
-  "version": "2.25.58",
+  "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f",
+  "version": "2.25.85",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
-      "linea": 87,
+      "linea": 94,
       "cita": "Text(\"${TextosDeTarjetas.MOSAICO} ${i + 1}\", style = MaterialTheme.typography.titleMedium)"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
-      "linea": 99,
+      "linea": 106,
       "cita": "AvoqadoPillTextField(value = montos.getOrElse(i) { \"\" }, placeholder = TextosDeTarjetas.OTRO_MONTO,"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
-      "linea": 106,
+      "linea": 113,
       "cita": "Text(TextosDeTarjetas.COMO_LA_ENTREGAS)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
-      "linea": 140,
+      "linea": 147,
       "cita": "}) { Text(TextosDeTarjetas.AGREGAR_OTRA) }"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 54,
+      "linea": 58,
       "cita": "const val AGREGAR_OTRA = \"Agregar otra tarjeta\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 44,
+      "linea": 47,
       "cita": "const val PARA = \"Para (opcional)\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
-      "linea": 133,
+      "linea": 140,
       "cita": "}) { Text(\"Quitar tarjeta\") }"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
-      "linea": 141,
+      "linea": 148,
       "cita": "AvoqadoPillTextField(value = form.deParteDe, onValueChange = { viewModel.cambiar(form.copy(deParteDe = it)) }, placeholder = TextosDeTarjetas.DE_PARTE_DE)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 91,
+      "linea": 97,
       "cita": "const val OBLIGATORIO_CON_ENTREGA = \"Obligatorio con WhatsApp o correo\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
-      "linea": 61,
-      "cita": "primaryActionText = if (viewModel.bloqueado) TextosDeTarjetas.REINTENTAR else TextosDeTarjetas.cobrar(form.sobres.sumOf { it.montoCents ?: 0 }),"
+      "linea": 68,
+      "cita": "primaryActionText = if (viewModel.reintenta) TextosDeTarjetas.REINTENTAR else TextosDeTarjetas.cobrar(form.sobres.sumOf { it.montoCents ?: 0 }),"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
-      "linea": 149,
+      "linea": 156,
       "cita": "CobroDeCuentaScreen(orderId = id, onSalir = { cierre ->"
     }
   ],
@@ -75,7 +75,12 @@
     {
       "permiso": "giftCards:sell",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 273
+      "linea": 355
+    },
+    {
+      "permiso": "giftCards:sell",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaViewModel.kt",
+      "linea": 147
     }
   ],
   "plan": [],
@@ -83,7 +88,7 @@
     {
       "afirmacion": "Sin red no se vende: sale el aviso",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
-      "linea": 69
+      "linea": 76
     }
   ],
   "rutas": [
@@ -95,31 +100,39 @@
     {
       "ruta": "Hasta 20 tarjetas por venta",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
-      "linea": 137
+      "linea": 144
     }
   ],
   "aparato": {
     "estado": "PROBADO",
-    "aparato": "SAMSUNG del laboratorio del Alien (serial R8YL200592L)",
-    "version": "2.25.58-dev (develop 6afdcc28), copia de QA com.avoqado.pos.d36 compilada en la nube (avq-verify), contra un SERVIDOR aislado (develop 3b779d664, base av-db-25-d36) en :3004",
-    "apkSha256": "f4d8048d40f9014f141dc037c60f83afbcc5690bbdc02ec7ee949f12302adca5",
-    "fecha": "2026-11-25",
+    "aparato": "SAMSUNG del laboratorio del Alien (Android, por USB)",
+    "version": "2.25.83-dev, copia de QA com.avoqado.pos.p4e3 compilada en 9bb37b69f (rama feat/hz1c2e2347-d7-4e3-tarjetas-de-regalo), contra el SERVIDOR de la misma rama en una copia local de la base",
+    "apkSha256": "988658a73554b926e0ba864bc43428f1d8ef491071da24fe5b6cf3f11bc02f6e",
     "fotos": [
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-03-vender-tarjeta-form.png",
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-05-tarjeta2.png",
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-06-correo.png",
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-07-tarjeta3.png",
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-08-quitada.png",
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-09-listo-para-cobrar.png",
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-10-cobrar.png",
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-11-pago.png",
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-13-tras-pago.png"
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-01-cajera-ve-vender.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-02-vender-pide-pin.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-03-pin-de-la-cajera-no-autoriza.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-04-cancelar-pide-pin.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-05-cancelacion-en-curso.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-06-liberar-pide-pin.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-07-liberada.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-08-vender-respuesta-perdida.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-09-cancelar-respuesta-perdida.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-10-liberar-respuesta-perdida.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-11-venta-de-otra-persona.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-12-respuesta-del-pin-perdida.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-13-sin-red.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-15-cancelar-pasada-la-medianoche.png"
     ],
     "filasCreadas": [
-      "Order ORD-0000000000013 (Avoqado Full) — venta de 2 tarjetas ($500 «Entregar al comprador» + $1,000 por correo a un @example.com), cobrada en efectivo $1,500.00",
-      "GiftCard •••• V0PF ($500, HANDED_TO_BUYER) y •••• S6Z6 ($1,000, EMAIL; Resend apagado: se queda «Enviando…»)"
+      "Order giftcard:<llave> por venta, una sola aunque se perdió la respuesta",
+      "PermissionOverride atado tarjetas:vender:<llave>:<centavos>, gastado una vez",
+      "PermissionOverride atado tarjetas:cancelar-venta:<cuenta>:<intento>, gastado una vez",
+      "PermissionOverride atado tarjetas:liberar-cancelacion:<cuenta>:<intento>, gastado una vez",
+      "ActivityLog GIFT_CARD_SALE_CREATED, GIFT_CARD_SALE_CANCEL_STARTED, GIFT_CARD_SALE_CANCEL_RELEASED y GIFT_CARD_CODE_REVEALED con quién autorizó"
     ],
-    "nota": "25-nov (D36): Cobrar › Atajos › Tarjeta de regalo › Vender tarjeta. Tarjeta 1 $500 «Entregar al comprador»; Agregar otra tarjeta → «Tarjeta de regalo 2» con su monto, entrega y «Para (opcional)»; tarjeta 2 $1,000 por Correo → «Obligatorio con WhatsApp o correo» hasta llenar «De parte de»; Agregar otra tarjeta (3) y Quitar tarjeta la saca («Revisa…» ya no menciona la 3). Cobrar $1,500.00 abre la cuenta «Tarjetas de regalo» con otro «Cobrar $1,500.00» (se corrigió el paso 5 para decirlo); efectivo exacto → «Entregar tarjeta de regalo». No se probó: el tope de 20 tarjetas, «El total debe quedar debajo de…», ni sin red."
+    "nota": "Vender, mostrar códigos, cancelar y liberar con el PIN de un gerente; PIN equivocado, respuesta perdida en las tres y en el PIN, otra persona en la tablet, pasada la medianoche y sin WiFi de verdad: docs/audit/2026-12-20-permisos-4e/recorrido-temprano.md",
+    "fecha": "2026-12-22"
   },
   "codex": {
     "lote": 4,

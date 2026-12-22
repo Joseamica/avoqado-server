@@ -14,6 +14,7 @@ import { type GiftCardDeliveryChannel, type GiftCardDeliveryStatus, type GiftCar
 import { formatInTimeZone } from 'date-fns-tz'
 import logger from '@/config/logger'
 import AppError, { BadRequestError, ServiceUnavailableError } from '@/errors/AppError'
+import { centavosDeLaVenta, llaveDeVenderTarjetas } from '@/lib/llavesDeTarjetas'
 import { normalizeEmail } from '@/lib/otp'
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
@@ -169,6 +170,21 @@ function sobresDe<T>(orden: { items: Array<{ giftCard: T | null }>; _count: { it
   // A5 nunca deja más de MAX_SOBRES_POR_CUENTA: si pasa, la cuenta está rota y no se pinta a medias.
   if (orden!.items.length > MAX_SOBRES_POR_CUENTA) throw new Error(`La cuenta tiene más de ${MAX_SOBRES_POR_CUENTA} tarjetas.`)
   return orden!.items.map(i => i.giftCard).filter((s): s is T => s != null)
+}
+
+/**
+ * Permisos 4e-3 (hz:1c2e2347:D7): la llave del PIN con que se vendió ESTA cuenta. La arma el servidor desde la orden, no la app: su
+ * `externalId` es `giftcard:<idempotencyKey>` (A5) y los montos de sus sobres no cambian. Sin esa marca sale una llave sin
+ * `idempotencyKey`, que el emisor del PIN no acepta: ningún PIN coincide.
+ */
+export async function llaveDeLaVentaDeTarjetas(venueId: string, orderId: string): Promise<string> {
+  const orden = await prisma.order.findFirst({
+    where: { id: orderId, venueId },
+    select: { externalId: true, ...selectDeLaCuenta({ initialAmount: true } as const) },
+  })
+  const sobres = sobresDe(orden)
+  const idempotencyKey = orden!.externalId?.startsWith('giftcard:') ? orden!.externalId.slice('giftcard:'.length) : ''
+  return llaveDeVenderTarjetas(idempotencyKey, centavosDeLaVenta(sobres.map(s => ({ amount: s.initialAmount }))))
 }
 
 /** El detalle de la cuenta para el POS: cada tarjeta SIN código ni liga, con su destino enmascarado, su fallo y sus banderas. */
