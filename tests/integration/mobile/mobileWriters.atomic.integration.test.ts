@@ -1578,6 +1578,38 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
       expect(await snapshot(o.id)).toMatchObject({ discount: 7, total: 63 })
     })
 
+    it('🔴 un fijo que quedó en $0 (con un paquete de clases en la cuenta, anularon lo demás) no se da por hecho: otro toque es REJECTED visible, sin escribir; mientras rebaja, es «ya está»', async () => {
+      const paquete = await prisma.creditPack.create({ data: { venueId, name: 'Diez clases', price: 500 } })
+      await conDescuento({ venueId, name: 'Veinte pesos', type: 'FIXED_AMOUNT', value: 20, scope: 'ORDER' }, async veinte => {
+        const o = await newOrder()
+        await prisma.orderItem.create({
+          data: {
+            orderId: o.id,
+            productName: 'Diez clases',
+            quantity: 1,
+            unitPrice: 500,
+            taxAmount: 0,
+            total: 500,
+            creditPackId: paquete.id,
+          },
+        })
+        await applyOrderDiscount(venueId, o.id, veinte, staffId)
+        const puesto = await snapshot(o.id)
+        expect(puesto).toMatchObject({ discount: 20, total: 630 })
+        expect(await cola(o.id, randomUUID(), veinte, o.items)).toMatchObject({ status: 'ACKED' })
+        expect(await snapshot(o.id)).toEqual(puesto)
+
+        await prisma.orderItem.deleteMany({ where: { id: { in: o.items } } })
+        await prisma.$transaction(tx => recalculateOrderTotals(o.id, 0, 0, tx))
+        const antes = await snapshot(o.id)
+        expect(antes).toMatchObject({ discount: 0, total: 500, discounts: [{ amount: 0 }] })
+        const otro = await cola(o.id, randomUUID(), veinte, o.items)
+        expect(otro).toMatchObject({ status: 'REJECTED', message: 'Ese descuento ya está aplicado a la cuenta' })
+        expect(await snapshot(o.id)).toEqual(antes)
+        expect(await usos(veinte)).toBe(1)
+      })
+    })
+
     it('el 10 % ya estaba cuando lo tocó (respuesta perdida) y el GERENTE lo quitó después ⇒ se dice lo que contestó el POST: no revive', async () => {
       const o = await newOrder()
       await applyOrderDiscount(venueId, o.id, discountId, staffId)

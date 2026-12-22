@@ -317,7 +317,8 @@ async function caso(n: number) {
       expect(despues).toBe(antes)
       const nadaPendiente =
         type === 'COMP'
-          ? v.topo || (v.seDebe === 0 && !v.enOtra && !(tope === null && v.abierta && v.suyas === 0 && v.sinMarcar))
+          ? // Si ya no queda nada de lo que veía, no es «hecho»: el mesero tiene que saberlo (Codex r7 #2).
+            v.vivos > 0 && (v.topo || (v.seDebe === 0 && !v.enOtra && !(tope === null && v.abierta && v.suyas === 0 && v.sinMarcar)))
           : v.rebaja || (type === 'PERCENTAGE' && v.suyas > 0) || v.cabria === 0
       expect({ nadaPendiente, v }).toMatchObject({ nadaPendiente: true })
       return
@@ -325,23 +326,31 @@ async function caso(n: number) {
     // La aplicó la cola AHORA: gasta exactamente UN uso.
     const usosDe = (f: string) => (JSON.parse(f)[1] as Array<{ id: string; currentUses: number }>).find(d => d.id === id)!.currentUses
     expect(usosDe(despues)).toBe(usosDe(antes) + 1)
+    // Va una rebaja de cada descuento por cuenta, como en línea: si ya la tenía, no se pone otra.
+    const [cuentasAntes] = JSON.parse(antes) as [Cuenta[]]
+    const mesaAntes = cuentasAntes.find(c => c.id === t.orderId)!
+    expect(mesaAntes.orderDiscounts.filter(f => f.discountId === id && !(f.reparto as Reparto)?.deValeV7)).toEqual([])
     if (type !== 'COMP') {
       expect({ rebaja: v.rebaja, v }).toMatchObject({ rebaja: true })
       return
     }
-    const [cuentasAntes] = JSON.parse(antes) as [Cuenta[]]
     const eraCortesia = new Set(cuentasAntes.flatMap(c => c.items.filter(r => r.isCortesia).map(r => r.id)))
     const eranFilas = new Set(cuentasAntes.flatMap(c => c.orderDiscounts.map(f => f.id)))
     const lista = new Set(t.base)
     const enLista = new Set(
       v.original!.items.filter(r => lista.has(r.id) || (r.externalId !== null && lista.has(r.externalId))).map(r => r.id),
     )
-    const tocados = [
-      ...v.original!.items.filter(r => r.isCortesia && !eraCortesia.has(r.id)).map(r => r.id),
-      ...v.original!.orderDiscounts.filter(f => f.discountId === id && !eranFilas.has(f.id)).flatMap(f => Object.keys(rebajasDe(f))),
-    ]
+    const marcados = v.original!.items.filter(r => r.isCortesia && !eraCortesia.has(r.id)).map(r => r.id)
+    const nuevas = v.original!.orderDiscounts.filter(f => !eranFilas.has(f.id))
+    const tocados = [...marcados, ...nuevas.flatMap(f => Object.keys(rebajasDe(f)))]
     expect(tocados.filter(r => !enLista.has(r))).toEqual([])
-    expect(v.original!.orderDiscounts.filter(f => !eranFilas.has(f.id) && tope !== null && cents(f.amount) > tope)).toEqual([])
+    // Sin tope marca los platillos; con tope pone UNA rebaja por lo que se debía de lo visto, hasta su tope, y no marca ninguno (Codex r7 #3).
+    const seDebia = mesaAntes.items.filter(r => enLista.has(r.id)).reduce((s, r) => s + debeDe(mesaAntes, r), 0)
+    expect({ marca: marcados.length > 0, rebajas: nuevas.map(f => [f.discountId, cents(f.amount)]), v }).toMatchObject(
+      tope === null ? { marca: true, rebajas: [] } : { marca: false, rebajas: [[id, Math.min(tope, seDebia)]] },
+    )
+    const neto = (c: Cuenta) => cents(c.subtotal) - cents(c.discountAmount)
+    if (tope !== null) expect(neto(mesaAntes) - neto(v.original!)).toBeLessThanOrEqual(tope)
     // Y nunca se aplica (ni gasta un uso) para regalar $0.
     const valian = new Set(cuentasAntes.flatMap(c => c.items.filter(r => cents(r.total) > 0).map(r => r.id)))
     expect({ regalaAlgo: tocados.some(r => valian.has(r)), v }).toMatchObject({ regalaAlgo: true })
@@ -371,7 +380,8 @@ async function caso(n: number) {
     const deAhora = (cuenta?.items ?? []).map(r => (r.externalId && azar() < 0.5 ? r.externalId : r.id))
     const base = azar() < 0.75 ? deAhora : (vistas[quien + orderId] ?? deAhora)
     vistas[quien + orderId] = deAhora
-    const vista = [...base]
+    // O sólo lo primero que hubo en la mesa: así es fácil que después ya no quede nada de lo que veía.
+    const vista = azar() < 0.35 ? base.slice(0, 1 + Math.floor(azar() * 2)) : [...base]
     for (const q of colas[quien]) if (!q.cual && q.orderId === orderId) vista.push(...q.base)
     if (azar() < 0.25) {
       const id = randomUUID()
@@ -443,13 +453,23 @@ async function caso(n: number) {
     ]
     if (renglon) {
       acciones.push(
-        ['anula un producto', () => voidOrderItem({ venueId, orderId: c.id, itemId: renglon.id, reason: 'Error', actorId: staffId })],
-        ['anula un producto', () => voidOrderItem({ venueId, orderId: c.id, itemId: renglon.id, reason: 'Error', actorId: staffId })],
+        ['anula un producto', () => voidOrderItem({ venueId, orderId: c.id, itemId: renglon.id, reason: 'Error', actorId: staffId! })],
+        ['anula un producto', () => voidOrderItem({ venueId, orderId: c.id, itemId: renglon.id, reason: 'Error', actorId: staffId! })],
         ['regala un producto', () => compOrderItem({ venueId, orderId: c.id, itemId: renglon.id, reason: 'Cortesía', staffId })],
       )
       const mitad = c.items.filter(() => azar() < 0.5).map(r => r.id)
       if (mitad.length && mitad.length < c.items.length)
         acciones.push(['separa la cuenta', () => splitOrderItems(venueId, c.id, mitad, staffId)])
+    }
+    // Justo lo que veía un mesero que todavía no sube su toque (Codex r7 #2).
+    const espera = [...colas.A, ...colas.B].filter(t => t.cual && t.orderId === c.id)
+    if (espera.length && azar() < 0.6) {
+      const suyos = new Set(uno(espera).base)
+      const vistos = c.items.filter(r => suyos.has(r.id) || (r.externalId && suyos.has(r.externalId)))
+      const anula = async () => {
+        for (const r of vistos) await voidOrderItem({ venueId, orderId: c.id, itemId: r.id, reason: 'Error', actorId: staffId! })
+      }
+      for (let i = 0; i < 4; i++) acciones.push([`anula los ${vistos.length} que veía un mesero`, anula])
     }
     for (const clave of Object.keys(catalogo))
       if (azar() < 0.4) acciones.push([`pone «${clave}»`, () => applyOrderDiscount(venueId, c.id, catalogo[clave].id, staffId, true, {})])
