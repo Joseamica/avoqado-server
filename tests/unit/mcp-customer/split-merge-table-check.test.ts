@@ -13,6 +13,7 @@ import { ConflictError } from '../../../src/errors/AppError'
 import type { McpScope } from '../../../src/mcp/scope'
 
 const mockTableFindFirst = jest.fn()
+const mockOrderFindMany = jest.fn()
 const mockAudit = jest.fn()
 const mockSplitOrderBySeat = jest.fn()
 const mockMergeOrders = jest.fn()
@@ -44,6 +45,7 @@ jest.mock('@/utils/prismaClient', () => ({
       update: jest.fn(),
     },
     area: { findMany: jest.fn() },
+    order: { findMany: (...a: unknown[]) => mockOrderFindMany(...(a as [])) },
   },
 }))
 jest.mock('@/services/tpv/table.tpv.service', () => ({ moveOrderToTable: jest.fn(), assignOrderWaiter: jest.fn() }))
@@ -227,6 +229,14 @@ describe('undo_table_check_split', () => {
     venueId: 'v1',
     data: { originalOrderId: MESA_4, splitOrderId: MESA_4_2, items: 2 },
   })
+  /** Lo que se vio al decidir: si alguien mueve una cuenta mientras tanto, `mergeOrders` la rechaza bajo su candado. */
+  const esperado = { destino: { tableId: 'mesa-4' }, origenes: [{ orderId: MESA_4_2, tableId: 'mesa-4' }] }
+  const enMesas = (original: string | null, separada: string | null) =>
+    mockOrderFindMany.mockResolvedValue([
+      { id: MESA_4, tableId: original },
+      { id: MESA_4_2, tableId: separada },
+    ])
+  beforeEach(() => enMesas('mesa-4', 'mesa-4'))
 
   it('undo_table_check_split deshace la pareja exacta de la Mesa 4 y lo audita', async () => {
     mockMergeOrders.mockResolvedValueOnce(juntas)
@@ -234,9 +244,15 @@ describe('undo_table_check_split', () => {
     const out = parse(await deshacer())
 
     // `toStrictEqual`: un `deshacerSeparacion: undefined` de más no pasaría por bueno.
-    expect(mockMergeOrders.mock.calls).toStrictEqual([['v1', MESA_4, MESA_4_2, 's1', { porCuenta: true, deshacerSeparacion: true }]])
+    expect(mockMergeOrders.mock.calls).toStrictEqual([
+      ['v1', MESA_4, MESA_4_2, 's1', { porCuenta: true, esperado, deshacerSeparacion: true }],
+    ])
     expect(out).toEqual({ ok: true, merged: juntas })
     expect(mockAudit.mock.calls).toEqual([[scope, auditado('TABLE_CHECK_SPLIT_UNDONE')]])
+    // Las dos cuentas se buscan sólo en la sucursal que se pidió.
+    expect(mockOrderFindMany.mock.calls).toEqual([
+      [{ where: { venueId: { in: ['v1'] }, id: { in: [MESA_4, MESA_4_2] } }, select: { id: true, tableId: true }, take: 2 }],
+    ])
   })
 
   it('undo_table_check_split sin orders:merge se niega', async () => {
@@ -264,9 +280,37 @@ describe('undo_table_check_split', () => {
 
     const out = parse(await deshacer({ keepCurrentAmounts: true }))
 
-    expect(mockMergeOrders.mock.calls).toStrictEqual([['v1', MESA_4, MESA_4_2, 's1', { porCuenta: true }]])
+    expect(mockMergeOrders.mock.calls).toStrictEqual([['v1', MESA_4, MESA_4_2, 's1', { porCuenta: true, esperado }]])
     expect(out).toEqual({ ok: true, merged: juntas })
     expect(mockAudit.mock.calls).toEqual([[scope, auditado('TABLE_CHECKS_MERGED')]])
+  })
+
+  // Codex r2 #4: `porCuenta` junta cualquier pareja, y esta tool promete «on the SAME table».
+  it.each([
+    ['en otra mesa', 'mesa-4', 'mesa-9', undefined],
+    ['en otra mesa, con keepCurrentAmounts', 'mesa-4', 'mesa-9', true],
+    ['las dos sin mesa', null, null, true],
+    ['una sin mesa', 'mesa-4', null, true],
+  ] as const)(
+    'undo_table_check_split: %s no junta nada y manda a merge_table_check',
+    async (_caso, original, separada, keepCurrentAmounts) => {
+      enMesas(original, separada)
+      mockMergeOrders.mockResolvedValue(juntas)
+
+      const out = parse(await deshacer({ keepCurrentAmounts }))
+
+      expect(out).toEqual({ ok: false, error: expect.stringContaining('merge_table_check') })
+      expect(mockMergeOrders).not.toHaveBeenCalled()
+      expect(mockAudit).not.toHaveBeenCalled()
+    },
+  )
+
+  it('undo_table_check_split: si falta una de las dos cuentas, contesta mergeOrders como siempre', async () => {
+    mockOrderFindMany.mockResolvedValue([{ id: MESA_4, tableId: 'mesa-4' }])
+    mockMergeOrders.mockRejectedValueOnce(new Error('No encontré la cuenta'))
+
+    expect(parse(await deshacer())).toEqual({ ok: false, error: 'No encontré la cuenta' })
+    expect(mockMergeOrders.mock.calls).toStrictEqual([['v1', MESA_4, MESA_4_2, 's1', { porCuenta: true, deshacerSeparacion: true }]])
   })
 
   it('nace sólo en el catálogo libre, como escritura', () => {

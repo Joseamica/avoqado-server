@@ -765,16 +765,30 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
         .describe('true = join both checks with the amounts they have NOW instead of undoing the split. Only after the operator agreed'),
     },
     async ({ venueId, originalOrderId, splitOrderId, keepCurrentAmounts }) => {
-      guard.venueFilter(venueId)
+      const where = guard.venueFilter(venueId)
       guard.requirePermission('orders:merge', venueId) // el mismo que unir, como las rutas HTTP
+      // Por cuenta, `mergeOrders` junta cualquier pareja; esta tool, sólo las de una misma mesa. Si falta una de las dos, contesta él.
+      const cuentas = await prisma.order.findMany({
+        where: { ...where, id: { in: [originalOrderId, splitOrderId] } },
+        select: { id: true, tableId: true },
+        take: 2,
+      })
+      const estanLasDos = cuentas.length === 2
+      if (estanLasDos && (!cuentas[0].tableId || cuentas[0].tableId !== cuentas[1].tableId)) {
+        return text({
+          ok: false,
+          error: 'Esas dos cuentas no están en la misma mesa, así que no se juntó nada. Para juntar dos mesas usa merge_table_check.',
+        })
+      }
       try {
-        const result = await mergeOrders(
-          venueId,
-          originalOrderId,
-          splitOrderId,
-          scope.staffId,
-          keepCurrentAmounts ? { porCuenta: true } : { porCuenta: true, deshacerSeparacion: true },
-        )
+        const result = await mergeOrders(venueId, originalOrderId, splitOrderId, scope.staffId, {
+          porCuenta: true,
+          // Si alguien mueve una mientras tanto, se rechaza bajo su candado (`ORDER_MOVED`).
+          ...(estanLasDos
+            ? { esperado: { destino: { tableId: cuentas[0].tableId }, origenes: [{ orderId: splitOrderId, tableId: cuentas[0].tableId }] } }
+            : {}),
+          ...(keepCurrentAmounts ? {} : { deshacerSeparacion: true as const }),
+        })
         await auditMcpWrite(scope, {
           action: keepCurrentAmounts ? 'TABLE_CHECKS_MERGED' : 'TABLE_CHECK_SPLIT_UNDONE',
           entity: 'Order',
