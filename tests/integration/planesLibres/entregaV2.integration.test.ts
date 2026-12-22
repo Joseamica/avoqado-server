@@ -2448,6 +2448,23 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       amount: new Prisma.Decimal('578.84'),
     })
 
+    it('refund.failed con la compra ya terminada por esa devolución: abre su caso, uno solo, y sigue terminada', async () => {
+      const { venueId } = await conCliente()
+      await prisma.venue.update({ where: { id: venueId }, data: { conContratosNuevos: true } })
+      const compra = await comprar(venueId, BASICO_P6)
+      devolver(compra)
+      cancelada(compra)
+      await expect(avisoDeCancelada(compra)).resolves.toBe(true)
+      const { charge } = payments.get(compra.factura.id)![0].payment
+      charge.amount_refunded = 0
+      const object = { id: unico('re'), amount: charge.amount, status: 'failed', payment_intent: null, charge: charge.id }
+      for (let aviso = 0; aviso < 2; aviso++) {
+        await expect(handleHybridStripeEvent({ type: 'refund.failed', data: { object } } as never)).resolves.toBe(true)
+        expect(await casos(venueId)).toEqual([casoDe(`devolucion-fallida:${object.id}`)])
+        expect(await estadoDe(compra.id)).toBe('CANCELLED')
+      }
+    }, 60_000)
+
     // La entrega falló un mes y Stripe cobró la renovación: devolver sólo la primera dejaba ese dinero en Avoqado sin nadie que lo mirara.
     describe('si Stripe también le cobró una renovación', () => {
       /** La renovación de esa compra, como la deja Stripe: la última factura de su suscripción. */
