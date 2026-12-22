@@ -14,7 +14,8 @@
  *    cambie pide abrir el archivo y actualizar su renglón: así también se ve una segunda lectura en un archivo ya revisado.
  *
  * Límites aceptados de la 4: no ve un acceso armado con texto (`prisma[nombre]`) ni sigue una constante partida en varios renglones
- * (cuenta lo que guarda, no dónde se usa). Busca el descuido, no a quien quiera saltársela.
+ * (cuenta lo que guarda, no dónde se usa); tampoco ve una búsqueda que no nombre la fuente ni su prefijo (por la categoría de la función,
+ * por ejemplo). Busca el descuido, no a quien quiera saltársela.
  */
 import fs from 'fs'
 import path from 'path'
@@ -125,7 +126,7 @@ const FORMAS = {
   /** Los contratos nuevos, sus periodos pagados y sus cobros. */
   contratos: [
     '[hH]ybridContract(?:s|Selections?)?',
-    'contracts?(?=\\??:)', // la relación a HybridContract en una concesión, una compra o una oferta
+    'contracts?(?=\\??:|\\()', // la relación a HybridContract en una concesión, una compra o una oferta: `contracts:` o `.contracts({…})`
     '[cC]ontratoLocal',
     'contratosLocales',
     'localContract',
@@ -136,8 +137,18 @@ const FORMAS = {
   ],
   estado: ['getVenuePlanInfo', 'getPlanState', 'getPlanStateYSuscripcion'],
   planTier: ['planTier'],
-  /** `PLAN_` es el prefijo: `PLAN_${plan}`, `startsWith: 'PLAN_'`, `LIKE 'PLAN_%'`. Los otros `PLAN_ALGO` (errores, avisos) no cuentan. */
-  codigos: ['PLAN_PRO', 'PLAN_PREMIUM', 'PLAN_', 'PAID_PLAN_TIER_CODES', 'codigoDelPlan'],
+  /**
+   * `PLAN_` es el prefijo: `PLAN_${plan}`, `startsWith: 'PLAN_'`, `LIKE 'PLAN_%'`. Los otros `PLAN_ALGO` (errores, avisos) no cuentan. Más
+   * corto, `PLAN`, sólo en una búsqueda por prefijo (`startsWith`, `LIKE 'PLAN%'`): suelto es otra cosa (`tipo: 'PLAN'`).
+   */
+  codigos: [
+    'PLAN_PRO',
+    'PLAN_PREMIUM',
+    'PLAN_',
+    'PLAN(?=[\'"`%])(?<=(?:startsWith\\s*[:(]|LIKE)\\s*[\'"`]PLAN)',
+    'PAID_PLAN_TIER_CODES',
+    'codigoDelPlan',
+  ],
 }
 type Fuente = keyof typeof FORMAS
 type Uso = Partial<Record<Fuente, number>>
@@ -469,6 +480,7 @@ describe('🔴 todo lo que dice el plan lee el estado común (inventario fijo)',
       ['await prisma.hybridContract.findFirst({ where: { venueId } })', { contratos: 1 }], // el modelo
       ['select: { fotoDelPlan: true }', { foto: 1 }], // la relación
       ['include: { contracts: true }', { contratos: 1 }], // la relación de una compra
+      ['await prisma.hybridPurchase.findUnique({ where: { id } }).contracts({ take: 1 })', { contratos: 1 }], // o con la llamada de Prisma
       ['Prisma.sql`JOIN "ContratoLocal" c ON c."venueId" = v."id"`', { contratos: 1 }], // la tabla en SQL
       ['await getVenueBaseTier(venueId)', { clasico: 1 }], // una llamada
       ["import { getPlanState as leer } from './x'\nawait leer(venueId)", { estado: 3 }], // con alias
@@ -479,6 +491,11 @@ describe('🔴 todo lo que dice el plan lee el estado común (inventario fijo)',
       ['feature: { code: { startsWith: "PLAN_" } }', { codigos: 1 }],
       ['feature: { code: { startsWith: `PLAN_` } }', { codigos: 1 }],
       [`Prisma.sql\`f."code" LIKE 'PLAN_%'\``, { codigos: 1 }],
+      ["feature: { code: { startsWith: 'PLAN' } }", { codigos: 1 }], // o más corto, si es una búsqueda por prefijo
+      ["feature.code.startsWith('PLAN')", { codigos: 1 }],
+      [`Prisma.sql\`f."code" LIKE 'PLAN%'\``, { codigos: 1 }],
+      ["feature.code.startsWith('PLAN_PRO')", { codigos: 1 }], // sin contarlo dos veces
+      ["{ tipo: 'PLAN' }", {}], // suelto es otra cosa
       ['code: { in: [...PAID_PLAN_TIER_CODES] }', { codigos: 1 }], // su constante
       ["const CODIGOS = ['PLAN_PRO']\ncode: { in: CODIGOS }", { codigos: 3 }], // y una constante del mismo archivo
       ['// prisma.hybridContract\n/* planTier */', {}],
