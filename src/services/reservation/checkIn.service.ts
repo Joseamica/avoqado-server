@@ -996,7 +996,6 @@ async function anularAnticipoDeLaLlegadaEnTx(
   })
   await enqueueRefundPaymentEffectsInTx(tx, refundPaymentId, paymentId)
   // La cuenta nunca se consumió: lo que la llegada descontó del inventario regresa (es una cancelación, no un reembolso).
-  // ponytail: si el lote con importe cambia un costo, sus recetas no se recalculan aquí (la transacción es de quien llama).
   const inventario = await reverseSalePostingEnTx(tx, { venueId, orderId, reason: motivo, staffId })
 
   await tx.order.update({
