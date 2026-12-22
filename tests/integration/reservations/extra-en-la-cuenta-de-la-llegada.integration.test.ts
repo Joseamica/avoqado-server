@@ -305,16 +305,21 @@ describe('hz:nube0000:na59c6c6 — agregar a la cuenta que abrió la llegada (in
       await prisma.printStation.deleteMany({ where: { id: cocinaId } })
     })
 
+    /** Así lo lee la caja que perdió la respuesta: el sello de agregar es anterior al renglón; el que pone el cobro, posterior. */
+    const releido = async (orderId: string, llave: string) => {
+      const { items } = await getOrder(venueId!, orderId)
+      const { sentToKitchenAt, createdAt } = (items as any[]).find(i => i.externalId === `sync:${llave}:0`)
+      return sentToKitchenAt != null && sentToKitchenAt <= createdAt
+    }
     /** Agrega un shampoo a la cuenta de una cita; [vaEnPapel] lo leen igual quien recibe la respuesta y quien relee la cuenta. */
     const agregado = async () => {
       const orderId = await cuentaDeUnaLlegada()
       const { version } = await getOrder(venueId!, orderId)
       const llave = randomUUID()
       const respuesta: any = await agregarShampoo(orderId, version, llave)
-      const suyo = (items: any[]) => items.find(i => i.externalId === `sync:${llave}:0`)
-      const alContestar = suyo(respuesta.items).sentToKitchenAt != null
-      expect(suyo((await getOrder(venueId!, orderId)).items).sentToKitchenAt != null).toBe(alContestar)
-      return { orderId, vaEnPapel: alContestar }
+      const vaEnPapel = respuesta.items.find((i: any) => i.externalId === `sync:${llave}:0`).sentToKitchenAt != null
+      expect(await releido(orderId, llave)).toBe(vaEnPapel)
+      return { orderId, llave, vaEnPapel }
     }
     const enPantallaAlCobrar = async (orderId: string) => {
       await cobrar(orderId, 350)
@@ -325,16 +330,18 @@ describe('hz:nube0000:na59c6c6 — agregar a la cuenta que abrió la llegada (in
     }
 
     it('estación con pantalla: sin sello, y sale una vez al cobrar', async () => {
-      const { orderId, vaEnPapel } = await agregado()
+      const { orderId, llave, vaEnPapel } = await agregado()
       expect(vaEnPapel).toBe(false)
       expect(await enPantallaAlCobrar(orderId)).toBe(1)
+      expect(await releido(orderId, llave)).toBe(false) // el cobro la selló: quien perdió la respuesta no saca además una hoja
     })
 
     it('estación con sólo impresora: con sello, y el cobro no la repite', async () => {
       await prisma.product.update({ where: { id: shampooId }, data: { printStationId: cocinaId } })
-      const { orderId, vaEnPapel } = await agregado()
+      const { orderId, llave, vaEnPapel } = await agregado()
       expect(vaEnPapel).toBe(true)
       expect(await enPantallaAlCobrar(orderId)).toBe(0)
+      expect(await releido(orderId, llave)).toBe(true)
     })
 
     it('🔴 su estación está apagada: le toca la predeterminada, que tiene pantalla (Codex r3 #1)', async () => {

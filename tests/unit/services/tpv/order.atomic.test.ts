@@ -10,7 +10,11 @@ jest.mock('@/services/online-ordering/card/guards', () => ({
   assertCardOrderMoneyFrozenInTx: jest.fn(async () => undefined),
   avisarCobroDobleSobrePedidoConTarjeta: jest.fn(async () => undefined),
 }))
-jest.mock('@/utils/prismaClient', () => ({ __esModule: true, default: { $transaction: jest.fn() } }))
+// `order.findFirst`: ninguna de estas cuentas nació al llegar a una cita (`esperaAlCobroEnLaCita`).
+jest.mock('@/utils/prismaClient', () => ({
+  __esModule: true,
+  default: { $transaction: jest.fn(), order: { findFirst: jest.fn(async () => null) } },
+}))
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 import { logAction } from '@/services/dashboard/activity-log.service'
