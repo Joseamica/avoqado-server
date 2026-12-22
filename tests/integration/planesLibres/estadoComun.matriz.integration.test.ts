@@ -55,6 +55,7 @@ import { enCadaCliente } from '../../__helpers__/cadaCliente'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 import { avisarPlanTerminado } from '@/services/billing/avisosDelBasico'
 import { stripe } from '@/services/stripe.service'
+import { renglon } from './pantallas.fixture'
 
 jest.mock('@/services/billing/planesLibresListos', () => ({
   ...jest.requireActual('@/services/billing/planesLibresListos'),
@@ -476,6 +477,24 @@ async function ver(venueId: string): Promise<Visto> {
   }
 }
 
+/**
+ * B4 P6: las pantallas que `ver()` no trae. Lo esperado de cada caso está escrito a mano. Dos casos salen al revés entre el ingreso y
+ * «Versiones», y los dos están bien: a la que Stripe canceló con días pagados no se le cobrará más, pero hoy está en un periodo pagado
+ * (B-r6a); la que terminó y Stripe todavía no intenta cobrar sigue siendo ingreso, pero hoy no corre ningún periodo pagado (`9b`
+ * «cobrándose»). Si algún día uno cambia, se revisa el producto, no lo esperado.
+ */
+const enLasDemas = (venueId: string) => renglon(venueId, DEF)
+const USA_PREMIUM_DE_CORTESIA = { planId: 'PREMIUM', planName: 'Premium', origen: 'CORTESIA' }
+const USA_SU_BASICO = { planId: 'BASICO_2', planName: 'Básico', origen: 'SUSCRIPCION' }
+const seCobraElBasico = (estado: string, el: Date) => ({
+  tipo: 'SUSCRIPCION',
+  planId: 'BASICO_2',
+  planName: 'Básico',
+  importe: 578.84,
+  estado,
+  el: el.toISOString(),
+})
+
 const avisos = (venueId: string) =>
   prisma.avisoDelPlan.findMany({ where: { venueId }, select: { tipo: true, paraFecha: true }, orderBy: { tipo: 'asc' }, take: 20 })
 
@@ -598,6 +617,15 @@ describe('caso 1 · Básico con su tarjeta guardada y una cortesía Premium enci
     })
     expect(antes.botones).toEqual(expect.arrayContaining(['QUITAR_TARJETA', 'CAMBIAR_TARJETA']))
     expect(antes.bot).toContain(PREMIUM.displayName)
+    // La tarjeta guardada todavía no es ingreso; para «Versiones» sigue en su prueba, que es lo que corre hoy sin la cortesía.
+    expect(await enLasDemas(venueId)).toEqual({
+      usa: USA_PREMIUM_DE_CORTESIA,
+      cobro: { tipo: 'APUNTE', planId: 'BASICO_2', planName: 'Básico', importe: 522, estado: 'AL_DIA', el: fin },
+      fin,
+      ingreso: 0,
+      clientes: ['PREMIUM', 'CORTESIA', null],
+      versiones: 'PRUEBA',
+    })
 
     // El correo de «vence en 7 días» es del día en que se cobra (el fin de la cortesía).
     await registrarAvisoDelDia(venueId, new Date(cortesia.endsAt.getTime() - 7 * DIA))
@@ -738,6 +766,14 @@ describe('caso 2 · cortesía Premium y su Básico con tarjeta que se renueva so
     expect(v.bot).toContain('No pudimos cobrar tu tarjeta')
     const tuPlan = await getPlanState(venueId, { degradar: true, conBotones: true })
     expect(tuPlan.cobroFallido).toEqual({ el: finDelPeriodo.toISOString(), hasta: hasta.toISOString() })
+    expect(await enLasDemas(venueId)).toEqual({
+      usa: USA_PREMIUM_DE_CORTESIA,
+      cobro: seCobraElBasico('FALLO', finDelPeriodo),
+      fin: finDelPeriodo.toISOString(),
+      ingreso: 0,
+      clientes: ['PREMIUM', 'CORTESIA', null],
+      versiones: 'COBRO_RECHAZADO',
+    })
 
     // «Pagar ahora»: la factura de esa renovación, dentro de sus 3 días.
     expect(await pagarAhora(venueId, ids.staff, unico('llave'))).toEqual({ tipo: 'FACTURA', url: FACTURA })
@@ -760,6 +796,14 @@ describe('caso 2 · cortesía Premium y su Básico con tarjeta que se renueva so
     expect(v.botones).toContain('QUITAR_TARJETA')
     expect(v.botones).not.toContain('PAGAR_AHORA')
     expect(v.botones).not.toContain('GUARDAR_TARJETA')
+    expect(await enLasDemas(venueId)).toEqual({
+      usa: USA_PREMIUM_DE_CORTESIA,
+      cobro: seCobraElBasico('AL_DIA', finDelPeriodo),
+      fin: finDelPeriodo.toISOString(),
+      ingreso: 578.84,
+      clientes: ['PREMIUM', 'CORTESIA', 'OTRO'],
+      versiones: 'PAGA_PLAN:BASICO_2',
+    })
     await expect(pagarAhora(venueId, ids.staff, unico('llave'))).rejects.toMatchObject({ statusCode: 409 })
 
     await registrarAvisoDelDia(venueId, new Date(finDelPeriodo.getTime() - 7 * DIA))
@@ -1361,6 +1405,15 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
     expect(tuPlan.pagoManual?.conTarjetaAutomatica ?? null).toBeNull()
     // Codex d3a r3 #2: nada lo renueva: pasa a Gratis al terminar lo pagado más los 3 días de gracia.
     expect(tuPlan.pasaAGratisEl).toBe(new Date(finDelPeriodo.getTime() + 3 * DIA).toISOString())
+    // Ya no es ingreso, y para «Versiones» hoy paga: así debe ser (`enLasDemas`).
+    expect(await enLasDemas(venueId)).toEqual({
+      usa: USA_SU_BASICO,
+      cobro: null,
+      fin: finDelPeriodo.toISOString(),
+      ingreso: 0,
+      clientes: ['OTRO', 'PAGADO', null],
+      versiones: 'PAGA_PLAN:BASICO_2',
+    })
 
     // Comprar el mismo plan HOY cobraría otra vez los días pagados: se guarda la tarjeta y se cobra al terminar (R34).
     await expect(exigirQueSeCobreHoy(prisma, venueId, 'BASICO_2', new Date())).rejects.toMatchObject({ code: 'GUARDA_LA_TARJETA' })
@@ -1830,6 +1883,14 @@ describe('P6 · lo que se le cobra se ve, y se puede quitar', () => {
       },
       pagaDoce: null,
     })
+    expect(await enLasDemas(venueId)).toEqual({
+      usa: { planId: 'FREE', planName: 'Gratis', origen: 'SIN_ACCESO' },
+      cobro: seCobraElBasico('AL_DIA', el),
+      fin: el.toISOString(),
+      ingreso: 578.84,
+      clientes: ['FREE', 'GRATIS', 'OTRO'],
+      versiones: 'RESTO',
+    })
 
     const { confirmacion } = await laQueVe(venueId)
     const cancelar = jest.spyOn(stripe.subscriptions, 'cancel')
@@ -1988,17 +2049,40 @@ describe('P6 · lo que se le cobra se ve, y se puede quitar', () => {
     expect(mockCobrarConLaPredeterminada.mock.calls).toEqual([[subs[1]], [subs[0]]])
   }, 60_000)
 
+  // «Cobrándose» es la de F2 y «rechazada» la de A-r6, sin su cortesía encima: usa su Básico, en sus 3 días.
   it.each([
-    ['al día', 10, false, ['HABLAR', 'PAGA_12_MESES', 'QUITAR_TARJETA', 'CAMBIAR_TARJETA']],
-    ['cobrándose', -1, false, ['HABLAR', 'QUITAR_TARJETA']],
-    ['rechazada', -1, true, ['PAGAR_AHORA', 'HABLAR', 'QUITAR_TARJETA']],
+    [
+      'al día',
+      10,
+      ['HABLAR', 'PAGA_12_MESES', 'QUITAR_TARJETA', 'CAMBIAR_TARJETA'],
+      { estado: 'AL_DIA', ingreso: 578.84, clientes: ['OTRO', 'PAGADO', 'OTRO'], versiones: 'PAGA_PLAN:BASICO_2' },
+    ],
+    [
+      'cobrándose',
+      -1,
+      ['HABLAR', 'QUITAR_TARJETA'],
+      { estado: 'COBRANDO', ingreso: 578.84, clientes: ['OTRO', 'POR_RENOVAR', 'OTRO'], versiones: 'RESTO' },
+    ],
+    [
+      'rechazada',
+      -1,
+      ['PAGAR_AHORA', 'HABLAR', 'QUITAR_TARJETA'],
+      { estado: 'FALLO', ingreso: 0, clientes: ['OTRO', 'POR_RENOVAR', null], versiones: 'COBRO_RECHAZADO' },
+    ],
   ])(
-    '9b · su suscripción %s, con su plan mandando: los botones exactos',
-    async (_, dias, laRechazo, botones) => {
+    '9b · su suscripción %s, con su plan mandando: los botones exactos y lo que dicen las demás pantallas',
+    async (_, dias, botones, { estado, ...demas }) => {
       const venueId = await negocio()
-      const sub = await suscripcionDelBasico(venueId, enDias(dias))
-      if (laRechazo) expect(await renovacionRechazada(sub)).toBe(true)
+      const fin = enDias(dias)
+      const sub = await suscripcionDelBasico(venueId, fin)
+      if (estado === 'FALLO') expect(await renovacionRechazada(sub)).toBe(true)
       expect((await ver(venueId)).botones).toEqual(botones)
+      expect(await enLasDemas(venueId)).toEqual({
+        usa: USA_SU_BASICO,
+        cobro: seCobraElBasico(estado, fin),
+        fin: fin.toISOString(),
+        ...demas,
+      })
     },
     60_000,
   )
