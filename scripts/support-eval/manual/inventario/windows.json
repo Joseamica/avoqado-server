@@ -336,7 +336,7 @@
       "nombre": "Separar en otra cuenta",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2437",
       "quienLaVe": "Quien ve Mesas: rol WAITER, CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canAccessPOS, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56), aparato en modo Restaurante (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:38) y plan TABLE_SERVICE (Pro) (app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:143). Quien abre la mesa, cuando se puede separar (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2438); confirma con «Separar (N)» (:3536).",
-      "paginas": []
+      "paginas": ["windows/mesas/separar-en-otra-cuenta"]
     },
     {
       "id": "accion:nav:\"table-order\"/fusionar-cuentas",

@@ -206,6 +206,16 @@
       "ruta": "Unir llama al repositorio por cada cuenta abierta",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesViewModel.kt",
       "linea": 741
+    },
+    {
+      "ruta": "Problema: las dos cuentas traen descuentos o cargos distintos",
+      "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
+      "linea": 180
+    },
+    {
+      "ruta": "Problema: la cuenta origen trae un descuento",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 6268
     }
   ],
   "aparato": {

@@ -368,7 +368,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/mover-o-unir-cuentas": {
-      "sha256": "7a5388d3004dbe74b3ccaa7944b25b635d491fec5f38adf2ac3be0b9ca060d09",
+      "sha256": "46d5972237c260322c8e30322d4ef4fd10018557b1f7220dddf4b39c7a7d04e6",
       "requiredPermissions": [
         "tables:read"
       ],
@@ -380,6 +380,14 @@
       "requiredPermissions": [
         "tables:read",
         "payments:create"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
+    "android/mesas/separar-en-otra-cuenta": {
+      "sha256": "8f68bbf6f22abbcd2b74bca7e1c63852673e4536f40e995bb705ed4ded506287",
+      "requiredPermissions": [
+        "orders:update"
       ],
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
@@ -1627,7 +1635,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/fusionar-cuentas": {
-      "sha256": "32220a72acf778c8ff93a4e4ec993c5979204bd3dfadd572dd05a66ffa864e09",
+      "sha256": "ff3226bbdad0ff9b02cdf389ac7d2617ac461135df73cf28c55b5a7b908ebab4",
       "requiredPermissions": [
         "orders:merge"
       ],
@@ -1644,6 +1652,14 @@
     },
     "tpv/mesas/reasignar-mesero": {
       "sha256": "7ed4198b58c479433c8ebbb686c3a3ccebd46d2161dd740f6cdfa7fb61bc8eed",
+      "requiredPermissions": [
+        "orders:update"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
+    "tpv/mesas/separar-cuenta": {
+      "sha256": "cab4cd9692f2259a39d2d9709509f41e0706b791029e6aa4ef80608018c108d3",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -2066,7 +2082,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/mover-o-unir-cuentas": {
-      "sha256": "24b7daf16df9ba2017634332d9cd46449a08071b7dbf8692726ad6e7a72d4345",
+      "sha256": "3c921d57321e1ed1b9d1774859f12d6ba4e53d3a5bc94b5b447ef0414fe02dc2",
       "requiredPermissions": [
         "tables:read"
       ],
@@ -2078,6 +2094,14 @@
       "requiredPermissions": [
         "tables:read",
         "payments:create"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
+    "windows/mesas/separar-en-otra-cuenta": {
+      "sha256": "2dddde71554e5c2418cd9ea9fedd6178772f3b24fee2358ab922ad953c928e34",
+      "requiredPermissions": [
+        "orders:update"
       ],
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"

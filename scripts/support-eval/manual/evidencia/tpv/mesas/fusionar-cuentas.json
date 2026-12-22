@@ -80,6 +80,16 @@
       "ruta": "Problema: Reintentar del selector (componente compartido)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MoveTableSheet.kt",
       "linea": 193
+    },
+    {
+      "ruta": "Problema: las dos cuentas traen descuentos o cargos distintos",
+      "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
+      "linea": 180
+    },
+    {
+      "ruta": "Problema: la cuenta origen trae un descuento",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 6268
     }
   ],
   "aparato": {
