@@ -1,43 +1,85 @@
-import { Prisma } from '@prisma/client'
+import type Stripe from 'stripe'
+import { Prisma, type HybridPaymentPeriod } from '@prisma/client'
+import { fromStripeAmount } from '@/services/payments/providers/money'
 import type { CasoNuevo } from './abrirCasos'
 
-/** Caso de dinero: Stripe cobró una renovación de un plan v2 que no se puede entregar; el negocio no se corta. */
+/** Caso de dinero: se cobró un plan v2 y ese dinero hoy no respalda un plan, o una devolución suya no se completó. */
 export const CATEGORIA_FACTURA_SIN_ENTREGAR = 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR'
 
-/** Lo que la regla lee del periodo de la factura. */
-export const COBERTURA_DEL_PERIODO = { revertidoAt: true, fundedAmount: true, refundedAmount: true, disputed: true } as const
-type CoberturaDelPeriodo = { revertidoAt: Date | null; fundedAmount: Prisma.Decimal; refundedAmount: Prisma.Decimal; disputed: boolean }
+/** La llave de una factura que nunca se entregó: la entrega, el corte y el conciliador dejan un solo caso, en cualquier orden. */
+export const llaveDeLaFactura = (invoiceId: string) => `factura-pagada-sin-entregar:${invoiceId}`
+
+type DineroDelPeriodo = Pick<HybridPaymentPeriod, 'revertidoAt' | 'fundedAmount' | 'refundedAmount' | 'disputed'>
+
+/** Lo que Avoqado tiene de la factura. En disputa, nada: lo tiene el banco. */
+const conAvoqado = (p: DineroDelPeriodo) => (p.disputed ? new Prisma.Decimal(0) : p.fundedAmount.sub(p.refundedAmount))
 
 /**
- * Ola r10 (A2, Codex b1e r8 #1): la ÚNICA definición de «la factura pagada de un plan v2 quedó cubierta». Su periodo existe y cumple una
- * de tres: válido (sin `revertidoAt`), devuelto entero (el dinero ya regresó) o en disputa (sigue su propio camino). Si no, es un caso de
- * dinero (`casoDeRenovacionSinEntregar`). La comparten la entrega (salida ENDED y la restauración que no procede) y el detector del barrido.
+ * B4 P6: la ÚNICA regla de «esta factura pagada no respalda un plan v2». Compara lo que su periodo decía antes (`null`: nunca se había
+ * entregado) con lo que la entrega acaba de escribir y da la llave de su caso, o `null` si no hay caso. Cada evidencia es su propio caso,
+ * con la hora de esa escritura: cerrar uno nunca se lleva dinero que la persona no vio.
  */
-export function facturaCubierta(periodo: CoberturaDelPeriodo | null): boolean {
-  return !!periodo && (!periodo.revertidoAt || periodo.refundedAmount.gte(periodo.fundedAmount) || periodo.disputed)
+export function llaveDelCaso(
+  antes: DineroDelPeriodo | null,
+  periodo: DineroDelPeriodo & Pick<HybridPaymentPeriod, 'stripeInvoiceId' | 'updatedAt'>,
+): string | null {
+  // Respalda su plan, o no queda dinero de la dueña (devuelto entero, o pagado sólo con un crédito que se perdió).
+  if (!periodo.revertidoAt || periodo.refundedAmount.gte(periodo.fundedAmount)) return null
+  const llave = llaveDeLaFactura(periodo.stripeInvoiceId)
+  if (!antes) return llave
+  // Ya había perdido su plan: sólo es otro caso si volvió dinero a Avoqado (disputa ganada, devolución que no se completó). El mismo aviso
+  // repetido u otra vuelta del conciliador no traen nada nuevo.
+  if (antes.revertidoAt && !conAvoqado(periodo).gt(conAvoqado(antes))) return null
+  return `${llave}:${periodo.updatedAt.toISOString()}`
 }
 
-/** El caso de una renovación pagada sin entregar, uno por factura: lo abren el corte, el conciliador y la entrega que no la cubre. */
-export function casoDeRenovacionSinEntregar(
-  venueId: string,
-  contrato: { id: string; stripeSubscriptionId: string },
-  invoiceId: string,
-  centavosPagados: number | null,
+/** Los datos que la bandeja enseña por su nombre: el contrato o la compra (lo que se sepa), su suscripción y su factura. */
+type FacturaDelPlan = {
+  venueId: string
+  contrato?: string
+  compra?: string
+  suscripcion: string | null
+  factura: string
+  problema?: string
+}
+
+/** El caso de una factura pagada que no respalda un plan, lo abra quien lo abra. `pagado`, en pesos. */
+export function casoDeFacturaSinEntregar(
+  { venueId, factura, problema, ...de }: FacturaDelPlan,
+  pagado: Prisma.Decimal | null,
+  key = llaveDeLaFactura(factura),
 ): CasoNuevo {
   return {
     category: CATEGORIA_FACTURA_SIN_ENTREGAR,
-    key: `factura-pagada-sin-entregar:${invoiceId}`,
+    key,
     venueId,
-    amount: centavosPagados === null ? null : new Prisma.Decimal(centavosPagados).div(100).toFixed(2),
-    expectedState: {
-      texto: 'Una renovación pagada se entrega como un periodo nuevo',
-      contrato: contrato.id,
-      suscripcion: contrato.stripeSubscriptionId,
-    },
+    amount: pagado && pagado.toFixed(2),
+    expectedState: { texto: 'Una factura pagada respalda un plan', ...de },
     observedState: {
       texto:
-        'Stripe cobró esta renovación y no se pudo entregar: el negocio no se corta mientras siga abierta. Revisa la factura en Stripe y devuélvela o corrígela',
-      factura: invoiceId,
+        'Stripe cobró esta factura y hoy no respalda un plan: no se pudo entregar, o lo perdió por una devolución, una disputa o un crédito. Revisa en Stripe cuánto sigue con Avoqado: devuélvelo o entrégale el plan. Si lo devuelves, cancela también su suscripción.',
+      factura,
+      problema,
+    },
+  }
+}
+
+/** Una devolución que el banco no completó: el dinero volvió a Avoqado y la dueña lo sigue esperando. Un caso por devolución. */
+export function casoDeDevolucionFallida(
+  { venueId, compra, suscripcion, factura }: FacturaDelPlan,
+  devolucion: Pick<Stripe.Refund, 'id' | 'amount'>,
+): CasoNuevo {
+  return {
+    category: CATEGORIA_FACTURA_SIN_ENTREGAR,
+    key: `devolucion-fallida:${devolucion.id}`,
+    venueId,
+    amount: fromStripeAmount(devolucion.amount).toFixed(2),
+    expectedState: { texto: 'Una devolución llega completa a la tarjeta', compra, suscripcion },
+    observedState: {
+      texto:
+        'La devolución no se completó y el dinero volvió a Avoqado. Revisa en Stripe la disputa y las demás devoluciones antes de decidir cuánto falta devolver.',
+      factura,
+      devolucion: devolucion.id,
     },
   }
 }

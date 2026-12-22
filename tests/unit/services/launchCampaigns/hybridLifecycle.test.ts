@@ -39,6 +39,7 @@ const mockAvisar = jest.fn()
 jest.mock('@/services/planesLibres/avisosDelPlan.service', () => ({
   avisarRenovacionFallida: (...args: unknown[]) => mockAvisar(...args),
 }))
+import logger from '@/config/logger'
 import {
   cancelHybridPurchase,
   reconcileHybridPurchase,
@@ -376,6 +377,115 @@ describe('safe purchase recovery and abandonment', () => {
         data: { object: { id: 'in_legacy', parent: { subscription_details: { subscription: 'sub_legacy' } } } },
       } as any),
     ).resolves.toBe(false)
+  })
+})
+
+// B4 P6: el banco no completó una devolución (`refund.failed`): el dinero volvió a Avoqado y la dueña lo sigue esperando. Sólo en una compra
+// con un plan nuevo abre su caso de dinero, y ANTES de conciliar: si conciliar falla, el aviso se repite y el caso ya está.
+describe('(B4 P6) refund.failed: una devolución que no se completó', () => {
+  const fallida = (mas: Record<string, unknown> = {}) =>
+    ({
+      type: 'refund.failed',
+      data: { object: { id: 're_1', amount: 20_000, status: 'failed', payment_intent: 'pi', charge: 'ch', ...mas } },
+    }) as any
+  const compra = (mas: Record<string, unknown> = {}) => ({
+    ...purchase,
+    status: 'COMPLETED',
+    stripeSubscriptionId: 'sub',
+    initialInvoiceId: 'in_first',
+    quote: COTIZACION_V2,
+    ...mas,
+  })
+  const CAMPANA = compra({ id: 'campana', quote: { lines: [{ kind: 'PLAN', planTier: 'PRO' }] } })
+  /** Lo que el aviso escribió o concilió, en orden. */
+  let pasos: string[]
+  const anota = (paso: string, valor: unknown) => async () => {
+    pasos.push(paso)
+    return valor
+  }
+  beforeEach(() => {
+    pasos = []
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(compra())
+    chargeRetrieve.mockResolvedValue({ id: 'ch', payment_intent: 'pi' })
+    invoicePayments.mockResolvedValue({ data: [{ invoice: 'in_first' }], has_more: false })
+    retrieveInvoice.mockImplementation(async (id: string) => ({
+      id,
+      customer: 'cus',
+      parent: { subscription_details: { subscription: id === 'in_campana' ? 'sub_campana' : 'sub' } },
+    }))
+    prismaMock.moneyAnomaly.createMany.mockReset().mockImplementation(anota('caso', { count: 1 }))
+    prismaMock.hybridPurchase.updateMany.mockReset().mockImplementation(anota('revisar', { count: 1 }))
+    deliver.mockImplementation(anota('conciliar', { status: 'ACTIVE' }))
+  })
+
+  it.each<[string, Record<string, unknown>, string[]]>([
+    ['sin `charge`, por su pago', { charge: null }, []],
+    ['sin `payment_intent`, por su cobro', { payment_intent: null }, ['ch']],
+  ])('llega a la factura %s, y nunca por el id de la devolución', async (_caso, mas, cobrosLeidos) => {
+    await expect(handleHybridStripeEvent(fallida(mas))).resolves.toBe(true)
+    expect(chargeRetrieve.mock.calls.map(([id]) => id)).toEqual(cobrosLeidos)
+    expect(invoicePayments).toHaveBeenCalledWith({ payment: { type: 'payment_intent', payment_intent: 'pi' }, limit: 100 }, {})
+    expect(prismaMock.moneyAnomaly.createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          category: 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR',
+          stripeEventId: 'devolucion-fallida:re_1',
+          venueId: 'venue',
+          amount: '200.00',
+          expectedState: { texto: 'Una devolución llega completa a la tarjeta', compra: 'purchase', suscripcion: 'sub' },
+          observedState: {
+            texto:
+              'La devolución no se completó y el dinero volvió a Avoqado. Revisa en Stripe la disputa y las demás devoluciones antes de decidir cuánto falta devolver.',
+            factura: 'in_first',
+            devolucion: 're_1',
+          },
+          reservationId: null,
+        },
+      ],
+      skipDuplicates: true,
+    })
+    expect(deliver).toHaveBeenCalledWith('venue', 'purchase', 'in_first')
+  })
+
+  it('sin pago ni cobro: 🚨, `false` y nada escrito', async () => {
+    await expect(handleHybridStripeEvent(fallida({ payment_intent: null, charge: null }))).resolves.toBe(false)
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('🚨'), expect.objectContaining({ devolucion: 're_1' }))
+    expect(chargeRetrieve).not.toHaveBeenCalled()
+    expect(pasos).toEqual([])
+  })
+
+  it.each([
+    ['un plan clásico (sin compra)', null],
+    ['una compra de campaña (cotización sin `planId`)', CAMPANA],
+  ])('de %s: `false`, sin caso, sin revisar otras compras y sin conciliar', async (_caso, encontrada) => {
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(encontrada)
+    await expect(handleHybridStripeEvent(fallida())).resolves.toBe(false)
+    expect(pasos).toEqual([])
+  })
+
+  it('un pago que cubrió la factura de una campaña y la de un plan nuevo: sigue con la siguiente', async () => {
+    invoicePayments.mockResolvedValue({ data: [{ invoice: 'in_campana' }, { invoice: 'in_first' }], has_more: false })
+    prismaMock.hybridPurchase.findUnique.mockImplementation(async ({ where }: any) =>
+      where.stripeSubscriptionId === 'sub_campana' ? CAMPANA : compra(),
+    )
+    await expect(handleHybridStripeEvent(fallida())).resolves.toBe(true)
+    expect(pasos).toEqual(['caso', 'revisar', 'conciliar'])
+    expect(deliver).toHaveBeenCalledWith('venue', 'purchase', 'in_first')
+  })
+
+  it('si conciliar truena, el error sale y el caso ya se había abierto', async () => {
+    deliver.mockImplementation(async () => {
+      pasos.push('conciliar')
+      throw new Error('Stripe no contesta')
+    })
+    await expect(handleHybridStripeEvent(fallida())).rejects.toThrow('Stripe no contesta')
+    expect(pasos).toEqual(['caso', 'revisar', 'conciliar'])
+  })
+
+  it('con la compra cancelada: abre el caso y no concilia', async () => {
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(compra({ status: 'CANCELLED' }))
+    await expect(handleHybridStripeEvent(fallida())).resolves.toBe(true)
+    expect(pasos).toEqual(['caso', 'revisar'])
   })
 })
 

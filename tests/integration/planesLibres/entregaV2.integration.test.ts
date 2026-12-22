@@ -29,9 +29,14 @@ jest.mock('@/services/stripe.service', () => ({
       create: jest.fn(async () => subscriptions.get(mockSiguiente!)),
     },
     invoices: { retrieve: jest.fn(async (id: string) => invoices.get(id)) },
+    // La factura, su cobro y su pago comparten la llave: `in_X`, `ch_X` y `pi_X`.
     invoicePayments: {
-      list: jest.fn(async ({ invoice }: { invoice: string }) => ({ has_more: false, data: payments.get(invoice) ?? [] })),
+      list: jest.fn(async ({ invoice, payment }: { invoice?: string; payment?: { payment_intent: string } }) => ({
+        has_more: false,
+        data: payment ? [{ invoice: payment.payment_intent.replace('pi_', 'in_') }] : (payments.get(invoice!) ?? []),
+      })),
     },
+    charges: { retrieve: jest.fn(async (id: string) => ({ id, payment_intent: id.replace('ch_', 'pi_') })) },
     disputes: { list: jest.fn(async () => ({ data: [], has_more: false })) },
     creditNotes: { list: jest.fn(async () => ({ has_more: false, data: [] })) },
   },
@@ -69,6 +74,7 @@ import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { crearContratoLocal, sincronizarTierDelNegocio, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 import { abrirCasoDeCompraPagadaSinEntregar } from '@/services/planesLibres/barrido.service'
+import { closeMoneyCase } from '@/services/superadmin/moneyCases.service'
 import { handleStripeWebhookEvent, replayStripeWebhookEvent } from '@/services/stripe.webhook.service'
 
 const stamp = `${Date.now()}${process.pid}`
@@ -1019,10 +1025,11 @@ describe('E3 · la entrega de BASICO_2', () => {
 })
 
 /**
- * Ola r10 (A2, Codex b1e r8 #1 y la duda 2 del reporte r10): UNA regla dice si la factura pagada de un plan v2 quedó cubierta (su periodo
- * existe y está válido, devuelto entero o en disputa); si no, el caso de dinero de la factura. Un periodo revertido que vuelve a ser
- * válido (la devolución falló) sólo se restaura si su contrato sigue vivo y ningún otro plan pagado manda; si no, se queda revertido y la
- * regla abre el caso. La comparten la salida ENDED, la restauración y el detector del barrido.
+ * Ola r10 (A2, Codex b1e r8 #1) y B4 P6: UNA regla (`llaveDelCaso`) dice cuándo una factura pagada de un plan v2 no respalda un plan, y
+ * cada evidencia es su propio caso de dinero: nunca se entregó (la llave de la factura, la misma del detector del barrido), acaba de perder
+ * su plan, o lo había perdido y volvió dinero a Avoqado (la llave con la hora de esa escritura). Válida o devuelta entera, ninguno. Un
+ * periodo revertido que vuelve a ser válido (la devolución falló, la disputa se ganó) sólo se restaura si su contrato sigue vivo y ningún
+ * otro plan pagado manda; si no, se queda revertido y su dinero abre otro caso.
  */
 describe('(ola r10, A2) la factura pagada sin cubrir: una sola regla', () => {
   const casos = (venueId: string) =>
@@ -1032,22 +1039,51 @@ describe('(ola r10, A2) la factura pagada sin cubrir: una sola regla', () => {
     stripeEventId: `factura-pagada-sin-entregar:${invoiceId}`,
     amount: new Prisma.Decimal('578.84'),
   })
+  /** El de una evidencia nueva de una factura ya entregada: su llave lleva la hora de la última escritura de su periodo. */
+  const casoConHora = async (invoiceId: string, monto = '578.84') => {
+    const { updatedAt } = await prisma.hybridPaymentPeriod.findUniqueOrThrow({ where: { stripeInvoiceId: invoiceId } })
+    return {
+      ...casoDe(invoiceId),
+      stripeEventId: `${casoDe(invoiceId).stripeEventId}:${updatedAt.toISOString()}`,
+      amount: new Prisma.Decimal(monto),
+    }
+  }
   /** Stripe la cobró hace 2 h: pasa el margen del detector, que sólo abre el caso de una factura pagada hace más de 1 h. */
   const cobradaHaceDosHoras = (invoiceId: string) =>
     Object.assign(invoices.get(invoiceId), { amount_paid: 57884, status_transitions: { paid_at: Math.floor(Date.now() / 1000) - 7200 } })
-  /** Un Básico entregado y luego devuelto entero: su periodo queda sellado y sin concesiones. */
-  async function basicoDevuelto(venueId: string) {
-    const c = await compraDeBasico(venueId)
+  /** Un Básico pagado y entregado (con `clasica`, una compra de campaña). `entregar` es otro aviso de su misma factura. */
+  async function basicoEntregado(venueId: string, o: { clasica?: boolean } = {}) {
+    const c = await compraDeBasico(venueId, o)
     cobradaHaceDosHoras(c.invoiceId)
     const contrato = await aprovisionar(venueId, c.purchaseId)
-    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    const entregar = () => reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)
+    await expect(entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
     const cargo = payments.get(c.invoiceId)![0].payment.charge
-    cargo.amount_refunded = cargo.amount
-    await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
     const vivas = async () => (await concesiones(contrato.id)).filter(g => !g.revokedAt).map(g => g.featureCode)
     const sello = async () => (await prisma.hybridPaymentPeriod.findUniqueOrThrow({ where: { stripeInvoiceId: c.invoiceId } })).revertidoAt
-    return { c, contrato, cargo, vivas, sello }
+    return { c, contrato, entregar, cargo, vivas, sello }
   }
+  /** Un Básico entregado y luego devuelto entero: su periodo queda sellado y sin concesiones. */
+  async function basicoDevuelto(venueId: string) {
+    const basico = await basicoEntregado(venueId)
+    basico.cargo.amount_refunded = basico.cargo.amount
+    await expect(basico.entregar()).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+    return basico
+  }
+  /** Lo que el lector del dinero (tiene sus propias pruebas) dice de una factura; sin nada aquí, lo que cobró el Stripe simulado. */
+  const dinero = new Map<string, object>()
+  const CREDITO_PERDIDO = { funded: '378.84', impaired: true, creditLoss: '200.00' }
+  const EN_DISPUTA = { disputed: true }
+  let lector: jest.SpyInstance
+  beforeEach(() => {
+    dinero.clear()
+    const real = fundingGraph.hybridFundingReader
+    lector = jest.spyOn(fundingGraph, 'hybridFundingReader').mockImplementation(v => {
+      const r = real(v)
+      return { ...r, invoice: async (i: any) => ({ ...(await r.invoice(i)), ...dinero.get(i.id) }) }
+    })
+  })
+  afterEach(() => lector.mockRestore())
 
   it('camino 1: devolución → otro plan que lo reemplaza → la devolución falla: se queda revertido y abre UN caso', async () => {
     const venueId = await negocio()
@@ -1062,9 +1098,10 @@ describe('(ola r10, A2) la factura pagada sin cubrir: una sola regla', () => {
     await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toEqual({ status: 'ENDED' })
     expect(await sello()).toBeInstanceOf(Date)
     expect(await vivas()).toEqual([])
-    expect(await casos(venueId)).toEqual([casoDe(c.invoiceId)])
-    // Otra vuelta (el conciliador la vuelve a visitar): el mismo caso, ninguno de más.
+    expect(await casos(venueId)).toEqual([await casoConHora(c.invoiceId)])
+    // Otra vuelta (el conciliador la vuelve a visitar): el mismo caso, ninguno de más. Ni del detector: con periodo, ya la juzgó la entrega.
     await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toEqual({ status: 'ENDED' })
+    await abrirCasoDeCompraPagadaSinEntregar(venueId, c.purchaseId, 'PRUEBA')
     expect(await casos(venueId)).toHaveLength(1)
   }, 60_000)
 
@@ -1080,10 +1117,11 @@ describe('(ola r10, A2) la factura pagada sin cubrir: una sola regla', () => {
     await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
     expect(await sello()).toBeInstanceOf(Date)
     expect(await vivas()).toEqual([])
-    expect(await casos(venueId)).toEqual([casoDe(c.invoiceId)])
+    expect(await casos(venueId)).toEqual([await casoConHora(c.invoiceId)])
     // El otro plan sigue como estaba.
     expect((await concesiones(suyo.id)).filter(g => !g.revokedAt).map(g => g.featureCode)).toEqual(BASICO)
     await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+    await abrirCasoDeCompraPagadaSinEntregar(venueId, c.purchaseId, 'PRUEBA')
     expect(await casos(venueId)).toHaveLength(1)
   }, 60_000)
 
@@ -1131,6 +1169,178 @@ describe('(ola r10, A2) la factura pagada sin cubrir: una sola regla', () => {
     })
     await abrirCasoDeCompraPagadaSinEntregar(venueId, c.purchaseId, 'PRUEBA')
     expect(await casos(venueId)).toEqual([])
+  }, 60_000)
+
+  it('(B4 P6) pierde el crédito con que se pagó una parte: UN caso por lo que sigue pagado; el mismo aviso otra vez, ninguno más', async () => {
+    const venueId = await negocio()
+    const { c, contrato, entregar, vivas } = await basicoEntregado(venueId)
+    dinero.set(c.invoiceId, CREDITO_PERDIDO)
+    await expect(entregar()).resolves.toEqual({ status: 'PAYMENT_REVERSED', issue: 'HYBRID_TRANSFER_REVERSED' })
+    expect(await vivas()).toEqual([])
+    expect(await casos(venueId)).toEqual([await casoConHora(c.invoiceId, '378.84')])
+    expect(await prisma.moneyAnomaly.findFirstOrThrow({ where: { venueId } })).toMatchObject({
+      expectedState: { contrato: contrato.id, suscripcion: c.sub.id },
+      observedState: { factura: c.invoiceId },
+    })
+    await expect(entregar()).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+    expect(await casos(venueId)).toHaveLength(1)
+  }, 60_000)
+
+  it('(B4 P6) una disputa abre UN caso; perdida, ninguno más; ganada con el contrato vivo, el plan vuelve y sigue siendo uno', async () => {
+    const venueId = await negocio()
+    const { c, entregar, vivas, sello } = await basicoEntregado(venueId)
+    dinero.set(c.invoiceId, EN_DISPUTA)
+    await expect(entregar()).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+    expect(await casos(venueId)).toEqual([await casoConHora(c.invoiceId)])
+    // Perdida: Stripe la sigue dando por disputada (el dinero lo tiene el banco).
+    await expect(entregar()).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+    expect(await casos(venueId)).toHaveLength(1)
+
+    dinero.delete(c.invoiceId)
+    await expect(entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+    expect(await sello()).toBeNull()
+    expect(await vivas()).toEqual(BASICO)
+    expect(await casos(venueId)).toHaveLength(1)
+  }, 60_000)
+
+  it('(B4 P6) la disputa se gana con el contrato ya terminado y su caso ya cerrado: OTRO caso, y el cerrado no se toca', async () => {
+    const venueId = await negocio()
+    const { c, contrato, entregar } = await basicoEntregado(venueId)
+    dinero.set(c.invoiceId, EN_DISPUTA)
+    await entregar()
+    const { id } = await prisma.moneyAnomaly.findFirstOrThrow({ where: { venueId } })
+    await closeMoneyCase({ id, tipo: 'EXPLICADO', texto: 'El banco tiene el dinero', montoVisto: '578.84', staffId: quien })
+    const cerrado = await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id } })
+    expect(cerrado.resolvedAt).toBeInstanceOf(Date)
+
+    await prisma.hybridContract.update({ where: { id: contrato.id }, data: { endedAt: new Date() } })
+    Object.assign(c.sub, { status: 'canceled' })
+    dinero.delete(c.invoiceId)
+    await expect(entregar()).resolves.toEqual({ status: 'ENDED' })
+    expect(await prisma.moneyAnomaly.findMany({ where: { venueId, resolvedAt: null }, take: 5 })).toEqual([
+      expect.objectContaining(await casoConHora(c.invoiceId)),
+    ])
+    expect(await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id } })).toEqual(cerrado)
+    expect(await casos(venueId)).toHaveLength(2)
+  }, 60_000)
+
+  it('(B4 P6) pierde su plan, se recupera y lo vuelve a perder: dos casos con llaves distintas', async () => {
+    const venueId = await negocio()
+    const { c, entregar } = await basicoEntregado(venueId)
+    dinero.set(c.invoiceId, EN_DISPUTA)
+    await entregar()
+    const primero = await casoConHora(c.invoiceId)
+    dinero.delete(c.invoiceId)
+    await expect(entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+    dinero.set(c.invoiceId, CREDITO_PERDIDO)
+    await entregar()
+    const segundo = await casoConHora(c.invoiceId, '378.84')
+    expect(segundo.stripeEventId).not.toBe(primero.stripeEventId)
+    expect(await casos(venueId)).toEqual(expect.arrayContaining([primero, segundo]))
+    expect(await casos(venueId)).toHaveLength(2)
+  }, 60_000)
+
+  it.each(['antes', 'después'])(
+    '(B4 P6) en disputa desde antes de su primera entrega, con el detector %s de la entrega: UN caso, el de la factura',
+    async cuando => {
+      const venueId = await negocio()
+      const c = await compraDeBasico(venueId)
+      cobradaHaceDosHoras(c.invoiceId)
+      await aprovisionar(venueId, c.purchaseId)
+      await prisma.hybridPurchase.update({
+        where: { id: c.purchaseId },
+        data: { initialInvoiceId: c.invoiceId, paymentExpiresAt: new Date(Date.now() - 2 * DIA) },
+      })
+      dinero.set(c.invoiceId, EN_DISPUTA)
+      if (cuando === 'antes') await abrirCasoDeCompraPagadaSinEntregar(venueId, c.purchaseId, 'PRUEBA')
+      await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+      if (cuando === 'después') await abrirCasoDeCompraPagadaSinEntregar(venueId, c.purchaseId, 'PRUEBA')
+      expect(await casos(venueId)).toEqual([casoDe(c.invoiceId)])
+    },
+    60_000,
+  )
+
+  it.each([
+    ['el crédito perdido', CREDITO_PERDIDO],
+    ['una disputa', EN_DISPUTA],
+  ])(
+    '(B4 P6, REGRESIÓN) una compra de campaña con %s: ningún caso, como hoy',
+    async (_caso, lectura) => {
+      const venueId = await negocio()
+      const { c, entregar } = await basicoEntregado(venueId, { clasica: true })
+      dinero.set(c.invoiceId, lectura)
+      await expect(entregar()).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+      expect(await casos(venueId)).toEqual([])
+    },
+    60_000,
+  )
+
+  /** Stripe avisa que el banco no completó una devolución de esa factura. */
+  const devolucionFallida = (invoiceId: string, amount: number) => {
+    const object = {
+      id: invoiceId.replace('in_', 're_'),
+      amount,
+      status: 'failed',
+      payment_intent: null,
+      charge: invoiceId.replace('in_', 'ch_'),
+    }
+    return { type: 'refund.failed', data: { object } } as any
+  }
+
+  it('(B4 P6) refund.failed con el contrato vivo: el plan vuelve y queda UN caso por la devolución; repetido, ninguno más', async () => {
+    const venueId = await negocio()
+    const { c, cargo, vivas, sello } = await basicoDevuelto(venueId)
+    expect(await casos(venueId)).toEqual([])
+
+    cargo.amount_refunded = 0
+    const aviso = devolucionFallida(c.invoiceId, cargo.amount)
+    await expect(handleHybridStripeEvent(aviso)).resolves.toBe(true)
+    expect(await sello()).toBeNull()
+    expect(await vivas()).toEqual(BASICO)
+    const caso = { ...casoDe(c.invoiceId), stripeEventId: `devolucion-fallida:${aviso.data.object.id}` }
+    expect(await casos(venueId)).toEqual([caso])
+    await expect(handleHybridStripeEvent(aviso)).resolves.toBe(true)
+    expect(await casos(venueId)).toEqual([caso])
+  }, 60_000)
+
+  it('(B4 P6) refund.failed con el contrato ya terminado: dos casos por los mismos pesos, a propósito (cada uno dice qué pasó)', async () => {
+    const venueId = await negocio()
+    const { c, contrato, cargo, vivas } = await basicoDevuelto(venueId)
+    await prisma.hybridContract.update({ where: { id: contrato.id }, data: { endedAt: new Date() } })
+    Object.assign(c.sub, { status: 'canceled' })
+    cargo.amount_refunded = 0
+    const aviso = devolucionFallida(c.invoiceId, cargo.amount)
+    await expect(handleHybridStripeEvent(aviso)).resolves.toBe(true)
+    expect(await vivas()).toEqual([])
+    const deLaDevolucion = { ...casoDe(c.invoiceId), stripeEventId: `devolucion-fallida:${aviso.data.object.id}` }
+    expect(await casos(venueId)).toEqual(expect.arrayContaining([deLaDevolucion, await casoConHora(c.invoiceId)]))
+    await expect(handleHybridStripeEvent(aviso)).resolves.toBe(true)
+    expect(await casos(venueId)).toHaveLength(2)
+  }, 60_000)
+
+  it('(B4 P6) refund.failed con otro caso de esa factura ya abierto: son dos, y cerrar uno no toca el otro', async () => {
+    const venueId = await negocio()
+    const { c, entregar } = await basicoEntregado(venueId)
+    dinero.set(c.invoiceId, EN_DISPUTA)
+    await entregar()
+    const deLaDisputa = await casoConHora(c.invoiceId)
+    const aviso = devolucionFallida(c.invoiceId, 20_000)
+    await expect(handleHybridStripeEvent(aviso)).resolves.toBe(true)
+    const deLaDevolucion = {
+      ...casoDe(c.invoiceId),
+      stripeEventId: `devolucion-fallida:${aviso.data.object.id}`,
+      amount: new Prisma.Decimal('200.00'),
+    }
+    expect(await casos(venueId)).toEqual(expect.arrayContaining([deLaDisputa, deLaDevolucion]))
+    expect(await casos(venueId)).toHaveLength(2)
+
+    const fila = (llave: string) => prisma.moneyAnomaly.findFirstOrThrow({ where: { venueId, stripeEventId: llave } })
+    const otro = await fila(deLaDisputa.stripeEventId)
+    const { id } = await fila(deLaDevolucion.stripeEventId)
+    await closeMoneyCase({ id, tipo: 'DEVUELTO', texto: 'Se devolvió por transferencia', montoVisto: '200.00', staffId: quien })
+    expect((await fila(deLaDevolucion.stripeEventId)).resolvedAt).toBeInstanceOf(Date)
+    expect(await fila(deLaDisputa.stripeEventId)).toEqual(otro)
+    expect(otro.resolvedAt).toBeNull()
   }, 60_000)
 })
 

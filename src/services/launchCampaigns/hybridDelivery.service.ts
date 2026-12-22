@@ -17,7 +17,7 @@ import { finDelSegundoDeLaFrontera } from './hybridPlanCatchUp'
 import { cicloDeLaFactura } from './cicloDeLaFactura'
 import { detectarPagadaAparteDespues } from '@/services/billing/pagadaAparteQueElPlanDa'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
-import { casoDeRenovacionSinEntregar, facturaCubierta } from '@/services/moneyCases/facturaPagadaSinEntregar'
+import { casoDeFacturaSinEntregar, llaveDelCaso } from '@/services/moneyCases/facturaPagadaSinEntregar'
 import {
   cobroEnCursoSiVencio,
   finDeLaGraciaPagada,
@@ -295,7 +295,7 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
     const terminado = composition.some(line => !contracts.some(c => c.id === line.contractId && !c.endedAt))
     // Ola r10 (A2, Codex b1e r8 #1): un periodo v2 que no cubre queda sellado aunque Stripe lo vea pagado: nunca se entregó y su contrato
     // ya terminó, o estaba revertido y no se restaura (su contrato terminó, u otro plan pagado ya manda: restaurarlo daría doble
-    // cobertura). Su factura la juzga `facturaCubierta` abajo.
+    // cobertura). Su factura la juzga `llaveDelCaso` abajo.
     const sinCubrir =
       !invalid && conV2 && (before ? !!before.revertidoAt && (terminado || (await otroPlanPagadoManda(tx, venueId, sub.id))) : terminado)
     // Planes libres B1: el último veredicto del periodo, en la misma escritura y transacción que revoca o restaura sus
@@ -318,6 +318,18 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
       },
       update: { fundedAmount: funding.funded, refundedAmount: funding.refunded, disputed, ...revertido },
     })
+    // B4 P6: la factura pagada de un contrato v2 que no respalda su plan abre aquí su caso de dinero, sea cual sea la salida de abajo. La
+    // fila de la compra ya está tomada: dos entregas a la vez no ven el mismo cambio (`before`), y la misma entrega repetida no abre otro.
+    const v2 = contracts.find(c => c.planId && composition.some(line => line.contractId === c.id))
+    const llave = v2 ? llaveDelCaso(before, period) : null
+    if (v2 && llave)
+      await abrirCasos(tx, [
+        casoDeFacturaSinEntregar(
+          { venueId, contrato: v2.id, suscripcion: v2.stripeSubscriptionId, factura: invoiceId },
+          period.fundedAmount,
+          llave,
+        ),
+      ])
     if (invalid) {
       const revoked = await tx.capabilityGrant.updateMany({
         where: { venueId, paymentPeriodId: period.id, revokedAt: null },
@@ -339,14 +351,8 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
       })
       return { status: 'PAYMENT_REVERSED', issue: funding.impaired ? 'HYBRID_TRANSFER_REVERSED' : 'HYBRID_PAYMENT_REVERSED' }
     }
-    if (terminado || sinCubrir) {
-      // Ola r9 (A) y r10 (A2): la factura de un contrato v2 que esta entrega no cubre (su contrato terminó, o su periodo revertido no se
-      // restaura) se juzga con la única regla (`facturaCubierta`); si no quedó cubierta, su caso de dinero nace aquí, con la llave del
-      // detector: uno por factura. Un periodo entregado de verdad y luego reemplazado sigue válido y no abre nada.
-      const v2 = contracts.find(c => c.planId && composition.some(line => line.contractId === c.id))
-      if (v2 && !facturaCubierta(period)) await abrirCasos(tx, [casoDeRenovacionSinEntregar(venueId, v2, invoiceId, invoice.amount_paid)])
-      return terminado ? { status: 'ENDED' } : { status: 'PAYMENT_REVERSED', issue: 'HYBRID_PAYMENT_REVERSED' }
-    }
+    if (terminado) return { status: 'ENDED' }
+    if (sinCubrir) return { status: 'PAYMENT_REVERSED', issue: 'HYBRID_PAYMENT_REVERSED' }
     if (!previous && contracts.some(c => c.revision !== purchase.contracts.find(original => original.id === c.id)?.revision))
       throw mismatch()
     // Planes libres E3: las de un plan v2 duran su periodo + la gracia (el trigger lo acepta sólo con `planId`); las de hoy, igual.
