@@ -308,3 +308,37 @@ describe('Vigencia al revés (D37) · cada puerta', () => {
     await expect(cloneDiscount('v1', 'd1')).rejects.toThrow(/^No se puede duplicar: /)
   })
 })
+
+describe('hz:ca356e9f:D1 · «Cortesía» siempre guarda 100, también al editar (panel y apps)', () => {
+  const puertas: Array<[string, (body: any) => Promise<unknown>]> = [
+    ['panel', body => updateDiscount('v1', 'd1', body)],
+    ['apps', body => movilDescuentos.updateDiscount(pedido(body, editar), respuesta())],
+  ]
+  const guardado = async (puerta: (body: any) => Promise<unknown>, viejo: any, body: any) => {
+    prismaMock.discount.findFirst.mockResolvedValue(viejo)
+    prismaMock.discount.update.mockResolvedValue(viejo)
+    await puerta(body)
+    return prismaMock.discount.update.mock.calls[0][0].data
+  }
+  const fijo = descuento({ type: 'FIXED_AMOUNT', value: 50 })
+  const cortesia = descuento({ type: 'COMP', value: 100 })
+
+  it.each(puertas)('%s: un fijo de $50 vuelto «Cortesía» guarda 100, mande o no su número viejo', async (_n, puerta) => {
+    expect(await guardado(puerta, fijo, { type: 'COMP', value: 50 })).toEqual({ type: 'COMP', value: 100 })
+    prismaMock.discount.update.mockClear()
+    expect(await guardado(puerta, fijo, { type: 'COMP' })).toEqual({ type: 'COMP', value: 100 })
+  })
+
+  it.each(puertas)('%s: mandar sólo un número a una cortesía la deja en 100', async (_n, puerta) => {
+    expect(await guardado(puerta, cortesia, { value: 30 })).toEqual({ value: 100 })
+  })
+
+  it.each(puertas)('%s: de «Cortesía» a fijo guarda el número nuevo', async (_n, puerta) => {
+    expect(await guardado(puerta, cortesia, { type: 'FIXED_AMOUNT', value: 30 })).toEqual({ type: 'FIXED_AMOUNT', value: 30 })
+  })
+
+  // Si otra persona la vuelve fijo en ese instante, un 100 de más sería un descuento de $100.
+  it.each(puertas)('%s: cambiar sólo el nombre de una cortesía no escribe el número', async (_n, puerta) => {
+    expect(await guardado(puerta, cortesia, { name: 'Casa' })).toEqual({ name: 'Casa' })
+  })
+})

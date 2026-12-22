@@ -99,4 +99,14 @@ export function dondeEscribir(id: string, guardado: Guardado, cambio: Record<str
   return where as { id: string }
 }
 
+/**
+ * El número que se guarda al EDITAR: una cortesía siempre es 100 (hz:ca356e9f:D1). Volver «Cortesía» un fijo de $50 dejaba el 50, y un
+ * POS viejo rebajaba eso en vez de regalar todo. undefined = el cambio no toca el número: no se escribe 100 al cambiar sólo el nombre,
+ * porque si alguien la vuelve «monto fijo» en ese instante quedaría un descuento de $100.
+ */
+export function valorAlEditar<T>(tipoGuardado: unknown, cambio: { type?: unknown; value?: T }): T | 100 | undefined {
+  const tocaElNumero = cambio.type !== undefined || cambio.value !== undefined
+  return tocaElNumero && (cambio.type ?? tipoGuardado) === 'COMP' ? 100 : cambio.value
+}
+
 export const esCambioCruzado = (error: unknown) => (error as { code?: string } | null)?.code === 'P2025'

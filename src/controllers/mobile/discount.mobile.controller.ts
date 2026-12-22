@@ -12,7 +12,13 @@ import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import logger from '../../config/logger'
 import { conCuponActivo } from '../../services/dashboard/discountEngine.service'
-import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento } from '../../services/dashboard/reglasDeDescuento'
+import {
+  CAMBIO_CRUZADO,
+  dondeEscribir,
+  esCambioCruzado,
+  validarCambioDeDescuento,
+  valorAlEditar,
+} from '../../services/dashboard/reglasDeDescuento'
 
 // ==========================================
 // LIST DISCOUNTS
@@ -292,6 +298,7 @@ export async function updateDiscount(req: Request, res: Response) {
     // Validate value based on type if provided
     const effectiveType = type ?? existing.type
     const effectiveValue = value ?? Number(existing.value)
+    const valor = valorAlEditar(existing.type, { type, value })
     if (effectiveType === 'PERCENTAGE' && (effectiveValue < 0 || effectiveValue > 100)) {
       return res.status(400).json({ success: false, message: 'El valor del porcentaje debe estar entre 0 y 100' })
     }
@@ -307,7 +314,7 @@ export async function updateDiscount(req: Request, res: Response) {
             ...(name !== undefined && { name: name.trim() }),
             ...(description !== undefined && { description }),
             ...(type !== undefined && { type }),
-            ...(value !== undefined && { value }),
+            ...(valor !== undefined && { value: valor }),
             ...(scope !== undefined && { scope }),
             ...(targetItemIds !== undefined && { targetItemIds }),
             ...(targetCategoryIds !== undefined && { targetCategoryIds }),
