@@ -12,6 +12,7 @@
  */
 import { prismaMock } from '../../../__helpers__/setup'
 import { InvitationStatus, StaffRole } from '@prisma/client'
+import logger from '@/config/logger'
 import { BadRequestError } from '@/errors/AppError'
 
 // Ola r6 (K): el nombre publicado de Gratis, con el interruptor y una v2.
@@ -1280,6 +1281,13 @@ describe('seatReconciliation.service', () => {
         const status = await getVenueSeatStatus('venue_1')
         expect(status).not.toHaveProperty('limite')
         expect(status).toMatchObject({ active: 1, pending: 0, allowed: true })
+      })
+
+      it('si truena buscar a qué plan subir, la respuesta sale igual y queda en el log, con su negocio', async () => {
+        conPlanNuevo(2)
+        mockVigenteV2.mockRejectedValue(new Error('sin base'))
+        expect(await getVenueSeatStatus('venue_1')).not.toHaveProperty('limite')
+        expect(logger.warn).toHaveBeenCalledWith(expect.any(String), { venueId: 'venue_1', error: 'sin base' })
       })
     })
   })

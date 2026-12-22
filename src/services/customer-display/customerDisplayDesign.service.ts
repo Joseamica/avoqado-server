@@ -135,6 +135,15 @@ export function mensajePromosSinPlan(venueId: string): Promise<string> {
   )
 }
 
+/**
+ * La frase de arriba, sólo si ESTE borrador puede llegar a ese candado (trae imágenes o el interruptor de promociones): cambiar un color
+ * no lee la oferta. `?.`: un cuerpo vacío lo rechaza la validación, no esta lectura.
+ */
+async function sinPromosPara(draft: DesignDraft, venueId: string, entitlements: Entitlements): Promise<string | undefined> {
+  if (entitlements.slides || (draft?.slides === undefined && draft?.showPromotions === undefined)) return undefined
+  return mensajePromosSinPlan(venueId)
+}
+
 let bucketAvisado = false
 function bucketConAviso(): string | null {
   const bucket = configuredStorageBucket()
@@ -434,7 +443,7 @@ export async function previewCustomerDisplay(
 ): Promise<{ ficha: FichaEfectiva; assetRejected: string[]; previewSeq: number }> {
   const terminal = await loadTerminalForCustomerDisplay(venueId, terminalId)
   const ctx = await readFichaContext(venueId)
-  const sinPromos = ctx.entitlements.slides ? undefined : await mensajePromosSinPlan(venueId)
+  const sinPromos = await sinPromosPara(draft, venueId, ctx.entitlements)
   const values = aplicarValidacion(draft, designValuesOf(terminal.customerDisplayDesign), ctx.entitlements, sinPromos)
   const resultado = await armarFicha(terminal, values, ctx)
   // 🔴 El número es el de la PETICIÓN, puesto por el editor: el servidor no lo inventa ni lo reordena.
@@ -674,7 +683,7 @@ export async function saveCustomerDisplayDesign(input: {
   // El plan y el bucket se leen UNA vez: la validación y la ficha que se devuelve usan los mismos.
   const ctx = await readFichaContext(input.venueId)
   // Fuera de la transacción: nombrar el plan lee la oferta, y adentro la terminal está bloqueada.
-  const sinPromos = ctx.entitlements.slides ? undefined : await mensajePromosSinPlan(input.venueId)
+  const sinPromos = await sinPromosPara(input.draft, input.venueId, ctx.entitlements)
 
   const { editToken, design } = await escribirConCandado(
     input.venueId,

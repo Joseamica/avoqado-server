@@ -923,7 +923,16 @@ export async function getVenueSeatStatus(venueId: string): Promise<{
   const allowed = cap === null ? true : current < cap
   const suspendedByCap: SeatCapSuspended = { total: suspendedTotal, people: suspended.map(personaDelAviso) }
   // También con lugares libres: así el panel ya lo tiene cuando alguien llega al límite. Es sólo lo que se muestra: nunca tumba la respuesta.
-  const sube = nuevo && cap !== null ? await planQueSubeElTope(cap, venueId).catch(() => undefined) : undefined
+  const sube =
+    nuevo && cap !== null
+      ? await planQueSubeElTope(cap, venueId).catch(error => {
+          logger.warn('getVenueSeatStatus: no se pudo saber a qué plan subir; el panel no nombra uno', {
+            venueId,
+            error: error instanceof Error ? error.message : String(error),
+          })
+          return undefined
+        })
+      : undefined
   const limite = nuevo && sube !== undefined ? { plan: nuevo.planName, sube } : undefined
   return { cap, active, pending, current, allowed, exempt, suspendedByCap, ...(limite && { limite }), readAt }
 }

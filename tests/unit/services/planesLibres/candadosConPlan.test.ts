@@ -11,10 +11,11 @@ jest.mock('@/services/billing/planesLibresListos', () => ({
     return mockListos
   },
 }))
+/** La oferta vigente: `null` es la v1; si truena, no se pudo leer. */
 const mockV2 = jest.fn()
-jest.mock('@/services/billing/nombresDeLosPlanes', () => ({
-  ...jest.requireActual('@/services/billing/nombresDeLosPlanes'),
-  vigenteV2ParaMostrar: () => mockV2(),
+jest.mock('@/services/billing/planOffer', () => ({
+  ...jest.requireActual('@/services/billing/planOffer'),
+  versionQueCobra: () => mockV2(),
 }))
 const mockSirve = jest.fn()
 jest.mock('@/services/planesLibres/planQueLeSirve', () => ({
@@ -78,14 +79,14 @@ const CODIGOS = [
   'CASH_RECONCILIATION',
   'COMMISSIONS',
 ]
-const v2 = (features: string[]) => ({
+const v2 = (features: string[], delGratis: string[] = []) => ({
   number: 3,
   versionId: 'cv2',
   respaldo: false,
   definition: {
     schemaVersion: 2,
     planes: [
-      { id: 'FREE', displayName: 'Inicial', rango: 0, estado: 'EN_VENTA', features: [], usuarios: 2 },
+      { id: 'FREE', displayName: 'Inicial', rango: 0, estado: 'EN_VENTA', features: delGratis, usuarios: 2 },
       { id: 'PLUS', displayName: 'Plus', rango: 1, estado: 'EN_VENTA', features, usuarios: 3 },
     ],
   },
@@ -216,6 +217,7 @@ beforeEach(() => {
 describe('candados con «plan Pro»: el plan que la compra le vendería a ese negocio (ola r6, seguimiento)', () => {
   it.each(CASOS)('%s · apagado (aun con una v2): el texto de develop, byte por byte, sin leer la oferta', async (_n, f, develop) => {
     await expect(f()).resolves.toBe(develop)
+    expect(mockV2).not.toHaveBeenCalled()
     expect(mockSirve).not.toHaveBeenCalled()
   })
 
@@ -241,6 +243,18 @@ describe('candados con «plan Pro»: el plan que la compra le vendería a ese ne
     mockListos = true
     mockV2.mockResolvedValue(v2([]))
     await expect(f()).resolves.toMatch(retirada)
+  })
+
+  // Su texto de develop está en inglés: con planes libres, no tener un plan que nombrar también se dice en español.
+  it.each<[string, () => unknown]>([
+    ['la trae el plan gratis', () => mockV2.mockResolvedValue(v2([], ['CASH_RECONCILIATION']))],
+    ['la oferta no se puede leer', () => mockV2.mockRejectedValue(new Error('sin base'))],
+  ])('conteo de efectivo en el corte · prendido y %s: «Escríbenos», no el inglés', async (_n, preparar) => {
+    mockListos = true
+    preparar()
+    await expect(mensajeCorteSinPlan(V)).resolves.toBe(
+      'El conteo de efectivo en cada corte no viene en tu plan. Escríbenos para agregarlo.',
+    )
   })
 
   it('pago al personal sin una sede (la organización): con planes libres no nombra un plan; apagado, el de develop', async () => {
@@ -481,5 +495,25 @@ describe('B4 P5: la frase sale por cada candado, con el plan de SU negocio', () 
     await expect(salida()).resolves.toBe(develop)
     mockListos = true
     await expect(salida()).resolves.toBe(conPlanesLibres)
+  })
+
+  it.each<[string, (draft: object) => Promise<unknown>]>([
+    ['ver el borrador', draft => previewCustomerDisplay(V, 't', draft, 1)],
+    [
+      'guardar',
+      draft => {
+        prismaMock.customerDisplayDesign.create.mockResolvedValueOnce({ id: 'd', revision: 1 } as never)
+        return saveCustomerDisplayDesign({ venueId: V, terminalId: 't', draft, expectedEditToken: 'factory', staffId: 's' })
+      },
+    ],
+  ])('pantalla del cliente · %s sin promociones, cambiando sólo el color: pasa y no lee la oferta', async (_n, paso) => {
+    mockListos = true
+    await expect(paso({ accentColor: '#3FB950' })).resolves.toMatchObject({ ficha: expect.anything() })
+    expect(mockV2).not.toHaveBeenCalled()
+  })
+
+  it('pantalla del cliente · un cuerpo vacío sigue siendo «no válido», también sin promociones', async () => {
+    mockListos = true
+    await expect(previewCustomerDisplay(V, 't', null as never, 1)).rejects.toMatchObject({ code: 'INVALID_DRAFT' })
   })
 })

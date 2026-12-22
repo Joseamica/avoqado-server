@@ -1242,6 +1242,11 @@ describe('COBRO_FALLIDO de la renovación de un plan v2 (E9: invoice.payment_fai
     expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { stripeSubscriptionId: 'sub_v2', endedAt: null, planId: { not: null } } }),
     )
+    // La compra que se concilia es la de ESE contrato: el doble contesta lo mismo a cualquier `where`, así que se mira entero.
+    expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith({
+      where: { id: CONTRATO, venueId: V, endedAt: null, planId: { not: null }, purchase: { status: 'COMPLETED' } },
+      select: { purchaseId: true },
+    })
   })
 
   it('no sale si esa suscripción no es de un plan v2 vivo, otro contrato manda, la renovación ya se pagó o pasaron sus 3 días', async () => {
