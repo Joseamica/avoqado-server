@@ -59,6 +59,15 @@ describe('persisted kitchen preparation', () => {
       expect.objectContaining({ data: expect.objectContaining({ venueId: 'venue-a', staffId: 'staff-a', action: 'KITCHEN_RELEASE' }) }),
     )
   })
+  it('guarda la hora de la tablet en la bitácora cuando la marca se hizo sin internet', async () => {
+    const toque = new Date('2026-12-20T20:05:00Z')
+    await applyKitchenPreparation('venue-a', 'order-a', input, 'staff-a', undefined, undefined, toque)
+    expect(prismaMock.activityLog.create.mock.calls[0][0].data.data.horaDelAparato).toBe('2026-12-20T20:05:00.000Z')
+  })
+  it('sin hora de la tablet la bitácora queda igual que siempre', async () => {
+    await applyKitchenPreparation('venue-a', 'order-a', input, 'staff-a')
+    expect(prismaMock.activityLog.create.mock.calls[0][0].data.data).not.toHaveProperty('horaDelAparato')
+  })
   it('D15: lo anulado en la caja no regresa a la cocina (ni «Reabrir» ni ninguna acción), y no se reintenta', async () => {
     prismaMock.kdsOrderItem.findMany.mockResolvedValue([
       {

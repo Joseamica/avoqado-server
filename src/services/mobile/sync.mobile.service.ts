@@ -1154,7 +1154,8 @@ async function applyIntent(ctx: {
           },
           staffId,
           intent.id,
-          ...(deCocina ? [true as const] : []),
+          deCocina || undefined,
+          horaRealDelAparato({ isOfflineReplay: true, createdAtLocal: intent.createdAtLocal }, llegadaDeLaPeticion()) ?? undefined,
         )
         return { id: intent.id, status: 'ACKED', result }
       }

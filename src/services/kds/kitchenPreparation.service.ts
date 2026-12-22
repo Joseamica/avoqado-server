@@ -158,6 +158,8 @@ export async function applyKitchenPreparation(
   intentId?: string,
   /** D17: el RELEASE pasó SÓLO por el interruptor de la cocina; se vuelve a medir aquí, con la fila de ajustes bloqueada. */
   liberacionDeCocina?: true,
+  /** La hora del toque en la tablet, si la marca llegó por la cola: `ActivityLog.createdAt` es la de llegada al servidor. */
+  horaDelAparato?: Date,
 ) {
   const parsed = preparationCommandSchema.safeParse(value)
   if (!parsed.success) throw new BadRequestError(parsed.error.issues[0]?.message, 'PREPARATION_PAYLOAD_INVALID')
@@ -359,6 +361,7 @@ export async function applyKitchenPreparation(
             orderId,
             reason: command.reason ?? null,
             ...(liberacionDeCocina ? { liberadoDesdeLaCocina: true } : {}),
+            ...(horaDelAparato ? { horaDelAparato: horaDelAparato.toISOString() } : {}),
             items: updates.map(u => ({
               id: u.row.id,
               orderItemId: u.row.orderItemId,

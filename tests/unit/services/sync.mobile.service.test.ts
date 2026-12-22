@@ -20,6 +20,7 @@ import * as promotionService from '@/services/promotions/promotion.service'
 import * as featureAccess from '@/middlewares/checkFeatureAccess.middleware'
 import * as tableOwnership from '@/middlewares/checkTableOwnership.middleware'
 import * as kitchenPreparation from '@/services/kds/kitchenPreparation.service'
+import { runWithContext } from '@/observability/executionContext'
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -2687,7 +2688,15 @@ describe('preparation replay and financial FIFO', () => {
       }
       const [ack] = await processIntents(baseParams([intent]))
       expect(ack).toMatchObject({ status: 'RETRY', errorCode: 'PREPARATION_DEPENDENCY_PENDING' })
-      expect(preparation).toHaveBeenCalledWith(VENUE, '', expect.objectContaining({ items: intent.payload.items }), STAFF, intent.id)
+      expect(preparation).toHaveBeenCalledWith(
+        VENUE,
+        '',
+        expect.objectContaining({ items: intent.payload.items }),
+        STAFF,
+        intent.id,
+        undefined,
+        undefined,
+      )
       expect(prisma.posSyncIntent.updateMany).not.toHaveBeenCalled()
     },
   )
@@ -2704,7 +2713,20 @@ describe('preparation replay and financial FIFO', () => {
       where: { venueId: VENUE, sourceKey: 'round:r1:s1' },
       select: { orderId: true },
     })
-    expect(preparation).toHaveBeenCalledWith(VENUE, 'order-1', expect.anything(), STAFF, intent.id)
+    expect(preparation).toHaveBeenCalledWith(VENUE, 'order-1', expect.anything(), STAFF, intent.id, undefined, undefined)
+  })
+  // La bitácora de cocina guarda la hora del toque (hz:nube0000:na45839e): la misma regla que abrir mesa, sin umbral de «cuánto tardó».
+  const LLEGADA = Date.parse('2026-12-20T20:15:00Z')
+  it.each([
+    ['de hace 10 minutos', LLEGADA - 10 * 60_000, new Date(LLEGADA - 10 * 60_000)],
+    ['de hace 20 segundos', LLEGADA - 20_000, new Date(LLEGADA - 20_000)],
+    ['del futuro (reloj adelantado)', LLEGADA + 5 * 60_000, undefined],
+    ['ausente (app vieja)', undefined, undefined],
+  ])('a la preparación le pasa la hora de la tablet %s', async (_caso, createdAtLocal, esperada) => {
+    await runWithContext({ correlationId: 'c', source: 'http', entrypoint: 'POST /x', llegadaAt: LLEGADA }, () =>
+      processIntents(baseParams([{ ...progress('prep-hora', 1), createdAtLocal }])),
+    )
+    expect(preparation.mock.calls[0][6]).toEqual(esperada)
   })
   // D17 (founder, 20-nov): «La cocina puede liberar tiempos desde su pantalla». La cocina (sin orders:create) libera la mesa de
   // cualquier mesero; el SERVIDOR lo vuelve a medir dentro de la operación (7º argumento). Apagado: se rechaza como siempre.
@@ -2730,7 +2752,7 @@ describe('preparation replay and financial FIFO', () => {
     it('la cocina libera la mesa de otro mesero; el interruptor lo revisa la operación (7º argumento)', async () => {
       const [ack] = await processIntents(cocina())
       expect(ack.status).toBe('ACKED')
-      expect(preparation).toHaveBeenCalledWith(VENUE, 'order-1', expect.anything(), STAFF, 'rel-1', true)
+      expect(preparation).toHaveBeenCalledWith(VENUE, 'order-1', expect.anything(), STAFF, 'rel-1', true, undefined)
     })
 
     it('apagado: la operación lo rechaza y queda visible (KITCHEN_RELEASE_DISABLED), sin reintento eterno', async () => {
@@ -2745,7 +2767,7 @@ describe('preparation replay and financial FIFO', () => {
       const desdeLaCocina = { ...release('rel-3'), payload: { ...release('rel-3').payload, origen: 'COCINA' } }
       const [ack] = await processIntents(baseParams([desdeLaCocina]))
       expect(ack.status).toBe('ACKED')
-      expect(preparation).toHaveBeenCalledWith(VENUE, 'order-1', expect.anything(), STAFF, 'rel-3', true)
+      expect(preparation).toHaveBeenCalledWith(VENUE, 'order-1', expect.anything(), STAFF, 'rel-3', true, undefined)
     })
 
     it('la caja (con orders:create) sigue con la propiedad de mesa de siempre', async () => {
