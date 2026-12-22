@@ -117,6 +117,15 @@ describe('D5 · reservar gasta del mismo total (integración, base real)', () =>
     expect([await quedan(balanceId), await reservas()]).toEqual([8, 0])
   })
 
+  it('un Ilimitado para varias clases paga la ADICIONAL; una que no está en su lista se rechaza', async () => {
+    const { hatha, yin, prenatal } = estudio.clases
+    const { balanceId } = await estudio.saldo({ cubre: [hatha, yin], cantidad: 99_999, unlimited: true })
+    expect((await enClase(yin, balanceId)).body).toMatchObject(PAGADA)
+    const res = await enClase(prenatal, balanceId)
+    expect([res.status, res.body.message]).toEqual([400, OTRA_CLASE])
+    expect([await movimientos(balanceId), await reservas()]).toEqual([['REDEEM -1'], 1])
+  })
+
   it('cita de facial con un saldo de masaje: «El credito no corresponde a los servicios reservados»', async () => {
     const { masaje, facial } = estudio.servicios
     for (const cubre of [[masaje], [masaje, estudio.clases.hatha]]) {

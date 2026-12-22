@@ -225,7 +225,7 @@ const TEXTOS: Record<
  */
 /**
  * hz:58b8415a:D2: «Requiere crédito para reservar» en una CITA en línea de un solo servicio: necesita, entre los saldos que se van
- * a canjear, uno de SU producto (en clases ya se exige al dar de alta). Va antes de crear la cita o abrir su liga de anticipo:
+ * a canjear, uno que CUBRA su producto (en clases ya se exige al dar de alta). Va antes de crear la cita o abrir su liga de anticipo:
  * así ninguna cita de un servicio «sólo con créditos» nace sin canje. Recepción, panel y POS no pasan por aquí.
  */
 export async function exigirCreditoDeLosServicios(
@@ -295,7 +295,7 @@ export async function redeemCreditsForReservation(
     /** Sólo informativos; NO identifican al dueño de los créditos. */
     customerEmail?: string
     customerPhone?: string
-    /** Cada saldo debe ser de uno de estos productos (nunca un balanceId de otro servicio). */
+    /** Cada saldo debe cubrir alguno de estos productos, también con sus clases adicionales (nunca un balanceId de otro servicio). */
     expectedProductIds?: string[]
     /** Sólo elige los textos. Default `CITA`. */
     contexto?: ContextoDeCanje
