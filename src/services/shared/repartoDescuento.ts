@@ -64,6 +64,12 @@ export type RepartoDescuento = {
    */
   sobreLoRebajado?: boolean
   /**
+   * 🔴 hz:39c8d06e:D4: sólo CUENTA. Un fijo en pesos que NACIÓ de un % de la cuenta (el premio de sellos en %): conserva su importe, pero
+   * los % de cuenta que vienen después van sobre lo que dejó (la cascada de `importesDeLasFilas`). Ausente = un fijo de verdad, o un
+   * premio canjeado antes de publicar: no baja la base de un % (founder, 9-dic).
+   */
+  naceDePorcentaje?: boolean
+  /**
    * hz:2a215c44:D6: DIRIGIDO. Un FIJO de producto, categoría o extras del motor (D1: guarda lo que el reparto le pone, nunca más).
    * Si un recálculo le quita lugar (una ronda le da un centavo más a un % que se sirve antes), `importesDeLasFilas` lo baja a lo que
    * reparte; nunca lo sube. Ausente = conserva su importe como siempre (el 2×1 de «Monto fijo», R10, y los fijos de antes de D6).
@@ -192,6 +198,7 @@ export function nuevoRepartoDeCuenta(o: {
   tope?: number | null
   sobreLoRebajado?: boolean
   guardaLoQueCabe?: boolean
+  naceDePorcentaje?: boolean
 }): RepartoDescuento {
   const base = o.base && o.base.length > 0 ? [...new Set(o.base)].sort(porId) : null
   return {
@@ -204,6 +211,7 @@ export function nuevoRepartoDeCuenta(o: {
     ...(o.tope != null ? { tope: o.tope } : {}),
     ...(o.sobreLoRebajado !== false ? { sobreLoRebajado: true } : {}),
     ...(o.guardaLoQueCabe ? { guardaLoQueCabe: true } : {}),
+    ...(o.naceDePorcentaje ? { naceDePorcentaje: true } : {}),
   }
 }
 
@@ -312,6 +320,8 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
     ...(typeof r.deValeV7 === 'boolean' ? { deValeV7: r.deValeV7 } : {}),
     ...(typeof r.regalo === 'boolean' ? { regalo: r.regalo } : {}),
     ...(r.alcance === 'CUENTA' && r.sobreLoRebajado === true ? { sobreLoRebajado: true } : {}),
+    // hz:39c8d06e:D4: en una DIRIGIDA o mal formada se ignora, nunca invalida el reparto (la cuenta se tiene que poder leer).
+    ...(r.alcance === 'CUENTA' && r.naceDePorcentaje === true ? { naceDePorcentaje: true } : {}),
     ...(typeof r.guardaLoQueCabe === 'boolean' ? { guardaLoQueCabe: r.guardaLoQueCabe } : {}),
     ...(mapaValido ? { ambitoPorRenglon: { ...(porRenglon as Record<string, boolean>) } } : {}),
   }
@@ -333,6 +343,7 @@ export function mismoReparto(a: RepartoDescuento | null, b: RepartoDescuento | n
     !!a.deValeV7 === !!b.deValeV7 &&
     !!a.regalo === !!b.regalo &&
     !!a.sobreLoRebajado === !!b.sobreLoRebajado &&
+    !!a.naceDePorcentaje === !!b.naceDePorcentaje &&
     !!a.guardaLoQueCabe === !!b.guardaLoQueCabe &&
     !a.ambito === !b.ambito &&
     igualLista(ordenada(a.ambito?.productos), ordenada(b.ambito?.productos)) &&
@@ -566,8 +577,8 @@ export function importesDeLasFilas(
   // $30 ⇒ el 50 % de la cuenta va sobre $67.80; antes sobre $219, que el tope de abajo recortaba a lo que quedaba y la cuenta salía en $0).
   // Y EN CASCADA (founder, 9-dic, «lo que recomiendes»; Square visto en el iPad): cada % nuevo va sobre lo que dejaron los % de cuenta
   // anteriores, por fecha (10 % y 20 % de $150 ⇒ $15 y $27, cobra $108 en cualquier orden; 90 % + 50 % nunca pasa del 100 %). El fijo de
-  // cuenta no baja la base de un %. Una fila de antes (sin la marca) conserva su base (los renglones sin promoción, sin lo regalado, R8),
-  // pero lo que guarda sí cuenta para los % nuevos que vienen después.
+  // cuenta no baja la base de un %, salvo el que nació de un % (hz:39c8d06e:D4, abajo). Una fila de antes (sin la marca) conserva su base
+  // (los renglones sin promoción, sin lo regalado, R8), pero lo que guarda sí cuenta para los % nuevos que vienen después.
   // hz:433063d4:D18: el % de cuenta va sobre lo que no es paquete (el paquete ya no tiene lugar en `calcular`, y aquí tampoco entra a
   // la base de una fila de antes). Sin paquete, lo de siempre.
   const sinPromocion = renglones.filter(x => !x.orderPromotionId && !esRenglonDePaquete(x))
@@ -575,7 +586,15 @@ export function importesDeLasFilas(
   const baseDeAntes = sinPromocion.reduce((s, x) => s + aCentavos(x.total) - (fuera.get(x.id) ?? 0), 0)
   const marcadas = new Set<string>()
   let yaRebajado = 0
-  for (const fila of filas.filter(seRecalculaComoPorcentajeDeCuenta).sort(cronologico)) {
+  const naceDePorcentaje = (f: FilaParaReparto) => !!leerReparto(f.reparto)?.naceDePorcentaje
+  for (const fila of filas.filter(f => seRecalculaComoPorcentajeDeCuenta(f) || naceDePorcentaje(f)).sort(cronologico)) {
+    if (!seRecalculaComoPorcentajeDeCuenta(fila)) {
+      // hz:39c8d06e:D4: el premio de sellos en % ocupa su turno en la cascada con los pesos que ya dio. Cuenta sólo lo que reparte en los
+      // renglones de la base: él sí rebaja un combo y los % de cuenta no.
+      const { finales } = calcular(renglones, conSusMontos(filas, montosRederivados), { rederivadas: new Set(montosRederivados.keys()) })
+      yaRebajado += sinPromocion.reduce((s, x) => s + (finales.get(fila.id)?.renglones[x.id] ?? 0), 0)
+      continue
+    }
     const marcada = !!leerReparto(fila.reparto)?.sobreLoRebajado
     if (marcada) marcadas.add(fila.id)
     const monto = porcentajeConTope(marcada ? Math.max(0, baseRebajada - yaRebajado) : baseDeAntes, fila)
@@ -586,8 +605,7 @@ export function importesDeLasFilas(
   // primero, luego las de cuenta por fecha): una fila de antes o un fijo de cuenta anterior ocupan su lugar, y si guardara más de lo
   // que coloca, agregar otro descuento SUBIRÍA lo que se debe. Sin filas nuevas, nada cambia.
   if (marcadas.size > 0) {
-    const conMontos = filas.map(f => (montosRederivados.has(f.id) ? { ...f, amount: montosRederivados.get(f.id)! } : f))
-    const { finales } = calcular(renglones, conMontos, { rederivadas: new Set(montosRederivados.keys()) })
+    const { finales } = calcular(renglones, conSusMontos(filas, montosRederivados), { rederivadas: new Set(montosRederivados.keys()) })
     for (const id of marcadas) {
       const cabe = Object.values(finales.get(id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
       if (cabe < aCentavos(montosRederivados.get(id))) montosRederivados.set(id, cabe / 100)
@@ -632,6 +650,9 @@ export function importesDeLasFilas(
   }
   return { montosRederivados, descuento: aPesosRedondeados(descuento) }
 }
+
+const conSusMontos = (filas: FilaParaReparto[], montos: ReadonlyMap<string, number>) =>
+  filas.map(f => (montos.has(f.id) ? { ...f, amount: montos.get(f.id)! } : f))
 
 const cronologico = (a: FilaParaReparto, b: FilaParaReparto) => {
   const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0

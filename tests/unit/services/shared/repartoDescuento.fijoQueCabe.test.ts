@@ -251,6 +251,45 @@ describe('D15 · una fila de cuenta con base y la marca no se pasa a lo que no v
     expect(guardado([a, b, otraVezC], [deRegreso.filas[1]]).descuento).toBe(70)
   })
 
+  // Junto con hz:39c8d06e:D4 (el premio de sellos en % entra a la cascada de los %): la cortesía es un importe, no un %, así que no baja la
+  // base del 20 % que viene después; el premio sí ($200 - $20 ⇒ $36). Si anulan lo que veía la caja, sólo ella se va.
+  it.each([
+    ['la cortesía antes del premio', 1, 2],
+    ['el premio antes de la cortesía', 2, 1],
+  ])('con un premio en %% y un 20 %% después · %s', (_orden, minutoCortesia, minutoPremio) => {
+    const en = (min: number) => new Date(Date.UTC(2026, 11, 22, 10, min))
+    const [a, b] = [rp('A', 100, 'pA', 'X'), rp('B', 100, 'pB', 'X')]
+    const deCuenta = (
+      id: string,
+      type: string,
+      value: number,
+      amount: number,
+      min: number,
+      naceDePorcentaje: boolean,
+    ): FilaParaReparto => ({
+      id,
+      type,
+      value,
+      amount,
+      appliedToItemIds: [],
+      reparto: nuevoRepartoDeCuenta({ conPromociones: naceDePorcentaje, naceDePorcentaje }),
+      createdAt: en(min),
+    })
+    const filas = [
+      { ...cortesia(true), createdAt: en(minutoCortesia) },
+      deCuenta('premio', 'FIXED_AMOUNT', 20, 20, minutoPremio, true),
+      deCuenta('c20', 'PERCENTAGE', 20, 36, 3, false),
+    ]
+    const importes = (r: ReturnType<typeof guardado>) => Object.fromEntries(r.filas.map(f => [f.id, Number(f.amount)]))
+    const alLlegar = guardado([a, b], filas)
+    expect(importes(alLlegar)).toEqual({ cortesia: 40, premio: 20, c20: 36 })
+    const anulado = guardado([b], alLlegar.filas)
+    expect(importes(anulado)).toEqual({ cortesia: 0, premio: 20, c20: 16 })
+    const deRegreso = guardado([a, b], anulado.filas)
+    expect(importes(deRegreso)).toEqual({ cortesia: 40, premio: 20, c20: 36 })
+    for (const r of [alLlegar, anulado, deRegreso]) for (const f of r.filas) expect(suma(f.reparto)).toBe(aCentavos(f.amount))
+  })
+
   it('control: una fila de cuenta sin la marca conserva su importe, como siempre', () => {
     expect(nuevoRepartoDeCuenta({ conPromociones: true })).not.toHaveProperty('guardaLoQueCabe')
     expect(guardado([nueva], [cortesia(false)]).descuento).toBe(40)
