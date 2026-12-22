@@ -2,7 +2,6 @@ import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared
 import { declararVersionPropia } from '../shared/versionDeLaCuenta'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { cobradoQueCubreEnTx } from '@/services/shared/saldoReabiertoAlReembolsar'
-import { esCuentaDeUnaLlegada } from '@/services/reservation/reservationPrepaymentPredicates'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { esLlaveDeRonda } from '../mobile/llaveDeRonda'
 import {
@@ -95,7 +94,7 @@ import {
   ventaYaCobradaBajoCandado,
 } from '../shared/ligaDeClienteEnVenta'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
-import { debeMarcarCocina, assertPreparationAuthoringAccess } from '../kds/kitchenDisplayStations'
+import { debeMarcarCocina, assertPreparationAuthoringAccess, esperaAlCobroEnLaCita } from '../kds/kitchenDisplayStations'
 import { notasDeLasPartes } from '../kds/kdsModifierLabels'
 import {
   CODIGO_EXTRAS_FUERA_DE_REGLA,
@@ -2130,6 +2129,9 @@ export async function addItemsToOrder(
       promotionItems.some(item => item.promotionRef!.selections.some(selection => selection.serviceCourse?.preparationVersion === 1)),
   })
 
+  // hz:nube0000:na59c6c6: en la cuenta de una cita, lo de pantalla queda sin sello y sale al cobrar; lo demás va sellado y en papel.
+  const esperaAlCobro = roundSentAt && negocioConPantalla ? await esperaAlCobroEnLaCita(venueId, orderId, roundSentAt) : null
+
   /** El MISMO 409 que las apps ya manejan cuando otra escritura movió la orden (reducer offline ⇒ RETRY). */
   const conflictoDeVersion = () =>
     Object.assign(new Error('La orden cambió en otro dispositivo — vuelve a intentar'), { code: 'VERSION_CONFLICT', statusCode: 409 })
@@ -2187,10 +2189,6 @@ export async function addItemsToOrder(
         order.items.length > 0 &&
         ((await abonoDeLaCuentaEnTx(tx, venueId, { id: order.id })) !== null || cobradoDeLaCabecera(order).greaterThan(0))
       const reabrePorRonda = order.status === OrderStatus.COMPLETED
-      // hz:nube0000:na59c6c6: lo agregado a la cuenta que nació al llegar a una cita sale a la pantalla de cocina al cobrar, con lo demás.
-      // Con el sello de esta ronda, el cobro lo daría por enviado y la pantalla lo recibiría hasta un minuto después.
-      const sello = esCuentaDeUnaLlegada(order) ? null : roundSentAt
-
       // Etapa 3 del KDS: sólo una ronda de MESA manda su comanda a la pantalla (en mostrador nace al pagar). La marca viaja
       // en el CAS de versión de abajo.
       const marcarCocina = negocioConPantalla && Boolean(order.tableId)
@@ -2255,7 +2253,7 @@ export async function addItemsToOrder(
         },
         include: {
           category: {
-            select: { name: true },
+            select: { name: true, printStationId: true },
           },
         },
       })
@@ -2460,7 +2458,7 @@ export async function addItemsToOrder(
                 ...(item.serviceCourse ? { serviceCourse: item.serviceCourse as Prisma.InputJsonValue } : {}),
                 seat: item.seat ?? null,
                 externalId: customExternalId,
-                sentToKitchenAt: sello,
+                sentToKitchenAt: roundSentAt,
               },
               include: {
                 product: {
@@ -2682,7 +2680,7 @@ export async function addItemsToOrder(
                 seat: item.seat ?? null,
                 externalId: normalizedExternalId,
                 // Sin esto las rondas offline (ADD_ITEMS inyecta llaves) nunca quedaban «enviadas a cocina».
-                sentToKitchenAt: sello,
+                sentToKitchenAt: esperaAlCobro?.(product) ? null : roundSentAt,
                 modifiers: {
                   create: itemModifiers.map(modifierId => {
                     const modifier = modifiers.find(m => m.id === modifierId)!
@@ -2820,7 +2818,7 @@ export async function addItemsToOrder(
             course: item.course ?? null,
             ...(item.serviceCourse ? { serviceCourse: item.serviceCourse as Prisma.InputJsonValue } : {}),
             seat: item.seat ?? null,
-            sentToKitchenAt: sello,
+            sentToKitchenAt: esperaAlCobro?.(product) ? null : roundSentAt,
             modifiers: {
               create: itemModifiers.map(modifierId => {
                 const modifier = modifiers.find(m => m.id === modifierId)!

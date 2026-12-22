@@ -15,7 +15,6 @@ import { checkInReservationAndOpenOrder } from '@/services/reservation/checkIn.s
 import { cancelOrder, createOrderWithItems, getOrder, payCashOrder } from '@/services/mobile/order.mobile.service'
 import { authorKitchenTickets } from '@/services/kds/kitchenTicketAuthoring.service'
 import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
-import { addItemsToOrder as rutaDeAgregar } from '@/controllers/mobile/order.mobile.controller'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
   const broadcastToVenue = jest.fn()
@@ -107,6 +106,7 @@ describe('hz:nube0000:na59c6c6 — agregar a la cuenta que abrió la llegada (in
           country: 'MX',
           zipCode: '00000',
           timezone: 'America/Mexico_City',
+          seatCapExempt: true, // trae el plan de la pantalla de cocina
         },
       })
     ).id
@@ -282,48 +282,98 @@ describe('hz:nube0000:na59c6c6 — agregar a la cuenta que abrió la llegada (in
     expect(comandas.map(c => c.items.map(i => i.productName).sort())).toEqual([['Corte', 'Shampoo']])
   })
 
-  it('🔴 la respuesta dice qué estaciones tenían pantalla al agregar: la caja puede no saber que el dueño la acaba de apagar o prender', async () => {
-    const barra = await prisma.printStation.findFirstOrThrow({ where: { venueId } })
-    const porLaRuta = async (orderId: string) => {
-      const { version } = await getOrder(venueId!, orderId)
-      const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() }
-      const next = jest.fn()
-      await rutaDeAgregar(
-        {
-          params: { venueId, orderId },
-          body: { version, items: [{ productId: shampooId, quantity: 1 }] },
-          authContext: { userId: staffId },
-        } as any,
-        res,
-        next,
-      )
-      expect(next).not.toHaveBeenCalled()
-      return res.json.mock.calls[0][0].data
-    }
-    const cuenta = await cuentaDeUnaLlegada()
+  describe('papel o pantalla se decide UNA vez, al guardar: con sello va en papel ahora; sin sello, a la pantalla al cobrar', () => {
+    let barraId: string
+    let cocinaId: string
+    const estacion = (id: string, data: Prisma.PrintStationUpdateInput) => prisma.printStation.update({ where: { id }, data })
     const conPlan = (si: boolean) => prisma.venue.update({ where: { id: venueId! }, data: { seatCapExempt: si } })
-    try {
-      // Sin el plan de la pantalla de cocina nadie la puede abrir: va en papel aunque la casilla siga puesta.
-      await conPlan(false)
-      expect((await porLaRuta(cuenta)).estacionesConPantalla).toEqual([])
+    const hace1h = () => new Date(Date.now() - 60 * 60 * 1000)
+
+    beforeAll(async () => {
+      barraId = (await prisma.printStation.findFirstOrThrow({ where: { venueId } })).id
+      cocinaId = (await prisma.printStation.create({ data: { venueId: venueId!, name: 'Lavado' } })).id
+    })
+    beforeEach(async () => {
       await conPlan(true)
-      expect((await porLaRuta(cuenta)).estacionesConPantalla).toEqual([barra.id])
-      await prisma.printStation.update({ where: { id: barra.id }, data: { hasKitchenDisplay: false } })
-      expect((await porLaRuta(cuenta)).estacionesConPantalla).toEqual([])
-      // Prendida mientras se guardaba: esa pantalla no enseña lo agregado antes, así que va en papel.
-      await prisma.printStation.update({
-        where: { id: barra.id },
-        data: { hasKitchenDisplay: true, kitchenDisplaySince: new Date(Date.now() + 60_000) },
-      })
-      expect((await porLaRuta(cuenta)).estacionesConPantalla).toEqual([])
-    } finally {
-      await prisma.printStation.update({
-        where: { id: barra.id },
-        data: { hasKitchenDisplay: true, kitchenDisplaySince: barra.kitchenDisplaySince },
-      })
-      await conPlan(false)
+      await estacion(barraId, { hasKitchenDisplay: true, kitchenDisplaySince: hace1h(), sendsComanda: true })
+      await estacion(cocinaId, { active: true, hasKitchenDisplay: false })
+      await prisma.product.update({ where: { id: shampooId }, data: { printStationId: null } })
+    })
+    afterAll(async () => {
+      await conPlan(true)
+      await prisma.product.update({ where: { id: shampooId }, data: { printStationId: null } })
+      await prisma.printStation.deleteMany({ where: { id: cocinaId } })
+    })
+
+    /** Agrega un shampoo a la cuenta de una cita; [vaEnPapel] lo leen igual quien recibe la respuesta y quien relee la cuenta. */
+    const agregado = async () => {
+      const orderId = await cuentaDeUnaLlegada()
+      const { version } = await getOrder(venueId!, orderId)
+      const llave = randomUUID()
+      const respuesta: any = await agregarShampoo(orderId, version, llave)
+      const suyo = (items: any[]) => items.find(i => i.externalId === `sync:${llave}:0`)
+      const alContestar = suyo(respuesta.items).sentToKitchenAt != null
+      expect(suyo((await getOrder(venueId!, orderId)).items).sentToKitchenAt != null).toBe(alContestar)
+      return { orderId, vaEnPapel: alContestar }
     }
-    expect(await porLaRuta(await ventaEnLaCaja({ payLater: true }))).not.toHaveProperty('estacionesConPantalla')
+    const enPantallaAlCobrar = async (orderId: string) => {
+      await cobrar(orderId, 350)
+      await authorKitchenTickets({ venueId: venueId!, orderId, trigger: 'PAID' })
+      await authorKitchenTickets({ venueId: venueId!, orderId, trigger: 'SWEEP' })
+      const comandas = await prisma.kdsOrder.findMany({ where: { venueId, orderId }, include: { items: true }, take: 5 })
+      return comandas.flatMap(c => c.items.map(i => i.productName)).filter(n => n === 'Shampoo').length
+    }
+
+    it('estación con pantalla: sin sello, y sale una vez al cobrar', async () => {
+      const { orderId, vaEnPapel } = await agregado()
+      expect(vaEnPapel).toBe(false)
+      expect(await enPantallaAlCobrar(orderId)).toBe(1)
+    })
+
+    it('estación con sólo impresora: con sello, y el cobro no la repite', async () => {
+      await prisma.product.update({ where: { id: shampooId }, data: { printStationId: cocinaId } })
+      const { orderId, vaEnPapel } = await agregado()
+      expect(vaEnPapel).toBe(true)
+      expect(await enPantallaAlCobrar(orderId)).toBe(0)
+    })
+
+    it('🔴 su estación está apagada: le toca la predeterminada, que tiene pantalla (Codex r3 #1)', async () => {
+      await prisma.product.update({ where: { id: shampooId }, data: { printStationId: cocinaId } })
+      await estacion(cocinaId, { active: false })
+      const { orderId, vaEnPapel } = await agregado()
+      expect(vaEnPapel).toBe(false)
+      expect(await enPantallaAlCobrar(orderId)).toBe(1)
+    })
+
+    it('🔴 el dueño prende la pantalla después de que se decidió papel: el cobro no la repite (Codex r1 #2, r3 #2)', async () => {
+      await estacion(barraId, { hasKitchenDisplay: false })
+      const { orderId, vaEnPapel } = await agregado()
+      expect(vaEnPapel).toBe(true)
+      await estacion(barraId, { hasKitchenDisplay: true, kitchenDisplaySince: new Date() })
+      expect(await enPantallaAlCobrar(orderId)).toBe(0)
+    })
+
+    it('sin estación, con alguna pantalla en el negocio: sale en ellas; «No lleva comanda» no va en papel ni en pantalla', async () => {
+      await estacion(barraId, { isDefault: false })
+      try {
+        const suelto = await agregado()
+        expect(suelto.vaEnPapel).toBe(false)
+        expect(await enPantallaAlCobrar(suelto.orderId)).toBe(1)
+        await prisma.product.update({ where: { id: shampooId }, data: { printStationId: cocinaId } })
+        await estacion(cocinaId, { sendsComanda: false })
+        const callado = await agregado()
+        expect(callado.vaEnPapel).toBe(false)
+        expect(await enPantallaAlCobrar(callado.orderId)).toBe(0)
+      } finally {
+        await estacion(barraId, { isDefault: true })
+        await estacion(cocinaId, { sendsComanda: true })
+      }
+    })
+
+    it('sin el plan de la pantalla de cocina nadie la puede abrir: va en papel aunque la casilla siga puesta', async () => {
+      await conPlan(false)
+      expect((await agregado()).vaEnPapel).toBe(true)
+    })
   })
 
   it('una ronda en cualquier otra cuenta sigue saliendo marcada como enviada a cocina', async () => {

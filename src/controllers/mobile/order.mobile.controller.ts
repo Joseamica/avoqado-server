@@ -53,8 +53,6 @@ import { esTpvQueTruncaElDescuento } from '../../services/shared/descuentoDeTpvV
 import { motivoDelDescuento } from '../../services/shared/motivoDelDescuento'
 import { llaveDeRondaEnLinea, llavesDeLaRonda } from '../../services/mobile/llaveDeRonda'
 import { llegadaDeLaPeticion } from '../../services/shared/horaRealDelAparato'
-import { esCuentaDeUnaLlegada } from '../../services/reservation/reservationPrepaymentPredicates'
-import { pantallasDesde } from '../../services/kds/kitchenDisplayStations'
 
 /** La ruta ya validó shape/permiso; identidad y contexto siempre vienen de la sesión autenticada. */
 export async function reviewPendingCourtesy(req: Request, res: Response, next: NextFunction) {
@@ -989,7 +987,6 @@ export const addItemsToOrder = async (req: Request, res: Response, next: NextFun
   try {
     const { venueId, orderId } = req.params
     const { items, version } = req.body ?? {}
-    const alLlegar = new Date()
 
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ success: false, message: 'items es requerido y no puede estar vacío' })
@@ -1009,13 +1006,9 @@ export const addItemsToOrder = async (req: Request, res: Response, next: NextFun
       precioMostrado: { horaDeLaVenta: llegadaDeLaPeticion(), staffId: (req as any).authContext?.userId ?? null },
     })
 
-    // hz:nube0000:na59c6c6: en la cuenta de una cita lo de pantalla aparece al cobrar y lo demás sale en papel AHORA. Lo dice el SERVIDOR:
-    // la caja puede no saber todavía que el dueño apagó o prendió una pantalla.
-    const estacionesConPantalla = esCuentaDeUnaLlegada(updatedOrder) ? await pantallasDesde(venueId, alLlegar) : undefined
-
     return res.status(200).json({
       success: true,
-      data: estacionesConPantalla ? { ...updatedOrder, estacionesConPantalla } : updatedOrder,
+      data: updatedOrder,
       message: `Added ${items.length} item(s) to order`,
     })
   } catch (error) {
