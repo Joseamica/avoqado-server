@@ -10,11 +10,7 @@ jest.mock('@/services/online-ordering/card/guards', () => ({
   assertCardOrderMoneyFrozenInTx: jest.fn(async () => undefined),
   avisarCobroDobleSobrePedidoConTarjeta: jest.fn(async () => undefined),
 }))
-// `order.findFirst`: ninguna de estas cuentas nació al llegar a una cita (`esperaAlCobroEnLaCita`).
-jest.mock('@/utils/prismaClient', () => ({
-  __esModule: true,
-  default: { $transaction: jest.fn(), order: { findFirst: jest.fn(async () => null) } },
-}))
+jest.mock('@/utils/prismaClient', () => ({ __esModule: true, default: { $transaction: jest.fn() } }))
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 import { logAction } from '@/services/dashboard/activity-log.service'
@@ -86,6 +82,7 @@ function db() {
       q?.raw?.join('').includes('"OrderDiscount"') || q?.raw?.join('').includes('"KdsOrderItem"') ? [] : [{ id: 'order' }],
     ),
     order: {
+      findFirst: jest.fn(async () => null), // ninguna nació al llegar a una cita (`esperaAlCobroEnLaCita`)
       findUnique: jest.fn(async () => order()),
       findUniqueOrThrow: jest.fn(async () => order()),
       update: jest.fn(async () => order()),
