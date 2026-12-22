@@ -481,6 +481,35 @@ export async function apartarActorDeLaAnulacion(
 }
 
 /**
+ * Las comandas que se borran al cancelar su cuenta quedan enteras en la bitácora (`_comanda` y `_productos`): la pantalla de cocina ya
+ * no debe verlas, y el historial de cocina tiene que decir qué se canceló. Se llama en la misma transacción, justo antes del borrado.
+ */
+export async function guardarComandasBorradas(
+  tx: Prisma.TransactionClient,
+  where: Prisma.KdsOrderWhereInput & { venueId: string },
+  actor: { staffId?: string | null; reason?: string | null },
+): Promise<void> {
+  const comandas = await tx.kdsOrder.findMany({
+    where,
+    omit: { customerName: true, customerContact: true },
+    include: { items: true },
+    orderBy: { id: 'asc' },
+    take: 100, // una cuenta no llega a tantas
+  })
+  if (comandas.length === 0) return
+  await tx.activityLog.createMany({
+    data: comandas.map(({ items, ...comanda }) => ({
+      venueId: where.venueId,
+      staffId: actor.staffId,
+      action: 'KITCHEN_ORDER_CANCEL',
+      entity: 'KdsOrder',
+      entityId: comanda.id,
+      data: { orderId: comanda.orderId, reason: actor.reason ?? null, _comanda: comanda, _productos: items },
+    })),
+  })
+}
+
+/**
  * Anular la cuenta retira de la pantalla de cocina sus comandas NO terminadas: antes la cocina seguía viendo como
  * pendiente una cuenta que ya no existe (Codex 3.6). Toma el candado del armado, así que va AL INICIO de la transacción
  * de la anulación (mismo orden que el armado: candado de comandas → orden). NO va en la fusión de cuentas: ahí los
@@ -526,6 +555,7 @@ export async function retirarComandasDeVentaAnulada(
     if (page.length < 100) break
     cursor = page[page.length - 1].id
   }
+  await guardarComandasBorradas(tx, pendientes, actor)
   await tx.kdsOrderItem.deleteMany({ where: { kdsOrder: pendientes } })
   await tx.kdsOrder.deleteMany({ where: pendientes })
   // New tickets remain a durable history. Cancelling the sale only cancels work still outstanding.

@@ -4,6 +4,8 @@ import { z } from 'zod'
 
 const mockFindMany = jest.fn()
 
+// El setup global deja sólo `logAction`; aquí hace falta `sinDatosInternos`.
+jest.unmock('@/services/dashboard/activity-log.service')
 // Guard: requirePermission throws unless the venue is 'v1' (the only one the caller may audit).
 // This models BOTH out-of-scope and lacking-activity:read for an explicitly requested venue.
 jest.mock('@/mcp/guard', () => ({
@@ -95,6 +97,14 @@ describe('get_activity_log', () => {
     expect(out.count).toBe(1)
     expect(out.logs[0].action).toBe('PAYMENT_COMPLETED')
     expect(out.logs[0].staff).toEqual({ firstName: 'Ana', lastName: 'Lopez' })
+  })
+
+  it('does not return what the log keeps for the system only (keys starting with «_»)', async () => {
+    mockFindMany.mockResolvedValueOnce([
+      { id: 'log-1', action: 'KITCHEN_ORDER_CANCEL', data: { orderId: 'o1', reason: 'Prueba', _comanda: { id: 'k1' }, _productos: [] } },
+    ])
+    const out = parse(await call({ venueId: 'v1', limit: 10 }))
+    expect(out.logs).toStrictEqual([{ id: 'log-1', action: 'KITCHEN_ORDER_CANCEL', data: { orderId: 'o1', reason: 'Prueba' } }])
   })
 
   it('all-venues query returns ONLY venues where the caller has activity:read', async () => {
