@@ -10,6 +10,8 @@ import { assertPostingFence, PostingFence } from '../inventory/postingFence'
 import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 import { centavos, importeInicial, repartirEntrada, tomarDelLote } from '../inventory/importeDelLote'
 import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
+import { TOPE_DEL_IMPORTE_A_CENTAVOS } from '../inventory/precisionDelInventario'
+import { formatMoney } from '../shared/receiptLayout/format'
 import logger from '../../config/logger'
 
 /** Un insumo que ya no está en el negocio (borrado, archivado o de otra sucursal). Se lee en el panel y en el POS. */
@@ -207,6 +209,97 @@ export async function bloquearLotesSinEsperar(tx: Prisma.TransactionClient, venu
     throw error
   }
 }
+
+/** Lo que valía en venta, lo que vale ahora, y si algo conservó su precio (comprado con orden, traído de otra sucursal o retenido). */
+export type CorreccionDeLoQueHay = { before: number; after: number; keptOwnPrice: boolean }
+
+/**
+ * Al corregir el costo de un insumo, lo que ya tiene pasa a valer el costo nuevo (hz:bda06625:D1; founder, 22-dic: «que se corrija
+ * solo»): sin esto las ventas siguen sacando de los lotes el costo mal capturado. Conservan su importe lo que entró con orden de compra
+ * o por traslado (trae su propio precio) y lo retenido o caducado (fuera de venta). `StockBatch.costPerUnit` no cambia: es el costo con
+ * que entró y lo leen los reportes de lo ya vendido.
+ *
+ * Quien llama ya tiene la fila del insumo tomada: nadie agrega lotes mientras tanto, y los lotes se toman después, sin esperar. Va al
+ * final de su transacción, para soltarlos cuanto antes. Cada importe que cambia deja un movimiento de cantidad 0 con la diferencia: el
+ * importe de un lote en venta es la suma de sus movimientos (I1). Apagados los lotes con importe, no hace nada.
+ */
+export async function corregirLoQueHayEnTx(
+  tx: Prisma.TransactionClient,
+  insumo: { id: string; venueId: string; costPerUnit: Decimal; currentStock: Decimal; unit: Unit },
+  staffId?: string,
+): Promise<CorreccionDeLoQueHay | undefined> {
+  if (!(await modoDeLotesEnTx(tx)).prendido) return undefined
+  type Lote = {
+    id: string
+    remainingQuantity: Decimal
+    initialQuantity: Decimal
+    costPerUnit: Decimal
+    remainingValue: Decimal | null
+    conservaSuPrecio: boolean
+    enVenta: boolean
+  }
+  const leer = () => tx.$queryRaw<Lote[]>`
+    SELECT b.id, b."remainingQuantity", b."initialQuantity", b."costPerUnit", b."remainingValue",
+           b.status = 'ACTIVE' AS "enVenta",
+           (b.status <> 'ACTIVE' OR b."purchaseOrderItemId" IS NOT NULL
+             OR EXISTS (SELECT 1 FROM "InterVenueTransferAllocation" a WHERE a."destinationBatchId" = b.id)) AS "conservaSuPrecio"
+    FROM "StockBatch" b
+    WHERE b."rawMaterialId" = ${insumo.id} AND b."venueId" = ${insumo.venueId}
+      AND b.status IN ('ACTIVE', 'QUARANTINED') AND b."remainingQuantity" > 0
+    ORDER BY b."receivedDate" ASC, b.id ASC
+  `
+  const candidatos = (await leer()).filter(l => !l.conservaSuPrecio)
+  await bloquearLotesSinEsperar(
+    tx,
+    insumo.venueId,
+    candidatos.map(l => l.id),
+  )
+  const lotes = await leer()
+  if (lotes.length === 0) return undefined
+
+  let before = new Decimal(0)
+  let after = new Decimal(0)
+  for (const lote of lotes) {
+    const valia = lote.remainingValue ?? importeInicial(lote, [])
+    if (lote.enVenta) before = before.add(valia)
+    if (lote.conservaSuPrecio) {
+      if (lote.enVenta) after = after.add(valia)
+      continue
+    }
+    const vale = centavos(new Decimal(lote.remainingQuantity).mul(insumo.costPerUnit))
+    // Con lo que ya salió del lote: si esa venta se cancela, su importe regresa aquí y el lote entero tiene que poder salir después.
+    const yaSalio = new Decimal(lote.initialQuantity).sub(lote.remainingQuantity).mul(lote.costPerUnit)
+    if (vale.add(yaSalio).greaterThanOrEqualTo(TOPE_DEL_IMPORTE_A_CENTAVOS)) {
+      throw new AppError(
+        'Con ese costo, lo que tienes de este ingrediente pasa de $999,999.99. Revisa el costo: puede tener ceros de más.',
+        400,
+      )
+    }
+    after = after.add(vale)
+    if (vale.equals(valia) && lote.remainingValue !== null) continue
+    await tx.stockBatch.update({ where: { id: lote.id }, data: { remainingValue: vale } })
+    if (vale.equals(valia)) continue
+    await tx.rawMaterialMovement.create({
+      data: {
+        rawMaterialId: insumo.id,
+        venueId: insumo.venueId,
+        batchId: lote.id,
+        type: RawMaterialMovementType.ADJUSTMENT,
+        quantity: 0,
+        unit: insumo.unit,
+        previousStock: insumo.currentStock,
+        newStock: insumo.currentStock,
+        costImpact: vale.sub(valia),
+        // El DASHBOARD traduce esta razón por su forma (`movementReason.ts`): si cambia aquí, cambia allá.
+        reason: `Corrección de costo: lo que había valía ${enPesos(valia)} y ahora vale ${enPesos(vale)}`,
+        createdBy: staffId,
+      },
+    })
+  }
+  return { before: before.toNumber(), after: after.toNumber(), keptOwnPrice: lotes.some(l => l.conservaSuPrecio) }
+}
+
+const enPesos = (importe: Decimal) => formatMoney(importe.mul(100).toNumber())
 
 /** `RawMaterialMovement.costImpact` es numeric(10,4): un costo que no cabe ahí tumbaría la venta entera al escribirlo. */
 const COSTO_MAXIMO_DE_UN_MOVIMIENTO = new Decimal('999999.9999')
@@ -1016,6 +1109,9 @@ export async function getBatchesForRawMaterial(
       // front of an auditor (and starts dropping rows the moment someone paginates it).
       { id: 'asc' },
     ],
+    // Lo que vale hoy el lote (`remainingValue`) está escondido por el `omit` global; quien lista lotes lo necesita desde que corregir
+    // el costo lo cambia sin tocar `costPerUnit` (hz:bda06625:D1).
+    omit: { remainingValue: false },
     include: {
       rawMaterial: {
         select: {

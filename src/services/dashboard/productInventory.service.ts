@@ -481,6 +481,25 @@ function masNuevoPrimero(a: { createdAt: Date; id: string }, b: { createdAt: Dat
   return a.id < b.id ? 1 : a.id > b.id ? -1 : 0
 }
 
+/** Agrega quién hizo cada movimiento: `createdBy` es un id suelto sin relación, así que sale de UNA consulta, acotada al negocio. */
+async function conResponsable<R extends { createdBy: string | null }>(
+  venueId: string,
+  pagina: R[],
+): Promise<Array<R & { staffName: string | null }>> {
+  const staffIds = Array.from(new Set(pagina.map(r => r.createdBy).filter((id): id is string => Boolean(id))))
+  const staff =
+    staffIds.length > 0
+      ? await prisma.staff.findMany({
+          where: { id: { in: staffIds }, venues: { some: { venueId } } },
+          select: { id: true, firstName: true, lastName: true },
+          take: staffIds.length,
+        })
+      : []
+  const nombres = new Map(staff.map(s => [s.id, `${s.firstName ?? ''} ${s.lastName ?? ''}`.trim()]))
+
+  return pagina.map(r => ({ ...r, staffName: r.createdBy ? (nombres.get(r.createdBy) ?? null) : null }))
+}
+
 /**
  * Get unified global inventory movements (Products + Raw Materials)
  */
@@ -540,7 +559,7 @@ export async function getGlobalMovements(
   const paginated = combined.slice(startIndex, startIndex + limit)
 
   return {
-    data: paginated,
+    data: await conResponsable(venueId, paginated),
     meta: {
       total: productCount + rawMaterialCount,
       page,
@@ -572,8 +591,7 @@ export async function countGlobalMovementsForExportHasta(venueId: string, f: Fil
  * del Historial y se cortan en `limite`. Lo que sobra de una tabla vuelve a salir en la página
  * siguiente, porque queda después del nuevo cursor: nada se repite ni se pierde.
  *
- * Por renglón agrega `staffName` (quién hizo el movimiento): `createdBy` es un id suelto sin
- * relación, así que los nombres salen de UNA consulta por página, acotada al negocio.
+ * Por renglón agrega `staffName`, quién hizo el movimiento (`conResponsable`).
  */
 export async function fetchGlobalMovementsExportPage(
   venueId: string,
@@ -603,18 +621,7 @@ export async function fetchGlobalMovementsExportPage(
 
   const pagina = [...productos.map(renglonDeProducto), ...insumos.map(renglonDeInsumo)].sort(masNuevoPrimero).slice(0, limite)
 
-  const staffIds = Array.from(new Set(pagina.map(r => r.createdBy).filter((id): id is string => Boolean(id))))
-  const staff =
-    staffIds.length > 0
-      ? await prisma.staff.findMany({
-          where: { id: { in: staffIds }, venues: { some: { venueId } } },
-          select: { id: true, firstName: true, lastName: true },
-          take: staffIds.length,
-        })
-      : []
-  const nombres = new Map(staff.map(s => [s.id, `${s.firstName ?? ''} ${s.lastName ?? ''}`.trim()]))
-
-  return pagina.map(r => ({ ...r, staffName: r.createdBy ? (nombres.get(r.createdBy) ?? null) : null }))
+  return conResponsable(venueId, pagina)
 }
 
 /**
