@@ -497,37 +497,12 @@ describe('planState.service', () => {
     })
   })
 
-  describe('pauseOfferEligible: the same checks applyRetentionOffer enforces', () => {
-    beforeEach(() => {
-      prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature()])
-      prismaMock.activityLog.findFirst.mockResolvedValue(null)
-    })
-
-    it('true for a live classic plan, even a new one: a pause is not a discount', async () => {
-      mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary({ createdAt: freshCreatedAt }))
-      expect((await getPlanState('venue_1')).pauseOfferEligible).toBe(true)
-    })
-
-    it('false with an active discount', async () => {
-      mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary({ hasActiveDiscount: true }))
-      expect((await getPlanState('venue_1')).pauseOfferEligible).toBe(false)
-    })
-
-    it('false while collection is already paused', async () => {
-      mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary({ pausedUntil: future }))
-      expect((await getPlanState('venue_1')).pauseOfferEligible).toBe(false)
-    })
-
-    it('false after a pause in the last 12 months', async () => {
-      mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary())
-      prismaMock.activityLog.findFirst.mockResolvedValue({ createdAt: new Date() })
-      expect((await getPlanState('venue_1')).pauseOfferEligible).toBe(false)
-    })
-
-    it('false for a comped plan (no Stripe subscription)', async () => {
-      prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature({ stripeSubscriptionId: null })])
-      expect((await getPlanState('venue_1')).pauseOfferEligible).toBe(false)
-    })
+  // Founder, 21-dic: «si no pagan el mes no se puede». El campo se queda, siempre en false, para las pestañas viejas del panel.
+  it('🔴 pauseOfferEligible: never offered, not even to a live classic plan, and no pause history is read', async () => {
+    prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature()])
+    mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary({ createdAt: freshCreatedAt }))
+    expect((await getPlanState('venue_1')).pauseOfferEligible).toBe(false)
+    expect(prismaMock.activityLog.findFirst).not.toHaveBeenCalled()
   })
 })
 
@@ -765,7 +740,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
   const CON_TARJETA = 'Tienes tarjeta automática. Para pagar por transferencia, quítala: se deja de cobrar al terminar tu mes pagado'
   // Sólo quien pinta «Tu plan» (GET /plan y el MCP) lo pide: los demás lectores del estado no pagan estas lecturas.
   const estado = async () => {
-    const e = await getPlanState(V, { skipPauseOffer: true, degradar: true, conBotones: true })
+    const e = await getPlanState(V, { degradar: true, conBotones: true })
     // B2-S2: «Paga 12 meses» sale justo cuando el SERVIDOR dice por dónde se paga.
     expect(!!e.botones?.includes('PAGA_12_MESES')).toBe(!!e.pagaDoce)
     return e
@@ -1116,7 +1091,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       // Stripe colgado: nunca contesta (ni respeta su propio timeout).
       mockViva.mockReturnValue(new Promise(() => {}))
       const inicio = performance.now()
-      const e = await getPlanState(V, { skipPauseOffer: true, degradar: true, conBotones: true, stripeTimeoutMs: 200 })
+      const e = await getPlanState(V, { degradar: true, conBotones: true, stripeTimeoutMs: 200 })
       // Con los 5 s de «Tu plan» después de los 3 s de la lectura clásica, el bot (tope 8 s) se pasaba; ahora cabe en lo que le queda.
       expect(performance.now() - inicio).toBeLessThan(2_000)
       expect(mockViva).toHaveBeenCalledWith('sub_v2', { timeout: 200, maxNetworkRetries: 0 })
@@ -1172,7 +1147,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     afterEach(() => prismaMock.hybridPaymentPeriod.findFirst.mockReset())
 
     it('con el interruptor prendido: CONTRACT con su contrato, su precio del último periodo, anual y su plan', async () => {
-      const e = await getPlanState(V, { skipPauseOffer: true, degradar: true })
+      const e = await getPlanState(V, { degradar: true })
       expect(e.origin).toEqual({
         kind: 'CONTRACT',
         tier: null,
@@ -1191,7 +1166,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
 
     it('con el interruptor apagado: el origen de hoy (NONE), byte por byte', async () => {
       mockListos = false
-      const e = await getPlanState(V, { skipPauseOffer: true, degradar: true })
+      const e = await getPlanState(V, { degradar: true })
       expect(e.origin).toEqual({
         kind: 'NONE',
         tier: null,
@@ -1208,7 +1183,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
 
     it('un plan LOCAL que manda no cambia su origen (contratoLocal/planLocal lo dicen)', async () => {
       manda(ganador())
-      const e = await getPlanState(V, { skipPauseOffer: true, degradar: true })
+      const e = await getPlanState(V, { degradar: true })
       expect(e.origin?.kind).toBe('NONE')
       expect(e.planLocal?.tipo).toBe('PRUEBA')
     })
@@ -1241,7 +1216,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
 
   it('sin pedirlo (los demás lectores del estado) no trae nada de esto ni lo lee', async () => {
     prismaMock.cobroAlVencer.findFirst.mockResolvedValue(apunte())
-    const e = await getPlanState(V, { skipPauseOffer: true, degradar: true })
+    const e = await getPlanState(V, { degradar: true })
     for (const k of ['cobroAlVencer', 'pagoManual', 'botones', 'subeA', 'mensajeDelCobro']) expect(e).not.toHaveProperty(k)
     expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
     expect(mockIntentos).not.toHaveBeenCalled()
@@ -1304,7 +1279,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       const e = await estado()
       for (const k of ['cobroAlVencer', 'pagoManual', 'botones', 'planDeLaTarjeta', 'subeA', 'mensajeDelCobro', 'cobroFallido'])
         expect(e).not.toHaveProperty(k)
-      expect(e).toEqual(await getPlanState(V, { skipPauseOffer: true, degradar: true }))
+      expect(e).toEqual(await getPlanState(V, { degradar: true }))
       expect(mockIntentos).not.toHaveBeenCalled()
       expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
     })
@@ -1316,7 +1291,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     const e = await estado()
     for (const k of ['cobroAlVencer', 'pagoManual', 'botones', 'planDeLaTarjeta', 'subeA', 'mensajeDelCobro', 'cobroFallido'])
       expect(e).not.toHaveProperty(k)
-    expect(e).toEqual(await getPlanState(V, { skipPauseOffer: true, degradar: true }))
+    expect(e).toEqual(await getPlanState(V, { degradar: true }))
     expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
   })
 
@@ -1333,7 +1308,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     for (const k of ['cobroAlVencer', 'pagoManual', 'botones', 'planDeLaTarjeta', 'subeA', 'mensajeDelCobro', 'cobroFallido'])
       expect(e).not.toHaveProperty(k)
     // B2-S2: sólo dice que es el clásico; lo demás, igual a develop.
-    expect(e).toEqual({ ...(await getPlanState(V, { skipPauseOffer: true, degradar: true })), modoDelPlan: 'CLASICO' })
+    expect(e).toEqual({ ...(await getPlanState(V, { degradar: true })), modoDelPlan: 'CLASICO' })
     expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
     expect(mockIntentos).not.toHaveBeenCalled()
   })
@@ -1367,7 +1342,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     expect(desconocido.modoDelPlan).toBe('DESCONOCIDO')
     expect(desconocido).not.toHaveProperty('botones')
     // Sólo quien pinta «Tu plan» lo pide.
-    expect(await getPlanState(V, { skipPauseOffer: true, degradar: true })).not.toHaveProperty('modoDelPlan')
+    expect(await getPlanState(V, { degradar: true })).not.toHaveProperty('modoDelPlan')
     mockListos = false
     expect(await estado()).not.toHaveProperty('modoDelPlan')
   })

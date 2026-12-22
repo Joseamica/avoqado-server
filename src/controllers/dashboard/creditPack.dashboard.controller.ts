@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import * as creditPackService from '../../services/dashboard/creditPack.dashboard.service'
 import { firmarFotoDelPaquete } from '../../services/shared/creditPacksOnPaidOrder'
+import { llaveDeLaPeticion } from '../../services/credits/llaveDelMovimiento'
 import { clasesQueNoAceptanPaquetes } from '../../services/credits/paqueteVendible'
 import { BadRequestError, ForbiddenError } from '../../errors/AppError'
 import { tienePermisoEnElVenue } from '../../middlewares/permissionFlag.middleware'
@@ -133,7 +134,7 @@ export async function redeemItem(req: Request, res: Response, next: NextFunction
     // Get staffVenueId for createdBy
     const staffVenueId = await getStaffVenueId(venueId, userId)
 
-    const result = await creditPackService.redeemItemManually(venueId, balanceId, staffVenueId, reason)
+    const result = await creditPackService.redeemItemManually(venueId, balanceId, staffVenueId, reason, llaveDeLaPeticion(req))
     res.json(result)
   } catch (error) {
     next(error)
@@ -149,7 +150,7 @@ export async function adjustBalance(req: Request, res: Response, next: NextFunct
 
     const staffVenueId = await getStaffVenueId(venueId, userId)
 
-    const result = await creditPackService.adjustItemBalance(venueId, balanceId, quantity, reason, staffVenueId)
+    const result = await creditPackService.adjustItemBalance(venueId, balanceId, quantity, reason, staffVenueId, llaveDeLaPeticion(req))
     res.json(result)
   } catch (error) {
     next(error)

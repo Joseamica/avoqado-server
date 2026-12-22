@@ -38,7 +38,6 @@ export const planStatus: DataCapability<Record<string, never>, PlanData> = {
       planesLibresPrendidos().then(async planesLibres => ({
         planesLibres,
         state: await getPlanState(scope.venueId, {
-          skipPauseOffer: true,
           stripeTimeoutMs: STRIPE_TIMEOUT_MS,
           degradar: true,
           // Apagado o con la v1, `undefined`: la lectura de hoy.
