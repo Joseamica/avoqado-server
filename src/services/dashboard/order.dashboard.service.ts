@@ -79,7 +79,8 @@ function flattenOrderModifiers(order: any): any {
           item.modifiers?.map((om: any) => ({
             id: om.modifier?.id || om.id,
             name: om.modifier?.name || om.name,
-            price: om.modifier?.price || om.price,
+            // Lo COBRADO (guardado en la línea), no el precio vivo del extra: pudo cambiar, o cobrarse el que vio el cliente.
+            price: om.price ?? om.modifier?.price,
           })) || [],
       })) || [],
   }
