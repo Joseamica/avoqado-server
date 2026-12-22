@@ -9,6 +9,7 @@
 import { randomUUID } from 'crypto'
 import type { Request, Response } from 'express'
 import prisma from '@/utils/prismaClient'
+import { splitOrder as separarEnElPos } from '@/controllers/mobile/order.mobile.controller'
 import { splitOrder } from '@/controllers/tpv/order-table.tpv.controller'
 import { addItemsToOrder } from '@/controllers/tpv/order.tpv.controller'
 import { processIntents, type SyncIntentInput } from '@/services/mobile/sync.mobile.service'
@@ -36,14 +37,11 @@ async function mesa() {
   return m
 }
 
-/** Una petición de la terminal por su controlador, como llega de la app. Devuelve el `data` de la respuesta. */
-async function comoLaTpv(
-  handler: (req: any, res: Response, next: (e?: unknown) => void) => Promise<void>,
-  m: Mesa,
-  orderId: string,
-  body: Record<string, unknown>,
-) {
-  let respuesta: { status?: number; json?: any } = {}
+type Ruta = (req: any, res: Response, next: (e?: any) => void) => Promise<unknown>
+
+/** Una petición por su controlador, como llega de la app. La TPV contesta el error ella misma; el POS lo pasa a `next`. */
+async function pedir(handler: Ruta, m: Mesa, orderId: string, body: Record<string, unknown>) {
+  let respuesta: { status: number; json?: any } = { status: 200 }
   const res = {
     status(status: number) {
       respuesta.status = status
@@ -55,8 +53,13 @@ async function comoLaTpv(
   }
   const req = { params: { venueId: m.venueId, orderId }, body, authContext: { userId: m.staffId } }
   await handler(req as unknown as Request, res as unknown as Response, e => {
-    throw e
+    respuesta = { status: e.statusCode, json: { code: e.code, message: e.message } }
   })
+  return respuesta
+}
+/** Una petición de la terminal que sale bien. Devuelve el `data` de la respuesta. */
+async function comoLaTpv(handler: Ruta, m: Mesa, orderId: string, body: Record<string, unknown>) {
+  const respuesta = await pedir(handler, m, orderId, body)
   expect(respuesta).toMatchObject({ status: 200, json: { success: true } })
   return respuesta.json.data
 }
@@ -173,6 +176,25 @@ describe('Las apps ya instaladas con «Separar cuenta»', () => {
       },
     ])
     expect(await usos(m)).toEqual({ cupon: 50, descuento: 11 })
+  })
+
+  it.each<[string, Ruta]>([
+    ['la TPV', splitOrder],
+    ['el POS sin recibo', separarEnElPos],
+  ])('%s: si uno de los productos elegidos ya se fue a otra cuenta, no se separa ninguno', async (_app, ruta) => {
+    const m = await mesa()
+    await comoLaTpv(splitOrder, m, m.orderId, { itemIds: [m.refresco] }) // otro mesero lo separa antes
+    const antes = await guardado(m)
+    expect(antes.map(c => c.cabecera[3])).toEqual([207.9, 39.6])
+
+    expect(await pedir(ruta, m, m.orderId, { itemIds: [m.refresco, m.pozole] })).toMatchObject({
+      status: 400,
+      json: {
+        code: 'SPLIT_ITEM_NOT_IN_SOURCE',
+        message: 'Uno de los productos ya no está en esta cuenta. Ábrela otra vez y elige de nuevo.',
+      },
+    })
+    expect(await guardado(m)).toEqual(antes)
   })
 
   it('ANDROID 2.22 con newLocalOrderId generado en la cola: una separación, los mismos importes', async () => {

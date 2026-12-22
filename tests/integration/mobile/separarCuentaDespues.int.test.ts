@@ -323,18 +323,19 @@ describe('Separar: lo que quedó de la revisión de la Task 3', () => {
     expect(await prisma.orderItem.count({ where: { orderId: m.orderId } })).toBe(3)
   })
 
-  it('la misma llave con un producto que no es de la cuenta (camino no estricto) repite la respuesta, sin 409', async () => {
+  it('un producto que no es de la cuenta se rechaza y no mueve nada; la misma llave con otros productos, 409', async () => {
     const m = await mesa4()
     const llave = `llave-${randomUUID()}`
-    const ajeno = cuid()
-    const pedido = [m.refresco, m.pozole, ajeno]
-    const primera = await splitOrderItems(m.venueId, m.orderId, pedido, m.staffId, { newLocalOrderId: llave })
-    const segunda = await splitOrderItems(m.venueId, m.orderId, pedido, m.staffId, { newLocalOrderId: llave })
-    expect(segunda).toEqual(primera)
+    const separar = (itemIds: string[]) => splitOrderItems(m.venueId, m.orderId, itemIds, m.staffId, { newLocalOrderId: llave })
+    await expect(separar([m.refresco, m.pozole, cuid()])).rejects.toMatchObject({ statusCode: 400, code: 'SPLIT_ITEM_NOT_IN_SOURCE' })
+    expect(await cuentasDeLaMesa(m.venueId, m.tableId)).toHaveLength(1)
+    expect(await prisma.orderItem.count({ where: { orderId: m.orderId } })).toBe(3)
+
+    await separar([m.refresco, m.pozole])
+    await expect(separar([m.refresco, m.pozole, m.tacos])).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'SEPARAR_LLAVE_CON_OTROS_PRODUCTOS',
+    })
     expect(await cuentasDeLaMesa(m.venueId, m.tableId)).toHaveLength(2)
-    // Un producto que SÍ es de la cuenta y no se separó sigue siendo otra separación.
-    await expect(
-      splitOrderItems(m.venueId, m.orderId, [m.refresco, m.pozole, m.tacos], m.staffId, { newLocalOrderId: llave }),
-    ).rejects.toMatchObject({ statusCode: 409, code: 'SEPARAR_LLAVE_CON_OTROS_PRODUCTOS' })
   })
 })

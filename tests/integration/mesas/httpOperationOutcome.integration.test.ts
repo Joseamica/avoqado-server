@@ -2303,7 +2303,6 @@ describe('Task7 complete native split receipts', () => {
         m.refs.orderId,
         m.payload.itemIds,
         i.actorId,
-        true,
       )
       return {
         response: {
@@ -2367,7 +2366,8 @@ describe('Task7 complete native split receipts', () => {
   }
   test.each(actions)('Task7 %s legacy HTTP has the exact original body and no receipt', async action => {
     const f = await splitFixture(action)
-    const inputBody = action === 'splitOrder' ? { itemIds: [f.itemIds[0], randomUUID()], ignored: true } : { ignored: true }
+    // Sin un id ajeno: antes se ignoraba y ahora rechaza la separación completa, venga por donde venga (hz:cf2c4372:D4).
+    const inputBody = action === 'splitOrder' ? { itemIds: [f.itemIds[0]], ignored: true } : { ignored: true }
     const r = await request(httpApp)
       .post(`/api/v1/mobile/venues/${venueId}${path(f.input)}`)
       .set('x-test-actor', authorId)

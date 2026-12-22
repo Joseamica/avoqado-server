@@ -5448,8 +5448,8 @@ export type OpcionesDeSeparar = {
   /** La cola sin red deja su huella en la misma transacción. */
   dejarHuella?: DejarHuella
   /**
-   * La cola sin red, con llave: todos los productos deben ser de la cuenta, su propia reserva no cuenta como «en curso» y un rechazo del
-   * negocio la cierra en la misma transacción (`conRechazoEnSuReserva`).
+   * La cola sin red, con llave: su propia reserva no cuenta como «en curso» y un rechazo del negocio la cierra en la misma transacción
+   * (`conRechazoEnSuReserva`).
    */
   cola?: { reserva: string; cerrarRechazo: CerrarRechazo }
 }
@@ -5474,7 +5474,6 @@ export async function splitOrderItemsInTransaction(
   orderId: string,
   itemIds: string[],
   staffId?: string,
-  strictItems = false,
   opciones: OpcionesDeSeparar = {},
 ): Promise<RespuestaDeSeparar & { repetida: boolean }> {
   if (!Array.isArray(itemIds) || itemIds.length === 0) {
@@ -5489,19 +5488,7 @@ export async function splitOrderItemsInTransaction(
     const desenlace = await desenlaceDeLaLlave(tx, venueId, llave, opciones.cola?.reserva)
     if (desenlace && 'aplicada' in desenlace) {
       const hecha = desenlace.aplicada
-      let pedidos = [...new Set(itemIds)].sort()
-      // Sin la regla estricta, lo que no era de la cuenta se ignoró al separar (`toMove`): al repetir se ignora igual. Un producto que
-      // hoy está en alguna de las dos cuentas y no se separó sí hace otra separación.
-      const extra = pedidos.filter(id => !hecha.movidos.includes(id))
-      if (!strictItems && extra.length > 0 && hecha.sourceOrderId === orderId) {
-        const deLasCuentas = await tx.orderItem.findMany({
-          where: { id: { in: extra }, orderId: { in: [hecha.sourceOrderId, hecha.newOrderId] } },
-          select: { id: true },
-          take: extra.length,
-        })
-        const siguen = new Set(deLasCuentas.map(r => r.id))
-        pedidos = pedidos.filter(id => hecha.movidos.includes(id) || siguen.has(id))
-      }
+      const pedidos = [...new Set(itemIds)].sort()
       if (hecha.sourceOrderId !== orderId || pedidos.join('\u0000') !== hecha.movidos.join('\u0000')) {
         throw llaveConOtrosProductos(hecha.newOrderId)
       }
@@ -5645,16 +5632,16 @@ export async function splitOrderItemsInTransaction(
     throw new BadRequestError('Quita los cobros por servicio antes de separar la cuenta.')
   }
 
+  // Todo o nada, venga por donde venga: si otro aparato ya se llevó uno de los elegidos, no se separa ninguno.
   const sourceItemIds = new Set(source.items.map(i => i.id))
-  if (strictItems) {
-    if (new Set(itemIds).size !== itemIds.length)
-      throw new BadRequestError('No repitas productos al separar la cuenta', 'SPLIT_DUPLICATE_ITEM_IDS')
-    if (itemIds.some(id => !sourceItemIds.has(id)))
-      throw new BadRequestError('Todos los productos deben pertenecer a esta cuenta', 'SPLIT_ITEM_NOT_IN_SOURCE')
-  }
-  const toMove = itemIds.filter(id => sourceItemIds.has(id))
-  if (toMove.length === 0) throw new BadRequestError('Los productos no pertenecen a esta cuenta')
-  if (toMove.length >= sourceItemIds.size) {
+  const movingSet = new Set(itemIds)
+  if (movingSet.size !== itemIds.length) throw new BadRequestError('No repitas productos al separar la cuenta', 'SPLIT_DUPLICATE_ITEM_IDS')
+  if (itemIds.some(id => !sourceItemIds.has(id)))
+    throw new BadRequestError(
+      'Uno de los productos ya no está en esta cuenta. Ábrela otra vez y elige de nuevo.',
+      'SPLIT_ITEM_NOT_IN_SOURCE',
+    )
+  if (movingSet.size >= sourceItemIds.size) {
     throw new BadRequestError('Debe quedar al menos un producto en la cuenta original')
   }
 
@@ -5662,7 +5649,6 @@ export async function splitOrderItemsInTransaction(
   // sólo el refresco de un combo dejaría la instancia (OrderPromotion) en el
   // origen mientras sus líneas viven en dos cheques — cada uno vería un
   // subconjunto "completo" y el guard de reembolso dejaría de proteger.
-  const movingSet = new Set(toMove)
   const promoLineCount = new Map<string, { total: number; moving: number }>()
   for (const item of source.items) {
     if (!item.orderPromotionId) continue
@@ -5720,7 +5706,7 @@ export async function splitOrderItemsInTransaction(
   })
 
   await tx.orderItem.updateMany({
-    where: { id: { in: toMove }, orderId: source.id },
+    where: { id: { in: itemIds }, orderId: source.id },
     data: { orderId: created.id },
   })
   await vincularAlDuenoDelFiado(tx, source)
@@ -5820,10 +5806,10 @@ export async function splitOrderItemsInTransaction(
   const respuesta: RespuestaDeSeparar = {
     source: { id: source.id, orderNumber: source.orderNumber },
     newOrder: created,
-    movedCount: toMove.length,
+    movedCount: itemIds.length,
     sourceTotals: { total: src.total, version: src.version },
     newTotals: { total: dst.total, version: dst.version },
-    movedItemIds: toMove,
+    movedItemIds: itemIds,
     movedPromotionIds,
   }
   // (7) Un desenlace por llave, con lo de antes (para «Deshacer») y la huella de cada cuenta justo después.
@@ -5892,7 +5878,7 @@ export async function splitOrderItems(
   const { cola, newLocalOrderId: llave } = opciones
   const fin = await withDeadlockRetry(
     async tx => {
-      const separar = () => splitOrderItemsInTransaction(tx, venueId, orderId, itemIds, staffId, cola !== undefined, opciones)
+      const separar = () => splitOrderItemsInTransaction(tx, venueId, orderId, itemIds, staffId, opciones)
       return cola && llave
         ? conRechazoEnSuReserva(tx, { venueId, llave, cerrarRechazo: cola.cerrarRechazo }, separar)
         : { hecha: await separar() }

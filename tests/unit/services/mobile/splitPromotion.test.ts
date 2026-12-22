@@ -105,13 +105,13 @@ describe('splitOrderItems — una promoción se mueve completa o no se mueve', (
   })
 })
 
-// The public wrapper deliberately keeps legacy filtering when no HTTP token is used.
-it('legacy mixed IDs still move only its valid selection', async () => {
+it('un producto que no es de la cuenta: no se separa ninguno', async () => {
   prismaMock.order.findFirst.mockResolvedValue(fuente([{ id: 'i1' }, { id: 'i2' }, { id: 'i3' }]))
-  const result = await splitOrderItems('venue-1', 'order-1', ['i1', 'foreign'])
-  expect(prismaMock.orderItem.updateMany).toHaveBeenCalledWith({
-    where: { id: { in: ['i1'] }, orderId: 'order-1' },
-    data: { orderId: 'order-2' },
+  await expect(splitOrderItems('venue-1', 'order-1', ['i1', 'ajeno'])).rejects.toMatchObject({
+    statusCode: 400,
+    code: 'SPLIT_ITEM_NOT_IN_SOURCE',
   })
-  expect(Object.keys(result).sort()).toEqual(['created', 'source'])
+  expect(prismaMock.order.create).not.toHaveBeenCalled()
+  expect(prismaMock.orderItem.updateMany).not.toHaveBeenCalled()
+  expect(prismaMock.separacionDeCuenta.create).not.toHaveBeenCalled()
 })

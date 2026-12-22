@@ -445,4 +445,29 @@ describe('Separar cuenta con descuento de cuenta y servicio, una sola operación
     const totales = await Promise.all(cuentas.map(c => dinero(c.id)))
     expect(totales.reduce((s, t) => s + Number(t.total), 0)).toBeCloseTo(247.5, 2)
   })
+
+  it('dos aparatos a la vez con un producto en común: uno separa todo lo suyo y el otro, nada', async () => {
+    const m = await mesa4()
+    const cafe = await renglon(m.orderId, 'Café', 50, 0, 4)
+    expect((await recalcular(m.orderId)).total).toBe(297)
+    const pedidos = [
+      { itemIds: [m.refresco, m.pozole], opciones: { newLocalOrderId: `a-${randomUUID()}` } }, // el POS
+      { itemIds: [m.refresco, cafe], opciones: {} }, // la terminal, sin llave
+    ]
+    const separar = (p: (typeof pedidos)[number]) => splitOrderItems(m.venueId, m.orderId, p.itemIds, m.staffId, p.opciones)
+    const resultados = await Promise.allSettled(pedidos.map(separar))
+    const gana = resultados.findIndex(r => r.status === 'fulfilled')
+    expect(resultados[1 - gana].status).toBe('rejected') // casi siempre 503: la mesa cambió mientras esperaba el candado
+    // Vuelve a intentarlo: tampoco se lleva lo que quedó de lo suyo.
+    await expect(separar(pedidos[1 - gana])).rejects.toMatchObject({ statusCode: 400, code: 'SPLIT_ITEM_NOT_IN_SOURCE' })
+
+    const cuentas = await cuentasDeLaMesa(m.venueId, m.tableId)
+    expect(cuentas).toHaveLength(2)
+    const nueva = cuentas.find(c => c.id !== m.orderId)!.id
+    const separados = await prisma.orderItem.findMany({ where: { orderId: nueva }, select: { id: true }, take: 10 })
+    expect(separados.map(r => r.id).sort()).toEqual([...pedidos[gana].itemIds].sort())
+    expect(await prisma.orderItem.count({ where: { orderId: m.orderId } })).toBe(2)
+    const totales = await Promise.all(cuentas.map(c => dinero(c.id)))
+    expect(totales.reduce((s, t) => s + Number(t.total), 0)).toBeCloseTo(297, 2)
+  })
 })

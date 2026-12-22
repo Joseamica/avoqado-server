@@ -241,20 +241,12 @@ export async function hastaQueAlguienEspere() {
   throw new Error('nadie se detuvo en un candado')
 }
 /** La llamada directa que ya separó dentro de su transacción y se detiene antes de confirmarla. */
-export function directaLenta(m: Awaited<ReturnType<typeof mesa4>>, opciones: Parameters<typeof splitOrderItemsInTransaction>[6] = {}) {
+export function directaLenta(m: Awaited<ReturnType<typeof mesa4>>, opciones: Parameters<typeof splitOrderItemsInTransaction>[5] = {}) {
   const { espera: adentro, seguir: avisar } = pausa()
   const { espera, seguir } = pausa()
   const directa = prisma.$transaction(
     async tx => {
-      const r = await splitOrderItemsInTransaction(
-        tx as TxConReintento,
-        m.venueId,
-        m.orderId,
-        [m.refresco, m.pozole],
-        m.staffId,
-        false,
-        opciones,
-      )
+      const r = await splitOrderItemsInTransaction(tx as TxConReintento, m.venueId, m.orderId, [m.refresco, m.pozole], m.staffId, opciones)
       avisar()
       await espera
       return r
