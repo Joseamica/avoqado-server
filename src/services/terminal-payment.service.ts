@@ -2462,8 +2462,8 @@ class TerminalPaymentService {
                 // 🔴 Cobro simple · S1: sin acuse en 5 s (o acuse que no acepta) ⇒ «sin respuesta» (`ACK_TIMEOUT`): se le manda el
                 // cancel a la terminal y a los 10 s queda «no cobrado · el cobro no llegó a la terminal». El POS SIGUE esperando en
                 // el long-poll (lo despierta el cierre con un 422 `failed`), en vez del 504 de antes que lo dejaba «sin confirmar».
-                // hz:a001a134:D14: sólo si nadie acusó y éste sigue siendo el ÚLTIMO envío. Socket.IO vence este acuse aunque la conexión
-                // ya haya muerto; si la terminal volvió por otra, decide el acuse de su reentrega (y si no hay, el vigía a los 30 s).
+                // hz:a001a134:D14: sólo si nadie acusó y éste sigue siendo el ÚLTIMO envío registrado. Socket.IO vence este acuse aunque la
+                // conexión ya haya muerto; si después se le reentregó por otra, decide el acuse de esa reentrega.
                 void this.entrarSinRespuestaYProgramar(requestId, venueId, 'ACK_TIMEOUT', {
                   terminalId,
                   failureCode: error ? 'ACK_TIMEOUT' : 'ACK_REJECTED',
@@ -8587,12 +8587,6 @@ class TerminalPaymentService {
       ultimoEnvioPor?: string
     } = {},
   ): Promise<boolean> {
-    // hz:a001a134:D14: la terminal ya volvió por otra conexión y su reentrega puede no estar grabada todavía: no decide el silencio
-    // de la conexión anterior, sino el acuse de esa reentrega (o el vigía).
-    if (opciones.ultimoEnvioPor && opciones.terminalId) {
-      const enLinea = terminalRegistry.getTerminal(opciones.terminalId)?.socketId
-      if (enLinea && enLinea !== opciones.ultimoEnvioPor) return false
-    }
     const entro = await entrarSinRespuesta(prisma, {
       requestId,
       venueId,

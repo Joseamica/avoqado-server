@@ -790,8 +790,8 @@ describe('hz:a001a134:D14 · el silencio de un envío sólo habla de ESE envío'
   /** Una conexión falsa: guarda los acuses de los cobros que recibe y la prueba decide cuándo contestan o vencen. */
   type Conexion = { id: string; emit: jest.Mock; acuses: Acuse[] }
   let conexiones: Map<string, { emit: jest.Mock; timeout: () => { emit: jest.Mock } }>
-  /** La conexión que tiene el registro de terminales; `undefined` = la terminal está caída. */
-  let enLinea: string | undefined
+  /** La conexión que tiene el registro de terminales. */
+  let enLinea: string
   /** La única puerta de «sin respuesta»: esperar a que termine es esperar a la decisión, entrara o no. */
   let puerta: jest.SpyInstance
   let puertaReal: (...args: unknown[]) => Promise<boolean>
@@ -801,20 +801,16 @@ describe('hz:a001a134:D14 · el silencio de un envío sólo habla de ESE envío'
     conexiones = new Map()
     enLinea = 'conexion-A'
     ;(socketManager.getServer as jest.Mock).mockReturnValue({ sockets: { sockets: conexiones }, to: () => ({ emit: cancelEmit }) })
-    ;(terminalRegistry.getTerminal as jest.Mock).mockImplementation((terminalId: string) =>
-      enLinea
-        ? {
-            terminalId,
-            venueId: f.venueId,
-            socketId: enLinea,
-            identityVerified: true,
-            terminalPaymentAckVersion: 1,
-            terminalPaymentCancelDispositionVersion: 2,
-            terminalPaymentProbeVersion: 1,
-            terminalPaymentExecutionVersion: 1,
-          }
-        : undefined,
-    )
+    ;(terminalRegistry.getTerminal as jest.Mock).mockImplementation((terminalId: string) => ({
+      terminalId,
+      venueId: f.venueId,
+      socketId: enLinea,
+      identityVerified: true,
+      terminalPaymentAckVersion: 1,
+      terminalPaymentCancelDispositionVersion: 2,
+      terminalPaymentProbeVersion: 1,
+      terminalPaymentExecutionVersion: 1,
+    }))
     puertaReal = svc.entrarSinRespuestaYProgramar.bind(svc)
     puerta = jest.spyOn(svc, 'entrarSinRespuestaYProgramar')
     espias = [puerta]
@@ -923,27 +919,14 @@ describe('hz:a001a134:D14 · el silencio de un envío sólo habla de ESE envío'
     await acusar(b.acuses[0], pos.requestId)
   })
 
-  it('2 · …y si la terminal se volvió a caer después de esa reentrega, tampoco decide el viejo: decide el último acuse', async () => {
+  it('3 · …y si la nueva tampoco acusa, ésa sí decide: entra a «sin respuesta» y a los 10 s queda «no cobrado»', async () => {
     const a = conectar('conexion-A')
     const pos = mandarCobro()
     await hasta(() => a.acuses.length === 1)
     const b = await reconectar('conexion-B')
-    enLinea = undefined
     vencer(a.acuses[0])
     await decisiones(1)
     await sigueVivo(pos.requestId, 'PENDING')
-    vencer(b.acuses[0])
-    await decisiones(2)
-    expect(await fila(pos.requestId)).toMatchObject({ status: 'UNKNOWN', failureCode: 'ACK_TIMEOUT' })
-  })
-
-  it('3 · (control) …y si la nueva tampoco acusa, entra a «sin respuesta» y a los 10 s queda «no cobrado»', async () => {
-    const a = conectar('conexion-A')
-    const pos = mandarCobro()
-    await hasta(() => a.acuses.length === 1)
-    const b = await reconectar('conexion-B')
-    vencer(a.acuses[0])
-    await decisiones(1)
     vencer(b.acuses[0])
     await decisiones(2)
     expect(await fila(pos.requestId)).toMatchObject({ status: 'UNKNOWN', failureCode: 'ACK_TIMEOUT' })
@@ -960,20 +943,6 @@ describe('hz:a001a134:D14 · el silencio de un envío sólo habla de ESE envío'
     await decisiones(1)
     await sigueVivo(s.requestId, 'PENDING')
     await acusar(c.acuses[0], s.requestId)
-  })
-
-  it('4 · …ni cuando la terminal se volvió a caer; y si el último tampoco acusa, ése sí decide', async () => {
-    const s = await f.solicitud({ status: 'PENDING', acknowledgedAt: null, ...entregada(hace(3_000)) })
-    const b = await reconectar('conexion-B')
-    const c = await reconectar('conexion-C')
-    enLinea = undefined
-    vencer(b.acuses[0])
-    await decisiones(1)
-    await sigueVivo(s.requestId, 'PENDING')
-    enLinea = c.id
-    vencer(c.acuses[0])
-    await decisiones(2)
-    expect(await fila(s.requestId)).toMatchObject({ status: 'UNKNOWN', failureCode: 'ACK_TIMEOUT' })
   })
 
   /** Las tres formas de «no se pudo entregar» del primer envío, sin que el cobro saliera por esa conexión. */
@@ -1065,21 +1034,7 @@ describe('hz:a001a134:D14 · el silencio de un envío sólo habla de ESE envío'
     await sigueVivo(s.requestId, 'SENT')
   })
 
-  it('8 · la terminal ya volvió por B pero su reentrega todavía no se graba cuando vence el acuse de A: no decide ni sale el cancel', async () => {
-    const a = conectar('conexion-A')
-    const pos = mandarCobro()
-    await hasta(() => a.acuses.length === 1)
-    // Registrada en B; el servidor todavía va en la sonda o en la consulta de lo que tiene en vuelo.
-    const b = conectar('conexion-B')
-    vencer(a.acuses[0])
-    await decisiones(1)
-    await sigueVivo(pos.requestId, 'PENDING')
-    expect(pos.contestado).toBe(false)
-    await terminalPaymentService.replayPendingForTerminal(f.serial, f.venueId, b.id)
-    await acusar(b.acuses[0], pos.requestId)
-  })
-
-  it('9 · la reentrega se adelantó al primer envío y ya acusó: el acuse vencido del primero no lo tumba aunque la terminal se haya vuelto a caer', async () => {
+  it('8 · la reentrega se adelantó al primer envío y ya acusó: el acuse vencido del primero no lo tumba', async () => {
     const a = conectar('conexion-A')
     const entregar = svc.entregarBajoCandado.bind(svc)
     espias.push(
@@ -1091,9 +1046,19 @@ describe('hz:a001a134:D14 · el silencio de un envío sólo habla de ESE envío'
     )
     const pos = mandarCobro()
     await hasta(() => a.acuses.length === 1)
-    enLinea = undefined
     vencer(a.acuses[0])
     await decisiones(1)
     await sigueVivo(pos.requestId, 'SENT')
+  })
+
+  it('9 · (control) la terminal quedó en línea por B pero el único envío salió por A: al vencer A sí entra, sin esperar al vigía', async () => {
+    const a = conectar('conexion-A')
+    const pos = mandarCobro()
+    await hasta(() => a.acuses.length === 1)
+    // B se registró antes de que existiera la fila: su reentrega no encontró nada que mandar.
+    conectar('conexion-B')
+    vencer(a.acuses[0])
+    await decisiones(1)
+    expect(await fila(pos.requestId)).toMatchObject({ status: 'UNKNOWN', failureCode: 'ACK_TIMEOUT', deliveryAttempts: 1 })
   })
 })
