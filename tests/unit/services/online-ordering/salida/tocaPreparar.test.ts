@@ -6,7 +6,7 @@ jest.mock('@/config/logger', () => ({
 
 import type { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
-import { esperasDeSalida, tocaPreparar } from '@/services/online-ordering/salida/tocaPreparar'
+import { esperasDeSalida, textoParaLaBarra, tocaPreparar, type AvisoDeSalida } from '@/services/online-ordering/salida/tocaPreparar'
 
 const TZ = 'America/Mexico_City'
 /** Martes 22-dic-2026 a esa hora en la Ciudad de México; `dia` 23 = miércoles. */
@@ -14,9 +14,6 @@ const a = (hora: string, dia = 22) => new Date(`2026-12-${dia}T${hora}:00-06:00`
 const semana = (dia: unknown) =>
   Object.fromEntries(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(d => [d, dia]))
 const barra = (open: string, close: string) => semana({ enabled: true, ranges: [{ open, close }] })
-const CANCELADA = 'Clase cancelada: confirma antes de preparar'
-const BARRA_CERRADA = 'Su clase termina con la barra cerrada: confirma antes de preparar'
-const DEVOLUCION = 'Tiene devolución: revisa qué se prepara'
 
 /** Lo que la base contesta de su clase: en pie, de 8:00 a 9:00, con la barra de 7:00 a 21:00 y 15 min de preparación. */
 const clase = (extra: Record<string, unknown> = {}) => ({
@@ -45,54 +42,64 @@ const de = (empieza: string, salida: string) => ({ empieza: a(empieza), salida: 
 describe('esperasDeSalida', () => {
   beforeEach(() => jest.clearAllMocks())
 
-  it.each<[string, Record<string, unknown>, Date, string | null]>([
-    ['en pie: su salida menos lo que tarda', {}, a('08:45'), null],
-    ['tarda 90 en una clase de 60: nunca antes de que empiece', { prepMinutes: 90 }, a('08:00'), null],
+  it.each<[string, Record<string, unknown>, Date, AvisoDeSalida[]]>([
+    ['en pie: su salida menos lo que tarda', {}, a('08:45'), []],
+    ['tarda 90 en una clase de 60: nunca antes de que empiece', { prepMinutes: 90 }, a('08:00'), []],
     [
       'la barra cierra justo a su salida: a su hora',
       { ...de('19:00', '20:00'), hours: barra('07:00', '20:00') },
       a('19:45'),
-      BARRA_CERRADA,
+      ['BARRA_CERRADA'],
     ],
-    ['sale 20 min antes del cierre: a su hora', de('19:40', '20:40'), a('20:25'), null],
-    ['la barra abre a media clase: a su hora', { ...de('07:00', '08:00'), hours: barra('07:30', '21:00') }, a('07:45'), null],
-    ['la barra abre justo a su salida: al abrir', { hours: barra('09:00', '21:00') }, a('09:00'), null],
+    ['sale 20 min antes del cierre: a su hora', de('19:40', '20:40'), a('20:25'), []],
+    ['la barra abre a media clase: a su hora', { ...de('07:00', '08:00'), hours: barra('07:30', '21:00') }, a('07:45'), []],
+    ['la barra abre justo a su salida: al abrir', { hours: barra('09:00', '21:00') }, a('09:00'), []],
     [
       'la barra abre después: al abrir, no a su salida',
       { ...de('06:00', '07:00'), hours: barra('10:00', '21:00') },
       a('10:00'),
-      BARRA_CERRADA,
+      ['BARRA_CERRADA'],
     ],
-    ['la barra ya cerró, y pagó un día antes: al abrir el día siguiente a su clase', de('22:00', '23:00'), a('07:00', 23), BARRA_CERRADA],
+    [
+      'la barra ya cerró, y pagó un día antes: al abrir el día siguiente a su clase',
+      de('22:00', '23:00'),
+      a('07:00', 23),
+      ['BARRA_CERRADA'],
+    ],
     [
       'la barra no abre en 7 días: su salida, nunca sin fecha',
       { hours: semana({ enabled: false, ranges: [] }) },
       a('09:00'),
-      BARRA_CERRADA,
+      ['BARRA_CERRADA'],
     ],
-    ['cancelada: la hora que tenía', { enPie: false }, a('08:45'), CANCELADA],
-    ['cancelada, con la barra cerrada a la hora que tenía: al abrir', { ...de('22:00', '23:00'), enPie: false }, a('07:00', 23), CANCELADA],
-  ])('%s', async (_caso, c, sale, aviso) => {
+    ['cancelada: la hora que tenía', { enPie: false }, a('08:45'), ['CLASE_CANCELADA']],
+    [
+      'cancelada, con la barra cerrada a la hora que tenía: al abrir',
+      { ...de('22:00', '23:00'), enPie: false },
+      a('07:00', 23),
+      ['CLASE_CANCELADA'],
+    ],
+  ])('%s', async (_caso, c, sale, avisos) => {
     const e = await espera(c)
-    expect(e).toMatchObject({ sale, aviso, devuelta: false, hoy: { clase: 'Yoga', salida: c.salida ?? a('09:00') } })
+    expect(e).toMatchObject({ sale, avisos, devuelta: false, hoy: { clase: 'Yoga', salida: c.salida ?? a('09:00') } })
     // Un día antes a mediodía, con la barra abierta: ninguna se adelanta.
     expect(tocaPreparar(e, a('12:00', 21))).toBe(false)
     expect(logger.error).not.toHaveBeenCalled()
   })
 
-  it.each<[string, Record<string, unknown>, string | null]>([
-    ['la zona no sirve', { timezone: 'Marte/Olimpo' }, null],
-    ['la zona no sirve y está cancelada', { timezone: 'Marte/Olimpo', enPie: false }, CANCELADA],
-    ['no hay horario', { hours: null }, null],
-    ['el horario está roto', { hours: semana({ enabled: true, ranges: [{ open: 'x', close: '21:00' }] }) }, null],
-  ])('%s: su salida menos lo que tarda, y se registra', async (_caso, c, aviso) => {
-    expect(await espera(c)).toMatchObject({ sale: a('08:45'), aviso, hoy: { empieza: a('08:00'), salida: a('09:00') } })
+  it.each<[string, Record<string, unknown>, AvisoDeSalida[]]>([
+    ['la zona no sirve', { timezone: 'Marte/Olimpo' }, []],
+    ['la zona no sirve y está cancelada', { timezone: 'Marte/Olimpo', enPie: false }, ['CLASE_CANCELADA']],
+    ['no hay horario', { hours: null }, []],
+    ['el horario está roto', { hours: semana({ enabled: true, ranges: [{ open: 'x', close: '21:00' }] }) }, []],
+  ])('%s: su salida menos lo que tarda, y se registra', async (_caso, c, avisos) => {
+    expect(await espera(c)).toMatchObject({ sale: a('08:45'), avisos, hoy: { empieza: a('08:00'), salida: a('09:00') } })
     expect(logger.error).toHaveBeenCalledTimes(1)
   })
 
   it('la reserva ya no existe: toca ya', async () => {
     const e = (await esperasDeSalida(base([]).db, [fila()])).get('f1')!
-    expect(e).toEqual({ sale: null, hoy: undefined, aviso: null, devuelta: false })
+    expect(e).toEqual({ sale: null, hoy: undefined, avisos: [], devuelta: false })
     expect(tocaPreparar(e, a('07:55'))).toBe(true)
   })
 
@@ -101,12 +108,18 @@ describe('esperasDeSalida', () => {
     expect([new Date(a('08:45').getTime() - 1000), a('08:45'), a('09:20')].map(t => tocaPreparar(e, t))).toEqual([false, true, true])
   })
 
-  it.each<[string, Record<string, unknown>, Record<string, unknown>, string | null]>([
-    ['devolución en parte', {}, { conDevolucion: true }, DEVOLUCION],
-    ['devuelta completa: ya no se prepara, sin aviso', {}, { conDevolucion: true, devuelta: true }, null],
-    ['cancelada y con devolución: los dos', { enPie: false }, { conDevolucion: true }, `${CANCELADA} · ${DEVOLUCION}`],
-  ])('aviso · %s', async (_caso, c, v, aviso) => {
-    expect(await espera(c, v)).toMatchObject({ sale: a('08:45'), aviso, devuelta: v.devuelta ?? false })
+  it.each<[string, Record<string, unknown>, Record<string, unknown>, AvisoDeSalida[]]>([
+    ['devolución en parte', {}, { conDevolucion: true }, ['CON_DEVOLUCION']],
+    ['devuelta completa: ya no se prepara, nada que revisar', {}, { conDevolucion: true, devuelta: true }, []],
+    ['cancelada y devuelta completa: tampoco', { enPie: false }, { conDevolucion: true, devuelta: true }, []],
+    [
+      'cancelada y con devolución: los dos, primero su clase',
+      { enPie: false },
+      { conDevolucion: true },
+      ['CLASE_CANCELADA', 'CON_DEVOLUCION'],
+    ],
+  ])('avisos · %s', async (_caso, c, v, avisos) => {
+    expect(await espera(c, v)).toMatchObject({ sale: a('08:45'), avisos, devuelta: v.devuelta ?? false })
   })
 
   it('dos negocios en la misma página: cada uno con su zona y su preparación, en dos lecturas', async () => {
@@ -120,8 +133,8 @@ describe('esperasDeSalida', () => {
     )
     const esperas = await esperasDeSalida(db, [fila(1), fila(2)])
     expect(Object.fromEntries(esperas)).toMatchObject({
-      f1: { sale: a('20:45'), aviso: BARRA_CERRADA },
-      f2: { sale: a('20:55'), aviso: DEVOLUCION },
+      f1: { sale: a('20:45'), avisos: ['BARRA_CERRADA'] },
+      f2: { sale: a('20:55'), avisos: ['CON_DEVOLUCION'] },
     })
     expect($queryRaw).toHaveBeenCalledTimes(2)
   })
@@ -143,3 +156,13 @@ describe('esperasDeSalida', () => {
     expect($queryRaw).not.toHaveBeenCalled()
   })
 })
+
+it.each<[string, AvisoDeSalida[], string | null]>([
+  ['uno solo', ['BARRA_CERRADA'], 'Su clase termina con la barra cerrada: confirma antes de preparar'],
+  [
+    'dos juntos',
+    ['CLASE_CANCELADA', 'CON_DEVOLUCION'],
+    'Clase cancelada: confirma antes de preparar · Tiene devolución: revisa qué se prepara',
+  ],
+  ['ninguno', [], null],
+])('textoParaLaBarra · %s', (_caso, avisos, texto) => expect(textoParaLaBarra(avisos)).toBe(texto))

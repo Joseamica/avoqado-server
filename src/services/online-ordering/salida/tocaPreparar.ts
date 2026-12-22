@@ -5,17 +5,25 @@ import { ventaDevuelta } from './lugarEnLaBarra'
 import { clasesDeSalida, plazoDe, type ClaseDeSalida, type PlazosDeSalida } from './proyeccion'
 import { ventanaDeSalida } from './ventanaDeSalida'
 
-/** Lo que lee la barra junto a lo que sale con algo por revisar. */
-const AVISO_CANCELADA = 'Clase cancelada: confirma antes de preparar'
-const AVISO_BARRA_CERRADA = 'Su clase termina con la barra cerrada: confirma antes de preparar'
-const AVISO_DEVOLUCION = 'Tiene devolución: revisa qué se prepara'
+/** Lo que hay que revisar antes de prepararlo. Viaja como dato porque la barra y la clienta leen textos distintos. */
+export type AvisoDeSalida = 'CLASE_CANCELADA' | 'BARRA_CERRADA' | 'CON_DEVOLUCION'
+
+const PARA_LA_BARRA: Record<AvisoDeSalida, string> = {
+  CLASE_CANCELADA: 'Clase cancelada: confirma antes de preparar',
+  BARRA_CERRADA: 'Su clase termina con la barra cerrada: confirma antes de preparar',
+  CON_DEVOLUCION: 'Tiene devolución: revisa qué se prepara',
+}
+
+/** Lo que leen la caja, el papel y la pantalla de cocina; `null` si no hay nada que revisar. A la clienta no se le manda. */
+export const textoParaLaBarra = (avisos: AvisoDeSalida[]): string | null => avisos.map(a => PARA_LA_BARRA[a]).join(' · ') || null
 
 export interface EsperaDeSalida {
   /** A qué hora sale a la cocina; `null` sólo si la reserva ya no existe: toca ya. */
   sale: Date | null
   /** Su clase de hoy; cancelada, con la hora que tenía. `undefined` sólo si la reserva ya no existe. */
   hoy: PlazosDeSalida | undefined
-  aviso: string | null
+  /** Primero el de su clase (cancelada o, si sigue en pie, barra cerrada) y luego el de la devolución; vacío si no hay nada que revisar. */
+  avisos: AvisoDeSalida[]
   /** La venta se devolvió completa: ya no se prepara. */
   devuelta: boolean
 }
@@ -23,7 +31,7 @@ export interface EsperaDeSalida {
 export const tocaPreparar = (e: EsperaDeSalida, ahora: Date): boolean => !e.sale || e.sale <= ahora
 
 /**
- * Shake al salir (hz:a5bfc2b4:D1): a qué hora sale a la cocina cada pedido ya pagado, y con qué aviso. La hora no depende de cuándo se
+ * Shake al salir (hz:a5bfc2b4:D1): a qué hora sale a la cocina cada pedido ya pagado, y con qué avisos. La hora no depende de cuándo se
  * pregunte: si dependiera, con la barra abierta en ese momento saldría horas antes de su clase. Dos lecturas por página, de uno o de varios
  * negocios, y sólo lee. Lo ya pagado nunca se queda sin hora: lo que no se entiende sale a la de su clase, y si falla la base, truena
  * (quien llama reintenta). Lo que no es de salida no está en el mapa.
@@ -39,25 +47,25 @@ export async function esperasDeSalida(
   return new Map(
     deSalida.map(f => {
       const [clase, venta] = [clases.get(f.id), ventas.get(f.orderId)]
-      const { aviso, ...hora } = clase ? horaDeSalir(clase, f.venueId) : { sale: null, hoy: undefined, aviso: null }
+      const deSuClase = clase ? horaDeSalir(clase, f.venueId) : { sale: null, hoy: undefined, avisos: [] }
       const devuelta = venta?.devuelta ?? false
+      const deLaVenta: AvisoDeSalida[] = venta?.conDevolucion ? ['CON_DEVOLUCION'] : []
       // Devuelta completa ya no se prepara: no hay nada que revisar.
-      const avisos = [aviso, venta?.conDevolucion && !devuelta ? AVISO_DEVOLUCION : null].filter(Boolean)
-      return [f.id, { ...hora, aviso: avisos.join(' · ') || null, devuelta }]
+      return [f.id, { ...deSuClase, avisos: devuelta ? [] : [...deSuClase.avisos, ...deLaVenta], devuelta }]
     }),
   )
 }
 
 /** Su salida menos lo que tarda, nunca antes de que empiece la clase; con la barra cerrada a esa hora, cuando abra, aunque ella ya se haya ido. */
-function horaDeSalir(c: ClaseDeSalida, venueId: string): Pick<EsperaDeSalida, 'sale' | 'hoy' | 'aviso'> {
+function horaDeSalir(c: ClaseDeSalida, venueId: string): Pick<EsperaDeSalida, 'sale' | 'hoy' | 'avisos'> {
   const quiere = new Date(Math.max(c.salida.getTime() - c.prepMinutes * 60_000, c.empieza.getTime()))
-  const cancelada = c.enPie ? null : AVISO_CANCELADA
+  const cancelada: AvisoDeSalida[] = c.enPie ? [] : ['CLASE_CANCELADA']
   try {
     if (!isValidOrderingHours(c.hours)) throw new Error('El horario de la tienda no se puede leer')
     // Si no abre en 7 días, a su salida: tarde o temprano sale.
     const sale = closesAt(c.hours, quiere, c.timezone) ? quiere : (proximaApertura(c.hours, quiere, c.timezone) ?? c.salida)
-    const cerrada = closesAt(c.hours, c.salida, c.timezone) ? null : AVISO_BARRA_CERRADA
-    return { sale, hoy: plazoDe(c, ventanaDeSalida(c)), aviso: cancelada ?? cerrada }
+    const cerrada = c.enPie && !closesAt(c.hours, c.salida, c.timezone)
+    return { sale, hoy: plazoDe(c, ventanaDeSalida(c)), avisos: cerrada ? ['BARRA_CERRADA'] : cancelada }
   } catch (error) {
     logger.error('[OnlineOrdering] horario o zona ilegibles: el pedido de salida sale a la hora de su clase', {
       id: c.id,
@@ -65,7 +73,7 @@ function horaDeSalir(c: ClaseDeSalida, venueId: string): Pick<EsperaDeSalida, 's
       timezone: c.timezone,
       error: error instanceof Error ? error.message : String(error),
     })
-    return { sale: quiere, hoy: plazoDe(c, null), aviso: cancelada }
+    return { sale: quiere, hoy: plazoDe(c, null), avisos: cancelada }
   }
 }
 
