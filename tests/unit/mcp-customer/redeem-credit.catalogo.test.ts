@@ -49,10 +49,10 @@ const mockUltimo = jest.fn(
   async () =>
     ultimo && {
       id: ultimo,
-      creditItemBalanceId: 'A',
+      creditItemBalance: { id: 'A' },
+      reservation: null,
       quantity: -1,
       createdAt: new Date('2026-12-22T15:55:00Z'),
-      venue: { timezone: 'America/Mexico_City' },
       createdBy: { staff: { firstName: 'Lupita', lastName: null } },
     },
 )
@@ -76,9 +76,12 @@ jest.mock('@/utils/prismaClient', () => ({
       findMany: (a: unknown) => mockBuscar(a),
       findUniqueOrThrow: async ({ where }: any) => ({ remainingQuantity: saldos.find(s => s.id === where.id)!.quedan }),
     },
-    creditTransaction: { findUnique: (a: unknown) => mockGuardado(a), findFirst: () => mockUltimo() },
+    creditTransaction: { findUnique: (a: unknown) => mockGuardado(a), findFirst: () => mockUltimo(), groupBy: async () => [] },
     staffVenue: { findFirst: jest.fn().mockResolvedValue({ id: 'sv1' }) },
-    venue: { findUnique: jest.fn().mockResolvedValue({ timezone: 'America/Mexico_City' }) },
+    venue: {
+      findUnique: jest.fn().mockResolvedValue({ timezone: 'America/Mexico_City' }),
+      findUniqueOrThrow: async () => ({ timezone: 'America/Mexico_City' }),
+    },
   },
 }))
 

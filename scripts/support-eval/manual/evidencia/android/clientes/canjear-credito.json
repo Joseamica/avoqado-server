@@ -136,7 +136,7 @@
     {
       "afirmacion": "Si se cerró la ventana o la app: es otro intento, y el SERVIDOR pregunta «¿Es otro?» sin descontar",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
-      "linea": 155
+      "linea": 185
     },
     {
       "afirmacion": "Si era el último crédito, el SERVIDOR ya no manda ese servicio: no sale en «Membresías»",
@@ -188,22 +188,27 @@
     {
       "ruta": "Problema: quién, cuántos y a qué hora lo escribe el SERVIDOR",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
-      "linea": 123
+      "linea": 156
     },
     {
       "ruta": "Problema: «Fue en otro de sus paquetes.»",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
-      "linea": 123
+      "linea": 158
     },
     {
       "ruta": "Problema: cuántos quedan",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
-      "linea": 137
+      "linea": 164
     },
     {
       "ruta": "Problema: las últimas 12 horas",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
       "linea": 81
+    },
+    {
+      "ruta": "Problema: «Su reserva de … de hoy … ya descontó 1.»",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 118
     },
     {
       "ruta": "Problema: el panel también corrige el último crédito mientras no haya vencido",
