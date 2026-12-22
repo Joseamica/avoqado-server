@@ -34,6 +34,7 @@ import { baseDeCargos, importeDeCargo } from '../shared/serviceCharges'
 import { seRetiraSolo } from '../shared/cargoPorRenglones'
 import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
 import { DomainRejected, executeHttpOperation, type HttpOperation, type OperationReply } from './http-operation.mobile.service'
+import { reglasDeSusSeparacionesEnTx } from './separarCuenta/unirPartes'
 
 /** Resuelve StaffVenue.id: appliedById NO acepta un Staff.id (P2003). */
 async function resolveStaffVenueId(tx: Prisma.TransactionClient, venueId: string, staffId?: string): Promise<string | undefined> {
@@ -378,6 +379,7 @@ export async function syncAutomaticServiceChargesInTransaction(
   const base = baseDeCargos(order.subtotal, order.discountAmount)
 
   let changed = false
+  let yaDecididas: Set<string> | undefined
 
   for (const rule of rules) {
     const min = rule.autoApplyMinCovers as number
@@ -386,17 +388,9 @@ export async function syncAutomaticServiceChargesInTransaction(
 
     if (qualifies && !existing) {
       // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
-      // La cuenta se separó con este cargo y ya no lo trae: alguien lo quitó, y en esa cuenta no vuelve solo.
-      const loQuitaron = await tx.separacionDeCuenta.findFirst({
-        where: {
-          venueId,
-          deshechaAt: null,
-          OR: [{ sourceOrderId: orderId }, { newOrderId: orderId }],
-          antes: { path: ['cargos'], array_contains: [{ serviceChargeId: rule.id }] },
-        },
-        select: { id: true },
-      })
-      if (loQuitaron) continue
+      // La cuenta se separó con este cargo y ya no lo trae: alguien lo quitó, y ni en esa cuenta ni en las que salgan de ella vuelve solo.
+      yaDecididas ??= await reglasDeSusSeparacionesEnTx(tx, venueId, orderId)
+      if (yaDecididas.has(rule.id)) continue
       const created = await tx.orderServiceCharge.createMany({
         skipDuplicates: true,
         data: {

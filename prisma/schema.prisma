@@ -21276,7 +21276,7 @@ model SeparacionDeCuenta {
   /// Huella completa de cada cuenta justo después de separar: «Deshacer» exige que siga igual (`huellaDeLaCuentaEnTx`).
   huellaOrigen    String
   huellaNueva     String
-  /// Las filas de descuento y de cargo de la original y su cabecera de dinero, tal como estaban antes de separar.
+  /// Las filas de descuento y de cargo de la original y su cabecera de dinero, tal como estaban antes de separar, y las reglas de servicio que ya le habían quitado (`retirados`).
   antes           Json
   deshechaAt      DateTime?
   createdAt       DateTime  @default(now())

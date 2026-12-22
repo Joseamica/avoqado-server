@@ -55,8 +55,31 @@ type LoDeAntes = {
   cuenta: Record<'subtotal' | 'discountAmount' | 'serviceChargeAmount' | 'taxAmount' | 'total' | 'remainingBalance', string>
   descuentos: OrderDiscount[]
   cargos: OrderServiceCharge[]
+  /** Las reglas de servicio (`serviceChargeId`) que a la cuenta ya le habían quitado (`reglasDeSusSeparacionesEnTx`). */
+  retirados?: string[]
 }
-const loDeAntes = (s: SeparacionDeCuenta) => s.antes as unknown as LoDeAntes
+const loDeAntes = (s: Pick<SeparacionDeCuenta, 'antes'>) => s.antes as unknown as LoDeAntes
+
+/**
+ * Las reglas de servicio automático que ya se decidieron en las separaciones (no deshechas) de esta cuenta: las que traía al separarse y las
+ * que ya estaban quitadas. Si hoy no trae una, alguien se la quitó y no vuelve sola, ni en las cuentas que salgan de ella. Cada separación
+ * repite lo de las anteriores: bastan las últimas.
+ */
+export async function reglasDeSusSeparacionesEnTx(
+  tx: Pick<Prisma.TransactionClient, 'separacionDeCuenta'>,
+  venueId: string,
+  orderId: string,
+): Promise<Set<string>> {
+  const suyas = await tx.separacionDeCuenta.findMany({
+    where: { venueId, deshechaAt: null, OR: [{ sourceOrderId: orderId }, { newOrderId: orderId }] },
+    select: { antes: true },
+    orderBy: { createdAt: 'desc' },
+    take: 10,
+  })
+  return new Set(
+    suyas.map(loDeAntes).flatMap(({ cargos, retirados = [] }) => [...cargos.flatMap(c => c.serviceChargeId ?? []), ...retirados]),
+  )
+}
 
 /**
  * Las filas `Discount` de las dos cuentas en una sola pasada (cuentas → `Discount`, el orden de siempre), antes de leer sus filas: otra

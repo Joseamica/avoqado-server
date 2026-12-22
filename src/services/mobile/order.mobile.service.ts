@@ -72,6 +72,7 @@ import {
   fundirPartesEnTx,
   laParejaSeparadaEnTx,
   partesQueSeJuntanEnTx,
+  reglasDeSusSeparacionesEnTx,
   reponerLoDeAntesEnTx,
   type PedidoDeUnir,
 } from './separarCuenta/unirPartes'
@@ -5763,7 +5764,11 @@ export async function splitOrderItemsInTransaction(
     movedItemIds: itemIds,
     movedPromotionIds,
   }
-  // (7) Un desenlace por llave, con lo de antes (para «Deshacer») y la huella de cada cuenta justo después.
+  // (7) Un desenlace por llave, con lo de antes (para «Deshacer») y la huella de cada cuenta justo después. Un servicio que ya le habían
+  // quitado tampoco vuelve solo en la que sale.
+  const retirados = [...(await reglasDeSusSeparacionesEnTx(tx, venueId, source.id))].filter(id =>
+    cargos.every(c => c.serviceChargeId !== id),
+  )
   const separacion = await tx.separacionDeCuenta.create({
     data: {
       venueId,
@@ -5786,6 +5791,7 @@ export async function splitOrderItemsInTransaction(
           },
           descuentos: filas,
           cargos,
+          retirados,
         }),
       ) as Prisma.InputJsonValue,
     },

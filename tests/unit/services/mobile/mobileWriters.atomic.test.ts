@@ -334,6 +334,7 @@ beforeEach(() => {
   // D3 (21-oct): devolver un premio canjeado lee su cartilla; llena = el premio vuelve por cobrar (el caso de estas pruebas).
   tx.stampCard.findUnique.mockResolvedValue({ id: 'sc', stampsEarned: 7, stampsRequired: 7 })
   tx.shift.findFirst.mockResolvedValue(null)
+  tx.separacionDeCuenta.findMany.mockResolvedValue([]) // la cuenta nunca se había separado
   tx.separacionDeCuenta.create.mockResolvedValue({ id: 'sep' })
 
   prismaMock.$transaction.mockImplementation(async (callback: any) => {

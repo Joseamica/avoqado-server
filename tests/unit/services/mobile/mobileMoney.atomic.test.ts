@@ -92,7 +92,7 @@ beforeEach(() => {
     orderDiscount: model(),
     orderServiceCharge: model(),
     serviceCharge: model(),
-    separacionDeCuenta: model(), // ninguna: la cuenta nunca se separó
+    separacionDeCuenta: { ...model(), findMany: jest.fn().mockResolvedValue([]) }, // ninguna: la cuenta nunca se separó
     staffVenue: model(),
     customer: model(),
     terminalPaymentRequest: model(),

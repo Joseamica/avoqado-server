@@ -211,6 +211,23 @@ describe('Quitar el servicio automático de una cuenta separada', () => {
     expect(await total(m.orderId)).toBe(118.8)
   })
 
+  it('quitarlo en «Mesa 4 - 2» y volver a separarla: tampoco regresa a la tercera cuenta, ni a la que salga de ella', async () => {
+    const m = await mesa4({ conCupon: false })
+    const nueva = await separarRefrescoYPozole(m)
+    const pasos = [await total(nueva)]
+    await removeServiceCharge(m.venueId, nueva, (await cargosDe(nueva))[0].id, m.staffId)
+    pasos.push(await total(nueva))
+    const tercera = (await splitOrderItems(m.venueId, nueva, [m.pozole], m.staffId)).created.id
+    pasos.push(await total(tercera))
+    const suCerveza = await cerveza(m.venueId, tercera)
+    pasos.push(await total(tercera))
+    expect(pasos).toEqual([143, 130, 90, 190])
+
+    const cuarta = (await splitOrderItems(m.venueId, tercera, [suCerveza], m.staffId)).created.id
+    await cerveza(m.venueId, cuarta)
+    expect(await total(cuarta)).toBe(200)
+  })
+
   it('una cuenta separada que no lo tenía (2 comensales) y sube a 6: sí se pone', async () => {
     const m = await mesa4()
     await updateOrderDetails(m.venueId, m.orderId, { covers: 2 })
