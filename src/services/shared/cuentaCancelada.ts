@@ -25,7 +25,7 @@ import { lockExistingOrderForPayment } from './paymentShiftClaim'
 import { bloquearVentaParaLiga } from './ligaDeClienteEnVenta'
 import { MOTIVO_BENEFICIO_REGRESADO, sellarFolioAnuladoEnTx } from '@/services/online-ordering/cortesiaDeFolio'
 import { traeSoloLoReservado } from '@/services/reservation/loYaPagadoDeLaReserva'
-import { ETIQUETA_LLEGADA_DESHECHA } from '@/services/reservation/reservationPrepaymentPredicates'
+import { ETIQUETA_LLEGADA_DESHECHA, reservaDeSuMarca } from '@/services/reservation/reservationPrepaymentPredicates'
 
 /** El texto del founder (3-oct). El código es el de la solicitud a la terminal (`terminal-payment.service.ts:1737`): las apps ya lo conocen. */
 export const MENSAJE_CUENTA_CANCELADA = 'Esta cuenta está cancelada, abre una nueva.'
@@ -246,26 +246,32 @@ export const CATEGORIA_DINERO_DE_CITA_CON_OTRAS_PERSONAS = 'MONEY_ON_APPOINTMENT
  * instante, el choque revierte este intento y el reenvío del mismo cobro ya la ve (en la cola es RETRY: `esErrorTransitorio`).
  *
  * hz:nube0000:na59c6c6 (Codex r1 #2): la que canceló «Deshacer llegada» también se suelta (sin otra cuenta) si su reserva ya no es lo que
- * se cobró: otras personas, otro servicio u otra clase. Ligada, la llegada siguiente la daría por pagada sin cobrar la diferencia.
+ * se cobró: otras personas, otro servicio u otra clase. Ligada, la llegada siguiente la daría por pagada sin cobrar la diferencia. Lo que se
+ * le había separado no lleva la reserva: sus renglones dicen cuál (Codex código r6 #1).
  */
 async function citaQueYaTieneOtraCuenta(
   tx: Pick<Prisma.TransactionClient, 'order' | 'reservation'>,
   a: { venueId: string; orderId: string },
 ): Promise<{ reservaSoltada: string; cuentaDeLaReserva: string | null } | null> {
-  const mia = await tx.order.findFirst({ where: { id: a.orderId, venueId: a.venueId }, select: { reservationId: true, tags: true } })
-  if (!mia?.reservationId) return null
+  const mia = await tx.order.findFirst({
+    where: { id: a.orderId, venueId: a.venueId },
+    select: { reservationId: true, tags: true, items: { select: { externalId: true } } },
+  })
+  const deshecha = !!mia?.tags?.includes(ETIQUETA_LLEGADA_DESHECHA)
+  const reservationId = mia?.reservationId ?? (deshecha && mia.items.map(i => reservaDeSuMarca(i.externalId)).find(Boolean))
+  if (!reservationId) return null
   const otra = await tx.order.findFirst({
     where: {
       venueId: a.venueId,
-      reservationId: mia.reservationId,
+      reservationId,
       id: { not: a.orderId },
       OR: [{ status: { notIn: ['CANCELLED', 'DELETED'] } }, { mergedIntoOrderId: { not: null } }],
     },
     select: { id: true },
   })
-  if (otra) return { reservaSoltada: mia.reservationId, cuentaDeLaReserva: otra.id }
-  const yaEsOtra = mia.tags.includes(ETIQUETA_LLEGADA_DESHECHA) && !(await traeSoloLoReservado(tx, a))
-  return yaEsOtra ? { reservaSoltada: mia.reservationId, cuentaDeLaReserva: null } : null
+  if (otra) return { reservaSoltada: reservationId, cuentaDeLaReserva: otra.id }
+  const yaEsOtra = deshecha && !(await traeSoloLoReservado(tx, a))
+  return yaEsOtra ? { reservaSoltada: reservationId, cuentaDeLaReserva: null } : null
 }
 
 /**
@@ -343,7 +349,7 @@ export async function reabrirSiRecibeDinero(
         expectedState: {
           motivo: soltada.cuentaDeLaReserva
             ? `Entró dinero de la cuenta ${reabierta.orderNumber}, que estaba cancelada, y su cita ya tiene otra cuenta: revisa si se cobró dos veces.`
-            : `Entró dinero de la cuenta ${reabierta.orderNumber}, que se canceló al deshacer la llegada, y la reserva cambió después: al llegar se le cobra completa. Revisa si hay que devolver éste.`,
+            : `Entró dinero de la cuenta ${reabierta.orderNumber}, cancelada de una llegada que se deshizo, y no cubre la reserva como está hoy: al llegar se le cobra completa. Revisa si hay que devolver éste.`,
         },
         observedState: { orderId: a.orderId, ...datos },
       },

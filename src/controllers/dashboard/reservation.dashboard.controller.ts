@@ -14,7 +14,6 @@ import { DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { normalizeBookedProductIds, reservationBookedProductIds } from '../../services/reservation/resolveAppointmentWindow'
 import { previewUndoNoShow, resolveNoShowCorrection, undoNoShow } from '../../services/reservation/undoNoShow.service'
 import { afterNoShowCorrection } from '../../services/reservation/noShowNotices.service'
-import { noEsElReciboFinal } from '../../middlewares/simCustodyIdempotency.middleware'
 
 // ==========================================
 // RESERVATION DASHBOARD CONTROLLER
@@ -333,10 +332,9 @@ export async function checkInReservation(req: Request, res: Response, next: Next
       actor: { type: 'HUMAN', staffId: userId },
       source: deriveCheckInSource(req.headers['x-device-platform']),
       now: new Date(),
+      // La llave del toque del POS: con ella la reserva reconoce que es el mismo.
+      opId: req.get('Idempotency-Key')?.trim().slice(0, 128) || undefined,
     })
-    // Codex c2 #4 (hz:fa9494ad:D14): la llegada entró pero su cuenta no se abrió: el reintento con la misma llave debe volver a
-    // intentarla, no repetir esta respuesta.
-    if (result.orderError) noEsElReciboFinal(res)
     res.json(result)
   } catch (error) {
     next(error)

@@ -112,7 +112,18 @@ export function decideCheckIn(status: ReservationStatus | string): 'TRANSITION' 
   return 'NOT_CHECKINABLE'
 }
 
-type StatusLogEntry = { status: string; at: string; by: string | null; source?: string; reason?: string; method?: string; opId?: string }
+type StatusLogEntry = {
+  status: string
+  at: string
+  by: string | null
+  source?: string
+  reason?: string
+  method?: string
+  /** El toque que la hizo. */
+  opId?: string
+  /** Otros toques que encontraron esa llegada ya marcada (los últimos 20). */
+  yaEstaba?: string[]
+}
 
 export function actorLabel(actor: CheckInActor): string {
   return actor.type === 'HUMAN' ? actor.staffId : `service:${actor.servicePrincipalId}`
@@ -153,7 +164,7 @@ export interface CheckInCommand {
   method?: ReservationCheckInMethod
   /** Quién la marcó cuando el actor es el servicio del kiosco (lista de una app vieja: la sesión del aparato). */
   byStaffId?: string | null
-  /** Id de la operación de una cola sin red: queda en el statusLog para que un reintento no la vuelva a aplicar. */
+  /** Id del toque (la `Idempotency-Key` del POS, la operación de una cola sin red): queda en el statusLog y repetirlo no marca otra. */
   opId?: string
 }
 
@@ -235,6 +246,8 @@ export async function enTxDelKiosco<T>(fn: (tx: TxConReintento) => Promise<T>): 
 
 export interface CheckInResult<R = any> {
   outcome: 'CHECKED_IN' | 'ALREADY_CHECKED_IN'
+  /** Ya estaba, y la marcó ESTE toque: su primera respuesta se perdió. */
+  repetida?: boolean
   reservation: R
   services: Array<{ id: string; name: string; price: Prisma.Decimal | null; duration: number | null }>
 }
@@ -244,7 +257,7 @@ export interface CheckInResult<R = any> {
  * estado, el statusLog y el ActivityLog son todo-o-nada. Nunca crea orden.
  *
  *   PENDING | CONFIRMED → CHECKED_IN
- *   CHECKED_IN          → mismo resultado, sin escribir (idempotente)
+ *   CHECKED_IN          → mismo resultado; sólo anota la llave del toque, si trae (idempotente)
  *   NO_SHOW | CANCELLED | COMPLETED → 409 RESERVATION_NOT_CHECKINABLE
  *   KIOSK fuera de ventana → 422 CHECK_IN_OUTSIDE_WINDOW (antes de escribir)
  */
@@ -264,10 +277,21 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
   const current = await tx.reservation.findFirst({ where: { id: cmd.reservationId, venueId: cmd.venueId } })
   if (!current) throw new NotFoundError('Reservacion no encontrada')
 
-  // Cinturón: la llave idempotente de verdad es el recibo `KioskCheckInOp` (kioskCheckIn.service); esto sólo evita volver a
-  // aplicar una operación cuya marca sigue en la historia.
-  if (cmd.opId && Array.isArray(current.statusLog) && (current.statusLog as StatusLogEntry[]).some(e => e?.opId === cmd.opId)) {
-    return finish(tx, cmd, 'ALREADY_CHECKED_IN')
+  // El mismo toque otra vez (respuesta perdida, cola de un kiosco): lo dice la reserva, bajo su candado. Si esa llegada sigue, «ya estaba»;
+  // si se deshizo, no se marca otra que nadie tocó. Al kiosco, siempre «ya estaba»: su cola no tiene a quién preguntarle.
+  const entries = Array.isArray(current.statusLog) ? (current.statusLog as StatusLogEntry[]) : []
+  const mismoToque = entries.find(e =>
+    cmd.opId
+      ? e?.opId === cmd.opId || e?.yaEstaba?.includes(cmd.opId)
+      : cmd.source === 'KIOSK' && e?.source === 'KIOSK' && e.status === 'CHECKED_IN' && e.at === cmd.now.toISOString(),
+  )
+  if (mismoToque) {
+    const sigue =
+      (current.status === 'CHECKED_IN' || current.status === 'COMPLETED') && current.checkedInAt?.toISOString() === mismoToque.at
+    if (sigue || cmd.source === 'KIOSK')
+      return { ...(await finish(tx, cmd, 'ALREADY_CHECKED_IN')), repetida: !!cmd.opId && mismoToque.opId === cmd.opId }
+    if ((CHECKINABLE as string[]).includes(current.status))
+      throw new ConflictError('Esa llegada ya se deshizo. Si ya llegó, márcala otra vez.', CHECK_IN_ALREADY_UNDONE)
   }
   // hz:ea4f509b:D2 (7-dic): una reserva cambiada de clase ya no admite llegada; quien la tenía abierta (panel, POS, lista del
   // kiosco) recibe 409 RESERVATION_CHANGED con la vigente, en vez del genérico «ya no admite check-in».
@@ -277,6 +301,16 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
     throw new ConflictError(`No se puede marcar la llegada: ${laCitaEsta(current.status)}.`, RESERVATION_NOT_CHECKINABLE)
   }
   if (decision === 'ALREADY') {
+    const { opId } = cmd
+    if (opId) {
+      const laVigente = (e: StatusLogEntry) => e?.status === 'CHECKED_IN' && e.at === current.checkedInAt?.toISOString()
+      const statusLog = entries.map(e => (laVigente(e) ? { ...e, yaEstaba: [...(e.yaEstaba ?? []), opId].slice(-20) } : e))
+      await tx.reservation.update({
+        where: { id: cmd.reservationId, venueId: cmd.venueId },
+        data: { statusLog: statusLog as unknown as Prisma.InputJsonValue },
+        select: { id: true },
+      })
+    }
     return finish(tx, cmd, 'ALREADY_CHECKED_IN')
   }
 
@@ -297,7 +331,6 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
   }
 
   const metodo = checkInMethodFor(cmd)
-  const entries = Array.isArray(current.statusLog) ? (current.statusLog as StatusLogEntry[]) : []
   const statusLog: StatusLogEntry[] = [
     ...entries,
     {
@@ -376,10 +409,10 @@ export interface CheckInAndOpenOrderResponse {
   orderCreated: boolean
   orderError?: typeof ORDER_CREATION_FAILED
   /**
-   * hz:ea4f509b:D6 (B): `applied` = esta llamada registró la llegada (el POS imprime la comanda); `already` = ya estaba.
-   * Entre cualquier número de llaves, personas o tablets, sólo UNA recibe `applied` (el CAS de [checkInReservation]). La
-   * repetición con la misma `Idempotency-Key` devuelve la respuesta guardada del primer intento (`applied`): la primera se
-   * perdió y nadie imprimió (el POS no imprime dos veces la misma llave).
+   * hz:ea4f509b:D6 (B): `applied` = este toque registró la llegada (el POS imprime la comanda); `already` = ya estaba.
+   * Entre cualquier número de llaves, personas o tablets, sólo UNA recibe `applied` (el CAS de [checkInReservation]). Repetir la
+   * misma `Idempotency-Key` contesta otra vez `applied` mientras esa llegada siga: la primera respuesta se perdió y nadie imprimió
+   * (el POS no imprime dos veces la misma llave).
    */
   outcome: 'applied' | 'already'
 }
@@ -420,7 +453,7 @@ export async function abrirOrdenTrasLlegada(cmd: CheckInCommand, result: CheckIn
       orderId: null,
       orderCreated: false,
       orderError: ORDER_CREATION_FAILED,
-      outcome: result.outcome === 'CHECKED_IN' ? 'applied' : 'already',
+      outcome: result.outcome === 'CHECKED_IN' || result.repetida ? 'applied' : 'already',
     }
   }
 }
@@ -436,7 +469,7 @@ async function llegadaSinIntentoDeCuenta(reservationId: string, venueId: string)
 }
 
 async function abrirOrden(cmd: CheckInCommand, result: CheckInResult): Promise<CheckInAndOpenOrderResponse> {
-  const outcome = result.outcome === 'CHECKED_IN' ? 'applied' : 'already'
+  const outcome = result.outcome === 'CHECKED_IN' || result.repetida ? 'applied' : 'already'
   // Conector de pases: la visita la paga el agregador; abrir una orden al precio de lista le cobraría al socio algo
   // que ya está pagado (spec §7). Misma respuesta plana, sin orden y sin error.
   const passBooking = await prisma.aggregatorBooking.findUnique({ where: { reservationId: cmd.reservationId }, select: { id: true } })
@@ -735,33 +768,24 @@ export async function undoCheckIn(
   const cuentaCancelada =
     conReintento && cuenta && !cerrada ? await cancelarCuentaDeLaLlegadaEnTx(conReintento, cmd, cuenta, anticipo) : null
   // Todo lo ya cancelado es de la llegada que se deshace, también lo que alguien canceló a mano antes (Codex r1 #6): no frena la cuenta de
-  // la siguiente (`whereCuentaNoAnuladaPorElDeshacer`).
+  // la siguiente (`whereCuentaNoAnuladaPorElDeshacer`). Y lo que se le separó: si a eso le entra dinero después, abre un caso (r6 #1).
   if (conReintento) {
-    await tx.order.updateMany({
-      where: {
-        reservationId: cmd.reservationId,
-        venueId: cmd.venueId,
-        status: { in: ALIVE_ORDER_EXCLUDED_STATUSES },
-        NOT: { tags: { has: ETIQUETA_LLEGADA_DESHECHA } },
-      },
-      data: { tags: { push: ETIQUETA_LLEGADA_DESHECHA } },
-    })
+    for (const deLaLlegada of [
+      { reservationId: cmd.reservationId },
+      { reservationId: null, ...whereTraeLoReservado(cmd.reservationId) },
+    ] satisfies Prisma.OrderWhereInput[])
+      await tx.order.updateMany({
+        where: {
+          ...deLaLlegada,
+          venueId: cmd.venueId,
+          status: { in: ALIVE_ORDER_EXCLUDED_STATUSES },
+          NOT: { tags: { has: ETIQUETA_LLEGADA_DESHECHA } },
+        },
+        data: { tags: { push: ETIQUETA_LLEGADA_DESHECHA } },
+      })
   }
 
   const organizationId = await venueOrganizationId(tx, cmd.venueId)
-  // La respuesta guardada de esa llegada (`conClave`, hz:ea4f509b:D6) ahora dice que se deshizo, también la que apenas se está guardando: a
-  // quien la perdió y repite su petición, ni «registrada» sin estarlo ni otra llegada que nadie tocó. Su toque siguiente lleva otra llave.
-  await tx.idempotencyRequest.updateMany({
-    where: {
-      endpoint: { endsWith: `/venues/${cmd.venueId}/reservations/${cmd.reservationId}/check-in` },
-      createdAt: { lte: cmd.now },
-      expiresAt: { gt: cmd.now },
-    },
-    data: {
-      responseStatus: 409,
-      responseBody: { message: 'Esa llegada ya se deshizo. Si ya llegó, márcala otra vez.', code: CHECK_IN_ALREADY_UNDONE },
-    },
-  })
   await tx.activityLog.create({
     data: {
       ...activityActorFields(cmd.actor, organizationId),
@@ -833,25 +857,22 @@ async function cuentaSeparadaOJunta(
   { venueId, reservationId }: Pick<UndoCheckInCommand, 'reservationId' | 'venueId'>,
 ): Promise<{ id: string; orderNumber: string } | null> {
   const viva = { venueId, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } }
-  const select = {
-    id: true,
-    orderNumber: true,
-    paymentStatus: true,
-    items: { where: { removedAt: null }, select: { externalId: true } },
-    payments: COBROS_DE_LA_CUENTA,
-  } satisfies Prisma.OrderSelect
-  // Dos consultas: en una sola con OR, la base leería todas las cuentas del negocio. Los topes sólo la cuidan: son una o dos.
+  const select = { id: true, orderNumber: true, paymentStatus: true, payments: COBROS_DE_LA_CUENTA } satisfies Prisma.OrderSelect
+  const cuenta = (o: { paymentStatus: string | null; payments: CobroDeLaCuenta[] }) =>
+    !esVentaCerrada(o.paymentStatus) || cobrosConDinero(o.payments).length > 0
+  // Dos consultas: en una sola con OR, la base leería todas las cuentas del negocio. El tope sólo la cuida: son una o dos.
   const otras = await db.order.findMany({
     where: { ...viva, ...whereTraeLoReservado(reservationId), OR: [{ reservationId: null }, { reservationId: { not: reservationId } }] },
     select,
     take: 100,
   })
-  const suyas = await db.order.findMany({ where: { ...viva, ...whereCuentaDeLaLlegada(reservationId) }, select, take: 100 })
-  const cuenta = (o: (typeof suyas)[number]) => !esVentaCerrada(o.paymentStatus) || cobrosConDinero(o.payments).length > 0
   const otra = otras.find(cuenta)
   if (otra) return otra
-  for (const suya of suyas) if (cuenta(suya) && (await traeLoDeOtraReserva(db, { venueId, reservationId }, suya.items))) return suya
-  return null
+  const suya = await db.order.findFirst({
+    where: { ...viva, ...whereCuentaDeLaLlegada(reservationId) },
+    select: { ...select, items: { where: { removedAt: null }, select: { externalId: true } } },
+  })
+  return suya && cuenta(suya) && (await traeLoDeOtraReserva(db, { venueId, reservationId }, suya.items)) ? suya : null
 }
 
 /**

@@ -39,18 +39,6 @@ declare global {
   }
 }
 
-const NO_ES_EL_RECIBO_FINAL = 'idempotencyNoEsElReciboFinal'
-/** Mientras se guardaba la respuesta, otra operación pudo escribirla ya («Deshacer llegada»: esa llegada ya se deshizo). Ésa manda. */
-const SIN_RESOLVER = { responseStatus: 0 }
-
-/**
- * Esta respuesta 2xx no es el recibo final de la llave: no se guarda y el reintento con la misma llave vuelve a correr. Para una
- * operación que entró a medias y cuyo reintento completa lo que faltó (la llegada que no abrió su cuenta, hz:fa9494ad:D14).
- */
-export function noEsElReciboFinal(res: Response): void {
-  res.locals[NO_ES_EL_RECIBO_FINAL] = true
-}
-
 function normalizeBodyHash(body: unknown): string {
   return createHash('sha256')
     .update(JSON.stringify(body ?? null))
@@ -200,21 +188,21 @@ export function simCustodyIdempotency(opts: IdempotencyOptions = { required: tru
       captured = true
       const status = res.statusCode
       let guardado: Promise<unknown>
-      if (status >= 200 && status < 300 && !res.locals[NO_ES_EL_RECIBO_FINAL]) {
+      if (status >= 200 && status < 300) {
         // Fire-and-forget is fine: the in-flight sentinel above covers the
         // window; logger.error reports rare persistence failures.
         guardado = prisma.idempotencyRequest
           .update({
-            where: { id: created.id, ...SIN_RESOLVER },
+            where: { id: created.id },
             // Lo que viajó, no el objeto: un Decimal sale como "300" y Prisma lo guardaba como 300, y la repetición ya no
             // era igual a la primera respuesta (hz:ea4f509b:D6).
             data: { responseStatus: status, responseBody: JSON.parse(JSON.stringify(body ?? null)) },
           })
           .catch(err => logger.error('sim-custody idempotency snapshot save failed', { err, endpoint, key }))
       } else {
-        // Non-2xx, or a 2xx the handler marked as not final: drop the skeleton so the next retry can proceed cleanly.
+        // Non-2xx: drop the skeleton so the next retry can proceed cleanly.
         guardado = prisma.idempotencyRequest
-          .delete({ where: { id: created.id, ...SIN_RESOLVER } })
+          .delete({ where: { id: created.id } })
           .catch(err => logger.warn('sim-custody idempotency rollback cleanup failed', { err, endpoint, key }))
       }
       if (!opts.responderTrasGuardar) return originalJson(body)

@@ -30,7 +30,6 @@ import { rescheduleClassReservation, updateReservation } from '@/services/dashbo
 import { abrirCuentaDeLaLlegadaEnTx, cuentaUnidaDeLaLlegada } from '@/services/reservation/createOrderFromReservation'
 import { traeSoloLoReservado } from '@/services/reservation/loYaPagadoDeLaReserva'
 import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
-import { conClave } from '@/middlewares/simCustodyIdempotency.middleware'
 import { checkInReservation as rutaDeLaLlegada } from '@/controllers/dashboard/reservation.dashboard.controller'
 import { socketManager } from '@/communication/sockets/managers/socketManager'
 
@@ -636,6 +635,39 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
       expect((await cuentaDe(orderId)).status).not.toBe('CANCELLED')
     })
 
+    it.each([
+      ['antes de que vuelva a llegar', false],
+      ['cuando ya volvió a llegar', true],
+    ])(
+      '🔴 cancelaron las dos y el efectivo sin red de lo separado entra %s: queda un caso por revisar (Codex r6 #1)',
+      async (_, yaVolvio) => {
+        const { r, orderId, aparte } = await conShampooAparte()
+        await cancelar(aparte.id)
+        await cancelar(orderId)
+        await deshacer(r.id)
+        if (yaVolvio) await laSiguienteTraeTodo(r.id)
+
+        await cobrarEnEfectivo(aparte.id, 150, { isOfflineReplay: true })
+        if (!yaVolvio) await laSiguienteTraeTodo(r.id)
+
+        // El dinero exacto no deja sobrepago ni diferencia: sin el caso, nadie sabría que el shampoo ya se pagó.
+        expect((await cuentaDe(aparte.id)).paymentStatus).toBe('PAID')
+        const caso = await prisma.moneyAnomaly.findFirstOrThrow({ where: { venueId, reservationId: r.id } })
+        expect({ categoria: caso.category, monto: Number(caso.amount) }).toEqual({
+          categoria: 'MONEY_ON_APPOINTMENT_WITH_ANOTHER_ORDER',
+          monto: 150,
+        })
+      },
+    )
+
+    it('regresión: se canceló sólo lo separado y la llegada sigue: ese efectivo es de siempre, sin caso', async () => {
+      const { r, aparte } = await conShampooAparte()
+      await cancelar(aparte.id)
+      await cobrarEnEfectivo(aparte.id, 150, { isOfflineReplay: true })
+      expect((await cuentaDe(aparte.id)).paymentStatus).toBe('PAID')
+      expect(await prisma.moneyAnomaly.count({ where: { venueId, reservationId: r.id } })).toBe(0)
+    })
+
     it('no pide el PIN del gerente para después negarse', async () => {
       const { r, aparte } = await conShampooAparte()
       const deOtraPersona = { venueId: venueId!, reservationId: r.id, staffId: 'otra-persona' }
@@ -1197,13 +1229,16 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
       next()
     })
     const rutas = express.Router({ mergeParams: true })
-    rutas.post('/:id/check-in', conClave, rutaDeLaLlegada)
+    rutas.post('/:id/check-in', rutaDeLaLlegada)
     app.use('/api/v1/dashboard/venues/:venueId/reservations', rutas)
+    app.use((e: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+      res.status(e.statusCode ?? 500).json({ message: e.message, code: e.code })
+    })
     const tocar = (id: string, llave: string) =>
       request(app).post(`/api/v1/dashboard/venues/${venueId}/reservations/${id}/check-in`).set('Idempotency-Key', llave).send({})
     const yaSeDeshizo = { message: 'Esa llegada ya se deshizo. Si ya llegó, márcala otra vez.', code: 'CHECK_IN_ALREADY_UNDONE' }
 
-    it('🔴 repetir esa petición, a mano o solo, no la marca otra vez: dice que ya se deshizo; el toque siguiente sí la marca (Codex r5 #5)', async () => {
+    it('🔴 repetir ese toque, a mano o solo, no la marca otra vez: dice que ya se deshizo; el siguiente sí la marca (Codex r5 #5)', async () => {
       const [r, otra] = [await cita(), await cita()]
       expect((await tocar(r.id, `a-${r.id}`)).status).toBe(200)
       const deOtra = (await tocar(otra.id, `a-${otra.id}`)).body
@@ -1216,23 +1251,65 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
       // La app suelta la llave con ese aviso: el toque siguiente lleva otra.
       const segunda = (await tocar(r.id, `b-${r.id}`)).body
       expect((await vivas(r.id)).map(o => o.id)).toEqual([segunda.orderId])
-      // La de otra reserva sigue contestando lo mismo que la primera vez.
-      expect((await tocar(otra.id, `a-${otra.id}`)).body).toEqual(deOtra)
+      // Con la llegada nueva ya puesta, el toque viejo dice «ya estaba»: no imprime otra comanda.
+      expect((await tocar(r.id, `a-${r.id}`)).body).toMatchObject({ outcome: 'already', orderId: segunda.orderId })
+      // La de otra reserva sigue igual que la primera vez.
+      expect((await tocar(otra.id, `a-${otra.id}`)).body).toEqual({ ...deOtra, orderCreated: false })
     })
 
-    it('🔴 la deshicieron entre que se guardó la llegada y su respuesta: repetirla tampoco dice «registrada» (Codex r5 #6)', async () => {
-      const r = await cita()
-      const guardar = prisma.idempotencyRequest.update.bind(prisma.idempotencyRequest)
-      const espia = jest.spyOn(prisma.idempotencyRequest, 'update').mockImplementationOnce((async (args: any) => {
-        await deshacer(r.id)
-        return guardar(args)
-      }) as any)
-      await tocar(r.id, `c-${r.id}`)
-      expect(espia).toHaveBeenCalledTimes(1)
-      espia.mockRestore()
+    it('🔴 la llegada quedó sin cuenta: repetir su toque la abre; ya deshecha, no la marca otra vez (Codex r6 #3)', async () => {
+      const [r, sigue] = [await cita(), await cita()]
+      for (const { id } of [r, sigue]) {
+        ;(abrirCuentaDeLaLlegadaEnTx as jest.Mock).mockRejectedValueOnce(new Error('falló la apertura'))
+        expect((await tocar(id, `c-${id}`)).body).toMatchObject({ orderId: null, orderError: 'ORDER_CREATION_FAILED' })
+      }
+      await deshacer(r.id)
 
       expect(await tocar(r.id, `c-${r.id}`)).toMatchObject({ status: 409, body: yaSeDeshizo })
       expect((await reservaDe(r.id)).status).toBe('CONFIRMED')
+      expect((await tocar(sigue.id, `c-${sigue.id}`)).body).toMatchObject({ outcome: 'applied', orderCreated: true })
+      expect(await vivas(sigue.id)).toHaveLength(1)
+    })
+
+    it('🔴 la deshacen justo antes de que entre un toque nuevo: repetir el nuevo sigue diciendo que quedó (Codex r6 #4)', async () => {
+      const r = await cita()
+      const primera = (await tocar(r.id, `d-${r.id}`)).body
+      await deshacer(r.id, { now: new Date(Date.now() + 5_000) })
+      const nueva = await tocar(r.id, `e-${r.id}`)
+      expect(nueva.body).toMatchObject({ outcome: 'applied', orderCreated: true })
+      expect(nueva.body.orderId).not.toBe(primera.orderId)
+
+      expect(await tocar(r.id, `e-${r.id}`)).toMatchObject({ status: 200, body: { outcome: 'applied', orderId: nueva.body.orderId } })
+    })
+
+    it('🔴 otra tablet la encontró ya marcada y perdió su respuesta: ya deshecha, repetirlo no marca otra (Codex r6 #4)', async () => {
+      const r = await cita()
+      await tocar(r.id, `f-${r.id}`)
+      for (const otra of ['g', 'g', 'h']) expect((await tocar(r.id, `${otra}-${r.id}`)).body).toMatchObject({ outcome: 'already' })
+      await deshacer(r.id)
+
+      for (const toque of ['f', 'g', 'h']) expect(await tocar(r.id, `${toque}-${r.id}`)).toMatchObject({ status: 409, body: yaSeDeshizo })
+      expect(await vivas(r.id)).toHaveLength(0)
+    })
+
+    it('🔴 la cola de un kiosco viejo repite el mismo toque: no la marca otra vez; un toque nuevo sí (Codex r6 #5)', async () => {
+      const r = await cita({ startsAt: new Date(Date.now() + 5 * 60_000) })
+      const tocarEnElKiosco = (now: Date) =>
+        checkInReservationAndOpenOrder({
+          reservationId: r.id,
+          venueId: venueId!,
+          actor: { type: 'SERVICE', servicePrincipalId: 'kiosk' },
+          source: 'KIOSK',
+          method: 'KIOSK_LIST',
+          now,
+        })
+      const toque = new Date()
+      expect(await tocarEnElKiosco(toque)).toMatchObject({ outcome: 'applied', orderCreated: true })
+      await deshacer(r.id)
+
+      expect(await tocarEnElKiosco(toque)).toMatchObject({ outcome: 'already', orderId: null, status: 'CONFIRMED' })
+      expect(await vivas(r.id)).toHaveLength(0)
+      expect(await tocarEnElKiosco(new Date(toque.getTime() + 1_000))).toMatchObject({ outcome: 'applied', orderCreated: true })
     })
   })
 

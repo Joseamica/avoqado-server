@@ -3,7 +3,8 @@
  *
  * Las reservas sólo se cambian con internet (como Square). Si la respuesta se pierde, RECEPCIÓN no sabe si quedó y el POS
  * no reenvía solo: si ella vuelve a tocar lo mismo, va con la MISMA `Idempotency-Key` y el mismo cuerpo, y el SERVIDOR
- * devuelve la respuesta del primer intento (dirección B simplificada de la coordinadora, 7-dic).
+ * devuelve la respuesta del primer intento (dirección B simplificada de la coordinadora, 7-dic). La llave de «Llegó» no guarda
+ * la respuesta: vive en la reserva, y la repetición contesta lo que hoy es cierto de esa llegada (hz:nube0000:na59c6c6).
  * - Misma llave y mismo cuerpo ⇒ la misma respuesta, un solo efecto (una llegada, una cuenta, un folio).
  * - Misma llave con otro cuerpo ⇒ 409 en español, sin cambiar nada.
  * - «Llegó» dice `outcome`: `applied` (esta llamada la registró; el POS imprime la comanda) o `already` (ya estaba). La
@@ -153,14 +154,14 @@ const llegadas = (id: string) => prisma.activityLog.count({ where: { venueId, en
 const cuentas = (id: string) => prisma.order.count({ where: { venueId, reservationId: id } })
 
 describe('D6 · B — «Llegó» con llave', () => {
-  it('🔴 misma llave dos veces (la respuesta se perdió): la MISMA respuesta con «applied», una sola llegada y una sola cuenta', async () => {
+  it('🔴 misma llave dos veces (la respuesta se perdió): otra vez «applied» con la misma cuenta, una sola llegada', async () => {
     const r = await reserva()
     const llave = randomUUID()
     const a = await llamar('post', `/${r.id}/check-in`, undefined, llave)
     const b = await llamar('post', `/${r.id}/check-in`, undefined, llave)
     expect([a.status, b.status]).toEqual([200, 200])
     expect(a.body.outcome).toBe('applied')
-    expect(b.body).toEqual(a.body)
+    expect(b.body).toEqual({ ...a.body, orderCreated: false })
     expect(a.body.orderId).toBeTruthy()
     expect(await llegadas(r.id)).toBe(1)
     expect(await cuentas(r.id)).toBe(1)
@@ -210,6 +211,27 @@ describe('D6 · B — «Llegó» con llave', () => {
   })
 })
 
+describe('hz:nube0000:na59c6c6 — «Llegó», «Deshacer llegada» y el mismo toque otra vez', () => {
+  it('🔴 repetir el toque de una llegada ya deshecha no la marca otra vez: 409 con su texto; uno nuevo sí', async () => {
+    const r = await reserva()
+    const llave = randomUUID()
+    expect((await llamar('post', `/${r.id}/check-in`, undefined, llave)).body.outcome).toBe('applied')
+    expect((await llamar('post', `/${r.id}/check-in/undo`, {})).body.outcome).toBe('UNDONE')
+
+    const repetido = await llamar('post', `/${r.id}/check-in`, undefined, llave)
+    expect(repetido.status).toBe(409)
+    expect(repetido.body).toMatchObject({
+      message: 'Esa llegada ya se deshizo. Si ya llegó, márcala otra vez.',
+      code: 'CHECK_IN_ALREADY_UNDONE',
+    })
+    expect(await llegadas(r.id)).toBe(1)
+    expect((await llamar('post', `/${r.id}/check-in`, undefined, randomUUID())).body).toMatchObject({
+      outcome: 'applied',
+      orderCreated: true,
+    })
+  })
+})
+
 describe('D6 · B — las demás escrituras con llave', () => {
   it('🔴 confirmar dos veces con la misma llave: 200 las dos (sin llave, la segunda se rechaza)', async () => {
     const r = await reserva('PENDING')
@@ -249,7 +271,14 @@ describe('D6 · B — las demás escrituras con llave', () => {
   it('sin llave, como siempre: dos «Crear» crean dos (las apps viejas no cambian)', async () => {
     const antes = await prisma.reservation.count({ where: { venueId } })
     const { startsAt, endsAt } = ventana()
-    const cuerpo = { startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), duration: 60, productId, guestName: 'Eva', allowOverCapacity: true }
+    const cuerpo = {
+      startsAt: startsAt.toISOString(),
+      endsAt: endsAt.toISOString(),
+      duration: 60,
+      productId,
+      guestName: 'Eva',
+      allowOverCapacity: true,
+    }
     expect((await llamar('post', '', cuerpo)).status).toBe(201)
     expect((await llamar('post', '', cuerpo)).status).toBe(201)
     expect(await prisma.reservation.count({ where: { venueId } })).toBe(antes + 2)

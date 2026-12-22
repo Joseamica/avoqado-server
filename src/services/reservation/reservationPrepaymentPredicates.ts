@@ -64,7 +64,8 @@ export const whereTraeLoReservado = (reservationId: string) => ({
 })
 /**
  * Filtro de `Order`: la cuenta que abrió la llegada de esa reserva. La reconoce su origen, que nadie edita (el folio y la fecha sí, en el
- * panel): la llegada la abre con `TPV`, y la venta de la caja ligada a la cita («Inscribir y cobrar») trae el de su app.
+ * panel): la llegada la abre con `TPV`, y la venta de la caja ligada a la cita («Inscribir y cobrar») trae el de su app. La terminal no
+ * manda la reserva al vender; el día que lo haga, esta cuenta necesita su propia marca (Codex código r6 #2).
  */
 export const whereCuentaDeLaLlegada = (reservationId: string) => ({ reservationId, source: 'TPV' as const })
 
