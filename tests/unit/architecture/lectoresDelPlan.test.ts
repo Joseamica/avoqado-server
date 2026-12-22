@@ -34,7 +34,7 @@ const VIEJAS = [
 ] as const
 
 const DINERO = 'dinero: relee bajo tomarCandadosDelPlan, no muestra el plan'
-const COBRA_AL_VENCER = 'dinero: cobra la tarjeta guardada sólo en la gracia del plan que venció y si no lo reemplazó otro; lo relee al aceptar'
+const COBRA_AL_VENCER = 'dinero: cobra la tarjeta guardada en la gracia de su plan, si no lo reemplazó otro; lo relee al aceptar el cobro'
 const COTIZA = 'dinero: cotiza la transferencia: qué plan cambia o renueva, cuántos días le quedan y con qué versión de la oferta'
 const ACCESO = 'acceso (la puerta, el tope de usuarios): decide, no muestra el plan'
 const ESCRITOR = 'escritor de contratos o del tier'
