@@ -51,6 +51,8 @@ export const createCreditPackSchema = z.object({
             // D679: un renglón Ilimitado no trae cantidad (la pone el servidor). Uno normal sin cantidad lo rechaza el servicio.
             quantity: z.number().int().positive('La cantidad debe ser mayor a 0').optional(),
             unlimited: z.boolean({ invalid_type_error: 'Ilimitado debe ser sí o no' }).optional(),
+            // hz:cf6cbc51:D5: las demás clases del mismo total. El panel la manda siempre (`[]` = una sola); la tablet vieja, nunca.
+            alsoProductIds: z.array(z.string().min(1, 'La clase es requerida')).optional(),
           }),
           { required_error: 'Agrega al menos un producto al paquete' },
         )
@@ -156,6 +158,8 @@ export const updateCreditPackSchema = z.object({
             // D679: un renglón Ilimitado no trae cantidad (la pone el servidor). Uno normal sin cantidad lo rechaza el servicio.
             quantity: z.number().int().positive('La cantidad debe ser mayor a 0').optional(),
             unlimited: z.boolean({ invalid_type_error: 'Ilimitado debe ser sí o no' }).optional(),
+            // hz:cf6cbc51:D5: las demás clases del mismo total. El panel la manda siempre (`[]` = una sola); la tablet vieja, nunca.
+            alsoProductIds: z.array(z.string().min(1, 'La clase es requerida')).optional(),
           }),
         )
         .min(1, 'El paquete debe tener al menos un producto')

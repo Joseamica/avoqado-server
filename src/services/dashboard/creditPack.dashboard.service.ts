@@ -22,9 +22,20 @@ import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemp
 import { preguntarSiEsOtro, unaSolaVez } from '@/services/credits/llaveDelMovimiento'
 import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { UNLIMITED_LATE_CANCEL_MARK, UNLIMITED_QUANTITY, errorIlimitado, marcaDelRenglon } from '@/services/credits/ilimitado'
+import {
+  OTRAS_CLASES,
+  OTRAS_IDS,
+  TOPE_CLASES_COMPARTIDAS,
+  conTodasSusClases,
+  listaDeNombres,
+  otrasClases,
+} from '@/services/credits/coberturaDelSaldo'
 
-/** Lo que pide el panel por renglón (D679): un Ilimitado no trae cantidad; el editor viejo no trae `unlimited`. */
-type RenglonPedido = { productId: string; quantity?: number; unlimited?: boolean }
+/**
+ * Lo que pide el panel por renglón (D679): un Ilimitado no trae cantidad; el editor viejo no trae `unlimited` ni `alsoProductIds` (las demás
+ * clases del mismo total, hz:cf6cbc51:D5).
+ */
+type RenglonPedido = { productId: string; quantity?: number; unlimited?: boolean; alsoProductIds?: string[] }
 
 /** Cantidad y marca que se guardan (Inventario 2). Un Ilimitado guarda 99,999 aunque llegue otro número. */
 function renglonResuelto(pedido: RenglonPedido, actual: { unlimited: boolean } | null): { quantity: number; unlimited: boolean } {
@@ -33,6 +44,64 @@ function renglonResuelto(pedido: RenglonPedido, actual: { unlimited: boolean } |
   if (!pedido.quantity || pedido.quantity < 1) throw new BadRequestError('La cantidad debe ser mayor a 0')
   return { quantity: pedido.quantity, unlimited }
 }
+
+const clasesPedidas = (r: RenglonPedido) => [r.productId, ...(r.alsoProductIds ?? [])]
+const mismaLista = (a: string[], b: string[]) => [...a].sort().join() === [...b].sort().join()
+
+/** Al crear y al editar: cada clase una sola vez, dentro del tope, de esta sucursal y activa. */
+async function revisarClases(db: Pick<Prisma.TransactionClient, 'product'>, venueId: string, renglones: RenglonPedido[]): Promise<void> {
+  const ids = renglones.flatMap(clasesPedidas)
+  if (new Set(ids).size !== ids.length) {
+    throw new BadRequestError('No se puede incluir el mismo producto mas de una vez en un paquete')
+  }
+  const compartido = renglones.some(r => r.alsoProductIds?.length)
+  if (compartido && ids.length > TOPE_CLASES_COMPARTIDAS) {
+    throw new BadRequestError(`Un paquete para varias clases puede incluir hasta ${TOPE_CLASES_COMPARTIDAS} en total.`)
+  }
+  const clases = await db.product.findMany({
+    where: { id: { in: ids }, venueId },
+    select: { id: true, name: true, active: true },
+    take: ids.length,
+  })
+  const inactivas = clases.filter(c => c.active === false)
+  if (clases.length !== ids.length || (inactivas.length > 0 && !compartido)) {
+    throw new BadRequestError('Uno o mas productos no existen o no estan activos en esta sucursal')
+  }
+  if (inactivas.length > 0) {
+    const cuales = listaDeNombres(inactivas.map(c => `“${c.name}”`))
+    const fin = inactivas.length > 1 ? 'están disponibles' : 'está disponible'
+    throw new BadRequestError(`Para guardar, quita ${cuales} del paquete: ya no ${fin}.`)
+  }
+}
+
+/**
+ * hz:cf6cbc51:D5: un editor viejo no sabe que un renglón guardado sirve para varias clases, y al guardar cualquier cosa lo dejaría con una.
+ * Si manda los renglones tal como están, no se tocan (`undefined`) y se guarda lo demás; si cambia alguno, se rechaza.
+ */
+function renglonesPorGuardar(
+  pedidos: RenglonPedido[] | undefined,
+  actuales: { productId: string; quantity: number; unlimited: boolean; alsoCovers: { productId: string }[] }[],
+): RenglonPedido[] | undefined {
+  const viejo = pedidos?.some(p => !p.alsoProductIds) && actuales.some(a => otrasClases(a).length > 0)
+  if (!pedidos || !viejo) return pedidos
+  const tieneSuIgual = (actual: (typeof actuales)[number]) => {
+    const pedido = pedidos.find(p => p.productId === actual.productId)
+    if (!pedido) return false
+    const { quantity, unlimited } = renglonResuelto(pedido, actual)
+    if (quantity !== actual.quantity || unlimited !== actual.unlimited) return false
+    return !pedido.alsoProductIds || mismaLista(pedido.alsoProductIds, otrasClases(actual))
+  }
+  if (pedidos.length === actuales.length && actuales.every(tieneSuIgual)) return undefined
+  throw new BadRequestError('Este paquete sirve para varias clases: cámbialo en el panel actualizado.', 'CREDIT_SHARED_EDIT_IN_PANEL')
+}
+
+/** Un renglón nuevo. El de una sola clase se escribe con lo de siempre. */
+const renglonNuevo = (r: { productId: string; otras: string[]; quantity: number; unlimited: boolean }) => ({
+  productId: r.productId,
+  quantity: r.quantity,
+  ...(r.unlimited ? { unlimited: true } : {}),
+  ...(r.otras.length ? { alsoCovers: { create: r.otras.map(productId => ({ productId })) } } : {}),
+})
 
 /**
  * Lazy Stripe singleton. We used to do `new Stripe(process.env.STRIPE_SECRET_KEY || '')`
@@ -99,22 +168,28 @@ export async function getCreditPacks(venueId: string) {
 }
 
 export async function getCreditPackById(venueId: string, id: string) {
-  const pack = await prisma.creditPack.findFirst({
-    where: { id, venueId },
-    include: {
-      items: {
+  // En UNA foto de la base, como la lista: el renglón y sus otras clases salen de tablas distintas.
+  const pack = await prisma.$transaction(
+    tx =>
+      tx.creditPack.findFirst({
+        where: { id, venueId },
         include: {
-          product: {
-            select: { id: true, name: true, type: true, price: true, imageUrl: true },
+          items: {
+            include: {
+              product: {
+                select: { id: true, name: true, type: true, price: true, imageUrl: true },
+              },
+              ...OTRAS_CLASES,
+            },
           },
+          _count: { select: { purchases: true } },
         },
-      },
-      _count: { select: { purchases: true } },
-    },
-  })
+      }),
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  )
 
   if (!pack) throw new NotFoundError('Paquete de creditos no encontrado')
-  return pack
+  return { ...pack, items: pack.items.map(item => conTodasSusClases(item)) }
 }
 
 export async function createCreditPack(
@@ -134,25 +209,13 @@ export async function createCreditPack(
   },
 ) {
   // D679 (W1): la marca sólo si la pide el renglón; con algún Ilimitado, la vigencia es obligatoria. Antes de Stripe.
-  const renglones = data.items.map(item => ({ productId: item.productId, ...renglonResuelto(item, null) }))
+  const renglones = data.items.map(item => ({
+    productId: item.productId,
+    otras: item.alsoProductIds ?? [],
+    ...renglonResuelto(item, null),
+  }))
   if (renglones.some(r => r.unlimited) && !data.validityDays) throw errorIlimitado('CREDIT_UNLIMITED_NEEDS_VALIDITY')
-
-  // Validate all products exist and belong to the venue
-  const productIds = data.items.map(i => i.productId)
-  const products = await prisma.product.findMany({
-    where: { id: { in: productIds }, venueId, active: true },
-    select: { id: true },
-  })
-
-  if (products.length !== productIds.length) {
-    throw new BadRequestError('Uno o mas productos no existen o no estan activos en esta sucursal')
-  }
-
-  // Check for duplicate product IDs
-  const uniqueIds = new Set(productIds)
-  if (uniqueIds.size !== productIds.length) {
-    throw new BadRequestError('No se puede incluir el mismo producto mas de una vez en un paquete')
-  }
+  await revisarClases(prisma, venueId, data.items)
 
   // Create Stripe product and price — salvo en un negocio demo: sería un producto real en el Stripe de Avoqado
   // (candado demo, capa 4). El paquete funciona igual sin Stripe, como cuando Stripe falla. `omitirPorDemo` y no
@@ -206,13 +269,7 @@ export async function createCreditPack(
       badgeIcon: data.badgeText ? (data.badgeIcon ?? null) : null,
       stripeProductId,
       stripePriceId,
-      items: {
-        create: renglones.map(r => ({
-          productId: r.productId,
-          quantity: r.quantity,
-          ...(r.unlimited ? { unlimited: true } : {}),
-        })),
-      },
+      items: { create: renglones.map(renglonNuevo) },
     },
     include: {
       items: {
@@ -220,6 +277,7 @@ export async function createCreditPack(
           product: {
             select: { id: true, name: true, type: true, price: true, imageUrl: true },
           },
+          ...OTRAS_CLASES,
         },
       },
     },
@@ -227,7 +285,7 @@ export async function createCreditPack(
 
   logger.info('✅ [CREDIT PACK] Created', { packId: pack.id, venueId, items: data.items.length })
 
-  return pack
+  return { ...pack, items: pack.items.map(item => conTodasSusClases(item)) }
 }
 
 export async function updateCreditPack(
@@ -291,10 +349,11 @@ export async function updateCreditPack(
       select: {
         validityDays: true,
         validityStartsOnFirstClass: true,
-        items: { select: { id: true, productId: true, quantity: true, unlimited: true } },
+        items: { select: { id: true, productId: true, quantity: true, unlimited: true, ...OTRAS_IDS } },
       },
     })
     const actuales = vigente?.items ?? []
+    const items = renglonesPorGuardar(data.items, actuales)
     const vigencia = data.validityDays !== undefined ? data.validityDays : vigente?.validityDays
     // hz:79185340:D6: el interruptor sólo vale con días. Sin el campo se conserva; un POS viejo que manda `validityDays: null` lo
     // apaga sin error. Lo ya vendido no se toca: cada compra guardó sus días al venderse.
@@ -303,22 +362,14 @@ export async function updateCreditPack(
     let quedaIlimitado = actuales.some(item => item.unlimited)
 
     // Update items if provided
-    if (data.items) {
-      const productIds = data.items.map(i => i.productId)
-      const products = await tx.product.findMany({
-        where: { id: { in: productIds }, venueId, active: true },
-        select: { id: true },
-      })
-
-      if (products.length !== productIds.length) {
-        throw new BadRequestError('Uno o mas productos no existen o no estan activos en esta sucursal')
-      }
+    if (items) {
+      await revisarClases(tx, venueId, items)
 
       // D679 (W4): un editor viejo (ninguna llave `unlimited`) no puede cambiar los productos de un paquete con un Ilimitado:
       // sin la llave, el renglón que entra sería normal y la marca se perdería en silencio.
-      const pedidos = new Set(productIds)
+      const pedidos = new Set(items.map(i => i.productId))
       const mismosProductos = pedidos.size === actuales.length && actuales.every(item => pedidos.has(item.productId))
-      if (!data.items.some(item => item.unlimited !== undefined) && quedaIlimitado && !mismosProductos) {
+      if (!items.some(item => item.unlimited !== undefined) && quedaIlimitado && !mismosProductos) {
         throw errorIlimitado('CREDIT_UNLIMITED_EDIT_IN_PANEL')
       }
 
@@ -326,14 +377,17 @@ export async function updateCreditPack(
       // (CreditItemBalance.creditPackItemId, ON DELETE RESTRICT) y borrarlo tumbaba con 500 cualquier edición de un paquete
       // vendido (22-nov-2026). Editar cambia lo que se vende de aquí en adelante; lo vendido conserva sus créditos.
       const porProducto = new Map(actuales.map(item => [item.productId, item]))
-      const resueltos = data.items.map(item => {
-        const previo = porProducto.get(item.productId) ?? null
-        return { productId: item.productId, previo, ...renglonResuelto(item, previo) }
+      const resueltos = items.map(item => {
+        // hz:cf6cbc51:D5: lo pedido se queda con el renglón guardado cuya primera clase venga antes en su lista, y ésa sigue de primera.
+        const clases = clasesPedidas(item)
+        const productId = clases.find(clase => porProducto.has(clase)) ?? item.productId
+        const previo = porProducto.get(productId) ?? null
+        return { productId, previo, otras: clases.filter(clase => clase !== productId), ...renglonResuelto(item, previo) }
       })
       quedaIlimitado = resueltos.some(r => r.unlimited)
       if (quedaIlimitado && !vigencia) throw errorIlimitado('CREDIT_UNLIMITED_NEEDS_VALIDITY')
 
-      const sobran = actuales.filter(item => !pedidos.has(item.productId)).map(item => item.id)
+      const sobran = actuales.filter(item => !resueltos.some(r => r.previo === item)).map(item => item.id)
       if (sobran.length > 0) {
         // Un producto que sale del paquete: los saldos ya vendidos de ese renglón sólo pierden el enlace (como la entrega
         // por foto del paquete); su producto y sus créditos quedan intactos.
@@ -341,23 +395,28 @@ export async function updateCreditPack(
         await tx.creditPackItem.deleteMany({ where: { id: { in: sobran } } })
       }
       for (const r of resueltos) {
-        if (!r.previo) {
-          await tx.creditPackItem.create({
-            data: { creditPackId: id, productId: r.productId, quantity: r.quantity, ...(r.unlimited ? { unlimited: true } : {}) },
-          })
-        } else if (r.previo.quantity !== r.quantity || Boolean(r.previo.unlimited) !== r.unlimited) {
-          const cambiaLaMarca = Boolean(r.previo.unlimited) !== r.unlimited
+        const { previo, otras } = r
+        if (!previo) {
+          await tx.creditPackItem.create({ data: { creditPackId: id, ...renglonNuevo(r) } })
+          continue
+        }
+        const cambiaLaMarca = Boolean(previo.unlimited) !== r.unlimited
+        if (previo.quantity !== r.quantity || cambiaLaMarca) {
           await tx.creditPackItem.update({
-            where: { id: r.previo.id },
+            where: { id: previo.id },
             data: { quantity: r.quantity, ...(cambiaLaMarca ? { unlimited: r.unlimited } : {}) },
           })
+        }
+        if (!mismaLista(otras, otrasClases(previo))) {
+          await tx.creditPackItemProduct.deleteMany({ where: { creditPackItemId: previo.id } })
+          await tx.creditPackItemProduct.createMany({ data: otras.map(productId => ({ creditPackItemId: previo.id, productId })) })
         }
       }
     } else if (quedaIlimitado && !vigencia) {
       throw errorIlimitado('CREDIT_UNLIMITED_NEEDS_VALIDITY')
     }
 
-    return tx.creditPack.update({
+    const pack = await tx.creditPack.update({
       where: { id },
       data: {
         ...(data.name !== undefined && { name: data.name }),
@@ -382,10 +441,12 @@ export async function updateCreditPack(
             product: {
               select: { id: true, name: true, type: true, price: true, imageUrl: true },
             },
+            ...OTRAS_CLASES,
           },
         },
       },
     })
+    return { ...pack, items: pack.items.map(item => conTodasSusClases(item)) }
   })
 }
 

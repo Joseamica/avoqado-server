@@ -42,6 +42,26 @@ describe('renglón Ilimitado (D679)', () => {
   })
 })
 
+// hz:cf6cbc51:D5: un renglón para varias clases. Sin declarar la llave, Zod la borraba; y ausente (la tablet vieja) no es lo mismo que `[]`.
+describe('renglón para varias clases (alsoProductIds)', () => {
+  const deAlta = (items: unknown) => createCreditPackSchema.parse({ body: { name: 'Paquete', price: 100, items } }).body.items
+  const deCambio = (items: unknown) => updateCreditPackSchema.parse({ params: { packId: 'p1' }, body: { items } }).body.items
+
+  it.each([
+    ['crear', deAlta],
+    ['editar', deCambio],
+  ])('%s: la lista llega completa, la vacía se queda y la ausente no aparece', (_que, leer) => {
+    const items = [
+      { productId: 'hatha', quantity: 8, alsoProductIds: ['yin', 'vinyasa'] },
+      { productId: 'masaje', quantity: 1, alsoProductIds: [] },
+      { productId: 'facial', quantity: 1 },
+    ]
+    expect(leer(items)).toStrictEqual(items)
+    expect(() => leer([{ productId: 'hatha', quantity: 8, alsoProductIds: [''] }])).toThrow('La clase es requerida')
+    expect(() => leer([{ productId: 'hatha', quantity: 8, alsoProductIds: 'yin' }])).toThrow()
+  })
+})
+
 // hz:433063d4:D18: el alta de un paquete no tiene tope de servicios; lo que se vende se tiene que poder retirar y devolver.
 describe('las clases que vio la hoja (clasesVistas)', () => {
   const retirar = (n: number) =>

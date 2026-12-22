@@ -33,6 +33,7 @@ import { prismaMock } from '../../../__helpers__/setup'
 import { logAction } from '../../../../src/services/dashboard/activity-log.service'
 import { BadRequestError, NotFoundError } from '../../../../src/errors/AppError'
 import { recalcularVigencia } from '../../../../src/services/credits/vigenciaDesdePrimeraClase'
+import { OTRAS_CLASES } from '../../../../src/services/credits/coberturaDelSaldo'
 import { CreditPurchaseStatus, CreditTransactionType, Prisma } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 
@@ -60,6 +61,7 @@ const createMockPack = (overrides: Record<string, any> = {}) => ({
   stripePriceId: 'price_test',
   createdAt: new Date('2026-01-01'),
   updatedAt: new Date('2026-01-01'),
+  items: [],
   ...overrides,
 })
 
@@ -241,10 +243,14 @@ describe('Credit Pack Dashboard Service', () => {
               product: {
                 select: { id: true, name: true, type: true, price: true, imageUrl: true },
               },
+              ...OTRAS_CLASES,
             },
           },
           _count: { select: { purchases: true } },
         },
+      })
+      expect(prismaMock.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
       })
     })
 
@@ -303,8 +309,9 @@ describe('Credit Pack Dashboard Service', () => {
 
       // Verify product validation query
       expect(prismaMock.product.findMany).toHaveBeenCalledWith({
-        where: { id: { in: ['product-123', 'product-456'] }, venueId: 'venue-123', active: true },
-        select: { id: true },
+        where: { id: { in: ['product-123', 'product-456'] }, venueId: 'venue-123' },
+        select: { id: true, name: true, active: true },
+        take: 2,
       })
 
       // Verify pack creation call
@@ -336,8 +343,9 @@ describe('Credit Pack Dashboard Service', () => {
       await createCreditPack('venue-123', createData)
 
       expect(prismaMock.product.findMany).toHaveBeenCalledWith({
-        where: { id: { in: ['product-123', 'product-456'] }, venueId: 'venue-123', active: true },
-        select: { id: true },
+        where: { id: { in: ['product-123', 'product-456'] }, venueId: 'venue-123' },
+        select: { id: true, name: true, active: true },
+        take: 2,
       })
     })
 
@@ -360,17 +368,8 @@ describe('Credit Pack Dashboard Service', () => {
         ],
       }
 
-      // The productIds array is ['product-123', 'product-123'] (length 2).
-      // Prisma findMany with `in:` deduplicates, so only 1 product is returned.
-      // This means the products.length check (1 !== 2) fires BEFORE the duplicate check.
-      // So the error is about missing products, not about duplicates.
+      // La base contesta una sola fila por producto: la repetida se revisa antes de leerla, o el mensaje diría que falta uno.
       prismaMock.product.findMany.mockResolvedValue([{ id: 'product-123' }])
-
-      await expect(createCreditPack('venue-123', dataWithDuplicates)).rejects.toThrow(BadRequestError)
-
-      // However, if the DB somehow returns the right count (e.g., mock returns 2),
-      // the duplicate check catches it. Let's test that path:
-      prismaMock.product.findMany.mockResolvedValue([{ id: 'product-123' }, { id: 'product-123' }])
 
       await expect(createCreditPack('venue-123', dataWithDuplicates)).rejects.toThrow(BadRequestError)
       await expect(createCreditPack('venue-123', dataWithDuplicates)).rejects.toThrow(
@@ -599,6 +598,7 @@ describe('Credit Pack Dashboard Service', () => {
       expect(prismaMock.creditPackItem.create).not.toHaveBeenCalled()
       expect(prismaMock.creditPackItem.update).not.toHaveBeenCalled()
       expect(prismaMock.creditItemBalance.updateMany).not.toHaveBeenCalled()
+      expect(prismaMock.creditPackItemProduct.deleteMany).not.toHaveBeenCalled()
     })
 
     it('cambiar sólo la cantidad actualiza el renglón en su lugar', async () => {
