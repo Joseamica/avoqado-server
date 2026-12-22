@@ -56,6 +56,7 @@ jest.mock('@/utils/prismaClient', () => ({
     creditTransaction: {
       findFirst: (...a: unknown[]) => mockUltimoCanje(...(a as [])),
       findUnique: (...a: unknown[]) => mockCanjeGuardado(...(a as [])),
+      findMany: async () => [],
     },
   },
 }))

@@ -300,11 +300,14 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       if (balances.length === 0) {
         if (elVisto) return text({ ok: false, error: 'No encontré el paquete que se vio. Pide otra vista previa.' })
         // El último pudo usarse hace rato, con la respuesta perdida: quién y a qué hora se dice antes de «no tiene» (Codex código r9 #4).
-        const usado = await prisma.creditTransaction.findFirst({
+        const usados = await prisma.creditTransaction.findMany({
           where: { venueId, customerId: c.id, creditItemBalance: delServicio, ...aManoHaceRato(-1) },
           orderBy: { createdAt: 'desc' },
+          take: 20,
           select: { creditItemBalance: { select: { id: true, productId: true, unlimited: true, product: { select: { name: true } } } } },
         })
+        // «Yoga» también encuentra «Yoga prenatal»: primero el que se llama justo así (Codex código r10 #5).
+        const usado = usados.find(u => u.creditItemBalance.product?.name.toLowerCase() === product?.toLowerCase()) ?? usados[0]
         const yaUsado =
           usado && (await ultimoAMano(prisma, { ...usado.creditItemBalance, creditPackPurchase: { venueId, customerId: c.id } }, -1))
         return text({

@@ -791,6 +791,37 @@ describe('El asistente (`redeem_credit`, con el catálogo real)', () => {
     expect(await movimientos(id)).toBe(1)
   })
 
+  // Codex código r10 #5: «Yoga» también encuentra «Yoga prenatal», y la vista previa contaba lo de ése si fue lo último.
+  it('con dos servicios parecidos agotados, dice quién usó el que se pide', async () => {
+    const customerId = await clienta('Ximena')
+    const prenatal = await prisma.product.create({
+      data: {
+        venueId,
+        sku: `CJ-prenatal-${RUN}`,
+        name: 'Yoga prenatal',
+        type: 'CLASS',
+        categoryId: categoriaId,
+        price: new Prisma.Decimal(200),
+      },
+    })
+    const suyo = await prisma.creditPackPurchase.create({
+      data: {
+        venueId,
+        customerId,
+        creditPackId: packId,
+        amountPaid: new Prisma.Decimal(200),
+        itemBalances: { create: [{ productId: prenatal.id, originalQuantity: 1, remainingQuantity: 1 }] },
+      },
+      include: { itemBalances: true },
+    })
+    for (const id of [await saldoNuevo(1, customerId), suyo.itemBalances[0].id])
+      expect((await mandar(enElPos(id), { lastSeenTransactionId: null }, { llave: randomUUID() })).status).toBe(200)
+    expect((await llamar('Ximena', { product: 'yoga' })).error).toMatch(
+      /ya descontó 1 de Yoga a las .* Ximena no tiene créditos disponibles de "yoga"\.$/,
+    )
+    expect((await llamar('Ximena', { product: 'prenatal' })).error).toMatch(/ya descontó 1 de Yoga prenatal a las /)
+  })
+
   it('si no lo usó nadie a mano (una reserva, o hace más de 12 h), dice que ya no alcanza y no toca otro paquete', async () => {
     const customerId = await clienta('Pilar')
     const [id, otro] = [await saldoNuevo(1, customerId), await saldoNuevo(5, customerId)]
