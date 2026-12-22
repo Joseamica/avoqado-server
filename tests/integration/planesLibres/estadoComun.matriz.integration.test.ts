@@ -29,6 +29,7 @@ import {
   registrarAvisoDelDia,
 } from '@/services/planesLibres/avisosDelPlan.service'
 import { barrerNegocio } from '@/services/planesLibres/barrido.service'
+import { cobrarApuntesVencidos } from '@/services/planesLibres/cobroAlVencer/cobrar.service'
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
 import { avisarSiStripeLaRechazo, cerrarIntentoEnLaBase } from '@/services/launchCampaigns/hybridLifecycle.service'
 import { aplicarTarjeta, cambiarIntervalo, prepararTarjeta, quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
@@ -1204,6 +1205,27 @@ describe('ola r5 · E: «Tu plan» no ofrece un botón de tarjeta que el servido
     await expect(prepararTarjeta(venueId, ids.staff, { planId: 'PREMIUM', intervalo: 'MONTHLY' })).rejects.toMatchObject({
       statusCode: 409,
     })
+  }, 60_000)
+})
+
+// B4 P6 (founder, 22-dic): lo que vence suspendida ya no se cobra solo, así que al reactivarla tiene que poder pagarlo ella.
+describe('B4 P6 · su plan venció con la sucursal suspendida', () => {
+  it('reactivada en sus 3 días: «Tu plan» ofrece «Pagar con tarjeta», no «Pagar ahora»', async () => {
+    const venueId = await negocio()
+    await local(venueId, 'PRUEBA', 'BASICO_2', -10, -1)
+    await tarjetaDelBasico(venueId)
+    // La pasada recorre todos los apuntes: los de las pruebas anteriores no entran.
+    await prisma.cobroAlVencer.updateMany({
+      where: { venueId: { in: ids.venues.filter(id => id !== venueId) }, estado: 'PENDIENTE' },
+      data: { estado: 'QUITADO' },
+    })
+    await prisma.venue.update({ where: { id: venueId }, data: { status: 'SUSPENDED' } })
+    await cobrarApuntesVencidos(new Date())
+    await prisma.venue.update({ where: { id: venueId }, data: { status: 'ACTIVE' } })
+
+    const v = await ver(venueId)
+    expect(v.botones).toContain('PAGAR_CON_TARJETA')
+    expect(v.botones).not.toContain('PAGAR_AHORA')
   }, 60_000)
 })
 
