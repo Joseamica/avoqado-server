@@ -174,7 +174,7 @@ router.get('/refunds', checkFeatureAccess('ADVANCED_REPORTS'), checkPermission('
  * GET /api/v1/dashboard/reports/venues/:venueId/kitchen-history
  *
  * Historial de comandas de cocina: a qué hora entró cada comanda, a qué hora quedó listo cada producto y cuánto tardó, con los
- * números del periodo. Cuenta desde que el negocio prendió su primera pantalla de cocina (antes, `conPantalla: false`).
+ * números del periodo. Cuenta lo que entró con una pantalla de cocina prendida (`conPantalla: false` = nunca ha prendido una).
  *
  * Query params:
  * - from, to: YYYY-MM-DD (opcionales; por omisión los últimos 7 días; máximo 92 días)

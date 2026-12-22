@@ -723,6 +723,16 @@ describe('lo cancelado pasa a su propia lista', () => {
     expect(JSON.stringify(guardadas)).not.toMatch(/secret/i)
   })
 
+  it('«Listo» que la cocina regresó por la ruta de siempre, que no borra la hora, y luego se cancela: la lista no la trae', async () => {
+    const orderId = await cuentaDeMesa()
+    await cola([ronda(orderId, hace(10))])
+    const [{ id }] = await comandas(orderId)
+    await updateKdsOrderStatus(normal.venueId, id, 'COMPLETED')
+    await updateKdsOrderStatus(normal.venueId, id, 'NEW')
+    await cancelOrder(normal.venueId, orderId, 'Se fue')
+    expect(await canceladas(orderId)).toMatchObject([{ id, completedAt: null }])
+  })
+
   describe('la cocina la marca justo cuando se cancela', () => {
     const lista = hace(3)
     /** La marca de la cocina, sin confirmar todavía: la misma escritura del servicio, que no abre transacción. */
@@ -818,7 +828,7 @@ describe('lo cancelado pasa a su propia lista', () => {
 describe('lo que se separa y la estación que se borra', () => {
   it('unir, separar y volver a unir: cada parte nombra a la primera comanda y conserva la hora, la mesa, la pantalla y el papel', async () => {
     const orderId = await cuentaDeMesa()
-    await cola([intento('ADD_ITEMS', { orderId, items: [1, 2, 3].map(quantity => ({ productId: normal.taco, quantity })) }, hace(40))])
+    await cola([intento('ADD_ITEMS', { orderId, items: [1, 2, 3, 4].map(quantity => ({ productId: normal.taco, quantity })) }, hace(40))])
     const [primera] = await comandas(orderId)
     const suyo = { sentAt: primera.sentAt, tableNumber: 'Barra 3', hadDisplay: false, stationName: 'Barra', paperAt: hace(38) }
     await prisma.kdsOrder.update({ where: { id: primera.id }, data: suyo })
@@ -830,7 +840,7 @@ describe('lo que se separa y la estación que se borra', () => {
       await mergeOrders(normal.venueId, otraMesa, created.id)
       return otraMesa
     }
-    const [, ...dos] = primera.items.map(i => i.orderItemId!)
+    const [queda, separado, ...dos] = primera.items.map(i => i.orderItemId!)
     const segunda = await mudar(orderId, dos)
     const tercera = await mudar(segunda, dos.slice(1))
 
@@ -840,6 +850,14 @@ describe('lo que se separa y la estación que se borra', () => {
       expect(partes[0].sourceKey).toMatch(new RegExp(`^order:[^:]+:de:${primera.id}:[0-9a-f]{8}$`))
     }
     expect(await comandas(orderId)).toMatchObject([{ id: primera.id, sourceKey: primera.sourceKey }])
+
+    // Al cancelar la primera cuenta, lo ya separado se muda con la suya y lo demás sale: se avisa de las dos comandas.
+    const { created } = await splitOrderItems(normal.venueId, orderId, [separado])
+    const { kdsOrderIds, kdsOrderItemIds } = await retirar(orderId)
+    const [mudada] = await comandas(created.id)
+    expect(new Set(kdsOrderIds)).toEqual(new Set([primera.id, mudada.id]))
+    expect(kdsOrderItemIds).toEqual([primera.items.find(i => i.orderItemId === queda)!.id])
+    expect((await canceladas(orderId)).map(k => k.id)).toEqual([primera.id])
   })
 
   it('borrar la estación deja su nombre en sus comandas, también en las canceladas que ya estaban en la lista; las de otra no cambian', async () => {

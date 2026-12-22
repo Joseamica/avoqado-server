@@ -10,7 +10,7 @@ async function pedir(query: Record<string, unknown>, timezone = 'America/Mexico_
     {
       conPantalla: true,
       estaciones: null,
-      resumen: { comandas: 230, listas: 0, canceladas: 0, enCocina: 0, sinMarcar: 230, deGolpe: 0, medidas: 0, tipico: null },
+      resumen: { comandas: 230, listas: 0, canceladas: 0, enCocina: 0, enPapel: 0, sinMarcar: 230, deGolpe: 0, medidas: 0, tipico: null },
       filas: null,
     },
   ])

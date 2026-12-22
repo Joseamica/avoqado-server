@@ -541,7 +541,9 @@ export async function archivarComandasCanceladas(
     )
     INSERT INTO "KdsCancelledOrder" (id, "venueId", "orderId", "orderNumber", "orderType", "sourceKey", "sentAt", "completedAt", "cancelledAt",
                                      "printStationId", "stationName", "tableNumber", "hadDisplay", items)
-    SELECT b.id, b."venueId", b."orderId", b."orderNumber", b."orderType", b."sourceKey", b."sentAt", b."completedAt", NOW() AT TIME ZONE 'UTC',
+    SELECT b.id, b."venueId", b."orderId", b."orderNumber", b."orderType", b."sourceKey", b."sentAt",
+           -- La ruta de siempre la regresa de «Listo» sin borrarle la hora.
+           CASE WHEN b.status = 'COMPLETED' THEN b."completedAt" END, NOW() AT TIME ZONE 'UTC',
            b."printStationId", b."stationName", b."tableNumber", b."hadDisplay",
            COALESCE((SELECT jsonb_agg(to_jsonb(i) ORDER BY i.id) FROM "KdsOrderItem" i WHERE i."kdsOrderId" = b.id), '[]')
       FROM borradas b
