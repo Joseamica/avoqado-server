@@ -8324,9 +8324,9 @@
     {
       "id": "accion:ruta:venue/settings/billing/subscriptions/oferta-para-quedarse",
       "tipo": "accion",
-      "nombre": "Aceptar y quedarme / Pausar mi plan 2 meses",
-      "origen": "src/components/billing/CancelPlanDialog.tsx:119",
-      "quienLaVe": "En el diálogo de cancelar un plan clásico, con la razón «Es muy caro» o «Cierre o pausa temporal» y el negocio elegible (src/components/billing/CancelPlanDialog.tsx:80-87); el servidor pide billing:subscriptions:manage (avoqado-server src/routes/dashboard.routes.ts:2484-2486).",
+      "nombre": "Aceptar y quedarme",
+      "origen": "src/components/billing/CancelPlanDialog.tsx:129",
+      "quienLaVe": "En el diálogo de cancelar un plan clásico, con la razón «Es muy caro» y el negocio elegible (src/components/billing/CancelPlanDialog.tsx:90-91); el servidor pide billing:subscriptions:manage (avoqado-server src/routes/dashboard.routes.ts:2572-2575).",
       "paginas": []
     },
     {

@@ -1981,33 +1981,6 @@ export async function applySubscriptionCoupon(subscriptionId: string, coupon: st
 }
 
 /**
- * Pause collection on a subscription (the retention "pause" offer): Stripe stops generating
- * payable invoices while the subscription stays alive, so the venue keeps its data/config.
- * Uses behavior 'mark_uncollectible' (invoices are still created but immediately marked
- * uncollectible — no charge, no dunning). `resumesAt` is a unix-seconds resume timestamp;
- * Stripe auto-resumes collection then. Does NOT touch the VenueFeature row.
- *
- * @param subscriptionId - Stripe subscription ID
- * @param resumesAt - Date when collection auto-resumes
- * @returns the updated Stripe subscription
- */
-export async function pauseSubscriptionCollection(subscriptionId: string, resumesAt: Date): Promise<Stripe.Subscription> {
-  const updated = await retry(
-    () =>
-      stripe.subscriptions.update(subscriptionId, {
-        pause_collection: { behavior: 'mark_uncollectible', resumes_at: Math.floor(resumesAt.getTime() / 1000) },
-      }),
-    {
-      retries: 3,
-      shouldRetry: shouldRetryStripeError,
-      context: 'stripe.pauseSubscriptionCollection',
-    },
-  )
-  logger.info(`✅ Paused collection on subscription ${subscriptionId} until ${resumesAt.toISOString()}`)
-  return updated
-}
-
-/**
  * Retrieve a subscription and return the typed summary the plan endpoint needs.
  * The period end comes from `subscriptionPeriod`: the pinned API (2025-09-30.clover) carries it
  * only on the item, never on the subscription.
@@ -3274,5 +3247,4 @@ export default {
   retrievePlanSubscription,
   subscriptionHasActiveDiscount,
   applySubscriptionCoupon,
-  pauseSubscriptionCollection,
 }
