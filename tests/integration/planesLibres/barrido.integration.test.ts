@@ -662,6 +662,24 @@ describe('E7 · el corte de un plan v2 pagado con tarjeta (Postgres de verdad, S
     expect(await pasosAGratis(a.venueId)).toHaveLength(1)
   }, 60_000)
 
+  // Codex P5 r5 #3: mientras el barrido no la corta, Stripe todavía puede cobrar la renovación: ni «Pasó a Gratis» ni «Regresa a…».
+  it.each(['PASO_A_GRATIS', 'GRATIS_7D'] as const)(
+    '🔴 %s: con su suscripción por cortar queda DESCARTADO; ya cortada, el de su corte sale',
+    async tipo => {
+      const a = await negocioV2(new Date(Date.now() - 4 * DIA))
+      const antes = diaLocal(new Date(Date.now() - 9 * DIA), ZONA)
+      await prisma.avisoDelPlan.create({ data: { venueId: a.venueId, tipo: 'PASO_A_GRATIS', paraFecha: antes, planId: 'PRO' } })
+      expect(await mandarAviso(a.venueId, tipo, antes)).toBe(false)
+      expect(envio).not.toHaveBeenCalled()
+      expect((await avisos(a.venueId)).find(f => f.tipo === tipo)).toMatchObject({ estado: 'DESCARTADO', intentos: 0 })
+
+      expect(await barrerNegocio(a.venueId, new Date())).toBe('A_GRATIS')
+      expect(await mandarAviso(a.venueId, tipo, diaLocal(new Date(Date.now() - DIA), ZONA))).toBe(true)
+      expect(envio).toHaveBeenCalledTimes(1)
+    },
+    60_000,
+  )
+
   // Ola r3 #5 (Codex b1e r2 #7): un solo escritor cierra un plan v2 al terminar su gracia. Antes, el conciliador de la compra lo cerraba
   // en su cancelAt + 3 días y el barrido ya no lo veía: sin «pasó a Gratis», sin VENCIDO del apunte y sin el tier.
   it('(ola r3 #5) con su cancelación ya en el contrato y la gracia vencida, el conciliador no lo cierra: lo corta el barrido, con su aviso', async () => {

@@ -11,7 +11,8 @@
  *   - PASO_A_GRATIS lo registra PENDIENTE el barrido (D2), con el plan que terminó en ESE corte en la fila (`planId`), y lo manda el
  *     reintento del trabajo; GRATIS_7D sale 7 días después del PASO_A_GRATIS MÁS RECIENTE del negocio, enviado o descartado, y al mandarlo
  *     se vuelve a comprobar que lo sigue siendo (Codex b1d r1 #4, r2 #2). Los dos sólo si el negocio sigue sin plan (fuente NINGUNO), no se
- *     le cobra ninguno y no está comprando uno (`COMPRA_SIN_TERMINAR`), y nombran el plan de la fila del corte, nunca el de los contratos.
+ *     le cobra ninguno ni le queda una suscripción por cortar y no está comprando uno (`COMPRA_SIN_TERMINAR`), y nombran el plan de la
+ *     fila del corte, nunca el de los contratos.
  *   - COBRO_FALLIDO (E5): la tarjeta guardada no se pudo cobrar al terminar el plan. Lo registra el cobro al vencer en su
  *     transacción, para el día en que terminó la cobertura, y sale mientras ese apunte sea el último del negocio, el fin no se haya
  *     movido y siga en sus 3 días. También la renovación rechazada de una suscripción v2 (E9), que concilia además la compra de su contrato.
@@ -225,9 +226,11 @@ async function armarCorreo(
     // Está comprando un plan: no se le pide que regrese. Antes que el plan: si se entrega entre las dos lecturas, la segunda ya lo ve.
     if (await compraSinTerminar(venueId)) return null
     // Ni a quien se le sigue cobrando uno sin tener plan: le devolvieron el periodo y su suscripción sigue viva (Codex P5 r3 #2). Cualquier
-    // obligación cuenta: el corte deja VENCIDOS los apuntes en la transacción que registra este aviso.
-    const { manda, obligacion } = await estadoDelPlan(venueId, ahora)
-    if (manda.fuente !== 'NINGUNO' || obligacion) return null
+    // obligación cuenta: el corte deja VENCIDOS los apuntes en la transacción que registra este aviso. Ni con una suscripción por cortar,
+    // que Stripe todavía puede cobrar: el mismo criterio que la foto (`fotoDe`; r5 #3). Con la hora de este momento (o `ahora`, si va
+    // adelante): conciliar la compra pudo tardar, y un plan que empezó mientras tanto parecería futuro (r5 #2).
+    const { manda, obligacion, porCortar } = await estadoDelPlan(venueId, new Date(Math.max(ahora.getTime(), Date.now())))
+    if (manda.fuente !== 'NINGUNO' || obligacion || porCortar) return null
     // El plan que terminó en ESE corte lo guardó el barrido en la fila PASO_A_GRATIS del día `dia` (Codex b1d r2 #2), nunca los
     // contratos: después del corte, ese mismo día, pudo terminarse otro. Un GRATIS_7D, además, sólo si ese corte sigue siendo el más
     // reciente del negocio (después de otro corte, el GRATIS_7D es del otro).
