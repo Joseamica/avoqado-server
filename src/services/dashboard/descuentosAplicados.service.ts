@@ -82,11 +82,10 @@ export async function listarDescuentosAplicados(
   } satisfies Prisma.OrderDiscountWhereInput
   const filtroDeMotivo: Prisma.OrderDiscountWhereInput =
     filtros.reason === undefined || filtros.reason === '' ? {} : { reason: filtros.reason === SIN_MOTIVO ? null : filtros.reason }
-  const dondeLista = { ...delPeriodo, ...filtroDeMotivo }
-
   // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
   // Los totales y los motivos cuentan aplicaciones (una cuenta separada en dos es UN descuento) y suman sus partes. La lista enseña cada
-  // parte en su cuenta, así que en ese caso su `total` de filas pasa de `totales.count`.
+  // parte en su cuenta, así que en ese caso su `total` de filas pasa de `totales.count`; una que ya no descuenta nada no sale en ninguno.
+  const dondeLista = { ...delPeriodo, ...filtroDeMotivo, OR: [{ aplicacionId: null }, { amount: { gt: 0 } }] }
   const delPeriodoSql = Prisma.sql`o."venueId" = ${venueId} AND ${PARTE_QUE_CUENTA} AND ${sqlRangoHoraRealSql('o', from, to)}`
   const [[totales], grupos, total, filas] = await Promise.all([
     prisma.$queryRaw<Array<{ cuantos: number; importe: Prisma.Decimal | null }>>`

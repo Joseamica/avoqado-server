@@ -16,7 +16,7 @@ import type { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError } from '@/errors/AppError'
 import { splitOrderItems } from '@/services/mobile/order.mobile.service'
-import { recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
+import { compOrderItem, recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
 import { recordCouponRedemption, validateCouponCode } from '@/services/dashboard/coupon.dashboard.service'
 import { getCustomerDiscounts, getEligibleDiscounts } from '@/services/dashboard/discountEngine.service'
 import { getDiscountById, getDiscountStats } from '@/services/dashboard/discount.dashboard.service'
@@ -300,6 +300,23 @@ describe('El tope por clienta y los reportes leen la aplicación, no las filas (
       },
       reporte: { totales: { count: 1, amount: 25 }, porMotivo: [{ reason: null, count: 1, amount: 25 }] },
       partes: [12, 13],
+    })
+  })
+
+  it('una parte que quedó en $0.00 (regalaron sus dos productos) no sale en la lista, como en los totales', async () => {
+    const m = await mesa4({ conClienta: false })
+    const nueva = await separar(m)
+    for (const itemId of [m.refresco, m.pozole]) {
+      await compOrderItem({ venueId: m.venueId, orderId: nueva, itemId, reason: 'Tardó la cocina', staffId: m.staffId })
+    }
+    const parte = await prisma.orderDiscount.findFirstOrThrow({ where: { orderId: nueva }, select: { amount: true } })
+    expect(Number(parte.amount)).toBe(0) // la fila sigue ahí: si le quitan la cortesía, vuelve
+
+    const reporte = await listarDescuentosAplicados(m.venueId)
+    expect({ totales: reporte.totales, filas: reporte.pagination.total, importes: reporte.rows.map(r => r.amount) }).toEqual({
+      totales: { count: 1, amount: 12 },
+      filas: 1,
+      importes: [12],
     })
   })
 
