@@ -1,9 +1,8 @@
-import { Prisma, type PrismaClient } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { BadRequestError } from '@/errors/AppError'
 import { vencimientoDesde } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { operationHash } from '@/utils/operationHash'
 import { canonicalPhoneE164, phoneLast10, phonesMatch } from '@/utils/phone'
-import type { TxConReintento } from '@/utils/serializableRetry'
 import { addCivilDays, firstInstantOfDay, venueDayKey } from '@/utils/venueDateKeys'
 import { esImportada, PREFIJO_IMPORTADA } from './marcaDeImportada'
 
@@ -436,7 +435,7 @@ export function decidir(renglones: RenglonPedido[], estado: Estado): Decision[] 
 }
 
 /** Seis lecturas para todo el pedido, ninguna por renglón. */
-async function leerEstado(db: PrismaClient | TxConReintento, venueId: string, renglones: RenglonPedido[], ahora: Date): Promise<Estado> {
+async function leerEstado(db: Prisma.TransactionClient, venueId: string, renglones: RenglonPedido[], ahora: Date): Promise<Estado> {
   const limpios = renglones.map(limpiar)
   const sinRepetir = (valores: (string | null)[]) => [...new Set(valores.filter((v): v is string => !!v))]
   const llaves = sinRepetir(limpios.map(l => l.llave))
@@ -520,7 +519,7 @@ async function leerEstado(db: PrismaClient | TxConReintento, venueId: string, re
 }
 
 export async function revisarRenglones(
-  db: PrismaClient | TxConReintento,
+  db: Prisma.TransactionClient,
   venueId: string,
   renglones: RenglonPedido[],
   ahora: Date = new Date(),
