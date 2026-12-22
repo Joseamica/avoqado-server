@@ -423,9 +423,7 @@ describe('MESAS · «Enviar» con internet', () => {
       const [ack] = await replay([{ ...intent('ADD_ITEMS', { orderId, items }), id }])
 
       expect(ack.status).toBe('ACKED')
-      expect((ack.result as any).priceChanges).toEqual(
-        primera.body.data.priceChanges.filter((c: any) => c.externalId === items[1].externalId),
-      )
+      expect((ack.result as any).priceChanges).toEqual(primera.body.data.priceChanges.filter((c: any) => c.externalId === `sync:${id}:1`))
     },
   )
 
@@ -453,7 +451,7 @@ describe('MESAS · «Enviar» con internet', () => {
       expect(lecturas).toBe(1)
       expect(acks.map(a => a.status)).toEqual(['ACKED', 'ACKED'])
       expect((acks[0].result as any).priceChanges).toEqual(
-        primera.body.data.priceChanges.filter((c: any) => c.externalId === items[1].externalId),
+        primera.body.data.priceChanges.filter((c: any) => c.externalId === `sync:${id}:1`),
       )
       expect(await cuentaDe(orderId)).toMatchObject({ total: 30, debe: 0, estado: 'PAID' })
     },
