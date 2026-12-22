@@ -17,10 +17,12 @@ import {
   getOrder as cuentaDelPos,
   mergeOrders,
   removeOrderDiscount,
+  splitOrderBySeat,
   splitOrderItems,
   updateOrderDetails,
 } from '@/services/mobile/order.mobile.service'
 import { removeServiceCharge } from '@/services/mobile/service-charge.mobile.service'
+import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { applyManualDiscount, removeDiscount } from '@/services/tpv/discount.tpv.service'
 import { getOrder as cuentaDeLaTerminal } from '@/services/tpv/order.tpv.service'
 import { nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
@@ -248,5 +250,76 @@ describe('Quitar el servicio automático de una cuenta separada', () => {
     expect(await total(m.orderId)).toBe(225)
     await updateOrderDetails(m.venueId, m.orderId, { covers: 6 })
     expect(await total(m.orderId)).toBe(247.5)
+  })
+})
+
+/**
+ * La cuenta de cada asiento nace sin su `SeparacionDeCuenta`: no sabría que a esta mesa ya le quitaron el servicio y se lo volvería a poner en
+ * su primera ronda (Codex r3, R3-1). La regla de estas mesas es desde 1 persona, que son las que trae la cuenta de un asiento.
+ */
+describe('«Dividir por puesto» una cuenta que ya se separó', () => {
+  const NO_SE_DIVIDE =
+    'Esta cuenta ya se separó con su cobro por servicio: no se puede dividir por puesto. Separa los productos en otra cuenta.'
+  const mesaDesdeUno = async () => {
+    const m = await mesa4({ conCupon: false })
+    await prisma.serviceCharge.updateMany({ where: { venueId: m.venueId }, data: { autoApplyMinCovers: 1 } })
+    await prisma.venue.update({ where: { id: m.venueId }, data: { seatCapExempt: true } }) // «Mesas» es de plan
+    return m
+  }
+  const sentar = async (...renglones: string[]) => {
+    for (const [i, id] of renglones.entries()) await prisma.orderItem.update({ where: { id }, data: { seat: i + 1 } })
+  }
+  const laMesa = (m: Mesa) =>
+    prisma.order.findMany({
+      where: { venueId: m.venueId },
+      select: { id: true, total: true, version: true, items: { select: { id: true }, orderBy: { id: 'asc' } } },
+      orderBy: { id: 'asc' },
+      take: 10,
+    })
+  const porAsiento = async (m: Mesa, orderId: string) => {
+    const r = await splitOrderBySeat(m.venueId, orderId, m.staffId)
+    return { totales: [r.source.total, ...r.created.map(c => c.total)], cuentas: r.created.map(c => c.id) }
+  }
+
+  it('le quitaron el servicio a la original: se rechaza con su texto y nada cambia, también desde la cola sin red', async () => {
+    const m = await mesaDesdeUno()
+    await splitOrderItems(m.venueId, m.orderId, [m.tacos], m.staffId, { newLocalOrderId: `llave-${randomUUID()}` })
+    const cargo = await prisma.orderServiceCharge.findFirstOrThrow({ where: { orderId: m.orderId }, select: { id: true } })
+    await removeServiceCharge(m.venueId, m.orderId, cargo.id, m.staffId)
+    expect(await total(m.orderId)).toBe(130)
+    await sentar(m.refresco, m.pozole)
+    const antes = await laMesa(m)
+
+    await expect(splitOrderBySeat(m.venueId, m.orderId, m.staffId)).rejects.toMatchObject({ statusCode: 400, message: NO_SE_DIVIDE })
+    const [ack] = await processIntents({
+      venueId: m.venueId,
+      staffId: m.staffId,
+      deviceId: 'tableta-1',
+      intents: [{ id: randomUUID(), type: 'SPLIT_BY_SEAT', payload: { orderId: m.orderId } }],
+      authorizeIntent: () => true,
+    })
+    expect(ack).toMatchObject({ status: 'REJECTED', message: NO_SE_DIVIDE })
+    expect(await laMesa(m)).toEqual(antes)
+  })
+
+  it('separada sin servicio: se divide', async () => {
+    const m = await mesa4({ conCupon: false })
+    await updateOrderDetails(m.venueId, m.orderId, { covers: 2 }) // la regla es desde 6
+    const nueva = await separarRefrescoYPozole(m)
+    await sentar(m.refresco, m.pozole)
+    expect((await porAsiento(m, nueva)).totales).toEqual([40, 90])
+  })
+
+  it.each(['nunca se separó', 'se separó y se deshizo'])('%s: se divide, y el servicio sigue a cada cuenta como siempre', async caso => {
+    const m = await mesaDesdeUno()
+    if (caso === 'se separó y se deshizo') {
+      const nueva = await separarRefrescoYPozole(m)
+      await mergeOrders(m.venueId, m.orderId, nueva, m.staffId, { porCuenta: true, deshacerSeparacion: true })
+    }
+    await sentar(m.tacos, m.refresco, m.pozole)
+    const { totales, cuentas } = await porAsiento(m, m.orderId)
+    expect(totales).toEqual([132, 40, 90])
+    await cerveza(m.venueId, cuentas[1])
+    expect(await total(cuentas[1])).toBe(209)
   })
 })
