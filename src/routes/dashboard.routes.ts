@@ -10922,7 +10922,7 @@ const permisoDePaquetesSiTraen: RequestHandler = (req, res, next) =>
   req.body.rows.some((r: { paquete?: string }) => r.paquete?.trim()) ? permisoDePaquetesAlImportar(req, res, next) : next()
 const permisoDePaquetesAlImportar = checkTodosLosPermisos(
   ['creditPacks:sell', 'creditPacks:update'],
-  'Para importar paquetes necesitas permiso para venderlos y para editarlos. Sin la columna Paquete sí puedes importar a las clientas.',
+  'Para importar paquetes necesitas permiso para venderlos y para editarlos. Sin la columna Paquete sí puedes importar a los clientes.',
 )
 
 /**

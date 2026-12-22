@@ -259,6 +259,7 @@ describe('lo que ya entró', () => {
     creditPackId: 'p8',
     customerId: 'c1',
     expiresAt: new Date('2027-01-15T05:59:59.999Z'),
+    paquete: '8 CLASES',
     vigente: true,
     importada: true,
   }

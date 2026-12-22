@@ -547,6 +547,10 @@
     "src/services/customers/clienteVivo.ts#exigirClienteVivo": {
       "clase": "EN_TX",
       "etiqueta": "exigirClienteVivo"
+    },
+    "src/services/customers/importar/importarClientas.ts#crearFicha": {
+      "clase": "EN_TX",
+      "etiqueta": "importarClientas"
     }
   },
   "aperturas": {
@@ -1520,6 +1524,10 @@
       "etiqueta": "forceOverrideReferral",
       "cantidad": 1,
       "nota": "hz:95925cb6:D13 (Codex r11): el referido que fuerza el gerente toma el candado de la clienta (candadoDeFichaEnTx, el mismo de la junta), decide «es ella misma» con la ficha que quedó y guarda el referido y su bitácora con el tx. Sólo toca la base."
+    },
+    "src/services/customers/importar/importarClientas.ts#importarClientas": {
+      "etiqueta": "importarClientas",
+      "cantidad": 1
     }
   },
   "efectosRevisados": {

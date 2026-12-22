@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClient } from '@prisma/client'
+import { BadRequestError } from '@/errors/AppError'
 import { vencimientoDesde } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { operationHash } from '@/utils/operationHash'
 import { canonicalPhoneE164, phoneLast10, phonesMatch } from '@/utils/phone'
@@ -74,7 +75,15 @@ const PAQUETE_SELECT = {
 
 type Paquete = Prisma.CreditPackGetPayload<{ select: typeof PAQUETE_SELECT }>
 type Ficha = { id: string; firstName: string | null; lastName: string | null; phone: string | null; email: string | null }
-type Compra = { id: string; creditPackId: string; customerId: string; expiresAt: Date | null; vigente: boolean; importada: boolean }
+type Compra = {
+  id: string
+  creditPackId: string
+  customerId: string
+  expiresAt: Date | null
+  paquete: string
+  vigente: boolean
+  importada: boolean
+}
 
 /** Lo que había en la base al decidir. */
 export type Estado = {
@@ -103,16 +112,18 @@ export type Decision = RenglonRevisado & {
 const MAX_POR_PERSONA = 20
 const MAX_TEXTO = 120
 const TOPE_ANIOS = 5
+const TOPE_DE_COMPRAS = 10_000
 const MEDIO_DIA_MS = 12 * 60 * 60 * 1000
 
-/** 🔴 Igual que `NOMBRE_EN_SQL`: si una cambia, la otra también. */
+/** 🔴 Igual que `normalEnSql`: si una cambia, la otra también. */
 const normal = (texto: string) =>
   texto
     .toLowerCase()
     .replace(/[áéíóúüñ]/g, l => 'aeiouun'['áéíóúüñ'.indexOf(l)])
     .replace(/\s+/g, ' ')
     .trim()
-const NOMBRE_EN_SQL = Prisma.sql`btrim(regexp_replace(translate(lower(concat_ws(' ', "firstName", "lastName")), 'áéíóúüñ', 'aeiouun'), '\\s+', ' ', 'g'))`
+const normalEnSql = (columna: Prisma.Sql) =>
+  Prisma.sql`btrim(regexp_replace(translate(lower(${columna}), 'áéíóúüñ', 'aeiouun'), '\\s+', ' ', 'g'))`
 
 const nombreDe = (f: { firstName: string | null; lastName: string | null }) =>
   [f.firstName, f.lastName].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
@@ -269,7 +280,7 @@ function revisarClases(l: Limpio, pack: Paquete): number | null {
     if (l.quedan) mal('Es ilimitado: deja vacías las clases que le quedan')
     return null
   }
-  if (pack.items.length > 1) mal('Este paquete lleva cuentas separadas por clase: dalo de alta desde la ficha de la clienta')
+  if (pack.items.length > 1) mal('Este paquete lleva cuentas separadas por clase: dalo de alta desde la ficha del cliente')
   const total = pack.items[0].quantity
   if (!l.quedan) mal(`Escribe cuántas clases le quedan (de 0 a ${total})`)
   const quedan = /^\d+$/.test(l.quedan) ? Number(l.quedan) : NaN
@@ -313,7 +324,7 @@ function decidirUno(l: Limpio, estado: Estado, indice: ReturnType<typeof indexar
   }
   revisarForma(l)
   const primero = l.llave ? indice.porLlave.get(l.llave)![0] : l
-  if (primero !== l) mal(`Es igual al renglón ${primero.r.fila}. Si de verdad compró dos, da de alta el otro desde la ficha de la clienta`)
+  if (primero !== l) mal(`Es igual al renglón ${primero.r.fila}. Si de verdad compró dos, da de alta el otro desde la ficha del cliente`)
   if (l.llave && estado.llavesUsadas.has(l.llave)) return { ...base, estado: 'YA_ESTABA' }
 
   revisarContraElArchivo(l, indice)
@@ -365,8 +376,7 @@ function decidirUno(l: Limpio, estado: Estado, indice: ReturnType<typeof indexar
         const vence = igual.expiresAt ? `, vence el ${fechaCorta(venueDayKey(igual.expiresAt, tz))}` : ''
         d.avisos.push({ codigo: 'YA_TIENE_PAQUETE', texto: `Ya tiene ${pack.name}${vence}` })
       } else if (importada) {
-        const suyo = estado.paquetes.find(p => p.id === importada.creditPackId)?.name ?? 'un paquete'
-        d.avisos.push({ codigo: 'YA_TIENE_PAQUETE', texto: `Ya se le importó ${suyo}. ¿Le das otro?` })
+        d.avisos.push({ codigo: 'YA_TIENE_PAQUETE', texto: `Ya se le importó ${importada.paquete}. ¿Le das otro?` })
       } else motivos = []
       if (vigencia.daysFromFirstClass && quedan === null)
         d.avisos.push({ codigo: 'SIN_ESTRENAR', texto: '¿Todavía no toma su primera clase? Si ya empezó, escribe cuándo vence' })
@@ -425,7 +435,7 @@ export function decidir(renglones: RenglonPedido[], estado: Estado): Decision[] 
   })
 }
 
-/** Cinco lecturas para todo el pedido, ninguna por renglón. */
+/** Seis lecturas para todo el pedido, ninguna por renglón. */
 async function leerEstado(db: PrismaClient | TxConReintento, venueId: string, renglones: RenglonPedido[], ahora: Date): Promise<Estado> {
   const limpios = renglones.map(limpiar)
   const sinRepetir = (valores: (string | null)[]) => [...new Set(valores.filter((v): v is string => !!v))]
@@ -445,34 +455,63 @@ async function leerEstado(db: PrismaClient | TxConReintento, venueId: string, re
     WHERE "venueId" = ${venueId} AND "active" AND (
       right(regexp_replace("phone", '[^0-9]', '', 'g'), 10) = ANY(${telefonos})
       OR lower("email") = ANY(${correos})
-      OR ${NOMBRE_EN_SQL} = ANY(${nombres}))
+      OR ${normalEnSql(Prisma.sql`concat_ws(' ', "firstName", "lastName")`)} = ANY(${nombres}))
     ORDER BY "createdAt", "id"`
-  const paquetes = limpios.some(l => l.paquete)
-    ? await db.creditPack.findMany({ where: { venueId }, select: PAQUETE_SELECT, orderBy: { id: 'asc' } })
-    : []
+  // Sólo los paquetes que nombra el archivo.
+  const nombresDePaquete = sinRepetir(limpios.map(l => l.paquete && normal(l.paquete)))
+  const idsDePaquete =
+    nombresDePaquete.length > 0
+      ? await db.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM "CreditPack"
+          WHERE "venueId" = ${venueId} AND ${normalEnSql(Prisma.sql`"name"`)} = ANY(${nombresDePaquete})`
+      : []
+  const paquetes =
+    idsDePaquete.length > 0
+      ? await db.creditPack.findMany({
+          where: { id: { in: idsDePaquete.map(p => p.id) }, venueId },
+          select: PAQUETE_SELECT,
+          orderBy: { id: 'asc' },
+          take: idsDePaquete.length,
+        })
+      : []
+  // Las de quien coincide por teléfono: una tocaya no recibe nada.
+  const personas = new Set(limpios.map(l => l.persona))
+  const suyas = fichas.filter(f => personas.has(canonicalPhoneE164(f.phone ?? '') ?? ''))
   const compras =
-    fichas.length > 0 && paquetes.length > 0
+    suyas.length > 0 && paquetes.length > 0
       ? await db.creditPackPurchase.findMany({
           where: {
             venueId,
-            customerId: { in: fichas.map(f => f.id) },
+            customerId: { in: suyas.map(f => f.id) },
             OR: [
               { status: 'ACTIVE', OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }] },
               { deliveryKey: { startsWith: PREFIJO_IMPORTADA } },
             ],
           },
-          select: { id: true, creditPackId: true, customerId: true, expiresAt: true, status: true, deliveryKey: true },
+          select: {
+            id: true,
+            creditPackId: true,
+            customerId: true,
+            expiresAt: true,
+            status: true,
+            deliveryKey: true,
+            creditPack: { select: { name: true } },
+          },
           orderBy: [{ purchasedAt: 'desc' }, { id: 'desc' }],
+          take: TOPE_DE_COMPRAS + 1,
         })
       : []
+  // Nunca se decide con una lista recortada: a alguien le faltaría su aviso.
+  if (compras.length > TOPE_DE_COMPRAS) throw new BadRequestError('Son demasiadas compras para revisarlas juntas: súbelo en dos partes')
   return {
     timezone: venue.timezone || 'America/Mexico_City',
     ahora,
     fichas,
     paquetes,
     vende: venue.salesEnabled,
-    compras: compras.map(({ status, deliveryKey, ...c }) => ({
+    compras: compras.map(({ status, deliveryKey, creditPack, ...c }) => ({
       ...c,
+      paquete: creditPack.name,
       vigente: status === 'ACTIVE' && (!c.expiresAt || c.expiresAt > ahora),
       importada: esImportada({ deliveryKey }),
     })),

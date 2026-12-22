@@ -100,7 +100,7 @@ export function registerImportCustomersTool(server: McpServer, scope: McpScope) 
           requiresConfirmation: true,
           expectedSourceFingerprint: huella,
           message:
-            `Se importarán ${entran.length} renglón(es). No se cobra nada ni se avisa a las clientas.` +
+            `Se importarán ${entran.length} renglón(es). No se cobra nada ni se avisa a los clientes.` +
             (porRevisar.length
               ? ` ${porRevisar.length} por revisar NO entran: léele sus avisos a la persona y, si los acepta, vuelve a pedir la vista previa con acceptWarningsForRows.`
               : '') +
