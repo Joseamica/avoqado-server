@@ -530,7 +530,7 @@
       ]
     },
     "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo": {
-      "sha256": "65ec60940630ffaa161682ae55523d609b1b347f52e690050e8b64ca7510e9f5",
+      "sha256": "e8535c5d69d5fff9b2f6b6376c6d0558f7345233b580d6159e3bc747a5da2b18",
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
@@ -551,7 +551,7 @@
       "gateKind": "FEATURE"
     },
     "android/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo": {
-      "sha256": "3c8a48877f46e59eaee0737b97cc8317a5e5a65df9ef343f08b931ffde979a2f",
+      "sha256": "d77900750f6a3513faf207a2516841ffc2dab5e6ca21d126de57e759b33d6e79",
       "requiredPermissions": [
         "giftCards:sell"
       ]
@@ -1590,7 +1590,7 @@
       ]
     },
     "tpv/cobro/cobrar-sin-internet": {
-      "sha256": "52f1a44638a1405ea2cea7dab4a6f79b0ffa7c1a80d34ccf1ff6d76664719d05",
+      "sha256": "e1b28cb875e9143a8144faa34f0dc4088aa3e735617d3bece4c423598a6eb759",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2272,7 +2272,7 @@
       ]
     },
     "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo": {
-      "sha256": "529d4cc8646e2597f5f53bb2b12628b2a58bc0ce879911dccfd9e3b8c2621fd2",
+      "sha256": "79082289a1c6dcde55d32b2e5012bad1953902eaa67f09da498435c2b97e7c13",
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
@@ -2293,7 +2293,7 @@
       "gateKind": "FEATURE"
     },
     "windows/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo": {
-      "sha256": "ba0fce6ceed8c49a193c584cfd9cd94fb2a8a246cf42ce36b48753a6255dfc91",
+      "sha256": "d43573ad54c4f81371331d98f7456b09e558b1cf7760c378590636983f7d6118",
       "requiredPermissions": [
         "giftCards:sell"
       ]
