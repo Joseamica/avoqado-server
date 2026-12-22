@@ -289,11 +289,21 @@ describe('E12 · lo que caducó en camino sale de la venta al recibirlo (hz:nube
   })
 
   it('🔴 si no se pudo leer la respuesta, la baja corre igual: lo recibido no se queda a la venta esperando otro intento', async () => {
-    ;(prisma.interVenueTransfer.findUnique as jest.Mock).mockRejectedValueOnce(new Error('un corte de un segundo'))
+    const orden: string[] = []
+    ;(prisma.interVenueTransfer.findUnique as jest.Mock).mockImplementationOnce(async () => {
+      await new Promise(resolve => setTimeout(resolve, 5))
+      orden.push('lectura')
+      throw new Error('un corte de un segundo')
+    })
+    buscarVencidos.mockImplementationOnce(async () => {
+      orden.push('baja')
+      return []
+    })
 
     await expect(recibir(3)).rejects.toThrow('un corte de un segundo')
 
-    expect(buscarVencidos).toHaveBeenCalledTimes(1)
+    // Una después de la otra: a la vez, el error de la lectura no tendría quién lo atrape mientras corre la baja.
+    expect(orden).toEqual(['lectura', 'baja'])
   })
 
   it('si la base se cae en la baja y sigue caída, lo recibido vale: contesta igual y queda dicho en el log', async () => {

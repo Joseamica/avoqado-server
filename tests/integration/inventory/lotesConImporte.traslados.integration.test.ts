@@ -450,23 +450,30 @@ describe('lotes con importe · traslados (T7)', () => {
       expect((await insumoDe(deAyer.destino)).saldo).toBe('0')
     })
 
-    // La primera parte se fue entera a lo ya vendido: su lote quedó AGOTADO, no dado de baja.
+    // La primera parte se va entera a lo ya vendido y su lote queda AGOTADO, no dado de baja: la segunda sigue pagando esa deuda.
     it.each([
-      ['caduca HOY (ya pasó su hora): se vende el resto del día, igual que si llegara junta', 0, '2', BatchStatus.ACTIVE],
-      ['caducó AYER: se queda fuera, con su lote', -1, '0', BatchStatus.EXPIRED],
-    ])('🔴 la segunda parte de un lote que la primera dejó agotado · %s', async (_caso, ms, saldo, estado) => {
-      const origen = await insumo(origenVenue, Unit.KILOGRAM, '3', '3.3333')
-      const destino = await insumo(destinoVenue, Unit.KILOGRAM, '-1', '5')
-      await loteDeOrigen(origen, Unit.KILOGRAM, '3', '3.3333', prendido ? '10.00' : null, 2)
-      const t = await despachar(origen, destino, '3')
-      await caducarEnCamino(t.itemId, new Date(venueStartOfDay().getTime() + ms))
+      ['caduca HOY (ya pasó su hora)', '-1', 0, '2', '2', BatchStatus.ACTIVE, []],
+      ['caduca HOY (ya pasó su hora)', '-2', 0, '1', '1', BatchStatus.ACTIVE, []],
+      ['caducó AYER', '-1', -1, '0', '2', BatchStatus.EXPIRED, ['-2']],
+      ['caducó AYER', '-2', -1, '0', '1', BatchStatus.EXPIRED, ['-1']],
+      ['caducó AYER', '-3', -1, '0', '0', BatchStatus.DEPLETED, []],
+    ])('🔴 en dos partes da lo mismo que junta · %s, saldo inicial %s', async (_caso, inicial, ms, saldo, q, status, merma) => {
+      for (const partes of [['3'], ['1', '2']]) {
+        const origen = await insumo(origenVenue, Unit.KILOGRAM, '3', '3.3333')
+        const destino = await insumo(destinoVenue, Unit.KILOGRAM, inicial, '5')
+        await loteDeOrigen(origen, Unit.KILOGRAM, '3', '3.3333', prendido ? '10.00' : null, 2)
+        const t = await despachar(origen, destino, '3')
+        await caducarEnCamino(t.itemId, new Date(venueStartOfDay().getTime() + ms))
 
-      await recibir(t, '1')
-      expect((await lotes(destino)).map(l => [l.q, l.status])).toEqual([['0', BatchStatus.DEPLETED]])
-      await recibir(t, '2')
+        for (const parte of partes) await recibir(t, parte)
 
-      expect((await insumoDe(destino)).saldo).toBe(saldo)
-      expect((await lotes(destino)).map(l => [l.q, l.status])).toEqual([['2', estado]])
+        expect({
+          partes,
+          saldo: (await insumoDe(destino)).saldo,
+          lotes: (await lotes(destino)).map(l => [l.q, l.status]),
+          merma: (await kardex(destino)).filter(([tipo]) => tipo === RawMaterialMovementType.SPOILAGE).map(([, cantidad]) => cantidad),
+        }).toEqual({ partes, saldo, lotes: [[q, status]], merma })
+      }
     })
 
     it('3,000,000 mg de un lote de $0.01 entran al promedio como cantidad con su centavo, no como gratis', async () => {

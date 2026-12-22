@@ -1279,29 +1279,25 @@ export async function receiveInterVenueTransfer(
           let destinationBatchId = allocation.destinationBatchId
           // Lote destino RETENIDO o CADUCADO (hz:a66e7173:D2): lo recibido se queda con él, fuera de la venta.
           let fueraDeLaVenta: { batchNumber: string; estado: 'retenido' | 'caducado' } | null = null
-          // 🔴 Sólo revive un lote ACTIVE o AGOTADO vigente. Uno RETENIDO o CADUCADO entre la 1.ª y la 2.ª recepción salió del
-          // disponible a propósito: ponerlo ACTIVE regresaba a la venta todo lo retenido. Lo que llega es del mismo lote de origen
-          // (misma caducidad): se suma a él y se queda fuera hasta que alguien lo libere. Un lote AGOTADO con la fecha vencida
-          // queda CADUCADO (el cron no lo vería). El estado se leyó con el lote ya bloqueado arriba.
+          // 🔴 Un lote RETENIDO o CADUCADO entre la 1.ª y la 2.ª recepción salió del disponible a propósito: ponerlo ACTIVE regresaba a
+          // la venta todo lo retenido. Lo que llega es del mismo lote de origen (misma caducidad): se suma a él y se queda fuera hasta
+          // que alguien lo libere. El estado se leyó con el lote ya bloqueado arriba.
+          // Uno AGOTADO que ya venció NO va aquí (hz:nube0000:na8087e3): la parte anterior se fue entera a lo ya vendido sin existencia,
+          // y ésta sigue pagando esa deuda. Lo que sobre sale en la baja del final, igual que si todo hubiera llegado junto.
           const lote = destinationBatchId ? estadoDelLoteDestino.get(destinationBatchId) : undefined
-          const destino = lote ? destinoDeLoDevuelto(lote) : 'A_LA_VENTA'
 
-          if (destinationBatchId && destino !== 'A_LA_VENTA') {
+          if (destinationBatchId && lote && destinoDeLoDevuelto(lote) === 'SE_QUEDA_FUERA') {
             // Fuera de la venta: no sube el disponible ni paga la deuda de un saldo negativo (lo retenido no se puede vender).
             await tx.stockBatch.update({
               where: { id: destinationBatchId },
               data: {
                 initialQuantity: { increment: receiptLine.quantity },
                 remainingQuantity: { increment: receiptLine.quantity },
-                ...(destino === 'CADUCA_AHORA' ? { status: BatchStatus.EXPIRED, depletedAt: null } : {}),
                 // Prendido: el tramo entero, sin deuda (fuera de la venta no paga la de un saldo negativo); al liberarlo regresa todo.
                 ...(entrada ? { remainingValue: importeDelLoteDestino(lote).add(entrada.valor) } : {}),
               },
             })
-            fueraDeLaVenta = {
-              batchNumber: lote!.batchNumber,
-              estado: destino === 'CADUCA_AHORA' || lote!.status === BatchStatus.EXPIRED ? 'caducado' : 'retenido',
-            }
+            fueraDeLaVenta = { batchNumber: lote.batchNumber, estado: lote.status === BatchStatus.EXPIRED ? 'caducado' : 'retenido' }
           } else {
             insumo.stock = insumo.stock.add(receiptLine.quantity)
             // D14: con el destino en negativo (ventas que restaron sin lote), lo recibido paga primero esa deuda. `previousStock`
