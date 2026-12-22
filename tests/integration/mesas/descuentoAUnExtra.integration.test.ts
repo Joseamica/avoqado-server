@@ -10,7 +10,7 @@ import type { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { addItemsToOrder as rutaConRed } from '@/controllers/mobile/order.mobile.controller'
 import { applyPredefinedDiscount, getAvailableDiscounts, removeDiscount } from '@/services/tpv/discount.tpv.service'
-import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
+import { addItemsToOrder, compItems, voidItems } from '@/services/tpv/order.tpv.service'
 import { assignTable } from '@/services/tpv/table.tpv.service'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
@@ -158,6 +158,98 @@ describe('un descuento dirigido a un extra, por pieza', () => {
     const m = await menu({ soldByWeight: true })
     const orderId = await cuentaCon([{ productId: m.cafe, quantity: 1, weightQuantity: 0.5, modifierIds: [m.avena] }]) // 7.50 + 15
     expect(await aplicar(orderId, await enLeches(m))).toMatchObject({ amount: 7.5, newOrderTotal: 15 })
+  })
+})
+
+// Codex r1: la rebaja de un extra sale sólo de su renglón y sólo de lo que le queda; lo que no cabe no se va al café ni a otro producto.
+describe('con otro descuento o una cortesía en la cuenta', () => {
+  const fijoAlCafe = (cafe: string, value: number) =>
+    prisma.discount
+      .create({ data: { venueId, name: 'Al café', type: 'FIXED_AMOUNT', value, scope: 'ITEM', targetItemIds: [cafe] } })
+      .then(d => d.id)
+  const pan = () =>
+    prisma.product
+      .create({ data: { venueId, categoryId, name: 'Pan', sku: randomUUID(), price: 40 } })
+      .then(p => ({ productId: p.id, quantity: 1 }))
+  const renglonDe = async (orderId: string, productId: string) =>
+    (await prisma.orderItem.findFirstOrThrow({ where: { orderId, productId }, orderBy: { createdAt: 'asc' } })).id
+  /** La fila del descuento, lo que de verdad reparte y la cuenta. Fila ≠ reparto = dinero sin respaldo en ningún producto. */
+  async function filaDe(orderId: string, discountId: string) {
+    const o = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { orderDiscounts: true } })
+    const f = o.orderDiscounts.find(d => d.discountId === discountId)!
+    const partes = Object.values((f.reparto as { renglones: Record<string, number> }).renglones)
+    return { total: Number(o.total), fila: Number(f.amount), reparte: partes.reduce((a, b) => a + b, 0) / 100 }
+  }
+
+  it.each([
+    ['50 %', {}],
+    ['cortesía', { type: 'COMP', value: 100 }],
+  ] as const)('%s: al café sólo le quedan $10, así que baja $10 y no toca el pan', async (_caso, regla) => {
+    const m = await menu()
+    const orderId = await cuentaCon([{ productId: m.cafe, quantity: 2, modifierIds: [m.avena] }, await pan()]) // 60 + 40
+    await aplicar(orderId, await fijoAlCafe(m.cafe, 50))
+    const id = await enLeches(m, regla)
+    expect((await getAvailableDiscounts(venueId, orderId)).find(d => d.id === id)?.estimatedSavings).toBe(10)
+    expect(await aplicar(orderId, id)).toMatchObject({ success: true, amount: 10, newOrderTotal: 40 })
+    expect(await filaDe(orderId, id)).toEqual({ total: 40, fila: 10, reparte: 10 })
+  })
+
+  it('un renglón topado no le pasa su rebaja al otro: $10 en uno y $15 en el otro', async () => {
+    const [m, n] = [await menu(), await menu()]
+    const orderId = await cuentaCon([
+      { productId: m.cafe, quantity: 2, modifierIds: [m.avena] },
+      { productId: n.cafe, quantity: 2, modifierIds: [n.avena] },
+    ])
+    await aplicar(orderId, await fijoAlCafe(m.cafe, 50))
+    const id = await enLeches(m, { targetModifierIds: [m.avena, n.avena] })
+    expect(await aplicar(orderId, id)).toMatchObject({ amount: 25, newOrderTotal: 45 })
+    expect(await filaDe(orderId, id)).toEqual({ total: 45, fila: 25, reparte: 25 })
+  })
+
+  it('una ronda regalada no cuenta: $45 fijos en leches bajan sólo los $30 de la otra ronda', async () => {
+    const [m, n] = [await menu(), await menu()]
+    const orderId = await cuentaCon([
+      { productId: m.cafe, quantity: 2, modifierIds: [m.avena] },
+      { productId: n.cafe, quantity: 2, modifierIds: [n.avena] },
+    ])
+    await compItems(venueId, orderId, { itemIds: [await renglonDe(orderId, m.cafe)], reason: 'Invitación', staffId })
+    const id = await enLeches(m, { type: 'FIXED_AMOUNT', value: 45, targetModifierIds: [m.avena, n.avena] })
+    expect(await aplicar(orderId, id)).toMatchObject({ amount: 30, newOrderTotal: 30 })
+    expect(await filaDe(orderId, id)).toEqual({ total: 30, fila: 30, reparte: 30 })
+  })
+
+  it('si otro descuento crece después y le quita lugar, guarda lo que le cabe', async () => {
+    const [m, n] = [await menu(), await menu()]
+    const orderId = await cuentaCon([
+      { productId: m.cafe, quantity: 2, modifierIds: [m.avena] },
+      { productId: n.cafe, quantity: 2, modifierIds: [n.avena] },
+    ])
+    const alCafe = { scope: 'ITEM', value: 80, maxDiscountAmount: 50, targetModifierIds: [], targetItemIds: [m.cafe, n.cafe] } as const
+    await aplicar(orderId, await enLeches(m, { ...alCafe, targetItemIds: [...alCafe.targetItemIds], targetModifierIds: [] })) // $25 y $25
+    const id = await enLeches(m)
+    expect(await aplicar(orderId, id)).toMatchObject({ amount: 15 })
+    const itemId = await renglonDe(orderId, n.cafe)
+    await voidItems(venueId, orderId, { itemIds: [itemId], reason: 'Error', staffId, expectedVersion: await versionDe(orderId) })
+    expect(await filaDe(orderId, id)).toEqual({ total: 0, fila: 12, reparte: 12 }) // el 80 % se lleva $48 de $60
+  })
+
+  it.each([
+    ['se regala', (orderId: string, itemId: string) => compItems(venueId, orderId, { itemIds: [itemId], reason: 'Invitación', staffId })],
+    [
+      'se anula',
+      async (orderId: string, itemId: string) =>
+        voidItems(venueId, orderId, { itemIds: [itemId], reason: 'Error', staffId, expectedVersion: await versionDe(orderId) }),
+    ],
+  ] as const)('después %s un café: el otro conserva sus $15, no recibe los del primero', async (_caso, quitar) => {
+    const [m, n] = [await menu(), await menu()]
+    const orderId = await cuentaCon([
+      { productId: m.cafe, quantity: 2, modifierIds: [m.avena] },
+      { productId: n.cafe, quantity: 2, modifierIds: [n.avena] },
+    ])
+    const id = await enLeches(m, { targetModifierIds: [m.avena, n.avena] })
+    expect(await aplicar(orderId, id)).toMatchObject({ amount: 30, newOrderTotal: 90 })
+    await quitar(orderId, await renglonDe(orderId, m.cafe))
+    expect(await filaDe(orderId, id)).toEqual({ total: 45, fila: 15, reparte: 15 })
   })
 })
 

@@ -186,6 +186,8 @@ interface DiscountCalculationResult {
   tope?: number | null
   /** D16 (B2b): `applyBeforeTax` del catálogo — la fila participa en D16 aunque su reducción resulte 0. */
   reduceImpuesto?: boolean
+  /** hz:a9657299:D2: a un extra o a un grupo de extras; no se re-deriva, y guarda lo que le cabe como un fijo dirigido. */
+  deExtras?: boolean
   /** hz:2a215c44:D1 (Codex r3 #2): un 2×1 («compra X y lleva Y»), aunque su tipo sea «Monto fijo», no es un fijo de producto. */
   dosPorUno?: boolean
   /** hz:b269897f:D16: la «Compra mínima» del catálogo, sólo si la tiene; el lote la vuelve a medir antes de aplicar cada uno. */
@@ -605,6 +607,7 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
   const applicableBase = getApplicableBase(discount, context)
   amount = applicableBase.amount
   applicableItems = applicableBase.itemIds
+  const deExtras = discount.scope === 'MODIFIER' || discount.scope === 'MODIFIER_GROUP'
 
   // P1 acotado (Codex r2 N1): un % por artículo o categoría guarda su ámbito (y el tope del catálogo); con él, un recálculo
   // lo re-deriva DENTRO de su ámbito y una venta sana cobra igual que hoy. Extras y 2×1 no tienen ámbito: se congelan.
@@ -619,6 +622,7 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
   const reparto = {
     alcance: (ALCANCE_DE_CUENTA.has(discount.scope) ? 'CUENTA' : 'DIRIGIDO') as AlcanceDeDescuento,
     pesosPorRenglon: applicableBase.pesos,
+    deExtras,
     // C1 (Codex r1 #4): con promociones, la base del % fueron los renglones con producto y sin promoción; el reparto usa ESA.
     idsBase: ALCANCE_DE_CUENTA.has(discount.scope) && conPromociones && !regalaLaCuenta ? context.items.map(i => i.id) : null,
     ambito,
@@ -655,7 +659,8 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
   switch (discount.type) {
     case 'PERCENTAGE':
       // D2: en centavos enteros, mitad hacia arriba (en pesos flotantes 10 % de $21.35 daba $2.13).
-      amount = porcentajeEnCentavos(aCentavos(baseDelPorcentaje(discount, context, applicableBase)), discount.value) / 100
+      // hz:a9657299:D2: la de extras ya trae su % aplicado, renglón por renglón.
+      if (!deExtras) amount = porcentajeEnCentavos(aCentavos(baseDelPorcentaje(discount, context, applicableBase)), discount.value) / 100
       break
     case 'FIXED_AMOUNT':
       // Can't discount more than the base (la de toda la cuenta, con combos, si es de cuenta y no es automático: hz:39c8d06e:D5; un
@@ -696,8 +701,8 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
 /**
  * R8 (founder, 2-oct; acotado por Codex r3 V6): la base de un % por artículo o categoría, sin lo ya regalado. Un % de CUENTA, desde
  * hz:feb65e93:D1 (founder: D6 27-oct, 6-dic), sobre lo ya rebajado de cada renglón: sin su descuento propio ni lo dirigido, la misma
- * regla que el recálculo (`importesDeLasFilas`). SÓLO la base del %: la elegibilidad, el mínimo de compra, el fijo, la cortesía, los
- * extras y el 2×1 siguen con la base de hoy.
+ * regla que el recálculo (`importesDeLasFilas`). SÓLO la base del %: la elegibilidad, el mínimo de compra, el fijo, la cortesía y
+ * el 2×1 siguen con la base de hoy. Los extras tienen la suya (`rebajaDeExtras`).
  */
 function baseDelPorcentaje(
   discount: DiscountCandidate['discount'],
@@ -786,42 +791,8 @@ function getApplicableBase(
       }
 
     case 'MODIFIER':
-      // Applies to specific modifiers
-      if (discount.targetModifierIds.length === 0) {
-        return { amount: 0, itemIds: [], pesos: {} }
-      }
-      let modifierTotal = 0
-      const modifierItemIds: string[] = []
-      const modifierPesos: Record<string, number> = {}
-      for (const item of context.items) {
-        const matchingMods = item.modifiers.filter(m => discount.targetModifierIds.includes(m.id))
-        if (matchingMods.length > 0) {
-          const delRenglon = matchingMods.reduce((sum, m) => sum + m.price, 0)
-          modifierTotal += delRenglon
-          modifierPesos[item.id] = delRenglon
-          modifierItemIds.push(item.id)
-        }
-      }
-      return { amount: modifierTotal, itemIds: modifierItemIds, pesos: modifierPesos }
-
     case 'MODIFIER_GROUP':
-      // Applies to modifiers in specific groups
-      if (discount.targetModifierGroupIds.length === 0) {
-        return { amount: 0, itemIds: [], pesos: {} }
-      }
-      let modGroupTotal = 0
-      const modGroupItemIds: string[] = []
-      const modGroupPesos: Record<string, number> = {}
-      for (const item of context.items) {
-        const matchingMods = item.modifiers.filter(m => discount.targetModifierGroupIds.includes(m.modifierGroupId))
-        if (matchingMods.length > 0) {
-          const delRenglon = matchingMods.reduce((sum, m) => sum + m.price, 0)
-          modGroupTotal += delRenglon
-          modGroupPesos[item.id] = delRenglon
-          modGroupItemIds.push(item.id)
-        }
-      }
-      return { amount: modGroupTotal, itemIds: modGroupItemIds, pesos: modGroupPesos }
+      return rebajaDeExtras(discount, context)
 
     case 'CUSTOMER_GROUP':
       // Applies to entire order if customer is in group (already validated in eligibility)
@@ -838,6 +809,33 @@ function getApplicableBase(
     default:
       return { amount: 0, itemIds: [], pesos: {} }
   }
+}
+
+/**
+ * hz:a9657299:D2 (Codex r1): lo que un descuento a extras baja en cada renglón: su parte de lo que cobraron sus extras (el %, o todo en un
+ * fijo o una cortesía), hasta lo que al renglón le queda por cobrar tras su descuento propio, lo dirigido y lo regalado
+ * (`fueraDeCuentaPesos`). Sin ese tope, lo que no cabía en la leche se le quitaba al café o a otro producto. Con el % ya aplicado.
+ */
+function rebajaDeExtras(
+  discount: DiscountCandidate['discount'],
+  context: OrderContext,
+): { amount: number; itemIds: string[]; pesos: Record<string, number> } {
+  const suyo = (m: OrderItemContext['modifiers'][number]) =>
+    discount.scope === 'MODIFIER' ? discount.targetModifierIds.includes(m.id) : discount.targetModifierGroupIds.includes(m.modifierGroupId)
+  const porcentaje = discount.type === 'PERCENTAGE' ? discount.value : 100
+  const pesos: Record<string, number> = {}
+  let centavos = new Prisma.Decimal(0)
+  for (const item of context.items) {
+    const extras = item.modifiers.filter(suyo)
+    if (extras.length === 0) continue
+    const cobrado = extras.reduce((sum, m) => sum + aCentavos(m.price), 0)
+    const queda = Math.max(0, aCentavos(item.total) - aCentavos(item.fueraDeCuentaPesos ?? pesosRegalados(item)))
+    const baja = Prisma.Decimal.min(new Prisma.Decimal(cobrado).mul(porcentaje).div(100), queda)
+    centavos = centavos.add(baja)
+    pesos[item.id] = baja.div(100).toNumber()
+  }
+  // Se redondea una vez, sobre la suma, como cualquier otro % (`porcentajeEnCentavos`).
+  return { amount: aCentavos(centavos.div(100)) / 100, itemIds: Object.keys(pesos), pesos }
 }
 
 /**
@@ -1070,7 +1068,7 @@ function cuentaConLaFilaNueva(
           ambitoPorRenglon: discount.ambitoPorRenglon ?? null,
           tope: discount.tope ?? null,
           // hz:2a215c44:D6: el fijo de D1 (abajo, `fijoDirigido`) lo declara, para que un recálculo lo baje si pierde lugar. El 2×1 no.
-          guardaLoQueCabe: discount.type === 'FIXED_AMOUNT' && !discount.dosPorUno,
+          guardaLoQueCabe: (discount.type === 'FIXED_AMOUNT' && !discount.dosPorUno) || !!discount.deExtras,
         })
       : nuevoRepartoDeCuenta({
           // hz:39c8d06e:D5 (founder, 11-dic: «B»): el fijo de TODA la cuenta rebaja también el combo, como el POS y Square (visto): va a
