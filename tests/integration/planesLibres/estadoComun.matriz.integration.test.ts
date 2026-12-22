@@ -14,7 +14,7 @@ import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import emailService from '@/services/email.service'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import { getPlanState } from '@/services/dashboard/planState.service'
-import { crearContratoLocal } from '@/services/planesLibres/contratoLocal.service'
+import { crearContratoLocal, terminarContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { avisarRenovacionFallida, diaLocal, mandarAviso, registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
 import { avisarSiStripeLaRechazo, cerrarIntentoEnLaBase } from '@/services/launchCampaigns/hybridLifecycle.service'
@@ -23,6 +23,8 @@ import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.ser
 import { cotizarPlan, exigirQueSeCobreHoy } from '@/services/planesLibres/compraDePlan.service'
 import * as compraHibrida from '@/services/launchCampaigns/hybridPurchase.service'
 import { estadoDelPlan, estadosDelPlanPorLote, planQueManda } from '@/services/planesLibres/planQueManda'
+import { sinPlanNuevoSql, sinPlanNuevoWhere } from '@/services/crm/clientFacts'
+import { conciliarTiers } from '@/services/planesLibres/conciliadorDelTier.service'
 import { planStatus } from '@/services/support/data/capabilities/planStatus'
 import { renderPlan } from '@/services/support/data/planText'
 import type { DataScope } from '@/services/support/data/catalog'
@@ -35,6 +37,7 @@ import { getVenueSubscriptions } from '@/services/superadmin/subscription.servic
 import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
 import { checkRendered } from '@/services/support/data/check'
 import { fechaCorta } from '@/services/depositos/depositos.service'
+import { enCadaCliente } from '../../__helpers__/cadaCliente'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 import { avisarPlanTerminado } from '@/services/billing/avisosDelBasico'
 
@@ -367,6 +370,36 @@ async function ver(venueId: string): Promise<Visto> {
   // B4: leído JUNTO con los negocios de todos los casos anteriores contesta lo mismo que solo (Suscripciones, «Versiones» y el MCP leen así).
   const { estados } = await estadosDelPlanPorLote(ids.venues, ahora)
   expect(estados.get(venueId)).toEqual(await estadoDelPlan(venueId, ahora))
+  // B4 (P5): y la foto que leen las listas del equipo de Avoqado dice lo mismo que el lector.
+  await conciliarTiers(ahora)
+  const { manda, obligacion, porCortar, yaPago } = estados.get(venueId)!
+  const usaUnoNuevo = manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO'
+  expect(await prisma.fotoDelPlan.findUnique({ where: { venueId } })).toMatchObject({
+    leidaEn: ahora,
+    legible: true,
+    planId: usaUnoNuevo ? manda.planId : null,
+    nombre: usaUnoNuevo ? manda.planName : null,
+    nivel: usaUnoNuevo ? { FREE: 'OTRO', PRO: 'PRO', PREMIUM: 'PREMIUM' }[manda.baseTier] : null,
+    condicion: !usaUnoNuevo
+      ? null
+      : manda.tipo !== 'PRORROGA' && manda.finDelContrato! <= ahora
+        ? 'POR_RENOVAR'
+        : {
+            SUSCRIPCION: 'PAGADO',
+            PREPAGO: 'PAGADO',
+            CORTESIA: 'CORTESIA',
+            PRORROGA: 'PRORROGA',
+            PRUEBA: obligacion ? 'PRUEBA_CON_TARJETA' : 'PRUEBA_SIN_TARJETA',
+          }[manda.tipo!],
+    yaPago: yaPago || obligacion?.tipo === 'SUSCRIPCION' || !!porCortar,
+    cobroTipo: obligacion?.tipo ?? null,
+    cobroPlanId: obligacion?.planId ?? null,
+    cobroNombre: obligacion ? BASICO.displayName : null,
+    cobroNivel: obligacion ? 'OTRO' : null,
+    cobroIntervalo: obligacion?.intervalo ?? null,
+    cobroCents: obligacion?.importeCents ?? null,
+    cobroEstado: obligacion?.estado ?? null,
+  })
   const tuPlan = await getPlanState(venueId, { degradar: true, conBotones: true })
   const scope = {
     venueId,
@@ -1073,34 +1106,33 @@ describe('ola r6 · A: la renovación rechazada cuyo aviso de Stripe nunca lleg�
   }, 60_000)
 })
 
-describe('ola r6 · G: el correo del cobro fallido ofrece lo que «Tu plan» acepta', () => {
+describe('ola r6 · G: el correo del cobro fallido abre «Tu plan», que ofrece lo que se acepta', () => {
   /** El texto plano del último correo que salió (cada botón va como «etiqueta: liga»). */
   const ultimoCorreo = () => {
     const llamadas = (emailService.sendEmail as jest.Mock).mock.calls
     return String(llamadas[llamadas.length - 1]?.[0]?.text ?? '')
   }
+  const VER_MI_PLAN = /^Ver mi plan: .*\/subscriptions$/m
 
-  it('G-r6 · la renovación sigue viva: «Pagar ahora»; la cobranza de Stripe ya la canceló: «Pagar con tarjeta», nunca «Pagar ahora»', async () => {
+  it('G-r6 · la renovación sigue viva: «Tu plan» ofrece «Pagar ahora»; la cobranza de Stripe ya la canceló: «Pagar con tarjeta»', async () => {
     const viva = await negocio()
     const subViva = await suscripcionDelBasico(viva, enDias(-1))
     ;(emailService.sendEmail as jest.Mock).mockClear()
     expect(await renovacionRechazada(subViva)).toBe(true)
     expect((await ver(viva)).botones).toContain('PAGAR_AHORA')
-    expect(ultimoCorreo()).toMatch(/^Pagar ahora: .*\?accion=pagar-ahora$/m)
+    expect(ultimoCorreo()).toMatch(VER_MI_PLAN)
 
     const cancelada = await negocio()
     const subCancelada = await suscripcionDelBasico(cancelada, enDias(-1))
     mockCanceladas.add(subCancelada)
-    // Ola r10 (B): el conciliador de verdad dice GRACE_PERIOD de una suscripción que Stripe canceló (`entregaV2`), y `pagarAhora` no la
-    // acepta: el correo pregunta lo mismo que `pagarAhora`.
+    // Ola r10 (B): el conciliador de verdad dice GRACE_PERIOD de una suscripción que Stripe canceló (`entregaV2`).
     mockConciliar.mockResolvedValue({ status: 'GRACE_PERIOD' })
     ;(emailService.sendEmail as jest.Mock).mockClear()
     expect(await renovacionRechazada(subCancelada)).toBe(true)
     const v = await ver(cancelada)
     expect(v.botones).toContain('PAGAR_CON_TARJETA')
     expect(v.botones).not.toContain('PAGAR_AHORA')
-    expect(ultimoCorreo()).toMatch(/^Pagar con tarjeta: .*\?accion=tarjeta$/m)
-    expect(ultimoCorreo()).not.toContain('Pagar ahora')
+    expect(ultimoCorreo()).toMatch(VER_MI_PLAN)
   }, 60_000)
 })
 
@@ -1139,6 +1171,12 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
 
     const v = await ver(venueId)
     expect(v).toMatchObject({ acceso: 'BASICO_2', cobro: null, mcp: null, planDeLaTarjeta: 'BASICO_2' })
+    // B4 (P5): cancelado con días pagados sigue siendo «Pagado» y de quien paga, sin mensualidad.
+    expect(await prisma.fotoDelPlan.findUnique({ where: { venueId } })).toMatchObject({
+      condicion: 'PAGADO',
+      yaPago: true,
+      cobroTipo: null,
+    })
     expect(v.botones).toEqual(expect.arrayContaining(['GUARDAR_TARJETA', 'PAGA_12_MESES']))
     expect(v.botones).not.toContain('QUITAR_TARJETA')
     const tuPlan = await getPlanState(venueId, { degradar: true, conBotones: true })
@@ -1405,4 +1443,73 @@ describe('ola r8 · D: «Tu Pro terminó» decide con el estado común', () => {
     await expect(avisarPlanTerminado(caso.terminada)).resolves.toBe(false)
     expect(enviados()).toEqual([])
   }, 60_000)
+})
+
+// Codex P5 r4 #1: la foto lee primero los contratos locales y luego las suscripciones, en consultas sueltas.
+describe('B4 P5 · la foto de quien cambia de forma de pago entre dos consultas de su página', () => {
+  /** Corre `cambio` una vez: ya se leyeron sus contratos locales y todavía no sus suscripciones. */
+  function entreLasDosConsultas(venueId: string, cambio: () => Promise<unknown>) {
+    let yaCambio = false
+    enCadaCliente(db => {
+      const deVerdad = db.hybridContract.findMany.bind(db.hybridContract)
+      jest.spyOn(db.hybridContract, 'findMany').mockImplementation((async (q: { where: { venueId: { in: string[] } } }) => {
+        if (!yaCambio && q.where.venueId.in.includes(venueId)) {
+          yaCambio = true
+          await cambio()
+        }
+        return deVerdad(q as never)
+      }) as never)
+    })
+    return () => yaCambio
+  }
+  const foto = (venueId: string) => prisma.fotoDelPlan.findUniqueOrThrow({ where: { venueId } })
+
+  it('🔴 de la tarjeta a un prepago: el plan de antes o el de ahora, nunca «sin plan»', async () => {
+    const venueId = await negocio()
+    const sub = await suscripcionDelBasico(venueId, enDias(20))
+    const cambio = entreLasDosConsultas(venueId, async () => {
+      await prisma.hybridContract.updateMany({ where: { venueId, stripeSubscriptionId: sub }, data: { endedAt: new Date() } })
+      await local(venueId, 'PREPAGO', 'PREMIUM', 0, 30)
+    })
+    await conciliarTiers()
+    expect(cambio()).toBe(true)
+    const { planId, yaPago } = await foto(venueId)
+    expect({ planId, yaPago }).toEqual({ planId: expect.stringMatching(/^(BASICO_2|PREMIUM)$/), yaPago: true })
+  })
+
+  it('de un prepago a la tarjeta: igual', async () => {
+    const venueId = await negocio()
+    const { id } = await local(venueId, 'PREPAGO', 'PREMIUM', -1, 20)
+    const cambio = entreLasDosConsultas(venueId, async () => {
+      await prisma.$transaction(tx => terminarContratoLocal(tx, id, new Date()))
+      await suscripcionDelBasico(venueId, enDias(30))
+    })
+    await conciliarTiers()
+    expect(cambio()).toBe(true)
+    const { planId, yaPago } = await foto(venueId)
+    expect({ planId, yaPago }).toEqual({ planId: expect.stringMatching(/^(BASICO_2|PREMIUM)$/), yaPago: true })
+  })
+})
+
+// Codex P5 r4 #2: la foto tiraba `porCortar`, y a quien Stripe todavía le puede cobrar le llegaba «Pásate a Pro».
+describe('B4 P5 · una renovación que no se cobró, con sus 3 días vencidos', () => {
+  /** ¿Le tocan las campañas (SQL) y los anuncios (Prisma) de «Gratis»? */
+  async function leTocaGratis(venueId: string) {
+    await conciliarTiers()
+    const ahora = new Date()
+    const campanas = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT v."id" FROM "Venue" v WHERE v."id" = ${venueId} AND ${sinPlanNuevoSql(ahora)}`
+    const anuncios = await prisma.venue.count({ where: { id: venueId, ...sinPlanNuevoWhere(ahora) } })
+    return { campanas: campanas.length === 1, anuncios: anuncios === 1 }
+  }
+
+  it('🔴 mientras nadie la corta no es «Gratis»; ya cortada, sí', async () => {
+    const venueId = await negocio()
+    const sub = await suscripcionDelBasico(venueId, enDias(-4))
+    expect(await estadoDelPlan(venueId, new Date())).toMatchObject({ obligacion: null, porCortar: sub, yaPago: false })
+    expect(await leTocaGratis(venueId)).toEqual({ campanas: false, anuncios: false })
+
+    await prisma.hybridContract.updateMany({ where: { venueId, stripeSubscriptionId: sub }, data: { endedAt: new Date() } })
+    expect(await leTocaGratis(venueId)).toEqual({ campanas: true, anuncios: true })
+  })
 })

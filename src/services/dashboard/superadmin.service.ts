@@ -17,6 +17,7 @@ import {
 } from '@/services/planesLibres/planQueManda'
 import { recalcularTrasElClasico } from '@/services/superadmin/subscription.service'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { conciliarSinFrenar } from '@/services/billing/cobroDeSucursalSuspendida'
 
 // ===== PRODUCTION VENUE FILTER =====
 // Excludes demo/trial venues (LIVE_DEMO, TRIAL) from analytics to prevent skewed metrics
@@ -519,6 +520,7 @@ export async function suspendVenueByAdmin(venueId: string, reason: string, suspe
       },
     })
 
+    void conciliarSinFrenar(venueId) // hz:627e2d60:D8: detiene la renovación del plan
     logger.info(`Venue ${venue.name} (${venueId}) suspended by admin ${suspendedBy}. Reason: ${reason}`)
 
     logAction({
@@ -566,6 +568,7 @@ export async function reactivateVenueByAdmin(venueId: string, reactivatedBy: str
       },
     })
 
+    void conciliarSinFrenar(venueId) // hz:627e2d60:D8: regresa la renovación del plan
     logger.info(`Venue ${venue.name} (${venueId}) reactivated by ${reactivatedBy}`)
 
     logAction({
@@ -637,6 +640,7 @@ export async function changeVenueStatus(
       },
     })
 
+    void conciliarSinFrenar(venueId) // hz:627e2d60:D8: la renovación del plan sigue al estado
     logger.info(`Venue ${venue.name} (${venueId}) status changed from ${venue.status} to ${newStatus} by ${changedBy}`, {
       reason,
     })

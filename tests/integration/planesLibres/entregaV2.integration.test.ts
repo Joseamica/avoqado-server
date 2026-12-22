@@ -59,6 +59,8 @@ jest.mock('@/services/billing/planOffer', () => {
 import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
 import emailService from '@/services/email.service'
 import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
+import * as inventario from '@/services/access/inventarioDeObligaciones'
+import { detectarPagadaAparte } from '@/services/billing/pagadaAparteQueElPlanDa'
 import * as fundingGraph from '@/services/launchCampaigns/hybridFundingGraph'
 import { handleHybridStripeEvent, reconcileHybridBatch } from '@/services/launchCampaigns/hybridLifecycle.service'
 import * as avisosDelPlan from '@/services/planesLibres/avisosDelPlan.service'
@@ -525,6 +527,43 @@ describe('E3 · la entrega de BASICO_2', () => {
     expect(await prisma.activityLog.count({ where: { venueId, action: 'HYBRID_ACCESS_ENDED' } })).toBe(0)
   })
 
+  it('P5: la función pagada aparte que su lista congelada trae abre su conflicto al entregar el plan (con la factura pendiente, no)', async () => {
+    const venueId = await negocio()
+    const c = await compraDeBasico(venueId)
+    const contrato = await aprovisionar(venueId, c.purchaseId)
+    const aparte = `sub_aparte_${venueId}`
+    const detalle = { customerId: 'cus_p5', status: 'active', terminaEn: null }
+    const deStripe = jest.spyOn(inventario, 'inventarioDeObligaciones').mockResolvedValue({
+      vivas: [
+        {
+          subscriptionId: contrato.stripeSubscriptionId,
+          proyecciones: [{ tipo: 'PLAN', tier: null, planId: 'BASICO_2', featureCodes: contrato.featureCodes }],
+        },
+        { subscriptionId: aparte, proyecciones: [{ tipo: 'PAQUETE', featureCodes: ['CFDI', 'RESERVATIONS'] }] },
+      ],
+      detalle: { [contrato.stripeSubscriptionId]: detalle, [aparte]: detalle },
+    } as never)
+    const conflicto = () => prisma.billingObligationConflict.findUnique({ where: { subscriptionId: aparte } })
+    try {
+      await expect(detectarPagadaAparte(venueId)).resolves.toEqual([])
+      expect(deStripe).not.toHaveBeenCalled()
+
+      await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+      // Lo revisa la propia entrega, en segundo plano: se espera su fila. CFDI no está en la lista, y sería el primero en orden.
+      for (let i = 0; i < 50 && !(await conflicto()); i++) await new Promise(listo => setTimeout(listo, 100))
+      expect(await conflicto()).toMatchObject({
+        venueId,
+        status: 'PENDING',
+        kind: 'DUPLICATE_FEATURE',
+        featureCode: 'RESERVATIONS',
+        conflictsWith: [contrato.stripeSubscriptionId],
+      })
+    } finally {
+      deStripe.mockRestore()
+      await prisma.billingObligationConflict.deleteMany({ where: { venueId } })
+    }
+  })
+
   it('R21: factura pagada de una suscripción que Stripe ya canceló: se entrega', async () => {
     const venueId = await negocio()
     const c = await compraDeBasico(venueId)
@@ -937,17 +976,17 @@ describe('E3 · la entrega de BASICO_2', () => {
     expect((await venue(venueId)).planTier).toBe('PREMIUM')
   })
 
-  // Ola r10 (B, Codex b1e r8 #2): el correo «No pudimos cobrar tu tarjeta» ofrece «Pagar ahora» sólo si `pagarAhora` lo acepta, con el
-  // interruptor apagado o prendido; si no, el camino que sí funciona. La renovación abierta (la suscripción sigue viva, su factura abierta)
-  // o cerrada (la cobranza de Stripe la canceló). Se comprueba el botón del correo y lo que pasa al tocarlo.
+  // El correo «No pudimos cobrar tu tarjeta» siempre abre «Tu plan» (B4 P5 T5: no decide si se puede pagar), con el interruptor apagado o
+  // prendido. La renovación abierta (la suscripción sigue viva, su factura abierta) o cerrada (la cobranza de Stripe la canceló). El
+  // conciliador es el de verdad: ninguna de las dos lo hace fallar. Y lo que acepta «Pagar ahora», que ella toca en «Tu plan».
   it.each([
-    [false, 'abierta', 'Pagar ahora', /\?accion=pagar-ahora$/],
-    [false, 'cerrada', 'Ver mi plan', /\/subscriptions$/],
-    [true, 'abierta', 'Pagar ahora', /\?accion=pagar-ahora$/],
-    [true, 'cerrada', 'Pagar con tarjeta', /\?accion=tarjeta$/],
+    [false, 'abierta'],
+    [false, 'cerrada'],
+    [true, 'abierta'],
+    [true, 'cerrada'],
   ])(
-    '(ola r10, B) interruptor %s, renovación %s: el correo ofrece «%s»',
-    async (prendido, renovacion, label, url) => {
+    'interruptor %s, renovación %s: el correo sale con «Ver mi plan»',
+    async (prendido, renovacion) => {
       const venueId = await negocio()
       const ahora = Math.floor(Date.now() / 1000)
       const c = await compraDeBasico(venueId, { inicio: ahora - 32 * 86400, fin: ahora - 2 * 86400 })
@@ -980,10 +1019,12 @@ describe('E3 · la entrega de BASICO_2', () => {
       try {
         expect(await avisosDelPlan.avisarRenovacionFallida(c.sub.id, new Date(), new Date(c.fin * 1000))).toBe(true)
         expect(correo).toHaveBeenCalledTimes(1)
-        expect((correo.mock.calls[0][1] as { botones: unknown[] }).botones).toEqual([{ label, url: expect.stringMatching(url) }])
-        // Lo que pasa al tocar «Pagar ahora»: la factura de la renovación, o el 409 que el correo ya no ofrece.
+        expect((correo.mock.calls[0][1] as { botones: unknown[] }).botones).toEqual([
+          { label: 'Ver mi plan', url: expect.stringMatching(/\/subscriptions$/) },
+        ])
+        // «Pagar ahora», en «Tu plan»: la factura de la renovación, o el 409.
         const tocar = pagarAhora(venueId, quien, unico('llave'))
-        if (label === 'Pagar ahora') await expect(tocar).resolves.toEqual({ tipo: 'FACTURA', url: factura.hosted_invoice_url })
+        if (abierta) await expect(tocar).resolves.toEqual({ tipo: 'FACTURA', url: factura.hosted_invoice_url })
         else await expect(tocar).rejects.toMatchObject({ code: 'SIN_COBRO_PENDIENTE' })
       } finally {
         correo.mockRestore()
