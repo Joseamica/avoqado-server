@@ -14,6 +14,7 @@ import { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
 import { fromZonedTime } from 'date-fns-tz'
 import { normalizeLegacyActivityActor, preserveUnknownStaffId } from '../../lib/activityAuditActor'
+import { personasDeLaBitacora } from './activityLog.personas'
 
 export interface LogActionParams {
   staffId?: string | null
@@ -168,6 +169,8 @@ export interface ActivityLogEntry {
 
 export interface PaginatedActivityLogs {
   logs: ActivityLogEntry[]
+  /** Permisos 4e-3 (hz:1c2e2347:D7): membresía de quien autorizó con su PIN → «Nombre Apellido». `data` conserva el id. */
+  personas: Record<string, string>
   pagination: {
     page: number
     pageSize: number
@@ -269,6 +272,7 @@ export async function queryActivityLogs(params: QueryActivityLogsParams): Promis
 
   return {
     logs: enrichedLogs,
+    personas: await personasDeLaBitacora(logs, { venueId: { in: venueIds } }),
     pagination: {
       page,
       pageSize,
@@ -355,7 +359,7 @@ export async function queryVenueActivityLogs(params: QueryVenueActivityLogsParam
 
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { id: true, name: true, timezone: true } })
   if (!venue) {
-    return { logs: [], pagination: { page, pageSize, total: 0, totalPages: 0 } }
+    return { logs: [], personas: {}, pagination: { page, pageSize, total: 0, totalPages: 0 } }
   }
 
   const where = buildVenueActivityLogWhere(params, venue.timezone)
@@ -384,7 +388,11 @@ export async function queryVenueActivityLogs(params: QueryVenueActivityLogsParam
     venueName: venue.name,
   }))
 
-  return { logs: enrichedLogs, pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) } }
+  return {
+    logs: enrichedLogs,
+    personas: await personasDeLaBitacora(logs, { venueId }),
+    pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
+  }
 }
 
 /**
@@ -396,9 +404,11 @@ export async function queryVenueActivityLogs(params: QueryVenueActivityLogsParam
  * otherwise come back in arbitrary order, and a file whose row order changes between
  * downloads is indefensible in front of an auditor.
  */
-export async function fetchVenueActivityLogsForExport(params: QueryVenueActivityLogsParams & { cap: number }): Promise<ActivityLogEntry[]> {
+export async function fetchVenueActivityLogsForExport(
+  params: QueryVenueActivityLogsParams & { cap: number },
+): Promise<Pick<PaginatedActivityLogs, 'logs' | 'personas'>> {
   const venue = await prisma.venue.findUnique({ where: { id: params.venueId }, select: { name: true, timezone: true } })
-  if (!venue) return []
+  if (!venue) return { logs: [], personas: {} }
 
   const logs = await prisma.activityLog.findMany({
     where: buildVenueActivityLogWhere(params, venue.timezone),
@@ -407,7 +417,7 @@ export async function fetchVenueActivityLogsForExport(params: QueryVenueActivity
     take: params.cap,
   })
 
-  return logs.map(log => ({
+  const entries = logs.map(log => ({
     id: log.id,
     action: log.action,
     entity: log.entity,
@@ -418,6 +428,7 @@ export async function fetchVenueActivityLogsForExport(params: QueryVenueActivity
     staff: log.staff,
     venueName: venue.name,
   }))
+  return { logs: entries, personas: await personasDeLaBitacora(logs, { venueId: params.venueId }) }
 }
 
 /** Row count for the same filters, so the caller can refuse before building a huge file. */

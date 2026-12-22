@@ -19,6 +19,7 @@ import { BadRequestError } from '@/errors/AppError'
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
+import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { exigirPinDeOperacionEnTx, type AutorizacionAtada } from '@/services/mobile/permission-override.mobile.service'
 import { logAction } from '../dashboard/activity-log.service'
 import { avisarOrdenCancelada, findLiveTerminalCharge } from '../shared/orderCancelGuard'
@@ -681,17 +682,14 @@ async function bitacoraConPinEnTx(
   p: QuienCancela,
   hecho: { action: string; giftCardIds: string[]; autorizadoPor: string },
 ): Promise<void> {
-  await tx.activityLog.create({
-    data: {
-      action: hecho.action,
-      entity: 'Order',
-      entityId: orderId,
-      staffId: p.staffId,
-      venueId,
-      data: { giftCardIds: hecho.giftCardIds, operationKey: p.operationKey, autorizadoPor: hecho.autorizadoPor },
-      ipAddress: p.origen?.ipAddress ?? null,
-      userAgent: p.origen?.userAgent ?? null,
-    },
+  await writeLegacyActivityAuditTx(tx, {
+    action: hecho.action,
+    entity: 'Order',
+    entityId: orderId,
+    staffId: p.staffId,
+    venueId,
+    data: { giftCardIds: hecho.giftCardIds, operationKey: p.operationKey, autorizadoPor: hecho.autorizadoPor },
+    ...p.origen,
   })
 }
 
@@ -859,7 +857,7 @@ export async function liberarCancelacionDeVenta(
           409,
         )
       }
-      // Bloqueados por ESTA cancelación (el «otro motivo» ya se rechazó arriba).
+      // Bloqueados por una cancelación (el «otro motivo» ya se rechazó arriba).
       const porLiberar = ids.filter(id => !repetidos.has(id) && estado.get(id) === 'BLOCKED')
       // Otra caja ya la liberó: nada que comparar ni que gastar.
       if (porLiberar.length === 0) return []

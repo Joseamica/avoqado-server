@@ -7,12 +7,15 @@
  * «Cancelar venta» y «Liberar» (`…/orders/:orderId/cancel-sale` y `…/release-cancel`): la llave lleva la cuenta y la `operationKey` de la
  * ventana (`tarjetas:cancelar-venta:…` y `tarjetas:liberar-cancelacion:…`), y el PIN sólo se gasta si esa llamada bloquea o libera algo.
  * «Mostrar los códigos» (`…/orders/:orderId/reveal`): sirve el PIN que YA se gastó en vender ESA cuenta, y aquí nunca se gasta.
+ * Dos envíos iguales a la vez se fuerzan EN ORDEN con candados de verdad (`dosALaVez`), no con la suerte de un `Promise.all`.
  *
  * `logAction` está simulado y no escribe nada (como una bitácora caída): toda fila `GIFT_CARD_SALE_…` en la base sale de la
  * transacción. La salida del código en un reenvío (`GIFT_CARD_CODE_REVEALED`) sí se escribe: va directo, sin `logAction`.
  */
 import { randomUUID } from 'node:crypto'
+import { Prisma } from '@prisma/client'
 import type { NextFunction, Request, Response } from 'express'
+import type { Test } from 'supertest'
 
 // La sesión (el JWT) la dan las cabeceras de la prueba; el puesto, el permiso y la sucursal se resuelven de verdad en la base.
 jest.mock('@/middlewares/authenticateToken.middleware', () => ({
@@ -64,6 +67,7 @@ import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { liberarCancelacionDeVenta } from '@/services/giftCards/giftCardCancel.service'
 import { llaveDeLaVentaDeTarjetas } from '@/services/giftCards/giftCardCuenta.service'
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
+import { aparcarLaSiguienteTransaccion, aTiempo, enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 import {
   crearCuentaDeMercancia,
   crearNegocioDePrueba,
@@ -111,6 +115,30 @@ const enLaBase = (venueId: string, action: string, orderId: string) =>
 /** Las que salieron por `logAction` (después del commit). */
 const despues = (action: string, orderId: string) =>
   jest.mocked(logAction).mock.calls.filter(([p]) => p.action === action && p.entityId === orderId)
+
+/**
+ * Dos envíos iguales a la vez, EN ORDEN: otra transacción toma `fila` (`FOR UPDATE`), sale el primero y se queda esperándola, sale el
+ * segundo y se queda esperando al primero; entonces se suelta. Cada espera se COMPRUEBA en Postgres: si el cruce no pasa, truena.
+ */
+async function dosALaVez(fila: Prisma.Sql, enviar: () => Test, espera: { elPrimero: RegExp; elSegundo: RegExp }) {
+  const otra = aparcarLaSiguienteTransaccion(prisma)
+  const tomada = prisma.$transaction(tx => tx.$queryRaw(fila))
+  try {
+    const pid = await aTiempo(otra.pid, 10_000, 'la otra transacción no tomó la fila')
+    // Una petición de supertest sale hasta que alguien la escucha (`then`).
+    const primero = enEspera(enviar().then(r => r))
+    const esperaElPrimero = await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: espera.elPrimero })
+    expect(esperaElPrimero).not.toBeNull()
+    const segundo = enEspera(enviar().then(r => r))
+    expect(await esperarBloqueado(prisma, { bloqueadoPor: [esperaElPrimero!.pid], consulta: espera.elSegundo })).not.toBeNull()
+    otra.soltar()
+    return [await primero, await segundo]
+  } finally {
+    otra.soltar()
+    otra.restaurar()
+    await tomada
+  }
+}
 
 describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente atado a ESA venta y a su total (integration, real DB)', () => {
   let orgId = ''
@@ -277,6 +305,26 @@ describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente 
     expect((await delPin(token)).consumedAt).toEqual(expect.any(Date))
   })
 
+  it('vender: dos envíos a la vez, el segundo choca con el folio único y contesta la venta del primero', async () => {
+    const k = randomUUID()
+    const llave = llaveDeVenderTarjetas(k, TOTAL_CENTAVOS)
+    const token = await pin(paraVender(), llave)
+
+    const [primero, segundo] = await dosALaVez(
+      Prisma.sql`SELECT id FROM "PermissionOverride" WHERE token = ${token} FOR UPDATE`,
+      () => vender(sinVender, cuerpo(k, { autorizacion: token })),
+      // El primero ya creó su orden y espera el PIN; el segundo, el folio único (`externalId`) de esa orden sin confirmar.
+      { elPrimero: /UPDATE .*"PermissionOverride"/, elSegundo: /INSERT INTO .*"Order"/ },
+    )
+    expect([primero.status, segundo.status]).toEqual([201, 200])
+    expect(segundo.body.data).toMatchObject({ replay: true, orderId: primero.body.data.orderId })
+    // El PIN ya aplicó su llave: el segundo también trae los códigos.
+    expect(segundo.body.data.sobres.map((s: any) => s.codigo)).toEqual(primero.body.data.sobres.map((s: any) => s.codigo))
+    expect(await ventasCon(k)).toBe(1)
+    expect(await delPin(token)).toEqual({ consumedAt: expect.any(Date), consumedRoute: llave })
+    expect(await enLaBase(venueId, VENDIDA, primero.body.data.orderId)).toHaveLength(1)
+  })
+
   it('PIN de otro total: 403 AUTORIZACION_NO_SIRVE y no se crea nada', async () => {
     const k = randomUUID()
     const token = await pin(paraVender(), llaveDeVenderTarjetas(k, 50_000))
@@ -372,6 +420,20 @@ describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente 
       expect(await delPin(v.token)).toEqual(gastado)
       // La salida de cada código queda en la bitácora, como hoy.
       expect(await reveladas(v.ids)).toBe(2)
+    })
+
+    it('mostrar los códigos con el PIN de la venta deja en la bitácora quién autorizó', async () => {
+      const v = await vendidaConPin()
+
+      expect((await mostrar(sinVender, v.orderId, v.token)).status).toBe(200)
+      const salidas = await prisma.activityLog.findMany({
+        where: { venueId, action: 'GIFT_CARD_CODE_REVEALED', entityId: { in: v.ids } },
+        select: { staffId: true, data: true },
+      })
+      expect(salidas.map(s => [s.staffId, (s.data as any).overrideAuthorizedBy])).toEqual([
+        [sinVender, gerenteSV],
+        [sinVender, gerenteSV],
+      ])
     })
 
     it('el PIN de la venta A no muestra la venta B', async () => {
@@ -554,6 +616,13 @@ describe('Permisos 4e-3 · «Cancelar venta» y «Liberar» tarjetas de regalo c
   const INICIADA = 'GIFT_CARD_SALE_CANCEL_STARTED'
   const LIBERADA = 'GIFT_CARD_SALE_CANCEL_RELEASED'
 
+  /** Dos envíos de la MISMA ventana: los dos esperan la fila de la cuenta (`lockExistingOrderForPayment`), uno detrás del otro. */
+  const dosConLaMismaVentana = (orderId: string, enviar: () => Test) => {
+    const laCuenta = /WITH RECURSIVE input AS/
+    const fila = Prisma.sql`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`
+    return dosALaVez(fila, enviar, { elPrimero: laCuenta, elSegundo: laCuenta })
+  }
+
   it('cancela con PIN: sobres BLOCKED/CANCEL_IN_PROGRESS, PIN gastado, bitácora en la tx y ningún reembolso', async () => {
     const v = await venta()
     const cobros = await prisma.payment.count({ where: { orderId: v.orderId } })
@@ -594,6 +663,20 @@ describe('Permisos 4e-3 · «Cancelar venta» y «Liberar» tarjetas de regalo c
     expect(otraVez.status).toBe(200)
     expect(otraVez.body).toEqual(primera.body)
     expect((await delPin(w.autorizacion)).consumedAt!.getTime()).toBe(gastado.getTime())
+    expect(await bloqueos(v.giftCardIds)).toHaveLength(2)
+    expect(await enLaBase(venueId, INICIADA, v.orderId)).toHaveLength(1)
+    expect(despues(INICIADA, v.orderId)).toHaveLength(0)
+  })
+
+  it('cancelar: dos envíos a la vez con la misma ventana', async () => {
+    const v = await venta()
+    const w = await ventana(llaveDeCancelarVentaDeTarjetas, v.orderId)
+
+    const [primero, segundo] = await dosConLaMismaVentana(v.orderId, () => cancelar(cajera, v.orderId, w))
+    expect([primero.status, segundo.status]).toEqual([200, 200])
+    expect(ordenados(primero.body.data.giftCardIds)).toEqual(ordenados(v.giftCardIds))
+    expect(ordenados(segundo.body.data.giftCardIds)).toEqual(ordenados(v.giftCardIds))
+    expect(await delPin(w.autorizacion)).toEqual({ consumedAt: expect.any(Date), consumedRoute: w.llave })
     expect(await bloqueos(v.giftCardIds)).toHaveLength(2)
     expect(await enLaBase(venueId, INICIADA, v.orderId)).toHaveLength(1)
     expect(despues(INICIADA, v.orderId)).toHaveLength(0)
@@ -692,6 +775,20 @@ describe('Permisos 4e-3 · «Cancelar venta» y «Liberar» tarjetas de regalo c
       },
     ])
     expect(ordenados((filas[0].data as any).giftCardIds)).toEqual(ordenados(v.giftCardIds))
+    expect(despues(LIBERADA, v.orderId)).toHaveLength(0)
+  })
+
+  it('liberar: dos envíos a la vez con la misma ventana', async () => {
+    const v = await venta()
+    await otraCajaCancela(v.orderId)
+    const w = await ventana(llaveDeLiberarCancelacionDeTarjetas, v.orderId)
+
+    const [primero, segundo] = await dosConLaMismaVentana(v.orderId, () => liberar(cajera, v.orderId, w))
+    expect([primero.status, segundo.status]).toEqual([200, 200])
+    expect([primero.body.data, segundo.body.data]).toEqual([{ released: true }, { released: true }])
+    expect(await estados(v.giftCardIds)).toEqual(['ACTIVE', 'ACTIVE'])
+    expect(await delPin(w.autorizacion)).toEqual({ consumedAt: expect.any(Date), consumedRoute: w.llave })
+    expect(await enLaBase(venueId, LIBERADA, v.orderId)).toHaveLength(1)
     expect(despues(LIBERADA, v.orderId)).toHaveLength(0)
   })
 

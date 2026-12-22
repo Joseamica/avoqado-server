@@ -11,6 +11,7 @@ import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import { operationHash } from '@/utils/operationHash'
 import { validateStaffVenue } from '@/utils/staff-venue.util'
+import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
 import { cajaDelCobroDeLaPeticion } from '@/services/shared/cajaDelCobro'
@@ -451,23 +452,20 @@ export async function createGiftCardOrder(
         // único y su transacción se deshace sin gastar) y su bitácora va en la MISMA transacción, con quién autorizó.
         if (!pin?.autorizacion?.requerido) return { creada, bitacoraEnLaTx: false }
         const autorizadoPor = await exigirPinDeOperacionEnTx(tx, venueId, pin.autorizacion)
-        await tx.activityLog.create({
+        await writeLegacyActivityAuditTx(tx, {
+          action: 'GIFT_CARD_SALE_CREATED',
+          entity: 'Order',
+          entityId: creada.id,
+          staffId,
+          venueId,
           data: {
-            action: 'GIFT_CARD_SALE_CREATED',
-            entity: 'Order',
-            entityId: creada.id,
-            staffId,
-            venueId,
-            data: {
-              idempotencyKey: input.idempotencyKey,
-              sobres: pedido.sobres.length,
-              total: Number(creada.total),
-              ...pin.aparato,
-              autorizadoPor,
-            } as Prisma.InputJsonValue,
-            ipAddress: pin.origen?.ipAddress ?? null,
-            userAgent: pin.origen?.userAgent ?? null,
-          },
+            idempotencyKey: input.idempotencyKey,
+            sobres: pedido.sobres.length,
+            total: Number(creada.total),
+            ...pin.aparato,
+            autorizadoPor,
+          } as Prisma.InputJsonValue,
+          ...pin.origen,
         })
         return { creada, bitacoraEnLaTx: true }
       },

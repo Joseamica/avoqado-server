@@ -113,7 +113,8 @@ export const liberarCancelacionSchema = z.object({
   query: z.any().optional(),
 })
 
-const autorizacionOpcional = z
+/** Permisos 4e-3 (hz:1c2e2347:D7): el PIN del gerente atado a la operación. `null` o ausente = no lo mandó. */
+export const autorizacionOpcional = z
   .string({ invalid_type_error: 'Autorización inválida' })
   .uuid('Autorización inválida')
   .nullish()

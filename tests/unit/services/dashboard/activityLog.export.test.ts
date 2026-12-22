@@ -10,7 +10,12 @@
  * through neither, so the redaction has to live on the server.
  */
 
+// La descarga corre con el servicio de verdad (el arranque común lo simula sólo con `logAction`).
+jest.unmock('@/services/dashboard/activity-log.service')
+
+import { exportActivityLog } from '@/controllers/dashboard/activityLog.dashboard.controller'
 import { redactSensitive, summarizeLogData } from '@/services/dashboard/activityLog.format'
+import { prismaMock } from '../../../__helpers__/setup'
 
 describe('redactSensitive', () => {
   it.each([
@@ -42,6 +47,27 @@ describe('redactSensitive', () => {
     const out = redactSensitive({ API_KEY: 'x', 'private-key': 'y', Password: 'z' }) as any
     expect(Object.values(out)).toEqual(['••• redacted', '••• redacted', '••• redacted'])
   })
+
+  // Permisos 4e-3 (hz:1c2e2347:D7): el dueño tiene que poder leer qué gerente autorizó.
+  it('quién autorizó no es un dato sensible: authorizedByStaffVenueId, authorizedByName, overrideAuthorizedBy, authorizerRole y autorizadoPor salen; authorization, authorizationCode, authToken y oauth se siguen tapando', () => {
+    const quien = {
+      authorizedByStaffVenueId: 'sv-1',
+      authorizedByName: 'Gerente Prueba',
+      overrideAuthorizedBy: 'sv-1',
+      authorizerRole: 'MANAGER',
+      autorizadoPor: 'sv-1',
+    }
+    const secretos = { authorization: 'x', authorizationCode: 'x', authorizationNumber: 'x', authToken: 'x', oauth: 'x' }
+
+    expect(redactSensitive({ ...quien, ...secretos })).toEqual({
+      ...quien,
+      authorization: '••• redacted',
+      authorizationCode: '••• redacted',
+      authorizationNumber: '••• redacted',
+      authToken: '••• redacted',
+      oauth: '••• redacted',
+    })
+  })
 })
 
 describe('summarizeLogData', () => {
@@ -68,5 +94,41 @@ describe('summarizeLogData', () => {
   it('empty payloads produce an empty cell, not "null"', () => {
     expect(summarizeLogData(null)).toBe('')
     expect(summarizeLogData(undefined)).toBe('')
+  })
+})
+
+describe('exportActivityLog', () => {
+  // Permisos 4e-3 (hz:1c2e2347:D7): en el archivo, «Detalle» dice QUIÉN autorizó; «Datos (JSON)» conserva lo que se guardó.
+  it('la descarga dice el nombre en «Detalle»', async () => {
+    const GERENTE = `c${'g'.repeat(24)}`
+    const SIN_NOMBRE = `c${'x'.repeat(24)}`
+    const renglon = (id: string, authorizedByStaffVenueId: string) => ({
+      id,
+      action: 'PERMISSION_OVERRIDE_USED',
+      entity: 'permission',
+      entityId: 'orders:comp',
+      data: { permission: 'orders:comp', authorizedByStaffVenueId },
+      ipAddress: null,
+      createdAt: new Date('2026-12-21T18:00:00Z'),
+      staff: null,
+      venueId: 'v1',
+    })
+    prismaMock.venue.findUnique.mockResolvedValue({ name: 'Sucursal Centro', timezone: 'America/Mexico_City' })
+    prismaMock.activityLog.count.mockResolvedValue(2)
+    prismaMock.activityLog.findMany.mockResolvedValue([renglon('a1', GERENTE), renglon('a2', SIN_NOMBRE)])
+    prismaMock.staffVenue.findMany.mockResolvedValue([{ id: GERENTE, staff: { firstName: 'Gerente', lastName: 'Prueba' } }])
+    const res = { setHeader: jest.fn(), status: jest.fn().mockReturnThis(), send: jest.fn() }
+    const next = jest.fn()
+
+    await exportActivityLog({ params: { venueId: 'v1' }, query: { format: 'csv', columns: 'summary,dataJson' } } as any, res as any, next)
+
+    expect(next).not.toHaveBeenCalled()
+    const json = (id: string) => `"{""permission"":""orders:comp"",""authorizedByStaffVenueId"":""${id}""}"`
+    expect(res.send.mock.calls[0][0].toString('utf8').split('\r\n').slice(1)).toEqual([
+      `permission: orders:comp · authorizedByStaffVenueId: Gerente Prueba,${json(GERENTE)}`,
+      // Sin nombre que poner (membresía borrada): se queda el id, como hoy.
+      `permission: orders:comp · authorizedByStaffVenueId: ${SIN_NOMBRE},${json(SIN_NOMBRE)}`,
+    ])
+    expect(prismaMock.staffVenue.findMany.mock.calls[0][0].where).toEqual({ id: { in: [GERENTE, SIN_NOMBRE] }, venueId: 'v1' })
   })
 })

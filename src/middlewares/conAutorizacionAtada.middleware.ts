@@ -62,6 +62,8 @@ export function conAutorizacionAtada(
         const v = await autorizacionValeParaLeer(prisma, venueId, a)
         if (!v.vale) return next(new AutorizacionNoSirveError(v.motivo, a.llave))
         if (opciones.soloAplicada && !v.aplicada) return next(new AutorizacionNoSirveError('NO_SIRVE', a.llave))
+        // Permisos 4e-3 (hz:1c2e2347:D7): un PIN ya aplicado no se vuelve a gastar; aquí se sabe quién autorizó.
+        if (v.autorizadoPor) a.autorizadoPor = v.autorizadoPor
       }
       ;(req as any)[MARCA] = a
       return next()

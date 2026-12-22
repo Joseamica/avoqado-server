@@ -539,6 +539,8 @@ export type AutorizacionAtada = {
   requerido: boolean
   /** Los de `permisos` que le faltan a la sesión, de la MISMA lectura (Codex código r1 #1: «Ya llegó» dice si puede cobrar). */
   faltan?: string[]
+  /** Permisos 4e-3 (hz:1c2e2347:D7): con el PIN ya aplicado, el gerente que autorizó (para la bitácora de lo que se enseña con él). */
+  autorizadoPor?: string
 }
 
 type MotivoDelPin = 'NO_SIRVE' | 'GERENTE' | 'CIERRE'
@@ -648,10 +650,13 @@ export async function autorizacionValeParaLeer(
   venueId: string,
   a: AutorizacionAtada,
   ahora: Date = new Date(),
-): Promise<{ vale: true; aplicada: boolean } | { vale: false; motivo: MotivoDelPin }> {
+): Promise<{ vale: true; aplicada: boolean; autorizadoPor?: string } | { vale: false; motivo: MotivoDelPin }> {
   const f = await filaDelPin(db, venueId, a.token)
   if (!f || !esDeEsta(f, a)) return { vale: false, motivo: 'NO_SIRVE' }
-  if (f.consumedAt) return f.consumedRoute === a.llave ? { vale: true, aplicada: true } : { vale: false, motivo: 'NO_SIRVE' }
+  if (f.consumedAt) {
+    if (f.consumedRoute !== a.llave) return { vale: false, motivo: 'NO_SIRVE' }
+    return { vale: true, aplicada: true, autorizadoPor: f.authorizedById }
+  }
   if (!(f.expiresAt > ahora) || !(await interruptorPrendido(db, venueId))) return { vale: false, motivo: 'NO_SIRVE' }
   if (!(await gerentePuedeTodosEnTx(db, venueId, f.authorizedById, a.permisos))) return { vale: false, motivo: 'GERENTE' }
   return { vale: true, aplicada: false }

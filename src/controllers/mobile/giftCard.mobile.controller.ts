@@ -258,7 +258,9 @@ const RUTA = {
   revealCuenta: 'POST /mobile/venues/:venueId/gift-cards/orders/:orderId/reveal',
 } as const
 
-const autorizoElGerente = (req: Request): string | null => (req as any).authContext?.overrideAuthorizedBy ?? null
+/** Quién autorizó: el PIN suelto de esta petición o, Permisos 4e-3 (hz:1c2e2347:D7), el de la venta con que se muestran sus códigos. */
+const autorizoElGerente = (req: Request): string | null =>
+  (req as any).authContext?.overrideAuthorizedBy ?? autorizacionDelRequest(req)?.autorizadoPor ?? null
 
 /** Q16: qué puede QUIEN PREGUNTA, de verdad (sin PIN: `tienePermisoEnVenue` no lo honra). */
 async function quienPregunta(req: Request): Promise<QuienPregunta> {
@@ -272,6 +274,8 @@ async function quienPregunta(req: Request): Promise<QuienPregunta> {
 /**
  * Lo que la RUTA ya garantizó, sin otra consulta: `giftCards:sell` (o `giftCards:manage`, ya autorizado por `checkPermission` o el
  * PIN, que no se vuelve a preguntar: Q16). Para las acciones cuya regla no depende de quién pregunta.
+ * Permisos 4e-3 (hz:1c2e2347:D7): con el PIN de la venta (`revealCuenta`), quien pide puede NO tener `giftCards:sell`; aquí
+ * `puedeVender: true` sólo dice que la ruta lo dejó pasar.
  */
 function segunLaRuta(req: Request, gerente: boolean): QuienPregunta {
   return { staffId: staffDe(req), puedeVender: true, puedeGestionar: gerente, overrideAuthorizedBy: autorizoElGerente(req) }

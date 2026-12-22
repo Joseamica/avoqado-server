@@ -8,6 +8,7 @@ import { MAX_SOBRES_POR_CUENTA } from '@/services/giftCards/giftCardLimits'
 import { PAGE_TOKEN_RE } from '@/services/giftCards/giftCardProof'
 import type { GiftCardErrorCode } from '@/services/giftCards/giftCardErrors'
 import {
+  autorizacionOpcional,
   idempotencyKey,
   montoPositivo,
   operationKey,
@@ -121,12 +122,8 @@ export const createGiftCardOrderSchema = z.object({
   params: venueParams,
   body: z.object({
     idempotencyKey,
-    // Permisos 4e-3 (hz:1c2e2347:D7): el PIN del gerente atado a esta venta y a su total (`llavesDeTarjetas.ts`). `null` = no lo mandó.
-    autorizacion: z
-      .string({ invalid_type_error: 'Autorización inválida' })
-      .uuid('Autorización inválida')
-      .nullish()
-      .transform(v => v ?? undefined),
+    // Permisos 4e-3 (hz:1c2e2347:D7): el PIN del gerente atado a esta venta y a su total (`llavesDeTarjetas.ts`).
+    autorizacion: autorizacionOpcional,
     // 1b Q110: informativos; el controller los anota en la bitácora y nunca entran en la huella de la venta (Q37).
     ...segunElAparato,
     source: z.enum(FUENTES, { errorMap: () => ({ message: 'Origen de la venta no reconocido' }) }).optional(),

@@ -9,12 +9,14 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
   default: {
     activityLog: { count: jest.fn(), findMany: jest.fn() },
     venue: { findUnique: jest.fn() },
+    staffVenue: { findMany: jest.fn() },
   },
 }))
 
 const mockPrisma = prisma as unknown as {
   activityLog: { count: jest.Mock; findMany: jest.Mock }
   venue: { findUnique: jest.Mock }
+  staffVenue: { findMany: jest.Mock }
 }
 
 describe('queryVenueActivityLogs', () => {
@@ -62,6 +64,107 @@ describe('queryVenueActivityLogs', () => {
     mockPrisma.venue.findUnique.mockResolvedValue(null)
     const result = await queryVenueActivityLogs({ venueId: 'nope' })
     expect(result.logs).toEqual([])
+    expect(result.personas).toEqual({})
     expect(result.pagination.total).toBe(0)
+  })
+})
+
+/** Permisos 4e-3 (hz:1c2e2347:D7): el DUEÑO lee qué gerente autorizó. El nombre se busca al leer; lo guardado no se toca. */
+describe('queryVenueActivityLogs · personas (quién autorizó)', () => {
+  const id = (letra: string) => `c${letra.repeat(24)}`
+  const GERENTE = id('g')
+
+  beforeEach(() => jest.clearAllMocks())
+
+  /** Una página con un renglón por cada `data`; `nombres` = lo que hay en la base de las membresías buscadas. */
+  function leer(data: unknown[], nombres: Record<string, [string, string]> = { [GERENTE]: ['Gerente', 'Prueba'] }) {
+    mockPrisma.venue.findUnique.mockResolvedValue({ id: 'v1', name: 'Sucursal Centro' })
+    mockPrisma.activityLog.count.mockResolvedValue(data.length)
+    mockPrisma.activityLog.findMany.mockResolvedValue(
+      data.map((d, i) => ({
+        id: `a${i}`,
+        action: 'GIFT_CARD_SALE_CREATED',
+        entity: 'Order',
+        entityId: 'o1',
+        data: d,
+        ipAddress: null,
+        createdAt: new Date(),
+        staff: null,
+        venueId: 'v1',
+      })),
+    )
+    mockPrisma.staffVenue.findMany.mockImplementation(async ({ where }: any) =>
+      (where.id.in as string[])
+        .filter(sv => nombres[sv])
+        .map(sv => ({ id: sv, staff: { firstName: nombres[sv][0], lastName: nombres[sv][1] } })),
+    )
+    return queryVenueActivityLogs({ venueId: 'v1' })
+  }
+  const buscados = () => mockPrisma.staffVenue.findMany.mock.calls.map(([q]) => q.where.id.in)
+
+  it('la bitácora de la sucursal trae personas con el nombre de quien autorizó y data sin cambiar', async () => {
+    // Un renglón por cada nombre con que hoy se guarda la membresía de quien autorizó.
+    const data = [
+      { total: 800.5, autorizadoPor: id('a') },
+      { totalCents: 99900, aprobadoPor: id('b') },
+      { motivo: 'PRINT', overrideAuthorizedBy: id('d') },
+      { permission: 'orders:comp', authorizedByStaffVenueId: id('e') },
+      { autorizadoPorStaffVenueId: id('f'), autorizadoPor: 'Gerente F' },
+    ]
+    const result = await leer(data, {
+      [id('a')]: ['Gerente', 'A'],
+      [id('b')]: ['Gerente', 'B'],
+      [id('d')]: ['Gerente', 'D'],
+      [id('e')]: ['Gerente', 'E'],
+      [id('f')]: ['Gerente', 'F'],
+    })
+
+    expect(result.personas).toEqual({
+      [id('a')]: 'Gerente A',
+      [id('b')]: 'Gerente B',
+      [id('d')]: 'Gerente D',
+      [id('e')]: 'Gerente E',
+      [id('f')]: 'Gerente F',
+    })
+    expect(result.logs.map(l => l.data)).toEqual(data)
+  })
+
+  it('sin ids no consulta personas', async () => {
+    const result = await leer([
+      { reason: 'empaque dañado' },
+      null,
+      'texto suelto',
+      [GERENTE],
+      // Un id que no es de quién autorizó, o que no está en el primer nivel.
+      { productId: GERENTE, meta: { autorizadoPor: GERENTE } },
+      { autorizadoPor: null },
+    ])
+
+    expect(result.personas).toEqual({})
+    expect(mockPrisma.staffVenue.findMany).not.toHaveBeenCalled()
+  })
+
+  it('dos renglones del mismo gerente: una consulta con un solo id', async () => {
+    const result = await leer([{ autorizadoPor: GERENTE }, { overrideAuthorizedBy: GERENTE }])
+
+    expect(buscados()).toEqual([[GERENTE]])
+    expect(result.personas).toEqual({ [GERENTE]: 'Gerente Prueba' })
+  })
+
+  it('el nombre guardado en autorizadoPor (corte de la TPV) no se busca', async () => {
+    await leer([{ autorizadoPorStaffVenueId: GERENTE, autorizadoPor: 'Gerente Prueba' }, { autorizadoPor: 'Gerente' }])
+
+    expect(buscados()).toEqual([[GERENTE]])
+  })
+
+  it('la consulta va acotada a esa sucursal', async () => {
+    await leer([{ autorizadoPor: GERENTE }])
+
+    // Ni un filtro más: un gerente dado de baja sigue saliendo con su nombre.
+    expect(mockPrisma.staffVenue.findMany.mock.calls.map(([q]) => q.where)).toEqual([{ id: { in: [GERENTE] }, venueId: 'v1' }])
+  })
+
+  it('una persona sin nombre no entra en personas', async () => {
+    expect((await leer([{ autorizadoPor: GERENTE }], { [GERENTE]: ['', ' '] })).personas).toEqual({})
   })
 })
