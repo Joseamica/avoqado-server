@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
 import { getContext } from '../../observability/executionContext'
 import prisma from '../../utils/prismaClient'
+import { utcTs } from '../../utils/sqlDates'
 import { lockExistingOrderForPayment, ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { toKdsModifierLabels } from './kdsModifierLabels'
 import { cocinaEnPantalla, estacionesDelNegocio } from './kitchenDisplayStations'
@@ -293,15 +294,16 @@ export async function authorKitchenTickets(params: {
         let lista: Date | null = null
         if (!creadas.has(kdsOrderId)) {
           // La que no tiene platillos la dejó una marca que subió antes que esta venta (hz:nube0000:na45839e): la cocina la vuelve a ver
-          // igual, y el historial ya sabe a qué hora quedó lista o que salió en papel. Con platillos no se sabe si cubría lo nuevo.
+          // igual, y el historial ya sabe a qué hora quedó lista o salió en papel. Con platillos no se sabe si cubría lo nuevo. En mostrador
+          // todo comparte folio: lo que se agrega después no hereda una hora anterior a la suya (`marcaCreible`).
           const marca = await tx.kdsOrder.findFirst({
-            where: { id: kdsOrderId, items: { none: {} } },
-            select: { completedAt: true, fallbackPrintedAt: true },
+            where: { id: kdsOrderId, venueId, items: { none: {} } },
+            select: { completedAt: true, paperAt: true },
           })
-          if (marca?.fallbackPrintedAt) cabecera.hadDisplay = false
           if (!preparationVersion) lista = marcaCreible(marca?.completedAt, sentAt)
+          const paperAt = marcaCreible(marca?.paperAt, sentAt)
           const folioNuevo = `${origenDeLaDiferencia(order, startedAt)}:${plan.stationId ?? 'none'}`
-          kdsOrderId = await cabeceraPorFolio(tx, { ...cabecera, sourceKey: folioNuevo }, creadas)
+          kdsOrderId = await cabeceraPorFolio(tx, { ...cabecera, sourceKey: folioNuevo, paperAt }, creadas)
           // Sólo si ese folio ya existía de otro armado en el mismo milisegundo: se revierte todo y el barrido reintenta con otro sello.
           if (!creadas.has(kdsOrderId)) throw new ConflictError('La comanda nueva ya existía.', 'KDS_FOLIO_CONFLICT')
         }
@@ -410,6 +412,10 @@ export async function markKitchenTicket(a: {
     where: { venueId: a.venueId, sourceKey: a.sourceKey, preparationVersion: 0, status: 'NEW', fallbackPrintedAt: null },
     data: { fallbackPrintedAt: a.at },
   })
+  // Y siempre, también con tiempos, para el historial (hz:nube0000:na45839e). SQL crudo: no mueve `updatedAt`, el último cambio para el
+  // archivo de la madrugada; una marca que sube tarde dejaría la comanda otro día en la pantalla.
+  await prisma.$executeRaw`UPDATE "KdsOrder" SET "paperAt" = ${utcTs(a.at)}
+    WHERE "venueId" = ${a.venueId} AND "sourceKey" = ${a.sourceKey} AND "paperAt" IS NULL`
 }
 
 async function cabeceraPorFolio(
@@ -425,6 +431,7 @@ async function cabeceraPorFolio(
     sentAt: Date
     tableNumber: string | null
     hadDisplay: boolean
+    paperAt?: Date | null
   },
   creadas: Set<string>,
 ): Promise<string> {
@@ -442,6 +449,7 @@ async function cabeceraPorFolio(
         sentAt: a.sentAt,
         tableNumber: a.tableNumber,
         hadDisplay: a.hadDisplay,
+        paperAt: a.paperAt,
       },
     ],
     skipDuplicates: true,

@@ -18674,12 +18674,15 @@ model KdsOrder {
 
   /// Historial de cocina (hz:nube0000:na45839e), guardado por quien arma la comanda, cuando pasa. `sentAt`: a qué hora se MANDÓ en el
   /// aparato; sin internet, `createdAt` es cuando llegó (y sigue siendo la que ordena el tablero). `tableNumber`: la mesa de ese momento.
-  sentAt      DateTime @default(now())
+  sentAt      DateTime  @default(now())
   tableNumber String?
   /// Sólo de una estación que ya se borró.
   stationName String?
   /// ¿Había una pantalla de cocina que la atendiera al entrar? `null` = la armó una versión que no lo guardaba.
   hadDisplay  Boolean?
+  /// Cuándo la caja la sacó en papel porque ninguna pantalla contestó. Sólo la lee el historial: no la quita de la pantalla (eso lo
+  /// hace `fallbackPrintedAt`, y sólo sin tiempos).
+  paperAt     DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

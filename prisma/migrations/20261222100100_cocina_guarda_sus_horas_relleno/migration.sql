@@ -32,3 +32,13 @@ WITH marcas AS (
 )
 UPDATE "KdsOrderItem" i SET "releasedTimes" = CASE WHEN i."releasedTimes" = '{}' THEN h.sueltas ELSE i."releasedTimes" END, "readyTimes" = COALESCE(h.listas, '{}')
 FROM horas h WHERE h.renglon = i.id AND cardinality(i."readyTimes") = 0;
+
+-- A qué hora salió en papel: la más vieja que quedó, en la comanda o en la marca que guardó la cola (a las de tiempos sólo les queda ésa). Sólo llena lo vacío.
+WITH papel AS (
+  SELECT id, "fallbackPrintedAt" AS hora FROM "KdsOrder" WHERE "fallbackPrintedAt" IS NOT NULL
+  UNION ALL
+  SELECT k.id, m."createdAt" FROM "PosSyncIntent" m JOIN "KdsOrder" k ON k."venueId" = m."venueId" AND k."sourceKey" = m."resultJson"->>'sourceKey'
+  WHERE m.type = 'KDS_TICKET_MARK' AND m."resultJson"->>'action' = 'FALLBACK_PRINTED'
+)
+UPDATE "KdsOrder" k SET "paperAt" = p.hora
+FROM (SELECT id, min(hora) AS hora FROM papel GROUP BY id) p WHERE p.id = k.id AND k."paperAt" IS NULL;

@@ -7,10 +7,11 @@ import { randomUUID } from 'crypto'
 import path from 'path'
 import type { Request, Response } from 'express'
 import type { Prisma } from '@prisma/client'
+import { listKdsOrders } from '@/controllers/mobile/kds.mobile.controller'
 import { runWithContext, type ExecutionContext } from '@/observability/executionContext'
 import { applyKitchenPreparation, finishPreparationTicket, recallPreparationTicket } from '@/services/kds/kitchenPreparation.service'
 import { authorKitchenTickets } from '@/services/kds/kitchenTicketAuthoring.service'
-import { bumpKdsOrder, updateKdsOrderStatus } from '@/services/mobile/kds.mobile.service'
+import { bumpKdsOrder, listRecentKdsOrders, updateKdsOrderStatus } from '@/services/mobile/kds.mobile.service'
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { cajaDelCobroDelCuerpo, marcarCobroDeLaPeticion } from '@/services/shared/cajaDelCobro'
@@ -125,6 +126,9 @@ async function cola(
   expect(acuses.map(a => a.status)).toEqual(intents.map(() => 'ACKED'))
 }
 
+/** Un intento de la cola estrena la hora de su toque, como en `processIntents`. Va dentro de una `peticion`. */
+const tocar = (hora: Date) => marcarCobroDeLaPeticion({ cajaDelCobro: null, deLaCola: true, createdAtLocal: hora.getTime() })
+
 const lugar = async (number: string, isTabSlot = false) =>
   (await prisma.table.create({ data: { venueId: normal.venueId, number, capacity: 4, qrCode: randomUUID(), isTabSlot } })).id
 
@@ -170,6 +174,16 @@ const cobrar = (orderId: string, cuerpo: { isOfflineReplay?: true; createdAtLoca
 const comandas = (orderId: string) =>
   prisma.kdsOrder.findMany({ where: { orderId }, include: { items: true }, orderBy: { sentAt: 'asc' }, take: 20 })
 
+/** Lo que contesta el tablero de cocina (`GET /mobile/venues/:venueId/kds/orders`), y qué comandas trae. */
+async function tablero(venueId = normal.venueId) {
+  const res = { setHeader: jest.fn(), status: jest.fn().mockReturnThis(), json: jest.fn() }
+  await listKdsOrders({ params: { venueId }, query: {} } as unknown as Request, res as unknown as Response, fallo => {
+    throw fallo
+  })
+  const [cuerpo] = res.json.mock.calls[0]
+  return { total: res.setHeader.mock.calls, cuerpo, ids: cuerpo.data.map((k: { id: string }) => k.id) }
+}
+
 /** Una cuenta de mesa con dos piezas del segundo tiempo (retenidas), mandadas hace 40 minutos. */
 async function conTiempos() {
   const orderId = await cuentaDeMesa()
@@ -179,12 +193,12 @@ async function conTiempos() {
 }
 const horasDe = (id: string) => prisma.kdsOrderItem.findUniqueOrThrow({ where: { id }, select: { releasedTimes: true, readyTimes: true } })
 
-/** Dos piezas mandadas hace 40 minutos sin internet, y la marca de la pantalla de cocina sube antes que ellas. */
-async function marcadaAntes(action: 'BUMP' | 'FALLBACK_PRINTED', tocada: Date, renglon: Record<string, unknown> = {}) {
+/** Dos piezas mandadas hace 40 minutos sin internet, y el «Listo» de la pantalla de cocina sube antes que ellas. */
+async function marcadaAntes(tocada: Date, renglon: Record<string, unknown> = {}) {
   const orderId = await cuentaDeMesa()
   const mandada = hace(40)
   const suya = ronda(orderId, mandada, { quantity: 2, ...renglon })
-  await cola([marcaDeFolio(`round:${suya.id}:${normal.cocina}`, action, tocada)], { deviceId: 'pantalla' })
+  await cola([marcaDeFolio(`round:${suya.id}:${normal.cocina}`, 'BUMP', tocada)], { deviceId: 'pantalla' })
   await cola([suya])
   // La cabecera que dejó la marca se queda sin productos: la que importa es la otra.
   return { mandada, comanda: (await comandas(orderId)).find(k => k.items.length)! }
@@ -257,7 +271,6 @@ describe('a qué hora entró la comanda', () => {
   it('si nadie espera el armado y ya empezó el siguiente intento de la cola, la comanda lleva la hora del suyo', async () => {
     const orderId = await venta()
     const suya = hace(15)
-    const tocar = (hora: Date) => marcarCobroDeLaPeticion({ cajaDelCobro: null, deLaCola: true, createdAtLocal: hora.getTime() })
     await peticion(async () => {
       tocar(suya)
       const armado = authorKitchenTickets({ venueId: normal.venueId, orderId, trigger: 'PAID' })
@@ -381,14 +394,31 @@ describe('a qué hora se soltó y quedó lista cada pieza', () => {
     await cola([marcaDeFolio(sourceKey, 'BUMP', lista)])
     await updateKdsOrderStatus(normal.venueId, id, 'COMPLETED')
     await bumpKdsOrder(normal.venueId, id)
-    expect((await comandas(orderId)).map(k => [k.status, k.completedAt])).toEqual([['COMPLETED', lista]])
+    expect((await comandas(orderId)).map(k => [k.status, k.completedAt, k.paperAt])).toEqual([['COMPLETED', lista, null]])
+  })
+
+  it('«Listo» de hace 3 días que apenas sube: con el reloj del aparato guarda su toque y no sale en «Recientes»; sin él, su llegada', async () => {
+    const ahora = Date.now()
+    const lista = hace(3 * 24 * 60)
+    const marcada = async (contexto = {}) => {
+      const orderId = await cuentaDeMesa()
+      await cola([ronda(orderId, hace(3 * 24 * 60 + 15))], contexto)
+      await cola([marcaDeFolio((await comandas(orderId))[0].sourceKey, 'BUMP', lista)], contexto)
+      return (await comandas(orderId))[0]
+    }
+    const conReloj = await marcada({ llegadaAt: ahora, relojDelAparato: ahora })
+    const sinReloj = await marcada()
+    expect(conReloj.completedAt).toEqual(lista)
+    expect(sinReloj.completedAt!.getTime()).toBeGreaterThanOrEqual(ahora)
+    const recientes = (await listRecentKdsOrders(normal.venueId)).map(k => k.id)
+    expect([recientes.includes(conReloj.id), recientes.includes(sinReloj.id)]).toEqual([false, true])
   })
 })
 
 describe('la marca que sube antes que su venta', () => {
   it('«Listo»: la cocina la vuelve a ver como nueva, y cada pieza ya guarda la hora en que se marcó, aunque la marquen otra vez', async () => {
     const lista = hace(25)
-    const { comanda, mandada } = await marcadaAntes('BUMP', lista)
+    const { comanda, mandada } = await marcadaAntes(lista)
     expect(comanda).toMatchObject({ status: 'NEW', completedAt: null, sentAt: mandada, hadDisplay: true })
     expect(comanda.items[0].readyTimes).toEqual([lista, lista])
 
@@ -411,19 +441,46 @@ describe('la marca que sube antes que su venta', () => {
   })
 
   it('«Listo» unos segundos antes de la ronda (dos aparatos) queda en la hora de la ronda; más de un minuto antes no se cree', async () => {
-    const { comanda, mandada } = await marcadaAntes('BUMP', hace(40.5))
+    const { comanda, mandada } = await marcadaAntes(hace(40.5))
     expect(comanda.items[0].readyTimes).toEqual([mandada, mandada])
-    expect((await marcadaAntes('BUMP', hace(42))).comanda.items[0].readyTimes).toEqual([])
+    expect((await marcadaAntes(hace(42))).comanda.items[0].readyTimes).toEqual([])
   })
 
-  it('el papel: la cocina la vuelve a ver, pero el historial no la cuenta', async () => {
-    const { comanda } = await marcadaAntes('FALLBACK_PRINTED', hace(39))
-    expect(comanda).toMatchObject({ status: 'NEW', fallbackPrintedAt: null, hadDisplay: false })
-    expect(comanda.items[0].readyTimes).toEqual([])
-  })
+  it.each([
+    ['sin tiempos', {}, {}, true],
+    ['con tiempos', {}, { serviceCourse: INMEDIATO }, true],
+    ['con tiempos y la pantalla ya apagada', { pantalla: false }, { serviceCourse: INMEDIATO }, false],
+  ])(
+    'el papel, %s: la cocina ve todo como nuevo; lo de esa venta dice a qué hora salió, lo que se le agrega después no',
+    async (_caso, como, renglon, hadDisplay) => {
+      const suNegocio = await negocio(como)
+      const { venueId, cocina, taco: productId } = suNegocio
+      const [externalId, impresa] = [randomUUID(), hace(39)]
+      await cola([marcaDeFolio(`sale:${externalId}:${cocina}`, 'FALLBACK_PRINTED', impresa)], { venueId })
+      const orderId = await venta(hace(40), { externalId }, suNegocio, renglon)
+      const armar = (tocada: Date) =>
+        peticion(() => {
+          tocar(tocada)
+          return authorKitchenTickets({ venueId, orderId, trigger: 'PAID' })
+        })
+      await armar(hace(40))
+      // En mostrador, todo lo de la venta comparte folio: el del aviso del papel.
+      await prisma.orderItem.create({
+        data: { orderId, productId, productName: 'Taco', quantity: 1, unitPrice: 50, taxAmount: 0, total: 50, ...renglon },
+      })
+      await armar(hace(34))
+
+      const suyas = (await comandas(orderId)).filter(k => k.items.length)
+      expect(suyas.map(k => [k.status, k.fallbackPrintedAt, k.paperAt, k.hadDisplay, k.items[0].readyTimes])).toEqual([
+        ['NEW', null, impresa, hadDisplay, []],
+        ['NEW', null, null, hadDisplay, []],
+      ])
+      expect((await tablero(venueId)).ids).toEqual(suyas.map(k => k.id))
+    },
+  )
 
   it('con tiempos, la marca de la comanda entera no dice nada de cada producto', async () => {
-    const { comanda, mandada } = await marcadaAntes('BUMP', hace(25), { serviceCourse: INMEDIATO })
+    const { comanda, mandada } = await marcadaAntes(hace(25), { serviceCourse: INMEDIATO })
     expect(comanda.items[0]).toMatchObject({ releasedTimes: [mandada, mandada], readyTimes: [] })
   })
 
@@ -440,6 +497,57 @@ describe('la marca que sube antes que su venta', () => {
   })
 })
 
+describe('lo que salió en papel porque ninguna pantalla contestó', () => {
+  const papel = (sourceKey: string | null, impresa: Date) => marcaDeFolio(sourceKey, 'FALLBACK_PRINTED', impresa)
+
+  it('con tiempos: guarda la hora de la marca y nada más cambia, ni en la comanda ni en la pantalla', async () => {
+    const { orderId, comanda } = await conTiempos()
+    const antes = await tablero()
+    expect(antes.ids).toContain(comanda.id)
+
+    const impresa = hace(30)
+    await cola([papel(comanda.sourceKey, impresa)])
+    // La comanda completa: tampoco `updatedAt`, que el archivo de la madrugada lee como su último cambio.
+    expect(await comandas(orderId)).toEqual([{ ...comanda, paperAt: impresa }])
+    expect(await tablero()).toEqual(antes)
+  })
+
+  it('la misma marca otra vez, y otra de otro aparato, no mueven la hora', async () => {
+    const { orderId, comanda } = await conTiempos()
+    const impresa = hace(30)
+    const suya = papel(comanda.sourceKey, impresa)
+    await cola([suya])
+    await cola([suya])
+    await cola([papel(comanda.sourceKey, hace(35))], { deviceId: 'tablet-b' })
+    expect(await comandas(orderId)).toEqual([{ ...comanda, paperAt: impresa }])
+  })
+
+  it('sin tiempos sale de la pantalla, como siempre; la que la cocina ya empezó se queda, y las dos lo dicen', async () => {
+    const orderId = await cuentaDeMesa()
+    await cola([ronda(orderId, hace(40)), ronda(orderId, hace(35))])
+    const [nueva, empezada] = await comandas(orderId)
+    await updateKdsOrderStatus(normal.venueId, empezada.id, 'PREPARING')
+
+    const impresa = hace(30)
+    await cola([papel(nueva.sourceKey, impresa), papel(empezada.sourceKey, impresa)])
+    expect((await comandas(orderId)).map(k => [k.status, k.fallbackPrintedAt, k.paperAt])).toEqual([
+      ['NEW', impresa, impresa],
+      ['PREPARING', null, impresa],
+    ])
+    const { ids } = await tablero()
+    expect([ids.includes(nueva.id), ids.includes(empezada.id)]).toEqual([false, true])
+  })
+
+  it('el mismo folio en otro negocio no recibe nada', async () => {
+    const { orderId, comanda } = await conTiempos()
+    const { venueId } = await negocio()
+    const impresa = hace(30)
+    await cola([papel(comanda.sourceKey, impresa)], { venueId })
+    expect((await prisma.kdsOrder.findMany({ where: { venueId } })).map(k => k.paperAt)).toEqual([impresa])
+    expect(await comandas(orderId)).toEqual([comanda])
+  })
+})
+
 describe('una cantidad imposible', () => {
   // Se comparan los largos: un millón de fechas en el mensaje de error tumbaría la prueba.
   it.each([
@@ -452,7 +560,7 @@ describe('una cantidad imposible', () => {
     const { id } = (await comandas(orderId))[0].items[0]
     await cola([marca(orderId, id, 'START', 0, hace(8), quantity), marca(orderId, id, 'READY', 1, hace(5), quantity)])
     const alMarcar = await horasDe(id)
-    const { comanda: yaLista } = await marcadaAntes('BUMP', hace(25), { quantity })
+    const { comanda: yaLista } = await marcadaAntes(hace(25), { quantity })
 
     await prisma.kdsOrderItem.update({ where: { id }, data: { releasedTimes: [], readyTimes: [] } })
     await rellenar()
@@ -576,5 +684,45 @@ describe('el relleno de lo que ya existía', () => {
     await rellenar()
     expect(await horasDe(sinListo.id)).toEqual({ releasedTimes: [soltada, soltada], readyTimes: [] })
     expect(await horasDe(conListo.id)).toEqual({ releasedTimes: [soltada, soltada], readyTimes: [lista, lista] })
+  })
+
+  it('el papel toma la hora más vieja que quedó, la de la comanda o la de su marca en la cola; correrlo otra vez no cambia nada', async () => {
+    const { venueId } = await negocio()
+    const [vieja, propia, reciente] = [hace(90), hace(75), hace(60)]
+    /** Una comanda de antes de guardar `paperAt`, con las marcas que la cola conserva de su folio. */
+    const deAntes = async (marcas: ['BUMP' | 'FALLBACK_PRINTED', Date][], data: { fallbackPrintedAt?: Date; paperAt?: Date } = {}) => {
+      const sourceKey = `round:${randomUUID()}:none`
+      const { id } = await prisma.kdsOrder.create({ data: { venueId, sourceKey, orderNumber: 'X', hadDisplay: true } })
+      for (const [action, llego] of marcas) {
+        const suya = marcaDeFolio(sourceKey, action, llego)
+        await cola([suya], { venueId })
+        await prisma.posSyncIntent.updateMany({ where: { venueId, idempotencyKey: suya.id }, data: { createdAt: llego } })
+      }
+      return prisma.kdsOrder.update({ where: { id }, data: { fallbackPrintedAt: null, paperAt: null, ...data } })
+    }
+    const enLaCola = await deAntes([['FALLBACK_PRINTED', vieja]])
+    const casos = [
+      [enLaCola, vieja],
+      [await deAntes([], { fallbackPrintedAt: vieja }), vieja],
+      [await deAntes([['FALLBACK_PRINTED', reciente]], { fallbackPrintedAt: vieja }), vieja],
+      [await deAntes([['FALLBACK_PRINTED', vieja]], { fallbackPrintedAt: reciente }), vieja],
+      [await deAntes([['BUMP', vieja]]), null],
+      [await deAntes([['FALLBACK_PRINTED', vieja]], { paperAt: propia }), propia],
+      // El mismo folio, en otro negocio.
+      [
+        await prisma.kdsOrder.create({
+          data: { venueId: normal.venueId, sourceKey: enLaCola.sourceKey, orderNumber: 'X', hadDisplay: true },
+        }),
+        null,
+      ],
+    ] as const
+    await cola([marcaDeFolio(null, 'FALLBACK_PRINTED', vieja)], { venueId }) // Ilegible: la cola sólo guarda que la ignoró.
+
+    const quedo = () => Promise.all(casos.map(([{ id }]) => prisma.kdsOrder.findUniqueOrThrow({ where: { id } })))
+    const esperado = casos.map(([comanda, paperAt]) => ({ ...comanda, paperAt }))
+    await rellenar()
+    expect(await quedo()).toEqual(esperado)
+    await rellenar()
+    expect(await quedo()).toEqual(esperado)
   })
 })
