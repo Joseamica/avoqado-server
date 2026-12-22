@@ -66,7 +66,7 @@ beforeEach(() => {
   prismaMock.orderDiscount.findMany.mockResolvedValue([])
   prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
   prismaMock.order.update.mockResolvedValue({ total: 0, version: 2 })
-  prismaMock.separacionDeCuenta = { findMany: jest.fn(async () => []), create: jest.fn(async () => ({ id: 'separacion-1' })) }
+  prismaMock.separacionDeCuenta.create.mockResolvedValue({ id: 'separacion-1' })
 })
 
 describe('splitOrderItems — una promoción se mueve completa o no se mueve', () => {
