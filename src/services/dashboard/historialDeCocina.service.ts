@@ -137,7 +137,7 @@ function buscar(q: string, venueId: string): Prisma.Sql {
     SELECT p."kdsOrderId" FROM productos p JOIN "OrderItem" oi ON oi.id = p."orderItemId" JOIN "Order" o2 ON o2.id = oi."orderId"
     WHERE o2."venueId" = ${venueId} AND lower(o2."orderNumber") LIKE ${patron} ESCAPE '!'))`
   if (/^\d+$/.test(texto)) return folio
-  const cliente = plegada(Prisma.sql`COALESCE(o."customerName", m."customerName")`)
+  const cliente = plegada(Prisma.sql`m.cliente`)
   return Prisma.sql`(${etiqueta} LIKE ${patron} ESCAPE '!' OR ${cliente} LIKE ${patron} ESCAPE '!' OR ${folio})`
 }
 
@@ -167,37 +167,53 @@ export async function leerHistorialDeCocina(venueId: string, filtros: FiltrosDeH
         (SELECT min(s."kitchenDisplaySince") FROM "PrintStation" s WHERE s."venueId" = ${venueId})) AS desde
     ), comandas AS MATERIALIZED (
       -- Un día más por cada lado, sólo para contar a las vecinas de «De golpe»: así la misma comanda lleva la misma marca en cualquier periodo, salvo lo que siguió pendiente más de un día.
-      SELECT k.id, k."createdAt" AS entro, k."createdAt" BETWEEN ${utcTs(from)} AND ${utcTs(to)} AS dentro, k."printStationId" AS est, k."preparationVersion" AS v,
-             k.status::text AS status, k."completedAt", k."archivedAt", k."orderId", k."orderNumber", k."orderType", k."customerName"
-      FROM "KdsOrder" k, primera p
+      SELECT k.id, e.entro, e.entro BETWEEN ${utcTs(from)} AND ${utcTs(to)} AS dentro, k."printStationId" AS est, k."preparationVersion" AS v,
+             k.status::text AS status, k."completedAt", k."archivedAt", k."updatedAt", k."orderId", k."orderNumber", k."orderType", o."tableId",
+             COALESCE(o."customerName", k."customerName") AS cliente,
+             -- Se canceló la cuenta entera. La que se unió a otra también queda CANCELLED, pero nadie la canceló.
+             COALESCE(o.status IN ('CANCELLED', 'DELETED') AND o."mergedIntoOrderId" IS NULL, false) AS anulada
+      FROM primera p, "KdsOrder" k LEFT JOIN "Order" o ON o.id = k."orderId" AND o."venueId" = ${venueId}
+        LEFT JOIN "PosSyncIntent" r ON k."sourceKey" LIKE 'round:%' AND r."venueId" = ${venueId} AND r."idempotencyKey" = split_part(k."sourceKey", ':', 2) AND r.type = 'ADD_ITEMS'
+        -- Lo mandado sin internet entró cuando se mandó, no cuando llegó aquí: la ronda trae su hora en la cola y la venta de mostrador, que sale a cocina al pagarse, en el pago que la liquidó.
+        CROSS JOIN LATERAL (SELECT LEAST(k."createdAt", (r."resultJson"->>'horaDelAparato')::timestamp, CASE WHEN k."sourceKey" LIKE 'sale:%' THEN
+          (SELECT y."clientCreatedAt" FROM "Payment" y WHERE y."orderId" = k."orderId" AND y."createdAt" <= k."createdAt" ORDER BY y."createdAt" DESC LIMIT 1) END) AS entro) e
       WHERE k."venueId" = ${venueId} AND k."createdAt" >= ${utcTs(from)} - INTERVAL '1 day' AND k."createdAt" <= ${utcTs(to)} + INTERVAL '1 day'
         AND k."createdAt" >= p.desde AND k."fallbackPrintedAt" IS NULL
     ), productos AS MATERIALIZED (
       -- Cómo quedó al final: \`fuera\` = retenido o cancelado; \`listos\` = listo o entregado.
-      SELECT i.*, c.status AS "estadoDeLaComanda", (i.preparation->>'HELD')::int + (i.preparation->>'CANCELLED')::int AS fuera,
+      SELECT i.*, c.status AS "estadoDeLaComanda",
+             i."removedAt" IS NOT NULL OR c.anulada AS anulado, (i.preparation->>'CANCELLED')::int = i.quantity AS cancelado, (i.preparation->>'HELD')::int + (i.preparation->>'CANCELLED')::int AS fuera,
              (i.preparation->>'READY')::int + (i.preparation->>'DELIVERED')::int AS listos
       FROM comandas c JOIN "KdsOrderItem" i ON i."kdsOrderId" = c.id
     ), marcas AS MATERIALIZED (
-      -- Cada marca de la bitácora, unida por el id del renglón de cocina. Sólo cuenta la que llevó al número con que terminó: lo que se deshizo o se
-      -- canceló después no deja una hora que ya no vale. La unión va ANTES de agrupar: agrupando por el texto del JSON, Postgres calcula 200 grupos y
-      -- compara todo contra todo (medido con 10 veces más comandas: 11 s contra 0.2).
-      SELECT i.id AS renglon, (x->>'revision')::int AS rev, COALESCE((a.data->>'horaDelAparato')::timestamp, a."createdAt") AS hora,
-             (x#>>'{before,HELD}')::int + (x#>>'{before,CANCELLED}')::int > i.fuera AND (x#>>'{after,HELD}')::int + (x#>>'{after,CANCELLED}')::int <= i.fuera AS empezo,
-             (x#>>'{before,READY}')::int + (x#>>'{before,DELIVERED}')::int < i.listos AND (x#>>'{after,READY}')::int + (x#>>'{after,DELIVERED}')::int >= i.listos AS lista
-      FROM "ActivityLog" a CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(a.data->'items') = 'array' THEN a.data->'items' ELSE '[]'::jsonb END) x
+      -- Cada marca de la bitácora, unida por el id del renglón de cocina; la cancelación desde la caja trae un solo renglón, sin lista. La unión va ANTES de
+      -- agrupar: agrupando por el texto del JSON, Postgres calcula 200 grupos y compara todo contra todo (medido con 10 veces más comandas: 11 s contra 0.2).
+      SELECT i.id AS renglon, (x->>'revision')::int AS rev, COALESCE((a.data->>'horaDelAparato')::timestamp, a."createdAt") AS hora, i.fuera, i.listos, i.cancelado,
+             (x#>>'{before,HELD}')::int + (x#>>'{before,CANCELLED}')::int AS "fueraAntes", (x#>>'{after,HELD}')::int + (x#>>'{after,CANCELLED}')::int AS "fueraDespues",
+             (x#>>'{before,READY}')::int + (x#>>'{before,DELIVERED}')::int AS "listosAntes", (x#>>'{after,READY}')::int + (x#>>'{after,DELIVERED}')::int AS "listosDespues"
+      FROM "ActivityLog" a CROSS JOIN LATERAL jsonb_array_elements(
+          CASE WHEN jsonb_typeof(a.data->'items') = 'array' THEN a.data->'items' ELSE jsonb_build_array(a.data || jsonb_build_object('id', a."entityId")) END) x
         JOIN productos i ON i.id = x->>'id'
       WHERE a."venueId" = ${venueId} AND a.entity = 'KdsOrderItem' AND a."createdAt" >= ${utcTs(from)} - INTERVAL '1 day'
+        -- Cada marca cambia su comanda en la misma transacción: después del último cambio ya no hay marcas suyas.
+        AND a."createdAt" <= (SELECT max("updatedAt") FROM comandas) + INTERVAL '1 hour'
     ), pasos AS (
-      -- En el orden de su revisión; ninguna marca queda antes que la anterior (un reloj atrasado).
-      SELECT renglon, empezo, lista, max(hora) OVER (PARTITION BY renglon ORDER BY rev) AS hora FROM marcas
+      -- En el orden de su revisión; ninguna marca queda antes que la anterior (un reloj atrasado). Se compara con cómo quedó al final, y lo cancelado entero, con
+      -- cómo estaba justo antes de cancelarse: así conserva la hora de lo que sí se marcó, y lo que se deshizo antes no deja la suya.
+      SELECT m.*, max(hora) OVER suyas AS "aLas", CASE WHEN cancelado THEN last_value("fueraAntes") OVER todas ELSE fuera END AS "fueraFinal",
+             CASE WHEN cancelado THEN last_value("listosAntes") OVER todas ELSE listos END AS "listosFinal"
+      FROM marcas m WINDOW suyas AS (PARTITION BY renglon ORDER BY rev), todas AS (PARTITION BY renglon ORDER BY rev ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
     ), horas AS (
-      SELECT renglon, max(hora) FILTER (WHERE empezo) AS empezo, max(hora) FILTER (WHERE lista) AS lista FROM pasos GROUP BY renglon
+      -- Sólo cuenta la marca que llevó a ese número.
+      SELECT renglon, max("aLas") FILTER (WHERE "fueraAntes" > "fueraFinal" AND "fueraDespues" <= "fueraFinal") AS empezo,
+             max("aLas") FILTER (WHERE "listosAntes" < "listosFinal" AND "listosDespues" >= "listosFinal") AS lista
+      FROM pasos GROUP BY renglon
     ), renglones AS (
       -- Lo anulado en la caja (\`removedAt\`) no está vivo ni se debe, aunque ya se hubiera entregado; su hora sólo sale en el detalle.
       SELECT i.id, i."kdsOrderId" AS comanda, i."productName", i.quantity, i.modifiers, i.notes, i."serviceCourse", h.empezo, h.lista,
-             CASE WHEN i."removedAt" IS NOT NULL THEN i.quantity ELSE COALESCE((i.preparation->>'CANCELLED')::int, 0) END AS cancelados,
-             i."removedAt" IS NULL AND COALESCE((i.preparation->>'CANCELLED')::int < i.quantity, true) AS viva,
-             i."removedAt" IS NULL AND COALESCE((i.preparation->>'HELD')::int + (i.preparation->>'PENDING')::int + (i.preparation->>'PREPARING')::int > 0,
+             CASE WHEN i.anulado THEN i.quantity ELSE COALESCE((i.preparation->>'CANCELLED')::int, 0) END AS cancelados,
+             NOT i.anulado AND COALESCE((i.preparation->>'CANCELLED')::int < i.quantity, true) AS viva,
+             NOT i.anulado AND COALESCE((i.preparation->>'HELD')::int + (i.preparation->>'PENDING')::int + (i.preparation->>'PREPARING')::int > 0,
                                                 i."estadoDeLaComanda" NOT IN ('READY', 'COMPLETED')) AS debe
       FROM productos i LEFT JOIN horas h ON h.renglon = i.id
     ), armadas AS (
@@ -215,11 +231,10 @@ export async function leerHistorialDeCocina(venueId: string, filtros: FiltrosDeH
              a.lista IS NOT NULL AND COUNT(a.lista) OVER (PARTITION BY a.est ORDER BY a.lista RANGE BETWEEN INTERVAL '30 seconds' PRECEDING AND INTERVAL '30 seconds' FOLLOWING) >= 5 AS de_golpe
       FROM armadas a
     ), filtradas AS (
-      SELECT m.*, s.name AS estacion, t.number AS mesa, t."isTabSlot" AS ficha, COALESCE(o."customerName", m."customerName") AS cliente
+      SELECT m.*, s.name AS estacion, t.number AS mesa, t."isTabSlot" AS ficha
       FROM marcadas m
       LEFT JOIN "PrintStation" s ON s.id = m.est
-      LEFT JOIN "Order" o ON o.id = m."orderId" AND o."venueId" = ${venueId}
-      LEFT JOIN "Table" t ON t.id = o."tableId"
+      LEFT JOIN "Table" t ON t.id = m."tableId"
       WHERE m.dentro AND ${filtroDeEstacion} AND ${filtroDeBusqueda}
     ), pagina AS (
       SELECT * FROM filtradas ORDER BY entro DESC, id DESC LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}

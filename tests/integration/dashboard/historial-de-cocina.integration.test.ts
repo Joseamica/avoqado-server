@@ -17,8 +17,9 @@ import {
   tomarCandadoDeComandas,
 } from '@/services/kds/kitchenTicketAuthoring.service'
 import { updateKdsOrderStatus } from '@/services/mobile/kds.mobile.service'
-import { mergeOrders, splitOrderBySeat, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { cancelOrder, mergeOrders, payCashOrder, splitOrderBySeat, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
+import { voidItems } from '@/services/tpv/order.tpv.service'
 import { hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
 import { addCivilDays } from '@/utils/venueDateKeys'
 
@@ -92,8 +93,12 @@ afterAll(async () => {
   await prisma.activityLog.deleteMany({ where: suyos })
   await prisma.posSyncIntent.deleteMany({ where: suyos })
   await prisma.kdsOrder.deleteMany({ where: suyos })
+  await prisma.payment.deleteMany({ where: suyos })
+  await prisma.inventoryPosting.deleteMany({ where: suyos })
   await prisma.orderItem.deleteMany({ where: { order: suyos } })
   await prisma.order.deleteMany({ where: suyos })
+  await prisma.product.deleteMany({ where: suyos })
+  await prisma.menuCategory.deleteMany({ where: suyos })
   await prisma.table.deleteMany({ where: suyos })
   await prisma.printStation.deleteMany({ where: suyos })
   await prisma.venueFeature.deleteMany({ where: suyos })
@@ -170,6 +175,20 @@ async function comanda(
   })
   return { id, orderId: cuenta.id, folio, deLaCuenta, renglones: productos.map(p => items.find(i => i.productName === p.nombre)!.id) }
 }
+type Comanda = Awaited<ReturnType<typeof comanda>>
+
+/** Una cuenta abierta en una mesa, sin nada pedido. */
+const cuentaEnMesa = async (mesa: string, folio = `MESA-${mesa}`) =>
+  prisma.order.create({
+    data: {
+      venueId,
+      orderNumber: folio,
+      tableId: (await prisma.table.create({ data: { venueId, number: mesa, capacity: 4, qrCode: randomUUID() } })).id,
+      subtotal: 0,
+      taxAmount: 0,
+      total: 0,
+    },
+  })
 
 /** La bitácora guarda la hora de llegada, que aquí es «ahora»: a lo que se acaba de marcar se le pone la del caso (siempre pasada). */
 const ponerHora = (hora: Date) =>
@@ -213,6 +232,14 @@ async function deshacer(comandaId: string, hora: Date) {
 
 const anularEnLaCaja = (orderItemId: string) =>
   prisma.$transaction(tx => marcarRenglonesAnuladosEnComandas(tx, venueId, [orderItemId], { staffId, reason: 'Prueba' }))
+
+const cancelarLaCuenta = (c: Comanda) => cancelOrder(venueId, c.orderId, 'Prueba', staffId)
+
+/** Quitar todos los productos en la terminal también cancela la cuenta, y además borra sus renglones. */
+async function anularTodoEnLaTerminal(c: Comanda) {
+  const { version } = await prisma.order.findUniqueOrThrow({ where: { id: c.orderId }, select: { version: true } })
+  await voidItems(venueId, c.orderId, { itemIds: c.deLaCuenta, reason: 'Prueba', staffId, expectedVersion: version })
+}
 
 /** Una comanda por cada hora, marcada a esa hora. */
 async function marcadas(horas: Date[], c: Parameters<typeof comanda>[1] = {}) {
@@ -327,11 +354,15 @@ describe('qué hora es cuál', () => {
     expect(await laUnica()).toMatchObject({ lista: a('14:10'), segundos: 600, productos: [{ cancelados: 1, lista: a('14:10') }] })
   })
 
-  it('anulada en la caja después de entregarla: cancelada, y no cuenta en ningún número', async () => {
+  it.each([
+    ['su producto, en la caja', (c: Comanda) => anularEnLaCaja(c.deLaCuenta[0])],
+    ['la cuenta entera', cancelarLaCuenta],
+    ['todos sus productos, en la terminal', anularTodoEnLaTerminal],
+  ])('cancelar %s, después de entregarla: cancelada, y no cuenta en ningún número', async (_que, cancelar) => {
     const c = await comanda([{ nombre: 'Limonada', cantidad: 2 }])
     await listo(c.renglones[0], a('14:05'), 2)
     await marcar(c.renglones[0], 'DELIVER', a('14:08'), 2)
-    await anularEnLaCaja(c.deLaCuenta[0])
+    await cancelar(c)
     // Si contara, serían cinco juntas (de golpe) o seis medidas.
     await marcadas([a('14:05'), a('14:05'), a('14:05'), a('14:05'), a('14:30')])
 
@@ -362,6 +393,73 @@ describe('qué hora es cuál', () => {
     await marcar(c.renglones[0], 'DELIVER', a('14:31'))
     await anularEnLaCaja(c.deLaCuenta[0])
     expect(await laUnica()).toMatchObject({ estado: 'LISTA', lista: a('14:12'), segundos: 720 })
+  })
+
+  it.each([
+    ['la cuenta entera', cancelarLaCuenta],
+    ['desde la pantalla de cocina', (c: Comanda) => marcar(c.renglones[0], 'CANCEL', a('14:20'))],
+  ])('cancelar %s, ya lista y sin entregar: cancelada, y el producto conserva su hora', async (_que, cancelar) => {
+    const c = await comanda()
+    await listo(c.renglones[0], a('14:05'))
+    await cancelar(c)
+    expect(await laUnica()).toMatchObject({
+      estado: 'CANCELADA',
+      lista: null,
+      segundos: null,
+      productos: [{ cancelados: 1, lista: a('14:05'), segundos: 300 }],
+    })
+  })
+
+  it('anular en la caja un producto listo 14:05, con otro listo 14:12: la comanda es de las 14:12 y él conserva 14:05', async () => {
+    const c = await comanda([{ nombre: 'Limonada' }, { nombre: 'Taco' }])
+    await listo(c.renglones[0], a('14:05'))
+    await listo(c.renglones[1], a('14:12'))
+    await anularEnLaCaja(c.deLaCuenta[0])
+    const fila = await laUnica()
+    expect(fila).toMatchObject({ estado: 'LISTA', lista: a('14:12'), segundos: 720 })
+    expect(fila.productos.find(p => p.id === c.renglones[0])).toMatchObject({ cancelados: 1, lista: a('14:05'), segundos: 300 })
+  })
+
+  it('liberado 14:19, listo 14:31 y luego cancelada la cuenta: conserva cuándo empezó y cuánto tardó', async () => {
+    const c = await comanda([{ nombre: 'Pasta', tiempo: SEGUNDO }])
+    await marcar(c.renglones[0], 'RELEASE', a('14:19'))
+    await listo(c.renglones[0], a('14:31'))
+    await cancelarLaCuenta(c)
+    expect(await laUnica()).toMatchObject({
+      estado: 'CANCELADA',
+      lista: null,
+      productos: [{ cancelados: 1, empezo: a('14:19'), lista: a('14:31'), segundos: 720 }],
+    })
+  })
+
+  it('«Deshacer» y luego cancelar la cuenta: sin hora', async () => {
+    const c = await comanda()
+    await listo(c.renglones[0], a('14:05'))
+    await deshacer(c.id, a('14:06'))
+    await cancelarLaCuenta(c)
+    expect(await laUnica()).toMatchObject({
+      estado: 'CANCELADA',
+      lista: null,
+      productos: [{ cancelados: 1, lista: null, segundos: null }],
+    })
+  })
+
+  it('entregada, y su cuenta unida a otra: sigue lista con su hora', async () => {
+    const c = await comanda(undefined, { mesa: '4' })
+    await listo(c.renglones[0], a('14:05'))
+    await marcar(c.renglones[0], 'DELIVER', a('14:08'))
+    await mergeOrders(venueId, (await cuentaEnMesa('9')).id, c.orderId)
+    // Unirla también la deja en CANCELLED, pero nadie la canceló.
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: c.orderId } })).toMatchObject({ status: 'CANCELLED' })
+    expect(await laUnica()).toMatchObject({ id: c.id, estado: 'LISTA', lista: a('14:05'), segundos: 300 })
+  })
+
+  it('una marca hecha tres días después cuenta al pedir sólo el día en que entró', async () => {
+    const c = await comanda()
+    const tresDiasDespues = a('14:00', '2026-12-13')
+    await listo(c.renglones[0], tresDiasDespues)
+    await prisma.kdsOrder.update({ where: { id: c.id }, data: { updatedAt: tresDiasDespues } }) // la marca la cambió a esa hora
+    expect(await laUnica()).toMatchObject({ estado: 'LISTA', lista: tresDiasDespues, segundos: 3 * 86_400 })
   })
 
   it('retirada del pedido antes de prepararla: no se debe, y su nombre sale sin la marca', async () => {
@@ -459,16 +557,7 @@ describe('qué hora es cuál', () => {
   it('juntar y separar cuentas conserva las horas', async () => {
     const juntada = await comanda([{ nombre: 'Sopa' }, { nombre: 'Taco' }], { mesa: '4' })
     await listo(juntada.renglones[0], a('14:05'))
-    const destino = await prisma.order.create({
-      data: {
-        venueId,
-        orderNumber: 'DESTINO',
-        tableId: (await prisma.table.create({ data: { venueId, number: '9', capacity: 4, qrCode: randomUUID() } })).id,
-        subtotal: 0,
-        taxAmount: 0,
-        total: 0,
-      },
-    })
+    const destino = await cuentaEnMesa('9', 'DESTINO')
     await mergeOrders(venueId, destino.id, juntada.orderId) // mueve la comanda con `ponerComandasConSuCuenta`
     await listo(juntada.renglones[1], a('14:20'))
 
@@ -677,6 +766,95 @@ describe('qué hora es cuál', () => {
     const estado = (id: string) => rows.find(r => r.id === id)?.estado
     expect([estado(deHoy.id), estado(archivada.id), estado(deAyer.id)]).toEqual(['EN_COCINA', 'SIN_MARCAR', 'SIN_MARCAR'])
     expect(resumen).toMatchObject({ comandas: 3, enCocina: 1, sinMarcar: 2, listas: 0, tiempoTipico: null })
+  })
+})
+
+describe('lo mandado sin internet', () => {
+  const hace35Minutos = () => Date.now() - 35 * 60_000
+  const cuandoLlego = async () => (await prisma.kdsOrder.findFirstOrThrow({ where: { venueId } })).createdAt
+
+  /** Un producto que se prepara en la cocina: la comanda la arma el servicio, no la prueba. */
+  async function sopa() {
+    const { id: categoryId } = await prisma.menuCategory.create({ data: { venueId, name: 'Comida', slug: 'comida' } })
+    return (await prisma.product.create({ data: { venueId, categoryId, sku: 'SOPA', name: 'Sopa', price: 50, printStationId: cocina } })).id
+  }
+
+  /** Una ronda de la tablet, por la cola. */
+  async function ronda(createdAtLocal?: number) {
+    const productId = await sopa()
+    const { id: orderId } = await cuentaEnMesa('4')
+    const acks = await processIntents({
+      venueId,
+      staffId,
+      deviceId: randomUUID(),
+      authorizeIntent: () => true,
+      intents: [
+        { id: randomUUID(), seq: 1, type: 'ADD_ITEMS', staffId, createdAtLocal, payload: { orderId, items: [{ productId, quantity: 1 }] } },
+      ],
+    })
+    expect(acks.map(x => x.status)).toEqual(['ACKED'])
+  }
+
+  /** Una venta de mostrador: sale a cocina al pagarse. */
+  async function venta({ guardada, cobrada }: { guardada?: number; cobrada?: number }) {
+    const productId = await sopa()
+    await prisma.staffVenue.create({ data: { venueId, staffId, role: 'CASHIER' } })
+    const { id } = await prisma.order.create({
+      data: {
+        venueId,
+        orderNumber: 'VENTA',
+        externalId: randomUUID(),
+        source: 'AVOQADO_ANDROID',
+        clientCreatedAt: guardada ? new Date(guardada) : null,
+        subtotal: 50,
+        taxAmount: 0,
+        total: 50,
+        items: { create: [{ productId, productName: 'Sopa', quantity: 1, unitPrice: 50, taxAmount: 0, total: 50 }] },
+      },
+    })
+    await payCashOrder(venueId, id, {
+      amount: 5000,
+      staffId,
+      idempotencyKey: randomUUID(),
+      isOfflineReplay: cobrada != null,
+      createdAtLocal: cobrada,
+    })
+  }
+
+  it('una ronda por la cola entró cuando se mandó, y de ahí sale cuánto tardó', async () => {
+    const mandada = hace35Minutos()
+    await ronda(mandada)
+    const { id, entro } = await laUnica(SIN_FECHAS)
+    expect(entro).toEqual(new Date(mandada))
+    await updateKdsOrderStatus(venueId, id, 'COMPLETED')
+    expect((await laUnica(SIN_FECHAS)).segundos).toBeGreaterThanOrEqual(35 * 60)
+  })
+
+  it('una ronda sin la hora de la tablet entró cuando llegó', async () => {
+    await ronda()
+    expect((await laUnica(SIN_FECHAS)).entro).toEqual(await cuandoLlego())
+  })
+
+  it('una venta de mostrador cobrada sin internet entró cuando se cobró', async () => {
+    const cobrada = hace35Minutos()
+    await venta({ cobrada })
+    expect((await laUnica(SIN_FECHAS)).entro).toEqual(new Date(cobrada))
+  })
+
+  it('una venta guardada sin internet y pagada con internet entró cuando se pagó, no antes', async () => {
+    await venta({ guardada: hace35Minutos() })
+    expect((await laUnica(SIN_FECHAS)).entro).toEqual(await cuandoLlego())
+  })
+
+  it('cobrada antes de las 4:00 y llegada después: es del día en que se cobró', async () => {
+    await venta({ cobrada: hace35Minutos() })
+    await prisma.payment.updateMany({
+      where: { venueId },
+      data: { clientCreatedAt: a('03:50', SIGUIENTE), createdAt: a('04:20', SIGUIENTE) },
+    })
+    await prisma.kdsOrder.updateMany({ where: { venueId }, data: { createdAt: a('04:21', SIGUIENTE) } })
+    expect((await laUnica()).entro).toEqual(a('03:50', SIGUIENTE))
+    expect((await leer({ from: SIGUIENTE, to: SIGUIENTE })).rows).toEqual([])
   })
 })
 

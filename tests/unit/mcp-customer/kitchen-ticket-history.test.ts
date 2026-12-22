@@ -214,8 +214,11 @@ describe('kitchen_ticket_history (read)', () => {
     })
   })
 
-  it('la descripción dice que no se resten las horas y que el típico es la mediana', () => {
-    expect(descripcion).toContain('do not subtract')
+  it('la descripción explica cada estado como la pantalla, y dice que no se resten las horas y que el típico es la mediana', () => {
+    expect(descripcion).toContain('SIN_MARCAR = it was still pending on the kitchen screen when its day ended, so its time is unknown')
+    expect(descripcion).toContain('CANCELADA = everything in it, or its whole order, was cancelled')
+    expect(descripcion).toContain('so those times do not tell how long the kitchen took and do not count for the typical time')
+    expect(descripcion).toContain('could not be measured, usually because something was held and released later; do not subtract')
     expect(descripcion).toContain('median')
   })
 
