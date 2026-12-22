@@ -653,7 +653,7 @@ describe('búsqueda por nombre completo del cliente (D2)', () => {
 // hz:77a5490e:D1: la mesa del POS guarda a su clienta en `Order.customerId`, sin fila en `OrderCustomer`.
 describe('búsqueda por la clienta de la cabecera (mesa del POS)', () => {
   it('se encuentra por nombre, nombre completo y teléfono, igual en el listado y en su resumen, y la fila dice quién es', async () => {
-    const telefono = `99-${suffix.slice(-6)}`
+    const telefono = `tel-${suffix.slice(-6)}` // sin empezar en número: «99-…» también casa por monto
     const dora = await prisma.customer.create({
       data: { venueId, firstName: 'Dorotea', lastName: 'Quiroz', phone: telefono },
       select: { id: true },
@@ -669,7 +669,7 @@ describe('búsqueda por la clienta de la cabecera (mesa del POS)', () => {
           total: 1,
         })
         expect((await getOrdersSummary(venueId, filtros)).total).toBe(1)
-        expect((lista.data[0] as any).customer).toEqual({ id: dora.id, firstName: 'Dorotea', lastName: 'Quiroz', phone: telefono })
+        expect((lista.data[0] as any).customer).toEqual({ id: dora.id, firstName: 'Dorotea', lastName: 'Quiroz' })
       }
       // Cada palabra en la MISMA persona: el nombre de una y el apellido de otra no encuentran nada.
       const cruzada: OrderFilters = { ...RANGE, search: 'Dorotea Ortiz' }

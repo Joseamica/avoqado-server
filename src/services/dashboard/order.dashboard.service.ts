@@ -89,8 +89,19 @@ function flattenOrderModifiers(order: any): any {
 /**
  * La clienta de la CABECERA (`Order.customerId`): ahí la guarda la mesa del POS, con la lista `orderCustomers` vacía (hz:77a5490e:D1).
  * Aditivo: quién manda cuando están las dos lo decide `beneficiarioDeLaVenta`, y el panel la espeja en `clienteDeLaVenta.ts`.
+ * Sólo su nombre, como en el POS (hz:d8f737a3:D6, 9-dic): la venta la lee quien tiene `orders:read` sin `customers:read`.
  */
-const CLIENTA_DE_LA_CABECERA = { id: true, firstName: true, lastName: true, phone: true } satisfies Prisma.CustomerSelect
+const CLIENTA_DE_LA_CABECERA = { select: { id: true, firstName: true, lastName: true } } satisfies Prisma.Order$customerArgs
+
+/** De quién es la venta en el exporte: lo que `nombreParaExportar` necesita. */
+const CLIENTA_DEL_EXPORTE = {
+  customer: { select: { firstName: true, lastName: true } },
+  orderCustomers: {
+    orderBy: { isPrimary: 'desc' },
+    take: 1,
+    select: { isPrimary: true, customer: { select: { firstName: true, lastName: true } } },
+  },
+} satisfies Prisma.OrderInclude
 
 /** Una búsqueda por cliente mira la lista de clientes de la venta y su cabecera. Espejado en `ordersSqlScope`. */
 const porCliente = (customer: Prisma.CustomerWhereInput) => [{ orderCustomers: { some: { customer } } }, { customer }]
@@ -154,7 +165,7 @@ export async function getOrders(
         createdBy: { select: STAFF_PUBLIC_SELECT }, // Quien creó la orden (equivale al mesero)
         servedBy: { select: STAFF_PUBLIC_SELECT }, // Quien atendió la orden
         table: true, // Para obtener el número de la mesa
-        customer: { select: CLIENTA_DE_LA_CABECERA },
+        customer: CLIENTA_DE_LA_CABECERA,
         orderCustomers: {
           // Para identificar órdenes pay-later
           include: {
@@ -319,6 +330,7 @@ export async function fetchOrdersForExport(venueId: string, filters: OrderFilter
       servedBy: { select: { firstName: true, lastName: true } },
       table: { select: { number: true } },
       _count: { select: { items: true } },
+      ...CLIENTA_DEL_EXPORTE,
     },
     orderBy: { createdAt: 'desc' },
     take: limit,
@@ -345,6 +357,7 @@ export async function fetchOrdersExportPage(
       servedBy: { select: { firstName: true, lastName: true } },
       table: { select: { number: true } },
       _count: { select: { items: true } },
+      ...CLIENTA_DEL_EXPORTE,
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: limit,
@@ -503,7 +516,7 @@ export async function getOrderById(venueId: string, orderId: string) {
         },
         orderBy: { createdAt: 'asc' },
       },
-      customer: { select: { ...CLIENTA_DE_LA_CABECERA, email: true } },
+      customer: CLIENTA_DE_LA_CABECERA,
       orderCustomers: {
         include: {
           customer: {
