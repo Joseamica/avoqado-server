@@ -223,6 +223,26 @@ describe('la hoja «Liberar» sigue al producto que se pasó a otra cuenta', () 
     expect(await nombres(a.id)).toEqual(['Flan', 'Pastel'])
   })
 
+  it('lo ya entregado de una cuenta que se unió a otra no se puede reabrir: la cocina no lo podría avanzar (auditoría r1 #1)', async () => {
+    const a = await mesaConPostres()
+    for (const paso of ['RELEASE', 'START', 'READY', 'DELIVER']) await accion(a.id, paso, await hoja(a.id))
+    const b = await mesaConPostres()
+    await mergeOrders(venueId, b.id, a.id)
+    const [flan] = await filasDe(a.flan)
+    expect(flan.kdsOrder).toMatchObject({ orderId: a.id, status: 'COMPLETED' })
+
+    expect((await hoja(b.id)).map(i => i.orderItemId).sort()).toEqual([b.flan, b.pastel].sort())
+    await expect(
+      applyKitchenPreparation(
+        venueId,
+        b.id,
+        { action: 'REOPEN', reason: 'Se equivocó', items: [{ id: flan.id, expectedRevision: flan.preparationRevision, quantity: 1 }] },
+        staffId,
+      ),
+    ).rejects.toMatchObject({ code: 'PREPARATION_ORDER_CANCELLED' })
+    expect((await filasDe(a.flan))[0]).toMatchObject({ preparationRevision: flan.preparationRevision, kdsOrder: { status: 'COMPLETED' } })
+  })
+
   it('una cuenta que no tiene que ver no lo ve ni lo puede liberar', async () => {
     const a = await mesaConPostres()
     const otra = await mesaConPostres()

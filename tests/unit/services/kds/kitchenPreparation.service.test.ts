@@ -325,6 +325,7 @@ describe('persisted kitchen preparation', () => {
   })
   it('uses server-clamped, stable pagination with a true total', async () => {
     prismaMock.kdsOrderItem.count.mockResolvedValue(120)
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'line-a' }])
     const result = await listKitchenPreparation('venue-a', { orderId: 'order-a', limit: 99999, cursor: 'previous' })
     expect(result).toMatchObject({ total: 120, limit: 100 })
     expect(result.items[0]).toMatchObject({ stationCount: 2 })
@@ -336,7 +337,7 @@ describe('persisted kitchen preparation', () => {
         skip: 1,
         where: expect.objectContaining({
           kdsOrder: expect.objectContaining({ venueId: 'venue-a' }),
-          OR: [expect.objectContaining({ kdsOrder: { orderId: 'order-a' } }), { id: { in: [] } }],
+          id: { in: ['line-a'] },
         }),
       }),
     )

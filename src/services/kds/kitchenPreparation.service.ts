@@ -192,8 +192,11 @@ export async function applyKitchenPreparation(
     )
     // hz:9a3fa1e1:D3: tras separar la cuenta, el producto vive en una y su comanda sigue siendo de la otra. Se toman los candados de las
     // dos, en orden (como al unir y anular); si la comanda cambió de cuenta mientras se esperaba, la cola lo reintenta.
+    // Por llaves de sin internet, `sourceKey` también va arriba: así entra por su índice y no recorre las comandas del negocio.
+    const llaves = command.items.flatMap(i => (i.id ? [] : i.sourceKey!))
+    const delNegocio = { venueId, ...(llaves.length === command.items.length ? { sourceKey: { in: llaves } } : {}) }
     const pedidas = await tx.kdsOrderItem.findMany({
-      where: { kdsOrder: { venueId }, OR: selectors },
+      where: { kdsOrder: delNegocio, OR: selectors },
       select: { orderItemId: true, kdsOrder: { select: { orderId: true } } },
       take: 101,
     })
@@ -221,7 +224,7 @@ export async function applyKitchenPreparation(
     })
     const vivenAqui = renglones.filter(r => r.orderId === orderId).map(r => r.id)
     const deLaCuenta: Prisma.KdsOrderItemWhereInput = {
-      kdsOrder: { venueId },
+      kdsOrder: delNegocio,
       OR: [{ kdsOrder: { orderId } }, { orderItemId: { in: vivenAqui } }],
     }
     const selected = await tx.kdsOrderItem.findMany({
@@ -232,6 +235,15 @@ export async function applyKitchenPreparation(
     })
     if (selected.some(r => r.kdsOrder.orderId && !conCandado.has(r.kdsOrder.orderId))) {
       throw new ConflictError('La comanda de cocina cambió de cuenta. Vuelve a intentar.', 'KDS_ORDER_OWNER_CHANGED')
+    }
+    // Lo pendiente de una cuenta que se unió o se anuló ya se mudó; lo terminado se queda con ella. Reabrirlo desde la cuenta nueva lo
+    // regresaba a la cocina, que manda la cuenta de la comanda (cancelada) y ya no lo podía avanzar (auditoría r1 #1).
+    const deOtraCuenta = [...new Set(selected.flatMap(r => r.kdsOrder.orderId ?? []))].filter(id => id !== orderId)
+    if (
+      deOtraCuenta.length > 0 &&
+      (await tx.order.count({ where: { id: { in: deOtraCuenta }, venueId, status: { in: ['CANCELLED', 'DELETED'] } } })) > 0
+    ) {
+      throw new ConflictError('La cuenta fue cancelada. Revisa la reposición antes de continuar.', 'PREPARATION_ORDER_CANCELLED')
     }
     const matches = command.items.map(i =>
       selected.filter(r =>
@@ -296,7 +308,11 @@ export async function applyKitchenPreparation(
       const sourceIds = [...new Set(selected.map(r => r.orderItemId).filter((id): id is string => Boolean(id)))]
       // Bounded exact-id batch, max 100 products × 50 stations. No venue-wide preload.
       const related = await tx.kdsOrderItem.findMany({
-        where: { AND: [deLaCuenta, { orderItemId: { in: sourceIds }, kdsOrder: { preparationVersion: PREPARATION_VERSION } }] },
+        where: {
+          orderItemId: { in: sourceIds },
+          kdsOrder: { venueId, preparationVersion: PREPARATION_VERSION },
+          OR: deLaCuenta.OR,
+        },
         select: { id: true },
         orderBy: { id: 'asc' },
         take: 5001,
@@ -684,28 +700,29 @@ function modifierNames(value: string | null): string[] | null {
 }
 
 /**
- * hz:9a3fa1e1:D3: separar la cuenta mueve el producto y deja su comanda como está (la cocina no pierde su folio). Aquí, qué renglones de
- * comandas ajenas viven hoy en `orderId` (`dentro`) y cuáles de las suyas viven en otra (`fuera`). Sólo cuenta una cuenta que sigue
- * abierta: si ya se pagó con algo sin liberar, ese renglón regresa a la hoja de su comanda, donde el mesero todavía lo puede liberar.
+ * hz:9a3fa1e1:D3: separar la cuenta mueve el producto y deja su comanda como está (la cocina no pierde su folio). La hoja de `orderId`
+ * lleva los renglones de sus comandas, menos los que viven hoy en otra cuenta, más los que viven en ella con la comanda de otra. Sólo
+ * cuenta una cuenta que sigue abierta: si ya se pagó con algo sin liberar, ese renglón regresa a la hoja de su comanda, donde el mesero
+ * todavía lo puede liberar. Lo terminado de una cuenta que se unió o se anuló no sale: ya no se puede operar (`applyKitchenPreparation`).
  */
-async function renglonesQueCambiaronDeCuenta(venueId: string, orderId: string) {
-  const filas = await prisma.$queryRaw<Array<{ id: string; dentro: boolean }>>`
-      SELECT ki.id, FALSE AS dentro
+async function renglonesDeLaHoja(venueId: string, orderId: string): Promise<string[]> {
+  const filas = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT ki.id
         FROM "KdsOrder" k
         JOIN "KdsOrderItem" ki ON ki."kdsOrderId" = k.id
-        JOIN "OrderItem" oi ON oi.id = ki."orderItemId"
-        JOIN "Order" o ON o.id = oi."orderId"
        WHERE k."orderId" = ${orderId} AND k."venueId" = ${venueId} AND k."preparationVersion" = ${PREPARATION_VERSION}
-         AND o.id <> ${orderId} AND ${SIGUE_ABIERTA}
+         AND NOT EXISTS (SELECT 1 FROM "OrderItem" oi JOIN "Order" o ON o.id = oi."orderId"
+                          WHERE oi.id = ki."orderItemId" AND o.id <> ${orderId} AND ${SIGUE_ABIERTA})
       UNION ALL
-      SELECT ki.id, TRUE AS dentro
+      SELECT ki.id
         FROM "Order" o
         JOIN "OrderItem" oi ON oi."orderId" = o.id
         JOIN "KdsOrderItem" ki ON ki."orderItemId" = oi.id
         JOIN "KdsOrder" k ON k.id = ki."kdsOrderId"
+        LEFT JOIN "Order" duena ON duena.id = k."orderId"
        WHERE o.id = ${orderId} AND ${SIGUE_ABIERTA} AND k."venueId" = ${venueId} AND k."preparationVersion" = ${PREPARATION_VERSION}
-         AND k."orderId" IS DISTINCT FROM ${orderId}`
-  return { dentro: filas.filter(f => f.dentro).map(f => f.id), fuera: filas.filter(f => !f.dentro).map(f => f.id) }
+         AND k."orderId" IS DISTINCT FROM ${orderId} AND (duena.id IS NULL OR duena.status NOT IN ('CANCELLED', 'DELETED'))`
+  return filas.map(f => f.id)
 }
 const SIGUE_ABIERTA = Prisma.sql`o.status NOT IN ('COMPLETED', 'CANCELLED', 'DELETED') AND o."paymentStatus" NOT IN ('PAID', 'REFUNDED')`
 
@@ -715,14 +732,13 @@ export async function listKitchenPreparation(
 ) {
   await assertEnabled(venueId)
   const limit = Math.min(100, Math.max(1, Number.isFinite(options.limit) ? Math.floor(options.limit!) : 50))
-  const movidos = options.orderId ? await renglonesQueCambiaronDeCuenta(venueId, options.orderId) : null
   const where: Prisma.KdsOrderItemWhereInput = {
+    ...(options.orderId ? { id: { in: await renglonesDeLaHoja(venueId, options.orderId) } } : {}),
     kdsOrder: {
       venueId,
       preparationVersion: PREPARATION_VERSION,
       ...(options.orderId ? {} : { status: options.history ? 'COMPLETED' : { not: 'COMPLETED' } }),
     },
-    ...(movidos ? { OR: [{ kdsOrder: { orderId: options.orderId }, id: { notIn: movidos.fuera } }, { id: { in: movidos.dentro } }] } : {}),
   }
   const [rows, total] = await Promise.all([
     prisma.kdsOrderItem.findMany({
