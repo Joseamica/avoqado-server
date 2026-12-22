@@ -15,6 +15,7 @@ import {
   capacidadRestante,
   importesDeLasFilas,
   leerReparto,
+  mismoReparto,
   nuevoRepartoDeCuenta,
   nuevoRepartoDirigido,
   porcentajeEnCentavos,
@@ -529,6 +530,12 @@ async function unaCuenta(semilla: number, n: number) {
       return paso.fijaSuTope ? conSuTope(quedo, paso.fijaSuTope) : quedo
     }
     const parte = await pasada(a)
+    // De 1 a 2 y otra vez a 1: la parte queda como estaba, también lo que guarda, o «Deshacer separación» diría que la cuenta cambió.
+    if (paso.nombre === 'cambia la cantidad de un producto') {
+      const { filas } = await recalcular({ ...parte, renglones: a.renglones })
+      const igual = filas.every((f, i) => mismoReparto(leerReparto(f.reparto), leerReparto(a.filas[i].reparto)))
+      comparar('7 · cambiar una cantidad y regresarla (exacto)', igual ? a : { ...a, descuento: a.descuento + 1 }, a, true)
+    }
     if (noCabe(parte)) return null
     return [parte, h && (await pasada(h))]
   }
@@ -650,6 +657,7 @@ const RECORRIDOS = [
   '5 · juntar con cambios',
   '5 · juntar con cambios y un descuento a un producto',
   ...PASOS.map(p => `6 · después de juntar: ${p}`),
+  '7 · cambiar una cantidad y regresarla (exacto)',
 ]
 
 it('una cuenta separada cobra lo mismo que su hermana sin separar, les pase lo que les pase', async () => {
@@ -660,3 +668,41 @@ it('una cuenta separada cobra lo mismo que su hermana sin separar, les pase lo q
   expect(RECORRIDOS.filter(nombre => (cuentas[nombre]?.veces ?? 0) < 10)).toEqual([])
   expect(noCuadra).toBeLessThanOrEqual((SEMILLAS.length * CUENTAS) / 1000)
 }, 900_000)
+
+it('IVA aparte: una parte que no restó IVA al separar no se queda con el que restó en un estado anterior', async () => {
+  const producto = (id: string, conIva: boolean): Renglon => ({
+    id,
+    precio: 10000,
+    total: 100,
+    discountAmount: 0,
+    orderPromotionId: null,
+    creditPackId: null,
+    productId: `p-${id}`,
+    product: { categoryId: null },
+    isCortesia: false,
+    conIva,
+    iva: conIva ? 1600 : 0,
+    taxAmount: conIva ? 16 : 0,
+  })
+  const [vino, agua, pan, queso] = [producto('a', true), producto('b', false), producto('c', false), producto('d', true)]
+  const diez = fila('z', 'PERCENTAGE', 10, 0, 1, nuevoRepartoDeCuenta({ conPromociones: false }), true)
+  const premio = { espejo: false, regalo: true }
+  const gratis = fila('g', 'FIXED_AMOUNT', 0, 100, 2, nuevoRepartoDirigido(100, { a: 100 }, premio), true)
+  const cargo = {
+    id: 's',
+    aplicacionId: null,
+    serviceChargeId: 'regla',
+    type: 'PERCENTAGE',
+    value: 10,
+    amount: 0,
+    renglones: null,
+  } as unknown as Cargo
+
+  // Lo único con IVA está en cortesía cuando se separa el pan: ninguna de las dos partes restó IVA.
+  const enCortesia = { ...vino, isCortesia: true, total: 0, iva: 0, taxAmount: 0 }
+  const [mesa] = separar(await recalcular({ renglones: [enCortesia, agua, pan], filas: [diez], cargo, ivaAparte: true }), new Set(['c']))
+  const pasos = [await recalcular({ ...mesa, renglones: [vino, agua] })] // le quitan la cortesía
+  pasos.push(await recalcular({ ...pasos[0], filas: [...pasos[0].filas, gratis] })) // y sale gratis por un premio
+  pasos.push(await recalcular({ ...pasos[1], renglones: [vino, agua, queso] })) // llega otro de $100 + $16
+  expect(pasos.map(c => c.iva)).toEqual([1440, 0, 1440])
+})

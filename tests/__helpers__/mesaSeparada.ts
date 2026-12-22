@@ -151,8 +151,8 @@ export async function mesaConFijo() {
   return m
 }
 
-/** Mesa con IVA aparte: Tacos $120.30 + Pozole $120.30, IVA 19.25 cada uno, 10 % de cuenta que resta IVA (3.85): IVA 34.65. */
-export async function mesaConIvaAparte() {
+/** Mesa con IVA aparte: Tacos $120.30 + Pozole $120.30, IVA 19.25 cada uno (o `iva`), 10 % de cuenta que resta IVA (3.85): IVA 34.65. */
+export async function mesaConIvaAparte(iva = 19.25) {
   const { venueId, staffId, tableId } = await negocio()
   const orden = await prisma.order.create({
     data: {
@@ -162,15 +162,15 @@ export async function mesaConIvaAparte() {
       servedById: staffId,
       covers: 2,
       subtotal: 240.6,
-      taxAmount: 38.5,
-      total: 279.1,
-      remainingBalance: 279.1,
+      taxAmount: 2 * iva,
+      total: 240.6 + 2 * iva,
+      remainingBalance: 240.6 + 2 * iva,
       contratoDePrecio: 'IVA_APARTE',
     },
     select: { id: true },
   })
-  const tacos = await renglon(orden.id, 'Tacos', 120.3, 19.25, 1)
-  const pozole = await renglon(orden.id, 'Pozole', 120.3, 19.25, 2)
+  const tacos = await renglon(orden.id, 'Tacos', 120.3, iva, 1)
+  const pozole = await renglon(orden.id, 'Pozole', 120.3, iva, 2)
   await prisma.table.update({ where: { id: tableId }, data: { currentOrderId: orden.id } })
   const reparto = { ...nuevoRepartoDeCuenta({ conPromociones: false }), reduceImpuesto: true }
   await prisma.orderDiscount.create({
@@ -178,7 +178,7 @@ export async function mesaConIvaAparte() {
   })
   await recalcular(orden.id)
   const armada = await prisma.order.findUniqueOrThrow({ where: { id: orden.id }, select: { taxAmount: true } })
-  expect(Number(armada.taxAmount)).toBe(34.65)
+  expect(Number(armada.taxAmount)).toBe(iva === 0 ? 0 : 34.65)
   return { venueId, staffId, tableId, orderId: orden.id, tacos, pozole }
 }
 

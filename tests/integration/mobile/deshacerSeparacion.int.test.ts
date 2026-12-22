@@ -351,6 +351,20 @@ describe('«Deshacer separación»: la pareja exacta, una vez', () => {
     expect(await total(m.orderId)).toBe(247.5)
   })
 
+  it.each([
+    ['0 %', 0],
+    ['16 %', 19.25],
+  ])('IVA aparte de %s: el Pozole pasa de 1 a 2 y regresa a 1, y «Deshacer» deja la cuenta de antes', async (_tasa, iva) => {
+    const m = await mesaConIvaAparte(iva)
+    const productId = await delCatalogo(m.venueId, m.pozole, 'Pozole', 120.3)
+    const antes = await foto(m.orderId)
+    const nueva = await separar(m, m.orderId, [m.pozole])
+    await cambiarCantidad(m.venueId, nueva, productId, m.pozole, 2)
+    await cambiarCantidad(m.venueId, nueva, productId, m.pozole, 1)
+    await deshacer(m, nueva)
+    expect(await foto(m.orderId)).toEqual(antes)
+  })
+
   it('deshacer con un pago en la nueva rechaza con el texto de abono de hoy', async () => {
     const m = await mesa4()
     const nueva = await separarRefrescoYPozole(m)
