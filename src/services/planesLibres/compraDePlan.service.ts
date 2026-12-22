@@ -19,6 +19,7 @@ import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import { aV2, planDe, planDisponibleParaVender } from '@/services/billing/planOfferV2'
 import { planNoDisponible } from '@/services/billing/opcionesDeCompra'
+import { clienteDeStripeVivo, tarjetaQueCobraria } from '@/services/billing/tarjetaQueCobraria'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { clasificarEstado } from '@/services/access/obligacionesDeCobro'
 import { ventanaDeAccesoWhere } from '@/services/access/ventanaDeAcceso'
@@ -223,6 +224,18 @@ export async function quienSeQuedaAlComprar(
   return getDowngradePreview(venueId, tope === Infinity ? null : tope)
 }
 
+/**
+ * B4 P6: a qué tarjeta irán los siguientes cobros de una compra que hoy no cobra nada: la que hereda o, sin ella, la predeterminada del
+ * cliente, que es la que usa Stripe en una suscripción sin tarjeta propia. Por eso la entrega no la fija: así sigue la que ella marque después.
+ */
+async function tarjetaDeLosSiguientesCobros(venueId: string, origenes: HybridQuoteSnapshot['sources']) {
+  const heredada = await tarjetaQueHereda(origenes)
+  if (heredada) return heredada
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { stripeCustomerId: true } })
+  const customer = await clienteDeStripeVivo(venue?.stripeCustomerId ?? null)
+  return customer && tarjetaQueCobraria({ customer })
+}
+
 /** La cotización de un plan v2 con tarjeta (R31): la compra híbrida de hoy con UNA línea, la lista del plan en su intervalo. */
 export async function cotizarPlan(
   venueId: string,
@@ -277,9 +290,9 @@ export async function cotizarPlan(
     { reemplazarSueltasQueTrae: true, ...(i.ligaToken ? { ligaToken: i.ligaToken } : {}) },
   )
   const { dueNow, creditBalanceAfter, seSumaAlSiguiente, sources } = quote.quote as unknown as HybridQuoteSnapshot
-  // B4 P6: con $0 hoy no se abre la página de Stripe, y la compra se queda con la tarjeta de la que reemplaza, también si la había quitado: se
-  // le dice antes. Sólo en la respuesta: `paymentMethodId` en la cotización quiere decir «se cobra hoy a ésta».
-  const tarjeta = Number(dueNow) === 0 ? await tarjetaQueHereda(sources).catch(sinRevisar) : null
+  // B4 P6: con $0 hoy no se abre la página de Stripe, y los siguientes cobros van a una tarjeta que ya tenemos, también si la había quitado: se
+  // le dice antes cuál. Sólo en la respuesta: `paymentMethodId` en la cotización quiere decir «se cobra hoy a ésta».
+  const tarjeta = Number(dueNow) === 0 ? await tarjetaDeLosSiguientesCobros(venueId, sources).catch(sinRevisar) : null
   const vista = compra.hybridPurchaseView({
     ...quote,
     paymentCard: tarjeta ? { last4: tarjeta.last4, brand: tarjeta.brand } : quote.paymentCard,

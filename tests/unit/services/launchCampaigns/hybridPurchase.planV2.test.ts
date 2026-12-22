@@ -47,6 +47,8 @@ jest.mock('@/services/stripe.service', () => ({
   STRIPE_DENTRO_DEL_CANDADO: { timeout: 15000, maxNetworkRetries: 0 },
   stripeAfirmaQueNoExiste: (e: { code?: string } | null) => e?.code === 'resource_missing',
 }))
+// Con su propio cliente de Stripe: `tarjetaQueCobraria`, la que lee la tarjeta predeterminada.
+jest.mock('stripe', () => jest.fn(() => ({ customers: { retrieve: (...a: unknown[]) => customers(...a) } })))
 const autorizar = jest.fn()
 jest.mock('@/services/access/autorizarObligacionNueva', () => ({ autorizarObligacionNueva: (...a: unknown[]) => autorizar(...a) }))
 const keepCheck = jest.fn()
@@ -68,6 +70,7 @@ jest.mock('@/services/access/repartosDeLaOferta', () => ({
 import { Prisma } from '@prisma/client'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { acceptHybridQuote, createHybridQuote } from '@/services/launchCampaigns/hybridPurchase.service'
+import * as fundingGraph from '@/services/launchCampaigns/hybridFundingGraph'
 import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
 import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
 import { cotizarPlan, quienSeQuedaAlComprar } from '@/services/planesLibres/compraDePlan.service'
@@ -888,6 +891,16 @@ describe('B4 P6 · si hoy no se cobra nada, la cotización dice a qué tarjeta i
       status: 'active',
       default_payment_method: params.expand?.includes('default_payment_method') ? tarjeta : (tarjeta?.id ?? null),
     }))
+  const marcada = { id: 'pm_marcada', customer: 'cus_test', type: 'card', card: { last4: '4444', brand: 'mastercard' } }
+  /** La que marcó «Predeterminado» en sus métodos de pago. */
+  const conPredeterminada = (balance = 0) =>
+    customers.mockImplementation(async (id: string, params: { expand?: string[] }) => ({
+      id,
+      balance,
+      invoice_settings: {
+        default_payment_method: params.expand?.includes('invoice_settings.default_payment_method') ? marcada : marcada.id,
+      },
+    }))
 
   it.each([
     ['le queda saldo a favor', '5000'],
@@ -909,18 +922,59 @@ describe('B4 P6 · si hoy no se cobra nada, la cotización dice a qué tarjeta i
     expect({ ...(await laCotizada()).quote, effectiveAt: guardada.effectiveAt }).toEqual(guardada)
   })
 
+  // «Predeterminado» le quita la tarjeta propia a la suscripción de su plan: Stripe cobra desde entonces con la del cliente.
+  it('marcó otra «Predeterminado»: ésa, que es la que Stripe usaría; tampoco va en lo guardado', async () => {
+    pagaBasico('5000')
+    conTarjeta(null)
+    conPredeterminada()
+    const quote = await aPro()
+    expect(quote.paymentCard).toEqual({ last4: '4444', brand: 'mastercard' })
+    const { quote: guardada } = await laCotizada()
+    expect(guardada).not.toHaveProperty('paymentMethodId')
+    expect(quote.quoteHash).toBe(hybridHash(guardada))
+    expect(quote.quote).toEqual(guardada)
+  })
+
+  it('volvió a Gratis con saldo a favor (no reemplaza nada): también la predeterminada', async () => {
+    const saldo = jest.spyOn(fundingGraph, 'assertHybridBalanceUsable').mockResolvedValue()
+    conPredeterminada(-500000)
+    const quote = await aPro()
+    saldo.mockRestore()
+    expect(quote.quote).toMatchObject({ replaces: [], dueNow: '0.00' })
+    expect(quote.paymentCard).toEqual({ last4: '4444', brand: 'mastercard' })
+  })
+
+  it('la propia de la que reemplaza gana a la predeterminada, y ésta ni se lee', async () => {
+    pagaBasico('5000')
+    conTarjeta(suya)
+    conPredeterminada()
+    expect((await aPro()).paymentCard).toEqual({ last4: '4242', brand: 'visa' })
+    expect(customers).toHaveBeenCalledTimes(1) // La de su saldo, la de siempre.
+  })
+
   it('con algo que cobrar hoy no viene, ni se le pregunta a Stripe por ella', async () => {
     pagaBasico('200')
     conTarjeta(suya)
+    conPredeterminada()
     expect(await aPro()).not.toHaveProperty('paymentCard')
-    // Sólo la lectura de siempre: si la que reemplaza sigue viva.
+    // Sólo las lecturas de siempre: si la que reemplaza sigue viva y su saldo.
     expect(subsRetrieve.mock.calls).toEqual([['sub_h', {}, { timeout: 15000, maxNetworkRetries: 0 }]])
+    expect(customers.mock.calls).toEqual([['cus_test', {}, { timeout: 15000, maxNetworkRetries: 0 }]])
   })
 
   it('si Stripe no contesta al leerla, falla como la otra lectura: no se confirma sin decirle con qué se cobra', async () => {
     pagaBasico('5000')
     subsRetrieve
       .mockResolvedValueOnce({ id: 'sub_h', status: 'active' })
+      .mockRejectedValueOnce(Object.assign(new Error('timeout'), { type: 'StripeConnectionError' }))
+    await expect(aPro()).rejects.toMatchObject({ statusCode: 503, code: 'OBLIGATIONS_UNVERIFIED' })
+  })
+
+  it('y si no contesta al leer la predeterminada, igual', async () => {
+    pagaBasico('5000')
+    conTarjeta(null)
+    customers
+      .mockResolvedValueOnce({ id: 'cus_test', balance: 0 })
       .mockRejectedValueOnce(Object.assign(new Error('timeout'), { type: 'StripeConnectionError' }))
     await expect(aPro()).rejects.toMatchObject({ statusCode: 503, code: 'OBLIGATIONS_UNVERIFIED' })
   })

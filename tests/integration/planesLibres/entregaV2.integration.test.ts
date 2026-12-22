@@ -74,6 +74,18 @@ jest.mock('@/services/stripe.service', () => ({
 }))
 // La bitácora de verdad (el arranque de las integraciones la simula): aquí se lee lo que quedó escrito.
 jest.mock('@/services/dashboard/activity-log.service', () => jest.requireActual('@/services/dashboard/activity-log.service'))
+/** La tarjeta que cada cliente marcó «Predeterminado» (su id). */
+const mockPredeterminadas = new Map<string, string>()
+jest.mock('@/services/billing/tarjetaQueCobraria', () => ({
+  ...jest.requireActual('@/services/billing/tarjetaQueCobraria'),
+  clienteDeStripeVivo: async (id: string) => {
+    const pm = mockPredeterminadas.get(id)
+    return {
+      id,
+      invoice_settings: { default_payment_method: pm ? { id: pm, type: 'card', card: { brand: 'visa', last4: pm.slice(-4) } } : null },
+    }
+  },
+}))
 // Ola r6 (B): la marca de «Stripe ya la canceló» sólo con planes libres prendido; el resto del archivo corre apagado, como antes.
 let mockListos = false
 jest.mock('@/services/billing/planesLibresListos', () => ({
@@ -2138,6 +2150,21 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       await expect(nueva.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
       expect(visible(nueva.sub.default_payment_method)).toEqual(nueva.paymentCard)
       expect(vivas()).toEqual([nueva.sub.id])
+    }, 60_000)
+
+    it('marcó otra «Predeterminado» antes de comprar: se le dice ésa, y la entrega no la fija (Stripe la usa sola)', async () => {
+      const { venueId, customer, vivas } = await conCliente()
+      const vieja = await comprar(venueId, BASICO_P6, 'YEARLY')
+      await vieja.entregar()
+      vieja.sub.default_payment_method = null
+      mockPredeterminadas.set(customer, 'pm_marcada_4444')
+      const nueva = await comprar(venueId, GRANDE_P6)
+      expect(nueva).toMatchObject({ quote: { dueNow: '0.00' }, paymentCard: visible('pm_marcada_4444') })
+      await expect(nueva.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+      expect(vivas()).toEqual([nueva.sub.id])
+      expect(nueva.sub.default_payment_method).toBeNull()
+      expect(actualizar).not.toHaveBeenCalled()
+      expect(await enBitacora(venueId)).toEqual([])
     }, 60_000)
 
     it('si ya trae una, no se toca', async () => {
