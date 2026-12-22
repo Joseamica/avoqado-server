@@ -12,6 +12,10 @@ import { addItemsToOrder as rutaConRed } from '@/controllers/mobile/order.mobile
 import { applyPredefinedDiscount, getAvailableDiscounts, removeDiscount } from '@/services/tpv/discount.tpv.service'
 import { addItemsToOrder, compItems, voidItems } from '@/services/tpv/order.tpv.service'
 import { assignTable } from '@/services/tpv/table.tpv.service'
+import { applyAutomaticDiscounts } from '@/services/dashboard/discountEngine.service'
+import { descuentoDeCuentaPorRenglon } from '@/services/fiscal/descuentoPorRenglon'
+import { comoJson, nuevoRepartoDirigido } from '@/services/shared/repartoDescuento'
+import { filasDeLaOrden, renglonesParaReparto, sincronizarRepartos } from '@/services/shared/repartoDescuentoTx'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
 jest.setTimeout(60_000)
@@ -309,5 +313,406 @@ describe('la cantidad cambia', () => {
     await aplicar(orderId, await enLeches(m))
     await cambiarCantidad(orderId, m, quantity)
     expect(await guardado(orderId)).toEqual({ total: queda, descuento: baja, fila: baja, partes: [baja * 100] })
+  })
+})
+
+/**
+ * Codex r2, diseño A: el tope es de cada EXTRA. Lo que uno o varios descuentos a extras rebajan nunca pasa de lo que costaron, lo que no
+ * cabe se pierde, y la cuenta cobra lo mismo en cualquier orden.
+ */
+describe('hz:a9657299:D2 — el tope es de cada extra', () => {
+  type Renglon = { total: number; cafe?: Menu; productId?: string; quantity?: number; extra?: number; iva?: number; combo?: boolean }
+  const producto = (mas: Partial<Prisma.ProductUncheckedCreateInput> = {}) =>
+    prisma.product.create({ data: { venueId, categoryId, name: 'Pan', sku: randomUUID(), price: 40, ...mas } }).then(p => p.id)
+  /** La cuenta tal cual, un renglón por elemento, y los ids de sus renglones en ese orden. `cafe`: con su leche (por omisión 2 × $15). */
+  async function cuenta(renglones: Renglon[], contratoDePrecio: 'IVA_INCLUIDO' | 'IVA_APARTE' = 'IVA_INCLUIDO') {
+    const orderId = await cuentaAbierta()
+    const ids: string[] = []
+    for (const r of renglones) {
+      const quantity = r.quantity ?? (r.cafe ? 2 : 1)
+      const extra = r.extra ?? 15
+      let orderPromotionId: string | undefined
+      if (r.combo) {
+        const promo = await prisma.promotion.create({ data: { venueId, name: 'Combo', type: 'BUNDLE', pricingMode: 'FIXED_TOTAL' } })
+        const cents = Math.round(r.total * 100)
+        orderPromotionId = (
+          await prisma.orderPromotion.create({
+            data: {
+              orderId,
+              promotionId: promo.id,
+              instanceId: randomUUID(),
+              snapshotJson: {},
+              grossCents: cents,
+              discountCents: 0,
+              netCents: cents,
+            },
+          })
+        ).id
+      }
+      const item = await prisma.orderItem.create({
+        data: {
+          orderId,
+          productId: r.cafe?.cafe ?? r.productId ?? (await producto()),
+          productName: r.combo ? 'Combo' : r.cafe ? 'Café' : 'Pan',
+          quantity,
+          unitPrice: Math.round((r.total / quantity - (r.cafe ? extra : 0)) * 100) / 100,
+          total: r.total,
+          taxAmount: r.iva ?? 0,
+          orderPromotionId,
+          ...(r.cafe ? { modifiers: { create: [{ modifierId: r.cafe.avena, name: 'Leche de avena', quantity: 1, price: extra }] } } : {}),
+        },
+      })
+      ids.push(item.id)
+    }
+    const subtotal = renglones.reduce((s, r) => s + r.total, 0)
+    const taxAmount = renglones.reduce((s, r) => s + (r.iva ?? 0), 0)
+    const total = subtotal + (contratoDePrecio === 'IVA_APARTE' ? taxAmount : 0)
+    await prisma.order.update({ where: { id: orderId }, data: { contratoDePrecio, subtotal, taxAmount, total, remainingBalance: total } })
+    return { orderId, ids }
+  }
+  const descuento = (mas: Partial<Prisma.DiscountUncheckedCreateInput>) =>
+    prisma.discount
+      .create({
+        data: { venueId, name: randomUUID().slice(0, 6), type: 'PERCENTAGE', value: 50, scope: 'ORDER', isStackable: true, ...mas },
+      })
+      .then(d => d.id)
+  const alGrupo = (grupos: string[], mas: Partial<Prisma.DiscountUncheckedCreateInput> = {}) =>
+    descuento({ scope: 'MODIFIER_GROUP', targetModifierGroupIds: grupos, ...mas })
+
+  /** Cada fila guarda exactamente lo que reparte, ningún renglón recibe más de lo que vale y la cuenta es su suma. Regresa lo que paga. */
+  async function paga(orderId: string): Promise<number> {
+    const o = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: true, orderDiscounts: true } })
+    const porRenglon = new Map<string, number>()
+    for (const f of o.orderDiscounts) {
+      const partes = Object.entries((f.reparto as { renglones: Record<string, number> }).renglones)
+      expect([f.name, partes.reduce((s, [, c]) => s + c, 0)]).toEqual([f.name, Math.round(Number(f.amount) * 100)])
+      for (const [id, c] of partes) porRenglon.set(id, (porRenglon.get(id) ?? 0) + c)
+    }
+    for (const i of o.items) expect(porRenglon.get(i.id) ?? 0).toBeLessThanOrEqual(Math.round(Number(i.total) * 100))
+    expect(Number(o.discountAmount)).toBeCloseTo(
+      o.orderDiscounts.reduce((s, f) => s + Number(f.amount), 0),
+      2,
+    )
+    return Number(o.total)
+  }
+  /** Volver a sincronizar no mueve nada (dos veces). */
+  async function sincronizarNoMueve(orderId: string) {
+    const foto = () =>
+      prisma.orderDiscount.findMany({
+        where: { orderId },
+        orderBy: { id: 'asc' },
+        select: { amount: true, reparto: true, taxReduction: true },
+      })
+    const antes = await foto()
+    for (let i = 0; i < 2; i++) await prisma.$transaction(tx => sincronizarRepartos(tx, orderId))
+    expect(await foto()).toEqual(antes)
+  }
+  const importe = async (orderId: string, discountId: string) =>
+    Number((await prisma.orderDiscount.findFirstOrThrow({ where: { orderId, discountId } })).amount)
+  async function anular(orderId: string, itemId: string) {
+    await voidItems(venueId, orderId, { itemIds: [itemId], reason: 'Error', staffId, expectedVersion: await versionDe(orderId) })
+  }
+  async function quitarTodo(orderId: string) {
+    for (const f of await prisma.orderDiscount.findMany({ where: { orderId, discountId: { not: null } }, orderBy: { createdAt: 'asc' } })) {
+      await removeDiscount(venueId, orderId, f.id)
+      await paga(orderId)
+    }
+  }
+  /** Lo que la factura le resta a cada renglón y por qué se detendría. */
+  async function factura(orderId: string) {
+    const o = await prisma.order.findUniqueOrThrow({
+      where: { id: orderId },
+      include: { items: { include: { product: { select: { ivaTratamiento: true } } } }, orderDiscounts: true },
+    })
+    return descuentoDeCuentaPorRenglon({
+      cabeceraCents: Math.round(Number(o.discountAmount) * 100),
+      renglones: o.items.map(i => ({
+        llave: i.id,
+        propioEnCabeceraCents: 0,
+        vivo: { grupoIva: i.product!.ivaTratamiento, disponibleCents: Math.round(Number(i.total) * 100) },
+      })),
+      filas: o.orderDiscounts.map(f => ({ amount: f.amount, reparto: f.reparto })),
+    })
+  }
+
+  beforeAll(() => prisma.venueIvaPorProducto.create({ data: { venueId } })) // deja crear un producto con IVA 0 %
+  afterEach(() => prisma.discount.updateMany({ where: { venueId, isAutomatic: true }, data: { isAutomatic: false } }))
+
+  it.each(['productos → leches', 'leches → productos'])('#1 con un premio de sellos, %s: paga $6', async orden => {
+    const m = await menu()
+    const pan = await producto({ price: 60 })
+    const { orderId, ids } = await cuenta([
+      { total: 60, cafe: m },
+      { total: 60, productId: pan },
+    ])
+    await prisma.orderDiscount.create({
+      data: {
+        orderId,
+        type: 'COMP',
+        name: 'Premio de sellos',
+        value: 100,
+        amount: 15,
+        isComp: true,
+        reparto: comoJson(nuevoRepartoDirigido(15, { [ids[0]]: 15 }, { espejo: false, regalo: true })),
+      },
+    })
+    await prisma.order.update({ where: { id: orderId }, data: { discountAmount: 15, total: 105, remainingBalance: 105 } })
+    const productos = await descuento({ scope: 'ITEM', value: 80, targetItemIds: [m.cafe, pan] })
+    const leches = await enLeches(m)
+    for (const d of orden === 'productos → leches' ? [productos, leches] : [leches, productos])
+      expect(await aplicar(orderId, d)).toMatchObject({ success: true })
+    expect(await paga(orderId)).toBe(6)
+    expect(await importe(orderId, leches)).toBe(15)
+    await sincronizarNoMueve(orderId)
+    await quitarTodo(orderId)
+    expect(await paga(orderId)).toBe(105)
+  })
+
+  it('#2 el % se redondea una vez, sobre la suma, y cada extra va con lo que costó (con IVA aparte)', async () => {
+    const [m, n] = [await menu(), await menu()]
+    const { orderId, ids } = await cuenta(
+      [
+        { total: 30, cafe: m, quantity: 1, extra: 10.05 },
+        { total: 30, cafe: n, quantity: 1, extra: 15.36, iva: 4.8 },
+      ],
+      'IVA_APARTE',
+    )
+    const id = await alGrupo([m.grupo, n.grupo], { value: 10, applyBeforeTax: true })
+    expect(await aplicar(orderId, id)).toMatchObject({ success: true, amount: 2.54, newOrderTotal: 62.01 })
+    const f = await prisma.orderDiscount.findFirstOrThrow({ where: { orderId } })
+    expect((f.reparto as { renglones: unknown }).renglones).toEqual({ [ids[0]]: 100, [ids[1]]: 154 })
+    expect(Number(f.taxReduction)).toBe(0.25)
+    await sincronizarNoMueve(orderId)
+    await quitarTodo(orderId)
+    expect(await paga(orderId)).toBe(64.8)
+  })
+
+  it('#2 1 % a dos extras de $0.40: baja un centavo, no cero', async () => {
+    const [m, n] = [await menu(), await menu()]
+    const { orderId } = await cuenta([
+      { total: 20, cafe: m, quantity: 1, extra: 0.4 },
+      { total: 20, cafe: n, quantity: 1, extra: 0.4 },
+    ])
+    const id = await alGrupo([m.grupo, n.grupo], { value: 1 })
+    expect((await getAvailableDiscounts(venueId, orderId)).find(d => d.id === id)?.estimatedSavings).toBe(0.01)
+    expect(await aplicar(orderId, id)).toMatchObject({ success: true, amount: 0.01, newOrderTotal: 39.99 })
+    expect(await paga(orderId)).toBe(39.99)
+  })
+
+  it.each(['cuenta → leches', 'leches → cuenta'])(
+    '#3 $50 automático de la cuenta (no toca el combo), %s: paga $40 y se factura',
+    async orden => {
+      const m = await menu()
+      // El combo a 0 % y el café a 16 %: si una fila guardara más de lo que reparte, la factura se detendría.
+      const enCombo = await producto({ ivaTratamiento: 'IVA_0' })
+      const { orderId, ids } = await cuenta([
+        { total: 60, cafe: m },
+        { total: 40, productId: enCombo, combo: true },
+      ])
+      const deCuenta = await descuento({ type: 'FIXED_AMOUNT', value: 50, isAutomatic: true })
+      const leches = await enLeches(m, { isStackable: true })
+      for (const d of orden === 'cuenta → leches' ? [deCuenta, leches] : [leches, deCuenta])
+        expect(await aplicar(orderId, d)).toMatchObject({ success: true })
+      expect(await paga(orderId)).toBe(40)
+      expect(await factura(orderId)).toEqual({ porLlave: { [ids[0]]: 6000 }, motivos: [] })
+      await sincronizarNoMueve(orderId)
+      await quitarTodo(orderId)
+      expect(await paga(orderId)).toBe(100)
+    },
+  )
+
+  it.each(['cuenta → leches', 'leches → cuenta'])('#3 con IVA aparte, %s: el IVA baja lo mismo', async orden => {
+    const m = await menu()
+    const { orderId } = await cuenta(
+      [
+        { total: 60, cafe: m, iva: 9.6 },
+        { total: 40, combo: true },
+      ],
+      'IVA_APARTE',
+    )
+    const deCuenta = await descuento({ type: 'FIXED_AMOUNT', value: 50, isAutomatic: true, applyBeforeTax: true })
+    const leches = await enLeches(m, { applyBeforeTax: true, isStackable: true })
+    for (const d of orden === 'cuenta → leches' ? [deCuenta, leches] : [leches, deCuenta])
+      expect(await aplicar(orderId, d)).toMatchObject({ success: true })
+    const o = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+    expect([Number(o.taxAmount), await paga(orderId)]).toEqual([0, 40])
+    await sincronizarNoMueve(orderId)
+    await quitarTodo(orderId)
+    expect(await paga(orderId)).toBe(109.6)
+  })
+
+  it.each(['leches → 2×1', '2×1 → leches'])('#3 «compra un pan y llévate un café», %s: paga $40', async orden => {
+    const m = await menu()
+    const pan = await producto({ price: 20 })
+    const { orderId } = await cuenta([
+      { total: 60, cafe: m },
+      { total: 40, productId: pan, quantity: 2 },
+    ])
+    await aplicar(orderId, await descuento({ type: 'FIXED_AMOUNT', value: 20, scope: 'ITEM', targetItemIds: [m.cafe] }))
+    const promo = { buyQuantity: 1, getQuantity: 1, getDiscountPercent: 100, buyItemIds: [pan], getItemIds: [m.cafe] }
+    const dosPorUno = await descuento({ value: 100, scope: 'QUANTITY', ...promo })
+    const leches = await enLeches(m)
+    for (const d of orden === 'leches → 2×1' ? [leches, dosPorUno] : [dosPorUno, leches])
+      expect(await aplicar(orderId, d)).toMatchObject({ success: true })
+    expect(await paga(orderId)).toBe(40)
+    await sincronizarNoMueve(orderId)
+  })
+
+  it.each([
+    ['$45 fijos', { type: 'FIXED_AMOUNT', value: 45 }, 30],
+    ['50 % con tope de $25', { value: 50, maxDiscountAmount: 25 }, 45],
+  ] as const)('#4 dos automáticos en el mismo lote: $60 a A y %s al grupo de leches', async (_caso, regla, queda) => {
+    const [a, b] = [await menu(), await menu()]
+    const { orderId } = await cuenta([
+      { total: 60, cafe: a },
+      { total: 60, cafe: b },
+    ])
+    await descuento({ type: 'FIXED_AMOUNT', value: 60, scope: 'ITEM', targetItemIds: [a.cafe], isAutomatic: true, priority: 10 })
+    await alGrupo([a.grupo, b.grupo], { ...regla, isAutomatic: true, priority: 5 })
+    const { applied, total } = await applyAutomaticDiscounts(orderId, staffVenueId, venueId)
+    expect([applied.length, total]).toEqual([2, 120 - queda])
+    expect(await paga(orderId)).toBe(queda)
+    await sincronizarNoMueve(orderId)
+  })
+
+  it.each([
+    ['cortesía', { type: 'COMP', value: 100 }, 30, 42],
+    ['50 %', {}, 45, 27],
+  ] as const)('#5 %s en leches; al anular otro producto, a B no le pasan lo que A ya no recibe', async (_caso, regla, queda, enLaFila) => {
+    const [a, b] = [await menu(), await menu()]
+    const c = await producto({ price: 60 })
+    const { orderId, ids } = await cuenta([
+      { total: 60, cafe: a },
+      { total: 60, cafe: b },
+      { total: 60, productId: c },
+    ])
+    await aplicar(orderId, await descuento({ value: 80, scope: 'ITEM', targetItemIds: [a.cafe, c], maxDiscountAmount: 50 }))
+    const id = await alGrupo([a.grupo, b.grupo], regla)
+    expect(await aplicar(orderId, id)).toMatchObject({ success: true })
+    await anular(orderId, ids[2])
+    expect(await paga(orderId)).toBe(queda)
+    expect(await importe(orderId, id)).toBe(enLaFila)
+    await sincronizarNoMueve(orderId)
+  })
+
+  it('#6 la leche ya regalada no se rebaja otra vez: el segundo descuento no se aplica y lo dice', async () => {
+    const m = await menu()
+    const { orderId } = await cuenta([{ total: 60, cafe: m }, { total: 40 }])
+    await aplicar(orderId, await enLeches(m, { type: 'COMP', value: 100 }))
+    const id = await alGrupo([m.grupo], { name: '$30 en leches', type: 'FIXED_AMOUNT', value: 30 })
+    expect((await getAvailableDiscounts(venueId, orderId)).find(d => d.id === id)?.estimatedSavings ?? 0).toBe(0)
+    expect(await aplicar(orderId, id)).toMatchObject({
+      success: false,
+      error: 'El descuento "$30 en leches" no rebaja nada en esta cuenta, así que no se aplicó',
+    })
+    expect(await paga(orderId)).toBe(70)
+    expect(await prisma.orderDiscount.count({ where: { orderId } })).toBe(1)
+  })
+
+  it('dos descuentos a la misma leche: el segundo sólo baja lo que a la leche le queda', async () => {
+    const m = await menu()
+    const { orderId } = await cuenta([{ total: 60, cafe: m }])
+    await aplicar(orderId, await enLeches(m))
+    expect(await aplicar(orderId, await alGrupo([m.grupo], { type: 'FIXED_AMOUNT', value: 30 }))).toMatchObject({ amount: 15 })
+    expect(await paga(orderId)).toBe(30) // los dos cafés, sin leche
+    await quitarTodo(orderId)
+    expect(await paga(orderId)).toBe(60)
+  })
+
+  it.each(['cuenta → leches', 'leches → cuenta'])('#7 80 %% de toda la cuenta, %s: paga $9 y, al quitarlo, $45', async orden => {
+    const m = await menu()
+    const { orderId } = await cuenta([{ total: 60, cafe: m }])
+    const deCuenta = await descuento({ value: 80 })
+    const leches = await enLeches(m)
+    for (const d of orden === 'cuenta → leches' ? [deCuenta, leches] : [leches, deCuenta])
+      expect(await aplicar(orderId, d)).toMatchObject({ success: true })
+    expect([await paga(orderId), await importe(orderId, leches)]).toEqual([9, 15])
+    await sincronizarNoMueve(orderId)
+    await removeDiscount(venueId, orderId, (await prisma.orderDiscount.findFirstOrThrow({ where: { orderId, discountId: deCuenta } })).id)
+    expect(await paga(orderId)).toBe(45)
+  })
+
+  it('una cortesía del café después de la leche: guarda lo que reparte', async () => {
+    const m = await menu()
+    const { orderId } = await cuenta([{ total: 60, cafe: m }, { total: 40 }])
+    await aplicar(orderId, await enLeches(m))
+    const id = await descuento({ type: 'COMP', value: 100, scope: 'ITEM', targetItemIds: [m.cafe] })
+    expect(await aplicar(orderId, id)).toMatchObject({ success: true, amount: 45, newOrderTotal: 40 })
+    expect(await paga(orderId)).toBe(40)
+  })
+
+  it.each(['cuenta → leches', 'leches → cuenta'])(
+    'un % y un fijo de la cuenta que ya casi la cubren, %s: paga $0 y cada fila cuadra',
+    async orden => {
+      const m = await menu()
+      const { orderId } = await cuenta([{ total: 60, cafe: m }])
+      const [pct, fijo, leches] = [await descuento({}), await descuento({ type: 'FIXED_AMOUNT', value: 25 }), await enLeches(m)]
+      for (const d of orden === 'cuenta → leches' ? [pct, fijo, leches] : [leches, pct, fijo])
+        expect(await aplicar(orderId, d)).toMatchObject({ success: true })
+      expect(await paga(orderId)).toBe(0)
+      await sincronizarNoMueve(orderId)
+    },
+  )
+
+  it.each(['cuenta → leches', 'leches → cuenta'])('un % y un fijo automático de la cuenta con un combo, %s: paga $40', async orden => {
+    const m = await menu()
+    const { orderId } = await cuenta([
+      { total: 60, cafe: m },
+      { total: 40, combo: true },
+    ])
+    const pct = await descuento({})
+    const fijo = await descuento({ type: 'FIXED_AMOUNT', value: 25, isAutomatic: true })
+    const leches = await enLeches(m, { isStackable: true })
+    for (const d of orden === 'cuenta → leches' ? [pct, fijo, leches] : [leches, pct, fijo])
+      expect(await aplicar(orderId, d)).toMatchObject({ success: true })
+    expect(await paga(orderId)).toBe(40)
+    await sincronizarNoMueve(orderId)
+  })
+})
+
+describe('una fila a extras SIN el tope por extra (de antes) se comporta como antes', () => {
+  /** Dos cafés con leche de $60 y la fila de antes: 50 % en leches, $15 en cada uno, sin costo por extra ni «guarda lo que le cabe». */
+  async function deAntes() {
+    const [m, n] = [await menu(), await menu()]
+    const orderId = await cuentaCon([
+      { productId: m.cafe, quantity: 2, modifierIds: [m.avena] },
+      { productId: n.cafe, quantity: 2, modifierIds: [n.avena] },
+    ])
+    const ids = (await prisma.orderItem.findMany({ where: { orderId } })).map(i => i.id).sort()
+    const reparto = comoJson(nuevoRepartoDirigido(30, { [ids[0]]: 30, [ids[1]]: 30 }, { espejo: false }))
+    const discountId = await enLeches(m, { targetModifierIds: [m.avena, n.avena] })
+    const f = await prisma.orderDiscount.create({
+      data: { orderId, discountId, type: 'PERCENTAGE', name: 'De antes', value: 50, amount: 30, reparto },
+    })
+    await prisma.order.update({ where: { id: orderId }, data: { discountAmount: 30, total: 90, remainingBalance: 90 } })
+    const ver = async () => {
+      const o = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { orderDiscounts: true } })
+      const suya = o.orderDiscounts.find(d => d.id === f.id)
+      return { total: Number(o.total), fila: Number(suya?.amount), reparto: suya?.reparto }
+    }
+    return { orderId, ids, reparto, ver }
+  }
+
+  it('recalcular no la mueve ni le agrega el campo', async () => {
+    const { orderId, reparto, ver } = await deAntes()
+    await prisma.$transaction(async tx =>
+      sincronizarRepartos(tx, orderId, { renglones: await renglonesParaReparto(tx, orderId), filas: await filasDeLaOrden(tx, orderId) }),
+    )
+    expect(await ver()).toEqual({ total: 90, fila: 30, reparto })
+    await aplicar(
+      orderId,
+      await prisma.discount.create({ data: { venueId, name: '10 %', type: 'PERCENTAGE', value: 10, scope: 'ORDER' } }).then(d => d.id),
+    )
+    expect(await ver()).toEqual({ total: 81, fila: 30, reparto })
+  })
+
+  it.each(['se regala', 'se anula'])('%s un café: pierde la parte de ese renglón y conserva la del otro', async como => {
+    const { orderId, ids, ver } = await deAntes()
+    if (como === 'se regala') await compItems(venueId, orderId, { itemIds: [ids[0]], reason: 'Invitación', staffId })
+    else await voidItems(venueId, orderId, { itemIds: [ids[0]], reason: 'Error', staffId, expectedVersion: await versionDe(orderId) })
+    const { total, fila, reparto } = await ver()
+    expect([total, fila]).toEqual([45, 15])
+    expect(reparto).toMatchObject({ renglones: { [ids[1]]: 1500 } })
+    expect(reparto).not.toHaveProperty('extras')
   })
 })
