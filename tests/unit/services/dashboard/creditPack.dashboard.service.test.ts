@@ -1100,6 +1100,24 @@ describe('Credit Pack Dashboard Service', () => {
       await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123')).rejects.toThrow('La compra de creditos ya no esta activa')
     })
 
+    // hz:b32ef103:D1 (Codex r1 #1): otra persona usó los últimos y la compra ya pasó a «Agotado»: se dice que no quedan, no «ya no está activa».
+    it('una compra agotada, sin créditos, dice que no quedan', async () => {
+      const mockBalance = createMockBalance({
+        remainingQuantity: 0,
+        creditPackPurchase: {
+          id: 'purchase-123',
+          venueId: 'venue-123',
+          customerId: 'customer-123',
+          status: CreditPurchaseStatus.EXHAUSTED,
+          expiresAt: null,
+        },
+      })
+      prismaMock.creditItemBalance.findUnique.mockResolvedValue(mockBalance)
+      await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123', undefined, undefined, 3)).rejects.toThrow(
+        new BadRequestError('No hay creditos disponibles para canjear'),
+      )
+    })
+
     it('should throw BadRequestError when credits expired', async () => {
       const mockBalance = createMockBalance({
         creditPackPurchase: {

@@ -672,6 +672,10 @@ async function canjear(venueId: string, balanceId: string, staffId: string, cant
 
   if (!balance) throw new NotFoundError('Balance de credito no encontrado')
   if (balance.creditPackPurchase.venueId !== venueId) throw new NotFoundError('Balance de credito no encontrado')
+  // Otra persona usó los últimos (la pantalla seguía enseñándolos): lo que falta son créditos, no una compra activa.
+  if (balance.creditPackPurchase.status === CreditPurchaseStatus.EXHAUSTED && balance.remainingQuantity <= 0) {
+    throw errorNoAlcanza(0, cantidad)
+  }
   if (balance.creditPackPurchase.status !== CreditPurchaseStatus.ACTIVE) {
     throw new BadRequestError('La compra de creditos ya no esta activa')
   }
@@ -691,7 +695,8 @@ async function canjear(venueId: string, balanceId: string, staffId: string, cant
     })
     if (count === 0) {
       const ahora = await tx.creditItemBalance.findUnique({ where: { id: balanceId }, select: { remainingQuantity: true } })
-      throw errorNoAlcanza(ahora?.remainingQuantity ?? 0, cantidad)
+      // Si justo ahora regresaron créditos, el aviso no puede decir «queda 1: no alcanza para canjear 1».
+      throw errorNoAlcanza(Math.min(ahora?.remainingQuantity ?? 0, cantidad - 1), cantidad)
     }
     if ((await estadoDeLaCompraEnTx(tx, balance.creditPackPurchase.id)) !== CreditPurchaseStatus.ACTIVE) {
       throw new BadRequestError('La compra de creditos ya no esta activa')

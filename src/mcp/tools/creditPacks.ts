@@ -234,11 +234,14 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       }
       // Auto-pick the soonest-expiring matching balance (nulls last) — shown in the preview so the
       // operator confirms the exact pack; never silently picks across services (handled above).
-      const target = [...balances].sort((a, b) => {
-        const ea = a.creditPackPurchase.expiresAt?.getTime() ?? Infinity
-        const eb = b.creditPackPurchase.expiresAt?.getTime() ?? Infinity
-        return ea - eb
-      })[0]
+      // hz:b32ef103:D1: entre los que alcanzan para `quantity` (un Ilimitado, sólo de uno en uno). Si ninguno alcanza, el que más tiene,
+      // para decirlo abajo: nunca se juntan créditos de dos paquetes.
+      const alcanzan = balances.filter(b => b.remainingQuantity >= cantidad && !(b.unlimited && cantidad > 1))
+      const venceEn = (b: (typeof balances)[number]) => b.creditPackPurchase.expiresAt?.getTime() ?? Infinity
+      const target =
+        alcanzan.length > 0
+          ? alcanzan.sort((a, b) => venceEn(a) - venceEn(b))[0]
+          : [...balances].sort((a, b) => Number(!!a.unlimited) - Number(!!b.unlimited) || b.remainingQuantity - a.remainingQuantity)[0]
       const productName = target.product?.name ?? '(servicio)'
       const packName = target.creditPackPurchase.creditPack?.name ?? '(paquete)'
 
