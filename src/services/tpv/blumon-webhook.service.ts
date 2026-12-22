@@ -18,7 +18,7 @@
 
 import { parcharProcessorData } from '../shared/parcheDeProcessorData'
 import prisma from '../../utils/prismaClient'
-import { Prisma, ProviderType, EventStatus } from '@prisma/client'
+import { Prisma, ProviderType, EventStatus, VenueStatus } from '@prisma/client'
 import logger from '../../config/logger'
 import { isVenueOperational } from '@/lib/venueStatus.constants'
 
@@ -748,6 +748,153 @@ async function updateEventLogFromMatchResult(eventLogId: string, result: Webhook
   })
 }
 
+export type PagoParaLigar = {
+  id: string
+  amount: { toString(): string }
+  tipAmount: { toString(): string } | null
+  order: { venueId: string; venue: { name: string; status: VenueStatus } | null } | null
+}
+
+/**
+ * Compara el importe y sella el pago con `db`. NO toca `ProviderEventLog`.
+ * Contesta MATCHED, DISCREPANCY o NOT_FOUND; si la base falla, lanza.
+ */
+export async function escribirEnlaceDelAviso(
+  db: Pick<Prisma.TransactionClient, '$queryRaw' | '$executeRaw'>,
+  payment: PagoParaLigar,
+  payload: BlumonWebhookPayload,
+  correlationId: string,
+): Promise<WebhookProcessingResult> {
+  const blumonAmount = parseFloat(payload.amount)
+  const payloadOperation = payload.operationNumber != null ? String(payload.operationNumber) : null
+
+  // Security Enhancement: Check if venue is operational
+  // We still process the webhook for data integrity, but log a warning
+  const venueStatus = payment.order?.venue?.status
+  const venueName = payment.order?.venue?.name
+  if (venueStatus && !isVenueOperational(venueStatus)) {
+    logger.warn('⚠️ Blumon webhook: Payment confirmation for NON-OPERATIONAL venue', {
+      correlationId,
+      paymentId: payment.id,
+      venueId: payment.order?.venueId,
+      venueName,
+      venueStatus,
+      reference: payload.reference,
+      amount: blumonAmount,
+      note: 'Payment was processed before venue was suspended. Webhook still processed for reconciliation.',
+    })
+  }
+
+  // Payment found - verify amounts match.
+  // Blumon charges the card the FULL amount the customer pays (base + tip),
+  // so we must compare against `amount + tipAmount`. Comparing against
+  // `amount` alone mis-flagged every tipped TPV payment as a discrepancy
+  // (prod investigation 2026-06-24: 67/67 historical "discrepancies" were
+  // exactly the tip).
+  const recordedAmount = parseFloat(payment.amount.toString()) + parseFloat((payment.tipAmount ?? 0).toString())
+  const difference = Math.abs(blumonAmount - recordedAmount)
+
+  if (difference < 0.01) {
+    // Amounts match - perfect reconciliation
+    logger.info('✅ Blumon webhook: Payment verified', {
+      correlationId,
+      paymentId: payment.id,
+      reference: payload.reference,
+      amount: blumonAmount,
+      authCode: payload.authorizationCode,
+    })
+
+    // Update payment with Blumon operation data if not already received.
+    // Codex R12-10: parche ATÓMICO sobre el JSON vigente, sólo con las llaves de este escritor, y el «si no lo tenía
+    // ya» decidido en la misma sentencia — nunca un reemplazo desde la copia leída arriba (reponía un `costPending`
+    // viejo sobre una obligación ya convergida y pisaba enriquecimientos concurrentes).
+    // hz:485ef8e6:D1 (Codex r3 #2, r4): the same ONE atomic patch as before, plus «only if the stored number is empty or the
+    // same». A TPV retry can store its sale's own number between the read above and here: then this Payment is another
+    // transaction — nothing is written, and the event stays PENDING for the next pass (where the tier no longer sees it).
+    const patch = JSON.stringify({
+      blumonOperationNumber: payload.operationNumber,
+      blumonWebhookReceived: new Date().toISOString(),
+      blumonAuthCode: payload.authorizationCode,
+      blumonMembership: payload.membership,
+    })
+    // ONE statement (Codex r5 #2: a separate re-read was a second step that could fail on its own): lock the row, read its
+    // CURRENT number (the row lock sees a concurrent TPV write), patch only if it is empty or the same, and report both.
+    // FOR NO KEY UPDATE = the same lock the UPDATE takes anyway; it runs outside any transaction and holds this one row.
+    const [link] = await db.$queryRaw<{ written: number; op: string | null }[]>`
+        WITH cur AS (
+          SELECT CASE WHEN jsonb_typeof("processorData") = 'object' THEN "processorData" END AS pd
+          FROM "Payment" WHERE "id" = ${payment.id} FOR NO KEY UPDATE
+        ), upd AS (
+          UPDATE "Payment"
+          SET "processorData" = COALESCE((SELECT pd FROM cur), '{}'::jsonb) || ${patch}::jsonb
+          WHERE "id" = ${payment.id}
+            AND NOT COALESCE((SELECT pd ? 'blumonWebhookReceived' FROM cur), false)
+            AND (${payloadOperation}::text IS NULL
+                 OR (SELECT pd->>'blumonOperationNumber' FROM cur) IS NULL
+                 OR (SELECT pd->>'blumonOperationNumber' FROM cur) = ${payloadOperation}::text)
+          RETURNING 1
+        )
+        SELECT (SELECT count(*)::int FROM upd) AS written, (SELECT pd->>'blumonOperationNumber' FROM cur) AS op`
+    if (link && link.written === 0 && payloadOperation != null && link.op != null && link.op !== payloadOperation) {
+      logger.warn('⚠️ Blumon webhook: candidate got another operation number before the link — not linking, will retry', {
+        correlationId,
+        paymentId: payment.id,
+        operationNumber: payload.operationNumber,
+      })
+      return {
+        success: true,
+        action: 'NOT_FOUND',
+        message: 'Candidate became another transaction (operation number) — cron will retry',
+        details: { blumonAmount },
+      }
+    }
+
+    return {
+      success: true,
+      action: 'MATCHED',
+      paymentId: payment.id,
+      message: 'Payment verified successfully',
+      details: {
+        blumonAmount,
+        recordedAmount,
+      },
+    }
+  } else {
+    // Amounts don't match - discrepancy detected
+    logger.error('❌ Blumon webhook: AMOUNT DISCREPANCY detected', {
+      correlationId,
+      paymentId: payment.id,
+      reference: payload.reference,
+      blumonAmount,
+      recordedAmount,
+      difference,
+    })
+
+    // Create discrepancy alert (could trigger notification to admin). Codex R12-10: parche atómico (ver arriba).
+    await parcharProcessorData(db, payment.id, {
+      blumonDiscrepancy: {
+        detectedAt: new Date().toISOString(),
+        blumonAmount,
+        recordedAmount,
+        difference,
+        operationNumber: payload.operationNumber,
+      },
+    })
+
+    return {
+      success: false,
+      action: 'DISCREPANCY',
+      paymentId: payment.id,
+      message: `Amount discrepancy: Blumon=${blumonAmount}, Recorded=${recordedAmount}`,
+      details: {
+        blumonAmount,
+        recordedAmount,
+        difference,
+      },
+    }
+  }
+}
+
 /**
  * Inner matching logic — extracted from the legacy implementation so it can
  * be re-used by the cron worker. NEVER inserts into ProviderEventLog (the
@@ -1076,131 +1223,8 @@ async function attemptPaymentMatch(
     }
 
     if (payment) {
-      // Security Enhancement: Check if venue is operational
-      // We still process the webhook for data integrity, but log a warning
-      const venueStatus = payment.order?.venue?.status
-      const venueName = payment.order?.venue?.name
-      if (venueStatus && !isVenueOperational(venueStatus)) {
-        logger.warn('⚠️ Blumon webhook: Payment confirmation for NON-OPERATIONAL venue', {
-          correlationId,
-          paymentId: payment.id,
-          venueId: payment.order?.venueId,
-          venueName,
-          venueStatus,
-          reference: payload.reference,
-          amount: blumonAmount,
-          note: 'Payment was processed before venue was suspended. Webhook still processed for reconciliation.',
-        })
-      }
-
-      // Payment found - verify amounts match.
-      // Blumon charges the card the FULL amount the customer pays (base + tip),
-      // so we must compare against `amount + tipAmount`. Comparing against
-      // `amount` alone mis-flagged every tipped TPV payment as a discrepancy
-      // (prod investigation 2026-06-24: 67/67 historical "discrepancies" were
-      // exactly the tip).
-      const recordedAmount = parseFloat(payment.amount.toString()) + parseFloat((payment.tipAmount ?? 0).toString())
-      const difference = Math.abs(blumonAmount - recordedAmount)
-
-      if (difference < 0.01) {
-        // Amounts match - perfect reconciliation
-        logger.info('✅ Blumon webhook: Payment verified', {
-          correlationId,
-          paymentId: payment.id,
-          reference: payload.reference,
-          amount: blumonAmount,
-          authCode: payload.authorizationCode,
-        })
-
-        // Update payment with Blumon operation data if not already received.
-        // Codex R12-10: parche ATÓMICO sobre el JSON vigente, sólo con las llaves de este escritor, y el «si no lo tenía
-        // ya» decidido en la misma sentencia — nunca un reemplazo desde la copia leída arriba (reponía un `costPending`
-        // viejo sobre una obligación ya convergida y pisaba enriquecimientos concurrentes).
-        // hz:485ef8e6:D1 (Codex r3 #2, r4): the same ONE atomic patch as before, plus «only if the stored number is empty or the
-        // same». A TPV retry can store its sale's own number between the read above and here: then this Payment is another
-        // transaction — nothing is written, and the event stays PENDING for the next pass (where the tier no longer sees it).
-        const patch = JSON.stringify({
-          blumonOperationNumber: payload.operationNumber,
-          blumonWebhookReceived: new Date().toISOString(),
-          blumonAuthCode: payload.authorizationCode,
-          blumonMembership: payload.membership,
-        })
-        // ONE statement (Codex r5 #2: a separate re-read was a second step that could fail on its own): lock the row, read its
-        // CURRENT number (the row lock sees a concurrent TPV write), patch only if it is empty or the same, and report both.
-        // FOR NO KEY UPDATE = the same lock the UPDATE takes anyway; it runs outside any transaction and holds this one row.
-        const [link] = await prisma.$queryRaw<{ written: number; op: string | null }[]>`
-          WITH cur AS (
-            SELECT CASE WHEN jsonb_typeof("processorData") = 'object' THEN "processorData" END AS pd
-            FROM "Payment" WHERE "id" = ${payment.id} FOR NO KEY UPDATE
-          ), upd AS (
-            UPDATE "Payment"
-            SET "processorData" = COALESCE((SELECT pd FROM cur), '{}'::jsonb) || ${patch}::jsonb
-            WHERE "id" = ${payment.id}
-              AND NOT COALESCE((SELECT pd ? 'blumonWebhookReceived' FROM cur), false)
-              AND (${payloadOperation}::text IS NULL
-                   OR (SELECT pd->>'blumonOperationNumber' FROM cur) IS NULL
-                   OR (SELECT pd->>'blumonOperationNumber' FROM cur) = ${payloadOperation}::text)
-            RETURNING 1
-          )
-          SELECT (SELECT count(*)::int FROM upd) AS written, (SELECT pd->>'blumonOperationNumber' FROM cur) AS op`
-        if (link && link.written === 0 && payloadOperation != null && link.op != null && link.op !== payloadOperation) {
-          logger.warn('⚠️ Blumon webhook: candidate got another operation number before the link — not linking, will retry', {
-            correlationId,
-            paymentId: payment.id,
-            operationNumber: payload.operationNumber,
-          })
-          return {
-            success: true,
-            action: 'NOT_FOUND',
-            message: 'Candidate became another transaction (operation number) — cron will retry',
-            details: { blumonAmount },
-          }
-        }
-
-        return {
-          success: true,
-          action: 'MATCHED',
-          paymentId: payment.id,
-          message: 'Payment verified successfully',
-          details: {
-            blumonAmount,
-            recordedAmount,
-          },
-        }
-      } else {
-        // Amounts don't match - discrepancy detected
-        logger.error('❌ Blumon webhook: AMOUNT DISCREPANCY detected', {
-          correlationId,
-          paymentId: payment.id,
-          reference: payload.reference,
-          blumonAmount,
-          recordedAmount,
-          difference,
-        })
-
-        // Create discrepancy alert (could trigger notification to admin). Codex R12-10: parche atómico (ver arriba).
-        await parcharProcessorData(prisma, payment.id, {
-          blumonDiscrepancy: {
-            detectedAt: new Date().toISOString(),
-            blumonAmount,
-            recordedAmount,
-            difference,
-            operationNumber: payload.operationNumber,
-          },
-        })
-
-        return {
-          success: false,
-          action: 'DISCREPANCY',
-          paymentId: payment.id,
-          message: `Amount discrepancy: Blumon=${blumonAmount}, Recorded=${recordedAmount}`,
-          details: {
-            blumonAmount,
-            recordedAmount,
-            difference,
-          },
-        }
-      }
+      // `await` a propósito: sin él, el `catch` de abajo ya no atraparía el error de la escritura.
+      return await escribirEnlaceDelAviso(prisma, payment, payload, correlationId)
     } else {
       // Payment not found inline. The orchestrator will keep the
       // ProviderEventLog row in PENDING status; the cron worker

@@ -1,5 +1,7 @@
+import { VenueStatus } from '@prisma/client'
 import {
   buildBlumonEventId,
+  escribirEnlaceDelAviso,
   processBlumonPaymentWebhook,
   reconcileBlumonEvent,
   validateBlumonWebhookPayload,
@@ -105,7 +107,7 @@ const candidate = (id: string, amount: number, tip = 0) => ({
   amount,
   tipAmount: tip,
   processorData: null,
-  order: { id: 'o1', orderNumber: 1, venueId: 'venue_1', venue: { id: 'venue_1', name: 'V', status: 'ACTIVE' } },
+  order: { id: 'o1', orderNumber: 1, venueId: 'venue_1', venue: { id: 'venue_1', name: 'V', status: VenueStatus.ACTIVE } },
 })
 
 /**
@@ -577,6 +579,43 @@ describe('Task 5 — reversals never run sale logic and get their own event id',
       expect.objectContaining({
         data: expect.objectContaining({ status: 'PROCESSED', errorReason: 'REVERSAL_UNMATCHED' }),
       }),
+    )
+  })
+})
+
+/** hz:4583764e:D3 — el enlace aviso–pago también se escribe desde una transacción: la función usa el cliente que recibe. */
+describe('escribirEnlaceDelAviso', () => {
+  beforeEach(() => {
+    ;(prisma.$queryRaw as jest.Mock).mockClear()
+    ;(prisma.$executeRaw as jest.Mock).mockClear()
+  })
+
+  it('escribe con el cliente que recibe, no con el global', async () => {
+    const db = { $queryRaw: jest.fn().mockResolvedValue([{ written: 1, op: null }]), $executeRaw: jest.fn() }
+
+    await expect(escribirEnlaceDelAviso(db, candidate('pay_1', 100), ventaPayload, 'corr_1')).resolves.toMatchObject({
+      success: true,
+      action: 'MATCHED',
+      paymentId: 'pay_1',
+    })
+    expect(db.$queryRaw).toHaveBeenCalledTimes(1)
+    expect(prisma.$queryRaw).not.toHaveBeenCalled()
+
+    const distinto = await escribirEnlaceDelAviso(db, candidate('pay_1', 90), ventaPayload, 'corr_2')
+    expect(distinto.action).toBe('DISCREPANCY')
+    expect(distinto.details?.difference).toBe(10)
+    expect(db.$executeRaw).toHaveBeenCalledTimes(1)
+    expect(prisma.$executeRaw).not.toHaveBeenCalled()
+  })
+
+  it('si la escritura truena, el emparejador sigue contestando ERROR', async () => {
+    ;(prisma.$queryRaw as jest.Mock).mockRejectedValueOnce(new Error('base caída'))
+
+    const result = await reconcileBlumonEvent('evt_enlace_error', ventaPayload, { scopeVenueIds: ['venue_1'] })
+
+    expect(result.action).toBe('ERROR')
+    expect(mockedEventLogUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ errorReason: 'PROCESSING_ERROR' }) }),
     )
   })
 })
