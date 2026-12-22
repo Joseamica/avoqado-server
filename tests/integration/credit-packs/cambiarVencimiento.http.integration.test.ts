@@ -22,7 +22,7 @@ import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase
 import { eliminarCliente, eliminarClienteEnTx } from '@/services/customers/eliminarCliente'
 import { pasesDeLaReserva, redeemCreditsForReservation, revisarPase } from '@/services/reservation/creditRedemption.service'
 import { redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
-import type { TxConReintento } from '@/utils/serializableRetry'
+import { isRetryableDbError, type TxConReintento } from '@/utils/serializableRetry'
 import prisma from '@/utils/prismaClient'
 import { addCivilDays, firstInstantOfDay, venueDayKey } from '@/utils/venueDateKeys'
 import { enFila } from './enFila'
@@ -395,7 +395,7 @@ describe('hz:c222f6db:D2 · cambiar el vencimiento de un paquete ya comprado', (
         )
         .then(
           () => 'movida',
-          () => 'se reintenta',
+          e => (isRetryableDbError(e) ? 'se reintenta' : e),
         )
       expect(respuesta!.status).toBe(200)
       expect([movida, respuesta!.body.reservationsAfter]).toEqual(['se reintenta', 0])
@@ -567,6 +567,32 @@ describe('El asistente (`change_credit_pack_expiration`, con el catálogo real)'
     expect(pregunta.purchases.map((p: any) => p.purchaseId).sort()).toEqual([a.id, b.id].sort())
     expect(await llamar('Renata', { purchaseId: b.id })).toMatchObject({ requiresConfirmation: true, purchaseId: b.id })
     expect(await llamar('Renata', { purchaseId: devuelto.id })).toMatchObject({ ok: false })
+  })
+
+  it('si compra otro paquete justo mientras se busca, pregunta cuál: nunca propone el nuevo', async () => {
+    const a = await deNueva('Zoé')
+    const b = await compra()
+    const contar = prisma.creditPackPurchase.count.bind(prisma.creditPackPurchase)
+    const espia = jest.spyOn(prisma.creditPackPurchase, 'count').mockImplementation(((args: any) => {
+      const cuenta = contar(args)
+      const correr = cuenta.then.bind(cuenta)
+      // Sólo corre si alguien espera la cuenta SUELTA; dentro de `$transaction([...])` Prisma no llama a este `then`.
+      cuenta.then = ((ok: any, no: any) =>
+        correr(async total => {
+          await prisma.creditPackPurchase.update({ where: { id: b.id }, data: { customerId: a.customerId } })
+          return total
+        }).then(ok, no)) as typeof cuenta.then
+      return cuenta
+    }) as any)
+    try {
+      const r = await llamar('Zoé')
+      expect(r.purchaseId ?? a.id).toBe(a.id)
+      expect(r.preview.purchasedOn).toBeTruthy()
+    } finally {
+      espia.mockRestore()
+    }
+    expect((await llamar('Zoé', { page: 2, purchaseId: a.id })).purchaseId).toBe(a.id)
+    expect((await llamar('Zoé', { page: 2 })).error).toContain('No hay página 2')
   })
 
   it('con más de 20 paquetes dice cuántos son y enseña los demás', async () => {

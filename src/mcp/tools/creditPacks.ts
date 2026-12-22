@@ -9,7 +9,7 @@ import { text } from '../respond'
 import { getCreditPacks, getCustomerPurchases, redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
 import { sellPackInPerson } from '@/services/mobile/creditPack.mobile.service'
 import { auditMcpWrite, mcpProvenance } from '../audit'
-import { CreditPurchaseStatus, type Prisma } from '@prisma/client'
+import { CreditPurchaseStatus, Prisma } from '@prisma/client'
 import AppError from '@/errors/AppError'
 import { cambiarVencimiento } from '@/services/credits/cambiarVencimiento'
 import { aManoHaceRato, ultimoAMano } from '@/services/credits/llaveDelMovimiento'
@@ -639,23 +639,34 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       }
       const POR_PAGINA = 20
       const pagina = purchaseId ? 1 : (page ?? 1)
-      const total = await prisma.creditPackPurchase.count({ where })
-      const compras = await prisma.creditPackPurchase.findMany({
-        where,
-        select: {
-          id: true,
-          purchasedAt: true,
-          expiresAt: true,
-          daysFromFirstClass: true,
-          updatedAt: true,
-          creditPack: { select: { name: true } },
-        },
-        orderBy: [{ purchasedAt: 'desc' }, { id: 'desc' }],
-        skip: (pagina - 1) * POR_PAGINA,
-        take: POR_PAGINA,
-      })
+      // Una sola foto: si entra otra compra entre contar y leer, no se elige una sin preguntar (Codex código r2 #1).
+      const [total, compras] = await prisma.$transaction(
+        [
+          prisma.creditPackPurchase.count({ where }),
+          prisma.creditPackPurchase.findMany({
+            where,
+            select: {
+              id: true,
+              purchasedAt: true,
+              expiresAt: true,
+              daysFromFirstClass: true,
+              updatedAt: true,
+              creditPack: { select: { name: true } },
+            },
+            orderBy: [{ purchasedAt: 'desc' }, { id: 'desc' }],
+            skip: (pagina - 1) * POR_PAGINA,
+            take: POR_PAGINA,
+          }),
+        ],
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      )
       const cliente = nombreDe(clientes[0])
       if (total === 0) return text({ ok: false, error: `${cliente} no tiene un paquete al que cambiarle el vencimiento.` })
+      if (compras.length === 0)
+        return text({
+          ok: false,
+          error: `No hay página ${pagina}: ${cliente} sólo tiene ${total === 1 ? '1 paquete' : `${total} paquetes`}.`,
+        })
       const tz = await zonaDe(venueId)
       const vence = (c: (typeof compras)[number]) =>
         c.expiresAt
@@ -690,9 +701,16 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           requiresConfirmation: true,
           purchaseId: compra.id,
           expectedUpdatedAt: compra.updatedAt.toISOString(),
-          preview: { customer: cliente, pack: compra.creditPack.name, now: vence(compra), expiresOn, reason },
+          preview: {
+            customer: cliente,
+            pack: compra.creditPack.name,
+            purchasedOn: fechaDelNegocio(compra.purchasedAt, tz),
+            now: vence(compra),
+            expiresOn,
+            reason,
+          },
           message:
-            `Esto CAMBIARÁ el vencimiento de "${compra.creditPack.name}" de ${cliente}: hoy ${vence(compra)}; servirá hasta el final del ${expiresOn}.` +
+            `Esto CAMBIARÁ el vencimiento de "${compra.creditPack.name}" de ${cliente}, comprado el ${fechaDelNegocio(compra.purchasedAt, tz)}: hoy ${vence(compra)}; servirá hasta el final del ${expiresOn}.` +
             `${compra.daysFromFirstClass ? ' Deja de contar desde su primera clase.' : ''} Vuelve a llamar con confirm:true para aplicar.`,
         })
       }
