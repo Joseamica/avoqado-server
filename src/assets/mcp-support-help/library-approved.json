@@ -711,7 +711,7 @@
       ]
     },
     "dashboard/clientes/importar-clientes": {
-      "sha256": "afbc5fa251ace5833bfa7a0b59e1745d0b53e9a021453bba4ef45e5ba4352549",
+      "sha256": "2e653208f9df3ff0cac396345f4209fa447063e3b4ede03a830a6acd843e38b6",
       "requiredPermissions": [
         "customers:read",
         "customers:create"

@@ -8,7 +8,7 @@ requiredPermissions:
   - customers:read
   - customers:create
 sourceRepo: avoqado-web-dashboard
-sourceRef: 88c85a0cacbf5c47cafd47bac6f62b5bc46bea70
+sourceRef: 7d407adffccfccdff2864ba45c39053d73f1a623
 browserTested: 2026-12-22
 keywords:
   - importar clientes
@@ -55,7 +55,7 @@ Primero crea en Avoqado los paquetes que vas a asignar, en *Paquetes de Crédito
 - «No encontramos las columnas Nombre y Teléfono»: usa el formato que se descarga ahí, sin cambiar los títulos.
 - «Se cortó la conexión»: toca *Seguir donde se quedó*. Lo que ya había entrado no se repite.
 - «Ya hay otra «…», con el teléfono …. ¿Es otra persona?»: si de verdad es otra, pon la palomita. Si es la misma, no la pongas: el teléfono debe ser igual en los dos lados. Si el bueno es el de tu Excel, cámbialo en su ficha y toca *Revisar otra vez*; si el bueno es el de la ficha, corrígelo en tu Excel.
-- «El correo … está en otra ficha de Clientes»: borra el correo de ese renglón y vuelve a subir el archivo.
+- «El correo … está en otra ficha de Clientes»: borra el correo de ese renglón y vuelve a subir el archivo. Su paquete queda en la ficha de su teléfono: para verlo en la página de reservas, que entre con su WhatsApp, no con su correo.
 - «Hay otra ficha de «…»… Acéptalo sólo si este paquete no está ya en ésa»: esa persona aparece dos veces en *Clientes*, o hay dos con el mismo nombre. Abre la otra ficha; si no tiene este paquete, pon la palomita.
 - «Ese teléfono ya es de «…»»: ese número está en la ficha de otra persona; corrige el teléfono en tu Excel o en esa ficha.
 - «¿Salir sin importar?»: cerraste con palomitas puestas. Lo ya importado se queda; lo demás no se guarda.
