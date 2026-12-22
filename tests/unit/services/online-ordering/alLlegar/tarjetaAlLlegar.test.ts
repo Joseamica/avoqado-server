@@ -28,6 +28,7 @@ const config = (o: Partial<OnlineOrderingConfig> = {}): OnlineOrderingConfig => 
   cardOnlineNadie: true,
   prepareOnArrival: true,
   cardAlLlegar: true,
+  bebidasPorSalida: 6,
   ...o,
 })
 const estado = (status: AcceptingState['status'], reason: AcceptingState['reason'], c: Partial<OnlineOrderingConfig> = {}, extra = {}) =>
