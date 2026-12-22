@@ -55,13 +55,7 @@ import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
 import { cancelarDesdeSeguimiento, seguimientoPorToken } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
-import {
-  leerPedidosVencidos,
-  listFolios,
-  prepararFolioPagado,
-  type CandidatoAVencer,
-  type CursorDeVencer,
-} from '@/services/online-ordering/folios.service'
+import { leerPedidosVencidos, listFolios, type CandidatoAVencer, type CursorDeVencer } from '@/services/online-ordering/folios.service'
 import { getInboxOrder } from '@/services/online-ordering/inbox.service'
 import * as orderService from '@/services/online-ordering/order.service'
 import { ADMITE_SALIDAS, a, abierta, mundoDeSalida } from './salida.mundo'
@@ -168,7 +162,7 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
       expect(await prisma.onlineOrderGuardado.findUniqueOrThrow({ where: { id: g.id } })).toMatchObject({ status: 'CANCELADO' })
     })
 
-    it('🔴 su clase se canceló hace un segundo → un folio de 30 min que se cobra; ya pagado, espera la hora que tenía', async () => {
+    it('🔴 su clase se canceló hace un segundo → un folio de 30 min que se cobra y se prepara: ella está ahí', async () => {
       const sesion = await clase(a('08:00'))
       const g = await pedido(sesion)
       await cancelClassSession(m.venueId, sesion.id)
@@ -176,13 +170,7 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
       expect(r).toMatchObject({ outcome: 'OK', folio: g.folio })
       expect(await folioDe(r.orderId)).toMatchObject({ salidaDeReservaId: g.salidaDeReservaId, acceptDeadlineAt: a('08:25') })
       await cobrar(r.orderId!)
-      const porEntregar = async (hora: string) => (await caja(a(hora))).toDeliver.map(o => o.orderId)
-      const suHora = (hora: string) => prepararFolioPagado({ venueId: m.venueId, orderId: r.orderId!, staffId: null, reloj: () => a(hora) })
-      expect(await porEntregar('08:00')).not.toContain(r.orderId)
-      await suHora('08:44')
-      expect(await folioDe(r.orderId)).toMatchObject({ status: 'AWAITING_ARRIVAL', order: { paymentStatus: 'PAID' } })
-      await suHora('08:45')
-      expect(await porEntregar('08:45')).toContain(r.orderId)
+      expect((await caja(a('08:00'))).toDeliver.map(o => o.orderId)).toContain(r.orderId)
     })
 
     it('🔴 la clase sigue pero la barra no alcanza a esa hora → un folio de 30 min, aunque lo suyo se venda hasta ese día', async () => {

@@ -556,10 +556,10 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
     const ORDEN = /WITH RECURSIVE input/
 
     describe('cancelan la clase mientras la caja cobra → queda pagado', () => {
-      const queda = async (orderId: string, hora: string, status: string) => {
+      const queda = async (orderId: string, hora: string) => {
         await enLaCaja(hora)
         expect(await folioDe(orderId)).toMatchObject({
-          status,
+          status: 'ACCEPTED',
           order: { paymentStatus: 'PAID', payments: [{ status: 'COMPLETED' }] },
         })
       }
@@ -584,7 +584,7 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
           await Promise.allSettled([cobro])
         }
         await cobro
-        await queda(orderId, '08:10', 'AWAITING_ARRIVAL') // espera las 8:45 que tenía
+        await queda(orderId, '08:10')
       })
 
       it('con el plazo ya vencido (9:31): el trabajo iba a vencerlo, espera al cobro y lo deja', async () => {
@@ -595,7 +595,7 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
           return pasada('09:31')
         }
         expect((await cruzar(prisma, () => cobrar(orderId), trabajo, ORDEN))[1]).toBe(0)
-        await queda(orderId, '09:31', 'ACCEPTED')
+        await queda(orderId, '09:31')
       })
     })
 

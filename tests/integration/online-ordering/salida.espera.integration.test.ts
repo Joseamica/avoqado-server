@@ -60,6 +60,7 @@ import prisma from '@/utils/prismaClient'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { settleCustomerBalance } from '@/services/dashboard/customer.dashboard.service'
+import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { updateOrder } from '@/services/dashboard/order.dashboard.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { createExchange } from '@/services/exchanges/exchange.service'
@@ -485,6 +486,23 @@ describe('Shake al salir: «aceptar» espera o suelta (integración, base real)'
       expect(await comandas(deAyer)).toBe(1)
     })
 
+    it('cancelan su clase: quien ya había pagado conserva su hora; quien paga después está ahí y se prepara en ese momento', async () => {
+      const sesion = await clase(a('08:00'))
+      const [yaPago, faltaPagar] = [await enEspera({ sesion }), await folio({ sesion, quien: await m.conTelefono() })]
+      await cancelClassSession(m.venueId, sesion.id)
+      await cobrar(faltaPagar)
+      await asentar()
+
+      expect(await pasada(faltaPagar, '08:00')).toBe(1)
+      expect(await pedidoDe(faltaPagar)).toMatchObject({ status: 'ACCEPTED', acceptedAt: a('08:00'), arrivedAt: a('08:00') })
+      expect([await comandas(faltaPagar), avisos(faltaPagar)]).toEqual([1, ['ACCEPTED']])
+
+      expect(await aceptar(yaPago, '08:44')).toEqual({ outcome: 'STALE', status: 'ACCEPTED' })
+      expect([await comandas(yaPago), avisos(yaPago)]).toEqual([0, []])
+      expect(await aceptar(yaPago, '08:45')).toMatchObject({ outcome: 'OK', status: 'ACCEPTED' })
+      expect([await comandas(yaPago), avisos(yaPago)]).toEqual([1, ['ACCEPTED']])
+    })
+
     it('«ya mismo», recién pagada o desde la espera: se prepara antes de su hora; repetido no arma otra comanda', async () => {
       for (const orderId of [await pagado(), await enEspera()]) {
         expect(await aceptar(orderId, '08:00', true)).toEqual({
@@ -655,7 +673,7 @@ describe('Shake al salir: «aceptar» espera o suelta (integración, base real)'
       expect([await comandas(orderId), avisos(orderId)]).toEqual([1, ['ACCEPTED']])
     })
 
-    describe('y el cobro sube cuando su clase ya terminó', () => {
+    describe('y el cobro sube cuando su clase ya terminó o ya se canceló', () => {
       beforeAll(() => m.ajustar({ hours: Prisma.DbNull })) // a cualquier hora que corra la prueba, la barra está abierta
       afterAll(() => m.ajustar({ hours: ADMITE_SALIDAS.hours }))
       const sinHoras = (x: unknown) =>
@@ -666,9 +684,18 @@ describe('Shake al salir: «aceptar» espera o suelta (integración, base real)'
         const r = await reserva(sesion, { customerId: ana.id })
         return { sesion, orderId: await llega((await m.apuntar(r.id, deElla())).id, hace(125)) }
       }
+      const yaSeCancelo = async () => {
+        const sesion = await clase(a('08:00'))
+        const orderId = await folio({ sesion })
+        await cancelClassSession(m.venueId, sesion.id)
+        return { sesion, orderId }
+      }
 
-      it.each(CANCELACIONES)('$quien: idéntico a un folio de hoy', async ({ cancela, hoy }) => {
-        const { orderId: deSalida } = await yaTermino()
+      it.each([
+        ...CANCELACIONES.map(c => ({ ...c, suClase: 'terminó', pide: yaTermino })),
+        ...CANCELACIONES.map(c => ({ ...c, suClase: 'se canceló', pide: yaSeCancelo })),
+      ])('su clase $suClase y $quien: idéntico a un folio de hoy', async ({ cancela, hoy, pide }) => {
+        const { orderId: deSalida } = await pide()
         const quedaron: unknown[] = []
         for (const orderId of [deSalida, await normal()]) {
           const arma = async () => {

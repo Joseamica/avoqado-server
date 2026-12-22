@@ -139,13 +139,21 @@ describe('esperasDeSalida', () => {
     expect([new Date(a('08:45').getTime() - 1000), a('08:45'), a('09:20')].map(t => tocaPreparar(e, t))).toEqual([false, true, true])
   })
 
-  it.each<[string, Record<string, unknown>]>([
-    ['en pie', {}],
-    ['cancelada: con la salida que tenía', { enPie: false }],
-  ])('su clase termina con la barra cerrada: si paga al salir toca ya; si pagó antes, al abrir · %s', async (_caso, extra) => {
-    const e = await espera({ ...de('22:00', '23:00'), ...extra })
+  it('su clase termina con la barra cerrada: si paga al salir toca ya; si pagó antes, al abrir', async () => {
+    const e = await espera(de('22:00', '23:00'))
     expect([a('22:59'), a('23:00')].map(t => tocaAlPagar(e, t))).toEqual([false, true])
     expect([a('23:05'), a('07:00', 23)].map(t => tocaPreparar(e, t))).toEqual([false, true])
+  })
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>, boolean]>([
+    ['cancelada', { enPie: false }, {}, true],
+    ['cancelada, y su venta tiene una devolución', { enPie: false }, { conDevolucion: true }, true],
+    ['en pie', {}, {}, false],
+    ['en pie, y su venta tiene una devolución', {}, { conDevolucion: true }, false],
+  ])('paga antes de su hora con su clase %s: ¿toca ya? Si pagó antes, siempre a la hora que tenía', async (_caso, c, v, toca) => {
+    const e = await espera(c, v)
+    expect(tocaAlPagar(e, a('07:55'))).toBe(toca)
+    expect([a('08:44'), a('08:45')].map(t => tocaPreparar(e, t))).toEqual([false, true])
   })
 
   it('con la barra abierta, al pagar toca a la misma hora que si pagó antes', async () => {
@@ -222,6 +230,7 @@ describe('esperaSuHora', () => {
     expect([await espera('08:44'), await espera('08:45')]).toEqual([true, false])
     // Con la barra cerrada sale al abrir; pero si su clase ya terminó, alguien le está cobrando: toca ya.
     expect([await espera('22:59', de('22:00', '23:00')), await espera('23:00', de('22:00', '23:00'))]).toEqual([true, false])
+    expect(await espera('07:55', { enPie: false })).toBe(false) // su clase se canceló: tampoco espera
   })
 
   it.each<[string, Partial<Parameters<typeof esperaSuHora>[1]>]>([
