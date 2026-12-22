@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - creditPacks:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 31c89f5d10a7bbe9108007c592d4c3650e3960a5
+sourceRef: 551523fbf800699fb55ba8a49703c9b2f2be0ec0
 keywords:
   - crear paquete de clases
   - paquete de créditos
@@ -49,6 +49,8 @@ keywords:
   - extender un paquete
   - se le venció el paquete
   - paquete vencido
+  - a quién se le venció el paquete
+  - filtrar paquetes expirados
   - le puse mal la fecha al paquete
   - lo compró antes de que lo diera de alta
 ---
@@ -115,6 +117,7 @@ Cada producto, servicio o clase del paquete debe tener prendido *Acepta paquetes
 - Si canjeaste créditos por error, abre la compra en la pestaña *Compras* con la flecha, toca *Ajustar Balance*, escribe cuántos regresar (por ejemplo, 1) y la razón, y toca *Ajustar*. También se puede si era la última y la compra ya dice «Agotado»: vuelve a «Activo». Con el saldo en 0, el botón sólo sale mientras el paquete no haya vencido; en una compra reembolsada no sale. Necesitas permiso para editar paquetes.
 - Si al tocar *Redimir* o *Ajustar* sale «¿Es otro?» («Lupita ya descontó 1 de Yoga a las 9:55 a.m. Quedan 4.»), a esa clienta ya se le registró uno en las últimas 12 horas: en otra pestaña, en otra computadora o en la caja. No se movió nada. Si es el mismo, toca *No, ya quedó*. Si de verdad es otro (dos clases el mismo día, o mamá e hija con el mismo paquete), toca *Sí, redimir otro* o *Sí, hacer otro ajuste*. Si dice «Fue en otro de sus paquetes.», el anterior salió de otro paquete de esa clienta. No pregunta por la clase que ya se descontó sola al reservar: ésa revísala en *Transacciones*.
 - Si sale «No supimos si quedó…», no llegó la respuesta, casi siempre por el internet. Toca *Redimir* o *Ajustar* otra vez en esa misma ventana: si ya se había aplicado, no se aplica otra vez. Si cerraste la ventana, hazlo de nuevo: si ya había quedado, sale «¿Es otro?». Si ese servicio ya no trae *Redimir*, casi siempre era su último crédito y ya se descontó: confírmalo en *Transacciones*, que dice quién y a qué hora.
+- Para ver a quién se le venció su paquete, en la pestaña *Compras* toca *Estado*, marca *Expirado* y aplica. Son los paquetes cuya fecha ya pasó y que todavía tienen créditos; si ya se usaron todos, salen en *Agotado*. *Activo* enseña sólo los que siguen sirviendo.
 - Para cambiar el día en que vence un paquete ya comprado (lo diste de alta después de que lo compró, o quieres darle más tiempo), en la pestaña *Compras* toca ⋯ › *Cambiar vencimiento*; también está en la ficha de la clienta, en la pestaña *Créditos*. Elige *Vence el*, escribe la *Razón del cambio* y toca *Guardar*. Sirve todo ese día. Puede ser cualquier fecha de hoy a 5 años; un paquete que ya venció vuelve a servir. Queda registrado quién lo cambió. No cambia la fecha de compra ni los créditos que le quedan. Necesitas permiso para editar paquetes; en una compra reembolsada no sale.
 - Si al cambiar el vencimiento sale «Queda 1 reserva después de esa fecha. No se canceló.», la clienta ya tenía una clase o cita reservada para después: la conserva. Si no debe ir, cancélala en *Reservaciones*. Si ya se le marcó la llegada, ahí no sale *Cancelar*.
 - «Este paquete cambió mientras lo editabas. Revisa la fecha de ahora y vuelve a intentar.»: otra persona lo cambió o la clienta lo usó mientras tenías la ventana abierta. No se guardó tu cambio; ábrela otra vez.

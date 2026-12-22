@@ -152,7 +152,7 @@
     {
       "ruta": "Cómo: vence contando desde la compra",
       "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
-      "linea": 303
+      "linea": 306
     },
     {
       "ruta": "Cómo: venció o sin clases, queda sin paquete",
@@ -177,7 +177,7 @@
     {
       "ruta": "Problema: cuentas separadas",
       "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
-      "linea": 295
+      "linea": 297
     },
     {
       "ruta": "Problema: sin encabezados",
@@ -202,7 +202,7 @@
     {
       "ruta": "Problema: ya hay otra ficha con ese nombre",
       "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
-      "linea": 354
+      "linea": 357
     },
     {
       "ruta": "Problema: ese teléfono ya es de",

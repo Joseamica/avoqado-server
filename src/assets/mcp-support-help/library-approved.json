@@ -711,7 +711,7 @@
       ]
     },
     "dashboard/clientes/importar-clientes": {
-      "sha256": "2e653208f9df3ff0cac396345f4209fa447063e3b4ede03a830a6acd843e38b6",
+      "sha256": "1afcc087dd715bd120a785716e592cfd28bc41bcd0f54306ffbea1f2a37241d3",
       "requiredPermissions": [
         "customers:read",
         "customers:create"
@@ -1092,7 +1092,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "74e10c0dc36c1282992807474b3dbc3e87f71860e81638057a54edb4c1dcfd3f",
+      "sha256": "21c62014f7ee44f251e8647e7410d024090015d63cfbaa285dd8af1e098ec230",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
