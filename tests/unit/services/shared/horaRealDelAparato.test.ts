@@ -7,6 +7,7 @@ import {
   conHoraRealDelAparato,
   dondeHoraRealEntre,
   horaRealDelAparato,
+  relojDelAparato,
   sqlHoraReal,
   sqlRangoHoraReal,
 } from '@/services/shared/horaRealDelAparato'
@@ -109,6 +110,32 @@ describe('capturadaAntesDeLlegar — la cola dice cuándo se capturó la venta, 
   it('sin la marca, aunque mande la hora: no', () => {
     expect(capturadaAntesDeLlegar({ createdAtLocal: vendida.getTime() }, llegada)).toBe(false)
     expect(capturadaAntesDeLlegar({ isOfflineReplay: false, createdAtLocal: vendida.getTime() }, llegada)).toBe(false)
+  })
+})
+
+describe('relojDelAparato — la hora cruda del reloj del aparato, para medir cuánto va corrido', () => {
+  const minuto = 60_000
+
+  it.each([
+    ['atrasada una hora', -60 * minuto],
+    ['adelantada 10 minutos', 10 * minuto],
+    ['igual a la llegada', 0],
+    ['atrás, apenas dentro de las 24 h', 1 - VENTANA_HORA_DEL_APARATO_MS],
+    ['adelante, apenas dentro de las 24 h', VENTANA_HORA_DEL_APARATO_MS - 1],
+  ])('%s: la da tal cual', (_caso, corrido) => {
+    const hora = llegada.getTime() + corrido
+    expect(relojDelAparato(hora, llegada)).toEqual(new Date(hora))
+  })
+
+  it.each([
+    ['atrás', -VENTANA_HORA_DEL_APARATO_MS],
+    ['adelante', VENTANA_HORA_DEL_APARATO_MS],
+  ])('a 24 h justas, %s: null', (_lado, corrido) => {
+    expect(relojDelAparato(llegada.getTime() + corrido, llegada)).toBeNull()
+  })
+
+  it('sin hora o ilegible: null', () => {
+    for (const v of [undefined, null, '', 'ayer', '12abc', Number.NaN, {}]) expect(relojDelAparato(v, llegada)).toBeNull()
   })
 })
 

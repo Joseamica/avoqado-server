@@ -59,14 +59,19 @@ describe('persisted kitchen preparation', () => {
       expect.objectContaining({ data: expect.objectContaining({ venueId: 'venue-a', staffId: 'staff-a', action: 'KITCHEN_RELEASE' }) }),
     )
   })
-  it('guarda la hora de la tablet en la bitácora cuando la marca se hizo sin internet', async () => {
-    const toque = new Date('2026-12-20T20:05:00Z')
-    await applyKitchenPreparation('venue-a', 'order-a', input, 'staff-a', undefined, undefined, toque)
-    expect(prismaMock.activityLog.create.mock.calls[0][0].data.data.horaDelAparato).toBe('2026-12-20T20:05:00.000Z')
+  it('la marca que llegó por la cola guarda en la bitácora la hora de su tablet y qué tablet fue', async () => {
+    const aparato = { hora: new Date('2026-12-20T20:05:00Z'), deviceId: 'tablet-a' }
+    await applyKitchenPreparation('venue-a', 'order-a', input, 'staff-a', undefined, undefined, aparato)
+    expect(prismaMock.activityLog.create.mock.calls[0][0].data.data).toMatchObject({
+      horaDelAparato: '2026-12-20T20:05:00.000Z',
+      deviceId: 'tablet-a',
+    })
   })
-  it('sin hora de la tablet la bitácora queda igual que siempre', async () => {
+  it('sin hora de la tablet la bitácora no guarda ninguno de los dos', async () => {
     await applyKitchenPreparation('venue-a', 'order-a', input, 'staff-a')
-    expect(prismaMock.activityLog.create.mock.calls[0][0].data.data).not.toHaveProperty('horaDelAparato')
+    const { data } = prismaMock.activityLog.create.mock.calls[0][0].data
+    expect(data).not.toHaveProperty('horaDelAparato')
+    expect(data).not.toHaveProperty('deviceId')
   })
   it('D15: lo anulado en la caja no regresa a la cocina (ni «Reabrir» ni ninguna acción), y no se reintenta', async () => {
     prismaMock.kdsOrderItem.findMany.mockResolvedValue([

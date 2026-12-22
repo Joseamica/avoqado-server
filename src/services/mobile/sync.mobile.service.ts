@@ -68,7 +68,7 @@ import { motivoDelDescuento } from '../shared/motivoDelDescuento'
 import { DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { TIPO_CIERRE_DE_LLAVE } from '../giftCards/giftCardPayKey'
-import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
+import { horaRealDelAparato, llegadaDeLaPeticion, relojDelAparato } from '../shared/horaRealDelAparato'
 import { esLlaveDeRonda, llavesDeLaRonda, rondaDeLaLlave, rondaSegura } from './llaveDeRonda'
 import {
   CARGO_CON_ABONO_REPETIDO,
@@ -1153,6 +1153,7 @@ async function applyIntent(ctx: {
         const deCocina = liberacionDesdeLaCocina(intent, authorizeIntent)
         if (orderId && action.success && action.data !== 'START' && action.data !== 'READY' && !deCocina)
           await assertOwnership(venueId, staffId, orderId)
+        const hora = relojDelAparato(intent.createdAtLocal, llegadaDeLaPeticion())
         const result = await applyKitchenPreparation(
           venueId,
           orderId ?? '',
@@ -1164,7 +1165,7 @@ async function applyIntent(ctx: {
           staffId,
           intent.id,
           deCocina || undefined,
-          horaRealDelAparato({ isOfflineReplay: true, createdAtLocal: intent.createdAtLocal }, llegadaDeLaPeticion()) ?? undefined,
+          hora ? { hora, deviceId: ctx.deviceId } : undefined,
         )
         return { id: intent.id, status: 'ACKED', result }
       }

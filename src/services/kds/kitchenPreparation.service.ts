@@ -158,8 +158,11 @@ export async function applyKitchenPreparation(
   intentId?: string,
   /** D17: el RELEASE pasó SÓLO por el interruptor de la cocina; se vuelve a medir aquí, con la fila de ajustes bloqueada. */
   liberacionDeCocina?: true,
-  /** La hora del toque en la tablet, si la marca llegó por la cola: `ActivityLog.createdAt` es la de llegada al servidor. */
-  horaDelAparato?: Date,
+  /**
+   * Si la marca llegó por la cola: la hora del toque en el reloj de la tablet, sin corregir, y qué tablet es.
+   * `ActivityLog.createdAt` es la de llegada; el historial de cocina compara las dos para saber cuánto va corrido cada reloj.
+   */
+  aparato?: { hora: Date; deviceId: string },
 ) {
   const parsed = preparationCommandSchema.safeParse(value)
   if (!parsed.success) throw new BadRequestError(parsed.error.issues[0]?.message, 'PREPARATION_PAYLOAD_INVALID')
@@ -361,7 +364,7 @@ export async function applyKitchenPreparation(
             orderId,
             reason: command.reason ?? null,
             ...(liberacionDeCocina ? { liberadoDesdeLaCocina: true } : {}),
-            ...(horaDelAparato ? { horaDelAparato: horaDelAparato.toISOString() } : {}),
+            ...(aparato ? { horaDelAparato: aparato.hora.toISOString(), deviceId: aparato.deviceId } : {}),
             items: updates.map(u => ({
               id: u.row.id,
               orderItemId: u.row.orderItemId,

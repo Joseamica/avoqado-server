@@ -197,7 +197,8 @@ const ponerHora = (hora: Date) =>
     data: { createdAt: hora },
   })
 
-async function marcar(renglon: string, action: string, hora: Date, cantidad = 1, horaDelAparato?: Date) {
+/** Con `enLaTablet`, la marca llegó por la cola a las `hora` y el reloj de esa tablet decía `enLaTablet`. */
+async function marcar(renglon: string, action: string, hora: Date, cantidad = 1, enLaTablet?: Date, deviceId = 'tablet-a') {
   const { preparationRevision, kdsOrder } = await prisma.kdsOrderItem.findUniqueOrThrow({
     where: { id: renglon },
     select: { preparationRevision: true, kdsOrder: { select: { orderId: true } } },
@@ -213,7 +214,7 @@ async function marcar(renglon: string, action: string, hora: Date, cantidad = 1,
     staffId,
     undefined,
     undefined,
-    horaDelAparato,
+    enLaTablet && { hora: enLaTablet, deviceId },
   )
   await ponerHora(hora)
 }
