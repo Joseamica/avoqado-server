@@ -4,6 +4,7 @@
 //   2. Cortesía Premium → compró Básico con tarjeta → su renovación no pasó DURANTE la cortesía → la paga ahí mismo en sus 3 días.
 // Cada uno se repite con una cortesía más corta, una confirmación vieja, un precio que cambió, una transferencia y una cancelación.
 // Stripe, la oferta vigente, la destinataria del correo y el conciliador de la compra se simulan; lo demás es el código de verdad.
+import type { Prisma } from '@prisma/client'
 import express from 'express'
 import jwt from 'jsonwebtoken'
 import request from 'supertest'
@@ -16,6 +17,7 @@ import { resolvePlanNotificationTarget } from '@/services/access/planNotificatio
 import { getPlanState } from '@/services/dashboard/planState.service'
 import { crearContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { avisarRenovacionFallida, diaLocal, mandarAviso, registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
+import { barrerNegocio } from '@/services/planesLibres/barrido.service'
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
 import { avisarSiStripeLaRechazo, cerrarIntentoEnLaBase } from '@/services/launchCampaigns/hybridLifecycle.service'
 import { aplicarTarjeta, cambiarIntervalo, prepararTarjeta, quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
@@ -1404,5 +1406,92 @@ describe('ola r8 · D: «Tu Pro terminó» decide con el estado común', () => {
     expect((await planQueManda(caso.venueId, new Date())).fuente).toBe('LOCAL')
     await expect(avisarPlanTerminado(caso.terminada)).resolves.toBe(false)
     expect(enviados()).toEqual([])
+  }, 60_000)
+})
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// B4 P6 · Avoqado le devolvió un cobro y su suscripción sigue viva: cuándo se le cobra otra vez, que lo vea y que lo pueda quitar
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+const masDias = (d: Date, n: number) => new Date(d.getTime() + n * DIA)
+
+/**
+ * La renovación de su Básico (del fin de su último periodo a `fin`) que se le devolvió: su periodo queda sellado y la suscripción sigue viva
+ * en Stripe. `entregada`: la devolución llegó después de la entrega (`paidThrough` ya iba en `fin`); si no, la entrega ya la vio devuelta.
+ */
+async function renovacionDevuelta(sub: string, fin: Date, entregada = true) {
+  const ultimo = await prisma.hybridPaymentPeriod.findFirstOrThrow({ where: { stripeSubscriptionId: sub }, orderBy: { endsAt: 'desc' } })
+  await prisma.hybridPaymentPeriod.create({
+    data: {
+      venueId: ultimo.venueId,
+      stripeSubscriptionId: sub,
+      stripeInvoiceId: unico('in_devuelta'),
+      startsAt: ultimo.endsAt,
+      endsAt: fin,
+      fundedAmount: ultimo.fundedAmount,
+      refundedAmount: ultimo.fundedAmount,
+      composition: ultimo.composition as Prisma.InputJsonValue,
+      revertidoAt: new Date(),
+    },
+  })
+  if (entregada) await prisma.hybridContract.updateMany({ where: { stripeSubscriptionId: sub }, data: { paidThrough: fin } })
+}
+
+describe('P6 · la fecha del siguiente cobro es el fin del último periodo, devuelto o no', () => {
+  it.each([
+    ['después de entregarla', true],
+    ['antes de entregarla', false],
+  ])(
+    '1 · renovación devuelta %s: se cobra al fin de la renovación, y el corte no llega antes de sus 3 días',
+    async (_, entregada) => {
+      const venueId = await negocio()
+      // «5-feb» y «5-mar»: el fin del periodo de enero y el de su renovación, que se le devolvió el 6-feb.
+      const [feb5, mar5] = [enDias(1), enDias(29)]
+      const sub = await suscripcionDelBasico(venueId, feb5)
+      await renovacionDevuelta(sub, mar5, entregada)
+      const el = async (hoy: Date) => {
+        const { manda, obligacion, porCortar } = await estadoDelPlan(venueId, hoy)
+        return [manda.planId, obligacion?.seCobraEl, obligacion?.hasta, obligacion?.estado, porCortar]
+      }
+      const hasta = masDias(mar5, 3)
+      const unInstanteAntes = new Date(hasta.getTime() - 1)
+      // El 6-feb el periodo de enero sigue en sus 3 días; el 10-feb ya nada le da acceso; el 5-mar, a la hora del fin, Stripe la cobra.
+      expect(await el(masDias(feb5, 1))).toEqual(['BASICO_2', mar5, hasta, 'AL_DIA', null])
+      expect(await el(masDias(feb5, 5))).toEqual(['FREE', mar5, hasta, 'AL_DIA', null])
+      expect(await el(mar5)).toEqual(['FREE', mar5, hasta, 'COBRANDO', null])
+      expect(await el(unInstanteAntes)).toEqual(['FREE', mar5, hasta, 'COBRANDO', null])
+      expect(await barrerNegocio(venueId, unInstanteAntes)).toBe('SIGUE')
+      expect(mockCanceladas.has(sub)).toBe(false)
+
+      expect(await el(hasta)).toEqual(['FREE', undefined, undefined, undefined, sub])
+      expect(await barrerNegocio(venueId, hasta)).toBe('A_GRATIS')
+      expect(mockCanceladas.has(sub)).toBe(true)
+    },
+    60_000,
+  )
+
+  it('2 · cambió de mensual a anual: la fecha es la del anual, también si se lo devuelven; las del mensual ya terminado no cuentan', async () => {
+    const venueId = await negocio()
+    // A propósito, lo último del mensual termina DESPUÉS que el anual: si contara, saldría su fecha.
+    const mensual = await suscripcionDelBasico(venueId, enDias(20))
+    await renovacionDevuelta(mensual, enDias(50))
+    await prisma.hybridContract.updateMany({ where: { stripeSubscriptionId: mensual }, data: { endedAt: new Date() } })
+    const finDelAnual = enDias(10)
+    const anual = await suscripcionDelBasico(venueId, finDelAnual, null, true)
+    const suCobro = { tipo: 'SUSCRIPCION', stripeSubscriptionId: anual, intervalo: 'YEARLY', seCobraEl: finDelAnual, estado: 'AL_DIA' }
+    expect((await estadoDelPlan(venueId, new Date())).obligacion).toMatchObject(suCobro)
+    await prisma.hybridPaymentPeriod.updateMany({ where: { stripeSubscriptionId: anual }, data: { revertidoAt: new Date() } })
+    expect(await estadoDelPlan(venueId, new Date())).toMatchObject({ manda: { planId: 'FREE' }, obligacion: suCobro })
+  }, 60_000)
+
+  it('3 · renovación devuelta con el periodo anterior todavía en sus 3 días: el plan dice hasta cuándo da acceso, y aparte cuándo se cobra', async () => {
+    const venueId = await negocio()
+    const [daAcceso, seCobraEl] = [enDias(-1), enDias(29)]
+    await renovacionDevuelta(await suscripcionDelBasico(venueId, daAcceso), seCobraEl)
+    expect(await getPlanState(venueId, { degradar: true, conBotones: true })).toMatchObject({
+      planId: 'BASICO_2',
+      origin: { kind: 'CONTRACT', currentPeriodEnd: daAcceso.toISOString() },
+      obligacion: { tipo: 'SUSCRIPCION', estado: 'AL_DIA', seCobraEl: seCobraEl.toISOString() },
+    })
   }, 60_000)
 })

@@ -1138,7 +1138,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     }
     const PRO = ['LOYALTY_PROGRAM']
     beforeEach(() => {
-      manda(ganador({ fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: HC, featureCodes: PRO }))
+      manda(ganador({ fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: HC, featureCodes: PRO, finDelContrato: FIN }))
       // El contrato del ganador, por su id (el de E9 se lee con `select` y no se usa aquí).
       prismaMock.hybridContract.findFirst.mockImplementation((async (a: { where?: { id?: string } }) =>
         a.where?.id === HC ? v2Anual : null) as never)
@@ -1162,6 +1162,13 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
         planId: 'PRO',
       })
       expect(e).toMatchObject({ planId: 'PRO', planName: 'Pro', pagadoHasta: FIN.toISOString() })
+    })
+
+    it('(B4 P6) con la renovación devuelta (`paidThrough` se quedó adelante): «hasta» es el fin del periodo que da acceso', async () => {
+      const adelante = { ...v2Anual, paidThrough: new Date(FIN.getTime() + 365 * DAY_MS) }
+      prismaMock.hybridContract.findFirst.mockImplementation((async (a: { where?: { id?: string } }) =>
+        a.where?.id === HC ? adelante : null) as never)
+      expect((await getPlanState(V, { degradar: true })).origin).toMatchObject({ kind: 'CONTRACT', currentPeriodEnd: FIN.toISOString() })
     })
 
     it('con el interruptor apagado: el origen de hoy (NONE), byte por byte', async () => {

@@ -277,8 +277,12 @@ describe('planQueManda', () => {
     prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ revertidoAt: D('2026-12-05T06:00:00.000Z') })])
     const p = await planQueManda(v, ahora)
     expect([p.fuente, p.planId, p.finDeCobertura]).toEqual(['NINGUNO', 'FREE', null])
+    // B4 P6: la consulta también lo trae (dice cuándo cobra Stripe otra vez); el que no le da acceso es el lector.
+    expect(prismaMock.hybridPaymentPeriod.findMany).toHaveBeenCalledTimes(1)
     expect(prismaMock.hybridPaymentPeriod.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ venueId: { in: [v] }, revertidoAt: null }) }),
+      expect.objectContaining({
+        where: { venueId: { in: [v] }, stripeSubscriptionId: { in: ['sub_1'] }, endsAt: { gt: expect.any(Date) } },
+      }),
     )
   })
 
@@ -1053,6 +1057,36 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
       hasta: null,
       estado: 'AL_DIA',
     })
+  })
+
+  // B4 P6: se le devolvió la renovación y la suscripción sigue viva: Stripe cobra otra vez al fin de ESE ciclo, no del que da acceso.
+  it('(B4 P6) con la renovación devuelta, se cobra al fin del último periodo; el acceso no cambia y no se lee nada de más', async () => {
+    const FEB_13 = D('2027-02-13T06:00:00.000Z')
+    const FEB_16 = D('2027-02-16T06:00:00.000Z')
+    prismaMock.contratoLocal.findMany.mockResolvedValue([])
+    prismaMock.hybridContract.findMany.mockResolvedValue([suscripcion()])
+    prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([
+      periodo({ endsAt: ENE_14 }),
+      periodo({ id: 'cperiod0000000000000000002', startsAt: ENE_14, endsAt: FEB_13, revertidoAt: ENE_15 }),
+    ])
+    const enSusTresDias = await estadoDelPlan(v, ENE_15)
+    expect(enSusTresDias.manda).toMatchObject({ planId: 'BASICO_2', finDeCobertura: ENE_14, finDelContrato: ENE_14 })
+    expect(enSusTresDias.fin).toEqual(ENE_14)
+    expect(enSusTresDias.obligacion).toMatchObject({ estado: 'AL_DIA', seCobraEl: FEB_13, hasta: FEB_16 })
+    expect(await pagadoPorAdelantado(v, ENE_13)).toEqual([{ planId: 'BASICO_2', stripeSubscriptionId: 'sub_1', hasta: ENE_14 }])
+    prismaMock.hybridPaymentPeriod.findMany.mockClear()
+    await estadoDelPlan(v, ENE_15)
+    expect(prismaMock.hybridPaymentPeriod.findMany).toHaveBeenCalledTimes(1)
+    expect(lecturasDe()).toEqual({ apuntes: 0, compras: 0, avisos: 0 })
+
+    // Ese día la cobra; y el aviso del rechazo se busca en ESE ciclo, no en el que ya se había renovado.
+    expect((await estadoDelPlan(v, FEB_13)).obligacion).toMatchObject({ estado: 'COBRANDO', seCobraEl: FEB_13 })
+    expect(prismaMock.avisoDelPlan.findMany.mock.calls.at(-1)![0]).toMatchObject({
+      where: { OR: [{ paraFecha: { gte: D('2027-02-11T00:00:00.000Z'), lte: D('2027-02-15T00:00:00.000Z') } }] },
+    })
+    hayAvisoDeFallo()
+    expect((await estadoDelPlan(v, FEB_13)).obligacion).toMatchObject({ estado: 'FALLO', seCobraEl: FEB_13, hasta: FEB_16 })
+    expect(await estadoDelPlan(v, FEB_16)).toMatchObject({ obligacion: null, porCortar: 'sub_1' })
   })
 
   it('sin nada que la dueña haya autorizado pagar (Gratis, prueba o cortesía sin tarjeta): null', async () => {
