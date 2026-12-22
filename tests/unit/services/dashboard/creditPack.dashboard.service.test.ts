@@ -838,6 +838,22 @@ describe('Credit Pack Dashboard Service', () => {
       )
     })
 
+    // hz:c417f868:D1: más clientes que el tope: se buscan los primeros 5,000 y se dice, no se recorta callado.
+    it.each([
+      [5000, undefined],
+      [5001, true],
+    ])('con %i clientes que coinciden, searchCapped es %s', async (cuantos, searchCapped) => {
+      prismaMock.$queryRaw.mockResolvedValue(Array.from({ length: cuantos }, (_, i) => ({ id: `c${i}` })) as any)
+      prismaMock.creditPackPurchase.findMany.mockResolvedValue([])
+      prismaMock.creditPackPurchase.count.mockResolvedValue(0)
+
+      const r = await getCustomerPurchases('venue-123', { search: 'ana' })
+
+      expect((r as { searchCapped?: boolean }).searchCapped).toBe(searchCapped)
+      const { where } = prismaMock.creditPackPurchase.findMany.mock.calls.at(-1)![0] as any
+      expect(where.AND.customerId.in).toHaveLength(5000)
+    })
+
     // hz:c222f6db:D4: filtro y etiqueta salen del mismo instante: si vence mientras la base contesta, «Activo» no trae una que diga «Expirado».
     it('decides displayStatus with the same instant as the filter', async () => {
       const vence = new Date('2030-01-01T06:00:00.000Z')
