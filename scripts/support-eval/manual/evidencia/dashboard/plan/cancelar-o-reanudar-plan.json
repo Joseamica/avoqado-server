@@ -498,14 +498,14 @@
       "linea": 217
     },
     {
-      "ruta": "Problema: el aviso de permisos sale debajo cuando falta alguno de los dos para la tarjeta del plan",
+      "ruta": "Problema: con un cobro pendiente se paga en «Actualizar método de pago»",
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 289
+      "linea": 278
     },
     {
-      "ruta": "Problema: el panel dice qué permisos faltan para la tarjeta del plan",
+      "ruta": "Problema: el botón se llama «Actualizar método de pago»",
       "archivo": "src/locales/es/billing.json",
-      "linea": 324
+      "linea": 415
     }
   ],
   "aparato": {
