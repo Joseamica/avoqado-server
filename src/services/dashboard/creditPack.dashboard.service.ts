@@ -633,16 +633,34 @@ async function agotarSiQuedoEnCero(tx: Prisma.TransactionClient, purchaseId: str
   }
 }
 
-/**
- * Staff manually redeems an item (for non-reservable products like drinks, shakes)
- */
-export async function redeemItemManually(venueId: string, balanceId: string, staffId: string, reason?: string, llave?: string) {
-  return unaSolaVez({ venueId, creditItemBalanceId: balanceId, type: 'REDEEM', quantity: -1 }, llave, () =>
-    canjearUno(venueId, balanceId, staffId, reason, llave),
+/** Por qué no se pudo canjear esa cantidad. Es un «no» seguro (400): no se movió nada. */
+function errorNoAlcanza(quedan: number, cantidad: number) {
+  if (quedan <= 0) return new BadRequestError('No hay creditos disponibles para canjear')
+  return new BadRequestError(
+    quedan === 1
+      ? `Sólo queda 1 crédito: no alcanza para canjear ${cantidad}`
+      : `Sólo quedan ${quedan} créditos: no alcanzan para canjear ${cantidad}`,
   )
 }
 
-async function canjearUno(venueId: string, balanceId: string, staffId: string, reason?: string, llave?: string) {
+/**
+ * Staff manually redeems an item (for non-reservable products like drinks, shakes).
+ * hz:b32ef103:D1: `cantidad` se descuenta completa y en UN movimiento, o nada. El POS no la manda: es 1.
+ */
+export async function redeemItemManually(
+  venueId: string,
+  balanceId: string,
+  staffId: string,
+  reason?: string,
+  llave?: string,
+  cantidad = 1,
+) {
+  return unaSolaVez({ venueId, creditItemBalanceId: balanceId, type: 'REDEEM', quantity: -cantidad }, llave, () =>
+    canjear(venueId, balanceId, staffId, cantidad, reason, llave),
+  )
+}
+
+async function canjear(venueId: string, balanceId: string, staffId: string, cantidad: number, reason?: string, llave?: string) {
   const balance = await prisma.creditItemBalance.findUnique({
     where: { id: balanceId },
     include: {
@@ -654,24 +672,33 @@ async function canjearUno(venueId: string, balanceId: string, staffId: string, r
 
   if (!balance) throw new NotFoundError('Balance de credito no encontrado')
   if (balance.creditPackPurchase.venueId !== venueId) throw new NotFoundError('Balance de credito no encontrado')
+  // Otra persona usó los últimos (la pantalla seguía enseñándolos): lo que falta son créditos, no una compra activa. Agotada es «no queda
+  // nada» aunque el saldo de arriba diga otra cosa: los dos se leen en instantes distintos.
+  if (balance.creditPackPurchase.status === CreditPurchaseStatus.EXHAUSTED) throw errorNoAlcanza(0, cantidad)
   if (balance.creditPackPurchase.status !== CreditPurchaseStatus.ACTIVE) {
     throw new BadRequestError('La compra de creditos ya no esta activa')
   }
   if (balance.creditPackPurchase.expiresAt && balance.creditPackPurchase.expiresAt < new Date()) {
     throw new BadRequestError('Los creditos han expirado')
   }
-  if (balance.remainingQuantity <= 0) {
-    throw new BadRequestError('No hay creditos disponibles para canjear')
-  }
+  // El historial del panel pinta como «Ilimitado anulado» un movimiento de más de 1 en un Ilimitado.
+  if (balance.unlimited && cantidad > 1) throw errorIlimitado('CREDIT_UNLIMITED_ONE_AT_A_TIME')
+  if (balance.remainingQuantity < cantidad) throw errorNoAlcanza(balance.remainingQuantity, cantidad)
 
   return prisma.$transaction(async tx => {
-    // The check above ran outside the transaction: decrement only if the row STILL has a credit, so a
-    // concurrent consumer can never drive the balance to −1.
+    // The check above ran outside the transaction: decrement only if the row STILL has enough credits, so a
+    // concurrent consumer can never drive the balance below 0.
     const { count } = await tx.creditItemBalance.updateMany({
-      where: { id: balanceId, remainingQuantity: { gte: 1 } },
-      data: { remainingQuantity: { decrement: 1 } },
+      where: { id: balanceId, remainingQuantity: { gte: cantidad } },
+      data: { remainingQuantity: { decrement: cantidad } },
     })
-    if (count === 0) throw new BadRequestError('No hay creditos disponibles para canjear')
+    if (count === 0) {
+      const ahora = await tx.creditItemBalance.findUnique({ where: { id: balanceId }, select: { remainingQuantity: true } })
+      const quedan = ahora?.remainingQuantity ?? 0
+      // Entre un paso y otro alguien regresó créditos: no hay un «quedan N» que explique este no.
+      if (quedan >= cantidad) throw new BadRequestError('Los créditos cambiaron justo ahora y no se descontó nada: vuelve a intentar')
+      throw errorNoAlcanza(quedan, cantidad)
+    }
     if ((await estadoDeLaCompraEnTx(tx, balance.creditPackPurchase.id)) !== CreditPurchaseStatus.ACTIVE) {
       throw new BadRequestError('La compra de creditos ya no esta activa')
     }
@@ -683,7 +710,7 @@ async function canjearUno(venueId: string, balanceId: string, staffId: string, r
         creditPackPurchaseId: balance.creditPackPurchase.id,
         creditItemBalanceId: balanceId,
         type: 'REDEEM',
-        quantity: -1,
+        quantity: -cantidad,
         reason,
         createdById: staffId,
         idempotencyKey: llave,

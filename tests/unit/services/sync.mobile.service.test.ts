@@ -118,6 +118,8 @@ beforeEach(() => {
 
 const VENUE = 'venue-1'
 const STAFF = 'staff-juan'
+/** Lo que la cola le agrega a cada ronda para cobrar el precio que vio el cliente (hz:nube0000:na04be1d). */
+const PRECIO_MOSTRADO = { precioMostrado: { horaDeLaVenta: expect.any(Date), llegada: expect.any(Date), staffId: STAFF } }
 const DEVICE = 'device-a'
 
 const baseParams = (intents: any[]) => ({
@@ -372,6 +374,7 @@ describe('sync.mobile.service processIntents', () => {
       true,
       expect.any(Function),
       undefined,
+      PRECIO_MOSTRADO,
     )
   })
 
@@ -537,6 +540,7 @@ describe('sync.mobile.service processIntents', () => {
       true,
       expect.any(Function),
       undefined,
+      PRECIO_MOSTRADO,
     )
     expect(acks[1]).toMatchObject({ status: 'ACKED', result: { orderId: 'order-2', version: 8 } })
   })
@@ -866,6 +870,7 @@ describe('sync.mobile.service processIntents', () => {
       true,
       expect.any(Function),
       undefined,
+      PRECIO_MOSTRADO,
     )
   })
 
@@ -2285,6 +2290,7 @@ describe('ADD_ITEMS — la cortesía y las cantidades no se cuelan por el replay
       true,
       expect.any(Function),
       expect.any(Date),
+      PRECIO_MOSTRADO,
     )
   })
 
