@@ -45,16 +45,21 @@ const mockBuscar = jest.fn(async ({ where }: any) => {
 })
 /** El último canje a mano de la clienta, si hubo (lo de las 12 horas y a quién cuenta se prueba contra Postgres). */
 let ultimo: string | null = null
-const mockUltimo = jest.fn(
-  async () =>
-    ultimo && {
-      id: ultimo,
-      creditItemBalanceId: 'A',
-      quantity: -1,
-      createdAt: new Date('2026-12-22T15:55:00Z'),
-      venue: { timezone: 'America/Mexico_City' },
-      createdBy: { staff: { firstName: 'Lupita', lastName: null } },
-    },
+const mockUltimo = jest.fn(async () =>
+  ultimo
+    ? [
+        {
+          id: ultimo,
+          type: 'REDEEM',
+          creditItemBalance: { id: 'A' },
+          reservationId: null,
+          reservation: null,
+          quantity: -1,
+          createdAt: new Date('2026-12-22T15:55:00Z'),
+          createdBy: { staff: { firstName: 'Lupita', lastName: null } },
+        },
+      ]
+    : [],
 )
 /** Por llave: nadie ha confirmado antes. Por id: el que se acaba de hacer. */
 const mockGuardado = jest.fn(async ({ where }: any) =>
@@ -76,9 +81,15 @@ jest.mock('@/utils/prismaClient', () => ({
       findMany: (a: unknown) => mockBuscar(a),
       findUniqueOrThrow: async ({ where }: any) => ({ remainingQuantity: saldos.find(s => s.id === where.id)!.quedan }),
     },
-    creditTransaction: { findUnique: (a: unknown) => mockGuardado(a), findFirst: () => mockUltimo() },
+    creditTransaction: {
+      findUnique: (a: unknown) => mockGuardado(a),
+      findMany: async ({ where }: any) => (where.reservation ? [] : mockUltimo()),
+    },
     staffVenue: { findFirst: jest.fn().mockResolvedValue({ id: 'sv1' }) },
-    venue: { findUnique: jest.fn().mockResolvedValue({ timezone: 'America/Mexico_City' }) },
+    venue: {
+      findUnique: jest.fn().mockResolvedValue({ timezone: 'America/Mexico_City' }),
+      findUniqueOrThrow: async () => ({ timezone: 'America/Mexico_City' }),
+    },
   },
 }))
 

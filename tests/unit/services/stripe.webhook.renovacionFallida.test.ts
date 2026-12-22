@@ -1,6 +1,6 @@
 /**
  * Planes libres E9: `invoice.payment_failed` de la renovación de un plan v2 (su suscripción híbrida) manda el COBRO_FALLIDO con
- * «Pagar ahora». La compra híbrida sigue procesando la factura como hoy; el aviso va después. Que salga UNA vez aunque el aviso de
+ * «Ver mi plan». La compra híbrida sigue procesando la factura como hoy; el aviso va después. Que salga UNA vez aunque el aviso de
  * Stripe llegue dos veces lo prueba `avisosDelPlan.service.test.ts` (la fila única por negocio, tipo y día). Mocks como
  * `stripe.webhook.tarjetaDelPlan.test.ts`.
  */
