@@ -14,7 +14,9 @@ import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetr
 import logger from '@/config/logger'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
-import { renglonesVivos, vigenciaAlEntregar } from '@/services/credits/ilimitado'
+import { OTRAS_IDS, otrasClases } from '@/services/credits/coberturaDelSaldo'
+import { vigenciaAlEntregar } from '@/services/credits/ilimitado'
+import { clasesAEntregar, crearSaldos, type RenglonVendido } from '@/services/credits/saldosDeLaCompra'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { fichaVigenteEnTx, idVigente } from '@/services/customer/fichaVigente'
@@ -28,8 +30,7 @@ type PackWithItems = {
   /** hz:79185340:D6: «Contar los días desde la primera clase reservada» (del catálogo o de la foto). */
   validityStartsOnFirstClass?: boolean
   maxPerCustomer: number | null
-  /** `id` = el `CreditPackItem` del catálogo (POS y kiosco lo mandan). `null` = renglón nacido de la FOTO (0.d). */
-  items: { id: string | null; productId: string; quantity: number; unlimited?: boolean }[]
+  items: RenglonVendido[]
 }
 
 /**
@@ -100,33 +101,7 @@ export async function grantPackInTx(
     },
   })
 
-  const vivos = await renglonesVivos(tx, pack.items)
-  for (const item of pack.items) {
-    const balance = await tx.creditItemBalance.create({
-      data: {
-        creditPackPurchaseId: newPurchase.id,
-        creditPackItemId: item.id && vivos.has(item.id) ? item.id : null,
-        productId: item.productId,
-        originalQuantity: item.quantity,
-        remainingQuantity: item.quantity,
-        // D679 (W7): el saldo copia la marca de lo vendido (renglón del catálogo o foto) y nunca la cambia.
-        ...(item.unlimited === true ? { unlimited: true } : {}),
-      },
-    })
-
-    await tx.creditTransaction.create({
-      data: {
-        venueId,
-        customerId,
-        creditPackPurchaseId: newPurchase.id,
-        creditItemBalanceId: balance.id,
-        type: 'PURCHASE',
-        quantity: item.quantity,
-        reason: note,
-        createdById: staffId ?? undefined,
-      },
-    })
-  }
+  await crearSaldos(tx, { id: newPurchase.id, venueId, customerId }, pack.items, { reason: note, createdById: staffId ?? undefined })
 
   if (countSpend) {
     // En la ficha donde quedó el paquete: si se juntó con otra, la base lo guardó en la que quedó (hz:95925cb6:D13).
@@ -242,10 +217,12 @@ export async function sellPackInPerson(
   // llega aquí con las ventas apagadas: sólo se apaga una sucursal sin estrenar (`exigirSucursalSinEstrenar`).
   await assertVenueSalesEnabled(venueId)
 
-  const pack = await prisma.creditPack.findUnique({
-    where: { id: packId },
-    include: { items: true },
-  })
+  // hz:cf6cbc51:D5: en UNA foto de la base, como la lista (`getCreditPacks`). El renglón y sus otras clases salen de tablas distintas: una
+  // edición de la dueña a la mitad los mezclaría.
+  const pack = await prisma.$transaction(
+    tx => tx.creditPack.findUnique({ where: { id: packId }, include: { items: { include: OTRAS_IDS } } }),
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  )
   if (!pack || pack.venueId !== venueId) throw new NotFoundError('Paquete no encontrado')
   const foto = opts?.foto?.creditPackId === packId ? opts.foto : null
   const yaCobrado = !!(opts?.cobradoEnOrden && deliveryKey)
@@ -262,11 +239,17 @@ export async function sellPackInPerson(
   })
   if (!customer) throw new NotFoundError('Cliente no encontrado')
 
+  let items: RenglonVendido[] = pack.items.map(i => ({ ...i, alsoProductIds: otrasClases(i) }))
   if (foto) {
     // SIN filtrar active/deletedAt: un producto archivado se entrega igual; sólo falta si se borró de verdad o es de otro negocio.
-    const ids = foto.items.map(i => i.productId)
+    const ids = foto.items.flatMap(i => [i.productId, ...(i.alsoProductIds ?? [])])
     const productos = await prisma.product.findMany({ where: { id: { in: ids }, venueId }, select: { id: true }, take: ids.length })
-    if (productos.length !== ids.length) throw new BadRequestError('Un producto del paquete vendido ya no existe en este negocio')
+    const existe = (id: string) => productos.some(x => x.id === id)
+    items = foto.items.flatMap(i => {
+      const clases = clasesAEntregar(i, existe)
+      return clases ? [{ id: null, ...clases, quantity: i.quantity, unlimited: i.unlimited }] : []
+    })
+    if (items.length !== foto.items.length) throw new BadRequestError('Un producto del paquete vendido ya no existe en este negocio')
   }
 
   // 🔴 El monto lo pone el SERVIDOR, nunca quien llama. Antes venía en el body
@@ -285,9 +268,9 @@ export async function sellPackInPerson(
         validityDays: foto.validityDays,
         validityStartsOnFirstClass: foto.validityStartsOnFirstClass === true,
         maxPerCustomer: pack.maxPerCustomer,
-        items: foto.items.map(i => ({ id: null, productId: i.productId, quantity: i.quantity, unlimited: i.unlimited === true })),
+        items,
       }
-    : (pack as PackWithItems)
+    : { ...pack, items }
 
   let purchase
   try {

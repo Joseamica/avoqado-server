@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { ACCESS_TOKEN_SECRET } from '@/config/env'
 import logger from '@/config/logger'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
+import { clasesAEntregar, type RenglonVendido } from '@/services/credits/saldosDeLaCompra'
 import { grantPackInTx } from '@/services/mobile/creditPack.mobile.service'
 import type { TxConReintento } from '@/utils/serializableRetry'
 
@@ -219,7 +220,7 @@ export async function retenerRenglonDePaqueteEnTx(
 /**
  * Entrega, UNA vez, los paquetes que venden los renglones de una orden ya pagada. Va DENTRO de la transacción que la deja
  * pagada. Nunca lee `CreditPackItem` ni el precio, la vigencia o `active` vigentes: sólo la foto, más la identidad del paquete
- * y de los productos (que sigan siendo del negocio de la orden; un producto archivado se entrega igual).
+ * y de los productos (los que sigan siendo del negocio de la orden; un producto archivado se entrega igual).
  *
  * Idempotente: `FOR UPDATE` sobre los renglones serializa dos entregas de la misma orden, y `CreditPackPurchase.orderItemId`
  * único deja a lo más una compra por renglón. Lo imposible de entregar queda retenido con UNA anomalía por renglón.
@@ -262,7 +263,7 @@ export async function fulfillCreditPacksForOrder(
   const fotos = lineas.flatMap(l => (l.foto.success ? [l.foto.data] : []))
   // Sólo identidad (el editor nunca cambia id ni venueId), en dos consultas para todos los renglones.
   const packIds = [...new Set(fotos.map(f => f.creditPackId))]
-  const productIds = [...new Set(fotos.flatMap(f => f.items.map(i => i.productId)))]
+  const productIds = [...new Set(fotos.flatMap(f => f.items.flatMap(i => [i.productId, ...(i.alsoProductIds ?? [])])))]
   const packsDelVenue = new Set(
     (packIds.length
       ? await tx.creditPack.findMany({ where: { id: { in: packIds }, venueId: order.venueId }, select: { id: true }, take: packIds.length })
@@ -300,7 +301,7 @@ export async function fulfillCreditPacksForOrder(
 
   for (const { linea, foto } of lineas) {
     // El primer motivo que aplique. Cambiar o quitar productos del paquete NO es motivo: se entrega la foto.
-    const revisar = (): { motivo: string } | { f: CreditPackSnapshot; customerId: string } => {
+    const revisar = (): { motivo: string } | { f: CreditPackSnapshot; customerId: string; items: RenglonVendido[] } => {
       if (!foto.success) return { motivo: 'foto inválida' }
       if (foto.data.creditPackId !== linea.creditPackId) return { motivo: 'la foto es de otro paquete' }
       if (linea.quantity !== 1) return { motivo: `cantidad ${linea.quantity} (se vende de uno en uno)` }
@@ -308,9 +309,12 @@ export async function fulfillCreditPacksForOrder(
       if (!titular) return { motivo: 'la orden no tiene clienta' }
       if (!clientasDelVenue.has(titular)) return { motivo: 'la titular no es clienta del negocio' }
       if (!packsDelVenue.has(foto.data.creditPackId)) return { motivo: 'el paquete no es del negocio de la orden' }
-      if (foto.data.items.some(i => !productosDelVenue.has(i.productId)))
-        return { motivo: 'un producto de la foto no es del negocio de la orden' }
-      return { f: foto.data, customerId: titular }
+      const items = foto.data.items.flatMap(i => {
+        const clases = clasesAEntregar(i, id => productosDelVenue.has(id))
+        return clases ? [{ id: null, ...clases, quantity: i.quantity, unlimited: i.unlimited }] : []
+      })
+      if (items.length !== foto.data.items.length) return { motivo: 'un producto de la foto no es del negocio de la orden' }
+      return { f: foto.data, customerId: titular, items }
     }
     const r = revisar()
 
@@ -326,7 +330,7 @@ export async function fulfillCreditPacksForOrder(
       continue
     }
 
-    const { f, customerId } = r
+    const { f, customerId, items } = r
     const compra = await grantPackInTx(tx, {
       pack: {
         id: f.creditPackId,
@@ -336,7 +340,7 @@ export async function fulfillCreditPacksForOrder(
         validityDays: f.validityDays,
         validityStartsOnFirstClass: f.validityStartsOnFirstClass === true,
         maxPerCustomer: null,
-        items: f.items.map(i => ({ id: null, productId: i.productId, quantity: i.quantity, unlimited: i.unlimited === true })),
+        items,
       },
       venueId: order.venueId,
       customerId,

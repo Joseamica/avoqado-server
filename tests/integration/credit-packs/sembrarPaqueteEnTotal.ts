@@ -81,6 +81,7 @@ export async function sembrarEstudio(nombre: string) {
 
   async function limpiar() {
     if (!venueId) return
+    await prisma.moneyAnomaly.deleteMany({ where: { venueId } }) // sin llave foránea: el negocio no se los lleva
     await limpiarNegocioDePrueba(venueId) // sus órdenes
     await prisma.creditTransaction.deleteMany({ where: { venueId } })
     await prisma.creditItemBalance.deleteMany({ where: { creditPackPurchase: { venueId } } })
