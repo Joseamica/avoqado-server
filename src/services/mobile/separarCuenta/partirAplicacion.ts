@@ -70,12 +70,15 @@ function partirMapa(mapa: Record<string, number>, movidos: ReadonlySet<string>) 
  * `tasaPb`: la tasa de IVA de cada renglón en puntos base (16 % = 1600; sin IVA = 0). Sólo se usa la PRIMERA vez que se parte una
  * reducción de IVA (D16) que todavía no está guardada por renglón; si ya lo está (`reduccionPorRenglon`), se parte lo guardado. Pásala en
  * el orden de los renglones de la original (`createdAt`, `id`): el centavo que sobra va al primero.
+ *
+ * `valeCents`: el total de cada renglón que cobra (los combos sí, una cortesía no); sólo reparte lo que sobra del tope.
  */
 export function partirDescuento<F extends FilaDescuento>(
   fila: F,
   movidos: ReadonlySet<string>,
   tasaPb: Record<string, number>,
   conLugar: Iterable<string> = [],
+  valeCents: Record<string, number> = {},
 ): { queda: ParteDeDescuento<F>; sale: ParteDeDescuento<F> } {
   const reparto = leerReparto(fila.reparto)
   if (!reparto) throw new Error('partirDescuento: el reparto de la fila no se puede leer')
@@ -119,9 +122,11 @@ export function partirDescuento<F extends FilaDescuento>(
       : null
     : reduccion
 
-  // El tope en pesos también se parte: lo que cada parte ya usa más lo que sobraba, en proporción (Σ = el tope).
+  // El tope en pesos también se parte: lo que cada parte ya usa más lo que sobra, según lo que VALE cada cuenta y no lo que ya usó (la
+  // que se lleva sólo un combo no ha usado nada). Σ = el tope; si nadie cobra, lo que sobra se queda en la original.
   const usado = [suma(renglones.queda), suma(renglones.sale)]
-  const sobra = repartirProporcional(Math.max(0, aCentavos(reparto.tope) - importeCents), usado)
+  const vale = partirMapa(valeCents, movidos)
+  const sobra = repartirProporcional(Math.max(0, aCentavos(reparto.tope) - importeCents), [suma(vale.queda), suma(vale.sale)])
   const tope = { queda: usado[0] + sobra[0], sale: usado[1] + sobra[1] }
 
   // Sin ámbito, base ni «sobre lo rebajado»: cada parte ya es sus centavos por producto.

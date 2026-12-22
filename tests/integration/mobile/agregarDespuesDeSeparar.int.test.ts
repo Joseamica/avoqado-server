@@ -262,6 +262,25 @@ describe('Lo que se agrega después de separar lleva su % y su servicio (Task 6c
     expect(await total(otra)).toBe(241.56) // 230 − 10.40 + 11.96 + 10
   })
 
+  it('10 % con tope de $100 y sólo se separa el combo: lo que sobra del tope va según lo que vale cada cuenta, $78.57 y $21.43', async () => {
+    const m = await mesa4({ conCupon: false, descuentos: [porciento(10, 1, { tope: 100 })], total: 247.5 })
+    const idCombo = await combo(m.venueId, m.orderId, 100)
+    const { created } = await splitOrderItems(m.venueId, m.orderId, [idCombo], m.staffId, { newLocalOrderId: `llave-${randomUUID()}` })
+    const nueva = created.id
+    const deLas = async () => [await parteDeDescuento(m.orderId), await parteDeDescuento(nueva)] as const
+    const baja = async () => (await deLas()).map(f => Number(f.amount))
+    // Usados $25 de $100; los $75 que sobran, 250 : 100.
+    expect((await deLas()).map(f => mapasDe(f).tope)).toEqual([78.57, 21.43])
+
+    const id = await cerveza(m.venueId, nueva)
+    expect(mapasDe(await parteDeDescuento(nueva)).renglones[id]).toBe(1000) // como sin separar
+    expect(await total(nueva)).toBe(209) // 200 − 10 + 10 + 9
+    await ronda(m.venueId, nueva, ['Cerveza', 200])
+    expect(await baja()).toEqual([25, 21.43]) // la segunda sólo baja $11.43
+    await ronda(m.venueId, m.orderId, ['Vino', 900])
+    expect(await baja()).toEqual([78.57, 21.43]) // entre las dos, los $100 del tope
+  })
+
   it('dos % de cuenta (10 % y 20 %): la Cerveza los lleva en cascada, −$10 y −$18', async () => {
     // Los ids van al revés que las fechas: la cascada la decide cuándo se aplicó cada uno, también en la copia de la cuenta nueva.
     const [menor, mayor] = [cuid(), cuid()].sort()

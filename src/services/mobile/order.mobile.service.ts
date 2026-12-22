@@ -5709,6 +5709,7 @@ export async function splitOrderItemsInTransaction(
   const tasaPb = Object.fromEntries(source.items.map(it => [it.id, Math.round(tasaDelRenglon(it) * 10000)] as const))
   // Los renglones a los que todavía les cabe algo tras todos los descuentos (`conLugar` de `partirDescuento`).
   const conLugar = [...capacidadRestante(source.items, filas)].filter(([, lugar]) => lugar > 0).map(([id]) => id)
+  const vale = baseDelCargo(source.items, []) // sin descuentos: el total de cada renglón que cobra
   let reduccionQueSale = 0
   for (const f of filas) {
     // La primera vez la fila ES la aplicación: su id, la cuenta donde nació y su cliente (también null) viajan a las dos partes.
@@ -5717,7 +5718,7 @@ export async function splitOrderItemsInTransaction(
       : { ...f, aplicacionId: f.id, nacioEnOrderId: f.nacioEnOrderId ?? source.id, beneficiarioCustomerId: source.customerId }
     // Un % de toda la cuenta lo sigue llevando lo que se agregue después, en cualquiera de las dos (`esParteDePorcentaje`).
     const crece = seRecalculaComoPorcentajeDeCuenta({ ...f, reparto: null })
-    const { queda, sale } = partirDescuento(fila, movingSet, tasaPb, crece ? conLugar : [])
+    const { queda, sale } = partirDescuento(fila, movingSet, tasaPb, crece ? conLugar : [], vale)
     // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
     // El canje que la original ya tenía de este cupón (registrado antes de separar) pasa a ser el de la aplicación: cobrar la nueva no
     // canjea otra vez. Si la aplicación ya tiene su canje, no se toca.

@@ -186,6 +186,32 @@ describe('partirDescuento — el IVA que el descuento restó (IVA aparte)', () =
   })
 })
 
+describe('partirDescuento — el tope en pesos', () => {
+  const topes = (tope: number, vale?: Record<string, number>, movidos: ReadonlySet<string> = sale) => {
+    const fila = cupon({ reparto: { ...(cupon().reparto as object), tope } })
+    const partes = partirDescuento(fila, movidos, {}, [], vale)
+    return [partes.queda.reparto.tope, partes.sale.reparto.tope] as [number, number]
+  }
+
+  it('cada parte lleva lo que ya usa más lo que sobra según lo que vale cada cuenta', () => {
+    const vale = { tacos: 12000, refresco: 4000, pozole: 9000 }
+    expect(topes(30, vale)).toEqual([14.4, 15.6])
+    expect(topes(100, { ...vale, combo: 10000 }, new Set(['combo']))).toEqual([78.57, 21.43]) // la nueva no había usado nada
+    expect(topes(100, {})).toEqual([87, 13]) // nadie cobra: lo que sobra se queda en la original
+  })
+
+  it('Σ = el tope, con cualquier separación (300 casos)', () => {
+    const azar = mulberry32(61)
+    for (let caso = 0; caso < 300; caso++) {
+      const vale = Object.fromEntries(['tacos', 'refresco', 'pozole', 'combo'].map(id => [id, Math.floor(azar() * 30000)] as const))
+      const tope = (2500 + Math.floor(azar() * 20000)) / 100
+      const movidos = new Set(Object.keys(vale).filter(() => azar() < 0.5))
+      const [queda, seVa] = topes(tope, vale, movidos)
+      expect(centavos(queda) + centavos(seVa)).toBe(centavos(tope))
+    }
+  })
+})
+
 describe('partirDescuento — la identidad de la aplicación viaja con las dos partes', () => {
   it('volver a partir conserva aplicacionId, nacioEnOrderId y beneficiarioCustomerId, también null', () => {
     const conDatos = partirDescuento(cupon({ aplicacionId: 'apl1', nacioEnOrderId: 'ordX', beneficiarioCustomerId: 'cusY' }), sale, {})
