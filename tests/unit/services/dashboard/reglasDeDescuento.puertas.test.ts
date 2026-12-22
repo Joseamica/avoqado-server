@@ -218,6 +218,23 @@ describe('Panel y MCP · servicios', () => {
 describe('Zod del panel · sólo forma, en español', () => {
   const crear = { name: 'P', type: 'PERCENTAGE', value: 10 }
 
+  // hz:ca356e9f:D2: el formulario esconde «Valor» en una cortesía, así que no lo manda (o manda lo que quedó escrito antes).
+  it.each([[undefined], [null], [-5], [30], ['30']])('🔴 crear una cortesía con value %p → pasa y vale 100', value => {
+    const r = createDiscountBodySchema.safeParse({ name: 'Cumpleaños', type: 'COMP', value })
+    expect(r.success && r.data.value).toBe(100)
+  })
+
+  it('porcentaje y monto fijo sin valor siguen dando el error en español', () => {
+    for (const type of ['PERCENTAGE', 'FIXED_AMOUNT'])
+      expect(JSON.stringify(createDiscountBodySchema.safeParse({ name: 'P', type }))).toContain('Falta: el valor del descuento')
+  })
+
+  it('una cortesía sigue pasando por las demás reglas, y un cuerpo raro no truena', () => {
+    const horario = createDiscountBodySchema.safeParse({ name: 'C', type: 'COMP', timeFrom: '10:00' })
+    expect(JSON.stringify(horario)).toContain('El horario necesita hora de inicio y hora de fin')
+    for (const cuerpo of [undefined, null, 'COMP', []]) expect(createDiscountBodySchema.safeParse(cuerpo).success).toBe(false)
+  })
+
   it('🔴 r1 #3: un 0 llega al servicio (que responde en español), no sale el inglés de Zod', () => {
     expect(createDiscountBodySchema.safeParse({ ...crear, maxTotalUses: 0 }).success).toBe(true)
     expect(createCouponBodySchema.safeParse({ discountId: 'd1', code: 'PAN10', maxUses: 0 }).success).toBe(true)

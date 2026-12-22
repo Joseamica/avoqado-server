@@ -16,7 +16,9 @@ import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { devueltoPorRenglon } from '@/services/creditPacks/paqueteEnElFolio'
+import { SEARCH_PREFILTER_CAP, condicionSqlDeBusqueda, interpretarBusquedaDeClientes } from '@/services/shared/customerSearch'
 import type { DecisionDelPaquete } from '@/services/creditPacks/puertaDelPaquete'
+import { esImportada, NO_IMPORTADA } from '@/services/customers/importar/marcaDeImportada'
 import { omitirPorDemo } from '@/services/demo/candadoDemo'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
 import { productIdsDeLaReserva } from '@/services/reservation/loYaPagadoDeLaReserva'
@@ -92,7 +94,7 @@ export async function getCreditPacks(venueId: string) {
               },
             },
           },
-          _count: { select: { purchases: true } },
+          _count: { select: { purchases: { where: NO_IMPORTADA } } },
         },
         orderBy: { displayOrder: 'asc' },
       }),
@@ -111,7 +113,7 @@ export async function getCreditPackById(venueId: string, id: string) {
           },
         },
       },
-      _count: { select: { purchases: true } },
+      _count: { select: { purchases: { where: NO_IMPORTADA } } },
     },
   })
 
@@ -408,11 +410,38 @@ export async function deactivateCreditPack(venueId: string, id: string) {
 // PURCHASE & BALANCE MANAGEMENT
 // ==========================================
 
+/**
+ * hz:c222f6db:D4: una compra vencida se queda ACTIVE en la base (nadie escribe EXPIRED: así, cambiarle el vencimiento la revive), así que
+ * «Activo» y «Expirado» se deciden con su fecha. `displayStatus` es lo que se enseña, con el MISMO instante del filtro: el panel y el MCP no
+ * lo vuelven a calcular con su reloj. `status` no cambia: de él dependen los botones y las versiones viejas.
+ */
+const estadoVisible = (p: { status: CreditPurchaseStatus; expiresAt: Date | null }, ahora: Date): CreditPurchaseStatus =>
+  p.status === CreditPurchaseStatus.ACTIVE && p.expiresAt && p.expiresAt <= ahora ? CreditPurchaseStatus.EXPIRED : p.status
+
+function dondeElEstado(status: CreditPurchaseStatus, ahora: Date): Prisma.CreditPackPurchaseWhereInput {
+  if (status === CreditPurchaseStatus.ACTIVE) return { status, OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }] }
+  if (status === CreditPurchaseStatus.EXPIRED)
+    return { OR: [{ status }, { status: CreditPurchaseStatus.ACTIVE, expiresAt: { lte: ahora } }] }
+  return { status }
+}
+
+/** Las clientas con compras que cumplen la búsqueda, con la regla de la lista de Clientes. Aquí también cuentan las fichas dadas de baja. */
+async function clientasConCompras(venueId: string, texto: string | undefined): Promise<string[] | null> {
+  const busqueda = interpretarBusquedaDeClientes(texto)
+  if (!busqueda) return null
+  const filas = await prisma.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Customer"
+    WHERE "venueId" = ${venueId} AND ${condicionSqlDeBusqueda(busqueda)}
+      AND EXISTS (SELECT 1 FROM "CreditPackPurchase" p WHERE p."customerId" = "Customer"."id" AND p."venueId" = ${venueId})
+    ORDER BY "createdAt" DESC, "id" DESC LIMIT ${SEARCH_PREFILTER_CAP + 1}`
+  return filas.map(f => f.id)
+}
+
 export async function getCustomerPurchases(
   venueId: string,
   filters: {
     customerId?: string
-    status?: CreditPurchaseStatus
+    status?: CreditPurchaseStatus | CreditPurchaseStatus[]
+    search?: string
     page?: number
     limit?: number
   },
@@ -423,14 +452,19 @@ export async function getCustomerPurchases(
   const page = filters.page || 1
   const limit = filters.limit || 20
   const skip = (page - 1) * limit
+  const clientas = await clientasConCompras(venueId, filters.search)
+  // Más clientas que el tope: se buscan las más nuevas y se dice, no se recorta callado.
+  const tope = clientas && clientas.length > SEARCH_PREFILTER_CAP ? { searchCapped: true } : {}
+  const ahora = new Date()
 
   const where: Prisma.CreditPackPurchaseWhereInput = {
     venueId,
     ...(filters.customerId && { customerId: filters.customerId }),
-    ...(filters.status && { status: filters.status }),
+    ...(filters.status && { OR: [filters.status].flat().map(s => dondeElEstado(s, ahora)) }),
+    ...(clientas && { AND: { customerId: { in: clientas.slice(0, SEARCH_PREFILTER_CAP) } } }),
   }
 
-  const [purchases, total] = await Promise.all([
+  const [filas, total] = await Promise.all([
     prisma.creditPackPurchase.findMany({
       where,
       include: {
@@ -455,6 +489,7 @@ export async function getCustomerPurchases(
     }),
     prisma.creditPackPurchase.count({ where }),
   ])
+  const purchases = filas.map(p => ({ ...p, displayStatus: estadoVisible(p, ahora) }))
 
   // D679 (regla 8): las compras con un Ilimitado traen sus faltas, contadas por RESERVA (una cita de dos servicios es una falta).
   // Sólo se cuentan: no castigan. Dos agregados sobre las compras de ESTA página.
@@ -466,6 +501,7 @@ export async function getCustomerPurchases(
       page,
       limit,
       totalPages: Math.ceil(total / limit),
+      ...tope,
     }
   const [noLlego, cancelTarde] = await Promise.all([
     prisma.creditTransaction.groupBy({
@@ -500,6 +536,7 @@ export async function getCustomerPurchases(
     page,
     limit,
     totalPages: Math.ceil(total / limit),
+    ...tope,
   }
 }
 
@@ -516,7 +553,7 @@ export async function getCustomerPurchases(
 type OrigenDeLaCompra = { id: string; order: { id: string; orderNumber: string; onlineOrder: { id: string } | null } } | null
 
 async function conOrigenYDevolucion<
-  P extends { status: CreditPurchaseStatus; refundDecision: Prisma.JsonValue; orderItem: OrigenDeLaCompra },
+  P extends { status: CreditPurchaseStatus; deliveryKey: string | null; refundDecision: Prisma.JsonValue; orderItem: OrigenDeLaCompra },
 >(venueId: string, purchases: P[], conImportes: boolean) {
   const decisiones = new Map<string, DecisionDelPaquete>()
   for (const p of purchases)
@@ -545,6 +582,8 @@ async function conOrigenYDevolucion<
     const decision = orderItem ? decisiones.get(orderItem.id) : undefined
     return {
       ...resto,
+      // hz:c222f6db:D1: la trajeron de otro sistema; aquí no se vendió.
+      ...(esImportada(p) && { importada: true }),
       ...(orderItem?.order.onlineOrder && { origen: { folio: orderItem.order.orderNumber, orderId: orderItem.order.id } }),
       ...(orderItem &&
         decision && {
@@ -610,7 +649,8 @@ export async function getTransactionHistory(
   venueId: string,
   filters: {
     customerId?: string
-    type?: CreditTransactionType
+    type?: CreditTransactionType[]
+    search?: string
     page?: number
     limit?: number
   },
@@ -618,11 +658,14 @@ export async function getTransactionHistory(
   const page = filters.page || 1
   const limit = filters.limit || 20
   const skip = (page - 1) * limit
+  // Todo movimiento sale de una compra de la misma clienta: quien tiene movimientos está en `clientasConCompras`.
+  const clientas = await clientasConCompras(venueId, filters.search)
 
   const where: Prisma.CreditTransactionWhereInput = {
     venueId,
     ...(filters.customerId && { customerId: filters.customerId }),
-    ...(filters.type && { type: filters.type }),
+    ...(filters.type && { type: { in: filters.type } }),
+    ...(clientas && { AND: { customerId: { in: clientas.slice(0, SEARCH_PREFILTER_CAP) } } }),
   }
 
   const [transactions, total] = await Promise.all([
@@ -652,7 +695,14 @@ export async function getTransactionHistory(
     prisma.creditTransaction.count({ where }),
   ])
 
-  return { transactions: await conLaClaseQuePago(venueId, transactions), total, page, limit, totalPages: Math.ceil(total / limit) }
+  return {
+    transactions: await conLaClaseQuePago(venueId, transactions),
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+    ...(clientas && clientas.length > SEARCH_PREFILTER_CAP ? { searchCapped: true } : {}),
+  }
 }
 
 // ==========================================

@@ -547,6 +547,10 @@
     "src/services/customers/clienteVivo.ts#exigirClienteVivo": {
       "clase": "EN_TX",
       "etiqueta": "exigirClienteVivo"
+    },
+    "src/services/customers/importar/importarClientas.ts#crearFicha": {
+      "clase": "EN_TX",
+      "etiqueta": "importarClientas"
     }
   },
   "aperturas": {
@@ -616,11 +620,6 @@
       "etiqueta": "generateCustomerCodeHandler",
       "cantidad": 1,
       "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
-    },
-    "src/controllers/dashboard/reservation.dashboard.controller.ts#undoReservationCheckIn": {
-      "etiqueta": "undoCheckIn",
-      "cantidad": 1,
-      "nota": "hz:ca384958:D4 (sellos al llegar): deshacer la llegada quita su sello en la misma transacción; candado del cliente, fila de la reserva y núcleo de reversa, sin efectos de afuera."
     },
     "src/controllers/mobile/coupon.mobile.controller.ts#createCoupon": {
       "etiqueta": "createCoupon",
@@ -707,10 +706,10 @@
       "cantidad": 2,
       "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
     },
-    "src/mcp/tools/reservations.ts#registerReservationTools": {
+    "src/services/reservation/checkIn.service.ts#deshacerLlegada": {
       "etiqueta": "undoCheckIn",
       "cantidad": 1,
-      "nota": "hz:ca384958:D4 (sellos al llegar): la tool undo_check_in, igual que el panel; el aviso de la tarjeta va por la bandeja."
+      "nota": "hz:nube0000:na59c6c6 (antes hz:ca384958:D4, una en el panel y otra en el MCP): deshacer la llegada quita su sello y cancela su cuenta en la misma transacción; candado del cliente, fila de la reserva, cuenta y núcleo de reversa. El aviso a las cajas sale después del commit."
     },
     "src/services/aggregators/core/bookingIngestion.service.ts#ingestBookingRequested": {
       "etiqueta": "ingestBookingRequested",
@@ -1526,6 +1525,10 @@
       "etiqueta": "forceOverrideReferral",
       "cantidad": 1,
       "nota": "hz:95925cb6:D13 (Codex r11): el referido que fuerza el gerente toma el candado de la clienta (candadoDeFichaEnTx, el mismo de la junta), decide «es ella misma» con la ficha que quedó y guarda el referido y su bitácora con el tx. Sólo toca la base."
+    },
+    "src/services/customers/importar/importarClientas.ts#importarClientas": {
+      "etiqueta": "importarClientas",
+      "cantidad": 1
     }
   },
   "efectosRevisados": {

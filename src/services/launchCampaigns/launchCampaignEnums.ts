@@ -39,3 +39,9 @@ export const CAMPAIGN_STATUS_VALUES = ['DRAFT', 'ACTIVE', 'PAUSED', 'ENDED'] as 
 export const CAMPAIGN_VERTICAL_VALUES = ['ALL', 'FOOD_SERVICE', 'RETAIL', 'SERVICES', 'HOSPITALITY', 'ENTERTAINMENT'] as const
 export const CAMPAIGN_CHANNEL_VALUES = ['GOOGLE_ADS', 'META', 'OPENAI_ADS', 'MULTI', 'OTHER'] as const
 export const REDEMPTION_STATUS_VALUES = ['RESERVED', 'APPLIED', 'RELEASED'] as const
+
+/**
+ * Una compra híbrida (`HybridPurchase.status`) aceptada y sin terminar: falta que pague o que se le entregue. Son los estados del índice
+ * único parcial `HybridPurchase_one_pending_per_venue`, que deja a lo más una por negocio.
+ */
+export const COMPRA_SIN_TERMINAR = ['ACCEPTED', 'PROVISIONING', 'PAYMENT_PENDING', 'PAID', 'DELIVERING', 'REQUIRES_REVIEW']

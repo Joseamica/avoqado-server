@@ -26,6 +26,7 @@ import {
   obligacionPublica,
   type ObligacionPublica,
 } from '@/services/planesLibres/obligacionPublica'
+import { esMensualidad } from '@/services/planesLibres/fotoDelPlan'
 import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
 import { registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 import { marcarEquipoPorRevisar, recortarTrasPlanClasico } from '@/services/planesLibres/vigilante.service'
@@ -212,7 +213,8 @@ async function planesNuevosDe(venues: VenueSubscriptionRow[]): Promise<PlanesNue
   const nombres = await nombresDeLasObligaciones(
     new Map([...nuevos].flatMap(([id, { manda, obligacion }]) => (obligacion ? [[id, { ob: obligacion, manda }] as const] : []))),
   )
-  for (const [id, n] of nuevos) if (n.obligacion) n.publica = obligacionPublica(n.obligacion, nombres.get(id) ?? n.obligacion.planId)
+  for (const [id, n] of nuevos)
+    if (n.obligacion) n.publica = obligacionPublica(n.obligacion, nombres.get(id)?.nombre ?? n.obligacion.planId)
   return { nuevos, ilegibles, contratos }
 }
 
@@ -258,7 +260,7 @@ function filaDelPlanNuevo(v: VenueSubscriptionRow, { manda, obligacion: ob, publ
           ? 'canceling'
           : 'active'
   const mensual =
-    state === 'active' && ob?.tipo === 'SUSCRIPCION' && ob.importeCents !== null
+    ob && esMensualidad(ob) && ob.importeCents !== null
       ? Math.round(ob.intervalo === 'YEARLY' ? ob.importeCents / 12 : ob.importeCents) / 100
       : 0
   return {

@@ -70,6 +70,7 @@ import { es as esLocale } from 'date-fns/locale'
 import { type Audiencia, errorIlimitado } from '@/services/credits/ilimitado'
 import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { phonesMatch } from '@/utils/phone'
+import { lockOrdersOfReservation } from '@/services/shared/tableOrderLock'
 
 export { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
 // creditPack.public.service is imported lazily inside cancelReservation/markNoShow.
@@ -1769,6 +1770,9 @@ function cambiaElContacto(
   )
 }
 
+/** hz:nube0000:na59c6c6: el cobro que revive una cuenta toma la reserva al guardar; si la edición ya la tiene, se cruzan y Postgres suelta a uno. */
+const SI_SE_TRABA_SE_REPITE = { reintentarInterbloqueo: true, etiqueta: 'updateReservation' } as const
+
 export async function updateReservation(
   venueId: string,
   reservationId: string,
@@ -1790,7 +1794,7 @@ export async function updateReservation(
       throw new BadRequestError(`No se puede cambiar: ${laCitaEsta(reservation.status)}.`)
     }
 
-    // hz:62375354:D3: su cuenta ya nació (venta del POS ligada, o una llegada que se deshizo) y la llegada la reutiliza tal cual: con otras
+    // hz:62375354:D3: su cuenta ya nació (una venta del POS ligada) y la llegada la reutiliza tal cual: con otras
     // personas o servicio se cobraba lo de antes sin avisar. No se recalcula sola (puede traer más cosas, descuentos o pagos). Cuenta como
     // la base (`Order_reservationId_alive_or_merged_key`): viva, o unida a otra aunque esa ya se haya cancelado, porque ya no nace otra.
     // Va primero: los frenos de abajo mandan a cancelar la reserva y dejarían su cuenta suelta (Codex r1 y r2).
@@ -1811,6 +1815,9 @@ export async function updateReservation(
           'RESERVATION_HAS_ORDER_EDIT_LOCKED',
         )
       }
+      // hz:nube0000:na59c6c6 (Codex código r1 #1): sólo le quedan canceladas, y el efectivo cobrado sin red puede revivir una ahora mismo. Se
+      // toman: el cobro espera y compara con las personas nuevas, o esta edición se repite y ya la ve viva.
+      await lockOrdersOfReservation(tx, { venueId, reservationId })
     }
 
     // hz:ea4f509b:D2: una reserva de CLASE no cambia de hora sola: se mueve a otra clase (rescheduleClassReservation). Aquí la hora
@@ -2234,7 +2241,7 @@ export async function updateReservation(
     }
 
     return { updated, pushRowIds, overCapacity }
-  })
+  }, SI_SE_TRABA_SE_REPITE)
 
   logger.info(`✅ [RESERVATION] Updated ${updated.updated.confirmationCode} by=${updatedById} origin=${context.writeOrigin}`)
 

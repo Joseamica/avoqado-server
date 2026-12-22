@@ -59,9 +59,11 @@ export async function grantPackInTx(
     countSpend?: boolean
     /** hz:e681e423:D2: ya se cobró (venta del carrito con llave). Pasar el máximo no rechaza: queda escrito en el movimiento. */
     topeSoloAviso?: boolean
+    /** hz:c222f6db:D1: se compró en otro sistema. Trae su fecha, su vencimiento y lo que le queda (`null` = Ilimitado, completo). */
+    traido?: { purchasedAt: Date; expiresAt: Date | null; daysFromFirstClass: number | null; remaining: number | null }
   },
 ) {
-  const { pack, venueId, staffId, amountPaid, orderItemId, deliveryKey, countSpend = true, topeSoloAviso } = args
+  const { pack, venueId, staffId, amountPaid, orderItemId, deliveryKey, countSpend = true, topeSoloAviso, traido } = args
   let { note } = args
   // hz:95925cb6:D13 (dirección 1; Codex r5 #3): el máximo por clienta se cuenta con las compras de la ficha que quedó.
   const customerId = (await fichaVigenteEnTx(tx, venueId, args.customerId)).id
@@ -85,7 +87,7 @@ export async function grantPackInTx(
 
   // D679 (Codex código r1 #3): con un renglón Ilimitado sin vigencia, la vigente se relee en esta transacción.
   // hz:79185340:D6: con «desde la primera clase» la compra nace sin estrenar (sin fecha, con sus días).
-  const { expiresAt, daysFromFirstClass } = await vigenciaAlEntregar(tx, pack)
+  const { expiresAt, daysFromFirstClass } = traido ?? (await vigenciaAlEntregar(tx, pack))
 
   const newPurchase = await tx.creditPackPurchase.create({
     data: {
@@ -93,6 +95,7 @@ export async function grantPackInTx(
       customerId,
       creditPackId: pack.id,
       amountPaid,
+      ...(traido ? { purchasedAt: traido.purchasedAt } : {}),
       expiresAt,
       ...(daysFromFirstClass ? { daysFromFirstClass } : {}),
       status: CreditPurchaseStatus.ACTIVE,
@@ -101,7 +104,13 @@ export async function grantPackInTx(
     },
   })
 
-  await crearSaldos(tx, { id: newPurchase.id, venueId, customerId }, pack.items, { reason: note, createdById: staffId ?? undefined })
+  await crearSaldos(
+    tx,
+    { id: newPurchase.id, venueId, customerId },
+    // Lo traído nace con lo que le queda, en UN movimiento: sin un ajuste aparte, el primer canje a mano no pregunta «¿Es otro?».
+    traido ? pack.items.map(i => ({ ...i, quedan: traido.remaining ?? undefined })) : pack.items,
+    { reason: note, createdById: staffId ?? undefined },
+  )
 
   if (countSpend) {
     // En la ficha donde quedó el paquete: si se juntó con otra, la base lo guardó en la que quedó (hz:95925cb6:D13).

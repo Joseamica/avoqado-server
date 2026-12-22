@@ -20,8 +20,9 @@ export function cajaKey(c: Caja): string | null {
 
 /**
  * Build mínimo de cada app que ya entiende las varias cajas. `null` = esa app todavía no las entiende (siempre PRINCIPAL).
- * ponytail: aún sin números reales (las apps no han salido); se llenan al publicar cada app. WINDOWS manda un build fijo (55)
- * cuando la Tienda no encuentra el release, así que no se habilita hasta que ese número sea de fiar.
+ * Desde esa versión el POS pide «Abrir caja» antes de cobrar en efectivo. POS_ANDROID = 154, la 2.25.84: la primera que al abrir
+ * avisa lo que ya se cobró en efectivo (hz:fb02e3e1:D2). WINDOWS se registra como POS_ANDROID y manda el mismo código de Play; si la
+ * Tienda no encontró el release, manda el del archivo (55 o 73), que es menor y se queda como antes.
  */
 export const VERSION_MINIMA_VARIAS_CAJAS: Record<TerminalType, number | null> = {
   TPV_ANDROID: null,
@@ -29,7 +30,7 @@ export const VERSION_MINIMA_VARIAS_CAJAS: Record<TerminalType, number | null> = 
   PRINTER_RECEIPT: null,
   PRINTER_KITCHEN: null,
   KDS: null,
-  POS_ANDROID: null,
+  POS_ANDROID: 154,
   POS_IOS: null,
   POS_DESKTOP: null,
 }

@@ -443,6 +443,11 @@ export const cancelBodySchema = z.object({
 // D4 — «Sí llegó» y «Marcar resuelto». `nullish`: un POS que manda `null` no debe quedarse sin poder corregir.
 const textoCorto = (campo: string) => z.string().trim().max(280, `${campo} no puede pasar de 280 caracteres`).nullish()
 export const undoNoShowBodySchema = z.object({ reason: textoCorto('El motivo') })
+// hz:nube0000:na59c6c6: `expectedCheckedInAt` = la hora de llegada que enseñaba la pantalla. Si la reserva ya trae otra, 409.
+export const undoCheckInBodySchema = z.object({
+  reason: textoCorto('El motivo'),
+  expectedCheckedInAt: z.string().datetime('La hora de llegada no es válida').nullish(),
+})
 export const resolveNoShowCorrectionBodySchema = z.object({ note: textoCorto('La nota') })
 
 export const publicRescheduleBodySchema = z
