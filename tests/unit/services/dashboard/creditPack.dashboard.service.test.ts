@@ -974,13 +974,29 @@ describe('Credit Pack Dashboard Service', () => {
       prismaMock.creditTransaction.findMany.mockResolvedValue([])
       prismaMock.creditTransaction.count.mockResolvedValue(0)
 
-      await getTransactionHistory('venue-123', { type: CreditTransactionType.REDEEM })
+      await getTransactionHistory('venue-123', { type: [CreditTransactionType.REDEEM, CreditTransactionType.ADJUST] })
 
       expect(prismaMock.creditTransaction.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { venueId: 'venue-123', type: CreditTransactionType.REDEEM },
+          where: { venueId: 'venue-123', type: { in: [CreditTransactionType.REDEEM, CreditTransactionType.ADJUST] } },
         }),
       )
+    })
+
+    // hz:bc31488e:D1: como en Compras: más clientes que el tope se dice, no se recorta callado.
+    it.each([
+      [5000, undefined],
+      [5001, true],
+    ])('con %i clientes que coinciden, searchCapped es %s', async (cuantos, searchCapped) => {
+      prismaMock.$queryRaw.mockResolvedValue(Array.from({ length: cuantos }, (_, i) => ({ id: `c${i}` })) as any)
+      prismaMock.creditTransaction.findMany.mockResolvedValue([])
+      prismaMock.creditTransaction.count.mockResolvedValue(0)
+
+      const r = await getTransactionHistory('venue-123', { search: 'ana' })
+
+      expect((r as { searchCapped?: boolean }).searchCapped).toBe(searchCapped)
+      const { where } = prismaMock.creditTransaction.findMany.mock.calls.at(-1)![0] as any
+      expect(where.AND.customerId.in).toHaveLength(5000)
     })
 
     it('should return correct pagination metadata', async () => {

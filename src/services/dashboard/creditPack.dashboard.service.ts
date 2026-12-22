@@ -601,7 +601,8 @@ export async function getTransactionHistory(
   venueId: string,
   filters: {
     customerId?: string
-    type?: CreditTransactionType
+    type?: CreditTransactionType[]
+    search?: string
     page?: number
     limit?: number
   },
@@ -609,11 +610,14 @@ export async function getTransactionHistory(
   const page = filters.page || 1
   const limit = filters.limit || 20
   const skip = (page - 1) * limit
+  // Todo movimiento sale de una compra de la misma clienta: quien tiene movimientos está en `clientasConCompras`.
+  const clientas = await clientasConCompras(venueId, filters.search)
 
   const where: Prisma.CreditTransactionWhereInput = {
     venueId,
     ...(filters.customerId && { customerId: filters.customerId }),
-    ...(filters.type && { type: filters.type }),
+    ...(filters.type && { type: { in: filters.type } }),
+    ...(clientas && { AND: { customerId: { in: clientas.slice(0, SEARCH_PREFILTER_CAP) } } }),
   }
 
   const [transactions, total] = await Promise.all([
@@ -642,7 +646,14 @@ export async function getTransactionHistory(
     prisma.creditTransaction.count({ where }),
   ])
 
-  return { transactions, total, page, limit, totalPages: Math.ceil(total / limit) }
+  return {
+    transactions,
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+    ...(clientas && clientas.length > SEARCH_PREFILTER_CAP ? { searchCapped: true } : {}),
+  }
 }
 
 // ==========================================

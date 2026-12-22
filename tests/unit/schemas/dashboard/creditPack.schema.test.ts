@@ -5,6 +5,7 @@ import {
   retirePackInFolioSchema,
   publicCheckoutSchema,
   purchasesQuerySchema,
+  transactionsQuerySchema,
   CREDIT_PACK_BADGE_ICONS,
 } from '../../../../src/schemas/dashboard/creditPack.schema'
 
@@ -177,6 +178,28 @@ describe('purchasesQuerySchema', () => {
 
   it.each(['OTRO', 'ACTIVE,OTRO', 'ACTIVE,', ''])('rechaza status=«%s»', status => {
     expect(() => parse({ status })).toThrow()
+  })
+
+  it('deja pasar la búsqueda y sigue topando la página en 100', () => {
+    expect(parse({ search: 'ana' })).toEqual({ search: 'ana', page: 1, limit: 20 })
+    expect(() => parse({ limit: 200 })).toThrow()
+  })
+})
+
+// hz:bc31488e:D1: lo mismo en Transacciones, con los tipos de movimiento.
+describe('transactionsQuerySchema', () => {
+  const parse = (query: unknown) => transactionsQuerySchema.parse({ query }).query
+
+  it.each([
+    ['REDEEM', ['REDEEM']],
+    ['REDEEM,ADJUST', ['REDEEM', 'ADJUST']],
+    [undefined, undefined],
+  ])('type=%s', (type, esperado) => {
+    expect(parse({ type }).type).toEqual(esperado)
+  })
+
+  it.each(['OTRO', 'REDEEM,OTRO', 'REDEEM,', ''])('rechaza type=«%s»', type => {
+    expect(() => parse({ type })).toThrow()
   })
 
   it('deja pasar la búsqueda y sigue topando la página en 100', () => {
