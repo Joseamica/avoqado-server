@@ -61,6 +61,17 @@ const cuenta = (id: string) =>
 const reserva = (m: Mesa, id: string) =>
   prisma.posSyncIntent.findUnique({ where: { venueId_idempotencyKey: { venueId: m.venueId, idempotencyKey: id } } })
 const casos = (m: Mesa) => prisma.moneyAnomaly.findMany({ where: { venueId: m.venueId }, take: 10 })
+/**
+ * Corre el vigilante hasta que le toca a estos negocios: escribe a lo más 1,000 casos por corrida, por id de cuenta, y otra prueba de la
+ * misma base pudo dejar más (`httpOperationOutcome` deja 1,603 cuentas pagadas sin cobro).
+ */
+async function vigilar(...mesas: Mesa[]) {
+  for (let corrida = 0; corrida < 5; corrida += 1) {
+    await moneyIntegrityWatchdogJob.runNow()
+    if ((await prisma.moneyAnomaly.count({ where: { venueId: { in: mesas.map(m => m.venueId) } } })) > 0) return
+  }
+  throw new Error('El vigilante corrió 5 veces y no apareció ningún caso de dinero de estos negocios')
+}
 
 describe('La cuenta del efectivo de una separación', () => {
   it('efectivo de una separación todavía en curso contesta RETRY SEPARACION_EN_CURSO y no escribe nada', async () => {
@@ -125,7 +136,7 @@ describe('La cuenta del efectivo de una separación', () => {
     expect(await cuenta(deB)).toMatchObject({ paymentStatus: 'PENDING' })
     expect(Number((await cuenta(deB)).remainingBalance)).toBe(128.7)
     expect(await prisma.order.count({ where: { venueId: m.venueId } })).toBe(2)
-    await moneyIntegrityWatchdogJob.runNow()
+    await vigilar(m)
     expect((await casos(m)).map(c => [c.category, (c.expectedState as { orderId: string }).orderId, c.amount?.toFixed(2)])).toEqual([
       ['WATCHDOG_OVERPAYMENT', m.orderId, '9.90'],
     ])
@@ -273,7 +284,7 @@ describe('El dinero de más lo abre el vigilante (R6-9)', () => {
     }
     expect(await casos(m)).toEqual([])
     for (let corrida = 0; corrida < 2; corrida += 1) {
-      await moneyIntegrityWatchdogJob.runNow()
+      await vigilar(m)
       const abiertos = await casos(m)
       expect(abiertos.map(c => [c.category, c.amount?.toFixed(2)])).toEqual([['WATCHDOG_OVERPAYMENT', '200.00']])
     }
@@ -296,7 +307,7 @@ describe('El dinero de más lo abre el vigilante (R6-9)', () => {
     const porCategoria = () =>
       prisma.moneyAnomaly.groupBy({ by: ['category'], where: { venueId: { in: mesas.map(m => m.venueId) } }, _count: { _all: true } })
     expect(await porCategoria()).toEqual([])
-    await moneyIntegrityWatchdogJob.runNow()
+    await vigilar(...mesas)
     // Sólo la deshecha tiene de más: su cuenta quedó en $0 y sus productos volvieron a la original.
     expect(await porCategoria()).toEqual([{ category: 'WATCHDOG_OVERPAYMENT', _count: { _all: 1 } }])
   })
