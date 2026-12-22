@@ -23,6 +23,7 @@ import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.ser
 import { cotizarPlan, exigirQueSeCobreHoy } from '@/services/planesLibres/compraDePlan.service'
 import * as compraHibrida from '@/services/launchCampaigns/hybridPurchase.service'
 import { estadoDelPlan, estadosDelPlanPorLote, planQueManda } from '@/services/planesLibres/planQueManda'
+import { conciliarTiers } from '@/services/planesLibres/conciliadorDelTier.service'
 import { planStatus } from '@/services/support/data/capabilities/planStatus'
 import { renderPlan } from '@/services/support/data/planText'
 import type { DataScope } from '@/services/support/data/catalog'
@@ -367,6 +368,36 @@ async function ver(venueId: string): Promise<Visto> {
   // B4: leído JUNTO con los negocios de todos los casos anteriores contesta lo mismo que solo (Suscripciones, «Versiones» y el MCP leen así).
   const { estados } = await estadosDelPlanPorLote(ids.venues, ahora)
   expect(estados.get(venueId)).toEqual(await estadoDelPlan(venueId, ahora))
+  // B4 (P5): y la foto que leen las listas del equipo de Avoqado dice lo mismo que el lector.
+  await conciliarTiers(ahora)
+  const { manda, obligacion, yaPago } = estados.get(venueId)!
+  const usaUnoNuevo = manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO'
+  expect(await prisma.fotoDelPlan.findUnique({ where: { venueId } })).toMatchObject({
+    leidaEn: ahora,
+    legible: true,
+    planId: usaUnoNuevo ? manda.planId : null,
+    nombre: usaUnoNuevo ? manda.planName : null,
+    nivel: usaUnoNuevo ? { FREE: 'OTRO', PRO: 'PRO', PREMIUM: 'PREMIUM' }[manda.baseTier] : null,
+    condicion: !usaUnoNuevo
+      ? null
+      : manda.tipo !== 'PRORROGA' && manda.finDelContrato! <= ahora
+        ? 'POR_RENOVAR'
+        : {
+            SUSCRIPCION: 'PAGADO',
+            PREPAGO: 'PAGADO',
+            CORTESIA: 'CORTESIA',
+            PRORROGA: 'PRORROGA',
+            PRUEBA: obligacion ? 'PRUEBA_CON_TARJETA' : 'PRUEBA_SIN_TARJETA',
+          }[manda.tipo!],
+    yaPago: yaPago || obligacion?.tipo === 'SUSCRIPCION',
+    cobroTipo: obligacion?.tipo ?? null,
+    cobroPlanId: obligacion?.planId ?? null,
+    cobroNombre: obligacion ? BASICO.displayName : null,
+    cobroNivel: obligacion ? 'OTRO' : null,
+    cobroIntervalo: obligacion?.intervalo ?? null,
+    cobroCents: obligacion?.importeCents ?? null,
+    cobroEstado: obligacion?.estado ?? null,
+  })
   const tuPlan = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
   const scope = {
     venueId,
@@ -1139,6 +1170,12 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
 
     const v = await ver(venueId)
     expect(v).toMatchObject({ acceso: 'BASICO_2', cobro: null, mcp: null, planDeLaTarjeta: 'BASICO_2' })
+    // B4 (P5): cancelado con días pagados sigue siendo «Pagado» y de quien paga, sin mensualidad.
+    expect(await prisma.fotoDelPlan.findUnique({ where: { venueId } })).toMatchObject({
+      condicion: 'PAGADO',
+      yaPago: true,
+      cobroTipo: null,
+    })
     expect(v.botones).toEqual(expect.arrayContaining(['GUARDAR_TARJETA', 'PAGA_12_MESES']))
     expect(v.botones).not.toContain('QUITAR_TARJETA')
     const tuPlan = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })

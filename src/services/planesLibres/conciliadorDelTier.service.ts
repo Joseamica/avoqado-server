@@ -8,14 +8,18 @@
  *
  * - Lee cada página por lotes con los cuatro resultados (LOCAL, HIBRIDO, CLASICO, NINGUNO): nunca con `contratosNuevosQueMandan`, que
  *   deja fuera a quien manda el clásico (se leería como Gratis).
- * - Si la lectura del lote se pasó de un tope o no pudo leer una versión, la página se relee negocio por negocio; si un negocio sigue
- *   incompleto, no se repara (un resultado incompleto jamás baja a Gratis): se registra y lo intenta la siguiente pasada. Lo mismo un
- *   negocio con un contrato vivo cuya versión falta o no se puede interpretar (Codex b1d r10 #2): sin releer, porque saldría igual.
+ * - Un negocio que la lectura del lote no pudo decidir (se pasó de un tope, la versión de un contrato vivo falta o no se puede interpretar:
+ *   Codex b1d r10 #2) se relee solo; si sigue incompleto, no se repara (un resultado incompleto jamás baja a Gratis): se registra y lo
+ *   intenta la siguiente pasada. Si lo que no contesta es la base, la pasada entera termina ahí (`LECTURA_INCOMPLETA`).
  * - Repara en una transacción corta con los candados del plan SIN esperar, el reloj leído después de tomarlos y el ganador leído otra
  *   vez: si el plan cambió mientras tanto, se escribe lo de ahora (o nada, si la copia ya quedó bien). Candado ocupado: se registra y lo
  *   intenta la siguiente pasada, sin frenar a los demás.
  * - Sólo escribe la copia: nunca termina contratos, cancela, recorta equipo, audita una baja, registra `AvisoDelPlan` ni manda correos.
  *   El «pasó a Gratis» y su auditoría los decide el corte del barrido, nunca una diferencia de `planTier`.
+ *
+ * B4 (P5 T1): con la misma lectura de cada página (el estado común, `estadosDelPlanPorLote`) escribe además `FotoDelPlan`, y es su ÚNICO
+ * escritor. Ningún escritor de contratos la toca: lo que cambió se ve en la siguiente pasada, y lo que nadie volvió a leer se vence
+ * (`VIGENCIA_DE_LA_FOTO_MS`).
  *
  * Con cero negocios marcados, la pasada es una consulta vacía sobre el índice parcial de la marca (migración 20261218100000).
  * ponytail: sin presupuesto de tiempo por pasada (visita a todos, como se prometió); medir que una vuelta cabe en 5 min a 100× es de B4.
@@ -23,10 +27,21 @@
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
-import type { PlanTier } from '@prisma/client'
-import { resolverLoteCompleto, tierDeLasAppsViejas, TIMEOUT_CON_ESPERA_DEL_CANDADO_MS, tomarCandadosDelPlan } from './planQueManda'
+import { utcTs } from '@/utils/sqlDates'
+import { Prisma, type PlanTier } from '@prisma/client'
+import { FOTO_ILEGIBLE, fotoDe, type Foto } from './fotoDelPlan'
+import { nombresDeLasObligaciones } from './obligacionPublica'
+import {
+  estadosDelPlanPorLote,
+  resolverLoteCompleto,
+  tierDeLasAppsViejas,
+  TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
+  tomarCandadosDelPlan,
+} from './planQueManda'
 
 export const LOTE_DEL_CONCILIADOR = 100
+
+type LoteLeido = Awaited<ReturnType<typeof estadosDelPlanPorLote>>
 
 export type MotivoPendiente = 'CANDADO' | 'LECTURA_INCOMPLETA' | 'ERROR'
 
@@ -34,12 +49,14 @@ export interface ResultadoDelConciliador {
   revisados: number
   reparados: string[]
   pendientes: { venueId: string; motivo: MotivoPendiente }[]
+  /** Negocios cuya foto no se pudo escribir en esta pasada: quien la corre para leer las fotos de AHORA no puede confiar en ellas. */
+  fotosSinGuardar: number
 }
 
 /** Una pasada completa: todas las páginas de negocios con la marca. Un negocio que falla no detiene a los demás. */
 export async function conciliarTiers(ahora: Date = new Date(), o: { lote?: number } = {}): Promise<ResultadoDelConciliador> {
   const lote = o.lote ?? LOTE_DEL_CONCILIADOR
-  const r: ResultadoDelConciliador = { revisados: 0, reparados: [], pendientes: [] }
+  const r: ResultadoDelConciliador = { revisados: 0, reparados: [], pendientes: [], fotosSinGuardar: 0 }
   let despuesDe: string | null = null
   for (;;) {
     // Lectura de entrada con reintento (`.claude/rules/cron-jobs.md`): pura, segura de repetir.
@@ -54,7 +71,12 @@ export async function conciliarTiers(ahora: Date = new Date(), o: { lote?: numbe
       { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'conciliador-del-tier.findMany' },
     )
     r.revisados += pagina.length
-    for (const { venueId, debe } of await diferenciasDe(pagina, ahora, r)) {
+    const leido = await estadosDelPlanPorLote(
+      pagina.map(v => v.id),
+      ahora,
+    )
+    await guardarFotos(leido, ahora, r)
+    for (const { venueId, debe } of await diferenciasDe(pagina, leido, ahora, r)) {
       try {
         const reparado = await repararTier(venueId)
         if (reparado === 'REPARADO') r.reparados.push(venueId)
@@ -72,25 +94,78 @@ export async function conciliarTiers(ahora: Date = new Date(), o: { lote?: numbe
   return r
 }
 
+/** Las columnas de {@link Foto} con su tipo en Postgres: la lista de lo que se escribe, una sola vez. */
+const COLUMNAS: Record<keyof Foto, 'text' | 'boolean' | 'integer'> = {
+  legible: 'boolean',
+  nivel: 'text',
+  planId: 'text',
+  nombre: 'text',
+  condicion: 'text',
+  yaPago: 'boolean',
+  cobroTipo: 'text',
+  cobroPlanId: 'text',
+  cobroNombre: 'text',
+  cobroNivel: 'text',
+  cobroIntervalo: 'text',
+  cobroCents: 'integer',
+  cobroEstado: 'text',
+}
+const enCadaColumna = (f: (columna: string, tipo: string) => string) =>
+  Prisma.raw(
+    Object.entries(COLUMNAS)
+      .map(([columna, tipo]) => f(columna, tipo))
+      .join(', '),
+  )
+
 /**
- * Compara sin escribir: los negocios cuya copia no es la del plan que manda. Con la lectura del lote incompleta, relee la página negocio
- * por negocio; el que sigue incompleto se queda pendiente.
+ * La foto de toda la página en UNA instrucción. Sólo avanza: si dos pasadas se cruzan, la que leyó antes no pisa a la que leyó después
+ * (y toman las filas en el mismo orden, para no trabarse entre sí). Se cruza con `Venue` por si borraron un negocio a media pasada. Si
+ * falla no lanza, porque la reparación del tier no depende de ella: lo cuenta en `fotosSinGuardar`, y una foto que nadie renueva se
+ * vence sola.
+ */
+async function guardarFotos({ estados, ilegibles }: LoteLeido, leidaEn: Date, r: ResultadoDelConciliador): Promise<void> {
+  if (!estados.size && !ilegibles.size) return
+  try {
+    const delCobro = await nombresDeLasObligaciones(
+      new Map([...estados].flatMap(([id, { manda, obligacion }]) => (obligacion ? [[id, { ob: obligacion, manda }] as const] : []))),
+    )
+    const fotos = [
+      ...[...estados].map(([venueId, estado]) => ({ venueId, ...fotoDe(estado, delCobro.get(venueId), leidaEn) })),
+      ...[...ilegibles].map(venueId => ({ venueId, ...FOTO_ILEGIBLE })),
+    ]
+    await prisma.$executeRaw`
+      INSERT INTO "FotoDelPlan" ("venueId", "leidaEn", ${enCadaColumna(c => `"${c}"`)})
+      SELECT f."venueId", ${utcTs(leidaEn)}, ${enCadaColumna(c => `f."${c}"`)}
+      FROM jsonb_to_recordset(${JSON.stringify(fotos)}::jsonb) AS f("venueId" text, ${enCadaColumna((c, tipo) => `"${c}" ${tipo}`)})
+      JOIN "Venue" v ON v."id" = f."venueId"
+      ORDER BY f."venueId"
+      ON CONFLICT ("venueId") DO UPDATE SET "leidaEn" = EXCLUDED."leidaEn", ${enCadaColumna(c => `"${c}" = EXCLUDED."${c}"`)}
+      WHERE "FotoDelPlan"."leidaEn" < EXCLUDED."leidaEn"`
+  } catch (error) {
+    r.fotosSinGuardar += estados.size + ilegibles.size
+    logger.error('🚨 Conciliador del tier: no se guardó la foto del plan de una página (la siguiente pasada la repite)', {
+      negocios: estados.size + ilegibles.size,
+      error,
+    })
+  }
+}
+
+/**
+ * Compara sin escribir: los negocios cuya copia no es la del plan que manda. Un ilegible del estado común se relee solo preguntando
+ * únicamente qué plan manda (puede fallarle el cobro, o un contrato que todavía no empieza, y eso no decide el tier); el que sigue
+ * incompleto se queda pendiente.
  */
 async function diferenciasDe(
   pagina: { id: string; planTier: PlanTier | null }[],
+  leido: LoteLeido,
   ahora: Date,
   r: ResultadoDelConciliador,
 ): Promise<{ venueId: string; debe: PlanTier }[]> {
-  if (!pagina.length) return []
-  const lote = await resolverLoteCompleto(
-    pagina.map(v => v.id),
-    ahora,
-  )
   const diferencias: { venueId: string; debe: PlanTier }[] = []
   for (const v of pagina) {
-    let plan = legible(lote, v.id) ? lote.planes.get(v.id) : undefined
+    let plan = leido.estados.get(v.id)?.manda
     if (!plan) {
-      const solo = lote.completa ? lote : await resolverLoteCompleto([v.id], ahora)
+      const solo = await resolverLoteCompleto([v.id], ahora)
       if (!legible(solo, v.id)) {
         r.pendientes.push({ venueId: v.id, motivo: 'LECTURA_INCOMPLETA' })
         continue

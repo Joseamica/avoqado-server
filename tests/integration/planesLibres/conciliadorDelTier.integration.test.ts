@@ -369,6 +369,141 @@ describe('ola 10 · el conciliador no repara con un contrato vivo que no puede l
   })
 })
 
+// B4 (P5 T1): la misma pasada deja `FotoDelPlan`, lo que leen las listas y los envíos del equipo de Avoqado.
+describe('B4 P5 · la foto del plan la escribe la pasada', () => {
+  const fotoDelPlan = (venueId: string) => prisma.fotoDelPlan.findUnique({ where: { venueId } })
+  const MINUTO = 60_000
+  const VACIA = {
+    nivel: null,
+    planId: null,
+    nombre: null,
+    condicion: null,
+    yaPago: false,
+    cobroTipo: null,
+    cobroPlanId: null,
+    cobroNombre: null,
+    cobroNivel: null,
+    cobroIntervalo: null,
+    cobroCents: null,
+    cobroEstado: null,
+  }
+  const CORTESIA_BASICO = { ...VACIA, nivel: 'OTRO', planId: 'BASICO_2', nombre: 'Básico', condicion: 'CORTESIA' }
+
+  it('una fila por negocio con la marca, con la hora de la lectura; sin la marca, ninguna; al borrar el negocio se va', async () => {
+    const [vivo, terminado, sinMarca] = [await negocio('vivo'), await negocio('terminado'), await negocio()]
+    const ahora = new Date()
+    await conciliarTiers(ahora)
+    expect(await fotoDelPlan(vivo)).toEqual({ venueId: vivo, leidaEn: ahora, legible: true, ...CORTESIA_BASICO })
+    expect(await fotoDelPlan(terminado)).toEqual({ venueId: terminado, leidaEn: ahora, legible: true, ...VACIA })
+    expect(await fotoDelPlan(sinMarca)).toBeNull()
+
+    await prisma.capabilityGrant.deleteMany({ where: { venueId: vivo } })
+    await prisma.contratoLocal.deleteMany({ where: { venueId: vivo } })
+    await prisma.activityLog.deleteMany({ where: { venueId: vivo } })
+    await prisma.venue.delete({ where: { id: vivo } })
+    expect(await fotoDelPlan(vivo)).toBeNull()
+  })
+
+  it('dos pasadas sin cambios sólo mueven `leidaEn`; al terminar el contrato, la siguiente cambia lo demás', async () => {
+    const venueId = await negocio('vivo')
+    const t0 = new Date()
+    await conciliarTiers(t0)
+    const t1 = new Date(t0.getTime() + 5 * MINUTO)
+    await conciliarTiers(t1)
+    expect(await fotoDelPlan(venueId)).toEqual({ venueId, leidaEn: t1, legible: true, ...CORTESIA_BASICO })
+
+    // Entra a sus 3 días sin que nadie escriba nada: la condición la mueve la fecha.
+    const enGracia = new Date(Date.now() + 6 * DIA)
+    await conciliarTiers(enGracia)
+    expect(await fotoDelPlan(venueId)).toMatchObject({ leidaEn: enGracia, nivel: 'OTRO', condicion: 'POR_RENOVAR' })
+    const despues = new Date(Date.now() + 9 * DIA)
+    await conciliarTiers(despues)
+    expect(await fotoDelPlan(venueId)).toEqual({ venueId, leidaEn: despues, legible: true, ...VACIA })
+  })
+
+  it('una pasada vieja que termina después no pisa a la nueva', async () => {
+    const venueId = await negocio('vivo')
+    const nueva = new Date()
+    await conciliarTiers(nueva)
+    const antes = await fotoDelPlan(venueId)
+    // La vieja decidió hace 3 días, cuando su cortesía todavía no empezaba: la vería sin plan.
+    await conciliarTiers(new Date(nueva.getTime() - 3 * DIA))
+    expect(await fotoDelPlan(venueId)).toEqual(antes)
+    expect(antes).toMatchObject({ leidaEn: nueva, planId: 'BASICO_2' })
+
+    // Y cuatro a la vez (el job y quien la corre antes de mandar algo): ninguna falla y queda la que leyó al último.
+    const horas = [1, 4, 2, 3].map(m => new Date(nueva.getTime() + m * MINUTO))
+    const pasadas = await Promise.all(horas.map(h => conciliarTiers(h)))
+    expect(pasadas.map(p => p.fotosSinGuardar)).toEqual([0, 0, 0, 0])
+    expect(await fotoDelPlan(venueId)).toMatchObject({ leidaEn: horas[1], planId: 'BASICO_2' })
+  })
+
+  it('ilegible: sin fila previa nace ilegible; con una buena la vacía (el plan de ayer no se afirma) y al leerse otra vez regresa', async () => {
+    const [nuevo, conocido] = [await negocio('vivo'), await negocio('vivo')]
+    const versionQueNoExiste = { ofertaNumero: 1_900_000_000 - (Number(stamp.slice(-6)) % 1_000_000) }
+    await prisma.contratoLocal.updateMany({ where: { venueId: nuevo }, data: versionQueNoExiste })
+    const t0 = new Date()
+    await conciliarTiers(t0)
+    expect(await fotoDelPlan(nuevo)).toEqual({ venueId: nuevo, leidaEn: t0, legible: false, ...VACIA })
+    expect(await fotoDelPlan(conocido)).toMatchObject({ legible: true, planId: 'BASICO_2' })
+
+    await prisma.contratoLocal.updateMany({ where: { venueId: conocido }, data: versionQueNoExiste })
+    const t1 = new Date(t0.getTime() + 5 * MINUTO)
+    await conciliarTiers(t1)
+    expect(await fotoDelPlan(conocido)).toEqual({ venueId: conocido, leidaEn: t1, legible: false, ...VACIA })
+
+    await prisma.contratoLocal.updateMany({ where: { venueId: conocido }, data: { ofertaNumero: OFERTA } })
+    const t2 = new Date(t0.getTime() + 10 * MINUTO)
+    await conciliarTiers(t2)
+    expect(await fotoDelPlan(conocido)).toEqual({ venueId: conocido, leidaEn: t2, legible: true, ...CORTESIA_BASICO })
+  })
+
+  it('un contrato FUTURO que no se puede leer deja la foto por confirmar, pero la copia del tier se repara igual que siempre', async () => {
+    const venueId = await negocio('vivo')
+    await prisma.contratoLocal.create({
+      data: {
+        venueId,
+        tipo: 'PREPAGO',
+        ofertaNumero: 1_800_000_000 - (Number(stamp.slice(-6)) % 1_000_000),
+        ...BASICO,
+        startsAt: new Date(Date.now() + 5 * DIA),
+        endsAt: new Date(Date.now() + 35 * DIA),
+      },
+    })
+    await copia(venueId, 'PREMIUM')
+    const r = await conciliarTiers()
+    expect(r.reparados).toContain(venueId)
+    expect(r.pendientes.map(p => p.venueId)).not.toContain(venueId)
+    expect(await tier(venueId)).toBe('GRATIS')
+    expect(await fotoDelPlan(venueId)).toMatchObject({ legible: false, planId: null })
+  })
+
+  it('un negocio borrado a media pasada no deja sin foto a los demás de su página', async () => {
+    const venueId = await negocio('vivo')
+    const espia = jest.spyOn(prisma.venue, 'findMany').mockImplementationOnce((async () => [
+      { id: 'cborrado0000000000000000a', planTier: 'GRATIS' },
+      { id: venueId, planTier: 'GRATIS' },
+    ]) as never)
+    const ahora = new Date()
+    await conciliarTiers(ahora).finally(() => espia.mockRestore())
+    expect(await fotoDelPlan(venueId)).toMatchObject({ leidaEn: ahora, legible: true })
+    expect(await fotoDelPlan('cborrado0000000000000000a')).toBeNull()
+  })
+
+  it('si la foto no se puede guardar, el tier se repara igual, se grita y la pasada lo dice; la siguiente la escribe', async () => {
+    const venueId = await negocio('terminado')
+    await copia(venueId, 'PRO')
+    const espia = jest.spyOn(prisma, '$executeRaw').mockImplementationOnce((() => Promise.reject(new Error('base caída'))) as never)
+    const r = await conciliarTiers().finally(() => espia.mockRestore())
+    expect(await tier(venueId)).toBe('GRATIS')
+    expect(r.fotosSinGuardar).toBeGreaterThan(0)
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('no se guardó la foto del plan'), expect.anything())
+
+    expect((await conciliarTiers()).fotosSinGuardar).toBe(0)
+    expect(await fotoDelPlan(venueId)).toMatchObject({ legible: true, nivel: null })
+  })
+})
+
 describe('ola 9 · regresiones de la Codex b1d r9', () => {
   it('r9 #1: el alta ya no pisa el tier de un negocio con la marca; y si algo lo pisa, el conciliador lo corrige', async () => {
     const venueId = await negocio('terminado')
