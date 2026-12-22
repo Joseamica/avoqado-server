@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
@@ -28,6 +29,31 @@ const fechaDelNegocio = (d: Date, tz: string) => formatInTimeZone(d, tz, "d 'de'
 const dias = (n: number) => `${n} ${n === 1 ? 'día' : 'días'}`
 const zonaDe = async (venueId: string) =>
   (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone || 'America/Mexico_City'
+
+/** El canje que ya hizo esta confirmación, dicho igual que la primera vez; el saldo es el de ahora. */
+async function canjeYaHecho(venueId: string, idempotencyKey: string) {
+  const tx = await prisma.creditTransaction.findUnique({
+    where: { venueId_idempotencyKey: { venueId, idempotencyKey } },
+    select: {
+      id: true,
+      quantity: true,
+      customer: { select: { firstName: true, lastName: true } },
+      creditItemBalance: { select: { remainingQuantity: true, unlimited: true, product: { select: { name: true } } } },
+      creditPackPurchase: { select: { creditPack: { select: { name: true } } } },
+    },
+  })
+  if (!tx) return null
+  const { remainingQuantity, unlimited, product } = tx.creditItemBalance
+  return {
+    customer: `${tx.customer.firstName ?? ''} ${tx.customer.lastName ?? ''}`.trim() || '(sin nombre)',
+    product: product?.name ?? '(servicio)',
+    pack: tx.creditPackPurchase.creditPack?.name ?? '(paquete)',
+    quantity: -tx.quantity,
+    remaining: remainingQuantity,
+    ...(unlimited ? { unlimited: true } : {}),
+    transactionId: tx.id,
+  }
+}
 
 export function registerCreditPackTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
@@ -181,10 +207,27 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         .int()
         .optional()
         .describe(
-          "With confirm:true, the preview's `expectedRemaining`: if the pack no longer has that many (e.g. this same confirmation already went through) nothing happens",
+          "With confirm:true, the preview's `expectedRemaining`: if the pack no longer has that many (someone else used it meanwhile) nothing happens",
+        ),
+      idempotencyKey: z
+        .string()
+        .max(64)
+        .optional()
+        .describe(
+          "With confirm:true, the preview's `idempotencyKey`: repeating the SAME confirmation returns the redemption already made instead of redeeming again. Do not make one up",
         ),
     },
-    async ({ venueId, search, product, quantity: cantidad = 1, reason, confirm, resolvedBalanceId, expectedRemaining }) => {
+    async ({
+      venueId,
+      search,
+      product,
+      quantity: cantidad = 1,
+      reason,
+      confirm,
+      resolvedBalanceId,
+      expectedRemaining,
+      idempotencyKey: llave,
+    }) => {
       const base = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('creditPacks:redeem', venueId) // permiso de MOSTRADOR, espejo de la ruta del POS (no el de catálogo)
       // hz:b32ef103:D1: se confirma el paquete que se VIO. Una vista previa de antes de esta regla no lo trae, y sin él se elegiría otra vez.
@@ -193,6 +236,18 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           ok: false,
           needsInput: true,
           error: 'Esta confirmación es de una vista previa anterior: pide la vista previa otra vez.',
+        })
+      }
+
+      // hz:16b4e757:D3 (Codex r6 #5): se perdió la respuesta y repite la MISMA confirmación. Va antes de buscar saldos: ese canje pudo ser
+      // el último crédito, y contestaría que ya no hay.
+      const hecho = confirm && llave ? await canjeYaHecho(venueId, llave) : null
+      if (hecho) {
+        return text({
+          ok: true,
+          alreadyRedeemed: true,
+          redeemed: hecho,
+          message: 'Este canje ya estaba hecho: no se descontó otra vez.',
         })
       }
 
@@ -302,6 +357,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           requiresConfirmation: true,
           resolvedBalanceId: target.id,
           expectedRemaining: target.remainingQuantity,
+          idempotencyKey: `mcp-${randomUUID()}`,
           preview: {
             customer: name,
             product: productName,
@@ -321,6 +377,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           requiresConfirmation: true,
           resolvedBalanceId: target.id,
           expectedRemaining: target.remainingQuantity,
+          idempotencyKey: `mcp-${randomUUID()}`,
           preview: {
             customer: name,
             product: productName,
@@ -341,7 +398,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
 
       try {
         // service re-validates active/expiry/remaining
-        const tx = await redeemItemManually(venueId, target.id, sv.id, reason, undefined, cantidad, expectedRemaining)
+        const tx = await redeemItemManually(venueId, target.id, sv.id, reason, llave, cantidad, expectedRemaining)
         await auditMcpWrite(scope, {
           action: 'CREDIT_REDEEMED',
           entity: 'CreditItemBalance',

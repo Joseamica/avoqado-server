@@ -188,7 +188,7 @@ export const customerIdParamsSchema = z.object({
   }),
 })
 
-/** hz:16b4e757:D3: cuántos enseñaba la pantalla. Si ya son otros, no se mueve nada (409). El POS, iOS y las versiones viejas no lo mandan. */
+/** hz:16b4e757:D3: cuántos enseñaba la pantalla. Si ya son otros, no se mueve nada (409). Las versiones viejas no lo mandan. */
 const expectedRemaining = z
   .number({ invalid_type_error: 'El saldo que se vio debe ser un número' })
   .int('El saldo que se vio debe ser un número entero')

@@ -44,6 +44,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     customer: { findMany: jest.fn().mockResolvedValue([{ id: 'c1', firstName: 'Ana', lastName: 'P' }]) },
     creditItemBalance: { findMany: (a: unknown) => mockBuscar(a) },
+    creditTransaction: { findUnique: jest.fn().mockResolvedValue(null) },
     staffVenue: { findFirst: jest.fn().mockResolvedValue({ id: 'sv1' }) },
     venue: { findUnique: jest.fn().mockResolvedValue({ timezone: 'America/Mexico_City' }) },
   },
@@ -91,7 +92,9 @@ describe('redeem_credit con el catálogo real: se confirma el paquete que se VIO
     expect(previa).toMatchObject({ requiresConfirmation: true, preview: { pack: 'Paquete A', remaining: 3, after: 0 } })
     expect(previa.confirmationArguments).toMatchObject({ quantity: 3, resolvedBalanceId: 'A', expectedRemaining: 3 })
     expect(await confirma(previa)).toMatchObject({ ok: true, redeemed: { pack: 'Paquete A', quantity: 3 } })
-    expect(mockRedeem.mock.calls).toEqual([[venueId, 'A', 'sv1', undefined, undefined, 3, 3]])
+    // Con la llave de ESTA vista previa: repetirla no hace otro canje (contra Postgres, en llaveDeCanjeYAjuste.http.integration.test.ts).
+    expect(mockRedeem.mock.calls).toEqual([[venueId, 'A', 'sv1', undefined, previa.idempotencyKey, 3, 3]])
+    expect(previa.idempotencyKey).toMatch(/^mcp-[0-9a-f-]{36}$/)
   })
 
   it('🔴 Codex r2 #1: otra persona usó 1 del A antes de confirmar ⇒ no toca el B: dice que no alcanza', async () => {
@@ -109,21 +112,6 @@ describe('redeem_credit con el catálogo real: se confirma el paquete que se VIO
     const r = await confirma(previa)
     expect(r).toEqual({ ok: false, error: 'El paquete que se vio ya no tiene créditos disponibles. Pide otra vista previa.' })
     expect(mockRedeem).not.toHaveBeenCalled()
-  })
-
-  it('🔴 hz:16b4e757:D3: repetir la MISMA confirmación (se perdió la respuesta) no descuenta otra vez', async () => {
-    // Lo que hace el SERVIDOR de verdad con lo que se vio: tests/integration/credit-packs/llaveDeCanjeYAjuste.http.integration.test.ts.
-    mockRedeem.mockImplementation(async (_venue, id, _staff, _razon, _llave, cantidad, visto) => {
-      const saldo = saldos.find(s => s.id === id)!
-      if (visto !== undefined && visto !== saldo.quedan)
-        throw new Error(`Este saldo cambió mientras lo veías: ahora quedan ${saldo.quedan}.`)
-      saldo.quedan -= cantidad
-      return { id: 'txn1' }
-    })
-    const previa = await call({ quantity: 1 })
-    expect(await confirma(previa)).toMatchObject({ ok: true })
-    expect(await confirma(previa)).toEqual({ ok: false, error: 'Este saldo cambió mientras lo veías: ahora quedan 2.' })
-    expect(saldos[0].quedan).toBe(2)
   })
 
   it('cambiar el paquete al confirmar no pasa: pide otra vista previa', async () => {

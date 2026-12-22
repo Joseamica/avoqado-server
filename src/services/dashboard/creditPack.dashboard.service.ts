@@ -9,7 +9,7 @@
  */
 
 import Stripe from 'stripe'
-import { Prisma, CreditPurchaseStatus, CreditTransactionType } from '@prisma/client'
+import { Prisma, CreditPurchaseStatus, CreditTransactionType, type CreditItemBalance } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
@@ -623,22 +623,31 @@ async function estadoDeLaCompraEnTx(tx: Prisma.TransactionClient, purchaseId: st
   return compra?.status
 }
 
+type SaldoVisto = Pick<CreditItemBalance, 'remainingQuantity' | 'originalQuantity' | 'unlimited'>
+
 /**
  * hz:16b4e757:D3: `visto` = cuántos enseñaba la pantalla de quien lo pide. Si el saldo ya es otro (lo movió otra pestaña, otra computadora, la
  * caja o la propia clienta) no se mueve nada y se dice cuántos quedan. Sin `visto` (apps viejas) no se revisa.
  */
-function exigirLoVisto(saldo: { remainingQuantity: number; unlimited: boolean }, visto: number | undefined) {
-  if (visto === undefined || saldo.remainingQuantity === visto) return
-  const quedan = saldo.remainingQuantity === 1 ? 'queda 1' : `quedan ${saldo.remainingQuantity}`
-  const cambio = saldo.unlimited ? 'Este paquete cambió mientras lo veías' : `Este saldo cambió mientras lo veías: ahora ${quedan}`
-  throw new ConflictError(`${cambio}. No se movió nada; revísalo antes de volver a intentarlo.`, 'CREDIT_BALANCE_CHANGED')
+function exigirLoVisto({ remainingQuantity: quedan, originalQuantity, unlimited }: SaldoVisto, visto: number | undefined) {
+  if (visto === undefined || quedan === visto) return
+  let cambio = `Este saldo cambió mientras lo veías: ahora ${quedan === 1 ? 'queda 1' : `quedan ${quedan}`}`
+  if (unlimited) {
+    const usos = originalQuantity - quedan
+    cambio = 'Este paquete cambió mientras lo veías'
+    // En 0 está anulado (devuelto o vencido): ahí la cuenta sería el 99,999 que nunca se enseña.
+    if (quedan > 0) cambio += `: ahora lleva ${usos} ${usos === 1 ? 'uso' : 'usos'}`
+  }
+  throw new ConflictError(`${cambio}. No se movió nada; revísalo antes de volver a intentarlo.`, 'CREDIT_BALANCE_CHANGED', {
+    remaining: quedan,
+  })
 }
 
 /** Lo mismo, ya con el candado del saldo: el que después toma el movimiento. Va primero en la transacción. */
 async function exigirLoVistoEnTx(tx: Prisma.TransactionClient, balanceId: string, visto: number | undefined) {
   if (visto === undefined) return
-  const [saldo] = await tx.$queryRaw<{ remainingQuantity: number; unlimited: boolean }[]>`
-    SELECT "remainingQuantity", "unlimited" FROM "CreditItemBalance" WHERE id = ${balanceId} FOR UPDATE`
+  const [saldo] = await tx.$queryRaw<SaldoVisto[]>`
+    SELECT "remainingQuantity", "originalQuantity", "unlimited" FROM "CreditItemBalance" WHERE id = ${balanceId} FOR UPDATE`
   if (saldo) exigirLoVisto(saldo, visto)
 }
 

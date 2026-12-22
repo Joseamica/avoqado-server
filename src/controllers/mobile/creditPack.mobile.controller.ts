@@ -7,6 +7,7 @@
  */
 
 import { NextFunction, Request, Response } from 'express'
+import { BadRequestError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { getAvailablePacks } from '../../services/dashboard/creditPack.public.service'
 import { redeemItemManually } from '../../services/dashboard/creditPack.dashboard.service'
@@ -107,10 +108,22 @@ export const sellPack = async (req: Request, res: Response, next: NextFunction) 
 export const redeemCredit = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, balanceId } = req.params
-    const { reason } = req.body
+    // hz:16b4e757:D3: cuántos enseñaba la caja; las versiones viejas y iOS no lo mandan. Si llega ilegible no se ignora: sería perder el freno.
+    const { reason, expectedRemaining } = req.body
+    if (expectedRemaining !== undefined && !Number.isInteger(expectedRemaining)) {
+      throw new BadRequestError('El saldo que se vio debe ser un número entero')
+    }
 
     const staffVenueId = await resolveStaffVenueId(venueId, req.authContext?.userId || '')
-    const transaction = await redeemItemManually(venueId, balanceId, staffVenueId, reason, llaveDeLaPeticion(req))
+    const transaction = await redeemItemManually(
+      venueId,
+      balanceId,
+      staffVenueId,
+      reason,
+      llaveDeLaPeticion(req),
+      undefined,
+      expectedRemaining,
+    )
     return res.json({ success: true, transaction })
   } catch (error) {
     next(error)

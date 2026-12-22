@@ -7,6 +7,9 @@
  */
 import { randomUUID } from 'crypto'
 import type { Server } from 'http'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { Prisma } from '@prisma/client'
 import jwt from 'jsonwebtoken'
 import request from 'supertest'
@@ -14,6 +17,9 @@ import request from 'supertest'
 jest.setTimeout(60000)
 
 import app from '@/app'
+import { configureToolCatalog } from '@/mcp/catalog'
+import type { McpScope } from '@/mcp/scope'
+import { registerCreditPackTools } from '@/mcp/tools/creditPacks'
 import { unaSolaVez } from '@/services/credits/llaveDelMovimiento'
 import { redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
 import prisma from '@/utils/prismaClient'
@@ -123,12 +129,12 @@ async function pin() {
   return token
 }
 
-const saldoNuevo = async (quedan: number) =>
+const saldoNuevo = async (quedan: number, customerId = clientaId) =>
   (
     await prisma.creditPackPurchase.create({
       data: {
         venueId,
-        customerId: clientaId,
+        customerId,
         creditPackId: packId,
         amountPaid: new Prisma.Decimal(2000),
         expiresAt: new Date(Date.now() + 30 * 86_400_000),
@@ -383,16 +389,19 @@ describe('«Cantidad a redimir» del panel', () => {
 })
 
 /**
- * hz:16b4e757:D3 (Codex r5): el panel manda cuántos enseñaba su pantalla. Otra pestaña, otra computadora o la caja pudieron mover el saldo sin
- * que ésta se enterara: con el número viejo no se mueve nada, y se contesta cuántos quedan. La llave se mira ANTES: repetir no es tocar otra vez.
+ * hz:16b4e757:D3 (Codex r5 y r6): el panel y el POS mandan cuántos enseñaba su pantalla. Otra pestaña, otra computadora u otra caja pudieron
+ * mover el saldo sin que ésta se enterara: con el número viejo no se mueve nada, y se contesta cuántos quedan. La llave se mira ANTES: repetir
+ * no es tocar otra vez.
  */
 describe('Lo que enseñaba la pantalla (`expectedRemaining`)', () => {
+  const enCaja = (id: string, visto: number, llave = randomUUID()) => mandar(enElPos(id), { expectedRemaining: visto }, { llave })
   const redimir = (id: string, visto: number, llave = randomUUID()) =>
     mandar(enElPanel(id, 'redeem'), { quantity: 1, expectedRemaining: visto }, { llave })
   const ajustar = (id: string, visto: number, quantity: number, llave = randomUUID()) =>
     mandar(enElPanel(id, 'adjust'), { quantity, reason: 'Corrección', expectedRemaining: visto }, { llave })
 
   it.each([
+    ['«Canjear» del POS', enCaja, 4, 'ahora quedan 4'],
     ['«Redimir»', redimir, 4, 'ahora quedan 4'],
     ['«Ajustar» sumando', (id: string, visto: number, llave?: string) => ajustar(id, visto, 2, llave), 7, 'ahora quedan 7'],
     ['«Ajustar» restando', (id: string, visto: number, llave?: string) => ajustar(id, visto, -4, llave), 1, 'ahora queda 1'],
@@ -410,6 +419,8 @@ describe('Lo que enseñaba la pantalla (`expectedRemaining`)', () => {
       expect(pantallaVieja.body.message).toBe(
         `Este saldo cambió mientras lo veías: ${dice}. No se movió nada; revísalo antes de volver a intentarlo.`,
       )
+      // Suelto también: la ventana lo enseña y lo manda en el siguiente toque, aunque la lista ya no traiga esa compra (Codex r6 #3).
+      expect(pantallaVieja.body.details).toEqual({ remaining: deja })
       const repetida = await tocar(id, 5, llave)
       expect(repetida.status).toBe(200)
       expect(repetida.body).toEqual(primera.body)
@@ -463,22 +474,103 @@ describe('Lo que enseñaba la pantalla (`expectedRemaining`)', () => {
     expect(await movimientos(id)).toBe(1)
   })
 
-  it('en un Ilimitado tampoco se repite, y nunca enseña su 99,999', async () => {
+  it('en un Ilimitado tampoco se repite: dice cuántos usos lleva y nunca enseña su 99,999', async () => {
     const id = await saldoNuevo(99_999)
     await prisma.creditItemBalance.update({ where: { id }, data: { unlimited: true, originalQuantity: 99_999 } })
-    expect((await redimir(id, 99_999)).status).toBe(200)
-    const pantallaVieja = await redimir(id, 99_999)
-    expect(pantallaVieja.status).toBe(409)
-    expect(pantallaVieja.body.message).toBe(
-      'Este paquete cambió mientras lo veías. No se movió nada; revísalo antes de volver a intentarlo.',
-    )
-    expect(await movimientos(id)).toBe(1)
+    for (const [visto, usos] of [
+      [99_999, '1 uso'],
+      [99_998, '2 usos'],
+    ] as const) {
+      expect((await redimir(id, visto)).status).toBe(200)
+      const pantallaVieja = await enCaja(id, visto)
+      expect(pantallaVieja.status).toBe(409)
+      expect(pantallaVieja.body.message).toBe(
+        `Este paquete cambió mientras lo veías: ahora lleva ${usos}. No se movió nada; revísalo antes de volver a intentarlo.`,
+      )
+    }
+    expect(await movimientos(id)).toBe(2)
   })
 
   it.each([1.5, '5', null])('un número que no sirve (%p) se rechaza sin mover nada', async expectedRemaining => {
     const id = await saldoNuevo(5)
+    expect((await mandar(enElPos(id), { expectedRemaining })).status).toBe(400)
     expect((await mandar(enElPanel(id, 'redeem'), { quantity: 1, expectedRemaining })).status).toBe(400)
     expect((await mandar(enElPanel(id, 'adjust'), { quantity: 1, reason: 'x', expectedRemaining })).status).toBe(400)
     expect(await movimientos(id)).toBe(0)
+  })
+})
+
+/** hz:16b4e757:D3 (Codex r6 #5): el asistente repite una confirmación cuya respuesta se perdió. Contestaba «No se movió nada», y sí se había hecho. */
+describe('El asistente (`redeem_credit`, con el catálogo real)', () => {
+  let conector: McpServer
+  let asistente: Client
+  const llamar = async (nombre: string, args: object) => {
+    const r = await asistente.callTool({ name: 'redeem_credit', arguments: { venueId, search: nombre, ...args } })
+    return JSON.parse((r.content as Array<{ text: string }>)[0].text)
+  }
+  const confirmar = (nombre: string, previa: { confirmationArguments: object; confirmationToken: string }) =>
+    llamar(nombre, { ...previa.confirmationArguments, confirm: true, confirmationToken: previa.confirmationToken })
+  const clienta = async (firstName: string) => (await prisma.customer.create({ data: { venueId, firstName } })).id
+
+  beforeAll(async () => {
+    const scope = {
+      staffId: gerenteId,
+      activeOrg: orgId,
+      scopes: ['mcp:read', 'mcp:write'],
+      allowedVenueIds: [venueId],
+      perVenueAccess: new Map([[venueId, { corePermissions: ['creditPacks:read', 'creditPacks:redeem'] }]]),
+    } as unknown as McpScope
+    conector = new McpServer({ name: 'creditos', version: '1' })
+    configureToolCatalog(conector, scope)
+    registerCreditPackTools(conector, scope)
+    asistente = new Client({ name: 'repite', version: '1' })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    await Promise.all([conector.connect(a), asistente.connect(b)])
+  })
+  afterAll(async () => {
+    await asistente?.close()
+    await conector?.close()
+  })
+
+  it('repetir la MISMA confirmación contesta el canje que ya se hizo, aunque haya sido el último crédito', async () => {
+    const id = await saldoNuevo(1, await clienta('Lucía'))
+    const previa = await llamar('Lucía', {})
+    const primera = await confirmar('Lucía', previa)
+    expect(primera).toMatchObject({
+      ok: true,
+      redeemed: { customer: 'Lucía', product: 'Yoga', pack: '10 clases', quantity: 1, remaining: 0 },
+    })
+    const repetida = await confirmar('Lucía', previa)
+    expect(repetida).toEqual({
+      ok: true,
+      alreadyRedeemed: true,
+      redeemed: primera.redeemed,
+      message: 'Este canje ya estaba hecho: no se descontó otra vez.',
+    })
+    expect(await quedan(id)).toBe(0)
+    expect(await movimientos(id)).toBe(1)
+  })
+
+  it('cinco a la vez de la misma: un movimiento, y las cinco dicen que sí con el mismo', async () => {
+    const id = await saldoNuevo(5, await clienta('Marta'))
+    const previa = await llamar('Marta', { quantity: 2 })
+    const respuestas = await Promise.all(Array.from({ length: 5 }, () => confirmar('Marta', previa)))
+    expect(respuestas.map(r => r.ok)).toEqual([true, true, true, true, true])
+    expect(new Set(respuestas.map(r => r.redeemed.transactionId)).size).toBe(1)
+    expect(await quedan(id)).toBe(3)
+    expect(await movimientos(id)).toBe(1)
+  })
+
+  it('otra vista previa es otro canje: con la de antes de que cambiara el saldo no se mueve nada; con una nueva, sí', async () => {
+    const id = await saldoNuevo(5, await clienta('Nadia'))
+    const [una, otra] = [await llamar('Nadia', {}), await llamar('Nadia', {})]
+    expect((await confirmar('Nadia', una)).ok).toBe(true)
+    expect(await confirmar('Nadia', otra)).toEqual({
+      ok: false,
+      error: 'Este saldo cambió mientras lo veías: ahora quedan 4. No se movió nada; revísalo antes de volver a intentarlo.',
+    })
+    expect(await movimientos(id)).toBe(1)
+    expect((await confirmar('Nadia', await llamar('Nadia', {}))).ok).toBe(true)
+    expect(await quedan(id)).toBe(3)
   })
 })
