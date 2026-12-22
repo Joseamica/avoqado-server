@@ -258,7 +258,7 @@ async function citaQueYaTieneOtraCuenta(
     select: { reservationId: true, tags: true, items: { select: { externalId: true } } },
   })
   const deshecha = !!mia?.tags?.includes(ETIQUETA_LLEGADA_DESHECHA)
-  const reservationId = mia?.reservationId ?? (deshecha && mia.items.map(i => reservaDeSuMarca(i.externalId)).find(Boolean))
+  const reservationId = mia?.reservationId ?? (deshecha && mia?.items.map(i => reservaDeSuMarca(i.externalId)).find(Boolean))
   if (!reservationId) return null
   const otra = await tx.order.findFirst({
     where: {
