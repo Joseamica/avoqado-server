@@ -40,8 +40,10 @@ import { conciliarAvisosDelMotor } from '../services/tpv/avisoDelMotor'
  *    if still no match).
  * 4. Once per pass, sweep events older than 24h still PENDING → ERROR with
  *    errorReason=ORPHANED. Ops dashboards filter on that.
- * 5. On its own, `conciliarAvisosDelMotor` links the own-engine sales
- *    (hz:4583764e:D3): the only writer of that link, by exact reference.
+ * 5. On its own, `conciliarAvisosDelMotor` handles the own-engine sales
+ *    (hz:4583764e:D3): links each one by exact reference (the only writer of
+ *    that link), opens a money case if nothing explains it after 30 min, and
+ *    closes that case once the payment or the reversal shows up.
  *
  * Pattern matches the existing `AbandonedOrdersCleanupJob` / `tpvHealthMonitorJob`
  * structure used elsewhere in the codebase. Singleton, registered in

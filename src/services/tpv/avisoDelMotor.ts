@@ -594,7 +594,7 @@ async function abrirCasosDelMotor(ahora: Date): Promise<number> {
         WITH ${avisosDelMotorSql(ahora)},
         vencidos AS (
           SELECT a.*,
-            regexp_replace(regexp_replace(COALESCE(a."payload"->>'serialNumber', ''), '^\\s+|\\s+$', '', 'g'), '^AVQD-', '') AS serial
+            regexp_replace(regexp_replace(COALESCE(a."payload"->>'serialNumber', ''), ${PATRON_SQL_TRIM_COMO_JS}, '', 'g'), '^AVQD-', '') AS serial
           FROM avisos a
           WHERE a."createdAt" <= ${utcTs(new Date(ahora.getTime() - ESPERA_DEL_CASO_MS))}
             AND (a.repetido OR (a."pagoId" IS NULL AND NOT a.reversado))
@@ -642,6 +642,28 @@ async function abrirCasosDelMotor(ahora: Date): Promise<number> {
   return abiertos
 }
 
+/** Cierra el caso cuyo aviso ya tiene su pago o su reverso (si constan los dos, gana el pago); el del segundo aviso de un folio, nunca.
+ *  Va en UNA sentencia: si una persona lo está cerrando, espera su fila y Postgres vuelve a evaluar `resolvedAt IS NULL`. */
+async function cerrarCasosDelMotor(ahora: Date): Promise<number> {
+  const cerrados =
+    (await retry(
+      () => prisma.$queryRaw<{ id: string }[]>`
+        WITH ${avisosDelMotorSql(ahora)}
+        UPDATE "MoneyAnomaly" m
+        SET "resolvedAt" = ${utcTs(ahora)}, "resolvedBy" = 'SYSTEM',
+          "resolutionKind" = CASE WHEN a."pagoId" IS NOT NULL THEN 'EXPLICADO' ELSE 'DEVUELTO' END,
+          "resolution" = CASE WHEN a."pagoId" IS NOT NULL THEN 'El pago ya quedó registrado en Avoqado.'
+            ELSE 'Consta el reverso: el cargo se le devolvió al cliente.' END
+        FROM avisos a
+        WHERE m."category" = ${CATEGORIA_BLUMON_HUERFANO} AND m."resolvedAt" IS NULL
+          AND m."stripeEventId" = ${llaveDeBlumonHuerfano('')}::text || a."id"
+          AND m."observedState"->>'repetido' IS DISTINCT FROM 'true' AND (a."pagoId" IS NOT NULL OR a.reversado)
+        RETURNING m."id"`,
+      { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'motor.cerrar' },
+    )) ?? []
+  return cerrados.length
+}
+
 /** Una vuelta de los avisos de venta del motor. Cada paso va en su `try`: uno que truena no detiene a los demás. */
 export async function conciliarAvisosDelMotor(ahora = new Date()): Promise<{ ligados: number; abiertos: number; cerrados: number }> {
   const resultado = { ligados: 0, abiertos: 0, cerrados: 0 }
@@ -654,6 +676,11 @@ export async function conciliarAvisosDelMotor(ahora = new Date()): Promise<{ lig
     resultado.abiertos = await abrirCasosDelMotor(ahora)
   } catch (err) {
     logger.error('❌ [Motor] falló el paso de abrir', { error: err instanceof Error ? err.message : String(err) })
+  }
+  try {
+    resultado.cerrados = await cerrarCasosDelMotor(ahora)
+  } catch (err) {
+    logger.error('❌ [Motor] falló el paso de cerrar', { error: err instanceof Error ? err.message : String(err) })
   }
   return resultado
 }

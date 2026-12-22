@@ -10,8 +10,12 @@
  * A los 30 min, el que no tiene pago ni reverso que lo explique abre UN caso en «Casos de dinero»: cuándo sí y cuándo no, de qué
  * sucursal, el segundo aviso del mismo folio, y que el detector de 24 h ya no toma los del motor.
  *
- * La base la comparten otras suites: cada prueba afirma por su folio o su llave; sólo «dos vueltas a la vez: un solo enlace» mira los
- * totales.
+ * Ese caso se cierra solo cuando llega el pago o consta el reverso, aunque pasen días: nunca el del segundo aviso de un folio, nunca
+ * sobre lo que ya cerró una persona (tampoco si lo cierra en ese instante) y una sola vez con dos vueltas. Un paso que truena no
+ * detiene a los otros dos.
+ *
+ * La base la comparten otras suites: cada prueba afirma por su folio o su llave; sólo «dos vueltas a la vez: un solo enlace», «dos
+ * vueltas a la vez: un cierre» y «una persona cierra al mismo tiempo» miran los totales.
  *
  * Correr (base desechable): TEST_DATABASE_URL=… npx jest --selectProjects=integration --runInBand \
  *   --testPathPattern conciliarAvisosDelMotor.integration --detectOpenHandles=false --ci
@@ -30,6 +34,7 @@ import {
   CATEGORIA_BLUMON_HUERFANO,
   llaveDeBlumonHuerfano,
 } from '@/services/moneyCases/casosDelVigilante'
+import { closeMoneyCase } from '@/services/superadmin/moneyCases.service'
 import { BlumonWebhookReconciliationJob } from '@/jobs/blumon-webhook-reconciliation.job'
 import { aparcarLaSiguienteTransaccion, aTiempo, enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 import { exigirBaseDesechable } from './webhookCheckpoint.fixture'
@@ -550,8 +555,8 @@ describe('a los 30 min, el aprobado que nada explica abre UN caso de dinero', ()
   })
 
   it('la afiliación puesta sólo en la terminal: la pista es la sucursal de esa terminal', async () => {
-    // El serial, con el prefijo y los espacios que el receptor también quita.
-    const aviso = await f.avisoDeVenta({ reference: f.folio(), haceMs: 31 * MIN, serial: `\tAVQD-${v.serial} ` })
+    // El serial, con el prefijo y los espacios que el receptor también quita (el BOM lo quita `trim()` y no el `\s` de Postgres).
+    const aviso = await f.avisoDeVenta({ reference: f.folio(), haceMs: 31 * MIN, serial: `\ufeff\tAVQD-${v.serial} ` })
 
     await vuelta()
 
@@ -673,6 +678,313 @@ describe('a los 30 min, el aprobado que nada explica abre UN caso de dinero', ()
 
     expect(await caso(delMotor.id)).toBeNull()
     expect(await caso(delSdk.id)).not.toBeNull()
+  })
+})
+
+describe('el caso se cierra solo cuando llega el pago o consta el reverso, sin pisar a una persona', () => {
+  const ABIERTO = { resolvedAt: null, resolvedBy: null }
+  const CON_PAGO = {
+    resolvedAt: expect.any(Date),
+    resolvedBy: 'SYSTEM',
+    resolutionKind: 'EXPLICADO',
+    resolution: 'El pago ya quedó registrado en Avoqado.',
+  }
+  const CON_REVERSO = {
+    resolvedAt: expect.any(Date),
+    resolvedBy: 'SYSTEM',
+    resolutionKind: 'DEVUELTO',
+    resolution: 'Consta el reverso: el cargo se le devolvió al cliente.',
+  }
+  /** La sentencia que cierra, en `pg_stat_activity`: de las tres consultas de la vuelta sólo ella espera una fila. No se busca por
+   *  «MoneyAnomaly» porque sale después de los 1,024 caracteres que Postgres guarda de cada consulta. */
+  const LA_QUE_CIERRA = /WITH avisos AS/
+  /** Un aviso de hace 31 min (operación 7001) con su caso ya abierto. */
+  const conCaso = async () => {
+    const folio = f.folio()
+    const { id } = await f.avisoDeVenta({ reference: folio, haceMs: 31 * MIN, operationNumber: 7001 })
+    await vuelta()
+    expect(await caso(id)).toMatchObject(ABIERTO)
+    return { folio, id }
+  }
+  /** Una persona cierra ese caso en «Casos de dinero». */
+  const cierraLaPersona = async (avisoId: string) =>
+    closeMoneyCase({
+      id: (await caso(avisoId))!.id,
+      tipo: 'DEVUELTO',
+      texto: 'Se devolvió desde el portal de Blumon',
+      montoVisto: '20.00',
+      staffId: f.duenoId,
+    })
+
+  it('el pago llega 3 días después', async () => {
+    const folio = f.folio()
+    const aviso = await f.avisoDeVenta({ reference: folio, haceMs: 3 * DIA })
+    await enError(aviso.id, 'ORPHANED')
+    await vuelta()
+    expect(await caso(aviso.id)).toMatchObject(ABIERTO)
+    const pago = await f.pago(folio)
+    const ahora = new Date()
+
+    await conciliarAvisosDelMotor(ahora)
+
+    expect(await enlace(aviso.id)).toEqual(ligadoA(pago.id))
+    const cerrado = await caso(aviso.id)
+    expect(cerrado).toMatchObject({ ...CON_PAGO, resolvedAt: ahora })
+
+    await vuelta()
+
+    expect(await caso(aviso.id)).toEqual(cerrado)
+  })
+
+  it('el pago de otra operación no lo cierra', async () => {
+    const { folio, id } = await conCaso()
+    const ajeno = await f.pago(folio, { operacion: 7002 })
+
+    await vuelta()
+    await vuelta()
+
+    expect(await caso(id)).toMatchObject(ABIERTO)
+    expect((await enlace(id)).paymentId).toBeNull()
+
+    await prisma.payment.delete({ where: { id: ajeno.id } })
+    const suyo = await f.pago(folio, { operacion: 7001 })
+    await vuelta()
+
+    expect(await enlace(id)).toEqual(ligadoA(suyo.id))
+    expect(await caso(id)).toMatchObject(CON_PAGO)
+  })
+
+  it.each<[string, (folio: string) => Promise<unknown>]>([
+    ['el que reporta la terminal', folio => f.reporte(folio, { descripcion: 'REVERSADA' })],
+    ['el de Blumon de esa operación', folio => f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7001 })],
+  ])('el reverso llega después: %s', async (_, llega) => {
+    const { folio, id } = await conCaso()
+    await llega(folio)
+
+    await vuelta()
+
+    expect(await caso(id)).toMatchObject(CON_REVERSO)
+  })
+
+  it('un 10 sólo lo cierra su reverso', async () => {
+    const folio = f.folio()
+    const { id } = await f.webhook({ reference: folio, codeResponse: '10', operationNumber: 7001 }, 31 * MIN)
+    await vuelta()
+    await f.pago(folio)
+
+    await vuelta()
+
+    expect(await caso(id)).toMatchObject(ABIERTO)
+
+    await f.reporte(folio, { descripcion: 'REVERSADA' })
+    await vuelta()
+
+    expect(await caso(id)).toMatchObject(CON_REVERSO)
+  })
+
+  it('r3-6: dos operaciones y un solo reverso: el primero se cierra y el segundo queda para una persona', async () => {
+    const folio = f.folio()
+    const primero = await f.avisoDeVenta({ reference: folio, haceMs: 40 * MIN, operationNumber: 7001 })
+    await vuelta()
+    await f.reporte(folio, { descripcion: 'REVERSADA' })
+    await vuelta()
+    const segundo = await f.avisoDeVenta({ reference: folio, haceMs: 31 * MIN, operationNumber: 7002 })
+    await f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7002 })
+
+    await vuelta()
+    await vuelta()
+
+    expect(await caso(primero.id)).toMatchObject(CON_REVERSO)
+    expect(await caso(segundo.id)).toMatchObject({
+      ...ABIERTO,
+      expectedState: {
+        motivo: expect.stringContaining('Blumon aprobó dos veces el mismo folio: revisa las dos (operaciones 7001 y 7002)'),
+      },
+    })
+  })
+
+  it('el segundo aviso sigue siendo de una persona cuando el primero ya cumplió 31 días', async () => {
+    const normal = await conCaso()
+    const folio = f.folio()
+    await f.avisoDeVenta({ reference: folio, haceMs: 30 * DIA + 23 * HORA, operationNumber: 7001 })
+    const segundo = await f.avisoDeVenta({ reference: folio, haceMs: 31 * MIN, operationNumber: 7002 })
+    await f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7002 })
+    const deUnaPersona = { ...ABIERTO, observedState: { repetido: true } }
+
+    await conciliarAvisosDelMotor()
+    expect(await caso(segundo.id)).toMatchObject(deUnaPersona)
+
+    // Dos horas después la vuelta ya no lee el primero: que éste era el segundo sólo lo recuerda su caso.
+    await f.reporte(normal.folio, { descripcion: 'REVERSADA' })
+    await conciliarAvisosDelMotor(new Date(Date.now() + 2 * HORA))
+
+    expect(await caso(segundo.id)).toMatchObject(deUnaPersona)
+    expect(await caso(normal.id)).toMatchObject(CON_REVERSO) // esa misma vuelta sí cerró el que le tocaba
+  })
+
+  it('r1-5: cerrado a mano y el pago llega después: se liga, y el caso queda como lo dejó la persona', async () => {
+    const { folio, id } = await conCaso()
+    await cierraLaPersona(id)
+    const comoLoDejo = await caso(id)
+    expect(comoLoDejo).toMatchObject({ resolvedAt: expect.any(Date), resolvedBy: f.duenoId, resolutionKind: 'DEVUELTO' })
+    const pago = await f.pago(folio)
+
+    await vuelta()
+
+    expect(await enlace(id)).toEqual(ligadoA(pago.id))
+    expect(await caso(id)).toEqual(comoLoDejo)
+  })
+
+  it('una persona cierra al mismo tiempo: la vuelta espera su fila y queda lo de la persona', async () => {
+    await vaciar()
+    const { folio, id } = await conCaso()
+    await f.reporte(folio, { descripcion: 'REVERSADA' })
+    const abierto = (await caso(id))!
+    const deLaPersona = {
+      resolvedAt: new Date(),
+      resolvedBy: f.duenoId,
+      resolutionKind: 'EXPLICADO',
+      resolution: 'Lo revisé en el portal de Blumon',
+    }
+    const aparcada = aparcarLaSiguienteTransaccion(prisma)
+    try {
+      const cerrando = enEspera(prisma.$transaction(tx => tx.moneyAnomaly.update({ where: { id: abierto.id }, data: deLaPersona })))
+      const pid = await aTiempo(aparcada.pid, 10_000, 'la persona no llegó a escribir su cierre')
+      const laVuelta = enEspera(conciliarAvisosDelMotor())
+
+      // La vuelta ya eligió el caso (lo ve abierto) y espera la fila que tiene la persona, aún sin commit: el cruce se COMPRUEBA.
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: LA_QUE_CIERRA })).not.toBeNull()
+      aparcada.soltar()
+      await cerrando
+
+      expect(await laVuelta).toMatchObject({ cerrados: 0 })
+      expect(await caso(id)).toEqual({ ...abierto, ...deLaPersona })
+    } finally {
+      aparcada.soltar()
+      aparcada.restaurar()
+    }
+  })
+
+  it('una persona cierra al mismo tiempo: si el sistema llegó primero, a ella se le dice', async () => {
+    const { folio, id } = await conCaso()
+    await f.reporte(folio, { descripcion: 'REVERSADA' })
+    await vuelta()
+
+    await expect(cierraLaPersona(id)).rejects.toThrow(/Este caso ya lo cerró El sistema/)
+
+    expect(await caso(id)).toMatchObject(CON_REVERSO)
+  })
+
+  it('dos vueltas a la vez: un cierre', async () => {
+    await vaciar()
+    const { folio, id } = await conCaso()
+    await f.pago(folio)
+    const { id: casoId } = (await caso(id))!
+    const aparcada = aparcarLaSiguienteTransaccion(prisma)
+    try {
+      // Alguien tiene la fila del caso hasta que las DOS vueltas la eligieron: a la segunda la detiene `resolvedAt IS NULL`, no la suerte.
+      const ajena = enEspera(prisma.$transaction(tx => tx.$queryRaw`SELECT "id" FROM "MoneyAnomaly" WHERE "id" = ${casoId} FOR UPDATE`))
+      const pid = await aTiempo(aparcada.pid, 10_000, 'nadie tomó la fila del caso')
+      const vueltas = enEspera(Promise.all([conciliarAvisosDelMotor(), conciliarAvisosDelMotor()]))
+      const primera = await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: LA_QUE_CIERRA })
+      expect(primera).not.toBeNull()
+      const segunda = { bloqueadoPor: [pid, primera!.pid], excepto: [primera!.pid], consulta: LA_QUE_CIERRA }
+      expect(await esperarBloqueado(prisma, segunda)).not.toBeNull()
+      aparcada.soltar()
+      await ajena
+      const totales = await vueltas
+
+      expect(totales.map(t => t.cerrados).sort()).toEqual([0, 1])
+      expect(totales.map(t => t.ligados).sort()).toEqual([0, 1])
+      expect(await caso(id)).toMatchObject(CON_PAGO)
+    } finally {
+      aparcada.soltar()
+      aparcada.restaurar()
+    }
+  })
+
+  it('el pago entra mientras se abre el caso: nace y se cierra en la misma vuelta, y la siguiente lo liga', async () => {
+    const folio = f.folio()
+    const aviso = await f.avisoDeVenta({ reference: folio, haceMs: 31 * MIN })
+    let pago: { id: string } | undefined
+    const real = prisma.moneyAnomaly.createMany.bind(prisma.moneyAnomaly) as (a: unknown) => Promise<unknown>
+    const espia = jest.spyOn(prisma.moneyAnomaly, 'createMany').mockImplementation((async (a: { data: { stripeEventId: string }[] }) => {
+      if (!pago && a.data[0].stripeEventId === llaveDeBlumonHuerfano(aviso.id)) pago = await f.pago(folio)
+      return real(a)
+    }) as never)
+    try {
+      await vuelta()
+    } finally {
+      espia.mockRestore()
+    }
+
+    expect(await casos(aviso.id)).toBe(1)
+    expect(await caso(aviso.id)).toMatchObject(CON_PAGO)
+    expect(await enlace(aviso.id)).toEqual(SIN_LIGAR)
+
+    await vuelta()
+
+    expect(await enlace(aviso.id)).toEqual(ligadoA(pago!.id))
+  })
+
+  it.each([
+    ['ligar', 'abrir y cerrar', /a\."pagoId" FROM avisos a/],
+    ['abrir', 'ligar y cerrar', /vencidos AS \(/],
+    ['cerrar', 'ligar y abrir', /UPDATE "MoneyAnomaly"/],
+  ])('si %s truena, %s siguen', async (paso, _, suConsulta) => {
+    const conPago = await conCaso()
+    const pago = await f.pago(conPago.folio)
+    const sinPago = await f.avisoDeVenta({ reference: f.folio(), haceMs: 31 * MIN })
+    // Truena la consulta con que el paso elige a sus candidatos: lo que falla en un solo aviso ya lo atrapa su propio `try`. El cliente
+    // de una transacción pasa por este mismo espía: con su `this`, el sello del pago sigue dentro de la suya.
+    const real = prisma.$queryRaw as unknown as (...a: unknown[]) => Promise<unknown>
+    const espia = jest.spyOn(prisma, '$queryRaw').mockImplementation(function (this: unknown, ...a: unknown[]) {
+      return suConsulta.test((a[0] as string[]).join('?')) ? Promise.reject(new Error('caída a propósito')) : real.apply(this, a)
+    } as never)
+    try {
+      await conciliarAvisosDelMotor()
+    } finally {
+      espia.mockRestore()
+    }
+
+    expect(logger.error).toHaveBeenCalledWith(`❌ [Motor] falló el paso de ${paso}`, { error: 'caída a propósito' })
+    expect(await enlace(conPago.id)).toEqual(paso === 'ligar' ? SIN_LIGAR : ligadoA(pago.id))
+    expect(await casos(sinPago.id)).toBe(paso === 'abrir' ? 0 : 1)
+    expect(await caso(conPago.id)).toMatchObject(paso === 'cerrar' ? ABIERTO : CON_PAGO)
+
+    await vuelta()
+
+    expect(await enlace(conPago.id)).toEqual(ligadoA(pago.id))
+    expect(await caso(sinPago.id)).toMatchObject(ABIERTO)
+    expect(await caso(conPago.id)).toMatchObject(CON_PAGO)
+  })
+
+  it('pago y reverso a la vez, antes de los 30 min: no hay caso', async () => {
+    const folio = f.folio()
+    const aviso = await f.avisoDeVenta({ reference: folio, haceMs: 29 * MIN })
+    await f.pago(folio)
+    await f.reporte(folio, { descripcion: 'REVERSADA' })
+    await vuelta()
+    await mover(aviso.id, 31 * MIN)
+
+    await vuelta()
+
+    expect(await casos(aviso.id)).toBe(0)
+  })
+
+  it('pago y reverso a la vez, con el caso ya abierto: lo cierra el pago, una sola vez', async () => {
+    const { folio, id } = await conCaso()
+    await f.pago(folio)
+    await f.reporte(folio, { descripcion: 'REVERSADA' })
+
+    await vuelta()
+
+    const cerrado = await caso(id)
+    expect(cerrado).toMatchObject(CON_PAGO)
+
+    await vuelta()
+
+    expect(await caso(id)).toEqual(cerrado)
   })
 })
 
