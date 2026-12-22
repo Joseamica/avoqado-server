@@ -297,9 +297,14 @@ describe('hz:c222f6db:D2 · cambiar el vencimiento de un paquete ya comprado', (
     expect(await bitacora(c.id)).toHaveLength(2)
   })
 
-  it.each(['Serializable', 'ReadCommitted'] as const)(
-    'una reserva a la vez (%s) se ve en el aviso o se rechaza por la fecha nueva, nunca ninguna de las dos',
-    async isolationLevel => {
+  it.each([
+    ['Serializable', 'ya se estaba pagando'],
+    ['Serializable', 'se paga después del cambio'],
+    ['ReadCommitted', 'ya se estaba pagando'],
+    ['ReadCommitted', 'se paga después del cambio'],
+  ] as const)(
+    'una reserva a la vez (%s, %s) se ve en el aviso o se rechaza por la fecha nueva, nunca ninguna de las dos',
+    async (isolationLevel, orden) => {
       const c = await compra()
       const startsAt = enDias(40)
       n += 1
@@ -322,16 +327,19 @@ describe('hz:c222f6db:D2 · cambiar el vencimiento de un paquete ya comprado', (
           async tx => {
             // La foto de la reserva es de ANTES del cambio.
             await tx.creditPackPurchase.findUniqueOrThrow({ where: { id: c.id } })
+            const pagar = () =>
+              redeemCreditsForReservation(tx, {
+                venueId,
+                reservationId: r.id,
+                confirmationCode: r.id,
+                balanceIds: [c.balanceId],
+                creditsPerBalance: 1,
+                customerId: clientaId,
+              })
+            if (orden === 'ya se estaba pagando') await pagar()
             cambio = cambiar(c).then(x => x)
             await new Promise(listo => setTimeout(listo, 700))
-            await redeemCreditsForReservation(tx, {
-              venueId,
-              reservationId: r.id,
-              confirmationCode: r.id,
-              balanceIds: [c.balanceId],
-              creditsPerBalance: 1,
-              customerId: clientaId,
-            })
+            if (orden === 'se paga después del cambio') await pagar()
           },
           { isolationLevel, timeout: 30_000 },
         )
@@ -341,7 +349,7 @@ describe('hz:c222f6db:D2 · cambiar el vencimiento de un paquete ya comprado', (
         )
       const respuesta = await cambio!
       expect(respuesta.status).toBe(200)
-      expect([canje, respuesta.body.reservationsAfter]).toEqual(canje === 'reservada' ? ['reservada', 1] : ['rechazada', 0])
+      expect([canje, respuesta.body.reservationsAfter]).toEqual(orden === 'ya se estaba pagando' ? ['reservada', 1] : ['rechazada', 0])
     },
   )
 

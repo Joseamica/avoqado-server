@@ -2,7 +2,7 @@ import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError
 import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { usosVivos } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
-import { withSerializableRetry } from '@/utils/serializableRetry'
+import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { addCivilDays, firstInstantOfDay, venueDayKey } from '@/utils/venueDateKeys'
 
 /** Un año mal tecleado («2207») no deja un paquete eterno. */
@@ -26,8 +26,8 @@ export type CambioDeVencimiento = {
  * Repetir la petición con la fecha ya puesta contesta lo que quedó, sin otro renglón en la bitácora; y una vieja, que llega cuando la compra
  * ya cambió, se rechaza aunque la fecha haya vuelto a ser la que vio (`updatedAt` sólo avanza). Por eso no necesita llave.
  *
- * SERIALIZABLE y con los candados del canje (saldos y después la compra): una reserva a la vez se ve en la cuenta o se rechaza por la fecha
- * nueva, nunca ninguna de las dos.
+ * Con los candados del canje (saldos y después la compra): una reserva que se está pagando a la vez se ve en la cuenta o se rechaza por la
+ * fecha nueva, nunca ninguna de las dos.
  */
 export async function cambiarVencimiento(
   venueId: string,
@@ -36,7 +36,7 @@ export async function cambiarVencimiento(
   staffId: string,
   procedencia: Record<string, string> = {},
 ) {
-  return withSerializableRetry(
+  return withDeadlockRetry(
     async tx => {
       const saldos = await tx.creditItemBalance.findMany({
         where: { creditPackPurchase: { id: purchaseId, venueId } },
@@ -113,6 +113,6 @@ export async function cambiarVencimiento(
       })
       return { id: purchaseId, expiresAt, daysFromFirstClass: null, updatedAt, reservationsAfter }
     },
-    { reintentarInterbloqueo: true, etiqueta: 'cambiarVencimiento' },
+    { etiqueta: 'cambiarVencimiento' },
   )
 }
