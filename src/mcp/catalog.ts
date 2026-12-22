@@ -288,6 +288,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   list_staff: 'read',
   list_suppliers: 'read',
   list_tender_types: 'read',
+  list_unprinted_kitchen_tickets: 'read',
   list_waitlist: 'read',
   list_waste_reports: 'read',
   log_waste: 'write',

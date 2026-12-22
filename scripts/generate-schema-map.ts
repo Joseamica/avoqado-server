@@ -375,6 +375,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   KdsOrderItem: 'Orders, KDS & Cash',
   Printer: 'Orders, KDS & Cash',
   PrintGateway: 'Orders, KDS & Cash',
+  KitchenPendingReport: 'Orders, KDS & Cash',
   PrintStation: 'Orders, KDS & Cash',
   ReceiptLayout: 'Orders, KDS & Cash',
   PrintJob: 'Orders, KDS & Cash',

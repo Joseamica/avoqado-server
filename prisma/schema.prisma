@@ -684,6 +684,7 @@ model Venue {
   printGateway  PrintGateway?
   printStations PrintStation[]
   printJobs     PrintJob[]
+  kitchenPendingReports KitchenPendingReport[]
 
   // ==========================================
   // Vales por área (AREA_TICKETS) — vales independientes + consolidación en caja
@@ -18818,6 +18819,24 @@ model PrintGateway {
   updatedAt DateTime @updatedAt
 
   @@index([venueId])
+}
+
+/// Las comandas de cocina que UN aparato todavía debe, tal como están ahora en su libreta (hz:ffa5d034:D3). Cada reporte trae la lista
+/// COMPLETA y reemplaza a la anterior; `rev` rechaza una vieja que llega tarde. Una lista vacía conserva la fila por eso mismo.
+model KitchenPendingReport {
+  id       String   @id @default(cuid())
+  venueId  String
+  venue    Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  deviceId String   @db.VarChar(128) // = Terminal.deviceUid; lo dice el aparato, sin FK
+  rev      BigInt
+  total    Int // comandas que faltan, aunque `stations` venga recortada
+  stations Json // [{ station, total, failedAt, cause, tickets: [{ orderNumber, place, failedAt, items }] }]
+
+  reportedAt DateTime // reloj del SERVIDOR
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([venueId, deviceId])
 }
 
 model PrintStation {
