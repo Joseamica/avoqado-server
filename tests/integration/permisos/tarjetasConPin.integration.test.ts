@@ -224,6 +224,11 @@ describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente 
   const ventasCon = (idempotencyKey: string) => prisma.order.count({ where: { venueId, externalId: `giftcard:${idempotencyKey}` } })
   const reveladas = (ids: string[]) =>
     prisma.activityLog.count({ where: { venueId, action: 'GIFT_CARD_CODE_REVEALED', entityId: { in: ids } } })
+  /** Lo que guardó cada una de esas salidas del código. */
+  const datosDeReveladas = async (ids: string[]) => {
+    const where = { venueId, action: 'GIFT_CARD_CODE_REVEALED', entityId: { in: ids } }
+    return (await prisma.activityLog.findMany({ where, select: { data: true } })).map(f => f.data)
+  }
 
   it('vende con el PIN atado: 201, PIN gastado y bitácora con autorizadoPor', async () => {
     const k = randomUUID()
@@ -266,8 +271,19 @@ describe('Permisos 4e-3 · «Vender» tarjetas de regalo con el PIN del gerente 
     expect((await delPin(token)).consumedAt!.getTime()).toBe(gastado.getTime())
     expect(await enLaBase(venueId, VENDIDA, primera.body.data.orderId)).toHaveLength(1)
     expect(await ventasCon(k)).toBe(1)
-    // El reenvío sí entrega los códigos: una salida por sobre.
-    expect(await reveladas(ids)).toBe(2)
+    // El reenvío sí entrega los códigos, y por el PIN: una salida por sobre, con el gerente que la autorizó.
+    const salida = { motivo: 'REPLAY', idempotencyKey: k, overrideAuthorizedBy: gerenteSV }
+    expect(await datosDeReveladas(ids)).toEqual([salida, salida])
+  })
+
+  it('reenvío sin PIN de quien sí puede vender: su salida del código queda como hoy, sin gerente', async () => {
+    const k = randomUUID()
+    const primera = await vender(conVender, cuerpo(k))
+    expect(primera.status).toBe(201)
+
+    expect((await vender(conVender, cuerpo(k))).status).toBe(200)
+    const salida = { motivo: 'REPLAY', idempotencyKey: k }
+    expect(await datosDeReveladas(primera.body.data.sobres.map((s: any) => s.id))).toEqual([salida, salida])
   })
 
   it('reenvío con un PIN válido que no se gastó en esa venta: 200 con el folio y codigoOculto en todos los sobres', async () => {

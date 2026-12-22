@@ -110,6 +110,7 @@ describe('queryVenueActivityLogs · personas (quién autorizó)', () => {
       { motivo: 'PRINT', overrideAuthorizedBy: id('d') },
       { permission: 'orders:comp', authorizedByStaffVenueId: id('e') },
       { autorizadoPorStaffVenueId: id('f'), autorizadoPor: 'Gerente F' },
+      { autorizoStaffVenueId: id('h'), otraVez: false },
     ]
     const result = await leer(data, {
       [id('a')]: ['Gerente', 'A'],
@@ -117,6 +118,7 @@ describe('queryVenueActivityLogs · personas (quién autorizó)', () => {
       [id('d')]: ['Gerente', 'D'],
       [id('e')]: ['Gerente', 'E'],
       [id('f')]: ['Gerente', 'F'],
+      [id('h')]: ['Gerente', 'H'],
     })
 
     expect(result.personas).toEqual({
@@ -125,6 +127,7 @@ describe('queryVenueActivityLogs · personas (quién autorizó)', () => {
       [id('d')]: 'Gerente D',
       [id('e')]: 'Gerente E',
       [id('f')]: 'Gerente F',
+      [id('h')]: 'Gerente H',
     })
     expect(result.logs.map(l => l.data)).toEqual(data)
   })

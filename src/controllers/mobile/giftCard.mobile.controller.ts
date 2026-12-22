@@ -77,6 +77,8 @@ export async function createOrder(req: Request, res: Response) {
     // Q36 + Q102: el reenvío que entrega el código (o la liga) de un sobre es una salida del secreto, esté como esté el sobre
     // (M1 de S4: un BLOCKED o un PENDING de hoy también lo trae). Lo decide lo que se devuelve, no el estado. Su renglón se guarda
     // ANTES de responder; si no, 503 y la venta no se responde (la app reintenta con la misma llave). La creación no escribe aquí.
+    // Permisos 4e-3 (hz:1c2e2347:D7): si salen por el PIN del gerente, el renglón también lo dice, como en `reveal`.
+    const gerente = autorizoElGerente(req)
     const salidas = data.sobres
       .filter(s => s.codigo !== null || s.pageToken !== null)
       .map(s => ({
@@ -85,7 +87,11 @@ export async function createOrder(req: Request, res: Response) {
         action: 'GIFT_CARD_CODE_REVEALED' as const,
         entity: 'GiftCard' as const,
         entityId: s.id,
-        data: { motivo: 'REPLAY', idempotencyKey: req.body.idempotencyKey },
+        data: {
+          motivo: 'REPLAY',
+          idempotencyKey: req.body.idempotencyKey,
+          ...(gerente ? { overrideAuthorizedBy: gerente } : {}),
+        },
         ...origenDe(req),
       }))
     try {

@@ -39,13 +39,14 @@ export function redactSensitive(value: unknown): unknown {
   return value
 }
 
-/** Permisos 4e-3 (hz:1c2e2347:D7): donde la bitácora guarda la membresía (`StaffVenue.id`) de quien autorizó con su PIN. */
+/** Permisos 4e-3 (hz:1c2e2347:D7): donde la bitácora guarda la membresía (`StaffVenue.id`) de quien autorizó, con su PIN o su sesión. */
 export const LLAVES_CON_MEMBRESIA = [
   'autorizadoPor',
   'aprobadoPor',
   'overrideAuthorizedBy',
   'authorizedByStaffVenueId',
   'autorizadoPorStaffVenueId',
+  'autorizoStaffVenueId',
 ] as const
 
 /** Sólo un cuid: el corte de turno de la TPV guarda el NOMBRE en `autorizadoPor`, y ése ya se lee solo. */
