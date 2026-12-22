@@ -1,12 +1,12 @@
 import { ConflictError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
-import { cierreDelGuardado } from './alLlegar/guardado.service'
+import { enQueVa } from './alLlegar/guardado.service'
 import { borradorResuelto } from './card/draft.service'
 import { TX_OPTIONS, decisionDePrecio, guardarDecisionDePrecio, lockKey } from './order.service'
 
 /**
  * hz:16b4e757:D4: cómo terminó un pedido cuya respuesta se perdió. `CERRADO`: no se creó (o su página de pago nunca salió: nadie la pudo pagar)
- * y con esa llave ya nunca se crea. `EXISTE`: su seguimiento y en qué va (un guardado, sólo si ya se canceló); con tarjeta sin pagar, también su
+ * y con esa llave ya nunca se crea. `EXISTE`: su seguimiento y en qué va (un guardado, sólo si ya llegó o terminó); con tarjeta sin pagar, también su
  * página de pago (vacía si ya no se puede pagar ahí).
  */
 export type DesenlaceDeLaLlave =
@@ -29,13 +29,16 @@ export async function resolverLlave(venueId: string, idempotencyKey: string, now
       select: { orderNumber: true, onlineOrder: { select: { trackingToken: true, status: true } } },
     })
     if (cuenta?.onlineOrder) return { ...cuenta.onlineOrder, orderNumber: cuenta.orderNumber }
-    const guardado = await tx.onlineOrderGuardado.findUnique({ where: llave, select: { trackingToken: true, folio: true, status: true } })
+    const guardado = await tx.onlineOrderGuardado.findUnique({
+      where: llave,
+      select: { trackingToken: true, folio: true, status: true, valeHasta: true },
+    })
     if (guardado)
       return {
         trackingToken: guardado.trackingToken,
         orderNumber: guardado.folio,
         guardado: true as const,
-        ...cierreDelGuardado(guardado.status),
+        ...(await enQueVa(tx, guardado, now)),
       }
     const borrador = await tx.onlineOrderCharge.findUnique({ where: llave })
     if (borrador) return { borrador }

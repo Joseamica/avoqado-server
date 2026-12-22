@@ -12,6 +12,7 @@ import * as ctrl from '@/controllers/public/onlineOrdering.public.controller'
 import { validateRequest } from '@/middlewares/validation'
 import { createOrderSchema } from '@/schemas/public/onlineOrdering.schema'
 import { createOnlineOrder } from '@/services/online-ordering/order.service'
+import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
 import { createCardOnlineDraft } from '@/services/online-ordering/card/draft.service'
 import { clearPublicMenuCache } from '@/services/online-ordering/menu.service'
 import { StripeConnectProvider } from '@/services/payments/providers/stripe-connect.provider'
@@ -320,6 +321,30 @@ describe('resolver una llave: ¿cómo terminó este pedido? (integration, real D
         expect((await resolver(key)).body.data).toMatchObject({ estado: 'EXISTE', guardado: true, status: dice })
         expect((await alLlegar(key)).body.data).toMatchObject({ replay: true, status: dice })
       }
+    })
+
+    it('el guardado que venció, y el que ya llegó y luego se canceló, también dicen que terminaron; esperando o recién llegado, no', async () => {
+      const guardar = async () => {
+        const key = llave()
+        const { trackingToken } = (await alLlegar(key)).body.data
+        const { id } = await prisma.onlineOrderGuardado.findUniqueOrThrow({ where: { trackingToken }, select: { id: true } })
+        return { key, trackingToken, id }
+      }
+      const vencido = await guardar()
+      await prisma.onlineOrderGuardado.update({ where: { id: vencido.id }, data: { valeHasta: new Date(Date.now() - 1000) } })
+      expect((await resolver(vencido.key)).body.data).toMatchObject({ estado: 'EXISTE', guardado: true, status: 'EXPIRED' })
+      expect((await alLlegar(vencido.key)).body.data).toMatchObject({ replay: true, status: 'EXPIRED' })
+
+      const llego = await guardar()
+      expect(await yaLlego({ venueId: venueId!, guardadoId: llego.id, staffId: null })).toMatchObject({ outcome: 'OK' })
+      expect((await resolver(llego.key)).body.data).toMatchObject({
+        estado: 'EXISTE',
+        trackingToken: llego.trackingToken,
+        status: 'PENDING_ACCEPTANCE',
+      })
+      await prisma.onlineOrder.update({ where: { trackingToken: llego.trackingToken }, data: { status: 'CANCELLED_BY_STAFF' } })
+      expect((await resolver(llego.key)).body.data).toMatchObject({ estado: 'EXISTE', status: 'CANCELLED_BY_STAFF' })
+      expect((await alLlegar(llego.key)).body.data).toMatchObject({ replay: true, status: 'CANCELLED_BY_STAFF' })
     })
 
     it('el borrador de tarjeta: su seguimiento y SU página de pago, sin abrir otra', async () => {
