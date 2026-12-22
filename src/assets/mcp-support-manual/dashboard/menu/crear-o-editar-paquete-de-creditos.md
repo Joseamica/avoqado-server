@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - creditPacks:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 2f28d1503f5a57e531463206e32d4f8547e7d1bf
+sourceRef: a597b8254bfd0b6a0c5f4e279334ab49156d11eb
 keywords:
   - crear paquete de clases
   - paquete de créditos
@@ -51,6 +51,8 @@ keywords:
   - paquete vencido
   - buscar las compras de un cliente
   - no encuentro la compra de un paquete
+  - buscar los movimientos de un cliente
+  - quién descontó una clase
   - a quién se le venció el paquete
   - filtrar paquetes expirados
   - le puse mal la fecha al paquete
@@ -121,6 +123,7 @@ Cada producto, servicio o clase del paquete debe tener prendido *Acepta paquetes
 - Si sale «No supimos si quedó…», no llegó la respuesta, casi siempre por el internet. Toca *Redimir* o *Ajustar* otra vez en esa misma ventana: si ya se había aplicado, no se aplica otra vez. Si cerraste la ventana, hazlo de nuevo: si ya había quedado, sale «¿Es otro?». Si ese servicio ya no trae *Redimir*, casi siempre era su último crédito y ya se descontó: confírmalo en *Transacciones*, que dice quién y a qué hora.
 - Para ver a quién se le venció su paquete, en la pestaña *Compras* toca *Estado*, marca *Expirado* y aplica. Son los paquetes cuya fecha ya pasó y que todavía tienen créditos; si ya se usaron todos, salen en *Agotado*. *Activo* enseña sólo los que siguen sirviendo. Puedes marcar varios estados a la vez: salen las compras de cualquiera de ellos.
 - Para encontrar las compras de un cliente, en la pestaña *Compras* toca *Buscar* y escribe su nombre, correo o teléfono: busca en todas las compras, no sólo en las de la página que ves. Si escribes sólo números (4 o más), busca nada más en el teléfono. En la ficha del cliente, la pestaña *Créditos* enseña sus 20 compras más nuevas y, si tiene más, dice cuántas son; las demás están en *Compras*.
+- Para ver los movimientos de un cliente, en la pestaña *Transacciones* toca *Buscar* y escribe su nombre, correo o teléfono: busca en todos los movimientos, no sólo en los de la página que ves (sólo números, 4 o más: nada más en el teléfono). Con *Tipo* eliges cuáles ver (*Compra*, *Redimir*, *Expirar*, *Reembolso* o *Ajuste*) y puedes marcar varios a la vez. No busca por producto, por la razón ni por quién lo hizo.
 - Para cambiar el día en que vence un paquete ya comprado (lo diste de alta después de que lo compró, o quieres darle más tiempo), en la pestaña *Compras* toca ⋯ › *Cambiar vencimiento*; también está en la ficha de la clienta, en la pestaña *Créditos*. Elige *Vence el*, escribe la *Razón del cambio* y toca *Guardar*. Sirve todo ese día. Puede ser cualquier fecha de hoy a 5 años; un paquete que ya venció vuelve a servir. Queda registrado quién lo cambió. No cambia la fecha de compra ni los créditos que le quedan. Necesitas permiso para editar paquetes; en una compra reembolsada no sale.
 - Si al cambiar el vencimiento sale «Queda 1 reserva después de esa fecha. No se canceló.», la clienta ya tenía una clase o cita reservada para después: la conserva. Si no debe ir, cancélala en *Reservaciones*. Si ya se le marcó la llegada, ahí no sale *Cancelar*.
 - «Este paquete cambió mientras lo editabas. Revisa la fecha de ahora y vuelve a intentar.»: otra persona lo cambió o la clienta lo usó mientras tenías la ventana abierta. No se guardó tu cambio; ábrela otra vez.
