@@ -68,7 +68,7 @@ import { motivoDelDescuento } from '../shared/motivoDelDescuento'
 import { DESCUENTO_SIN_PENDIENTE, DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { TIPO_CIERRE_DE_LLAVE } from '../giftCards/giftCardPayKey'
-import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
+import { capturadaAntesDeLlegar, horaRealDelAparato, llegadaDeLaPeticion, VENTANA_HORA_DEL_APARATO_MS } from '../shared/horaRealDelAparato'
 import { cambiosDeOrdenExistente, horaDeLaVenta, renglonesPorLlave } from './precioQueVioElCliente'
 import { esLlaveDeRonda, llavesDeLaRonda, rondaDeLaLlave, rondaSegura } from './llaveDeRonda'
 import {
@@ -234,6 +234,8 @@ async function contestarVigente(venueId: string, intentId: string): Promise<Sync
   return ackDeFilaCerrada(vigente, intentId)
 }
 
+const TEXTO_AVANCE_VENCIDO = 'Esta marca de cocina esperó su pedido más de un día y ya no se aplicó. Revisa el producto con cocina.'
+
 /**
  * D20: la tabla no guarda el texto de un rechazo (sólo su código), y el rechazo repetido llegaba sin `message`: la TPV y el POS lo
  * mostraban como «El cobro fue rechazado» sin decir por qué. Se repite con un texto fijo por código: el mismo de la primera vez
@@ -249,6 +251,10 @@ function textoDelRechazoRepetido(errorCode: string | null | undefined, tipo: str
       return 'No se pudo confirmar si la operación terminó. Revisa la cuenta antes de repetirla.'
     case 'UNKNOWN_INTENT_TYPE':
       return `Tipo de intent desconocido: ${tipo ?? ''}`.trimEnd()
+    case 'PREPARATION_ROUND_REJECTED':
+      return 'El pedido de este producto no entró a la cuenta: ya no se prepara. Avisa a cocina.'
+    case 'PREPARATION_DEPENDENCY_EXPIRED':
+      return TEXTO_AVANCE_VENCIDO
     case 'ORDER_MOVED':
       return 'Esa cuenta cambió de lugar; vuelve a elegirla.'
     // D1 (Codex r3 #7, r8 #1): el texto original no se guardó y hay dos (abono vivo, o pago ya devuelto que sigue aplicado): uno que
@@ -1206,6 +1212,23 @@ async function applyIntent(ctx: {
     const preparationDependency =
       intent.type === 'KDS_ITEM_PROGRESS' &&
       (errorCode === 'PREPARATION_DEPENDENCY_PENDING' || errorCode === 'PREPARATION_REVISION_PENDING')
+    // hz:f9598584:D1: lo que esperaba (su comanda, o el avance de otro aparato) no llegó en más de un día: ya no llega. Sin este tope, un
+    // solo avance así detenía para siempre los de las demás mesas del aparato. Se rechaza a la vista del gerente.
+    if (
+      preparationDependency &&
+      capturadaAntesDeLlegar(
+        { isOfflineReplay: true, createdAtLocal: intent.createdAtLocal },
+        new Date(llegadaDeLaPeticion().getTime() - VENTANA_HORA_DEL_APARATO_MS),
+      )
+    ) {
+      logger.warn(`⚠️ [POS SYNC] ${intent.id} esperó más de 24 h (${errorCode}) — rechazado`)
+      return {
+        id: intent.id,
+        status: 'REJECTED',
+        errorCode: 'PREPARATION_DEPENDENCY_EXPIRED',
+        message: TEXTO_AVANCE_VENCIDO,
+      }
+    }
     if (
       error instanceof OrderTableTopologyChanged ||
       esErrorTransitorio(error) ||

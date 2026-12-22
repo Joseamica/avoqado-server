@@ -6,6 +6,7 @@ import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { tomarCandadoDeComandas } from './kitchenTicketAuthoring.service'
+import { LLAVE_DE_RONDA } from './kitchenTicketPlanning'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import {
   accionYaCumplida,
@@ -149,6 +150,48 @@ async function yaLaHizoOtroAparato(
   return misma != null && PREPARATION_STATES.every(s => misma[s] === anterior.after[s])
 }
 
+const CUENTA_POR_SINCRONIZAR = 'La cuenta y su comanda todavía están por sincronizar. La preparación sigue pendiente.'
+
+/**
+ * hz:f9598584:D1: lo pedido todavía no tiene comanda. Casi siempre su ronda viene en camino («reintenta»). Pero si la cola ya RECHAZÓ esa
+ * ronda y su renglón no está en ninguna cuenta (la ruta con red guarda la venta antes que la comanda), esa comanda nunca va a existir: el
+ * «reintenta» detenía para siempre los avances de cocina de las demás mesas del aparato. Basta un producto así: la acción va entera o no va.
+ */
+async function esperarSuComanda(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  faltantes: ReadonlyArray<{ externalId?: string; sourceKey?: string }>,
+  mensaje: string,
+): Promise<never> {
+  const porRonda = new Map<string, string[]>()
+  for (const { externalId, sourceKey } of faltantes) {
+    const ronda = externalId ? LLAVE_DE_RONDA.exec(externalId)?.[1] : undefined
+    if (ronda && sourceKey?.startsWith(`round:${ronda}:`)) porRonda.set(ronda, [...(porRonda.get(ronda) ?? []), externalId!])
+  }
+  const rechazadas = porRonda.size
+    ? await db.posSyncIntent.findMany({
+        where: { venueId, idempotencyKey: { in: [...porRonda.keys()] }, type: 'ADD_ITEMS', status: 'REJECTED' },
+        select: { idempotencyKey: true },
+        take: porRonda.size,
+      })
+    : []
+  if (rechazadas.length > 0) {
+    const renglones = [...new Set(rechazadas.flatMap(r => porRonda.get(r.idempotencyKey) ?? []))]
+    const guardados = await db.orderItem.findMany({
+      where: { externalId: { in: renglones }, order: { venueId } },
+      select: { externalId: true },
+      take: renglones.length,
+    })
+    if (new Set(guardados.map(g => g.externalId)).size < renglones.length) {
+      throw new ConflictError(
+        'El pedido de este producto no entró a la cuenta: ya no se prepara. Avisa a cocina y vuelve a mandarlo si todavía lo quieren.',
+        'PREPARATION_ROUND_REJECTED',
+      )
+    }
+  }
+  throw new ConflictError(mensaje, 'PREPARATION_DEPENDENCY_PENDING')
+}
+
 /** Same reducer for every client. Exact selections, revision CAS, and audit are one atomic operation. */
 export async function applyKitchenPreparation(
   venueId: string,
@@ -165,10 +208,7 @@ export async function applyKitchenPreparation(
   await assertEnabled(venueId)
   if (!orderId) {
     if (intentId && command.items.every(item => !item.id && item.externalId && item.sourceKey)) {
-      throw new ConflictError(
-        'La cuenta y su comanda todavía están por sincronizar. La preparación sigue pendiente.',
-        'PREPARATION_DEPENDENCY_PENDING',
-      )
+      await esperarSuComanda(prisma, venueId, command.items, CUENTA_POR_SINCRONIZAR)
     }
     throw new NotFoundError('No encontramos esta cuenta')
   }
@@ -186,10 +226,7 @@ export async function applyKitchenPreparation(
     const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { id: true, status: true } })
     if (!order) {
       if (intentId && command.items.every(item => !item.id && item.externalId && item.sourceKey)) {
-        throw new ConflictError(
-          'La cuenta y su comanda todavía están por sincronizar. La preparación sigue pendiente.',
-          'PREPARATION_DEPENDENCY_PENDING',
-        )
+        await esperarSuComanda(tx, venueId, command.items, CUENTA_POR_SINCRONIZAR)
       }
       throw new NotFoundError('No encontramos esta cuenta')
     }
@@ -234,9 +271,11 @@ export async function applyKitchenPreparation(
           where: { externalLineId: { in: missingExternalIds }, kdsOrder: { venueId, orderId } },
         })
         if (alreadyAuthored === 0) {
-          throw new ConflictError(
+          await esperarSuComanda(
+            tx,
+            venueId,
+            command.items.filter((_, index) => matches[index].length === 0),
             'La comanda todavía está por sincronizar. La acción de preparación sigue pendiente.',
-            'PREPARATION_DEPENDENCY_PENDING',
           )
         }
       }

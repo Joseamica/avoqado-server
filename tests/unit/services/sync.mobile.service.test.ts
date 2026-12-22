@@ -2936,6 +2936,20 @@ describe('preparation replay and financial FIFO', () => {
       expect(prisma.posSyncIntent.updateMany).not.toHaveBeenCalled()
     },
   )
+  // hz:f9598584:D1: lo que esperaba no llegó en más de un día; antes detenía para siempre los avances de las demás mesas del aparato.
+  it.each([
+    ['PREPARATION_DEPENDENCY_PENDING', 25, 'REJECTED'],
+    ['PREPARATION_REVISION_PENDING', 25, 'REJECTED'],
+    ['PREPARATION_DEPENDENCY_PENDING', 23, 'RETRY'],
+    ['PREPARATION_DEPENDENCY_PENDING', -48, 'RETRY'], // reloj adelantado: espera, como siempre
+    ['P2024', 25, 'RETRY'], // la base ocupada no es una dependencia
+  ])('%s tomado hace %i h → %s', async (code, horas, status) => {
+    preparation.mockRejectedValueOnce(Object.assign(new Error('Esperando'), { code }))
+    const viejo = { ...progress('prep-1', 1), createdAtLocal: Date.now() - horas * 3_600_000 }
+    const acks = await processIntents(baseParams([viejo, progress('prep-2', 2)] as any))
+    expect(acks[0]).toMatchObject({ id: 'prep-1', status, errorCode: status === 'REJECTED' ? 'PREPARATION_DEPENDENCY_EXPIRED' : code })
+    expect(acks.map(a => a.id)).toEqual(status === 'REJECTED' ? ['prep-1', 'prep-2'] : ['prep-1'])
+  })
   it('preparation retry pauses later preparation while both later cash payments still replay', async () => {
     preparation.mockRejectedValue(Object.assign(new Error('Pool ocupado'), { code: 'P2024' }))
     const acks = await processIntents(baseParams([progress('prep-1', 1), cash('cash-2', 2), progress('prep-3', 3), cash('cash-4', 4)]))
