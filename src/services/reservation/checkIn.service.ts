@@ -662,7 +662,7 @@ export async function undoCheckIn(
   const cerrada = !!cuenta && !anticipo && esVentaCerrada(cuenta.paymentStatus)
   if (cuenta && !cerrada && !(await traeSoloLoReservado(tx, { venueId: cmd.venueId, orderId: cuenta.id })))
     throw new ConflictError(
-      `Su cuenta ${cuenta.orderNumber} ya no trae sólo lo de la reserva: revísala o cancélala, y vuelve a intentar.`,
+      `Su cuenta ${cuenta.orderNumber} ya no trae sólo lo de la reserva: mientras siga así, la llegada no se puede deshacer.`,
       CHECK_IN_UNDO_ORDER_HAS_ITEMS,
       { orderId: cuenta.id, orderNumber: cuenta.orderNumber },
     )
@@ -788,7 +788,7 @@ export async function undoCheckIn(
 }
 
 const cobroRegistrado = (orderId: string) =>
-  new ConflictError('Esta reserva ya tiene un cobro: para deshacer la llegada, primero reembólsalo.', CHECK_IN_UNDO_HAS_PAYMENT, {
+  new ConflictError('Esta reserva ya tiene un cobro: mientras lo tenga, la llegada no se puede deshacer.', CHECK_IN_UNDO_HAS_PAYMENT, {
     orderId,
   })
 

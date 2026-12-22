@@ -228,6 +228,8 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
 
     expect(err).toBeInstanceOf(ConflictError)
     expect(err.code).toBe(CHECK_IN_UNDO_HAS_PAYMENT)
+    // Ningún aviso manda a devolver ni a cancelar: esa cuenta puede traer también lo de otra persona.
+    expect(err.message).toBe('Esta reserva ya tiene un cobro: mientras lo tenga, la llegada no se puede deshacer.')
     expect(tx.reservation.updateMany).not.toHaveBeenCalled()
     expect(writeRefundInTx).not.toHaveBeenCalled()
   })
@@ -351,7 +353,7 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
 
     await expect(undoCheckIn(tx, cmd(), tx)).rejects.toMatchObject({
       code: CHECK_IN_UNDO_ORDER_HAS_ITEMS,
-      message: 'Su cuenta RES-1 ya no trae sólo lo de la reserva: revísala o cancélala, y vuelve a intentar.',
+      message: 'Su cuenta RES-1 ya no trae sólo lo de la reserva: mientras siga así, la llegada no se puede deshacer.',
       details: { orderId: 'ord-1', orderNumber: 'RES-1' },
     })
     expect(tx.reservation.updateMany).not.toHaveBeenCalled()
