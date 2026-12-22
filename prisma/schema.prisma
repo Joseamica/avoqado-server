@@ -22794,7 +22794,10 @@ enum OnlineOrderStatus {
   EXPIRED // sin respuesta en 10 minutos
   CANCELLED_BY_CUSTOMER
   CANCELLED_BY_STAFF
-  AWAITING_ARRIVAL // hz:be9ff982:D1: pagado con tarjeta al pedir, espera a la clienta; nada sale a cocina hasta «Ya llegó»
+  /// Pagado y sin preparar: nada sale a cocina. Sin `salidaDeReservaId` (hz:be9ff982:D1), pagado con tarjeta al pedir: espera a la clienta
+  /// hasta «Ya llegó». Con ella (hz:a5bfc2b4:D1), pagado en la caja: espera la hora de su salida, o a que alguien toque «Preparar ya».
+  /// Nunca sale así hacia una app: viaja como `ACCEPTED`.
+  AWAITING_ARRIVAL
 }
 
 enum OnlineOrderPaymentMode {
@@ -22956,7 +22959,8 @@ model OnlineOrder {
   /// hz:be9ff982:D1: hasta cuándo vale un pedido pagado «al llegar» (el `valeHasta` que vio la clienta). Aparte de `acceptDeadlineAt`,
   /// que en ese pedido es el plazo para cobrar.
   pickupDeadlineAt DateTime?
-  /// hz:be9ff982:D1: cuándo la caja tocó «Ya llegó» sobre el pedido pagado (evidencia de llegada; nunca se borra).
+  /// hz:be9ff982:D1: cuándo la caja tocó «Ya llegó» sobre el pedido pagado (evidencia de llegada; nunca se borra). En uno de salida
+  /// (hz:a5bfc2b4:D1), cuándo «aceptar» lo soltó a la barra: a su hora o con «Preparar ya».
   arrivedAt        DateTime?
   /// hz:be9ff982:D1: venció pagado sin «Ya llegó»: abre el pendiente del dueño («Pagado · sin llegada registrada»).
   noArrivalAt      DateTime?
@@ -23118,6 +23122,9 @@ model OnlineOrderingCajaSignal {
   /// hz:be9ff982:D1: la pareja, además de CAPAZ, dijo que sabe recibir los pedidos pagados «al llegar»
   /// (`x-online-orders-pagados-al-llegar: 1`). Sólo avanza (`GREATEST`).
   ultimaCapazPagadosAt DateTime?
+  /// Shake al salir de clase (hz:a5bfc2b4:D1): la pareja, además de CAPAZ, dijo que sabe mostrar lo ya pagado que espera su hora
+  /// (`x-online-orders-salida: 1`). No depende de la de arriba. Sólo avanza (`GREATEST`).
+  ultimaCapazSalidaAt  DateTime?
   lastSeenAt         DateTime
   terminalId         String?
   appVersion         String?

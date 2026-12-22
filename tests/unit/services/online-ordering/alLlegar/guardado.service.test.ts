@@ -557,14 +557,15 @@ describe('pickOrderNumber evita también los folios «Por entregar» (incluso ce
       }),
     )
     // «Por entregar» por el estado del pedido en línea, no por el de la cuenta (la de $0 ya está cerrada); Codex C1: también el folio de
-    // «Nadie» ya cobrado que la pasada aún no mueve a «Por entregar» (el criterio de `syncPaidFolios`).
+    // «Nadie» ya cobrado que la pasada aún no mueve a «Por entregar» (el criterio de `syncPaidFolios`); hz:a5bfc2b4:D1: y el que ya se
+    // pagó y espera la salida de su clase.
     expect(prismaMock.onlineOrder.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           venueId: 'v1',
           order: { orderNumber: 'WAAA1' },
           OR: [
-            { status: { in: ['ACCEPTED', 'READY'] } },
+            { status: { in: ['ACCEPTED', 'READY', 'AWAITING_ARRIVAL'] } },
             {
               requiresAcceptance: false,
               status: 'PENDING_ACCEPTANCE',

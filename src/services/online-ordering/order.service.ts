@@ -54,10 +54,13 @@ import {
 } from './alLlegar/guardado.service'
 import { guardadoNormalVivoWhere, guardadoVivoWhere } from './alLlegar/vivo'
 import { admitirSalida, leerSuSalida, rechazoDeSalida, siYaPidio } from './salida/oferta'
+import { paraElla } from './salida/enEspera'
 import { plazosDeFolios, plazosDeSalida, salidaALaVista, valeHastaDeHoy, type SalidaALaVista } from './salida/proyeccion'
 import type { SalidaDeReserva } from './salida/salidaDeLaReserva'
+import { esperasDeSalida } from './salida/tocaPreparar'
 import { tomarReservaDeHoy } from '@/services/reservation/createOrderFromReservation'
 import { CUENTA_SALDADA, MAX_GERENTES_AVISADOS, ROLES_QUE_RECIBEN_EL_AVISO } from '@/services/shared/cuentaCancelada'
+import { esVentaCerrada } from '@/services/shared/orderBalance'
 import { generateOrderNumber } from './orderNumber'
 import { getAcceptingStatus } from './presence.service'
 import { buildVenueContact, getSettings, type VenueContact } from './settings.service'
@@ -66,6 +69,7 @@ import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrde
 import { errorDePaquete, textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { traePaquete, versionDelPaquete } from './paqueteDeLaTienda'
 import { generateTrackingToken } from './trackingToken'
+import { haciaAfuera } from './transitions.service'
 import { CAPTURED_OUTSIDE, confirmCardAuthorization } from './card/confirm.service'
 import { chargeMerchant, cardOnlineAvailable } from './card/merchant'
 import {
@@ -411,8 +415,8 @@ export async function loDecididoOEste<T>(leer: (tx: Prisma.TransactionClient) =>
 
 /**
  * Folio corto que no choque (dentro del candado de admisión) con otra cuenta ABIERTA del mismo negocio, con un folio «Por entregar»
- * (pagado y sin entregar, también el cerrado en $0: lo dice su pedido en línea, no la cuenta), con uno de «Nadie» ya cobrado que aún
- * espera pasar a «Por entregar», ni con un pedido guardado vivo (§3.3).
+ * (pagado y sin entregar, también el cerrado en $0: lo dice su pedido en línea, no la cuenta; y el que espera la salida de su clase,
+ * hz:a5bfc2b4:D1), con uno de «Nadie» ya cobrado que aún espera pasar a «Por entregar», ni con un pedido guardado vivo (§3.3).
  */
 export async function pickOrderNumber(tx: Prisma.TransactionClient, venueId: string, now: Date = new Date()): Promise<string> {
   for (let attempt = 0; attempt < 8; attempt++) {
@@ -427,7 +431,7 @@ export async function pickOrderNumber(tx: Prisma.TransactionClient, venueId: str
           venueId,
           order: { orderNumber: candidate },
           OR: [
-            { status: { in: [OnlineOrderStatus.ACCEPTED, OnlineOrderStatus.READY] } },
+            { status: { in: [OnlineOrderStatus.ACCEPTED, OnlineOrderStatus.READY, OnlineOrderStatus.AWAITING_ARRIVAL] } },
             // Codex C1: el folio de «Nadie» ya cobrado que la pasada aún no mueve a «Por entregar» (el criterio de `syncPaidFolios`).
             { requiresAcceptance: false, status: OnlineOrderStatus.PENDING_ACCEPTANCE, order: CUENTA_SALDADA },
           ],
@@ -1462,17 +1466,23 @@ export interface PublicTracking {
   beneficiosTotal?: number
   /** S14 (P2-5): `true` = lo que la clienta usó en este folio ya regresó a su cuenta (el folio se anuló). */
   beneficioRegresado?: boolean
-  /** S14 (P2-8): lo que sumó con esta cuenta ya pagada (sello y puntos), sólo con clienta y la función prendida; `null` si nada. */
+  /**
+   * S14 (P2-8): lo que sumó con esta cuenta ya pagada (sello y puntos), sólo con clienta y la función prendida; `null` si nada, y en uno de
+   * salida devuelto completo (hz:a5bfc2b4:D1).
+   */
   lealtad?: LealtadDeLaCuenta | null
   /** D661 (Task 4): ISO de cuando el cierre del día lo dio por «No lo recogió» (pagado con tarjeta en «Nadie», sin entregar); o `null`. */
   notPickedUpAt?: string | null
-  /** D661 (Task 4): ISO de cuando se cerró como «Devuelto» (devuelto el 100 %); o `null`. */
+  /**
+   * D661 (Task 4): ISO de cuando se cerró como «Devuelto» (devuelto el 100 %); o `null`. Uno de salida que se devuelve mientras espera su hora
+   * ya sale así, con la hora de ahora, los segundos que tarda en cerrarse.
+   */
   refundedAt?: string | null
   /** D661 (Task 4): la devolución del pago con tarjeta, leída de sus filas reales; sin devolución, no viene. */
   refund?: DevolucionPublica
   /**
-   * Shake al salir (hz:a5bfc2b4:D1): sólo si se pidió para la salida de una clase que sigue en pie y la cuenta no se ligó a otra clienta; la
-   * hora y la clase de HOY.
+   * Shake al salir (hz:a5bfc2b4:D1): sólo si se pidió para la salida de una clase y la cuenta no se ligó a otra clienta; la hora y la clase de
+   * HOY. Con `sale`, ya está pagado y espera su hora: entonces viene aunque la clase se haya cancelado (`motivo`), con la hora que tenía.
    */
   salida?: SalidaALaVista
 }
@@ -1491,8 +1501,8 @@ const VENUE_PUBLIC_SELECT = {
 const DRAFT_CONFIRM_AFTER_MS = 5_000
 
 /** Estado para la página de seguimiento (el canal garantizado de avisos, R18). Nunca devuelve teléfono ni correo. */
-export async function getTrackingByToken(token: string): Promise<PublicTracking | null> {
-  const order = await orderTracking(token)
+export async function getTrackingByToken(token: string, now?: Date): Promise<PublicTracking | null> {
+  const order = await orderTracking(token, now)
   if (order) return order
   const charge = await prisma.onlineOrderCharge.findUnique({
     where: { trackingToken: token },
@@ -1639,7 +1649,7 @@ async function precioNuevoDelBorrador(c: { id: string; status: OnlineOrderCharge
 /** Un cobro real: COMPLETED y `type` nulo o distinto de REFUND (`<> 'REFUND'` descartaría NULL; `orderBalance` cuenta NULL como cobro). */
 const CHARGE_FILTER = { status: 'COMPLETED', OR: [{ type: null }, { type: { not: 'REFUND' } }] } satisfies Prisma.PaymentWhereInput
 
-async function orderTracking(token: string): Promise<PublicTracking | null> {
+async function orderTracking(token: string, ahora = new Date()): Promise<PublicTracking | null> {
   const row = await prisma.onlineOrder.findUnique({
     where: { trackingToken: token },
     select: {
@@ -1655,6 +1665,7 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
       rejectReason: true,
       createdAt: true,
       venueId: true,
+      arrivedAt: true,
       notPickedUpAt: true,
       refundedAt: true,
       // D661 (Task 4): la devolución, leída igual que en «Mi cuenta» (`card/estadoPublico.ts`).
@@ -1700,7 +1711,8 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
   const paid = row.order.paymentStatus === PaymentStatus.PAID
   // S14: «Sumaste» sólo cuando ya se pagó (antes no hay nada que sumar, y el seguimiento se consulta seguido).
   const renglonesDePaquete = row.order.items.filter(i => i.creditPackId).map(i => i.id)
-  const [regresado, lealtad, entregados, plazo] = await Promise.all([
+  const esperando = row.status === OnlineOrderStatus.AWAITING_ARRIVAL
+  const [regresado, lealtad, entregados, plazo, espera] = await Promise.all([
     beneficioRegresado(row.orderId, row.order),
     paid ? lealtadDeLaCuenta({ venueId: row.venueId, orderId: row.orderId, customerId: clientaIdDeLaCuenta(row.order) }) : null,
     // Un pedido sin paquete no lee nada más.
@@ -1715,14 +1727,22 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
     // Uno que no es de salida no lee nada.
     row.status === OnlineOrderStatus.PENDING_ACCEPTANCE
       ? plazosDeFolios(prisma, [row]).then(p => p.get(row.id))
-      : plazosDeSalida(prisma, [row]).then(p => ({ hoy: p.get(row.id), pagarAntesDe: row.acceptDeadlineAt })),
+      : esperando
+        ? undefined
+        : plazosDeSalida(prisma, [row]).then(p => ({ hoy: p.get(row.id), pagarAntesDe: row.acceptDeadlineAt })),
+    // Y ya pagado, sin haber salido a la barra: a qué hora sale y si se devolvió.
+    esperando || (row.status === OnlineOrderStatus.PENDING_ACCEPTANCE && esVentaCerrada(row.order.paymentStatus))
+      ? esperasDeSalida(prisma, [row]).then(e => e.get(row.id))
+      : undefined,
   ])
   const tarjeta = row.paymentMode === OnlineOrderPaymentMode.CARD_ONLINE
   const refund = devolucionPublica(row.charge?.cardRefunds ?? [])
-  const hoy = plazo?.hoy
+  const deElla = paraElla({ ...row, paymentStatus: row.order.paymentStatus }, espera, ahora)
+  const hoy = (espera ?? plazo)?.hoy
+  const salida = deElla.salida ?? (plazo?.hoy && salidaALaVista(plazo.hoy))
   return {
     orderNumber: row.order.orderNumber,
-    status: row.status,
+    status: haciaAfuera(deElla.estado),
     paymentMode: row.paymentMode,
     cardStatus: row.charge ? (PUBLIC_CARD_STATUS[row.charge.status] ?? null) : null,
     venueId: row.venueId,
@@ -1756,13 +1776,13 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
     channel: (row.channel as 'QR' | 'LINK' | null) ?? null,
     ...beneficiosDeLaCuenta(row.order, nombreParaElCliente),
     beneficioRegresado: regresado,
-    lealtad,
+    lealtad: row.salidaDeReservaId && deElla.refundedAt ? null : lealtad,
     notPickedUpAt: row.notPickedUpAt?.toISOString() ?? null,
-    refundedAt: row.refundedAt?.toISOString() ?? null,
+    refundedAt: deElla.refundedAt?.toISOString() ?? null,
     ...(refund ? { refund } : {}),
     // La clase es de quien tiene la reserva: si una de las dos fichas de la cuenta (la primaria o la de «Mis pedidos») es de otra, no va.
-    ...(hoy && [row.order.orderCustomers[0]?.customerId, row.order.customerId].every(id => !id || id === hoy.customerId)
-      ? { salida: salidaALaVista(hoy) }
+    ...(salida && [row.order.orderCustomers[0]?.customerId, row.order.customerId].every(id => !id || id === hoy?.customerId)
+      ? { salida }
       : {}),
   }
 }

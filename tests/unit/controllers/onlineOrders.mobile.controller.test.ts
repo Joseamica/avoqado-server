@@ -1165,6 +1165,81 @@ describe('toPay · la caja que muestra los pagados (Task 3)', () => {
   })
 })
 
+/**
+ * Shake al salir de clase (hz:a5bfc2b4:D1): la caja que muestra lo ya pagado que espera su hora manda `x-online-orders-salida: 1` y lo recibe
+ * en «Por entregar» (`listFolios` con `salidas`). El panel no manda cabeceras (el CORS no las deja pasar): lo pide con `?salidas=1`.
+ */
+describe('toPay · la caja que muestra lo pagado que espera su salida', () => {
+  const NUEVA = { 'x-online-orders-al-llegar': '1', 'x-online-orders-to-pay': '1' }
+  const SALIDA = { 'x-online-orders-salida': '1' }
+  const PAGADOS = { 'x-online-orders-pagados-al-llegar': '1' }
+  const anotada = () => (anotarSenalDeCaja as jest.Mock).mock.calls.map(c => c[0])
+
+  it('🔴 cada señal va por su lado: la de salidas no lleva la de pagados, ni al revés', async () => {
+    for (const [headers, dice] of [
+      [{ ...NUEVA, ...SALIDA }, { salida: true }],
+      [{ ...NUEVA, ...PAGADOS }, { pagados: true }],
+      [
+        { ...NUEVA, ...PAGADOS, ...SALIDA },
+        { pagados: true, salida: true },
+      ],
+      [NUEVA, {}],
+    ] as const) {
+      ;(anotarSenalDeCaja as jest.Mock).mockClear()
+      const { req, res, next } = mock({ headers })
+      await ctrl.toPay(req, res, next)
+      const [{ tipo, pagados, salida }] = anotada()
+      expect(anotada()).toHaveLength(1)
+      expect({ tipo, pagados, salida }).toEqual({ tipo: 'CAPAZ', pagados: undefined, salida: undefined, ...dice })
+    }
+  })
+
+  it('sin la cabecera de la fase 1, o sin permiso para abrir pedidos, no la anota', async () => {
+    const vieja = mock({ headers: { 'x-online-orders-to-pay': '1', ...SALIDA } })
+    await ctrl.toPay(vieja.req, vieja.res, vieja.next)
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const cocina = mock({ headers: { ...NUEVA, ...SALIDA } })
+    await ctrl.toPay(cocina.req, cocina.res, cocina.next)
+    expect(anotada().map(({ tipo, salida }) => ({ tipo, salida }))).toEqual([
+      { tipo: 'VIEJA', salida: undefined },
+      { tipo: 'SIN_PERMISO', salida: undefined },
+    ])
+  })
+
+  it('la lista los pide sólo para ella: ni la caja vieja, ni la que sólo sabe de «pagados»', async () => {
+    for (const [headers, espera] of [
+      [
+        { ...NUEVA, ...SALIDA },
+        { venueId: 'v1', alLlegar: {}, salidas: true },
+      ],
+      [
+        { ...NUEVA, ...PAGADOS },
+        { venueId: 'v1', alLlegar: {} },
+      ],
+      [NUEVA, { venueId: 'v1', alLlegar: {} }],
+      [{ 'x-online-orders-to-pay': '1', ...SALIDA }, { venueId: 'v1' }],
+      [{}, { venueId: 'v1' }],
+    ] as const) {
+      ;(listFolios as jest.Mock).mockClear()
+      // Una app no lo pide por la dirección: eso es del panel.
+      const { req, res, next } = mock({ headers, query: { salidas: '1' } })
+      await ctrl.toPay(req, res, next)
+      expect(listFolios).toHaveBeenCalledWith(espera)
+      expect(next).not.toHaveBeenCalled()
+    }
+  })
+
+  it('el panel los pide con ?salidas=1, y sin él recibe lo de hoy (la cabecera no le cuenta)', async () => {
+    const nuevo = mock({ query: { salidas: '1' } })
+    await ctrl.toPayPanel(nuevo.req, nuevo.res, nuevo.next)
+    expect(listFolios).toHaveBeenLastCalledWith({ venueId: 'v1', alLlegar: {}, salidas: true })
+    const viejo = mock({ headers: { ...NUEVA, ...SALIDA } })
+    await ctrl.toPayPanel(viejo.req, viejo.res, viejo.next)
+    expect(listFolios).toHaveBeenLastCalledWith({ venueId: 'v1', alLlegar: {} })
+    expect(anotarSenalDeCaja).not.toHaveBeenCalled()
+  })
+})
+
 /** Pedir sin caja prendida (6b, spec §3.6): quién recibe la sección «al llegar» y con qué búsqueda. */
 describe('toPay · la sección al llegar (6b)', () => {
   const NUEVA = { 'x-online-orders-al-llegar': '1', 'x-online-orders-to-pay': '1' }

@@ -39,12 +39,15 @@ import { crearCuentaEnTx, eleccionNormalizada, prepararPedido, toQuoteSnapshot }
 import type { QuoteResult } from '../quote.service'
 import { traePaquete } from '../paqueteDeLaTienda'
 import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
-import { pagarFolioAntesDe, plazosDeSalida, type PlazosDeSalida } from '../salida/proyeccion'
+import { enEspera } from '../salida/enEspera'
+import { pagarFolioAntesDe, plazosDeSalida, type PlazosDeSalida, type SalidaALaVista } from '../salida/proyeccion'
+import { esperasDeSalida } from '../salida/tocaPreparar'
 import type { PedidoGuardadoRequest } from './guardado.service'
 import { tomarGuardado } from './tomarGuardado'
 import { guardadoVivo } from './vivo'
 
-type EstadoFolio = 'POR_PAGAR' | 'POR_ENTREGAR' | 'ENTREGADO' | 'CANCELADO'
+/** `EN_ESPERA` (hz:a5bfc2b4:D1): ya pagado, se prepara solo para la salida de su clase; `salida.sale` dice a qué hora. */
+type EstadoFolio = 'POR_PAGAR' | 'POR_ENTREGAR' | 'ENTREGADO' | 'CANCELADO' | 'EN_ESPERA'
 
 export interface YaLlegoResultado {
   outcome: 'OK' | 'YA_LLEGO' | 'VENCIDO' | 'CANCELADO' | 'CAMBIO_DE_TOTAL' | 'PRODUCTO_NO_DISPONIBLE' | 'NO_SE_PUEDE_CONVERTIR'
@@ -52,6 +55,8 @@ export interface YaLlegoResultado {
   folio?: string
   pagado?: boolean
   estadoFolio?: EstadoFolio
+  /** Sólo con `EN_ESPERA`. */
+  salida?: SalidaALaVista
   antes?: string
   ahora?: string
   quitar?: BeneficioElegido[]
@@ -77,7 +82,8 @@ async function gastarPin(tx: TxConReintento, p: ConPin): Promise<{ autorizadoPor
  */
 async function siYaLoAplicoEstePin(p: ConPin, r: YaLlegoResultado): Promise<YaLlegoResultado> {
   if (r.outcome !== 'YA_LLEGO' || !p.autorizacion || !(await pinGastadoEnSuLlave(prisma, p.venueId, p.autorizacion))) return r
-  return { ...r, outcome: 'OK', pagado: r.estadoFolio === 'POR_ENTREGAR' || r.estadoFolio === 'ENTREGADO', aplicadoAqui: true }
+  const pagado = r.estadoFolio === 'POR_ENTREGAR' || r.estadoFolio === 'ENTREGADO' || r.estadoFolio === 'EN_ESPERA'
+  return { ...r, outcome: 'OK', pagado, aplicadoAqui: true }
 }
 
 /**
@@ -217,15 +223,21 @@ async function convertir(p: YaLlegoParams): Promise<YaLlegoResultado> {
               data: { folio: g.folio, orderId: created.orderId, total: created.total.toFixed(2), ...pin },
             },
           })
-          const pagado = created.cerrado?.cerrado === true
-          const r: YaLlegoResultado = {
-            outcome: 'OK',
-            orderId: created.orderId,
-            folio: g.folio,
-            pagado,
-            estadoFolio: pagado ? 'POR_ENTREGAR' : 'POR_PAGAR',
-          }
-          return { r, cerrado: created.cerrado, despertar: created.premio ? g.customerId : null }
+          const { cerrado } = created
+          const pagado = cerrado?.cerrado === true
+          // Shake al salir: nació en $0 y su salida todavía no toca. Se contesta lo mismo que a quien lo toque después: con «OK» y pagado,
+          // las cajas dicen «no hay nada por cobrar» y no leen a qué hora sale.
+          const espera = pagado && cerrado.cas.r === 'OK' && cerrado.cas.onlineStatus === OnlineOrderStatus.AWAITING_ARRIVAL
+          const r: YaLlegoResultado = espera
+            ? await yaLlegoCon(tx, { ...g, orderId: created.orderId }, ahora)
+            : {
+                outcome: 'OK',
+                orderId: created.orderId,
+                folio: g.folio,
+                pagado,
+                estadoFolio: pagado ? 'POR_ENTREGAR' : 'POR_PAGAR',
+              }
+          return { r, cerrado, despertar: created.premio ? g.customerId : null }
         },
         { etiqueta: 'yaLlego', ...ORDER_LOCK_WAIT_BUDGET },
       )
@@ -489,7 +501,7 @@ async function desenlaceTerminal(g: OnlineOrderGuardado, now?: Date): Promise<Ya
 }
 
 async function desenlaceSinVida(db: Prisma.TransactionClient, g: OnlineOrderGuardado, ahora: Date): Promise<YaLlegoResultado | null> {
-  if (g.status === 'LLEGO') return yaLlegoCon(db, g)
+  if (g.status === 'LLEGO') return yaLlegoCon(db, g, ahora)
   if (g.status === 'CANCELADO') {
     const escrito = desenlaceDeCierreDe(g.desenlaceDeCierre)
     return escrito ? { ...escrito, folio: g.folio } : { outcome: 'CANCELADO', folio: g.folio }
@@ -498,11 +510,11 @@ async function desenlaceSinVida(db: Prisma.TransactionClient, g: OnlineOrderGuar
   return guardadoVivo(g, ahora) ? null : { outcome: 'VENCIDO', folio: g.folio }
 }
 
-const yaLlegoCon = async (db: Prisma.TransactionClient, g: OnlineOrderGuardado): Promise<YaLlegoResultado> => ({
+const yaLlegoCon = async (db: Prisma.TransactionClient, g: OnlineOrderGuardado, ahora: Date): Promise<YaLlegoResultado> => ({
   outcome: 'YA_LLEGO',
   orderId: g.orderId ?? undefined,
   folio: g.folio,
-  estadoFolio: await estadoDelFolio(db, g.venueId, g.orderId),
+  ...(await estadoDelFolio(db, g.venueId, g.orderId, ahora)),
 })
 
 const PEDIDO_CANCELADO = new Set<OnlineOrderStatus>([
@@ -514,27 +526,43 @@ const PEDIDO_CANCELADO = new Set<OnlineOrderStatus>([
 
 /**
  * Dónde está hoy la cuenta que abrió «Ya llegó» (Codex r9 R9-05, r10 R10-02): el saldo y el estado reales. «Entregado» lo dice el
- * pedido en línea, no la cuenta: el cobro y el cierre en $0 también dejan la cuenta COMPLETED.
+ * pedido en línea, no la cuenta: el cobro y el cierre en $0 también dejan la cuenta COMPLETED. Uno de salida (hz:a5bfc2b4:D1) ya pagado
+ * dice además si espera su hora, y devuelto completo ya no hay nada que entregar.
  */
-async function estadoDelFolio(db: Prisma.TransactionClient, venueId: string, orderId: string | null): Promise<EstadoFolio> {
+async function estadoDelFolio(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  orderId: string | null,
+  ahora: Date,
+): Promise<Pick<YaLlegoResultado, 'estadoFolio' | 'pagado' | 'salida'>> {
   const cuenta = orderId
     ? await db.order.findFirst({
         where: { id: orderId, venueId },
-        select: { status: true, paymentStatus: true, onlineOrder: { select: { status: true } } },
+        select: {
+          status: true,
+          paymentStatus: true,
+          onlineOrder: { select: { id: true, status: true, salidaDeReservaId: true, arrivedAt: true } },
+        },
       })
     : null
-  const pedido = cuenta?.onlineOrder?.status
+  const pedido = cuenta?.onlineOrder
   if (
     !cuenta ||
     cuenta.status === OrderStatus.CANCELLED ||
     cuenta.status === OrderStatus.DELETED ||
-    (pedido && PEDIDO_CANCELADO.has(pedido))
+    (pedido && PEDIDO_CANCELADO.has(pedido.status))
   )
-    return 'CANCELADO'
-  if (pedido === OnlineOrderStatus.COMPLETED) return 'ENTREGADO'
-  return pedido === OnlineOrderStatus.ACCEPTED || pedido === OnlineOrderStatus.READY || esVentaCerrada(cuenta.paymentStatus)
-    ? 'POR_ENTREGAR'
-    : 'POR_PAGAR'
+    return { estadoFolio: 'CANCELADO' }
+  if (pedido?.status === OnlineOrderStatus.COMPLETED) return { estadoFolio: 'ENTREGADO' }
+  if (orderId && pedido?.salidaDeReservaId) {
+    const espera = (await esperasDeSalida(db, [{ ...pedido, venueId, orderId }])).get(pedido.id)
+    if (espera?.devuelta) return { estadoFolio: 'ENTREGADO' }
+    const { salida } = enEspera({ ...pedido, paymentStatus: cuenta.paymentStatus }, espera, ahora)
+    if (salida) return { estadoFolio: 'EN_ESPERA', pagado: true, salida }
+  }
+  return pedido?.status === OnlineOrderStatus.ACCEPTED || pedido?.status === OnlineOrderStatus.READY || esVentaCerrada(cuenta.paymentStatus)
+    ? { estadoFolio: 'POR_ENTREGAR' }
+    : { estadoFolio: 'POR_PAGAR' }
 }
 
 /** Negocio operativo y plan de pedidos en línea: una sola vez, afuera de los candados (con el `prisma` global). */

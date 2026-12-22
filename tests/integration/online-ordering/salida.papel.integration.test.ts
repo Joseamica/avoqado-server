@@ -85,8 +85,10 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import socketManager from '@/communication/sockets/managers/socketManager'
+import dashboardRouter from '@/routes/dashboard/onlineOrdering.dashboard.routes'
 import mobileRouter from '@/routes/mobile/onlineOrders.mobile.routes'
 import tpvRouter from '@/routes/tpv/onlineOrders.tpv.routes'
+import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
 import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { armarComandasTrasCommit, authorKitchenTickets } from '@/services/kds/kitchenTicketAuthoring.service'
@@ -111,6 +113,7 @@ const cajas = express()
 cajas.use(express.json())
 cajas.use('/tpv/venues/:venueId/online-orders', tpvRouter)
 cajas.use('/pos/venues/:venueId/online-orders', mobileRouter)
+cajas.use('/panel/venues/:venueId/online-ordering', authenticateTokenMiddleware, dashboardRouter)
 cajas.use((err: any, _req: any, res: any, _next: any) => res.status(err.statusCode ?? 500).json({ code: err.code, error: err.message }))
 
 describe('Shake al salir: el papel, la cocina y sus avisos (integración, base real)', () => {
@@ -390,6 +393,71 @@ describe('Shake al salir: el papel, la cocina y sus avisos (integración, base r
     })
   })
 
+  describe('cada caja y el panel reciben lo suyo, por su ruta de verdad', () => {
+    const pide = async (ruta: string, cabeceras: Record<string, string> = {}) => {
+      const r = await request(cajas)
+        .get(ruta)
+        .set({ 'x-test-staff': m.staffId!, 'x-test-venue': m.venueId, ...cabeceras })
+      expect(r.status).toBe(200)
+      expect(r.text).not.toContain('AWAITING_ARRIVAL')
+      return r.body.data
+    }
+    const NUEVA = { 'x-online-orders-al-llegar': '1', 'x-online-orders-pagados-al-llegar': '1', 'x-online-orders-salida': '1' }
+    const INTERMEDIA = { 'x-online-orders-al-llegar': '1', 'x-online-orders-pagados-al-llegar': '1' }
+    const VIEJA = {}
+
+    it.each([
+      ['la TPV', '/tpv'],
+      ['el POS', '/pos'],
+    ])(
+      '🔴 %s nueva, una intermedia y una vieja en el mismo negocio: la que espera la ve sólo la nueva, y al soltarse su papel sale en las tres',
+      async (_caja, base) => {
+        const orderId = await esperando()
+        const ruta = `${base}/venues/${m.venueId}/online-orders/to-pay`
+        const nueva = await pide(ruta, NUEVA)
+        expect(nueva.counts).toMatchObject({ toDeliver: 1, enEspera: 1 })
+        expect(nueva.toDeliver).toEqual([
+          expect.objectContaining({
+            orderId,
+            status: 'ACCEPTED',
+            needsPrint: false,
+            esDeSalida: true,
+            salida: { hora: a('09:00').toISOString(), clase: 'Yoga', sale: a('08:45').toISOString() },
+          }),
+        ])
+        for (const cabeceras of [INTERMEDIA, VIEJA]) {
+          const { counts, toDeliver, comandasPorImprimir } = await pide(ruta, cabeceras)
+          expect([counts.toDeliver, toDeliver, comandasPorImprimir]).toEqual([0, [], []])
+          expect(counts).not.toHaveProperty('enEspera')
+        }
+
+        await preparaYa(orderId)
+        for (const cabeceras of [NUEVA, INTERMEDIA, VIEJA]) {
+          const { counts, toDeliver, comandasPorImprimir } = await pide(ruta, cabeceras)
+          expect([counts.toDeliver, toDeliver.length, comandasPorImprimir.map((c: any) => c.orderId)]).toEqual([1, 1, [orderId]])
+          expect(toDeliver[0]).toMatchObject({ orderId, needsPrint: true })
+          expect(toDeliver[0]).not.toHaveProperty('salida')
+        }
+      },
+    )
+
+    it('🔴 el panel la recibe con `?salidas=1`, también en la página de «Por entregar»; una pestaña vieja, nunca', async () => {
+      const orderId = await esperando()
+      const ruta = `/panel/venues/${m.venueId}/online-ordering/orders/to-pay`
+      for (const pagina of ['?salidas=1', '?section=toDeliver&salidas=1']) {
+        const { counts, toDeliver } = await pide(ruta + pagina)
+        expect(counts).toMatchObject({ toDeliver: 1, enEspera: 1 })
+        expect(toDeliver).toEqual([
+          expect.objectContaining({ orderId, esDeSalida: true, salida: expect.objectContaining({ sale: a('08:45').toISOString() }) }),
+        ])
+      }
+      for (const pagina of ['', '?section=toDeliver']) {
+        const { counts, toDeliver } = await pide(ruta + pagina)
+        expect([counts, toDeliver]).toEqual([{ toPay: 0, toDeliver: 0, alLlegar: 0, alLlegarCoincidencias: null }, []])
+      }
+    })
+  })
+
   describe('lo que dicen el papel y la pantalla', () => {
     it.each<[string, (sesion: Sesion, orderId: string) => Promise<unknown>, Date, string, string]>([
       ['le cancelaron la clase', s => cancelClassSession(m.venueId, s.id), a('08:45'), CANCELADA, '09:00'],
@@ -535,6 +603,7 @@ describe('Shake al salir: el papel, la cocina y sus avisos (integración, base r
         const enTotal: Record<string, number> = {}
         for (const [quien, lee] of Object.entries({
           lista: () => lista(now),
+          conSalidas: () => listFolios({ venueId, now, salidas: true }),
           detalle: () => getInboxOrder({ venueId, orderId, now }),
           bandeja: () => listInbox({ venueId, now }),
           cocina: () => authorKitchenTickets({ venueId, orderId, trigger: 'SWEEP' }),
@@ -547,12 +616,12 @@ describe('Shake al salir: el papel, la cocina y sus avisos (integración, base r
         }
         return { cuantas, enTotal }
       }
-      const todas = (n: number[]) => ({ lista: n, detalle: n, bandeja: n, cocina: n, reclamo: n })
+      const todas = (n: number[]) => ({ lista: n, conSalidas: n, detalle: n, bandeja: n, cocina: n, reclamo: n })
       const deHoy = await folioNormal()
       await asentar() // lo que corre tras aceptarlo no cuenta aquí
       expect(await leidas(deHoy)).toEqual({
         cuantas: todas([0, 0]),
-        enTotal: { lista: 11, detalle: 1, bandeja: 9, cocina: 12, reclamo: 2 },
+        enTotal: { lista: 11, conSalidas: 12, detalle: 1, bandeja: 9, cocina: 12, reclamo: 2 },
       })
       const [orderId] = [await esperando(), await esperando()]
       await pasada(a('08:45'))

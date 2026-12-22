@@ -43,6 +43,7 @@ import { autorizacionDelRequest } from '@/middlewares/conAutorizacionAtada.middl
 import { cancelarGuardado as cancelarElGuardado, type PuertaDeCancelar } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { anotarSenalDeCaja, terminalDeLaCaja, type TipoDeSenal } from '@/services/online-ordering/alLlegar/cajaSignal.service'
 import { pideLosPagados } from '@/services/online-ordering/alLlegar/pagadosSenal'
+import { pideLasSalidas } from '@/services/online-ordering/salida/senal'
 import { llegadaDeLaPeticion } from '@/services/shared/horaRealDelAparato'
 import logger from '@/config/logger'
 import type { BeneficioElegido } from '@/services/online-ordering/beneficios.service'
@@ -163,6 +164,8 @@ async function anotarLaCaja(req: Request, venueId: string, tipo: TipoDeSenal | n
       appVersion: cabecera(req, 'x-app-version-name') ?? cabecera(req, 'x-app-version'),
       // hz:be9ff982:D1 (Task 3): la caja CAPAZ que además manda la cabecera de pagados anota en la MISMA señal que sabe mostrarlos.
       ...(tipo === 'CAPAZ' && pideLosPagados(req) ? { pagados: true } : {}),
+      // hz:a5bfc2b4:D1: y, por su lado, la que sabe mostrar lo ya pagado que espera su salida.
+      ...(tipo === 'CAPAZ' && pideLasSalidas(req) ? { salida: true } : {}),
     })
   } catch (error) {
     logger.warn('[al-llegar] no se pudo anotar la señal de la caja; la caja recibe su lista igual', { venueId, tipo, error })
@@ -227,11 +230,14 @@ const makeToPay = (puedeLatir: boolean) => async (req: Request, res: Response, n
     // panel (que no manda cabeceras: el CORS no las deja pasar). La caja vieja recibe exactamente lo de hoy.
     const conGuardados = !puedeLatir || req.header(ONLINE_ORDERS_AL_LLEGAR_HEADER) === '1'
     const q = typeof req.query.q === 'string' ? req.query.q : undefined
+    // Shake al salir (hz:a5bfc2b4:D1): lo ya pagado que espera su hora, sólo para la caja que sabe mostrarlo y el panel que lo pide.
+    const conSalidas = puedeLatir ? pideLasSalidas(req) : req.query.salidas === '1'
     const data = await listFolios({
       venueId,
       ...(section ? { section } : {}),
       ...(cursor ? { cursor } : {}),
       ...(conGuardados ? { alLlegar: q ? { q } : {} } : {}),
+      ...(conSalidas ? { salidas: true } : {}),
     })
     // Pedir sin caja prendida (§3.9): la caja nueva (`x-online-orders-al-llegar: 1`) es CAPAZ si cobra y abre pedidos, si no SIN_PERMISO;
     // la vieja (sólo `x-online-orders-to-pay: 1`) es VIEJA si cobra. El panel nunca anota. Anotar no cambia la respuesta.

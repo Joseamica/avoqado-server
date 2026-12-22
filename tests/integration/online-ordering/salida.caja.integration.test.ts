@@ -52,13 +52,26 @@ import type { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
-import { payCashOrder } from '@/services/mobile/order.mobile.service'
+import { getEndOfDaySummary } from '@/services/mobile/end-of-day.mobile.service'
+import { getOrder, listOrders, payCashOrder } from '@/services/mobile/order.mobile.service'
 import { cancelarDesdeSeguimiento, seguimientoPorToken } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
-import { leerPedidosVencidos, listFolios, type CandidatoAVencer, type CursorDeVencer } from '@/services/online-ordering/folios.service'
+import {
+  cerrarFoliosDelDiaTerminado,
+  leerPedidosVencidos,
+  listFolios,
+  syncPaidFolios,
+  type CandidatoAVencer,
+  type CursorDeVencer,
+} from '@/services/online-ordering/folios.service'
 import { getInboxOrder } from '@/services/online-ordering/inbox.service'
+import * as orderNumber from '@/services/online-ordering/orderNumber'
 import * as orderService from '@/services/online-ordering/order.service'
-import { ADMITE_SALIDAS, a, abierta, mundoDeSalida } from './salida.mundo'
+import { soltarSalidas } from '@/services/online-ordering/salida/soltarSalidas'
+import { generateTrackingToken } from '@/services/online-ordering/trackingToken'
+import { getOrder as abrirEnLaTerminal } from '@/services/tpv/order.tpv.service'
+import { getPayments } from '@/services/tpv/payment.tpv.service'
+import { ADMITE_SALIDAS, H, a, abierta, mundoDeSalida } from './salida.mundo'
 
 jest.setTimeout(60_000)
 
@@ -73,7 +86,10 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
   type Sesion = Awaited<ReturnType<typeof clase>>
 
   /** Un pedido para la salida de esa clase (de 8:00 a 9:00 si no se da otra). */
-  const pedido = async (sesion?: Sesion, g: { nota?: string; items?: Array<{ productId: string; quantity: number }> } = {}) => {
+  const pedido = async (
+    sesion?: Sesion,
+    g: { nota?: string; items?: Array<{ productId: string; quantity: number; note?: string }> } = {},
+  ) => {
     const r = await reserva(sesion ?? (await clase(a('08:00'))), { customerId: ana.id })
     return m.apuntar(r.id, { items: [{ productId: shake, quantity: 1 }], customerId: ana.id, telefono: ana.telefono, ...g })
   }
@@ -82,6 +98,12 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
   const folioDe = (orderId?: string) => prisma.onlineOrder.findUniqueOrThrow({ where: { orderId }, include: { order: true } })
   const cobrar = (orderId: string, centavos = 10_000) =>
     payCashOrder(m.venueId, orderId, { amount: centavos, tip: 0, staffId: m.staffId!, idempotencyKey: randomUUID() })
+  /** La pasada de pagados a esa hora, sólo de esa cuenta: si todavía no toca, empieza a esperar. */
+  const acepta = (orderId: string, hora: string) => syncPaidFolios({ venueId: m.venueId, orderId }, () => a(hora))
+  const devolver = async (orderId: string, centavos = 10_000) => {
+    const { id: paymentId } = await prisma.payment.findFirstOrThrow({ where: { orderId, amount: { gt: 0 } }, select: { id: true } })
+    return issueRefund({ venueId: m.venueId, paymentId, amount: centavos, reason: 'RETURNED_GOODS', staffId: m.staffId! })
+  }
   /** La lista de la caja a esa hora; `q` busca en los guardados. */
   const caja = (now: Date, q?: string) => listFolios({ venueId: m.venueId, alLlegar: { q }, now })
   const guardadoEn = async (now: Date, id: string) => (await caja(now)).alLlegar?.find(g => g.guardadoId === id)
@@ -115,6 +137,8 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
     await m.ajustar(ADMITE_SALIDAS)
     shake = await m.bebida('Shakes')
     ana = await m.conTelefono()
+    // La devolución en efectivo sale del cajón: pide un turno abierto.
+    await prisma.shift.create({ data: { venueId: m.venueId, staffId: m.staffId!, startTime: new Date(), status: 'OPEN', startingCash: 0 } })
   })
   beforeEach(async () => {
     await prisma.onlineOrderGuardado.deleteMany({ where: { venueId: m.venueId } })
@@ -182,6 +206,41 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
       expect(await folioDe(r.orderId)).toMatchObject({
         salidaDeReservaId: g.salidaDeReservaId,
         acceptDeadlineAt: new Date(ahora.getTime() + 30 * 60_000),
+      })
+    })
+
+    describe('otra caja lo toca otra vez, o ella misma si perdió la respuesta', () => {
+      type Folio = { orderId: string; sesion: Sesion }
+      const cobra = (f: Folio) => cobrar(f.orderId)
+      const aLas = (hora: string) => (f: Folio) => acepta(f.orderId, hora)
+      const cancela = (f: Folio) => cancelClassSession(m.venueId, f.sesion.id)
+      const devuelve = (f: Folio) => devolver(f.orderId)
+      const EN_ESPERA = {
+        estadoFolio: 'EN_ESPERA',
+        pagado: true,
+        salida: { hora: a('09:00').toISOString(), clase: 'Yoga', sale: a('08:45').toISOString() },
+      }
+      const [POR_PAGAR, POR_ENTREGAR, ENTREGADO] = ['POR_PAGAR', 'POR_ENTREGAR', 'ENTREGADO'].map(estadoFolio => ({ estadoFolio }))
+
+      it.each<[string, Array<(f: Folio) => Promise<unknown>>, string, object]>([
+        ['pagado y todavía sin aceptar → sale a su hora', [cobra], '07:56', EN_ESPERA],
+        ['ya espera su hora', [cobra, aLas('07:56')], '07:57', EN_ESPERA],
+        ['le cancelaron la clase cuando ya esperaba → conserva la hora que tenía', [cobra, aLas('07:56'), cancela], '07:57', EN_ESPERA],
+        ['devuelta completa sin aceptar → no hay nada que entregar', [cobra, devuelve], '07:57', ENTREGADO],
+        ['devuelta completa mientras espera', [cobra, aLas('07:56'), devuelve], '07:57', ENTREGADO],
+        ['devuelta completa cuando ya había salido', [cobra, aLas('08:45'), devuelve], '08:46', ENTREGADO],
+        ['pagado, sin aceptar y ya le toca → como hoy', [cobra], '08:45', POR_ENTREGAR],
+        ['pagado, sin aceptar y con la clase cancelada → como hoy: ella está ahí', [cobra, cancela], '07:57', POR_ENTREGAR],
+        ['ya salió a la barra → como hoy', [cobra, aLas('08:45')], '08:46', POR_ENTREGAR],
+        ['sin pagar → como hoy', [], '07:56', POR_PAGAR],
+      ])('🔴 %s', async (_caso, pasos, hora, estado) => {
+        const sesion = await clase(a('08:00'))
+        const g = await pedido(sesion)
+        const orderId = (await llega(g.id)).orderId!
+        for (const paso of pasos) await paso({ orderId, sesion })
+        for (const toque of [1, 2]) {
+          expect([toque, await llega(g.id, a(hora))]).toEqual([toque, { outcome: 'YA_LLEGO', orderId, folio: g.folio, ...estado }])
+        }
       })
     })
 
@@ -340,8 +399,8 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
       const conAbono = async (nota?: string) => {
         const sesion = await clase(a('08:00'))
         const { orderId } = await llega((await pedido(sesion, { nota })).id)
-        const { paymentId } = await cobrar(orderId!, 5_000)
-        return { sesion, orderId: orderId!, paymentId }
+        await cobrar(orderId!, 5_000)
+        return { sesion, orderId: orderId! }
       }
 
       it('🔴 le cancelan la clase → sigue en «Por pagar» y lo dice, sin perder la nota de ella; devuelto el abono, ya no', async () => {
@@ -353,16 +412,7 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
         expect(await porPagar(a('08:40'), conNota.orderId)).toMatchObject({ ...plazo, note: `${ABONO} · Sin nuez` })
         expect((await folioDe(conNota.orderId)).order.specialRequests).toBe('Sin nuez')
 
-        await prisma.shift.create({
-          data: { venueId: m.venueId, staffId: m.staffId!, startTime: new Date(), status: 'OPEN', startingCash: 0 },
-        })
-        await issueRefund({
-          venueId: m.venueId,
-          paymentId: conNota.paymentId,
-          amount: 5_000,
-          reason: 'RETURNED_GOODS',
-          staffId: m.staffId!,
-        })
+        await devolver(conNota.orderId, 5_000)
         expect((await porPagar(a('08:20'), conNota.orderId))?.note).toBe('Sin nuez')
       })
 
@@ -373,6 +423,337 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
         await mover(movida.sesion, a('20:30'))
         expect((await porPagar(a('08:00'), orderId))?.note).toBeNull()
         expect(await porPagar(a('08:00'), movida.orderId)).toMatchObject({ note: null, acceptDeadlineAt: a('08:25').toISOString() })
+      })
+    })
+  })
+
+  describe('ya pagado y esperando su hora: «Por entregar»', () => {
+    const SU_CLASE = { hora: a('09:00').toISOString(), clase: 'Yoga' }
+    const ESPERA = { ...SU_CLASE, sale: a('08:45').toISOString() }
+    /** La caja que sabe mostrar lo que espera; `caja` es la que sólo sabe «Ya llegó». */
+    const nueva = (now: Date, cursor?: string) =>
+      listFolios({ venueId: m.venueId, salidas: true, now, ...(cursor ? { section: 'toDeliver' as const, cursor } : {}) })
+    const porId = (orderId: string, now: Date) => getInboxOrder({ venueId: m.venueId, orderId, now })
+    const pagado = async (sesion?: Sesion, nota?: string) => {
+      const { orderId } = await llega((await pedido(sesion, { nota })).id)
+      await cobrar(orderId!)
+      return orderId!
+    }
+    const esperando = async (sesion?: Sesion, nota?: string) => {
+      const orderId = await pagado(sesion, nota)
+      expect(await acepta(orderId, '07:56')).toBe(1)
+      return orderId
+    }
+    const normalPagado = async () => {
+      const { orderId } = await llega((await normal()).id)
+      await cobrar(orderId!)
+      await acepta(orderId!, '07:56')
+      return orderId!
+    }
+    /** La pasada de cada 30 s, a la hora de preparar. */
+    const suelta = () => soltarSalidas(() => a('08:45'))
+    beforeEach(async () => {
+      await prisma.onlineOrder.deleteMany({ where: { venueId: m.venueId } })
+    })
+
+    it('🔴 la caja nueva la ve ACCEPTED, pagada, sin pedir papel y con la hora a la que sale; soltada, el mismo renglón ya sin `salida`', async () => {
+      const orderId = await esperando(undefined, 'Sin nuez')
+      const antes = await nueva(a('08:00'))
+      expect(antes.counts).toEqual({ toPay: 0, toDeliver: 1, enEspera: 1 })
+      expect(antes.toDeliver).toEqual([
+        expect.objectContaining({
+          orderId,
+          status: 'ACCEPTED',
+          paymentStatus: 'PAID',
+          needsPrint: false,
+          esDeSalida: true,
+          salida: ESPERA,
+          note: 'Sin nuez',
+          refundedAt: null,
+        }),
+      ])
+      expect(await porId(orderId, a('08:00'))).toEqual(antes.toDeliver[0])
+      expect(JSON.stringify(antes)).not.toContain('AWAITING_ARRIVAL')
+
+      await suelta()
+      const despues = await nueva(a('08:45'))
+      expect(despues.counts).toEqual({ toPay: 0, toDeliver: 1, enEspera: 0 })
+      const { salida, ...renglon } = antes.toDeliver[0]
+      expect(salida).toEqual(ESPERA)
+      expect(despues.toDeliver).toEqual([
+        { ...renglon, needsPrint: true, estimatedReadyAt: SU_CLASE.hora, note: 'Para la salida de las 09:00 · Sin nuez' },
+      ])
+      expect(await porId(orderId, a('08:45'))).toEqual(despues.toDeliver[0])
+    })
+
+    it('🔴 le cancelaron la clase cuando ya esperaba: sigue con la hora que tenía, y el aviso va en su nota, delante de la de ella', async () => {
+      const sesion = await clase(a('08:00'))
+      const orderId = await esperando(sesion, 'Sin nuez')
+      await cancelClassSession(m.venueId, sesion.id)
+      expect((await nueva(a('08:00'))).toDeliver).toEqual([
+        expect.objectContaining({ orderId, salida: ESPERA, note: 'Clase cancelada: confirma antes de preparar · Sin nuez' }),
+      ])
+    })
+
+    it.each(['con su clase en pie', 'con la clase cancelada'])(
+      '🔴 devuelta completa mientras espera, %s: sigue entre los que esperan, como «Devuelto» y sin hora de salir, hasta que la pasada la cierra',
+      async como => {
+        const sesion = await clase(a('08:00'))
+        const orderId = await esperando(sesion)
+        if (como === 'con la clase cancelada') await cancelClassSession(m.venueId, sesion.id)
+        await devolver(orderId)
+        const now = a('08:00')
+        const { counts, toDeliver } = await nueva(now)
+        expect(counts).toEqual({ toPay: 0, toDeliver: 1, enEspera: 1 })
+        expect(toDeliver).toEqual([
+          expect.objectContaining({
+            orderId,
+            status: 'ACCEPTED',
+            esDeSalida: true,
+            salida: SU_CLASE,
+            refundedAt: now.toISOString(),
+            needsPrint: false,
+            note: null,
+          }),
+        ])
+        expect(await porId(orderId, now)).toEqual(toDeliver[0])
+        await suelta()
+        expect((await nueva(a('08:46'))).counts).toEqual({ toPay: 0, toDeliver: 0, enEspera: 0 })
+        expect(await folioDe(orderId)).toMatchObject({ status: 'COMPLETED' })
+      },
+    )
+
+    it('🔴 pagado y todavía sin aceptar, por su id: su estado de hoy, con la hora a la que sale; si ya le toca o se devolvió, sin ella', async () => {
+      const sesion = await clase(a('08:00'))
+      const [orderId, enLaBarra] = [await pagado(sesion), await pagado(sesion)]
+      const ve = async (id: string, hora: string) => {
+        const o = (await porId(id, a(hora)))!
+        return [o.status, o.esDeSalida, o.salida, o.refundedAt]
+      }
+      expect(await ve(orderId, '07:57')).toEqual(['PENDING_ACCEPTANCE', true, ESPERA, null])
+      expect(await ve(orderId, '08:45')).toEqual(['PENDING_ACCEPTANCE', true, SU_CLASE, null])
+      await devolver(orderId)
+      expect(await ve(orderId, '07:57')).toEqual(['PENDING_ACCEPTANCE', true, SU_CLASE, a('07:57').toISOString()])
+      // Cancelada y sin aceptar: ella está en la barra y sale ya.
+      await cancelClassSession(m.venueId, sesion.id)
+      expect(await ve(enLaBarra, '07:57')).toEqual(['PENDING_ACCEPTANCE', true, undefined, null])
+    })
+
+    it('canceló su clase sin pagar: sigue diciendo que es de salida, ya sin la hora; uno normal no dice ninguna de las dos', async () => {
+      const sesion = await clase(a('08:00'))
+      const { orderId } = await llega((await pedido(sesion)).id)
+      const deHoy = await llega((await normal()).id)
+      await cancelClassSession(m.venueId, sesion.id)
+      const { toPay } = await nueva(a('08:00'))
+      expect(toPay.map(o => [o.orderId, o.esDeSalida, 'salida' in o])).toEqual([
+        [orderId, true, false],
+        [deHoy.orderId, undefined, false],
+      ])
+      expect(toPay[1]).not.toHaveProperty('esDeSalida')
+    })
+
+    it('🔴 150 en «Por entregar», unas esperando y otras no: dos páginas en orden, ninguna repetida ni perdida, y los números cuadran', async () => {
+      const { venueId } = m
+      const { id: salidaDeReservaId } = await reserva(await clase(a('08:00')))
+      const cuentas = await prisma.order.createManyAndReturn({
+        data: Array.from({ length: 152 }, (_, i) => ({
+          venueId,
+          orderNumber: `MEZCLA-${i}`,
+          subtotal: 100,
+          taxAmount: 0,
+          total: 100,
+          status: 'COMPLETED' as const,
+          paymentStatus: 'PAID' as const,
+        })),
+        select: { id: true },
+      })
+      const de = (i: number) => {
+        if (i === 150) return { status: 'AWAITING_ARRIVAL' as const } // con tarjeta en línea (hz:be9ff982:D1): no es de salida
+        if (i === 151) return { status: 'COMPLETED' as const, salidaDeReservaId }
+        return i % 3 === 0
+          ? { status: 'AWAITING_ARRIVAL' as const, salidaDeReservaId }
+          : { status: i % 3 === 1 ? ('ACCEPTED' as const) : ('READY' as const) }
+      }
+      const base = Date.now() - H
+      await prisma.onlineOrder.createMany({
+        data: cuentas.map((c, i) => ({
+          venueId,
+          orderId: c.id,
+          paymentMode: 'PAY_AT_PICKUP' as const,
+          trackingToken: generateTrackingToken(),
+          acceptDeadlineAt: a('09:30'),
+          requiresAcceptance: false,
+          createdAt: new Date(base + Math.floor(i / 7) * 1000), // siete por segundo: la página se corta entre dos de la misma hora
+          ...de(i),
+        })),
+      })
+      const suyos = (
+        await prisma.onlineOrder.findMany({
+          where: { venueId, orderId: { in: cuentas.slice(0, 150).map(c => c.id) } },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: { orderId: true },
+        })
+      ).map(o => o.orderId)
+
+      const primera = await nueva(a('08:00'))
+      const segunda = await nueva(a('08:00'), primera.nextCursors.toDeliver!)
+      expect([primera.toDeliver.length, segunda.toDeliver.length, segunda.nextCursors.toDeliver]).toEqual([100, 50, null])
+      const vistos = [...primera.toDeliver, ...segunda.toDeliver]
+      expect(vistos.map(o => o.orderId)).toEqual(suyos)
+      for (const { counts } of [primera, segunda]) expect(counts).toEqual({ toPay: 0, toDeliver: 150, enEspera: 50 })
+      expect(vistos.filter(o => o.salida)).toHaveLength(50)
+    })
+
+    it('🔴 quien no lo pide recibe lo de hoy: ni el renglón, ni un número ni un campo más, y el mosaico se apaga con la tienda', async () => {
+      await esperando()
+      await m.ajustar({ enabled: false })
+      const [deHoy, conSalidas] = [await caja(a('08:00')), await nueva(a('08:00'))]
+      await m.ajustar(ADMITE_SALIDAS)
+      expect(deHoy).toMatchObject({ toDeliver: [], showTile: false })
+      expect(deHoy.counts).toEqual({ toPay: 0, toDeliver: 0, alLlegar: 0, alLlegarCoincidencias: null })
+      expect(conSalidas).toMatchObject({ counts: { toDeliver: 1, enEspera: 1 }, showTile: true })
+
+      await suelta()
+      const { orderId } = await llega((await pedido()).id)
+      const soltada = await caja(a('08:45'))
+      expect([soltada.toDeliver.length, soltada.toPay.map(o => o.orderId)]).toEqual([1, [orderId]])
+      for (const o of [...soltada.toDeliver, ...soltada.toPay]) expect(o).not.toHaveProperty('esDeSalida')
+      expect((await nueva(a('08:45'))).toDeliver[0].esDeSalida).toBe(true)
+    })
+
+    describe('como cualquier venta', () => {
+      it('🔴 una caja vieja la cobra con éxito y no la ve en ninguna lista hasta que se suelta; en «Pedidos» la ve, la abre y la reembolsa', async () => {
+        const g = await pedido()
+        const orderId = (await llega(g.id)).orderId!
+        expect(await cobrar(orderId)).toMatchObject({ orderId, orderNumber: g.folio, status: 'COMPLETED', changeCents: 0 })
+        await acepta(orderId, '07:56')
+        const { toPay, alLlegar, toDeliver } = await caja(a('08:00'))
+        expect({ toPay, alLlegar, toDeliver }).toEqual({ toPay: [], alLlegar: [], toDeliver: [] })
+
+        /** Lo que de esa cuenta enseñan el POS (lista y detalle) y la TPV (detalle e historial de cobros). */
+        const enPedidos = async (id: string) => {
+          const { data } = await listOrders(m.venueId, { page: 1, pageSize: 100 })
+          const pos = data.find(o => o.id === id)
+          const detalle = await getOrder(m.venueId, id)
+          const terminal = await abrirEnLaTerminal(m.venueId, id)
+          const cobros = (await getPayments(m.venueId, 100, 1)).data.filter(p => p.orderId === id)
+          return {
+            lista: [pos?.status, pos?.paymentStatus, pos?.refundState],
+            detalle: [detalle.status, detalle.paymentStatus, detalle.refundState, detalle.payments.map(p => p.amount).sort()],
+            terminal: [terminal.status, terminal.paymentStatus, terminal.amount_left],
+            cobros: cobros.map(p => [Number(p.amount), p.isFullyRefunded]),
+          }
+        }
+        const deHoy = await normalPagado()
+        const PAGADA = { lista: ['COMPLETED', 'PAID', 'NONE'], terminal: ['COMPLETED', 'PAID', 0], cobros: [[100, false]] }
+        expect(await enPedidos(orderId)).toMatchObject(PAGADA)
+        expect(await enPedidos(orderId)).toEqual(await enPedidos(deHoy))
+        for (const id of [orderId, deHoy]) await devolver(id)
+        expect((await enPedidos(orderId)).lista[2]).toBe('FULL')
+        expect(await enPedidos(orderId)).toEqual(await enPedidos(deHoy))
+
+        // La de hoy, aunque se devolvió, sigue ahí hasta que una persona la entregue.
+        const otra = await esperando()
+        const porEntregar = async (hora: string) => (await caja(a(hora))).toDeliver.map(o => o.orderId)
+        expect(await porEntregar('08:44')).toEqual([deHoy])
+        await suelta()
+        expect(await porEntregar('08:45')).toEqual([deHoy, otra])
+      })
+
+      it('🔴 su detalle en «Pedidos» dice que está retenida mientras espera, para que nadie le reimprima la comanda antes; en lo demás, el campo no viene', async () => {
+        const retenida = async (id: string) => (await getOrder(m.venueId, id)).retenidaHastaLlegada
+        const sesion = await clase(a('08:00'))
+        const [orderId, devuelta] = [await esperando(), await esperando()]
+        const [reciente, cancelada] = [await pagado(), await pagado(sesion)]
+        await cancelClassSession(m.venueId, sesion.id) // la que pagó y ya no va a entrar a nada: sale en cuanto se acepte
+        const porCobrar = (await llega((await pedido()).id)).orderId!
+        const deHoy = await normalPagado()
+        const conTarjeta = await normalPagado()
+        await prisma.onlineOrder.update({ where: { orderId: conTarjeta }, data: { status: 'AWAITING_ARRIVAL' } }) // hz:be9ff982:D1
+        await devolver(devuelta)
+        for (const id of [orderId, devuelta, reciente]) expect([id, await retenida(id)]).toEqual([id, true])
+        await suelta()
+        for (const id of [orderId, devuelta, cancelada, porCobrar, deHoy, conTarjeta]) {
+          expect(await getOrder(m.venueId, id)).not.toHaveProperty('retenidaHastaLlegada')
+        }
+      })
+
+      it('🔴 una caja sin actualizar sí ofrece «Reimprimir comanda»: mientras espera, su papel dice en cada producto que todavía no se prepara', async () => {
+        const AVISO = 'Para la salida de su clase: todavía no se prepara'
+        const notas = async (id: string) => (await getOrder(m.venueId, id)).items.map(i => i.notes)
+        const { orderId: conNota } = await llega(
+          (await pedido(undefined, { items: [{ productId: shake, quantity: 1, note: 'Sin nuez' }] })).id,
+        )
+        await cobrar(conNota!)
+        expect(await acepta(conNota!, '07:56')).toBe(1)
+        const [sinNota, deHoy] = [await esperando(), await normalPagado()]
+        expect(await Promise.all([conNota!, sinNota, deHoy].map(notas))).toEqual([[`${AVISO} · Sin nuez`], [AVISO], [null]])
+        // Sólo lo dice la respuesta: el producto se queda con su nota, que es la que sale en su comanda a la hora.
+        expect(await prisma.orderItem.findMany({ where: { orderId: conNota }, select: { notes: true } })).toEqual([{ notes: 'Sin nuez' }])
+        await suelta()
+        expect(await Promise.all([conNota!, sinNota, deHoy].map(notas))).toEqual([['Sin nuez'], [null], [null]])
+      })
+
+      it('🔴 su folio no se repite en un pedido nuevo mientras espera', async () => {
+        const { order } = await folioDe(await esperando())
+        const codigos = jest.spyOn(orderNumber, 'generateOrderNumber').mockReturnValueOnce(order.orderNumber).mockReturnValue('WLIBR')
+        expect(await orderService.pickOrderNumber(prisma, m.venueId, a('08:00'))).toBe('WLIBR')
+        codigos.mockRestore()
+      })
+
+      it('🔴 el cierre del día no la entrega ni la cuenta como abierta', async () => {
+        const abiertas = async () => (await getEndOfDaySummary(m.venueId)).openChecks
+        const antes = await abiertas()
+        const orderId = await esperando(await clase(a('08:00', 1)))
+        const deHoy = await normalPagado()
+        expect(await abiertas()).toEqual(antes)
+        expect(await cerrarFoliosDelDiaTerminado({ venueId: m.venueId }, () => a('05:00', 1))).toBe(1)
+        expect([(await folioDe(deHoy)).status, (await folioDe(orderId)).status]).toEqual(['COMPLETED', 'AWAITING_ARRIVAL'])
+      })
+
+      it('🔴 las ventas, el corte y el inventario del día en que se cobra: lo mismo que un folio normal, y al soltarse ya no se mueven', async () => {
+        const { venueId } = m
+        const productId = await m.bebida('Con existencia')
+        await prisma.product.update({ where: { id: productId }, data: { trackInventory: true, inventoryMethod: 'QUANTITY' } })
+        await prisma.inventory.create({ data: { venueId, productId, currentStock: 10 } })
+        await prisma.cashDrawerSession.create({
+          data: { venueId, openedByStaffId: m.staffId!, openedByName: 'Recepción', startingAmount: 0 },
+        })
+        /** Las ventas del día, el turno, los movimientos de la gaveta y la existencia, en ese orden. */
+        const numeros = async () => {
+          const { sales } = await getEndOfDaySummary(venueId)
+          const turno = await prisma.shift.findFirstOrThrow({ where: { venueId } })
+          const gaveta = await prisma.cashDrawerEvent.aggregate({ where: { venueId }, _sum: { amount: true }, _count: true })
+          const { currentStock } = await prisma.inventory.findFirstOrThrow({ where: { venueId, productId } })
+          return [
+            sales.totalCents,
+            sales.transactionCount,
+            Number(turno.totalSales),
+            turno.totalOrders,
+            Number(gaveta._sum.amount ?? 0),
+            gaveta._count,
+            Number(currentStock),
+          ]
+        }
+        const cobraUno = async (reservaId: string | null) => {
+          const g = await m.apuntar(reservaId, { items: [{ productId, quantity: 1 }], customerId: ana.id, telefono: ana.telefono })
+          const orderId = (await llega(g.id)).orderId!
+          await cobrar(orderId)
+          await acepta(orderId, '07:56')
+          return orderId
+        }
+        const alEmpezar = await numeros()
+        await cobraUno(null)
+        const conUnoNormal = await numeros()
+        const suma = conUnoNormal.map((n, i) => n - alEmpezar[i])
+        expect(suma).toEqual([10_000, 1, 100, 1, 100, 1, -1])
+
+        const orderId = await cobraUno((await reserva(await clase(a('08:00')), { customerId: ana.id })).id)
+        const conElDeSalida = await numeros()
+        expect(conElDeSalida.map((n, i) => n - conUnoNormal[i])).toEqual(suma)
+        await suelta()
+        expect((await folioDe(orderId)).status).toBe('ACCEPTED')
+        expect(await numeros()).toEqual(conElDeSalida)
       })
     })
   })

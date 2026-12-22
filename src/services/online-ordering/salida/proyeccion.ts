@@ -24,6 +24,10 @@ export interface PlazosDeSalida {
 export interface SalidaALaVista {
   hora: string
   clase: string
+  /** ISO: a qué hora sale solo a la barra. Sólo mientras espera, ya pagado: es lo que dice que espera. */
+  sale?: string
+  /** Sólo para la clienta y sólo mientras espera: por qué conviene que hable con la barra. */
+  motivo?: 'CLASE_CANCELADA' | 'BARRA_CERRADA'
 }
 export const salidaALaVista = (hoy: PlazosDeSalida): SalidaALaVista => ({ hora: hoy.salida.toISOString(), clase: hoy.clase })
 

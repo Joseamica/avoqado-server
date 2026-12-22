@@ -454,10 +454,11 @@ async function casTransition(a: CasArgs, afterCas?: AfterCasInTx, alConfirmar?: 
 }
 
 /**
- * El estado que sale a las cajas, al panel y a los eventos: uno que ya se pagó y espera (`AWAITING_ARRIVAL`) es «Por entregar» para
- * ellos. Las apps instaladas no conocen la espera; la hora viaja aparte (`sale`).
+ * El estado que sale a las cajas, al panel, a los eventos y a la clienta: uno que ya se pagó y espera (`AWAITING_ARRIVAL`) es «Por entregar»
+ * para ellos. Las apps instaladas no conocen la espera; la hora viaja aparte (`sale`).
  */
-const haciaAfuera = (s: OnlineOrderStatus): OnlineOrderStatus => (s === OnlineOrderStatus.AWAITING_ARRIVAL ? OnlineOrderStatus.ACCEPTED : s)
+export const haciaAfuera = (s: OnlineOrderStatus): OnlineOrderStatus =>
+  s === OnlineOrderStatus.AWAITING_ARRIVAL ? OnlineOrderStatus.ACCEPTED : s
 
 /**
  * Lo que anota una aceptación: la que queda esperando dice a qué hora sale; «Preparar ya», que alguien no esperó esa hora; y la que encontró

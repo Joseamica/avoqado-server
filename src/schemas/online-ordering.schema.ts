@@ -117,6 +117,8 @@ export const toPaySchema = z.object({
       section: z.enum(['toPay', 'toDeliver', 'alLlegar'], { errorMap: () => ({ message: 'Sección inválida' }) }).optional(),
       cursor: activeCursor.optional(),
       q: busquedaAlLlegar,
+      // Shake al salir (hz:a5bfc2b4:D1): el panel nuevo avisa que sabe mostrar el que espera su hora (una caja lo dice en su cabecera).
+      salidas: z.literal('1', { errorMap: () => ({ message: 'salidas inválido' }) }).optional(),
     })
     .refine(q => q.cursor === undefined || q.section !== undefined, {
       message: 'El cursor necesita la sección (section) a la que sigue',

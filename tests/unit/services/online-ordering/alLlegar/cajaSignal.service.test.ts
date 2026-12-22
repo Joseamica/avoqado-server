@@ -6,6 +6,7 @@ import {
   anotarSenalDeCaja,
   estadoDeCajas,
   hayCajaCapazDePagados,
+  hayCajaCapazDeSalidas,
   terminalDeLaCaja,
 } from '@/services/online-ordering/alLlegar/cajaSignal.service'
 import { AL_LLEGAR_SENAL_VENTANA_MS } from '@/services/online-ordering/constants'
@@ -151,6 +152,47 @@ describe('hayCajaCapazDePagados (hz:be9ff982:D1, Task 3)', () => {
     expect(q.values[0]).toBe('v1')
     // La ventana es la misma de la caja capaz de la fase 1 (7 días): el límite es «ahora − 7 días».
     expect(q.values).toContainEqual(new Date(AHORA.getTime() - AL_LLEGAR_SENAL_VENTANA_MS))
+  })
+})
+
+describe('la caja que muestra lo pagado que espera su salida (hz:a5bfc2b4:D1)', () => {
+  const base = { venueId: 'v1', deviceKey: 'AVQD-1', staffId: 's1', at: AHORA, terminalId: 't1', appVersion: '2.32.0' }
+  beforeEach(() => prismaMock.$executeRaw.mockResolvedValue(1 as any))
+
+  it.each([
+    { dice: { salida: true }, avanza: ['ultimaCapazAt', 'ultimaCapazSalidaAt'] },
+    { dice: { pagados: true }, avanza: ['ultimaCapazAt', 'ultimaCapazPagadosAt'] },
+    { dice: { pagados: true, salida: true }, avanza: ['ultimaCapazAt', 'ultimaCapazPagadosAt', 'ultimaCapazSalidaAt'] },
+    { dice: { salida: false }, avanza: ['ultimaCapazAt'] },
+  ])('CAPAZ con $dice: en UN upsert avanza $avanza y nada más, a la misma hora', async ({ dice, avanza }) => {
+    await anotarSenalDeCaja({ ...base, tipo: 'CAPAZ', ...dice })
+    expect(prismaMock.$executeRaw).toHaveBeenCalledTimes(1)
+    const q = escritura()
+    const sql = sinEspacios(q.sql)
+    for (const c of avanza) expect(sql).toContain(`"${c}" = GREATEST(s."${c}", EXCLUDED."${c}")`)
+    expect(new Set(sql.match(/ultimaCapaz\w*/g))).toEqual(new Set(avanza))
+    // Una vez por marca y otra para `lastSeenAt`.
+    expect(q.values.filter(v => v === AHORA)).toHaveLength(avanza.length + 1)
+  })
+
+  it('sólo CAPAZ la anota: SIN_PERMISO y VIEJA ignoran la bandera', async () => {
+    for (const tipo of ['SIN_PERMISO', 'VIEJA'] as const) {
+      ;(prismaMock.$executeRaw as jest.Mock).mockClear()
+      await anotarSenalDeCaja({ ...base, tipo, salida: true })
+      expect(escritura().sql).not.toContain('ultimaCapazSalidaAt')
+    }
+  })
+
+  it('`hayCajaCapazDeSalidas` es la MISMA consulta que la de pagados, con su columna', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([{ hay: true }] as any)
+    await expect(hayCajaCapazDePagados('v1', AHORA, prismaMock as any)).resolves.toBe(true)
+    await expect(hayCajaCapazDeSalidas('v1', AHORA, prismaMock as any)).resolves.toBe(true)
+    const [pagados, salidas] = (prismaMock.$queryRaw as jest.Mock).mock.calls.map(([partes, ...v]) => Prisma.sql(partes, ...v))
+    expect(salidas.sql).toBe(pagados.sql.replaceAll('ultimaCapazPagadosAt', 'ultimaCapazSalidaAt'))
+    expect(salidas.sql).not.toBe(pagados.sql)
+    expect(salidas.values).toEqual(pagados.values)
+    prismaMock.$queryRaw.mockResolvedValue([] as any)
+    await expect(hayCajaCapazDeSalidas('v1', AHORA, prismaMock as any)).resolves.toBe(false)
   })
 })
 

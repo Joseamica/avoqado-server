@@ -4,7 +4,7 @@ import logger from '@/config/logger'
 import { cardMerchantStatus, cardOnlineAvailable } from './card/merchant'
 import { getSettings, getSettingsWithSaved, storeRequirements, type CardAlertBeats } from './settings.service'
 import { NO_ONE_VENUE_TYPES } from './constants'
-import { estadoDeCajas, hayCajaCapazDePagados } from './alLlegar/cajaSignal.service'
+import { estadoDeCajas, hayCajaCapazDePagados, hayCajaCapazDeSalidas } from './alLlegar/cajaSignal.service'
 import { tarjetaAlLlegar } from './alLlegar/tarjetaAlLlegar'
 
 /** D661 (D2): los latidos de la caja que avisa, cuando quien llama no los trae (el PUT). Una lectura chica de dos columnas. */
@@ -36,7 +36,7 @@ export async function settingsView(
   const read = preloaded ? null : await getSettingsWithSaved(venueId)
   const settings = preloaded ?? read!.settings
   const saved = preloaded ? true : read!.saved
-  const [state, requirements, merchantStatus, venue, siguiente, beats, offeredAtRead, cajas, cajaCapazDePagados] = await Promise.all([
+  const [state, requirements, merchantStatus, venue, siguiente, beats, offeredAtRead, cajas, dePagados, deSalidas] = await Promise.all([
     getAcceptingStatus(venueId, leidoEn, settings),
     storeRequirements(venueId),
     cardMerchantStatus(prisma, venueId),
@@ -65,6 +65,15 @@ export async function settingsView(
         },
       )
       return false
+    }),
+    // Shake al salir (hz:a5bfc2b4:D1): ¿alguna caja muestra lo pagado que espera su hora? La misma regla de la oferta. Aquí sólo sirve para
+    // avisar que las clientas todavía no lo ven: si la lectura falla, `true`, porque un aviso falso confunde más que ninguno.
+    hayCajaCapazDeSalidas(venueId, leidoEn, prisma).catch(error => {
+      logger.warn('[OnlineOrdering] no se pudo leer si una caja muestra los pedidos para la salida de una clase; la vista sigue', {
+        venueId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+      return true
     }),
   ])
   // D662 v5 (Codex p2v4-r5 #2): UNA sola foto por respuesta. Si el estado se armó con ajustes releídos (la lectura esperó y alguien
@@ -139,9 +148,14 @@ export async function settingsView(
      */
     cardLlegada: {
       enabled: usados.cardAlLlegar === true,
-      cajaCapaz: cajaCapazDePagados,
+      cajaCapaz: dePagados,
       offeredNow: ofrecidaAlLlegar,
     },
+    /**
+     * Campo nuevo y opcional (hz:a5bfc2b4:D1): si alguna caja muestra lo ya pagado que espera la salida de una clase (en 7 días). Sin una, la
+     * tienda no ofrece pedir para la salida, aunque `bebidasPorSalida` ya tenga su número.
+     */
+    salidas: { cajaCapaz: deSalidas },
     /** Campo nuevo y opcional (§3.9): por qué no se puede PRENDER «al llegar» (sin caja capaz en 7 días), o `null`. */
     alLlegarBloqueo: cajas.hayCapaz ? null : ('NO_AL_LLEGAR_DEVICE' as const),
     /** Campo nuevo y opcional (§3.9, F11): las cajas que cobran folios con la app vieja y cómo se actualiza cada una. */

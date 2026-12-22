@@ -149,13 +149,13 @@ export type Seguimiento = { hoy: PublicTracking } | { guardado: VistaDelGuardado
 
 /** GET /orders/:trackingToken: primero la cuenta; si no hay, el guardado; si el guardado ya llegó, otra vez la cuenta. */
 export async function seguimientoPorToken(venueId: string, token: string, now?: Date): Promise<Seguimiento> {
-  const hoy = await getTrackingByToken(token)
+  const hoy = await getTrackingByToken(token, now)
   if (hoy) return hoy.venueId === venueId ? { hoy } : null
   const g = await prisma.onlineOrderGuardado.findFirst({ where: { trackingToken: token, venueId } })
   if (!g) return null
   if (g.status === 'LLEGO') {
     // La conversión escribe la cuenta y el LLEGO en la misma transacción: si ya se ve LLEGO, la cuenta ya existe.
-    const ya = await getTrackingByToken(token)
+    const ya = await getTrackingByToken(token, now)
     if (ya?.venueId === venueId) return { hoy: ya }
     throw new Error('Un pedido guardado que ya llegó sin su cuenta en el seguimiento')
   }

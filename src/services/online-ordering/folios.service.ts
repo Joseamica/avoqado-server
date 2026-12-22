@@ -33,7 +33,7 @@ import {
 // hz:433063d4:D18: el estado de un folio pagado vive en `constants` (lo usan también la reapertura del cobro y la aceptación).
 export { estadoDeFolioPagado } from './constants'
 // Ciclo a propósito: `inbox.service` usa las sincronizaciones de aquí y esta lista usa su forma; todo se usa al llamar, nunca al cargar.
-import { INBOX_SELECT, filaDeSalida, fromActiveCursor, porPagarDeHoy, toActiveCursor, toInboxOrder } from './inbox.service'
+import { INBOX_SELECT, filaDeSalida, fromActiveCursor, porPagarDeHoy, toActiveCursor, toInboxOrder, type InboxOrder } from './inbox.service'
 import { GUARDADO_EN_LISTA_SELECT, buscarGuardadoWhere, guardadosEnListaWhere, guardadosParaCaja } from './alLlegar/listaDeLaCaja'
 import { guardadoVivoWhere } from './alLlegar/vivo'
 import { getSettings } from './settings.service'
@@ -675,9 +675,18 @@ export interface ComandaPorImprimir {
  * Pedir sin caja prendida (§3.6): con `alLlegar`, además la sección de los pedidos guardados (`listaDeLaCaja.ts`): su página, sus conteos
  * y el mosaico salen de la MISMA foto y con el MISMO reloj que los folios. Sin `alLlegar` no hay ni una lectura ni un campo más.
  * Shake al salir (hz:a5bfc2b4:D1): lo que se suelta solo también sale en `comandasPorImprimir`, y mientras uno espere, `proximaSalida` dice
- * a qué hora sale el primero: con la pantalla apagada, el aparato que imprime despierta a esa hora.
+ * a qué hora sale el primero: con la pantalla apagada, el aparato que imprime despierta a esa hora. Con `salidas` (la caja, el panel y el
+ * MCP que saben mostrarlo), el que ya se pagó y espera su hora también está en «Por entregar», en su conteo y en el mosaico, y
+ * `counts.enEspera` dice cuántos de ésos son. Sin `salidas`, ni una lectura ni un campo más: una app vieja le pondría «Entregado».
  */
-export async function listFolios(p: { venueId: string; section?: FolioSection; cursor?: string; now?: Date; alLlegar?: { q?: string } }) {
+export async function listFolios(p: {
+  venueId: string
+  section?: FolioSection
+  cursor?: string
+  now?: Date
+  alLlegar?: { q?: string }
+  salidas?: boolean
+}) {
   const fija = p.now
   const reloj: Reloj = fija ? () => fija : () => new Date()
   // El cursor es de UNA sección: sin ella no hay forma no ambigua de aplicarlo (la ruta ya lo frena; esto cubre a quien llame directo).
@@ -703,10 +712,13 @@ export async function listFolios(p: { venueId: string; section?: FolioSection; c
   // T18i (R98): «Por entregar» = pagado y aún no entregado: ACCEPTED y también READY (tras «Listo» el folio sigue ahí hasta «Entregado»;
   // el cierre del día ya los trata igual). El cursor es (createdAt, id): no depende del status, así un folio que pasa de ACCEPTED a
   // READY entre páginas no se salta ni se repite.
-  const porEntregar = {
+  // Shake al salir (hz:a5bfc2b4:D1): con `salidas`, también el que espera su hora. El que espera sin ser de una salida es de la tarjeta en
+  // línea (hz:be9ff982:D1) y no es de esta lista: se quita con un NOT, porque el cursor de `page` es un OR y otro aquí lo pisaría.
+  const porEntregar: Prisma.OnlineOrderWhereInput = {
     venueId: p.venueId,
     requiresAcceptance: false,
-    status: { in: [OnlineOrderStatus.ACCEPTED, OnlineOrderStatus.READY] },
+    status: { in: [OnlineOrderStatus.ACCEPTED, OnlineOrderStatus.READY, ...(p.salidas ? [OnlineOrderStatus.AWAITING_ARRIVAL] : [])] },
+    ...(p.salidas ? { NOT: { status: OnlineOrderStatus.AWAITING_ARRIVAL, salidaDeReservaId: null } } : {}),
   }
   // D661 (3B): las dos listas de la caja que no dependen de la página. Lo apartado que una caja puede abrir (también mientras otra lo
   // cobra) y lo cobrado cuya comanda falta; las dos acotadas (lo apartado ya lo acota el cupo de tarjeta de la sucursal, 30).
@@ -764,13 +776,16 @@ export async function listFolios(p: { venueId: string; section?: FolioSection; c
       vivos > 0 || pagina.length > 0 || (await tx.onlineOrderGuardado.findFirst({ where: enLista, select: { id: true } })) !== null
     return { pagina, vivos, coincidencias, hayEnLista }
   }
-  const [[payRows, deliverRows, toPayCount, toDeliverCount, abrirRows, imprimirRows, guardados], settings] = await Promise.all([
+  const [[payRows, deliverRows, toPayCount, toDeliverCount, enEspera, abrirRows, imprimirRows, guardados], settings] = await Promise.all([
     prisma.$transaction(
       async tx => {
         const pay = await page(tx, porPagar, 'toPay')
         const deliver = await page(tx, porEntregar, 'toDeliver')
         const toPayN = await tx.onlineOrder.count({ where: porPagar })
         const toDeliverN = await tx.onlineOrder.count({ where: porEntregar })
+        const enEsperaN = p.salidas
+          ? await tx.onlineOrder.count({ where: { ...porEntregar, status: OnlineOrderStatus.AWAITING_ARRIVAL } })
+          : null
         const abrir = await tx.onlineOrder.findMany({
           where: porAbrir,
           orderBy: orden,
@@ -789,7 +804,7 @@ export async function listFolios(p: { venueId: string; section?: FolioSection; c
           select: { orderId: true, order: { select: { orderNumber: true } } },
         })
         const guardados = p.alLlegar ? await leerGuardados(tx, p.alLlegar.q) : null
-        return [pay, deliver, toPayN, toDeliverN, abrir, imprimir, guardados] as const
+        return [pay, deliver, toPayN, toDeliverN, enEsperaN, abrir, imprimir, guardados] as const
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 10_000, maxWait: 5_000 },
     ),
@@ -840,6 +855,11 @@ export async function listFolios(p: { venueId: string; section?: FolioSection; c
     (await prisma.onlineOrderCharge.findFirst({ where: borradoresNadieWhere(p.venueId), select: { id: true } })) !== null
   const paginaGuardados = guardados?.pagina.slice(0, INBOX_PAGE_SIZE) ?? []
   const alLlegar = guardados ? await guardadosParaCaja(p.venueId, paginaGuardados, now) : null
+  // Sin `salidas`, el renglón es el de hoy.
+  const paraEstaCaja = (o: InboxOrder): InboxOrder => {
+    const { esDeSalida, ...deHoy } = o
+    return p.salidas && esDeSalida ? o : deHoy
+  }
   return {
     serverTime: now.toISOString(),
     enabled,
@@ -849,11 +869,13 @@ export async function listFolios(p: { venueId: string; section?: FolioSection; c
     counts: {
       toPay: toPayCount,
       toDeliver: toDeliverCount,
+      // Shake al salir (hz:a5bfc2b4:D1): de los de `toDeliver`, cuántos esperan su hora.
+      ...(enEspera !== null ? { enEspera } : {}),
       // Pedir sin caja prendida: los vivos (sin `q`) y, con `q`, todas las coincidencias (vivas y cerradas).
       ...(guardados ? { alLlegar: guardados.vivos, alLlegarCoincidencias: guardados.coincidencias } : {}),
     },
-    toPay: await porPagarDeHoy(p.venueId, toPay, now),
-    toDeliver: toDeliver.map(r => toInboxOrder(r, now, esperas.get(r.id))),
+    toPay: (await porPagarDeHoy(p.venueId, toPay, now)).map(paraEstaCaja),
+    toDeliver: toDeliver.map(r => paraEstaCaja(toInboxOrder(r, now, esperas.get(r.id)))),
     /** D661 (3B): lo apartado que una caja actualizada abre (= cobra); nunca en `toPay`. Opcional para las apps viejas. */
     tarjetasPorAbrir: abrirRows.map(
       (r): TarjetaPorAbrir => ({

@@ -358,7 +358,7 @@ describe('Shake al salir: «aceptar» espera o suelta (integración, base real)'
       },
     )
 
-    it('un premio que la deja en $0 al llegar: espera igual, y «Ya llegó» repetido dice «Por entregar»', async () => {
+    it('🔴 un premio que la deja en $0 al llegar: espera igual, y «Ya llegó» dice a qué hora sale, también repetido', async () => {
       await prisma.loyaltyConfig.create({
         data: { venueId: m.venueId, active: true, stampsEnabled: true, pointsPerDollar: 1, redemptionRate: 0.01, minPointsRedeem: 1 },
       })
@@ -381,14 +381,22 @@ describe('Shake al salir: «aceptar» espera o suelta (integración, base real)'
       const g = await m.apuntar(r.id, { ...deElla(quien), premioId })
       const llegar = () => yaLlego({ venueId: m.venueId, guardadoId: g.id, staffId: m.staffId!, now: a('07:55') })
       const llegada = await llegar()
-      expect(llegada).toMatchObject({ outcome: 'OK', pagado: true, estadoFolio: 'POR_ENTREGAR' })
       const orderId = llegada.orderId!
+      const enEspera = {
+        outcome: 'YA_LLEGO',
+        orderId,
+        folio: g.folio,
+        pagado: true,
+        estadoFolio: 'EN_ESPERA',
+        salida: { hora: a('09:00').toISOString(), clase: 'Yoga', sale: a('08:45').toISOString() },
+      }
+      expect(llegada).toEqual(enEspera)
       await asentar()
       expect(await pedidoDe(orderId)).toMatchObject({ status: 'AWAITING_ARRIVAL', acceptedAt: null, arrivedAt: null })
       expect(await cuentaDe(orderId)).toMatchObject({ paymentStatus: 'PAID', status: 'COMPLETED', kitchenPendingAt: null })
       expect([await comandas(orderId), avisos(orderId), eventos(orderId)]).toEqual([0, [], ['ACCEPTED']])
       expect(armarComandasTrasCommit).not.toHaveBeenCalled()
-      expect(await llegar()).toMatchObject({ outcome: 'YA_LLEGO', orderId, estadoFolio: 'POR_ENTREGAR' })
+      expect(await llegar()).toEqual(enEspera)
       await nadieLaPrepara(orderId)
 
       expect(await aceptar(orderId, '08:45')).toMatchObject({ outcome: 'OK', status: 'ACCEPTED' })

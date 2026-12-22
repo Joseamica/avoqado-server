@@ -395,7 +395,11 @@ describe('yaLlego: el guardado que ya no espera', () => {
     expect(r).toEqual({ outcome: 'YA_LLEGO', orderId: ORDER, folio: FOLIO, estadoFolio: estado })
     expect(prismaMock.order.findFirst).toHaveBeenCalledWith({
       where: { id: ORDER, venueId: VENUE },
-      select: { status: true, paymentStatus: true, onlineOrder: { select: { status: true } } },
+      select: {
+        status: true,
+        paymentStatus: true,
+        onlineOrder: { select: { id: true, status: true, salidaDeReservaId: true, arrivedAt: true } },
+      },
     })
     expect(prepararPedido).not.toHaveBeenCalled()
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
@@ -1302,6 +1306,31 @@ describe('Permisos 4d-2 (hz:a3cf9914:D28): «Ya llegó» con el PIN de un gerent
     expect(r).toEqual({ outcome: 'OK', orderId: ORDER, folio: FOLIO, estadoFolio: 'POR_ENTREGAR', pagado: true, aplicadoAqui: true })
     expect(gastado).toHaveBeenCalledWith(prismaMock, VENUE, conPin().autorizacion)
     expect(exigir).not.toHaveBeenCalled()
+    sinEscribir()
+  })
+
+  it('el reenvío de uno que espera la salida de su clase: OK, pagado y con su hora, no «por entregar» (hz:a5bfc2b4:D1)', async () => {
+    prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado({ status: 'LLEGO', orderId: ORDER, llegoAt: LLEGA }))
+    prismaMock.order.findFirst.mockResolvedValue({
+      status: 'COMPLETED',
+      paymentStatus: 'PAID',
+      onlineOrder: { id: 'oo1', status: 'AWAITING_ARRIVAL', salidaDeReservaId: 'r1', arrivedAt: null },
+    })
+    const [empieza, salida, sale] = [120, 180, 165].map(min => new Date(LLEGA.getTime() + min * 60_000))
+    const clase = { id: 'oo1', clase: 'Yoga', customerId: CLIENTA, empieza, salida, enPie: true, timezone: 'America/Mexico_City' }
+    prismaMock.$queryRaw
+      .mockResolvedValueOnce([{ ...clase, hours: null, prepMinutes: 15 }])
+      .mockResolvedValueOnce([{ orderId: ORDER, devuelta: false, conDevolucion: false }])
+    gastado.mockResolvedValue(true)
+    await expect(llamar(conPin())).resolves.toEqual({
+      outcome: 'OK',
+      orderId: ORDER,
+      folio: FOLIO,
+      estadoFolio: 'EN_ESPERA',
+      pagado: true,
+      salida: { hora: salida.toISOString(), clase: 'Yoga', sale: sale.toISOString() },
+      aplicadoAqui: true,
+    })
     sinEscribir()
   })
 

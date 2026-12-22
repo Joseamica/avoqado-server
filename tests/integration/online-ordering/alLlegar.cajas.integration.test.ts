@@ -444,6 +444,73 @@ describe('pedir sin caja prendida · señales de caja, caja capaz y aviso de caj
     expect(await capaz()).toBe(false)
   })
 
+  // Shake al salir de clase (hz:a5bfc2b4:D1): la caja que muestra lo ya pagado que espera su hora (`x-online-orders-salida: 1`) anota su
+  // propia marca en la misma señal, y `hayCajaCapazDeSalidas` la lee con las mismas invalidaciones que la de pagados.
+  const conSalida = (h: Record<string, string>) => ({ ...h, 'x-online-orders-salida': '1' })
+  const hayDe = async () => ({
+    pagados: await hayPagados(),
+    salidas: await cajaSignal.hayCajaCapazDeSalidas(m.venueId, new Date()),
+  })
+
+  it('🔴 salida: su cabecera anota SU marca, a la misma hora, y no la de pagados; y la de pagados no anota la suya', async () => {
+    await sondear('t', m.cajeraA, conSalida(TPV_NUEVA(SERIAL_PAX, '2.32.0')))
+    let [fila] = await senales()
+    expect(fila.ultimaCapazSalidaAt!.getTime()).toBe(fila.ultimaCapazAt!.getTime())
+    expect(fila.ultimaCapazPagadosAt).toBeNull()
+    expect(await hayDe()).toEqual({ pagados: false, salidas: true })
+
+    await prisma.onlineOrderingCajaSignal.deleteMany({ where: { venueId: m.venueId } })
+    await sondear('m', m.cajeraA, conPagados(POS_NUEVO('android-a', '2.31.0')))
+    ;[fila] = await senales()
+    expect(fila.ultimaCapazSalidaAt).toBeNull()
+    expect(await hayDe()).toEqual({ pagados: true, salidas: false })
+
+    // La que sabe las dos cosas manda las dos, y cada una cuenta.
+    await sondear('m', m.cajeraA, conPagados(conSalida(POS_NUEVO('android-a', '2.32.0'))))
+    expect(await hayDe()).toEqual({ pagados: true, salidas: true })
+  })
+
+  it('salida: su cabecera sola (sin la de la fase 1) o de una cajera sin orders:update no cuenta', async () => {
+    await sondear('m', m.cajeraA, conSalida(POS_VIEJO('android-a', '2.26.0')))
+    await sondear('m', m.soloCobra, conSalida(POS_NUEVO('android-solo', '2.32.0')))
+    const filas = await senales()
+    expect(filas).toHaveLength(2)
+    expect(filas.map(f => f.ultimaCapazSalidaAt)).toEqual([null, null])
+    expect(await hayDe()).toEqual({ pagados: false, salidas: false })
+  })
+
+  it('salida: se invalida como la de pagados (sin permiso, app vieja, CAPAZ sin la cabecera, otra persona del aparato, 7 días)', async () => {
+    const caja = (tipo: 'CAPAZ' | 'SIN_PERMISO' | 'VIEJA', min: number, salida = false, staffId = m.cajeraA) =>
+      cajaSignal.anotarSenalDeCaja({
+        venueId: m.venueId,
+        deviceKey: SERIAL_PAX,
+        staffId,
+        tipo,
+        at: haceMin(min),
+        ...(salida ? { salida } : {}),
+      })
+    const hay = async () => (await hayDe()).salidas
+
+    await caja('CAPAZ', 7 * 24 * 60 + 5, true)
+    expect(await hay()).toBe(false)
+    await caja('CAPAZ', 50, true)
+    expect(await hay()).toBe(true)
+    await caja('SIN_PERMISO', 40)
+    expect(await hay()).toBe(false)
+    await caja('CAPAZ', 35, true)
+    expect(await hay()).toBe(true)
+    await caja('VIEJA', 30, false, m.cajeraB)
+    expect(await hay()).toBe(false)
+    await caja('CAPAZ', 25, true)
+    expect(await hay()).toBe(true)
+    await caja('CAPAZ', 20) // la app volvió a una versión que no la manda
+    expect(await hay()).toBe(false)
+    await caja('CAPAZ', 15, true)
+    expect(await hay()).toBe(true)
+    await caja('CAPAZ', 10, false, m.cajeraB) // el aparato, en manos de otra persona, tampoco
+    expect(await hay()).toBe(false)
+  })
+
   it('no se prende sin caja capaz (409 NO_AL_LLEGAR_DEVICE) y settingsView lo dice', async () => {
     await prisma.onlineOrderingSettings.update({ where: { venueId: m.venueId }, data: { prepareOnArrival: false } })
     await expect(updateSettings(m.venueId, { prepareOnArrival: true }, m.cajeraA)).rejects.toMatchObject({

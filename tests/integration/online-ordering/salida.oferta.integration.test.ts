@@ -180,14 +180,39 @@ describe('Shake al salir: la oferta y el lugar en la barra (integración, base r
 
     it('sin caja capaz en 7 días → NO_SE_OFRECE', async () => {
       const r = await reserva(await clase(a('08:00')))
-      const vista = (ultimaCapazAt: Date) =>
-        prisma.onlineOrderingCajaSignal.updateMany({ where: { venueId: m.venueId }, data: { ultimaCapazAt } })
-      await vista(new Date(AHORA.getTime() - 7 * 24 * H - 1))
+      await m.cajaVista(new Date(AHORA.getTime() - 7 * 24 * H - 1))
       try {
         expect(await preguntar(r.confirmationCode)).toEqual(NO_SE_OFRECE)
       } finally {
-        await vista(new Date())
+        await m.cajaVista(new Date())
       }
+    })
+
+    it.each([
+      ['sólo sabe «Ya llegó»', {}],
+      ['además muestra lo pagado en línea, pero no lo que espera su salida', { pagados: true }],
+    ])('🔴 una caja que %s → no se ofrece, ni al preguntar ni al crear; en cuanto una lo muestra, sí', async (_caso, sabe) => {
+      const r = await reserva(await clase(a('08:00')))
+      const crear = async () =>
+        admitirSalida(prisma, {
+          venueId: m.venueId,
+          salida: (await leerSalida(prisma, { venueId: m.venueId, reservaId: r.id }))!,
+          customerId: m.clientaId,
+          ajustes: await getSettings(m.venueId),
+          timezone: TZ,
+          now: AHORA,
+          vista: a('09:00').toISOString(),
+          piezas: 1,
+        })
+      await m.cajaVista(new Date(), sabe)
+      try {
+        expect(await preguntar(r.confirmationCode)).toEqual(NO_SE_OFRECE)
+        await expect(crear()).rejects.toMatchObject({ code: 'SALIDA_NO_DISPONIBLE', details: NO_SE_OFRECE })
+      } finally {
+        await m.cajaVista(new Date())
+      }
+      expect(await preguntar(r.confirmationCode)).toMatchObject({ permitido: true })
+      await expect(crear()).resolves.toMatchObject({ permitido: true })
     })
 
     it('tienda CERRADA ahora mismo pero abierta a la salida → permitido', async () => {
@@ -247,14 +272,16 @@ describe('Shake al salir: la oferta y el lugar en la barra (integración, base r
       expect(await preguntar(vieja.confirmationCode)).toEqual(suyo)
     })
 
-    it('con la clase ya empezada también vuelve a su pedido, esté por pagar o ya pagado', async () => {
+    it('con la clase ya empezada también vuelve a su pedido, esté por pagar, pagado en espera de su hora o ya por entregar', async () => {
       const r = await reserva(await clase(a('08:00')))
       const g = await apuntar(r.id)
       const orderId = await llegar(g)
       const suyo = { permitido: false, motivo: 'YA_PEDISTE', pedido: { trackingToken: g.trackingToken, folio: g.folio } }
       expect(await preguntar(r.confirmationCode, { now: a('08:30') })).toEqual(suyo)
-      await prisma.onlineOrder.update({ where: { orderId }, data: { status: 'READY' } })
-      expect(await preguntar(r.confirmationCode, { now: a('08:30') })).toEqual(suyo)
+      for (const status of ['AWAITING_ARRIVAL', 'READY'] as const) {
+        await prisma.onlineOrder.update({ where: { orderId }, data: { status } })
+        expect(await preguntar(r.confirmationCode, { now: a('08:30') })).toEqual(suyo)
+      }
     })
 
     describe('🔴 siempre vuelve a su pedido', () => {
@@ -305,12 +332,11 @@ describe('Shake al salir: la oferta y el lugar en la barra (integración, base r
 
       it('sin caja capaz', async () => {
         const { r, suyo } = await conPedido()
-        const senal = { where: { venueId: m.venueId } }
-        await prisma.onlineOrderingCajaSignal.updateMany({ ...senal, data: { ultimaCapazAt: null } })
+        await m.cajaVista(null)
         try {
           expect(await preguntar(r.confirmationCode)).toEqual(suyo)
         } finally {
-          await prisma.onlineOrderingCajaSignal.updateMany({ ...senal, data: { ultimaCapazAt: new Date() } })
+          await m.cajaVista(new Date())
         }
       })
 
@@ -361,7 +387,8 @@ describe('Shake al salir: la oferta y el lugar en la barra (integración, base r
 
     it('lo cancelado, vencido, entregado, devuelto (aunque se quede la propina) o de otra ficha no es «ya pediste»', async () => {
       const r = await reserva(await clase(a('08:00')))
-      await llegar(await apuntar(r.id), { estado: 'ACCEPTED', cobro: 'PAID', pagos: [[100, 15], -100] })
+      for (const estado of ['ACCEPTED', 'AWAITING_ARRIVAL'] as const)
+        await llegar(await apuntar(r.id), { estado, cobro: 'PAID', pagos: [[100, 15], -100] })
       const cancelado = await apuntar(r.id)
       await prisma.onlineOrderGuardado.update({ where: { id: cancelado.id }, data: { status: 'CANCELADO_POR_CLIENTA' } })
       await apuntar(r.id, { valeHasta: AHORA })
@@ -476,6 +503,9 @@ describe('Shake al salir: la oferta y el lugar en la barra (integración, base r
       ['por pagar', 1, {}],
       ['por pagar, con un abono', 1, { cobro: 'PARTIAL', pagos: [40] }],
       ['por pagar, con su abono devuelto (todavía puede pagarlo)', 1, { cobro: 'PARTIAL', pagos: [40, -40] }],
+      ['pagado, en espera de su hora', 1, { estado: 'AWAITING_ARRIVAL', cobro: 'PAID', pagos: [100] }],
+      ['pagado, en espera de su hora, con una devolución parcial', 1, { estado: 'AWAITING_ARRIVAL', cobro: 'PAID', pagos: [100, -40] }],
+      ['devuelto completo, en espera de su hora', 0, { estado: 'AWAITING_ARRIVAL', cobro: 'PAID', pagos: [100, -100] }],
       ['pagado, por entregar', 1, { estado: 'ACCEPTED', cobro: 'PAID', pagos: [100] }],
       ['pagado en $0 con su premio', 1, { estado: 'ACCEPTED', cobro: 'PAID' }],
       ['pagado en $0, con su cobro de $0', 1, { estado: 'ACCEPTED', cobro: 'PAID', pagos: [0] }],

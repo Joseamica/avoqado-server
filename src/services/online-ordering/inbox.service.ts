@@ -7,6 +7,7 @@ import {
   type OnlineOrderRejectReason,
 } from '@prisma/client'
 import logger from '@/config/logger'
+import { esVentaCerrada } from '@/services/shared/orderBalance'
 import prisma from '@/utils/prismaClient'
 import { announceCancelledElsewhere, cerrarCanceladasReleyendo } from './cancelledOrderSync'
 import { BadRequestError } from '@/errors/AppError'
@@ -23,9 +24,10 @@ import {
   clientaDeLaCuenta,
   horaDelPago,
 } from './beneficiosDeLaCuenta'
+import { enEspera } from './salida/enEspera'
 import { plazosDeFolios, salidaALaVista, type SalidaALaVista } from './salida/proyeccion'
 import { esperasDeSalida, notaDeSalida, type EsperaDeSalida } from './salida/tocaPreparar'
-import { netoCobradoPorCuenta } from './transitions.service'
+import { haciaAfuera, netoCobradoPorCuenta } from './transitions.service'
 import type { Reloj } from './types'
 
 export type InboxFilter = 'pending' | 'active' | 'done' | 'all'
@@ -87,7 +89,12 @@ export interface InboxOrder {
    */
   refund?: DevolucionPublica | null
   needsPrint: boolean
-  /** Shake al salir (hz:a5bfc2b4:D1): sólo en un folio por pagar que se pidió para la salida de una clase; la hora y la clase de HOY. */
+  /** Shake al salir (hz:a5bfc2b4:D1): se pidió para la salida de una clase, siga o no en pie. La lista de la caja sólo lo manda si se lo piden. */
+  esDeSalida?: true
+  /**
+   * Shake al salir (hz:a5bfc2b4:D1): la hora y la clase de HOY. En uno por pagar, si su clase sigue en pie; en uno ya pagado, sólo mientras
+   * espera: con `sale`, la hora a la que sale solo a la barra, o sin ella si ya se devolvió completo (la pasada lo cierra en seguida).
+   */
   salida?: SalidaALaVista
   items: Array<{
     productId: string | null
@@ -191,13 +198,18 @@ type Row = Prisma.OnlineOrderGetPayload<{ select: typeof INBOX_SELECT }>
 
 const money = (d: Prisma.Decimal): number => Number(new Prisma.Decimal(d).toFixed(2))
 
-/** `espera`: la de su salida (hz:a5bfc2b4:D1), si es de una y todavía no se entrega; de ella salen su nota y si aún le falta el papel. */
+/**
+ * `espera`: la de su salida (hz:a5bfc2b4:D1), si es de una y todavía no se entrega; de ella salen su nota, si aún le falta el papel y, si no
+ * ha salido a la barra, su `salida`. En «Por entregar» espera el que la trae: la misma regla para el panel, la TPV y el POS.
+ */
 export function toInboxOrder(r: Row, now: Date, espera?: EsperaDeSalida): InboxOrder {
+  const { salida, devuelto } = enEspera({ status: r.status, arrivedAt: r.arrivedAt, paymentStatus: r.order.paymentStatus }, espera, now)
+  const suSalida = salida ?? (devuelto && espera?.hoy ? salidaALaVista(espera.hoy) : undefined)
   return {
     orderId: r.order.id,
     onlineOrderId: r.id,
     orderNumber: r.order.orderNumber,
-    status: r.status,
+    status: haciaAfuera(r.status),
     paymentMode: r.paymentMode,
     customerName: r.order.customerName ?? null,
     customerPhone: r.order.customerPhone ?? null,
@@ -226,9 +238,11 @@ export function toInboxOrder(r: Row, now: Date, espera?: EsperaDeSalida): InboxO
     ...beneficiosDeLaCuenta(r.order),
     notPickedUpAt: r.notPickedUpAt?.toISOString() ?? null,
     refundRequestedAt: r.refundRequestedAt?.toISOString() ?? null,
-    refundedAt: r.refundedAt?.toISOString() ?? null,
+    refundedAt: (devuelto ? now : r.refundedAt)?.toISOString() ?? null,
     refund: devolucionPublica(r.charge?.cardRefunds ?? []) ?? null,
     needsPrint: !espera?.devuelta && onlineOrderNeedsPrint({ ...r, tienePreparables: tienePreparables(r.order.items) }, now),
+    ...(r.salidaDeReservaId ? { esDeSalida: true as const } : {}),
+    ...(suSalida ? { salida: suSalida } : {}),
     items: r.order.items.map(i => ({
       productId: i.productId ?? null,
       ...(i.creditPackId ? { creditPackId: i.creditPackId } : {}),
@@ -248,7 +262,8 @@ const CLASE_CANCELADA_CON_ABONO = 'Clase cancelada: tiene un abono. Reembólsalo
 /**
  * Los folios por pagar, como los ve la caja. Uno de salida (hz:a5bfc2b4:D1) sale con el plazo de su clase de HOY, no el de la columna (la
  * TPV lo compara por su cuenta), y con `salida`; si tiene un abono vivo y su clase ya no está en pie, su nota lo dice antes que la de ella.
- * Sin folios de salida, lo de siempre y sin una lectura más.
+ * Ya pagado y todavía sin aceptar (sólo por su id: la lista los acepta antes de leer), con `sale` si va a esperar: la caja que lo cobró dice
+ * a qué hora sale. Sin folios de salida, lo de siempre y sin una lectura más.
  */
 export async function porPagarDeHoy(venueId: string, rows: Row[], now: Date): Promise<InboxOrder[]> {
   const deSalida = rows.flatMap(r =>
@@ -258,6 +273,10 @@ export async function porPagarDeHoy(venueId: string, rows: Row[], now: Date): Pr
   )
   if (deSalida.length === 0) return rows.map(r => toInboxOrder(r, now))
   const plazos = await plazosDeFolios(prisma, deSalida)
+  const esperas = await esperasDeSalida(
+    prisma,
+    deSalida.filter(f => esVentaCerrada(f.cuenta.paymentStatus)),
+  )
   // `hoy` sólo falta si su clase ya no está en pie: movida a una hora sin barra no se dice «cancelada».
   const canceladas = deSalida.filter(f => !plazos.get(f.id)?.hoy && f.cuenta.paymentStatus === PaymentStatus.PARTIAL)
   const neto = await netoCobradoPorCuenta(
@@ -265,14 +284,14 @@ export async function porPagarDeHoy(venueId: string, rows: Row[], now: Date): Pr
     canceladas.map(f => f.orderId),
   )
   return rows.map(r => {
-    const o = toInboxOrder(r, now)
+    const o = toInboxOrder(r, now, esperas.get(r.id))
     const plazo = plazos.get(r.id)
     if (!plazo) return o
     return {
       ...o,
       acceptDeadlineAt: plazo.pagarAntesDe.toISOString(),
       ...(neto.get(r.order.id)?.gt(0) ? { note: [CLASE_CANCELADA_CON_ABONO, o.note].filter(Boolean).join(' · ') } : {}),
-      ...(plazo.hoy ? { salida: salidaALaVista(plazo.hoy) } : {}),
+      ...(plazo.hoy ? { salida: o.salida ?? salidaALaVista(plazo.hoy) } : {}),
     }
   })
 }
