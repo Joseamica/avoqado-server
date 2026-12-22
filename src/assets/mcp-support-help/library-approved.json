@@ -336,7 +336,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "42084b2e44a867dfd00d2ebdd4bebeea62e757543593fe05a5a35651e663e19f",
+      "sha256": "7711019ba60378bd5637be629aa70848228836d3927b762a12b4f94632f685bd",
       "requiredPermissions": [
         "tables:read",
         "menu:read",
@@ -2102,7 +2102,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "f27af999484deeb693800e40208cb0031db6eb809abab79a515803c511184204",
+      "sha256": "a2de7786e59a745f78a3dd35d3fa4dc6b7125e9f8f9bbb6dd3f890800596b7a9",
       "requiredPermissions": [
         "orders:create"
       ],

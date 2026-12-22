@@ -103,7 +103,15 @@ export type RepartoDescuento = {
   basePorRenglon?: Record<string, number>
   /** El IVA restado (D16) que iba con esos centavos; vale con ellos. Sólo renglones de `guardadoPorRenglon`. */
   reduccionGuardadaPorRenglon?: Record<string, number>
+  /** hz:a9657299:D2: sólo DIRIGIDO a extras. Ausente = una fila de antes: su tope sigue siendo el producto. */
+  extras?: ExtrasPorRenglon
 }
+
+/**
+ * hz:a9657299:D2 (founder, 22-dic: «A»): `OrderItem.id` → `Modifier.id` → lo que se cobró por ese extra en el renglón (`costo`) y lo que
+ * la fila le rebaja (`parte`), en centavos. Sin `parte` la fila está naciendo: se la pone `calcular`, y desde ahí se conserva o baja.
+ */
+export type ExtrasPorRenglon = Record<string, Record<string, { costo: number; parte?: number }>>
 
 /** El ámbito de un % dirigido del motor: sus productos o categorías. */
 export type Ambito = { productos: string[]; categorias: string[] }
@@ -258,6 +266,7 @@ export function nuevoRepartoDirigido(
     deValeV7?: boolean
     regalo?: boolean
     guardaLoQueCabe?: boolean
+    extras?: ExtrasPorRenglon
   },
 ): RepartoDescuento {
   const ids = Object.keys(pesosPorRenglon)
@@ -283,6 +292,7 @@ export function nuevoRepartoDirigido(
     ...(o.deValeV7 ? { deValeV7: true } : {}),
     ...(o.regalo ? { regalo: true } : {}),
     ...(o.guardaLoQueCabe ? { guardaLoQueCabe: true } : {}),
+    ...(o.extras ? { extras: o.extras } : {}),
   }
 }
 
@@ -292,6 +302,18 @@ export function nuevoRepartoDirigido(
  */
 export function esFilaDeValeV7(valor: unknown): boolean {
   return !!valor && typeof valor === 'object' && !Array.isArray(valor) && (valor as Record<string, unknown>).deValeV7 === true
+}
+
+/** hz:a9657299:D2: ¿el mapa de extras se puede usar? Uno mal formado se ignora (la fila sigue topada a su producto), nunca impide leer la cuenta. */
+function extrasValidos(x: unknown): x is ExtrasPorRenglon {
+  const objeto = (y: unknown): y is Record<string, unknown> => !!y && typeof y === 'object' && !Array.isArray(y)
+  const cents = (c: unknown) => Number.isInteger(c) && (c as number) >= 0
+  return (
+    objeto(x) &&
+    Object.values(x).every(
+      e => objeto(e) && Object.values(e).every(y => objeto(y) && cents(y.costo) && (y.parte === undefined || cents(y.parte))),
+    )
+  )
 }
 
 /** El contrato v1 con combinaciones coherentes, o null (la factura aplica D8). Nunca lanza. */
@@ -380,6 +402,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
     ...(guardadoPorRenglon ? { guardadoPorRenglon } : {}),
     ...(basePorRenglon ? { basePorRenglon } : {}),
     ...(reduccionGuardadaPorRenglon ? { reduccionGuardadaPorRenglon } : {}),
+    ...(r.alcance === 'DIRIGIDO' && extrasValidos(r.extras) ? { extras: r.extras } : {}),
   }
 }
 
@@ -409,11 +432,18 @@ export function mismoReparto(a: RepartoDescuento | null, b: RepartoDescuento | n
     mismoMapa(a.guardadoPorRenglon, b.guardadoPorRenglon) &&
     mismoMapa(a.basePorRenglon, b.basePorRenglon) &&
     mismoMapa(a.reduccionGuardadaPorRenglon, b.reduccionGuardadaPorRenglon) &&
+    !a.extras === !b.extras &&
+    igualLista(listaDeExtras(a.extras), listaDeExtras(b.extras)) &&
     igualLista(ordenada(a.base), ordenada(b.base)) &&
     igualLista(ka, kb) &&
     ka.every(k => a.renglones[k] === b.renglones[k])
   )
 }
+
+const listaDeExtras = (extras: ExtrasPorRenglon = {}): string[] =>
+  Object.entries(extras)
+    .flatMap(([id, suyos]) => Object.entries(suyos).map(([extra, x]) => [id, extra, x.costo, x.parte].join('|')))
+    .sort(porId)
 
 const mismoMapa = <T extends boolean | number>(a?: Record<string, T>, b?: Record<string, T>) =>
   !a === !b && Object.keys(a ?? {}).length === Object.keys(b ?? {}).length && Object.keys(a ?? {}).every(k => a![k] === b?.[k])
@@ -835,6 +865,54 @@ function calcular(
     const ambitoPorRenglon = anotarAmbito(r, renglones)
     finales.set(fila.id, { ...r, renglones: porRenglon, ...(ambitoPorRenglon ? { ambitoPorRenglon } : {}) })
   }
+  // hz:a9657299:D2 (founder, 22-dic: «A»): lo que las filas ya servidas rebajaron de cada extra de cada renglón.
+  const dado = new Map<string, number>()
+  /**
+   * Una fila a EXTRAS: a cada extra, a lo más lo que costó menos lo que ya le rebajaron, y a cada renglón, a lo más su lugar. Lo que no
+   * cabe se pierde: no va al producto ni a otra fila. Al nacer pide su % de cada extra (se redondea UNA vez, sobre la suma, y a ningún
+   * extra le toca más que su % al centavo de arriba) o, un fijo y una cortesía, todo su costo (llenan los otros extras con lugar). Después
+   * cada extra pide la parte que ya tiene: se queda igual o baja, nunca sube.
+   */
+  const darAExtras = (fila: FilaParaReparto, r: RepartoDescuento, porExtra: ExtrasPorRenglon, ids: string[]) => {
+    const suma = (lista: Prisma.Decimal[]) => lista.reduce((s, x) => s.plus(x), new Prisma.Decimal(0))
+    const destinos = ids.map(id => {
+      const lugar = capacidad.get(id) ?? 0
+      const extras = Object.entries(porExtra[id] ?? {})
+        .sort(([a], [b]) => porId(a, b))
+        .map(([extra, { costo, parte }]) => {
+          const queda = Math.max(0, costo - (dado.get(`${id}|${extra}`) ?? 0))
+          const pide = parte === undefined && fila.type === 'PERCENTAGE' ? dec(fila.value).mul(costo).div(100) : dec(parte ?? costo)
+          return {
+            extra,
+            costo,
+            peso: parte ?? costo,
+            cabe: Prisma.Decimal.min(pide, queda),
+            tope: Math.min(pide.ceil().toNumber(), queda),
+          }
+        })
+      return {
+        extras,
+        peso: extras.reduce((s, x) => s + x.peso, 0),
+        cabe: Prisma.Decimal.min(suma(extras.map(x => x.cabe)), lugar),
+        tope: Math.min(
+          extras.reduce((s, x) => s + x.tope, 0),
+          lugar,
+        ),
+      }
+    })
+    const cabe = suma(destinos.map(d => d.cabe))
+      .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+      .toNumber()
+    const porRenglon = repartirConTopes(Math.min(Math.max(0, aCentavos(fila.amount)), cabe), destinos)
+    const extras: ExtrasPorRenglon = {}
+    ids.forEach((id, i) => {
+      const partes = repartirConTopes(porRenglon[i], destinos[i].extras)
+      extras[id] = Object.fromEntries(destinos[i].extras.map((x, k) => [x.extra, { costo: x.costo, parte: partes[k] }] as const))
+      destinos[i].extras.forEach((x, k) => dado.set(`${id}|${x.extra}`, (dado.get(`${id}|${x.extra}`) ?? 0) + partes[k]))
+      capacidad.set(id, (capacidad.get(id) ?? 0) - porRenglon[i])
+    })
+    finales.set(fila.id, { ...r, renglones: Object.fromEntries(ids.map((id, i) => [id, porRenglon[i]] as const)), extras })
+  }
   // D1 (dirección A): el premio de sellos va primero; las demás dirigidas, por fecha como siempre (sin premio, nada cambia). Con premio,
   // los fijos dirigidos van antes que los % que se re-derivan en su ámbito (Codex r4 #3): el % se topa a lo que deja el fijo, sea cual
   // sea el orden en que se aplicaron; si no, el fijo guardaba menos de lo que resta la cuenta y quedaban centavos sin repartir.
@@ -846,6 +924,10 @@ function calcular(
     const ids = Object.keys(r.renglones)
       .filter(id => capacidad.has(id))
       .sort(porId)
+    if (r.extras) {
+      darAExtras(fila, r, r.extras, ids)
+      continue
+    }
     dar(
       fila,
       r,
@@ -1101,6 +1183,7 @@ export function recorteDeFila(
     if (tocados.length === destinos.length) return { accion: 'RETIRAR', quitaCents: monto }
     const quedan = destinos.filter(id => !salen.has(id))
     const quita = tocados.reduce((s, id) => s + reparto.renglones[id], 0)
+    const extras = reparto.extras // hz:a9657299:D2: un renglón que sale se lleva también sus extras
     // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
     // Los centavos de IVA que ya había restado cada renglón que sigue se quedan tal cual; los de los que se van se van con ellos.
     const nuevo = {
@@ -1109,6 +1192,7 @@ export function recorteDeFila(
       ...(reparto.reduccionPorRenglon
         ? { reduccionPorRenglon: Object.fromEntries(Object.entries(reparto.reduccionPorRenglon).filter(([id]) => !salen.has(id))) }
         : {}),
+      ...(extras ? { extras: Object.fromEntries(quedan.filter(id => extras[id]).map(id => [id, extras[id]] as const)) } : {}),
     }
     // 🔴 W7 A1, decisión (ii) del founder (12-nov; Codex r4 #1, r5 #2, r6 #1, r7 #1): en una cuenta LLENA, un % de ámbito TOPADO (su
     // importe sin tope, con los renglones de antes del cambio, es mayor que el guardado: no cupo, al crearlo o al recalcular) sobrevive

@@ -1823,7 +1823,7 @@ export async function buildOrderItemsData(
     const rawWeightKg = item.weightQuantity != null ? Number(item.weightQuantity) : null
     if (product.soldByWeight) {
       if (rawWeightKg == null || !Number.isFinite(rawWeightKg) || rawWeightKg <= 0) {
-        throw new BadRequestError(`El producto "${product.name}" se vende por peso; envía weightQuantity en kilogramos.`)
+        throw new BadRequestError(`El producto "${product.name}" se vende por peso: captura los kilos.`)
       }
       if (rawWeightKg < 0.001 || rawWeightKg > 99.999) {
         throw new BadRequestError(`El peso para "${product.name}" está fuera de rango (0.001–99.999 kg).`)
@@ -1832,7 +1832,7 @@ export async function buildOrderItemsData(
         throw new BadRequestError(`Las líneas por peso llevan cantidad 1 — cada pesada es una línea (producto "${product.name}").`)
       }
     } else if (rawWeightKg != null) {
-      throw new BadRequestError(`El producto "${product.name}" no se vende por peso; no envíes weightQuantity.`)
+      throw new BadRequestError(`El producto "${product.name}" no se vende por peso: agrégalo por pieza.`)
     }
     // Quantize to the PERSISTED precision (weightQuantity is Decimal(12,3)) BEFORE
     // the money math, so total == round(price × stored weight) always holds — a
