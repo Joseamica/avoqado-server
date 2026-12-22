@@ -6,7 +6,7 @@ category: personal
 task: iniciar-sesion
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: 2b282aff93cea2b2bacdebbf35b232395d3823c8
+sourceRef: 90209f2fe957941d57b5428c9d005435d3927148
 keywords:
   - iniciar sesión
   - entrar al POS
@@ -16,6 +16,10 @@ keywords:
   - no me deja entrar
   - olvidé mi contraseña
   - no se pudo guardar tu sesión
+  - entré a la sucursal equivocada
+  - a qué sucursal vas a entrar
+  - no aparece mi menú y tengo dos sucursales
+  - dice que no hay productos
   - huella
   - biometría
 ---
@@ -31,6 +35,7 @@ keywords:
 3. Si no la recuerdas, toca *¿Olvidaste tu contraseña?*: te llega un enlace al correo, si la cuenta existe.
 4. O toca *Continuar con Google*, debajo de *Siguiente*.
 5. Se abre Google en una pestaña de Chrome: escribe tu correo y contraseña de Google. Al terminar, el POS entra solo.
+6. Si tienes varias sucursales y es la primera vez que entras en ese aparato, sale *¿A qué sucursal vas a entrar?*: toca la tuya. Con 10 sucursales o más hay un buscador. La próxima vez entra directo a la última que se usó ahí; para cambiarla, *Más* › *Sucursal*.
 
 Entrar con Google no deja nada guardado en la tableta: ni la cuenta de Google en Ajustes ni la sesión en Chrome. Si cancelas (Atrás o cerrando la pestaña), no pasa nada.
 
@@ -41,6 +46,10 @@ Con huella o rostro: si ya entraste antes en este aparato y lo dejaste guardado,
 - «No encontramos una cuenta de Avoqado con ese correo. Si te invitaron, acepta la invitación desde tu correo; si eres el dueño, crea tu cuenta en el panel de Avoqado.»: esa cuenta de Google no tiene cuenta en Avoqado. Revisa que sea el mismo correo con el que te invitaron o te registraste.
 - «Esta cuenta está ligada a otra cuenta de Google.»: ese correo ya entra con otra cuenta de Google. Escoge la correcta.
 - «Esta cuenta todavía no está ligada a Google. Entra con tu correo y contraseña.»: la cuenta se creó con contraseña y su correo no es de Gmail ni de Google Workspace. Entra con correo y contraseña.
+- Entraste y no aparece tu menú, o dice «No hay productos»: puede que estés en otra de tus sucursales. Ve a *Más* › *Sucursal*, revisa cuál está marcada y toca la correcta. Desde ahí, ese aparato entra directo a ella.
+- Tocaste la sucursal equivocada: mientras dice *Entrando…*, toca la flecha de regresar y vuelves a la lista. Si ya entraste, cámbiala en *Más* › *Sucursal*. Para saber en cuál estás, mira *Sucursal: …* junto a *Vendiendo*, en *Cobrar*.
+- No te preguntó a qué sucursal entrar: sólo pregunta la primera vez en ese aparato, y desde la versión 2.25.85 de la app. En una anterior, cámbiala en *Más* › *Sucursal*.
+- «Tu sesión venció. Vuelve a iniciar sesión.» al tocar la sucursal: pasó mucho tiempo en esa pantalla. Escribe otra vez tu contraseña.
 - «No se pudo guardar tu sesión. Vuelve a intentarlo. Si sigue igual, avisa a tu encargado: puede faltar espacio en este aparato.»: la tableta no pudo guardar tu entrada y por eso nadie quedó adentro. Libera espacio (borra fotos, videos o apps que no uses) y vuelve a tocar *Iniciar sesión*. Si con espacio libre sigue igual, avisa a soporte.
 - Si te registraste con Google en el panel y el POS te pide contraseña, toca *Continuar con Google* con esa misma cuenta de Google.
 
@@ -51,3 +60,4 @@ Con huella o rostro: si ya entraste antes en este aparato y lo dejaste guardado,
 ## Sin internet
 
 - «Sin conexión: conéctate a internet para entrar con Google.»: entrar con Google necesita internet. Vuelve a intentarlo cuando haya conexión.
+- «Sin conexión con Avoqado: revisa tu internet y vuelve a tocar la sucursal.»: se fue el internet justo al elegir. No se pierde nada: cuando vuelva, toca otra vez la sucursal.

@@ -114,7 +114,7 @@
       },
       {
         "pagina": "android/personal/iniciar-sesion",
-        "sourceRef": "2b282aff93cea2b2bacdebbf35b232395d3823c8"
+        "sourceRef": "90209f2fe957941d57b5428c9d005435d3927148"
       },
       {
         "pagina": "android/reportes/dia-de-negocio",
@@ -138,7 +138,7 @@
       },
       {
         "pagina": "windows/personal/iniciar-sesion",
-        "sourceRef": "2b282aff93cea2b2bacdebbf35b232395d3823c8"
+        "sourceRef": "90209f2fe957941d57b5428c9d005435d3927148"
       },
       {
         "pagina": "windows/reportes/dia-de-negocio",
@@ -148,7 +148,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/data/EntrarConGoogle.kt": [
       {
         "pagina": "android/personal/iniciar-sesion",
-        "sourceRef": "2b282aff93cea2b2bacdebbf35b232395d3823c8"
+        "sourceRef": "90209f2fe957941d57b5428c9d005435d3927148"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt": [
@@ -188,21 +188,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt": [
       {
         "pagina": "android/personal/iniciar-sesion",
-        "sourceRef": "2b282aff93cea2b2bacdebbf35b232395d3823c8"
+        "sourceRef": "90209f2fe957941d57b5428c9d005435d3927148"
       },
       {
         "pagina": "windows/personal/iniciar-sesion",
-        "sourceRef": "2b282aff93cea2b2bacdebbf35b232395d3823c8"
+        "sourceRef": "90209f2fe957941d57b5428c9d005435d3927148"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/presentation/SignInViewModel.kt": [
       {
         "pagina": "android/personal/iniciar-sesion",
-        "sourceRef": "2b282aff93cea2b2bacdebbf35b232395d3823c8"
+        "sourceRef": "90209f2fe957941d57b5428c9d005435d3927148"
       },
       {
         "pagina": "windows/personal/iniciar-sesion",
-        "sourceRef": "2b282aff93cea2b2bacdebbf35b232395d3823c8"
+        "sourceRef": "90209f2fe957941d57b5428c9d005435d3927148"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt": [
@@ -8930,7 +8930,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/auth/data/EntrarConGoogle.kt": [
       {
         "pagina": "windows/personal/iniciar-sesion",
-        "sourceRef": "2b282aff93cea2b2bacdebbf35b232395d3823c8"
+        "sourceRef": "90209f2fe957941d57b5428c9d005435d3927148"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/bloqueo/VentanaDelCandado.kt": [
