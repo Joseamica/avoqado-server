@@ -1,4 +1,5 @@
 import {
+  adjustBodySchema,
   createCreditPackSchema,
   updateCreditPackSchema,
   retirePackInFolioSchema,
@@ -145,5 +146,18 @@ describe('vigencia desde la primera clase (hz:79185340:D6)', () => {
     ])('mal formado (%s) → se rechaza', (_que, shown) => {
       expect(() => comprar(shown)).toThrow()
     })
+  })
+})
+
+describe('ajustar un saldo a mano: la cantidad (hz:16b4e757:D3)', () => {
+  const ajustar = (quantity: number) => adjustBodySchema.safeParse({ body: { quantity, reason: 'Cortesía' } })
+
+  it.each([1, -1, 99_999, -99_999])('%s se acepta', quantity => {
+    expect(ajustar(quantity).success).toBe(true)
+  })
+
+  // Contestaba 500 (no cabe en la columna), y un 500 no dice si el ajuste entró: el panel lo dejaría «sin confirmar» sin poder terminarlo.
+  it.each([100_000, -100_000, 2_147_483_647, 7_501_234_567_890])('%s se rechaza y dice por qué', quantity => {
+    expect(ajustar(quantity).error?.issues[0].message).toBe('La cantidad no puede pasar de 99,999')
   })
 })
