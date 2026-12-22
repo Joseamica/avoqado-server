@@ -288,6 +288,16 @@ describe('conciliarSinFrenar', () => {
     if (casos) expect(mockAbrirCasos.mock.calls[0][1][0]).toMatchObject({ category: CATEGORIA_SIN_PODER_PAUSAR, venueId })
   })
 
+  it('una falla de cuando ya operaba no cuenta para la siguiente suspensión', async () => {
+    const venueId = 'cven00000000000000000000e'
+    sucursal(VenueStatus.ACTIVE)
+    await horas(venueId, [true]) // falló al reactivar; semanas después la suspenden y falla UNA vez
+    jest.setSystemTime(Date.now() + 20 * 24 * HORA)
+    sucursal(VenueStatus.SUSPENDED, new Date(Date.now() - 1000))
+    await horas(venueId, [true])
+    expect(mockAbrirCasos).not.toHaveBeenCalled()
+  })
+
   it('si ya opera no es un caso, aunque falle tres horas', async () => {
     sucursal(VenueStatus.ACTIVE)
     await horas('cven00000000000000000000d', [true, true, true])

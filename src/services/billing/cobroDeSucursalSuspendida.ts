@@ -158,7 +158,7 @@ export async function conciliarSinFrenar(venueId: string): Promise<void> {
     try {
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true, statusChangedAt: true } })
       const desde = venue?.statusChangedAt
-      if (!venue || !desde || !NON_OPERATIONAL_VENUE_STATUSES.includes(venue.status)) return
+      if (!venue || !desde || !NON_OPERATIONAL_VENUE_STATUSES.includes(venue.status)) return void fallandoDesde.delete(venueId)
       if (Date.now() - primeraFalla < ESPERA_ANTES_DEL_CASO_MS) return
       await abrirCasos(prisma, [
         {
