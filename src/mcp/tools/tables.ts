@@ -641,7 +641,7 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'split_table_check',
-    'TABLE_SERVICE: split the open check of a table into a SECOND check on the SAME table by moving specific items. Pass venueId + table number + the item ids to move (list them first via tables_status/find_order). At least one item must stay. A percentage or fixed-amount discount on the whole check and the automatic service charge are divided between both checks with the items. Refused when the check has a payment, a loyalty reward, a courtesy on the whole check, a discount on only some items, a service charge added by hand, or a promotion that would be split. This WRITES; requires orders:update.',
+    'TABLE_SERVICE: split the open check of a table into a SECOND check on the SAME table by moving specific items. Pass venueId + table number + the item ids to move (list them first via tables_status/find_order). At least one item must stay. A percentage or fixed-amount discount on the whole check and the automatic service charge are divided between both checks with the items. Refused when the check has a payment, a loyalty reward, a courtesy recorded as a discount, a discount on only some items, a service charge added by hand, or a promotion that would be split. This WRITES; requires orders:update.',
     {
       venueId: z.string().describe('Venue that owns the table (must be in your scope)'),
       number: z.string().min(1).describe('Table number whose check to split, e.g. "8"'),

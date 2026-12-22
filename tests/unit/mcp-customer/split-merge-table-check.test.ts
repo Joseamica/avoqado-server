@@ -280,7 +280,7 @@ describe('las descripciones dicen qué pasa con los descuentos', () => {
   const SE_REPARTEN =
     'A percentage or fixed-amount discount on the whole check and the automatic service charge are divided between both checks with the items.'
   const NO_SE_SEPARA =
-    'Refused when the check has a payment, a loyalty reward, a courtesy on the whole check, a discount on only some items, a service charge added by hand, or a promotion that would be split.'
+    'Refused when the check has a payment, a loyalty reward, a courtesy recorded as a discount, a discount on only some items, a service charge added by hand, or a promotion that would be split.'
   const SE_JUNTAN = 'The shares of a discount or service charge left by an earlier split move with their items.'
   const NO_SE_JUNTA = [
     'any other discount or a service charge added by hand',
