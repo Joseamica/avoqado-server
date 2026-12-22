@@ -35,6 +35,7 @@ let cocinaId: string
 let gerenteId: string
 let gerenteSv: string
 let clientaId: string
+let categoriaId: string
 let yogaId: string
 let packId: string
 
@@ -78,10 +79,10 @@ beforeAll(async () => {
   const gerente = await persona('MANAGER')
   gerenteId = gerente.id
   gerenteSv = gerente.sv
-  const categoria = await prisma.menuCategory.create({ data: { venueId, name: 'Clases', slug: `clases-canje-${RUN}` } })
+  categoriaId = (await prisma.menuCategory.create({ data: { venueId, name: 'Clases', slug: `clases-canje-${RUN}` } })).id
   yogaId = (
     await prisma.product.create({
-      data: { venueId, sku: `CJ-yoga-${RUN}`, name: 'Yoga', type: 'CLASS', categoryId: categoria.id, price: new Prisma.Decimal(200) },
+      data: { venueId, sku: `CJ-yoga-${RUN}`, name: 'Yoga', type: 'CLASS', categoryId: categoriaId, price: new Prisma.Decimal(200) },
     })
   ).id
   packId = (
@@ -123,10 +124,10 @@ afterAll(async () => {
 })
 
 /** El PIN del gerente, ya tecleado: un token de un uso. */
-async function pin() {
+async function pin(permission = 'creditPacks:redeem') {
   const token = randomUUID()
   await prisma.permissionOverride.create({
-    data: { venueId, token, permission: 'creditPacks:redeem', authorizedById: gerenteSv, expiresAt: new Date(Date.now() + 60_000) },
+    data: { venueId, token, permission, authorizedById: gerenteSv, expiresAt: new Date(Date.now() + 60_000) },
   })
   return token
 }
@@ -167,11 +168,17 @@ const enElPos = (id: string) => `/mobile/venues/${venueId}/credit-balances/${id}
 const enElPanel = (id: string, accion: 'redeem' | 'adjust') => `/dashboard/venues/${venueId}/credit-packs/balances/${id}/${accion}`
 
 describe.each([
-  ['«Canjear» del POS', (id: string) => enElPos(id), {}, -1],
-  ['«Redimir» del panel', (id: string) => enElPanel(id, 'redeem'), { quantity: 1 }, -1],
-  ['«Ajustar» del panel, sumando', (id: string) => enElPanel(id, 'adjust'), { quantity: 2, reason: 'Cortesía' }, 2],
-  ['«Ajustar» del panel, restando', (id: string) => enElPanel(id, 'adjust'), { quantity: -1, reason: 'Corrección' }, -1],
-])('%s con llave', (_nombre, ruta, cuerpo, cambio) => {
+  ['«Canjear» del POS', (id: string) => enElPos(id), {}, -1, 'creditPacks:redeem'],
+  ['«Redimir» del panel', (id: string) => enElPanel(id, 'redeem'), { quantity: 1 }, -1, 'creditPacks:redeem'],
+  ['«Ajustar» del panel, sumando', (id: string) => enElPanel(id, 'adjust'), { quantity: 2, reason: 'Cortesía' }, 2, 'creditPacks:update'],
+  [
+    '«Ajustar» del panel, restando',
+    (id: string) => enElPanel(id, 'adjust'),
+    { quantity: -1, reason: 'Corrección' },
+    -1,
+    'creditPacks:update',
+  ],
+])('%s con llave', (_nombre, ruta, cuerpo, cambio, permiso) => {
   it('repetir tras perder la respuesta contesta lo mismo y no lo aplica otra vez', async () => {
     const id = await saldoNuevo(5)
     const llave = randomUUID()
@@ -233,6 +240,36 @@ describe.each([
     expect(await quedan(otro)).toBe(5)
   })
 
+  // Codex código r9 #2 y #3: el permiso se miraba antes que la llave, así que el 403 al repetir no decía si el primero había quedado, y la ventana
+  // lo tomaba como un «no». Como en «Crear cliente», lo que uno ya hizo se contesta sin pedir otro PIN.
+  it('con el PIN gastado, o si ya le quitaron el permiso, repetir lo SUYO contesta lo que ya se hizo; lo demás sí pide permiso', async () => {
+    const [id, otro] = [await saldoNuevo(5), await saldoNuevo(5)]
+    const llave = randomUUID()
+    const quien = 'KITCHEN' as const
+    const primera = await mandar(ruta(id), cuerpo, { llave, quien, token: await pin(permiso) })
+    expect(primera.status).toBe(200)
+    const repetida = await mandar(ruta(id), cuerpo, { llave, quien })
+    expect({ status: repetida.status, body: repetida.body }).toEqual({ status: 200, body: primera.body })
+
+    expect((await mandar(ruta(id), cuerpo, { llave: randomUUID(), quien })).status).toBe(403)
+    expect((await mandar(ruta(otro), cuerpo, { llave, quien })).status).toBe(403)
+    expect((await mandar(ruta(id), { ...cuerpo, quantity: 3 }, { llave, quien })).status).toBe(403)
+    const [accion, otroCuerpo] = ruta(id).endsWith('adjust')
+      ? (['redeem', { quantity: -cambio }] as const)
+      : (['adjust', { quantity: cambio, reason: 'X' }] as const)
+    expect((await mandar(enElPanel(id, accion), otroCuerpo, { llave, quien })).status).toBe(403)
+    expect([await quedan(id), await movimientos(id), await quedan(otro)]).toEqual([5 + cambio, 1, 5])
+  })
+
+  it('la llave de OTRA persona no enseña nada a quien no tiene el permiso', async () => {
+    const id = await saldoNuevo(5)
+    const llave = randomUUID()
+    expect((await mandar(ruta(id), cuerpo, { llave })).status).toBe(200)
+    const ajena = await mandar(ruta(id), cuerpo, { llave, quien: 'KITCHEN' })
+    expect(ajena.status).toBe(403)
+    expect(JSON.stringify(ajena.body)).not.toContain(id)
+  })
+
   it('una llave vacía o larguísima se rechaza sin mover nada', async () => {
     const id = await saldoNuevo(5)
     for (const llave of ['', '   ', 'x'.repeat(65)]) {
@@ -252,16 +289,6 @@ describe('Lo que la llave en la fila cierra', () => {
     expect(deGerente.status).toBe(200)
     expect(deGerente.body).toEqual(deCocina.body)
     expect(await quedan(id)).toBe(4)
-  })
-
-  it('con el PIN ya gastado, repetir pide otro PIN y aun así no descuenta otra vez', async () => {
-    const id = await saldoNuevo(5)
-    const llave = randomUUID()
-    expect((await mandar(enElPos(id), {}, { llave, quien: 'KITCHEN', token: await pin() })).status).toBe(200)
-    expect((await mandar(enElPos(id), {}, { llave, quien: 'KITCHEN' })).status).toBe(403)
-    expect((await mandar(enElPos(id), {}, { llave, quien: 'KITCHEN', token: await pin() })).status).toBe(200)
-    expect(await quedan(id)).toBe(4)
-    expect(await movimientos(id)).toBe(1)
   })
 
   it('la base guardó pero su confirmación se perdió: se contesta lo guardado, no un error', async () => {
@@ -725,6 +752,44 @@ describe('El asistente (`redeem_credit`, con el catálogo real)', () => {
       expect(await movimientos(id)).toBe(1)
     },
   )
+
+  // Codex código r9 #4: la vista previa nueva contestaba sólo «no tiene créditos», y el último lo acababa de usar la CAJERA (que perdió la respuesta).
+  it.each([
+    [1, 'Nora1 no tiene créditos activos disponibles para canjear.'],
+    [2, 'Al paquete "10 clases" de Nora2 sólo le queda 1 de "Yoga": no alcanza para canjear 2.'],
+  ])('pide %i y la CAJERA ya usó uno: la vista previa dice quién y a qué hora antes de que no alcanza', async (quantity, motivo) => {
+    const nombre = `Nora${quantity}`
+    const customerId = await clienta(nombre)
+    const id = await saldoNuevo(quantity, customerId)
+    expect((await mandar(enElPos(id), { lastSeenTransactionId: null }, { llave: randomUUID() })).status).toBe(200)
+    // Lo último que se movió es la devolución de su paquete de Pilates: eso no lo usó nadie.
+    const pilates = await prisma.product.create({
+      data: {
+        venueId,
+        sku: `CJ-pilates-${quantity}-${RUN}`,
+        name: 'Pilates',
+        type: 'CLASS',
+        categoryId: categoriaId,
+        price: new Prisma.Decimal(200),
+      },
+    })
+    const deVuelta = await prisma.creditPackPurchase.create({
+      data: {
+        venueId,
+        customerId,
+        creditPackId: packId,
+        amountPaid: new Prisma.Decimal(2000),
+        itemBalances: { create: [{ productId: pilates.id, originalQuantity: 10, remainingQuantity: 10 }] },
+      },
+    })
+    await refundPurchase(venueId, deVuelta.id, gerenteSv, 'Se retiró')
+    const r = await llamar(nombre, { quantity })
+    expect(r.ok).toBe(false)
+    expect(r.error).toMatch(/^MANAGER D3 ya descontó 1 de Yoga a las \d{1,2}:\d{2}\s[ap]\.\s?m\. /)
+    expect(r.error.endsWith(motivo)).toBe(true)
+    expect((await llamar(nombre, { product: 'Pilates' })).error).toBe(`${nombre} no tiene créditos disponibles de "Pilates".`)
+    expect(await movimientos(id)).toBe(1)
+  })
 
   it('si no lo usó nadie a mano (una reserva, o hace más de 12 h), dice que ya no alcanza y no toca otro paquete', async () => {
     const customerId = await clienta('Pilar')

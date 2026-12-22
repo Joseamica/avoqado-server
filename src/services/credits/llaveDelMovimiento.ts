@@ -1,5 +1,5 @@
 import type { CreditItemBalance, CreditTransaction, Prisma } from '@prisma/client'
-import type { Request } from 'express'
+import type { Request, RequestHandler } from 'express'
 import logger from '@/config/logger'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { zonaValida } from '@/utils/datetime'
@@ -13,6 +13,30 @@ export function llaveDeLaPeticion(req: Request): string | undefined {
   if (!llave || llave.length > 64) throw new BadRequestError('Idempotency-Key debe tener entre 1 y 64 caracteres')
   return llave
 }
+
+/**
+ * hz:16b4e757:D3: va ANTES del permiso, como `conClave` en «Crear cliente»: a quien repite lo SUYO con la misma llave se le contesta el movimiento
+ * que ya hizo, sin pedirle otro PIN de gerente. Así un 403 sí quiere decir que no quedó, y la pantalla puede dejar de dudar (Codex código r9 #2
+ * y #3). A cualquier otra persona le toca el permiso, y ahí la llave la mira `unaSolaVez`.
+ */
+export const loSuyoYaHecho =
+  (type: 'REDEEM' | 'ADJUST', respuesta = (transaction: CreditTransaction): object => transaction): RequestHandler =>
+  async (req, res, next) => {
+    try {
+      const { venueId, balanceId } = req.params
+      const staffId = req.authContext?.userId
+      const idempotencyKey = llaveDeLaPeticion(req)
+      if (!idempotencyKey || !staffId) return next()
+      const hecho = await prisma.creditTransaction.findFirst({
+        where: { venueId, idempotencyKey, creditItemBalanceId: balanceId, type, createdBy: { staffId } },
+      })
+      const pedida = req.body?.quantity ?? 1
+      if (!hecho || hecho.quantity !== (type === 'REDEEM' ? -pedida : pedida)) return next()
+      res.json(respuesta(hecho))
+    } catch (error) {
+      next(error)
+    }
+  }
 
 type Pedido = Pick<CreditTransaction, 'venueId' | 'creditItemBalanceId' | 'type' | 'quantity'>
 
@@ -56,6 +80,14 @@ async function yaHecho(pedido: Pedido, llave: string): Promise<CreditTransaction
 /** Medio día: cubre «regístralo tú al rato». Con 24 h también le preguntaría a la clienta que viene diario (medido en producción, 22-dic). */
 const HORAS_PARA_PREGUNTAR = 12
 
+/** Movido A MANO (no por una reserva), en ese sentido y hace menos de 12 h. */
+export const aManoHaceRato = (quantity: number): Prisma.CreditTransactionWhereInput => ({
+  type: { in: ['REDEEM', 'ADJUST'] },
+  quantity: quantity < 0 ? { lt: 0 } : { gt: 0 },
+  reservationId: null,
+  createdAt: { gt: new Date(Date.now() - HORAS_PARA_PREGUNTAR * 3_600_000) },
+})
+
 type Saldo = Pick<CreditItemBalance, 'id' | 'productId' | 'unlimited'> & {
   product: { name: string }
   creditPackPurchase: { venueId: string; customerId: string }
@@ -68,15 +100,7 @@ type Saldo = Pick<CreditItemBalance, 'id' | 'productId' | 'unlimited'> & {
 export async function ultimoAMano(db: Prisma.TransactionClient, saldo: Saldo, quantity: number) {
   const { venueId, customerId } = saldo.creditPackPurchase
   const ultimo = await db.creditTransaction.findFirst({
-    where: {
-      venueId,
-      customerId,
-      creditItemBalance: { productId: saldo.productId },
-      type: { in: ['REDEEM', 'ADJUST'] },
-      quantity: quantity < 0 ? { lt: 0 } : { gt: 0 },
-      reservationId: null,
-      createdAt: { gt: new Date(Date.now() - HORAS_PARA_PREGUNTAR * 3_600_000) },
-    },
+    where: { venueId, customerId, creditItemBalance: { productId: saldo.productId }, ...aManoHaceRato(quantity) },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: {
       id: true,

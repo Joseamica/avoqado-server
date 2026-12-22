@@ -11,7 +11,7 @@ import { sellPackInPerson } from '@/services/mobile/creditPack.mobile.service'
 import { auditMcpWrite } from '../audit'
 import { CreditPurchaseStatus, type Prisma } from '@prisma/client'
 import AppError from '@/errors/AppError'
-import { ultimoAMano } from '@/services/credits/llaveDelMovimiento'
+import { aManoHaceRato, ultimoAMano } from '@/services/credits/llaveDelMovimiento'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es } from 'date-fns/locale'
 import { clasesQueNoAceptanPaquetes } from '@/services/credits/paqueteVendible'
@@ -266,6 +266,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       // Al confirmar, SÓLO el paquete que se vio: volver a elegir descontaría de otro si el primero cambió mientras tanto. Y tenga lo que tenga:
       // por qué ya no se puede lo dice el servicio, que antes pregunta si no es el mismo canje (Codex código r8 #4).
       const elVisto = confirm ? resolvedBalanceId : undefined
+      const delServicio = product ? { product: { name: { contains: product, mode: 'insensitive' as const } } } : {}
       const balances = await prisma.creditItemBalance.findMany({
         where: {
           ...(elVisto ? { id: elVisto } : { remainingQuantity: { gt: 0 } }),
@@ -274,7 +275,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
             customerId: c.id,
             ...(elVisto ? {} : { status: CreditPurchaseStatus.ACTIVE, OR: [{ expiresAt: null }, { expiresAt: { gte: new Date() } }] }),
           },
-          ...(product ? { product: { name: { contains: product, mode: 'insensitive' as const } } } : {}),
+          ...delServicio,
         },
         select: {
           id: true,
@@ -298,11 +299,21 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       }
       if (balances.length === 0) {
         if (elVisto) return text({ ok: false, error: 'No encontré el paquete que se vio. Pide otra vista previa.' })
+        // El último pudo usarse hace rato, con la respuesta perdida: quién y a qué hora se dice antes de «no tiene» (Codex código r9 #4).
+        const usado = await prisma.creditTransaction.findFirst({
+          where: { venueId, customerId: c.id, creditItemBalance: delServicio, ...aManoHaceRato(-1) },
+          orderBy: { createdAt: 'desc' },
+          select: { creditItemBalance: { select: { id: true, productId: true, unlimited: true, product: { select: { name: true } } } } },
+        })
+        const yaUsado =
+          usado && (await ultimoAMano(prisma, { ...usado.creditItemBalance, creditPackPurchase: { venueId, customerId: c.id } }, -1))
         return text({
           ok: false,
-          error: product
-            ? `${name} no tiene créditos disponibles de "${product}".`
-            : `${name} no tiene créditos activos disponibles para canjear.`,
+          error:
+            (yaUsado ? `${yaUsado.texto} ` : '') +
+            (product
+              ? `${name} no tiene créditos disponibles de "${product}".`
+              : `${name} no tiene créditos activos disponibles para canjear.`),
         })
       }
       // If no product filter and the customer has credits for several DIFFERENT services, ask which.
@@ -332,11 +343,19 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       const ilimitado = target.unlimited === true
       // hz:b32ef103:D1: lo que el SERVIDOR va a rechazar se dice desde la vista previa, sin enseñar un saldo negativo.
       if (ilimitado && cantidad > 1) return text({ ok: false, error: 'Un paquete Ilimitado se canjea de uno en uno.' })
+      // Lo que ya se le canjeó hace rato se dice desde aquí: confirmar esta vista previa es decir que es otro (hz:16b4e757:D3).
+      const previo = confirm
+        ? null
+        : await ultimoAMano(
+            prisma,
+            { ...target, product: { name: productName }, creditPackPurchase: { venueId, customerId: c.id } },
+            -cantidad,
+          )
       if (!confirm && target.remainingQuantity < cantidad) {
         const quedan = target.remainingQuantity === 1 ? 'le queda 1' : `le quedan ${target.remainingQuantity}`
         return text({
           ok: false,
-          error: `Al paquete "${packName}" de ${name} sólo ${quedan} de "${productName}": no alcanza para canjear ${cantidad}.`,
+          error: `${previo ? `${previo.texto} ` : ''}Al paquete "${packName}" de ${name} sólo ${quedan} de "${productName}": no alcanza para canjear ${cantidad}.`,
         })
       }
       const restante = target.remainingQuantity - cantidad
@@ -351,14 +370,6 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           ? fechaDelNegocio(target.creditPackPurchase.expiresAt, await zonaDe(venueId))
           : null
 
-      // Lo que ya se le canjeó hace rato se dice desde aquí: confirmar esta vista previa es decir que es otro (hz:16b4e757:D3).
-      const previo = confirm
-        ? null
-        : await ultimoAMano(
-            prisma,
-            { ...target, product: { name: productName }, creditPackPurchase: { venueId, customerId: c.id } },
-            -cantidad,
-          )
       const aviso = previo ? `${previo.texto} ¿Es otro? Pregúntaselo a la persona antes de confirmar. ` : ''
 
       if (!confirm && ilimitado) {

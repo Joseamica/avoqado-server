@@ -14,6 +14,7 @@ import {
   transactionsQuerySchema,
 } from '../../schemas/dashboard/creditPack.schema'
 import { fichaJuntadaEnRuta } from '../../middlewares/fichaJuntada.middleware'
+import { loSuyoYaHecho } from '../../services/credits/llaveDelMovimiento'
 
 // ==========================================
 // CREDIT PACK ROUTES (Permission-gated)
@@ -51,10 +52,18 @@ router.get('/transactions', checkPermission('creditPacks:read'), validateRequest
 // usa el POS (`creditPacks:redeem`). Nadie pierde acceso: `creditPacks:update` lo implica
 // vía PERMISSION_DEPENDENCIES, y MANAGER+ entra por el wildcard `creditPacks:*`.
 // El `adjust` de abajo SÍ se queda en `:update`: corregir un saldo a mano es administrar.
-router.post('/balances/:balanceId/redeem', checkPermission('creditPacks:redeem'), validateRequest(redeemBodySchema), controller.redeemItem)
+// `loSuyoYaHecho` va antes del permiso en los dos: repetir lo que uno ya hizo no lo vuelve a pedir.
+router.post(
+  '/balances/:balanceId/redeem',
+  loSuyoYaHecho('REDEEM'),
+  checkPermission('creditPacks:redeem'),
+  validateRequest(redeemBodySchema),
+  controller.redeemItem,
+)
 
 router.post(
   '/balances/:balanceId/adjust',
+  loSuyoYaHecho('ADJUST'),
   checkPermission('creditPacks:update'),
   validateRequest(adjustBodySchema),
   controller.adjustBalance,
