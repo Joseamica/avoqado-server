@@ -51,15 +51,13 @@ const ESPERA_DEL_CASO_MS = 30 * MIN
  *  regla de `montoDelAviso`, y si no lo es no cuadra (un «1,234.50» sin ese `CASE` tumbaría la consulta entera, en cada vuelta).
  *  Adentro lee un día más, para reconocer al segundo aviso de un folio al abrir su caso; desde ahí lo recuerda el caso
  *  (`observedState.repetido`). */
-const avisosDelMotorSql = (ahora: Date): Prisma.Sql => {
-  const desde = utcTs(new Date(ahora.getTime() - VENTANA_MS - DIA_MS))
-  return Prisma.sql`avisos AS (
+const avisosDelMotorSql = (ahora: Date): Prisma.Sql => Prisma.sql`avisos AS (
   SELECT a0.*, CASE WHEN p.n = 1 THEN p.id END AS "pagoId", COALESCE(p.n, 0) AS pagos, CASE WHEN p.n = 1 THEN p.total END AS registrado,
     COALESCE(CASE WHEN p.n = 1 AND a0.importe ~ '^[0-9]{1,10}([.][0-9]{1,2})?$' THEN a0.importe::numeric = p.total END, false) AS cuadra,
     r."venueId" AS "reporteVenueId", COALESCE(NULLIF(btrim(r."payload"->>'codigo'), ''), r."payload"->>'descripcion') AS reporte,
     (COALESCE(r."payload"->>'estado' = 'reversed', false) OR a0.folio IN (
       SELECT v."payload"->>'reference' FROM "ProviderEventLog" v
-      WHERE v."provider" = 'PAYMENT_PROCESSOR' AND v."type" = 'REVERSO' AND v."createdAt" >= ${desde}
+      WHERE v."provider" = 'PAYMENT_PROCESSOR' AND v."type" = 'REVERSO' AND v."createdAt" >= ${utcTs(new Date(ahora.getTime() - VENTANA_MS - DIA_MS))}
         AND v."payload"->>'codeResponse' = '00' AND v."payload"->>'reference' IS NOT NULL)) AS reversado
   FROM (
     SELECT e."id", e."createdAt", e."venueId" AS estampada, e."paymentId", e."payload",
@@ -68,7 +66,7 @@ const avisosDelMotorSql = (ahora: Date): Prisma.Sql => {
       regexp_replace(COALESCE(e."payload"->>'amount', ''), ${PATRON_SQL_TRIM_COMO_JS}, '', 'g') AS importe,
       row_number() OVER w > 1 AS repetido, lag(e."payload"->>'operationNumber') OVER w AS "operacionAnterior"
     FROM "ProviderEventLog" e
-    WHERE ${Prisma.raw(AVISO_DEL_MOTOR_SQL)} AND e."createdAt" >= ${desde}
+    WHERE ${Prisma.raw(AVISO_DEL_MOTOR_SQL)} AND e."createdAt" >= ${utcTs(new Date(ahora.getTime() - VENTANA_MS - DIA_MS))}
       AND COALESCE(e."payload"->>'codeResponse', '') IN ('', '00', '10')
     WINDOW w AS (PARTITION BY e."payload"->>'reference' ORDER BY e."createdAt", e."id")
   ) a0
@@ -81,7 +79,6 @@ const avisosDelMotorSql = (ahora: Date): Prisma.Sql => {
   ) p ON a0.codigo <> '10'
   WHERE a0."createdAt" >= ${utcTs(new Date(ahora.getTime() - VENTANA_MS))}
 )`
-}
 
 /** Todo motivo termina con lo que sigue. */
 const LO_QUE_SIGUE = '; confirma en el portal de Blumon y revisa que siga abierto antes de hablar con el negocio.'
