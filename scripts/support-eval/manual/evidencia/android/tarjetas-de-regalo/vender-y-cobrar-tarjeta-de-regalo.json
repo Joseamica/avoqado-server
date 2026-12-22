@@ -311,6 +311,16 @@
       "ruta": "Si aparece «Para pagar con tarjeta de regalo…»: el motivo sale debajo de la fila «Tarjeta de regalo» apagada",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
       "linea": 850
+    },
+    {
+      "ruta": "Si aparece «Cobro con saldo recuperado» (le sale a quien esté en la sucursal hasta *Entendido*)",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 135
+    },
+    {
+      "ruta": "Si la franja dice «Pide a alguien con permiso de tarjetas de regalo que entre para revisarlo.»: el texto, letra por letra",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 153
     }
   ],
   "aparato": {
