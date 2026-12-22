@@ -398,7 +398,7 @@ async function ver(venueId: string): Promise<Visto> {
     cobroCents: obligacion?.importeCents ?? null,
     cobroEstado: obligacion?.estado ?? null,
   })
-  const tuPlan = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
+  const tuPlan = await getPlanState(venueId, { degradar: true, conBotones: true })
   const scope = {
     venueId,
     organizationId: 'o',
@@ -695,7 +695,7 @@ describe('caso 2 · cortesía Premium y su Básico con tarjeta que se renueva so
     })
     expect(v.botones).toEqual(expect.arrayContaining(['PAGAR_AHORA', 'QUITAR_TARJETA']))
     expect(v.bot).toContain('No pudimos cobrar tu tarjeta')
-    const tuPlan = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
+    const tuPlan = await getPlanState(venueId, { degradar: true, conBotones: true })
     expect(tuPlan.cobroFallido).toEqual({ el: finDelPeriodo.toISOString(), hasta: hasta.toISOString() })
 
     // «Pagar ahora»: la factura de esa renovación, dentro de sus 3 días.
@@ -1177,7 +1177,7 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
     })
     expect(v.botones).toEqual(expect.arrayContaining(['GUARDAR_TARJETA', 'PAGA_12_MESES']))
     expect(v.botones).not.toContain('QUITAR_TARJETA')
-    const tuPlan = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
+    const tuPlan = await getPlanState(venueId, { degradar: true, conBotones: true })
     expect(tuPlan.mensajeDelCobro).toBe(
       `Pagado hasta el ${fechaCorta(finDelPeriodo, ZONA)} · sin cobro automático. Pon tu tarjeta para que se renueve sola`,
     )
@@ -1195,7 +1195,7 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
     expect(await vivo(venueId)).toMatchObject({ intervalo: 'YEARLY' })
     expect(conTarjeta.botones).toContain('QUITAR_TARJETA')
     // Con la tarjeta guardada se renueva: no pasa a Gratis.
-    expect((await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })).pasaAGratisEl).toBeNull()
+    expect((await getPlanState(venueId, { degradar: true, conBotones: true })).pasaAGratisEl).toBeNull()
   }, 60_000)
 
   it('Codex d3a r3 #2 · una cortesía y un prepago que empieza dentro de su gracia: pasa a Gratis al terminar el PREPAGO más su gracia', async () => {
@@ -1203,7 +1203,7 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
     await local(venueId, 'CORTESIA', 'PRO', -5, 10)
     await local(venueId, 'PREPAGO', 'BASICO_2', 12, 42)
     const prepago = await prisma.contratoLocal.findFirstOrThrow({ where: { venueId, tipo: 'PREPAGO' }, select: { endsAt: true } })
-    const tuPlan = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
+    const tuPlan = await getPlanState(venueId, { degradar: true, conBotones: true })
     // «Pagado hasta» sigue siendo el de la cortesía; el día de Gratis es el de toda la cadena.
     expect(tuPlan.pasaAGratisEl).toBe(new Date(prepago.endsAt.getTime() + 3 * DIA).toISOString())
   }, 60_000)
@@ -1354,7 +1354,7 @@ describe('ola r7 · ronda 1 · M3: «Sube a…» sale de la misma regla que el 4
     await stripeLaCancelo(sub)
     // Cancelada: comprar Premium hoy da 409 PLAN_PAGADO_VIGENTE, y por la misma regla «Tu plan» ya no lo ofrece.
     await expect(exigirQueSeCobreHoy(prisma, venueId, 'PREMIUM', new Date())).rejects.toMatchObject({ code: 'PLAN_PAGADO_VIGENTE' })
-    const tuPlan = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
+    const tuPlan = await getPlanState(venueId, { degradar: true, conBotones: true })
     expect(tuPlan.subeA).toBeNull()
     expect(tuPlan.botones).not.toContain('SUBE_A')
     // El correo de «vence en 7 días» (fin de lo pagado) tampoco.
@@ -1372,7 +1372,7 @@ describe('ola r6 · C: «Paga 12 meses» con una confirmación vieja', () => {
     const venueId = await negocio()
     await local(venueId, 'CORTESIA', 'PREMIUM', -20, 20)
     await tarjetaDelBasico(venueId)
-    const tuPlan = async () => (await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })).cobroAlVencer!
+    const tuPlan = async () => (await getPlanState(venueId, { degradar: true, conBotones: true })).cobroAlVencer!
     const vista = await tuPlan()
     expect(vista).toMatchObject({ apunteId: expect.any(String), revision: expect.any(Number) })
 

@@ -19,6 +19,7 @@ import { devueltoPorRenglon } from '@/services/creditPacks/paqueteEnElFolio'
 import type { DecisionDelPaquete } from '@/services/creditPacks/puertaDelPaquete'
 import { omitirPorDemo } from '@/services/demo/candadoDemo'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
+import { unaSolaVez } from '@/services/credits/llaveDelMovimiento'
 import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { UNLIMITED_LATE_CANCEL_MARK, UNLIMITED_QUANTITY, errorIlimitado, marcaDelRenglon } from '@/services/credits/ilimitado'
 
@@ -622,10 +623,26 @@ async function estadoDeLaCompraEnTx(tx: Prisma.TransactionClient, purchaseId: st
   return compra?.status
 }
 
+/** Sin ningún saldo, la compra ACTIVA pasa a EXHAUSTED: igual al canjear que al ajustar a la baja. Se llama ya con su candado. */
+async function agotarSiQuedoEnCero(tx: Prisma.TransactionClient, purchaseId: string) {
+  const remaining = await tx.creditItemBalance.findMany({
+    where: { creditPackPurchaseId: purchaseId, remainingQuantity: { gt: 0 } },
+  })
+  if (remaining.length === 0) {
+    await tx.creditPackPurchase.update({ where: { id: purchaseId }, data: { status: CreditPurchaseStatus.EXHAUSTED } })
+  }
+}
+
 /**
  * Staff manually redeems an item (for non-reservable products like drinks, shakes)
  */
-export async function redeemItemManually(venueId: string, balanceId: string, staffId: string, reason?: string) {
+export async function redeemItemManually(venueId: string, balanceId: string, staffId: string, reason?: string, llave?: string) {
+  return unaSolaVez({ venueId, creditItemBalanceId: balanceId, type: 'REDEEM', quantity: -1 }, llave, () =>
+    canjearUno(venueId, balanceId, staffId, reason, llave),
+  )
+}
+
+async function canjearUno(venueId: string, balanceId: string, staffId: string, reason?: string, llave?: string) {
   const balance = await prisma.creditItemBalance.findUnique({
     where: { id: balanceId },
     include: {
@@ -669,25 +686,13 @@ export async function redeemItemManually(venueId: string, balanceId: string, sta
         quantity: -1,
         reason,
         createdById: staffId,
+        idempotencyKey: llave,
       },
     })
     // hz:79185340:D6: un canje a mano también estrena el paquete (cuenta desde ahora).
     await recalcularVigencia(tx, [balance.creditPackPurchase.id])
 
-    // Check if purchase is now exhausted
-    const remaining = await tx.creditItemBalance.findMany({
-      where: {
-        creditPackPurchaseId: balance.creditPackPurchase.id,
-        remainingQuantity: { gt: 0 },
-      },
-    })
-
-    if (remaining.length === 0) {
-      await tx.creditPackPurchase.update({
-        where: { id: balance.creditPackPurchase.id },
-        data: { status: CreditPurchaseStatus.EXHAUSTED },
-      })
-    }
+    await agotarSiQuedoEnCero(tx, balance.creditPackPurchase.id)
 
     return transaction
   })
@@ -696,7 +701,20 @@ export async function redeemItemManually(venueId: string, balanceId: string, sta
 /**
  * Adjust item balance (+ or -)
  */
-export async function adjustItemBalance(venueId: string, balanceId: string, quantity: number, reason: string, staffId: string) {
+export async function adjustItemBalance(
+  venueId: string,
+  balanceId: string,
+  quantity: number,
+  reason: string,
+  staffId: string,
+  llave?: string,
+) {
+  return unaSolaVez({ venueId, creditItemBalanceId: balanceId, type: 'ADJUST', quantity }, llave, () =>
+    ajustarSaldo(venueId, balanceId, quantity, reason, staffId, llave),
+  )
+}
+
+async function ajustarSaldo(venueId: string, balanceId: string, quantity: number, reason: string, staffId: string, llave?: string) {
   const balance = await prisma.creditItemBalance.findUnique({
     where: { id: balanceId },
     include: {
@@ -749,6 +767,7 @@ export async function adjustItemBalance(venueId: string, balanceId: string, quan
         quantity,
         reason,
         createdById: staffId,
+        idempotencyKey: llave,
       },
     })
 
@@ -759,6 +778,7 @@ export async function adjustItemBalance(venueId: string, balanceId: string, quan
         data: { status: CreditPurchaseStatus.ACTIVE },
       })
     }
+    if (quantity < 0 && status === CreditPurchaseStatus.ACTIVE) await agotarSiQuedoEnCero(tx, balance.creditPackPurchase.id)
 
     return transaction
   })

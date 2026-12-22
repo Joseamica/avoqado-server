@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6",
-  "version": "develop (PR #672, sin publicar; hz:79185340:D6)",
+  "sourceRef": "63983307583a0a4021efa8b41690a2b135394279",
+  "version": "develop (sin publicar; hz:b32ef103:D3)",
   "pasos": [
     {
       "paso": 1,
@@ -279,7 +279,7 @@
     {
       "permiso": "menu:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 211
+      "linea": 212
     },
     {
       "permiso": "creditPacks:read",
@@ -313,7 +313,7 @@
     {
       "ruta": "Antes: la ruta cuelga de menumaker (menu:read)",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 231
+      "linea": 232
     },
     {
       "ruta": "Problema: regla del nombre",
@@ -388,12 +388,12 @@
     {
       "ruta": "Ilimitado: compras dicen «Ilimitado · vence el … · usó N»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 219
+      "linea": 225
     },
     {
       "ruta": "Ilimitado: compra reembolsada dice «Ilimitado · reembolsado»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 216
+      "linea": 222
     },
     {
       "ruta": "Ilimitado: texto de compras",
@@ -408,12 +408,12 @@
     {
       "ruta": "Ilimitado: ficha de la clienta con el mismo texto",
       "archivo": "src/pages/Customers/CustomerDetail.tsx",
-      "linea": 685
+      "linea": 671
     },
     {
       "ruta": "Ilimitado: faltas en la compra",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 251
+      "linea": 259
     },
     {
       "ruta": "Ilimitado: texto de faltas",
@@ -423,7 +423,7 @@
     {
       "ruta": "Ilimitado: sin Ajustar Balance en un Ilimitado",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 236
+      "linea": 244
     },
     {
       "ruta": "Ilimitado: texto de Ajustar Balance",
@@ -643,12 +643,17 @@
     {
       "ruta": "Desde la primera clase: en Compras, una compra sin estrenar dice «Empieza en su primera clase · N días»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 319
+      "linea": 327
     },
     {
       "ruta": "Desde la primera clase: el texto de la compra sin estrenar",
       "archivo": "src/locales/es/creditPacks.json",
       "linea": 183
+    },
+    {
+      "ruta": "Problema: «Ajustar Balance» también en una compra agotada que no ha vencido (hz:b32ef103:D3)",
+      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 203
     }
   ],
   "aparato": {

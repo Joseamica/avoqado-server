@@ -1,8 +1,8 @@
 {
   "pagina": "android/caja/abrir-y-cerrar-caja",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8",
-  "version": "rama feat/permisos-4c-secciones en 7fd2597f, al día con develop (sale en 2.25.81 o después)",
+  "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72",
+  "version": "rama fix/caja-avisa-lo-cobrado-antes en 96063bea9, al día con develop (sale en 2.25.84)",
   "pasos": [
     {
       "paso": 1,
@@ -13,49 +13,49 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 752,
+      "linea": 771,
       "cita": "label = \"Caja\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
-      "linea": 76,
+      "linea": 77,
       "cita": "CURRENT(\"Caja actual\"),"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 910,
+      "linea": 934,
       "cita": "\"Abrir caja\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt",
-      "linea": 40,
-      "cita": "etiquetaDelCampo: String = \"Monto inicial ($)\","
+      "linea": 118,
+      "cita": "label = { Text(PuertaDeLaCaja.etiquetaDelFondo(antes) ?: \"Monto inicial ($)\") },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt",
-      "linea": 132,
+      "linea": 152,
       "cita": "\"Abrir caja\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1128,
+      "linea": 1152,
       "cita": "text = if (isPrintingCorte) \"Imprimiendo…\" else \"Corte parcial\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 854,
+      "linea": 878,
       "cita": "onPrintPartial = { showPartialReport = true },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1149,
+      "linea": 1173,
       "cita": "text = \"Cerrar caja\","
     },
     {
@@ -123,27 +123,27 @@
     {
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3508
+      "linea": 3768
     },
     {
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3568
+      "linea": 3828
     },
     {
       "permiso": "cash-drawer:pos-section",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 423
+      "linea": 427
     },
     {
       "permiso": "payments:read",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 423
+      "linea": 427
     },
     {
       "permiso": "payments:create",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 423
+      "linea": 427
     }
   ],
   "plan": [],
@@ -151,17 +151,17 @@
     {
       "afirmacion": "La apertura se guarda en Room y en la cola del cajón ANTES de tocar la red",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 2474
+      "linea": 2522
     },
     {
       "afirmacion": "Texto «Caja abierta sin conexión: se sincronizará al recuperar la red»",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1678
+      "linea": 1725
     },
     {
       "afirmacion": "El cierre se guarda y se encola antes de la red",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 3279
+      "linea": 3457
     },
     {
       "afirmacion": "El corte de un cierre sin confirmar lo dice (sinConfirmar)",
@@ -176,24 +176,29 @@
     {
       "afirmacion": "Al volver la red, el sincronizador manda primero la cola del cajón",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt",
-      "linea": 528
+      "linea": 594
     },
     {
       "afirmacion": "El sincronizador empieza por el cajón (sincronizarCajonPrimero)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt",
-      "linea": 836
+      "linea": 913
     },
     {
       "afirmacion": "Sin conexión, el desglose sólo enseña el efectivo",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
       "linea": 335
+    },
+    {
+      "afirmacion": "Sin internet desde el principio la hoja se abre sin el aviso: la consulta se corta a los 4 s y el botón se suelta",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
+      "linea": 482
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: «Caja» sale en Más con canManageCashDrawer",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 748
+      "linea": 767
     },
     {
       "ruta": "Corte que cuadra con el banco: «Lo deposita Avoqado»",
@@ -208,7 +213,32 @@
     {
       "ruta": "«Caja» y «Cierre del día» en Más: puedeOperarCajon = casilla cash-drawer:pos-section con ver y procesar pagos (sin lista guardada con secciones, por puesto: cajero, gerente, administrador, dueño)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 423
+      "linea": 427
+    },
+    {
+      "ruta": "Si ya cobraste antes de abrir: «Hoy ya se cobraron $… en efectivo en esta caja antes de abrir (de … a …)»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 85
+    },
+    {
+      "ruta": "Si ya cobraste antes de abrir: el campo dice «Fondo (sin los $…)»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 90
+    },
+    {
+      "ruta": "Si ya cobraste antes de abrir: con cuánto empieza la caja",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 98
+    },
+    {
+      "ruta": "Si ya cobraste antes de abrir: el botón dice «Revisando…» mientras pregunta",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt",
+      "linea": 152
+    },
+    {
+      "ruta": "Si ya cobraste antes de abrir: el importe se pone al día solo cada 5 s",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
+      "linea": 488
     }
   ],
   "aparato": {
@@ -226,14 +256,19 @@
       "docs/audit/2026-12-03-cierre-de-caja/full-testing/vuelta-2/v06-hoja-recuerda-800.png",
       "docs/audit/2026-12-03-cierre-de-caja/full-testing/vuelta-2/v07-sin-red-retira-2300.png",
       "docs/audit/2026-12-03-cierre-de-caja/full-testing/vuelta-2/v08-409-aviso.png",
-      "docs/audit/2026-12-03-cierre-de-caja/full-testing/vuelta-2/v09-tras-409-hoja-recuerda-1200.png"
+      "docs/audit/2026-12-03-cierre-de-caja/full-testing/vuelta-2/v09-tras-409-hoja-recuerda-1200.png",
+      "docs/audit/2026-12-21-abrir-caja-avisa-lo-cobrado/full-testing/final/fotos/a01-d3-avisa-300.jpg",
+      "docs/audit/2026-12-21-abrir-caja-avisa-lo-cobrado/full-testing/final/fotos/a03-d3-se-corrige-a-350.jpg",
+      "docs/audit/2026-12-21-abrir-caja-avisa-lo-cobrado/full-testing/final/fotos/a04-d3-abierta-1350.jpg",
+      "docs/audit/2026-12-21-abrir-caja-avisa-lo-cobrado/full-testing/final/fotos/a05-d3-corte-0.jpg",
+      "docs/audit/2026-12-21-abrir-caja-avisa-lo-cobrado/full-testing/final/fotos/a07-d3-sin-red-hoja.jpg"
     ],
     "filasCreadas": [
       "CashDrawerSession cmxaqd38e00cpwajzf1susdr4: abierta con $1,000, venta en efectivo $2,500.50, cerrada desde el POS con conteo $3,500.50 y fondo $800 (nota «Contó $3,500.50 · Fondo para mañana: $800.00 · Para retirar: $2,700.50»)",
       "CashDrawerSession cmxaqjbdk00diwajzcvryiik8: cerrada SIN red desde el POS con fondo $1,200 y cerrada antes «desde el panel» por SQL; al volver la red, 409 «Esta caja ya la había cerrado otro aparato»",
       "CashDrawerSession cmxaqqovy00e7wajzn34oxn70: cerrada desde el POS con fondo $1,200 (nota con «Para retirar: $2,300.50»)"
     ],
-    "nota": "Tableta (la D3 en horizontal), Avoqado Full, Manager Venue 1 (seed). *Más* → *Caja* → *Abrir caja*: «Monto inicial ($)» vacío y sin texto debajo → $1,000 → *Cobrar* $2,500.50 en efectivo → *Cerrar caja*: *Dejar fondo para mañana* prendido con el fondo de la vez anterior; fondo 800 y conteo 3500.50 → «Vas a retirar $2,700.50 y dejar $800.00 en el cajón.» → *Cerrar caja* → corte «Retira $2,700.50 del cajón y guárdalo. Quedan $800.00 de fondo para mañana.» → *Abrir caja* sin texto debajo. Sin red (Toxiproxy cortado): cierre con fondo 1200 → misma orden y «Sin conexión — 1 por sincronizar»; al volver, 409 y el recuadro cambia a «No retires nada: esta caja ya la había cerrado otro aparato.»; la hoja siguiente trae 1200.00."
+    "nota": "Tableta (la D3 en horizontal), Avoqado Full, Manager Venue 1 (seed). *Más* → *Caja* → *Abrir caja*: «Monto inicial ($)» vacío y sin texto debajo → $1,000 → *Cobrar* $2,500.50 en efectivo → *Cerrar caja*: *Dejar fondo para mañana* prendido con el fondo de la vez anterior; fondo 800 y conteo 3500.50 → «Vas a retirar $2,700.50 y dejar $800.00 en el cajón.» → *Cerrar caja* → corte «Retira $2,700.50 del cajón y guárdalo. Quedan $800.00 de fondo para mañana.» → *Abrir caja* sin texto debajo. Sin red (Toxiproxy cortado): cierre con fondo 1200 → misma orden y «Sin conexión — 1 por sincronizar»; al volver, 409 y el recuadro cambia a «No retires nada: esta caja ya la había cerrado otro aparato.»; la hoja siguiente trae 1200.00. · 21-dic: «Si ya cobraste en efectivo antes de abrir» se probó aparte en la D3 y la SAMSUNG del laboratorio (copia de QA com.avoqado.pos.hzdespues, de 96063bea9, sha256 071d29656faeb6bfa65aee50e7a307157897a7d9f60370ad341a53fdc97e4a6a) contra un SERVIDOR local propio (develop b34a22c84): avisa, se corrige solo cuando cobra otro aparato y el corte sale con Diferencia $0.00; también sin WiFi, con el SERVIDOR colgado y con la red lenta en la D3."
   },
   "codex": {
     "lote": 2,

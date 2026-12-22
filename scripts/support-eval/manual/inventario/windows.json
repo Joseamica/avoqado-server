@@ -876,7 +876,7 @@
       "nombre": "Canjear",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartCreditsCard.kt:119",
       "quienLaVe": "Quien ve Cobrar con un cliente elegido que tiene «Membresías» (app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartCreditsCard.kt:81); los créditos se leen sólo con el permiso creditPacks:read (RoleManager.canReadCreditPacks, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:390; app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt:103).",
-      "paginas": []
+      "paginas": ["windows/clientes/canjear-credito"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/agregar-paquete-de-clases",
@@ -1737,7 +1737,7 @@
       "nombre": "Canjear",
       "origen": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt:179",
       "quienLaVe": "En la ficha de un cliente con «Membresías» activas; confirma en «Canjear crédito» (app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt:137, :141). Los créditos se leen con creditPacks:read (app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt:103).",
-      "paginas": []
+      "paginas": ["windows/clientes/canjear-credito"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/ajustar-sellos",

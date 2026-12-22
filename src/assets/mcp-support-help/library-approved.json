@@ -24,7 +24,7 @@
       "requiredPermissions": []
     },
     "android/caja/abrir-y-cerrar-caja": {
-      "sha256": "6a15192b915888b64f171518033b08b367ee09616d231cc2fc578d69eb3d4e84",
+      "sha256": "e1b1da359bde22ecf77c045d8bb40fc4b461a7f73343e7ad69b7594800247208",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -32,7 +32,7 @@
       ]
     },
     "android/caja/faltante-o-sobrante-del-corte": {
-      "sha256": "f054e30857dbb1cc36c56ea7c6996abe1d1a5e397366cafd771ae462f34584fa",
+      "sha256": "beb9daddb553fd3782dbb56405cbdffdc4ccf0be4bf3e6e478c1b6f4641da7ee",
       "requiredPermissions": [
         "payments:read",
         "cash-drawer:pos-section",
@@ -75,6 +75,14 @@
         "payments:pos-section",
         "customers:read",
         "orders:attach-customer"
+      ]
+    },
+    "android/clientes/canjear-credito": {
+      "sha256": "53d38fe6d789a39b7dd8e1a42257d98c6a940d62b866086f7ed89977e19a4532",
+      "requiredPermissions": [
+        "customers:read",
+        "creditPacks:read",
+        "creditPacks:redeem"
       ]
     },
     "android/clientes/capturar-codigo-de-referido": {
@@ -538,7 +546,7 @@
       ]
     },
     "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo": {
-      "sha256": "10b7e03efa56b2b35b36016507083434a47286156a82230a91145deb40cf3116",
+      "sha256": "ced5de5ce15d389d0a86bd344e74d26660184a41703937778a9efe5365019d76",
       "requiredPermissions": [
         "giftCards:read"
       ]
@@ -1077,7 +1085,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "6177ff819ca16e9bf15c159cdee39edb98aae4372ba3b8279554640f23a65993",
+      "sha256": "e35a53a1815c6a7d8c5315c3554f8f80d883529893c3152786841bb900e43eeb",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
@@ -1147,7 +1155,7 @@
       ]
     },
     "dashboard/plan/cancelar-o-reanudar-plan": {
-      "sha256": "749e820d28d42e09d8e86544f92687ace36b434efe19adb142df2fb1182d686a",
+      "sha256": "51fea1e54b9301b51177b3abf97508202c3159888e830f04ec581c8c33efdcea",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1733,7 +1741,7 @@
       "requiredPermissions": []
     },
     "windows/caja/abrir-y-cerrar-caja": {
-      "sha256": "c15877e4e9ffcf232af0d3b885233b4c3e8695b53f4409f3d106e5ae553ec008",
+      "sha256": "adc9cd9da638a934461cac1d365a9e9482d2e987d813c66c566fc44404b8b672",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -1741,7 +1749,7 @@
       ]
     },
     "windows/caja/faltante-o-sobrante-del-corte": {
-      "sha256": "eee99289bdf55ac8003a48aa1172183848239eb2abb1abee9773abc1c788198e",
+      "sha256": "26a9e64390b9b007f9122515865082f6953b3805bf02733b3f427c0d5927dd48",
       "requiredPermissions": [
         "payments:read",
         "cash-drawer:pos-section",
@@ -1776,6 +1784,14 @@
         "payments:pos-section",
         "customers:read",
         "orders:attach-customer"
+      ]
+    },
+    "windows/clientes/canjear-credito": {
+      "sha256": "d3d11ff90cc1b70628de7bc279221812cad5385122c07768b5608ebe3f041bf0",
+      "requiredPermissions": [
+        "customers:read",
+        "creditPacks:read",
+        "creditPacks:redeem"
       ]
     },
     "windows/clientes/capturar-codigo-de-referido": {
@@ -2237,7 +2253,7 @@
       ]
     },
     "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo": {
-      "sha256": "a9224370e953bf973d8f1211345583f72bb934bbb7e67b48ac07415a7fd4469d",
+      "sha256": "db96bf7bb50ce88615859af768a5e85e86c43e4ddddb95e18dbd55bc1d4fdeaf",
       "requiredPermissions": [
         "giftCards:read"
       ]
