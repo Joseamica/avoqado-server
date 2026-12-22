@@ -1190,7 +1190,7 @@ describe('toPay · la caja que muestra lo pagado que espera su salida', () => {
       await ctrl.toPay(req, res, next)
       const [{ tipo, pagados, salida }] = anotada()
       expect(anotada()).toHaveLength(1)
-      expect({ tipo, pagados, salida }).toEqual({ tipo: 'CAPAZ', pagados: undefined, salida: undefined, ...dice })
+      expect({ tipo, pagados, salida }).toEqual({ tipo: 'CAPAZ', ...dice })
     }
   })
 
