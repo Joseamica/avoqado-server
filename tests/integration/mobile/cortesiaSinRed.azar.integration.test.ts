@@ -211,7 +211,13 @@ async function caso(n: number) {
     const { outcome, rejection } = (recibo?.resultJson ?? {}) as { outcome?: string; rejection?: { code: string; message: string } }
     return { entro: outcome === 'APPLIED', no: outcome === 'REJECTED' ? rejection! : null }
   }
-  type Reparto = { renglones?: Record<string, number>; espejo?: boolean; deValeV7?: boolean; guardaLoQueCabe?: boolean } | null
+  type Reparto = {
+    base?: string[]
+    renglones?: Record<string, number>
+    espejo?: boolean
+    deValeV7?: boolean
+    guardaLoQueCabe?: boolean
+  } | null
   /** Lo que esa fila le quita a cada renglón. Una espejo duplica el descuento propio del renglón y la de un vale V7 es sólo reporte. */
   const rebajasDe = (fila: { reparto: unknown }) => {
     const r = fila.reparto as Reparto
@@ -291,7 +297,7 @@ async function caso(n: number) {
     previo: Awaited<ReturnType<typeof reciboDe>>,
   ) => {
     const despues = await foto()
-    const { type, tope, id } = catalogo[t.cual!]
+    const { type, tope, id, value } = catalogo[t.cual!]
     if (previo.entro || previo.no) {
       expect(despues).toBe(antes)
       const hecho = previo.entro || previo.no!.code === DESCUENTO_SIN_PENDIENTE
@@ -330,24 +336,28 @@ async function caso(n: number) {
     const [cuentasAntes] = JSON.parse(antes) as [Cuenta[]]
     const mesaAntes = cuentasAntes.find(c => c.id === t.orderId)!
     expect(mesaAntes.orderDiscounts.filter(f => f.discountId === id && !(f.reparto as Reparto)?.deValeV7)).toEqual([])
+    const eranFilas = new Set(cuentasAntes.flatMap(c => c.orderDiscounts.map(f => f.id)))
+    const nuevas = v.original!.orderDiscounts.filter(f => !eranFilas.has(f.id))
     if (type !== 'COMP') {
-      expect({ rebaja: v.rebaja, v }).toMatchObject({ rebaja: true })
+      // La lista sólo acota la cortesía: un % o un fijo van sobre toda la cuenta (el importe del % lo vuelve a calcular `cuadra`).
+      const debia = mesaAntes.items.reduce((s, r) => s + debeDe(mesaAntes, r), 0)
+      const puesto = nuevas.map(f => [f.discountId, (f.reparto as Reparto)?.base, type === 'PERCENTAGE' ? v.rebaja : cents(f.amount)])
+      expect({ puesto, v }).toMatchObject({ puesto: [[id, undefined, type === 'PERCENTAGE' ? true : Math.min(cents(value), debia)]] })
       return
     }
     const eraCortesia = new Set(cuentasAntes.flatMap(c => c.items.filter(r => r.isCortesia).map(r => r.id)))
-    const eranFilas = new Set(cuentasAntes.flatMap(c => c.orderDiscounts.map(f => f.id)))
     const lista = new Set(t.base)
     const enLista = new Set(
       v.original!.items.filter(r => lista.has(r.id) || (r.externalId !== null && lista.has(r.externalId))).map(r => r.id),
     )
     const marcados = v.original!.items.filter(r => r.isCortesia && !eraCortesia.has(r.id)).map(r => r.id)
-    const nuevas = v.original!.orderDiscounts.filter(f => !eranFilas.has(f.id))
     const tocados = [...marcados, ...nuevas.flatMap(f => Object.keys(rebajasDe(f)))]
     expect(tocados.filter(r => !enLista.has(r))).toEqual([])
-    // Sin tope marca los platillos; con tope pone UNA rebaja por lo que se debía de lo visto, hasta su tope, y no marca ninguno (Codex r7 #3).
+    // Sin tope marca TODO lo que veía, aunque otro descuento ya deje la cuenta en $0 (Codex r8 #3); con tope pone UNA rebaja por lo que se
+    // debía de lo visto, hasta su tope, y no marca ninguno (Codex r7 #3).
     const seDebia = mesaAntes.items.filter(r => enLista.has(r.id)).reduce((s, r) => s + debeDe(mesaAntes, r), 0)
     expect({ marca: marcados.length > 0, rebajas: nuevas.map(f => [f.discountId, cents(f.amount)]), v }).toMatchObject(
-      tope === null ? { marca: true, rebajas: [] } : { marca: false, rebajas: [[id, Math.min(tope, seDebia)]] },
+      tope === null ? { marca: true, rebajas: [], v: { sinMarcar: false } } : { marca: false, rebajas: [[id, Math.min(tope, seDebia)]] },
     )
     const neto = (c: Cuenta) => cents(c.subtotal) - cents(c.discountAmount)
     if (tope !== null) expect(neto(mesaAntes) - neto(v.original!)).toBeLessThanOrEqual(tope)
