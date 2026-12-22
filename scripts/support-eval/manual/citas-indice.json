@@ -11335,6 +11335,10 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+      },
+      {
         "pagina": "dashboard/turnos/editar-o-eliminar-turno",
         "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
       }
@@ -12585,10 +12589,22 @@
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
+    "avoqado-web-dashboard:src/context/AuthContext.tsx": [
+      {
+        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+      }
+    ],
     "avoqado-web-dashboard:src/dashboard-main.tsx": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
         "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      }
+    ],
+    "avoqado-web-dashboard:src/dashboard.tsx": [
+      {
+        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
       }
     ],
     "avoqado-web-dashboard:src/features/master-catalog/errors.ts": [
@@ -13033,6 +13049,10 @@
       {
         "pagina": "dashboard/ligas-de-pago/quitar-descuento-de-liga-de-pago",
         "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+      },
+      {
+        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/promotions.json": [
@@ -13161,6 +13181,10 @@
       {
         "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
         "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/shifts.json": [
@@ -13443,6 +13467,10 @@
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
         "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005"
+      },
+      {
+        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
       }
     ],
     "avoqado-web-dashboard:src/pages/AvailableBalance/AvailableBalance.tsx": [
@@ -14665,6 +14693,10 @@
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
         "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005"
+      },
+      {
+        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
       }
     ],
     "avoqado-web-dashboard:src/pages/Venue/Edit/components/CashRoundingSetting.tsx": [

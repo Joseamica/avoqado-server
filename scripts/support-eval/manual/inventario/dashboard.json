@@ -7608,7 +7608,7 @@
       "nombre": "Suspender",
       "origen": "src/pages/Venue/Edit/BasicInfo.tsx:1294",
       "quienLaVe": "Permiso venues:update (src/pages/Venue/Edit/BasicInfo.tsx:1300); en negocios en producción, en lugar de eliminar (src/pages/Venue/Edit/BasicInfo.tsx:1266); por omisión ADMIN y OWNER.",
-      "paginas": []
+      "paginas": ["dashboard/sucursal/suspender-o-reactivar-sucursal"]
     },
     {
       "id": "ruta:venue/settings/local/chat",
