@@ -142,10 +142,12 @@ export async function authorKitchenTickets(params: {
     // cajera tocó algo (agregó, subió una cantidad, una cortesía), se arma exactamente como hoy, aunque repita lo viejo (deuda E, BASE).
     // Una edición después de T espera el candado de la orden que soltó la anulación; `@updatedAt` y T leen el mismo reloj (una instancia).
     // Regla C (founder, 10-nov): si la caja lo cobró ANTES de la fecha exacta de su cierre (`cobradoATiempoEnTx`), no es dinero tardío:
-    // se arma como un folio pagado a tiempo, sin preguntar por renglones. Ni el de salida que soltó «aceptar», aunque antes se cerrara.
-    const soltado = !!oo?.salidaDeReservaId && !!oo.arrivedAt
+    // se arma como un folio pagado a tiempo, sin preguntar por renglones. Al de salida que «aceptar» soltó no le cuenta un cierre de antes.
+    const soltadoEn = oo?.salidaDeReservaId ? oo.arrivedAt : null
     const fechas =
-      oo?.requiresAcceptance === false && !soltado ? [oo.expiredAt, oo.cancelledAt, oo.rejectedAt].filter((d): d is Date => d != null) : []
+      oo?.requiresAcceptance === false
+        ? [oo.expiredAt, oo.cancelledAt, oo.rejectedAt].filter((d): d is Date => d != null && !(soltadoEn && d <= soltadoEn))
+        : []
     const aTiempo =
       oo != null &&
       fechas.length > 0 &&

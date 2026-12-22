@@ -42,6 +42,7 @@ const RENGLON = {
 
 type Folio = {
   requiresAcceptance: boolean
+  salidaDeReservaId?: string | null
   arrivedAt?: Date | null
   createdAt?: Date
   expiredAt?: Date | null
@@ -125,6 +126,21 @@ describe('authorKitchenTickets · folio sellado (S9 v5, U7)', () => {
     base({ folio: { requiresAcceptance: false, expiredAt: T, arrivedAt: new Date('2026-11-10T12:10:00.000Z') } })
     await expect(authorKitchenTickets({ venueId: VENUE, orderId: ORDER, trigger: 'ROUND' })).resolves.toEqual({ ticketIds: [] })
     expect(planKitchenTickets).not.toHaveBeenCalled()
+  })
+
+  // Shake al salir (hz:a5bfc2b4:D1): el cierre de antes de soltarlo ya se resolvió ahí; el de después cuenta como en cualquier folio.
+  const minutos = (n: number) => new Date(T.getTime() + n * 60_000)
+  it.each<[string, Omit<NonNullable<Folio>, 'requiresAcceptance'>, Date | null]>([
+    ['un minuto antes de soltarlo', { cancelledAt: T, arrivedAt: minutos(1) }, null],
+    ['en el mismo instante en que lo soltó', { cancelledAt: T, arrivedAt: T }, null],
+    ['un minuto después de soltarlo', { cancelledAt: T, arrivedAt: minutos(-1) }, T],
+    ['antes y otra vez después: sólo cuenta el segundo', { expiredAt: minutos(-9), arrivedAt: minutos(-1), cancelledAt: T }, T],
+  ])('uno de salida que «aceptar» soltó y que se cerró %s', async (_caso, folio, cuenta) => {
+    prismaMock.orderItem.findFirst.mockReset()
+    base({ folio: { requiresAcceptance: false, salidaDeReservaId: 'creserva0000000000000001a', ...folio } })
+    await authorKitchenTickets({ venueId: VENUE, orderId: ORDER, trigger: 'ROUND' })
+    expect((planKitchenTickets as jest.Mock).mock.calls.length > 0).toBe(!cuenta)
+    expect(tocadoLeido()?.where.OR[0].createdAt.gte).toEqual(cuenta ? new Date(cuenta.getTime() - 5_000) : undefined)
   })
 
   it('sellado y un renglón creado o tocado desde T − 5 s: arma exactamente como sin sello', async () => {

@@ -615,12 +615,14 @@ describe('Shake al salir: «aceptar» espera o suelta (integración, base real)'
         await nadieLaPrepara(orderId)
         expect(avisos(orderId)).not.toContain('ACCEPTED')
         jest.clearAllMocks() // de aquí en adelante, sólo lo que hacen las pasadas
+        const [{ status: from }, { orderNumber }] = [await pedidoDe(orderId), await cuentaDe(orderId)]
 
         expect(await cerrados(orderId)).toBe(cerrado)
         expect(await pedidoDe(orderId)).toMatchObject({ status: 'PENDING_ACCEPTANCE', acceptedAt: null, arrivedAt: null })
         expect(armarComandasTrasCommit).not.toHaveBeenCalled()
         expect((await cuentaDe(orderId)).kitchenPendingAt).toBeNull()
-        expect([eventos(orderId), avisos(orderId), await bitacora(orderId)]).toEqual([[], [], []])
+        const reabierto = { action: 'ONLINE_ORDER_REOPENED', staffId: null, data: { orderNumber, automatic: true, from } }
+        expect([eventos(orderId), avisos(orderId), await bitacora(orderId)]).toEqual([[], [], cerrado ? [reabierto] : []])
         await nadieLaPrepara(orderId)
 
         expect(await pasada(orderId, '08:05')).toBe(1)
@@ -713,6 +715,37 @@ describe('Shake al salir: «aceptar» espera o suelta (integración, base real)'
         expect(quedaron[0]).toEqual(quedaron[1])
         expect(await pedidoDe(deSalida)).toMatchObject({ status: 'ACCEPTED', arrivedAt: null })
         expect(await comandas(deSalida)).toBe(hoy)
+      })
+
+      it('«aceptar» ya la había soltado, su cuenta se anula después y llega otro cobro: idéntico a un folio de hoy', async () => {
+        const { orderId: deSalida } = await yaTermino()
+        const quedaron: unknown[] = []
+        for (const orderId of [deSalida, await normal()]) {
+          await cobrar(orderId)
+          await asentar()
+          await pasada(orderId, new Date())
+          expect((await pedidoDe(orderId)).status).toBe('ACCEPTED')
+          // Su comanda no llegó a armarse y nadie tocó sus renglones; la cuenta se anula y la bandeja cierra el pedido.
+          await prisma.kdsOrder.deleteMany({ where: { orderId } })
+          await prisma.orderItem.updateMany({
+            where: { orderId },
+            data: { createdAt: hace(40), updatedAt: hace(40), sentToKitchenAt: null },
+          })
+          await prisma.order.update({
+            where: { id: orderId },
+            data: { status: 'CANCELLED', paymentStatus: 'PENDING', kitchenPendingAt: null },
+          })
+          expect(await cerrarCanceladasReleyendo({ venueId: m.venueId }, () => new Date())).toMatchObject([{ orderId }])
+          await colaSinRed(orderId)
+          await asentar()
+          for (const trigger of ['PAID', 'ROUND', 'SWEEP'] as const) await authorKitchenTickets({ venueId: m.venueId, orderId, trigger })
+          expect(await cerrados(orderId)).toBe(1)
+          quedaron.push(sinHoras(await comoQuedo(orderId)))
+        }
+        const { arrivedAt, cancelledAt } = await pedidoDe(deSalida)
+        expect(cancelledAt!.getTime()).toBeGreaterThan(arrivedAt!.getTime())
+        expect(quedaron[0]).toEqual(quedaron[1])
+        expect(await comandas(deSalida)).toBe(0)
       })
 
       it('ya «Por entregar» por ese cobro, le faltaba su comanda y el estudio mueve la clase a mañana: el barrido la arma igual', async () => {

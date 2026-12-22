@@ -29,6 +29,8 @@ export interface EsperaDeSalida {
   avisos: AvisoDeSalida[]
   /** La venta se devolvió completa: ya no se prepara. */
   devuelta: boolean
+  /** Su clase, o su lugar en ella, se canceló. */
+  cancelada: boolean
 }
 
 /** ¿Ya toca el que se pagó antes y espera? */
@@ -36,10 +38,11 @@ export const tocaPreparar = (e: EsperaDeSalida, ahora: Date): boolean => !e.sale
 
 /**
  * ¿Toca al pagarlo? También si su clase ya terminó, aunque el horario diga que la barra está cerrada, o si se canceló: está en la barra
- * pagando y ya no va a entrar a nada. Quien pagó antes de que se cancelara conserva su hora (`tocaPreparar`).
+ * pagando y ya no va a entrar a nada. Cancelada y devuelta completa no: «aceptar» la cierra sin prepararla. Quien pagó antes de que se
+ * cancelara conserva su hora (`tocaPreparar`).
  */
 export const tocaAlPagar = (e: EsperaDeSalida, ahora: Date): boolean =>
-  tocaPreparar(e, ahora) || e.avisos.includes('CLASE_CANCELADA') || (!!e.hoy && e.hoy.salida <= ahora)
+  tocaPreparar(e, ahora) || (e.cancelada && !e.devuelta) || (!!e.hoy && e.hoy.salida <= ahora)
 
 /**
  * Shake al salir (hz:a5bfc2b4:D1): a qué hora sale a la cocina cada pedido ya pagado, y con qué avisos. La hora no depende de cuándo se
@@ -63,7 +66,8 @@ export async function esperasDeSalida(
       const devuelta = venta?.devuelta ?? false
       const deLaVenta: AvisoDeSalida[] = venta?.conDevolucion ? ['CON_DEVOLUCION'] : []
       // Devuelta completa ya no se prepara: no hay nada que revisar.
-      return [f.id, { ...deSuClase, avisos: devuelta ? [] : [...deSuClase.avisos, ...deLaVenta], devuelta }]
+      const avisos = devuelta ? [] : [...deSuClase.avisos, ...deLaVenta]
+      return [f.id, { ...deSuClase, avisos, devuelta, cancelada: !!clase && !clase.enPie }]
     }),
   )
 }

@@ -165,14 +165,15 @@ describe('Shake al salir: plazosDeSalida (integración, base real)', () => {
         { ...fila('normal', null), orderId: 'normal' },
       ])
       expect($queryRaw).toHaveBeenCalledTimes(2)
-      const nada = { avisos: [], devuelta: false }
+      const nada = { avisos: [], devuelta: false, cancelada: false }
+      const seCancelo = { avisos: ['CLASE_CANCELADA'], cancelada: true }
       const yaNoExiste = { ...nada, sale: null, hoy: undefined }
       expect(Object.fromEntries(esperas)).toEqual({
         cambiada: { ...nada, sale: a('12:45'), hoy: { ...DE_9, empieza: a('12:00'), salida: a('13:00') } },
         'no llegó': { ...nada, sale: a('08:45'), hoy: DE_9 },
-        'clase cancelada': { ...nada, sale: a('08:45'), hoy: DE_9, avisos: ['CLASE_CANCELADA'] },
-        'clase cancelada, ya había llegado': { ...nada, sale: a('08:45'), hoy: DE_9, avisos: ['CLASE_CANCELADA'] },
-        'ella canceló': { ...nada, sale: a('08:45'), hoy: DE_9, avisos: ['CLASE_CANCELADA'] },
+        'clase cancelada': { ...nada, sale: a('08:45'), hoy: DE_9, ...seCancelo },
+        'clase cancelada, ya había llegado': { ...nada, sale: a('08:45'), hoy: DE_9, ...seCancelo },
+        'ella canceló': { ...nada, sale: a('08:45'), hoy: DE_9, ...seCancelo },
         movida: { ...nada, sale: a('10:45'), hoy: { ...DE_9, empieza: a('10:00'), salida: a('11:00') } },
         'termina con la barra cerrada': {
           ...nada,
@@ -201,13 +202,13 @@ describe('Shake al salir: plazosDeSalida (integración, base real)', () => {
         ]),
         await pagado('cancelada y $40', cancelada.id, [100, -40]),
       ])
-      const deSuClase = { sale: a('08:45'), hoy: DE_9, avisos: [], devuelta: false }
+      const deSuClase = { sale: a('08:45'), hoy: DE_9, avisos: [], devuelta: false, cancelada: false }
       expect(Object.fromEntries(esperas)).toEqual({
         entero: deSuClase,
         '$40 de $100': { ...deSuClase, avisos: ['CON_DEVOLUCION'] },
         'todo menos la propina': { ...deSuClase, devuelta: true },
         'sólo la propina': deSuClase,
-        'cancelada y $40': { ...deSuClase, avisos: ['CLASE_CANCELADA', 'CON_DEVOLUCION'] },
+        'cancelada y $40': { ...deSuClase, avisos: ['CLASE_CANCELADA', 'CON_DEVOLUCION'], cancelada: true },
       })
     })
   })

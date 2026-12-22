@@ -401,8 +401,17 @@ export async function syncPaidClosedFolios(
         const acceptedAt = revivido.acceptedAt
         if (revivido.cocina) void armarComandasTrasCommit(row.venueId, row.orderId, 'ROUND')
         won += 1
-        // Shake al salir (hz:a5bfc2b4:D1): espera su hora; nada que publicar hasta que «aceptar» lo tome (`syncPaidFolios`).
-        if (revivido.estado === OnlineOrderStatus.PENDING_ACCEPTANCE) continue
+        // Shake al salir (hz:a5bfc2b4:D1): el que espera su hora sólo se reabrió; se publica cuando «aceptar» lo tome (`syncPaidFolios`).
+        const espera = revivido.estado === OnlineOrderStatus.PENDING_ACCEPTANCE
+        void logAction({
+          staffId: null,
+          venueId: row.venueId,
+          action: espera ? 'ONLINE_ORDER_REOPENED' : 'ONLINE_ORDER_ACCEPTED',
+          entity: 'OnlineOrder',
+          entityId: row.id,
+          data: { orderNumber: row.order.orderNumber, automatic: true, from: row.status },
+        })
+        if (espera) continue
         // hz:433063d4:D18: un folio sólo de paquetes revive «Entregado» y no avisa «Aceptado» (nada que preparar); el demás, como hoy.
         emitOnlineOrderUpdated({
           venueId: row.venueId,
@@ -412,14 +421,6 @@ export async function syncPaidClosedFolios(
           now: acceptedAt,
         })
         if (revivido.estado !== OnlineOrderStatus.COMPLETED) void notifyOrderEvent(row.orderId, 'ACCEPTED')
-        void logAction({
-          staffId: null,
-          venueId: row.venueId,
-          action: 'ONLINE_ORDER_ACCEPTED',
-          entity: 'OnlineOrder',
-          entityId: row.id,
-          data: { orderNumber: row.order.orderNumber, automatic: true, from: row.status },
-        })
       } catch (error) {
         logger.error('[OnlineOrdering] no se pudo pasar a «Por entregar» un folio cerrado ya saldado (la pasada sigue)', {
           onlineOrderId: row.id,
@@ -438,7 +439,7 @@ export async function syncPaidClosedFolios(
       sinRevivir: leidos - won,
     })
   }
-  if (won > 0) logger.info('[OnlineOrdering] folios cerrados que otro cobro saldó, de vuelta en «Por entregar»', { ...scope, count: won })
+  if (won > 0) logger.info('[OnlineOrdering] folios cerrados que otro cobro saldó, abiertos otra vez', { ...scope, count: won })
   return won
 }
 
