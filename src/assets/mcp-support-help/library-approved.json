@@ -1229,7 +1229,7 @@
       ]
     },
     "dashboard/reportes/historial-de-cocina": {
-      "sha256": "0fb96debe641690e2ff07dc4d185f0eec0403d09f7e07caf876e4ac6090915ec",
+      "sha256": "6c38e01df6e4d2dc37d537b4b2f46f989b11c566f9f7194891230fc1031d2a5f",
       "requiredPermissions": [
         "reports:read"
       ],

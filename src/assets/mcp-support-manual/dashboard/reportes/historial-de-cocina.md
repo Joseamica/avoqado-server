@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: KITCHEN_DISPLAY
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: caf6fdf16fb0dfc3a92faece2c7a93117c198a6e
+sourceRef: c79a962bdfd4b1b43d3a17db7388e734e12caecd
 keywords:
   - a qué hora salió la comanda
   - a qué hora entró la comanda
@@ -44,10 +44,10 @@ Necesitas permiso para ver reportes. Viene con la pantalla de cocina, en el plan
 
 - *Sin marcar*: ya no es de hoy y no está marcada como lista en la cocina. Pasa también con un pedido que sólo se marcó *Listo* en *Pedidos en línea*. La de hoy dice *En cocina*.
 - Una estación que sólo imprime sale aquí si la pantalla de cocina enseña sus comandas; si nadie las marca ahí, quedan *Sin marcar*.
-- *Sin estación*: ningún producto suyo tiene estación. Asígnala en *Estaciones de impresión*.
+- *Sin estación*: ningún producto suyo tiene estación. Asígnala en *Impresoras y estaciones*.
 - *En papel*: la pantalla no contestó y la caja la imprimió; nadie la terminó de marcar, por eso no trae hora de *Lista*. Si salen muchas, revisa que la tablet de cocina esté prendida, con la pantalla de cocina abierta y en el mismo WiFi que la caja.
 - *Cancelada*: se cancelaron todos sus productos o la cuenta entera. Ábrela: lo ya marcado conserva su hora.
 - *De golpe*: 5 o más de la misma estación marcadas casi a la vez; su hora no dice cuánto tardó la cocina.
 - «—» es que no se sabe, no un cero. Si *Lista* trae hora y *Tardó* no, casi siempre un producto esperó su tiempo: ábrela, cada uno trae el suyo.
 - *Tiempo típico*: la mitad tardó menos y la otra, más. No cuenta las de golpe ni las que esperaron un tiempo; con menos de 5 medidas sale «—».
-- No sale lo que entró con todas las pantallas apagadas en *Estaciones de impresión*.
+- No sale lo que entró con todas las pantallas apagadas en *Impresoras y estaciones*.
