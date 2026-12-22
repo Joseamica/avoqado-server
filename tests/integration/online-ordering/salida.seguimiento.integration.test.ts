@@ -69,7 +69,7 @@ import { attachCustomerToOrder, payCashOrder } from '@/services/mobile/order.mob
 import { cancelarDesdeSeguimiento, seguimientoPorToken } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
 import { CLIENTA_ID_SELECT } from '@/services/online-ordering/beneficiosDeLaCuenta'
-import { listFolios } from '@/services/online-ordering/folios.service'
+import { listFolios, prepararFolioPagado } from '@/services/online-ordering/folios.service'
 import { ajustarSalidas } from '@/services/online-ordering/salida/ajustarSalidas'
 import * as proyeccion from '@/services/online-ordering/salida/proyeccion'
 import { markOnlineOrderDelivered } from '@/services/online-ordering/transitions.service'
@@ -93,6 +93,8 @@ describe('Shake al salir: lo que ve la clienta (integración, base real)', () =>
   }
   const normal = () => m.apuntar(null, { items: [{ productId: shake, quantity: 1 }], customerId: ana.id, telefono: ana.telefono })
   const llega = (g: { id: string }, now = a('07:55')) => yaLlego({ venueId: m.venueId, guardadoId: g.id, staffId: m.staffId!, now })
+  /** A las 8:45 lo ya pagado para las 9:00 sale a la cocina. */
+  const saleASuHora = (orderId: string) => prepararFolioPagado({ venueId: m.venueId, orderId, staffId: null, reloj: () => a('08:45') })
   /** «Ya llegó» cuando el teléfono de su ficha ya es otro: la cuenta nace sin ficha (`FICHA_INACTIVA`). */
   const llegaSinFicha = async (g: { id: string }, ella = ana) => {
     await prisma.customer.update({ where: { id: ella.id }, data: { phone: `+5299${m.RUN.slice(3, 11)}` } })
@@ -180,7 +182,7 @@ describe('Shake al salir: lo que ve la clienta (integración, base real)', () =>
       const g = await pedido(sesion)
       const { orderId } = await llega(g)
       await payCashOrder(m.venueId, orderId!, { amount: 10_000, tip: 0, staffId: m.staffId!, idempotencyKey: randomUUID() })
-      await listFolios({ venueId: m.venueId }) // la caja lo ve pagado y pasa a «Por entregar»
+      await saleASuHora(orderId!)
       await mover(sesion, a('18:00'))
       const plazos = jest.spyOn(proyeccion, 'plazosDeFolios')
       expect(await seguir(g)).toMatchObject({
@@ -352,7 +354,9 @@ describe('Shake al salir: lo que ve la clienta (integración, base real)', () =>
         const una = { apuntados: [], pedidos: [g.trackingToken], total: 1 }
         expect(await donde()).toEqual(una)
         await payCashOrder(m.venueId, orderId, { amount: 10_000, tip: 0, staffId: m.staffId!, idempotencyKey: randomUUID() })
-        await listFolios({ venueId: m.venueId }) // la caja lo ve pagado y pasa a «Por entregar»
+        await listFolios({ venueId: m.venueId }) // la caja lo ve pagado y espera su hora
+        expect(await donde()).toEqual(una)
+        await saleASuHora(orderId)
         expect(await donde()).toEqual(una)
         expect(await markOnlineOrderDelivered({ venueId: m.venueId, orderId, staffId: m.staffId! })).toMatchObject({ outcome: 'OK' })
         expect(await donde()).toEqual(una)

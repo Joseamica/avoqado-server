@@ -422,9 +422,15 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
         await sigueSiendoUno('08:30')
         await cobrar(orderId)
         await sigueSiendoUno('08:31')
-        await enLaCaja('08:32')
-        expect(await folioDe(orderId)).toMatchObject({ status: 'ACCEPTED', order: { paymentStatus: 'PAID' } })
-        await sigueSiendoUno('08:33')
+        // Una pasada lo revive pagado y por aceptar; la siguiente lo pone a esperar su hora (18:45).
+        for (const [hora, status] of [
+          ['08:32', 'PENDING_ACCEPTANCE'],
+          ['08:33', 'AWAITING_ARRIVAL'],
+        ]) {
+          await enLaCaja(hora)
+          expect(await folioDe(orderId)).toMatchObject({ status, order: { paymentStatus: 'PAID' } })
+          await sigueSiendoUno(hora)
+        }
       })
 
       it.each<[string, (orderId: string) => Promise<unknown>]>([
@@ -491,7 +497,8 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
         /** «Uno por reserva» y el tope se revisan al pedir (diseño §6): el primero revive, el otro sigue y cada uno ocupa su lugar. */
         const losDosSiguen = async ({ orderId }: DeLaTarde, otro: { trackingToken: string }, dias = 0) => {
           expect(await barrer(orderId, dias)).toBe(1)
-          expect(await folioDe(orderId)).toMatchObject({ status: 'ACCEPTED', order: { paymentStatus: 'PAID' } })
+          // Pagado y por aceptar: le falta para sus 18:45.
+          expect(await folioDe(orderId)).toMatchObject({ status: 'PENDING_ACCEPTANCE', order: { paymentStatus: 'PAID' } })
           const { trackingToken } = otro
           expect(await prisma.onlineOrderGuardado.findUnique({ where: { trackingToken } })).toMatchObject({ status: 'GUARDADO' })
           expect(await piezas(a('08:40', dias), dias)).toBe(2)
@@ -549,10 +556,10 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
     const ORDEN = /WITH RECURSIVE input/
 
     describe('cancelan la clase mientras la caja cobra → queda pagado', () => {
-      const queda = async (orderId: string, hora: string) => {
+      const queda = async (orderId: string, hora: string, status: string) => {
         await enLaCaja(hora)
         expect(await folioDe(orderId)).toMatchObject({
-          status: 'ACCEPTED',
+          status,
           order: { paymentStatus: 'PAID', payments: [{ status: 'COMPLETED' }] },
         })
       }
@@ -577,7 +584,7 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
           await Promise.allSettled([cobro])
         }
         await cobro
-        await queda(orderId, '08:10')
+        await queda(orderId, '08:10', 'AWAITING_ARRIVAL') // espera las 8:45 que tenía
       })
 
       it('con el plazo ya vencido (9:31): el trabajo iba a vencerlo, espera al cobro y lo deja', async () => {
@@ -588,7 +595,7 @@ describe('Shake al salir: ajustarSalidas (integración, base real)', () => {
           return pasada('09:31')
         }
         expect((await cruzar(prisma, () => cobrar(orderId), trabajo, ORDEN))[1]).toBe(0)
-        await queda(orderId, '09:31')
+        await queda(orderId, '09:31', 'ACCEPTED')
       })
     })
 
