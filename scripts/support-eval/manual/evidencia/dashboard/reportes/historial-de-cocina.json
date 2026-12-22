@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reportes/historial-de-cocina",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "14bb4ce1a23b10ce6a55ceca47e66a723729fbc2",
+  "sourceRef": "f0e25b3ff4bf46e3c024dd427626b636062b7ee9",
   "version": "rama feat/historial-de-cocina, sin publicar",
   "pasos": [
     {
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Reports/KitchenHistory.tsx",
-      "linea": 122,
+      "linea": 124,
       "cita": "<DateRangePicker"
     },
     {
@@ -37,7 +37,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Reports/KitchenHistory.tsx",
-      "linea": 161,
+      "linea": 163,
       "cita": "placeholder={t('kitchenHistory.filters.search')}"
     },
     {
@@ -53,9 +53,27 @@
       "cita": "const mesa = /^(?:mesa\\s+)?(\\d{1,3})$|^mesa\\s+(\\d+)$/.exec(texto)"
     },
     {
+      "paso": 2,
+      "archivo": "src/pages/Reports/KitchenHistory.tsx",
+      "linea": 210,
+      "cita": "<Tabla rows={data.rows} conEstacion={estaciones.length > 1 && !station} />"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reports/KitchenHistory.tsx",
+      "linea": 414,
+      "cita": "{conEstacion && r.estacion && <span className=\"text-xs text-muted-foreground md:pl-5\">{r.estacion}</span>}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reports/KitchenHistory.tsx",
+      "linea": 136,
+      "cita": "{(station || opciones.length > 1) && ("
+    },
+    {
       "paso": 3,
       "archivo": "src/pages/Reports/KitchenHistory.tsx",
-      "linea": 327,
+      "linea": 343,
       "cita": "const columnas = (['in', 'order', 'items', 'ready', 'took'] as const).map(c => t(`kitchenHistory.columns.${c}`))"
     },
     {
@@ -79,13 +97,13 @@
     {
       "paso": 4,
       "archivo": "src/pages/Reports/KitchenHistory.tsx",
-      "linea": 386,
+      "linea": 406,
       "cita": "onClick={alternar}"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reports/KitchenHistory.tsx",
-      "linea": 471,
+      "linea": 493,
       "cita": "{p.empezo && <span>{t('kitchenHistory.detail.started', { time: formatTime(p.empezo) })}</span>}"
     },
     {
@@ -93,36 +111,6 @@
       "archivo": "src/locales/es/reports.json",
       "linea": 1748,
       "cita": "\"started\": \"Empezó {{time}}\","
-    },
-    {
-      "paso": 5,
-      "archivo": "src/pages/Reports/KitchenHistory.tsx",
-      "linea": 288,
-      "cita": "label: t('kitchenHistory.cards.tickets'),"
-    },
-    {
-      "paso": 5,
-      "archivo": "src/locales/es/reports.json",
-      "linea": 1713,
-      "cita": "\"tickets\": \"Comandas\","
-    },
-    {
-      "paso": 5,
-      "archivo": "src/locales/es/reports.json",
-      "linea": 1718,
-      "cita": "\"typical\": \"Tiempo típico\","
-    },
-    {
-      "paso": 5,
-      "archivo": "src/locales/es/reports.json",
-      "linea": 1723,
-      "cita": "\"allAtOnce\": \"Marcadas de golpe\","
-    },
-    {
-      "paso": 5,
-      "archivo": "src/locales/es/reports.json",
-      "linea": 1725,
-      "cita": "\"unmarked\": \"Sin marcar\","
     }
   ],
   "permisos": [
@@ -159,7 +147,7 @@
     {
       "ruta": "Problema: Sin marcar es la que ya no es de hoy (o se archivó) y sigue debiendo",
       "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
-      "linea": 206
+      "linea": 222
     },
     {
       "ruta": "Problema: En cocina es la de hoy pendiente",
@@ -167,24 +155,49 @@
       "linea": 1742
     },
     {
+      "ruta": "Problema: la pantalla de cocina enseña también las comandas de una estación que sólo imprime",
+      "archivo": "avoqado-server/src/services/mobile/kds.mobile.service.ts",
+      "linea": 182
+    },
+    {
+      "ruta": "Problema: lo que salió en papel de respaldo no cuenta",
+      "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
+      "linea": 181
+    },
+    {
+      "ruta": "Problema: Cancelada es la que ya no tiene ningún producto vivo",
+      "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
+      "linea": 221
+    },
+    {
+      "ruta": "Problema: una cuenta cancelada entera cancela todos sus productos; la que se unió a otra, no",
+      "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
+      "linea": 174
+    },
+    {
+      "ruta": "Problema: lo cancelado conserva la hora de lo que la cocina ya había marcado",
+      "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
+      "linea": 204
+    },
+    {
       "ruta": "Problema: De golpe son 5 o más de la misma estación a ±30 s",
       "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
-      "linea": 215
+      "linea": 231
     },
     {
       "ruta": "Problema: «—» es dato desconocido",
       "archivo": "src/pages/Reports/KitchenHistory.tsx",
-      "linea": 262
+      "linea": 282
     },
     {
       "ruta": "Problema: si un producto esperó su tiempo, la comanda no se mide",
       "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
-      "linea": 214
+      "linea": 230
     },
     {
       "ruta": "Problema: Tiempo típico es la mediana sin las de golpe",
       "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
-      "linea": 236
+      "linea": 251
     },
     {
       "ruta": "Problema: con menos de 5 medidas no sale",
@@ -194,17 +207,7 @@
     {
       "ruta": "Problema: cuenta desde la primera pantalla de cocina",
       "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
-      "linea": 174
-    },
-    {
-      "ruta": "Problema: lo que salió en papel de respaldo no cuenta",
-      "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
-      "linea": 174
-    },
-    {
-      "ruta": "Problema: sin pantalla de cocina lo dice la página",
-      "archivo": "src/locales/es/reports.json",
-      "linea": 1764
+      "linea": 181
     }
   ],
   "aparato": {

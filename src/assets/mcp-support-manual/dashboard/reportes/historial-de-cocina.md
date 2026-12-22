@@ -6,8 +6,10 @@ category: reportes
 task: historial-de-cocina
 requiredPermissions:
   - reports:read
+featureCode: KITCHEN_DISPLAY
+gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 14bb4ce1a23b10ce6a55ceca47e66a723729fbc2
+sourceRef: f0e25b3ff4bf46e3c024dd427626b636062b7ee9
 keywords:
   - a qué hora salió la comanda
   - a qué hora entró la comanda
@@ -29,17 +31,17 @@ Necesitas permiso para ver reportes. Viene con la pantalla de cocina, en el plan
 
 ## Pasos
 
-1. En *Reportes* › *Historial de cocina*, elige las fechas (hasta 3 meses). Son días de 4:00 a. m. a 4:00 a. m. del día siguiente.
-2. Para hallar una comanda, escribe en *Buscar por mesa, nombre o folio*, por ejemplo *mesa 7*.
+1. En *Reportes* › *Historial de cocina*, elige las fechas (hasta 3 meses). Son días de 4:00 a. m. a 4:00 a. m.
+2. Escribe en *Buscar por mesa, nombre o folio*, por ejemplo *mesa 7*. Con más de una estación, bajo cada cuenta sale la suya; para ver una sola, elígela arriba.
 3. *Entró* es cuando llegó a la cocina, *Lista* cuando la marcaron en la pantalla y *Tardó*, lo que pasó entre las dos.
-4. Toca la cuenta para ver cada producto con su hora. *Empezó* sale en el que no arrancó al entrar la comanda.
-5. Arriba ves *Comandas*, *Tiempo típico*, *Marcadas de golpe* y *Sin marcar*.
+4. Toca la cuenta para ver cada producto con su hora. *Empezó* sale en el que arrancó después de que entró la comanda.
 
 ## Problemas frecuentes
 
-- *Sin marcar*: terminó el día y nadie la marcó lista. La de hoy que sigue pendiente dice *En cocina*.
-- *De golpe*: cinco o más de la misma estación marcadas casi al mismo tiempo; su hora no dice cuánto tardó la cocina.
-- «—» es un dato que no se sabe, no un cero.
-- Con hora en *Entró* y *Lista* pero «—» en *Tardó*: un producto esperó su tiempo. Ábrela: cada uno trae el suyo.
-- *Tiempo típico* no es un promedio: la mitad tardó menos y la otra mitad, más. No cuenta las de golpe ni las que esperaron un tiempo; con menos de 5 medidas sale «—».
-- Hay historial desde que prendiste tu primera pantalla de cocina. Lo que sólo sale en papel no se mide: nadie lo marca. Si nunca la has usado, dice *Todavía no usas la pantalla de cocina*.
+- *Sin marcar*: seguía pendiente en la pantalla cuando terminó el día. La pendiente de hoy dice *En cocina*.
+- Una estación que sólo imprime también sale aquí: la pantalla de cocina enseña sus comandas y, si nadie las marca ahí, quedan *Sin marcar*. No aparece lo que salió en papel de respaldo porque la pantalla no contestaba.
+- *Cancelada*: se cancelaron todos sus productos o la cuenta entera. Ábrela: lo que la cocina ya había marcado conserva su hora.
+- *De golpe*: 5 o más de la misma estación marcadas casi a la vez; su hora no dice cuánto tardó la cocina.
+- «—» es que no se sabe, no un cero. Si *Lista* trae hora y *Tardó* no, casi siempre un producto esperó su tiempo: ábrela, cada uno trae el suyo.
+- *Tiempo típico* no es un promedio: la mitad tardó menos y la otra, más. No cuenta las de golpe ni las que esperaron un tiempo; con menos de 5 medidas sale «—».
+- Hay historial desde que prendiste tu primera pantalla de cocina.

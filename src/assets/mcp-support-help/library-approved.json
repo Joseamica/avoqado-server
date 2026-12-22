@@ -1229,10 +1229,12 @@
       ]
     },
     "dashboard/reportes/historial-de-cocina": {
-      "sha256": "07dcebe2e1b99ee730023bb396ed6cdea721130218ee83f737df47b42954cae4",
+      "sha256": "6d1df8d57bceb7c81c463a4a1364781d14f30f0feda39ead5500a149e3f3967f",
       "requiredPermissions": [
         "reports:read"
-      ]
+      ],
+      "featureCode": "KITCHEN_DISPLAY",
+      "gateKind": "FEATURE"
     },
     "dashboard/reportes/reporte-de-promociones": {
       "sha256": "a31c210dd2a7fee03010a4e4869132846274c59492027338948cf439952c6cb5",

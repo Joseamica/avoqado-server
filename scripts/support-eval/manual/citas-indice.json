@@ -11398,7 +11398,7 @@
       },
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
-        "sourceRef": "14bb4ce1a23b10ce6a55ceca47e66a723729fbc2"
+        "sourceRef": "f0e25b3ff4bf46e3c024dd427626b636062b7ee9"
       },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
@@ -11570,7 +11570,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/historialDeCocina.service.ts": [
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
-        "sourceRef": "14bb4ce1a23b10ce6a55ceca47e66a723729fbc2"
+        "sourceRef": "f0e25b3ff4bf46e3c024dd427626b636062b7ee9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/interVenueTransfer.domain.ts": [
@@ -11863,6 +11863,12 @@
       {
         "pagina": "dashboard/caja/efectivo-sin-corte",
         "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/mobile/kds.mobile.service.ts": [
+      {
+        "pagina": "dashboard/reportes/historial-de-cocina",
+        "sourceRef": "f0e25b3ff4bf46e3c024dd427626b636062b7ee9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/purchase-order.mobile.service.ts": [
@@ -12416,7 +12422,7 @@
       },
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
-        "sourceRef": "14bb4ce1a23b10ce6a55ceca47e66a723729fbc2"
+        "sourceRef": "f0e25b3ff4bf46e3c024dd427626b636062b7ee9"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -12522,7 +12528,7 @@
     "avoqado-web-dashboard:src/config/plan-catalog.ts": [
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
-        "sourceRef": "14bb4ce1a23b10ce6a55ceca47e66a723729fbc2"
+        "sourceRef": "f0e25b3ff4bf46e3c024dd427626b636062b7ee9"
       }
     ],
     "avoqado-web-dashboard:src/config/sector-terminology.ts": [
@@ -12764,7 +12770,7 @@
       },
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
-        "sourceRef": "14bb4ce1a23b10ce6a55ceca47e66a723729fbc2"
+        "sourceRef": "f0e25b3ff4bf46e3c024dd427626b636062b7ee9"
       },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
@@ -13048,7 +13054,7 @@
       },
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
-        "sourceRef": "14bb4ce1a23b10ce6a55ceca47e66a723729fbc2"
+        "sourceRef": "f0e25b3ff4bf46e3c024dd427626b636062b7ee9"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -13326,7 +13332,7 @@
       },
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
-        "sourceRef": "14bb4ce1a23b10ce6a55ceca47e66a723729fbc2"
+        "sourceRef": "f0e25b3ff4bf46e3c024dd427626b636062b7ee9"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -14244,7 +14250,7 @@
     "avoqado-web-dashboard:src/pages/Reports/KitchenHistory.tsx": [
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
-        "sourceRef": "14bb4ce1a23b10ce6a55ceca47e66a723729fbc2"
+        "sourceRef": "f0e25b3ff4bf46e3c024dd427626b636062b7ee9"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reports/PayLaterAging.tsx": [
