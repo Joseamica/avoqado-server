@@ -56,7 +56,7 @@ import type { DejarHuella } from './sync.mobile.service'
 import { desenlaceDeLaLlave } from './separarCuenta/desenlaceDeLaLlave'
 import { huellaDeLaCuentaEnTx } from './separarCuenta/huellaDeLaCuenta'
 import { partirCargo, partirDescuento } from './separarCuenta/partirAplicacion'
-import { baseDelCargo } from '../shared/cargoPorRenglones'
+import { baseDelCargo, seRetiraSolo } from '../shared/cargoPorRenglones'
 import { exigirQueLaSeparacionCuadre, TOPE_DE_FILAS_AL_SEPARAR } from './separarCuenta/separacionCuadra'
 import {
   adoptarSeparacionSinLlave,
@@ -4296,7 +4296,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       serviceChargeId: sc.serviceChargeId ?? null,
       name: sc.name,
       amount: Number(sc.amount),
-      isAutomatic: sc.isAutomatic,
+      isAutomatic: seRetiraSolo(sc),
     })),
     // Cada mutación del panel incrementa Order.version: exponerla deja al POS
     // refrescar su sesión y evita el 409 fantasma al Enviar (auditoría).

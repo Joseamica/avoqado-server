@@ -23,6 +23,13 @@ export function baseDelCargo(
 }
 
 /**
+ * ¿El cargo se quita solo cuando bajan los comensales? El automático de una cuenta que ya se separó, no (repartir 6 en 3 y 3 se lo quitaría a
+ * las dos): lo quita una persona. Es lo que las apps leen como `isAutomatic` (con `true` esconden «Quitar»); en la base sigue en `true`.
+ */
+export const seRetiraSolo = (cargo: { isAutomatic: boolean; aplicacionId: string | null }): boolean =>
+  cargo.isAutomatic && !cargo.aplicacionId
+
+/**
  * ¿Los centavos guardados de un renglón siguen siendo lo suyo? Un monto fijo, siempre. Un %, mientras sean el % de lo que el renglón vale
  * HOY: si después de separar le pusieron o le quitaron un descuento, su servicio se calcula otra vez, como en una cuenta sin separar. El
  * margen es el del reparto: a cada renglón le toca a menos de 1¢ de su parte del total, y el total queda a ½¢ del % exacto. Un 0 guardado

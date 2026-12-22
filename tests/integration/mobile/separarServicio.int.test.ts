@@ -3,16 +3,26 @@
  *
  * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
  *
- * Sigue a lo que HOY vale cada producto: si después de separar le ponen o le quitan un descuento, cobra su % de lo que quedó, como en una
- * cuenta sin separar. Por los DOS recálculos: el del POS (`recalculateOrderTotals`) y el de la terminal (`recalcularCargosPorServicio`).
+ * - Sigue a lo que HOY vale cada producto: si después de separar le ponen o le quitan un descuento, cobra su % de lo que quedó, como en una
+ *   cuenta sin separar. Por los DOS recálculos: el del POS (`recalculateOrderTotals`) y el de la terminal (`recalcularCargosPorServicio`).
+ * - Se puede quitar, y quitarlo es definitivo en esa cuenta: ya no sigue a los comensales.
  *
  * La mesa es la Mesa 4 de `mesaSeparada`. Separada, «Mesa 4 - 2» (Refresco $40 + Pozole $90) queda en $143.00 sin cupón y en $128.70 con él.
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
-import { applyOrderDiscount, mergeOrders, removeOrderDiscount, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import {
+  applyOrderDiscount,
+  getOrder as cuentaDelPos,
+  mergeOrders,
+  removeOrderDiscount,
+  splitOrderItems,
+  updateOrderDetails,
+} from '@/services/mobile/order.mobile.service'
+import { removeServiceCharge } from '@/services/mobile/service-charge.mobile.service'
 import { applyManualDiscount, removeDiscount } from '@/services/tpv/discount.tpv.service'
-import { borrarLasMesas, dinero, mesa4, separarRefrescoYPozole } from '@tests/__helpers__/mesaSeparada'
+import { getOrder as cuentaDeLaTerminal } from '@/services/tpv/order.tpv.service'
+import { borrarLasMesas, cerveza, dinero, mesa4, separarRefrescoYPozole } from '@tests/__helpers__/mesaSeparada'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/communication/sockets/managers/socketManager', () => {
@@ -102,5 +112,60 @@ describe.each(CAJAS)('El servicio de una parte sigue a lo que hoy vale cada prod
 
     await quitar(m, nueva, await idDelDescuento(nueva, 'gerente'))
     expect([await total(nueva), await total(m.orderId)]).toEqual([143, 132])
+  })
+})
+
+describe('Quitar el servicio automático de una cuenta separada', () => {
+  const cargosDe = (orderId: string) =>
+    prisma.orderServiceCharge.findMany({ where: { orderId }, select: { id: true, isAutomatic: true }, take: 5 })
+  /** `isAutomatic` de sus cargos en las dos respuestas: con `true`, la app no enseña «Quitar». */
+  const segunLasApps = async (m: Mesa, orderId: string) => {
+    const pos = await cuentaDelPos(m.venueId, orderId)
+    const tpv = (await cuentaDeLaTerminal(m.venueId, orderId)) as unknown as { serviceCharges: Array<{ isAutomatic: boolean }> }
+    return [pos, tpv].map(r => r.serviceCharges.map(c => c.isAutomatic))
+  }
+
+  it('sin separar, las dos respuestas dicen que es automático; ya separada, que no (la base conserva que lo puso la regla)', async () => {
+    const m = await mesa4()
+    expect(await segunLasApps(m, m.orderId)).toEqual([[true], [true]])
+    const nueva = await separarRefrescoYPozole(m)
+    for (const id of [m.orderId, nueva]) {
+      expect(await segunLasApps(m, id)).toEqual([[false], [false]])
+      expect(await cargosDe(id)).toEqual([{ id: expect.any(String), isAutomatic: true }])
+    }
+  })
+
+  it('quitarlo en «Mesa 4 - 2» y mandar otra ronda con 6 comensales: no regresa; «Mesa 4» conserva el suyo', async () => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    await removeServiceCharge(m.venueId, nueva, (await cargosDe(nueva))[0].id, m.staffId)
+    expect(await total(nueva)).toBe(117)
+
+    await cerveza(m.venueId, nueva)
+    expect(await cargosDe(nueva)).toEqual([])
+    expect(await total(nueva)).toBe(207)
+    expect(await total(m.orderId)).toBe(118.8)
+  })
+
+  it('una cuenta separada que no lo tenía (2 comensales) y sube a 6: sí se pone', async () => {
+    const m = await mesa4()
+    await updateOrderDetails(m.venueId, m.orderId, { covers: 2 })
+    expect(await total(m.orderId)).toBe(225)
+    const nueva = await separarRefrescoYPozole(m)
+    expect(await total(nueva)).toBe(117)
+
+    await updateOrderDetails(m.venueId, nueva, { covers: 6 })
+    expect(await total(nueva)).toBe(128.7)
+  })
+
+  it('después de «Deshacer», vuelve a seguir a los comensales: con 2 se quita y con 6 se pone', async () => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    await mergeOrders(m.venueId, m.orderId, nueva, m.staffId, { porCuenta: true, deshacerSeparacion: true })
+
+    await updateOrderDetails(m.venueId, m.orderId, { covers: 2 })
+    expect(await total(m.orderId)).toBe(225)
+    await updateOrderDetails(m.venueId, m.orderId, { covers: 6 })
+    expect(await total(m.orderId)).toBe(247.5)
   })
 })

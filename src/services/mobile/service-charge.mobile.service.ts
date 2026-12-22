@@ -31,6 +31,7 @@ import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { esOrdenImportada, esPedidoDePlataforma, rechazarSiEsImportada } from '../shared/ordenImportada'
 import { esCuentaDeTarjetasEnTx, rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { baseDeCargos, importeDeCargo } from '../shared/serviceCharges'
+import { seRetiraSolo } from '../shared/cargoPorRenglones'
 import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
 import { DomainRejected, executeHttpOperation, type HttpOperation, type OperationReply } from './http-operation.mobile.service'
 
@@ -384,6 +385,18 @@ export async function syncAutomaticServiceChargesInTransaction(
     const qualifies = covers >= min
 
     if (qualifies && !existing) {
+      // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+      // La cuenta se separó con este cargo y ya no lo trae: alguien lo quitó, y en esa cuenta no vuelve solo.
+      const loQuitaron = await tx.separacionDeCuenta.findFirst({
+        where: {
+          venueId,
+          deshechaAt: null,
+          OR: [{ sourceOrderId: orderId }, { newOrderId: orderId }],
+          antes: { path: ['cargos'], array_contains: [{ serviceChargeId: rule.id }] },
+        },
+        select: { id: true },
+      })
+      if (loQuitaron) continue
       const created = await tx.orderServiceCharge.createMany({
         skipDuplicates: true,
         data: {
@@ -406,10 +419,8 @@ export async function syncAutomaticServiceChargesInTransaction(
       }
       // ON CONFLICT preserves manual rows and never aborts the caller's tx.
       changed = created.count > 0 || changed
-    } else if (!qualifies && existing?.isAutomatic && !existing.aplicacionId) {
-      // Bajaron los comensales: el cargo automático deja de corresponder.
-      // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
-      // La parte de un cargo ya separado (con `aplicacionId`) son centavos fijos de sus productos: los comensales ya no la quitan.
+    } else if (!qualifies && existing && seRetiraSolo(existing)) {
+      // Bajaron los comensales: el cargo automático deja de corresponder (el de una cuenta ya separada se queda, `seRetiraSolo`).
       await tx.orderServiceCharge.delete({ where: { id: existing.id } })
       if (capture) capture.deletedIds.push(existing.id)
       changed = true
