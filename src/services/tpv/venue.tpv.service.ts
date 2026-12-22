@@ -67,7 +67,8 @@ export async function getVenueById(
 
   // El PIN del personal nunca sale en esta ficha, que abre cualquier puesto (hz:b18b3ed3:D2, 22-dic). La llave se queda en null
   // porque no se quitan campos de la API; ninguna versión de la TPV la lee.
-  return { ...venue, staff: venue.staff.map(persona => ({ ...persona, pin: null })), ...receiptPayload }
+  const ficha = { ...venue, staff: venue.staff.map(persona => ({ ...persona, pin: null })), ...receiptPayload }
+  return ficha
 }
 
 /**
