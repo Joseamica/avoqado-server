@@ -21,6 +21,7 @@ import { receiveAllItems } from '@/services/dashboard/purchaseOrder.service'
 import { getInventoryValuation, getIngredientUsageReport } from '@/services/dashboard/report.service'
 import { computePeriodCogsCents } from '@/services/fiscal/cogs.service'
 import { applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
+import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
 import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 
 jest.setTimeout(60_000)
@@ -446,6 +447,21 @@ describe('corregir el costo de un ingrediente con existencia', () => {
     await vender1Kg(harina)
     expect(await errorDe(corregirCosto(harina, 115_000))).toMatchObject({ statusCode: 400 }) // $920,000 + $110,000
     expect((await lotes(harina))[0].vale).toBe(800_000)
+  })
+
+  it('el tope no cuenta lo que ya regresó: retener y liberar dos veces, o cancelar la venta, no estorban la corrección (Codex código r2 #1)', async () => {
+    const harina = await alta(60_000, 10)
+    const [lote] = await lotes(harina)
+    for (let i = 0; i < 2; i++) {
+      await quarantineBatch(venueId, lote.id, 'revisión', staffId)
+      await releaseBatchFromQuarantine(venueId, lote.id, 'está bien', staffId)
+    }
+    for (let i = 0; i < 9; i++) await vender1Kg(harina)
+    const ventas = await prisma.order.findMany({ where: { venueId }, select: { id: true }, take: 10 })
+    for (const v of ventas) await reverseSalePosting({ venueId, orderId: v.id, reason: 'prueba', staffId })
+    expect((await lotes(harina))[0]).toMatchObject({ q: 10, vale: 600_000 })
+    await corregirCosto(harina, 50_000) // $500,000: con los $540,000 que salieron y ya regresaron no cabría
+    expect((await lotes(harina))[0].vale).toBe(500_000)
   })
 
   it('un costo con el que lo que hay no cabe se rechaza en llano y no cambia nada', async () => {

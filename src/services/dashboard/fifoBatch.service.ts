@@ -234,14 +234,15 @@ export async function corregirLoQueHayEnTx(
     remainingQuantity: Decimal
     costPerUnit: Decimal
     remainingValue: Decimal | null
-    /** Lo que ya salió de él, con lo que de verdad valía al salir. */
-    yaSalio: Decimal
+    /** Lo que salió en ventas y no ha regresado, con lo que de verdad valía: si se cancelan, vuelve a este lote (`reverseSalePosting`). */
+    puedeRegresar: Decimal
     conservaSuPrecio: boolean
     enVenta: boolean
   }
   const leer = () => tx.$queryRaw<Lote[]>`
     SELECT b.id, b."remainingQuantity", b."costPerUnit", b."remainingValue",
-           COALESCE((SELECT -SUM(m."costImpact") FROM "RawMaterialMovement" m WHERE m."batchId" = b.id AND m.quantity < 0), 0) AS "yaSalio",
+           COALESCE((SELECT -SUM(m."costImpact") FROM "RawMaterialMovement" m
+             WHERE m."batchId" = b.id AND (m.type = 'USAGE' OR m.reason LIKE 'Devolución por venta cancelada%')), 0) AS "puedeRegresar",
            b.status = 'ACTIVE' AS "enVenta",
            (b.status <> 'ACTIVE' OR b."purchaseOrderItemId" IS NOT NULL
              OR EXISTS (SELECT 1 FROM "InterVenueTransferAllocation" a WHERE a."destinationBatchId" = b.id)) AS "conservaSuPrecio"
@@ -269,8 +270,8 @@ export async function corregirLoQueHayEnTx(
       continue
     }
     const vale = centavos(new Decimal(lote.remainingQuantity).mul(insumo.costPerUnit))
-    // Con lo que ya salió del lote: si esa venta se cancela, su importe regresa aquí y el lote entero tiene que poder salir después.
-    if (vale.add(lote.yaSalio).greaterThanOrEqualTo(TOPE_DEL_IMPORTE_A_CENTAVOS)) {
+    // Con lo que puede regresarle: si esas ventas se cancelan, el lote entero tiene que poder salir después.
+    if (vale.add(lote.puedeRegresar).greaterThanOrEqualTo(TOPE_DEL_IMPORTE_A_CENTAVOS)) {
       throw new AppError(
         'Con ese costo, lo que tienes de este ingrediente pasa de $999,999.99. Revisa el costo: puede tener ceros de más.',
         400,
