@@ -24,6 +24,7 @@ import { Prisma } from '@prisma/client'
 import type { Audiencia, Segmento } from '../../../schemas/crm.schema'
 import prisma from '../../../utils/prismaClient'
 import { normalizeEmail } from '../../marketing/emailSuppression.service'
+import { conFotoSql, sinPlanNuevoSql } from '../clientFacts'
 import { clientSql, planVigenteSql, type PaidPlan } from '../clients.service'
 import { teamOrganizationId } from '../inbound.service'
 import { escaparLike, plegarTexto, TABLA_DE_PLEGADO_SQL } from '../../shared/customerSearch'
@@ -130,9 +131,19 @@ function filtrosDeNegocio(segmento: { giros?: string[]; ciudades?: string[] }): 
 
 const NO_OCULTA = Prisma.sql`NOT EXISTS (SELECT 1 FROM "CrmHiddenClient" h WHERE h."organizationId" = o."id")`
 
-/** `planes` con la MISMA regla que «Clientes» (`planVigenteSql`): GRATIS es no tener ninguno vigente. */
+/**
+ * `planes` con la regla clásica de «Clientes» (`planVigenteSql`): GRATIS es no tener ninguno vigente. Con contratos nuevos
+ * (Planes libres B4) manda la foto vigente de la sucursal, como en la celda: si trae `nivel`, a PRO o PREMIUM entra sólo por ése; si no
+ * trae, decide la regla clásica. A GRATIS entra además sólo si dice que no usa, no ha pagado ni se le cobra ninguno nuevo. Sin foto
+ * vigente no se sabe, y no entra a ninguno.
+ */
 function filtroDePlanes(planes: Array<'GRATIS' | PaidPlan>, ahora: Date): Prisma.Sql {
-  const partes = planes.map(plan => (plan === 'GRATIS' ? Prisma.sql`NOT ${planVigenteSql(ahora)}` : planVigenteSql(ahora, [plan])))
+  const mandaLoClasico = Prisma.sql`(NOT v."conContratosNuevos" OR ${conFotoSql(ahora, Prisma.sql`fp."nivel" IS NULL`)})`
+  const partes = planes.map(plan =>
+    plan === 'GRATIS'
+      ? Prisma.sql`(NOT ${planVigenteSql(ahora)} AND ${sinPlanNuevoSql(ahora)})`
+      : Prisma.sql`((${mandaLoClasico} AND ${planVigenteSql(ahora, [plan])}) OR ${conFotoSql(ahora, Prisma.sql`fp."nivel" = ${plan}`)})`,
+  )
   return Prisma.sql` AND (${Prisma.join(partes, ' OR ')})`
 }
 

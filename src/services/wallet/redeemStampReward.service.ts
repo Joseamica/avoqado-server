@@ -519,7 +519,8 @@ async function escribirLaFilaDelPremioEnTx(
         renglonPremiadoId
           ? // S3: el combo, UNA fila a todos sus renglones; `discountAmount` ya viene topado por la base y se reparte en proporción.
             nuevoRepartoDirigido(discountAmount, pesos ?? { [renglonPremiadoId]: discountAmount }, { espejo: false, regalo: true })
-          : nuevoRepartoDeCuenta({ conPromociones: true }),
+          : // hz:39c8d06e:D4: un premio en % es un % de la cuenta guardado en pesos: los % que vengan después van sobre lo que dejó.
+            nuevoRepartoDeCuenta({ conPromociones: true, naceDePorcentaje: reward.rewardType === 'PERCENTAGE' }),
       ),
     },
   })

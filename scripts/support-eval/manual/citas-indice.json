@@ -174,7 +174,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -700,7 +700,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -720,7 +720,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -868,7 +868,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -1762,7 +1762,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -1774,7 +1774,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -3056,7 +3056,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -3150,7 +3150,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -3290,7 +3290,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -3394,7 +3394,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -3434,7 +3434,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -4634,7 +4634,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/data/ProductsRepository.kt": [
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
@@ -5242,7 +5242,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
@@ -5258,7 +5258,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
@@ -6546,7 +6546,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -6562,7 +6562,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -6580,7 +6580,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -6757,6 +6757,16 @@
         "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/tables/data/TableRoundRequests.kt": [
+      {
+        "pagina": "android/mesas/abrir-mesa-y-ordenar",
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+      },
+      {
+        "pagina": "windows/mesas/abrir-mesa-y-ordenar",
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/data/TableServiceRepository.kt": [
       {
         "pagina": "android/mesas/colores-de-mesa-por-tiempo",
@@ -6886,7 +6896,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -6930,7 +6940,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -6972,7 +6982,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -7004,7 +7014,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -7026,7 +7036,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -7058,7 +7068,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -7084,7 +7094,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -7096,7 +7106,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -7816,7 +7826,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -8032,7 +8042,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -8175,6 +8185,16 @@
       {
         "pagina": "windows/inventario/enviar-orden-de-compra",
         "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
+      }
+    ],
+    "avoqado-android:avoqado-server/src/services/dashboard/fifoBatch.service.ts": [
+      {
+        "pagina": "android/inventario/recibir-traslado",
+        "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
+      },
+      {
+        "pagina": "windows/inventario/recibir-traslado",
+        "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
       }
     ],
     "avoqado-android:avoqado-server/src/services/dashboard/interVenueTransfer.domain.ts": [
@@ -8780,7 +8800,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -8862,7 +8882,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -8926,7 +8946,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -8988,7 +9008,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -10862,7 +10882,7 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/onlineorders/data/VigilanteDePedidosEnLinea.kt": [
@@ -10904,7 +10924,7 @@
     "avoqado-web-dashboard:avoqado-booking-widget/src/components/ui/PaqueteExtras.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/order/components/TrackingScreen.tsx": [
@@ -10942,7 +10962,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/creditPack.dashboard.controller.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/financialConnection.controller.ts": [
@@ -11174,7 +11194,7 @@
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       },
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
@@ -11300,7 +11320,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/creditPack.routes.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/financialConnection.routes.ts": [
@@ -11440,7 +11460,7 @@
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/creditPack.schema.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/inventory.schema.ts": [
@@ -11453,6 +11473,12 @@
       {
         "pagina": "dashboard/menu/crear-producto",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/access/seatCap.service.ts": [
+      {
+        "pagina": "dashboard/equipo/invitar-persona",
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/access/ventanaDeAcceso.ts": [
@@ -11494,13 +11520,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/credits/ilimitado.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/paqueteVendible.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -11510,7 +11536,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/credits/vigenciaDesdePrimeraClase.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts": [
@@ -11528,13 +11554,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/creditPack.public.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -11555,6 +11581,12 @@
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/dashboard/fifoBatch.service.ts": [
+      {
+        "pagina": "dashboard/inventario/recibir-traslado",
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts": [
@@ -11738,7 +11770,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/team.dashboard.service.ts": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/ventasPorHoraLaboral.service.ts": [
@@ -11756,11 +11788,11 @@
     "avoqado-web-dashboard:avoqado-server/src/services/email.service.ts": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/financial-connections/financialConnection.service.ts": [
@@ -11828,7 +11860,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/invitation.service.ts": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/loyalty/vencimientoDePuntos.ts": [
@@ -12140,7 +12172,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12262,7 +12294,7 @@
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       },
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
@@ -12346,7 +12378,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12520,7 +12552,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12716,7 +12748,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12754,7 +12786,7 @@
     "avoqado-web-dashboard:src/locales/es/creditPacks.json": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12894,7 +12926,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -13060,7 +13092,7 @@
     "avoqado-web-dashboard:src/locales/es/rh.json": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/settings.json": [
@@ -13234,7 +13266,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -13356,7 +13388,7 @@
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -13522,13 +13554,13 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackForm.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackPurchases.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
@@ -13538,7 +13570,7 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPacks.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -13568,7 +13600,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/CustomerGroups.tsx": [
@@ -13860,7 +13892,7 @@
     "avoqado-web-dashboard:src/pages/InviteAccept.tsx": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       }
     ],
     "avoqado-web-dashboard:src/pages/Loyalty/LoyaltySettings.tsx": [
@@ -14548,7 +14580,7 @@
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -14564,13 +14596,13 @@
     "avoqado-web-dashboard:src/pages/Team/components/InviteTeamMemberDialog.tsx": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       }
     ],
     "avoqado-web-dashboard:src/pages/Team/components/InviteTeamMemberForm.tsx": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       }
     ],
     "avoqado-web-dashboard:src/pages/Team/components/SeatCapSuspendedNotice.tsx": [
@@ -14694,7 +14726,7 @@
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
@@ -14774,7 +14806,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -14938,7 +14970,7 @@
     "avoqado-web-dashboard:src/types/creditPack.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:src/utils/dashboard-comparison.ts": [
@@ -14970,7 +15002,7 @@
     "avoqado-web-dashboard:src/utils/pin.ts": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       }
     ]
   }

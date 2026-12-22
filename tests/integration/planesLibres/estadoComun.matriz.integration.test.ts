@@ -28,6 +28,7 @@ import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.ser
 import { cotizarPlan, exigirQueSeCobreHoy } from '@/services/planesLibres/compraDePlan.service'
 import * as compraHibrida from '@/services/launchCampaigns/hybridPurchase.service'
 import { estadoDelPlan, estadosDelPlanPorLote, planQueManda } from '@/services/planesLibres/planQueManda'
+import { conciliarTiers } from '@/services/planesLibres/conciliadorDelTier.service'
 import { planStatus } from '@/services/support/data/capabilities/planStatus'
 import { renderPlan } from '@/services/support/data/planText'
 import type { DataScope } from '@/services/support/data/catalog'
@@ -397,6 +398,36 @@ async function ver(venueId: string): Promise<Visto> {
   // B4: leído JUNTO con los negocios de todos los casos anteriores contesta lo mismo que solo (Suscripciones, «Versiones» y el MCP leen así).
   const { estados } = await estadosDelPlanPorLote(ids.venues, ahora)
   expect(estados.get(venueId)).toEqual(await estadoDelPlan(venueId, ahora))
+  // B4 (P5): y la foto que leen las listas del equipo de Avoqado dice lo mismo que el lector.
+  await conciliarTiers(ahora)
+  const { manda, obligacion, yaPago } = estados.get(venueId)!
+  const usaUnoNuevo = manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO'
+  expect(await prisma.fotoDelPlan.findUnique({ where: { venueId } })).toMatchObject({
+    leidaEn: ahora,
+    legible: true,
+    planId: usaUnoNuevo ? manda.planId : null,
+    nombre: usaUnoNuevo ? manda.planName : null,
+    nivel: usaUnoNuevo ? { FREE: 'OTRO', PRO: 'PRO', PREMIUM: 'PREMIUM' }[manda.baseTier] : null,
+    condicion: !usaUnoNuevo
+      ? null
+      : manda.tipo !== 'PRORROGA' && manda.finDelContrato! <= ahora
+        ? 'POR_RENOVAR'
+        : {
+            SUSCRIPCION: 'PAGADO',
+            PREPAGO: 'PAGADO',
+            CORTESIA: 'CORTESIA',
+            PRORROGA: 'PRORROGA',
+            PRUEBA: obligacion ? 'PRUEBA_CON_TARJETA' : 'PRUEBA_SIN_TARJETA',
+          }[manda.tipo!],
+    yaPago: yaPago || obligacion?.tipo === 'SUSCRIPCION',
+    cobroTipo: obligacion?.tipo ?? null,
+    cobroPlanId: obligacion?.planId ?? null,
+    cobroNombre: obligacion ? BASICO.displayName : null,
+    cobroNivel: obligacion ? 'OTRO' : null,
+    cobroIntervalo: obligacion?.intervalo ?? null,
+    cobroCents: obligacion?.importeCents ?? null,
+    cobroEstado: obligacion?.estado ?? null,
+  })
   const tuPlan = await getPlanState(venueId, { degradar: true, conBotones: true })
   const scope = {
     venueId,
@@ -1105,34 +1136,33 @@ describe('ola r6 · A: la renovación rechazada cuyo aviso de Stripe nunca lleg�
   }, 60_000)
 })
 
-describe('ola r6 · G: el correo del cobro fallido ofrece lo que «Tu plan» acepta', () => {
+describe('ola r6 · G: el correo del cobro fallido abre «Tu plan», que ofrece lo que se acepta', () => {
   /** El texto plano del último correo que salió (cada botón va como «etiqueta: liga»). */
   const ultimoCorreo = () => {
     const llamadas = (emailService.sendEmail as jest.Mock).mock.calls
     return String(llamadas[llamadas.length - 1]?.[0]?.text ?? '')
   }
+  const VER_MI_PLAN = /^Ver mi plan: .*\/subscriptions$/m
 
-  it('G-r6 · la renovación sigue viva: «Pagar ahora»; la cobranza de Stripe ya la canceló: «Pagar con tarjeta», nunca «Pagar ahora»', async () => {
+  it('G-r6 · la renovación sigue viva: «Tu plan» ofrece «Pagar ahora»; la cobranza de Stripe ya la canceló: «Pagar con tarjeta»', async () => {
     const viva = await negocio()
     const subViva = await suscripcionDelBasico(viva, enDias(-1))
     ;(emailService.sendEmail as jest.Mock).mockClear()
     expect(await renovacionRechazada(subViva)).toBe(true)
     expect((await ver(viva)).botones).toContain('PAGAR_AHORA')
-    expect(ultimoCorreo()).toMatch(/^Pagar ahora: .*\?accion=pagar-ahora$/m)
+    expect(ultimoCorreo()).toMatch(VER_MI_PLAN)
 
     const cancelada = await negocio()
     const subCancelada = await suscripcionDelBasico(cancelada, enDias(-1))
     mockCanceladas.add(subCancelada)
-    // Ola r10 (B): el conciliador de verdad dice GRACE_PERIOD de una suscripción que Stripe canceló (`entregaV2`), y `pagarAhora` no la
-    // acepta: el correo pregunta lo mismo que `pagarAhora`.
+    // Ola r10 (B): el conciliador de verdad dice GRACE_PERIOD de una suscripción que Stripe canceló (`entregaV2`).
     mockConciliar.mockResolvedValue({ status: 'GRACE_PERIOD' })
     ;(emailService.sendEmail as jest.Mock).mockClear()
     expect(await renovacionRechazada(subCancelada)).toBe(true)
     const v = await ver(cancelada)
     expect(v.botones).toContain('PAGAR_CON_TARJETA')
     expect(v.botones).not.toContain('PAGAR_AHORA')
-    expect(ultimoCorreo()).toMatch(/^Pagar con tarjeta: .*\?accion=tarjeta$/m)
-    expect(ultimoCorreo()).not.toContain('Pagar ahora')
+    expect(ultimoCorreo()).toMatch(VER_MI_PLAN)
   }, 60_000)
 })
 
@@ -1171,6 +1201,12 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
 
     const v = await ver(venueId)
     expect(v).toMatchObject({ acceso: 'BASICO_2', cobro: null, mcp: null, planDeLaTarjeta: 'BASICO_2' })
+    // B4 (P5): cancelado con días pagados sigue siendo «Pagado» y de quien paga, sin mensualidad.
+    expect(await prisma.fotoDelPlan.findUnique({ where: { venueId } })).toMatchObject({
+      condicion: 'PAGADO',
+      yaPago: true,
+      cobroTipo: null,
+    })
     expect(v.botones).toEqual(expect.arrayContaining(['GUARDAR_TARJETA', 'PAGA_12_MESES']))
     expect(v.botones).not.toContain('QUITAR_TARJETA')
     const tuPlan = await getPlanState(venueId, { degradar: true, conBotones: true })

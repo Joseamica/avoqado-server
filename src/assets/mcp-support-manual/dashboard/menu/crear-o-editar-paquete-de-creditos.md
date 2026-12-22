@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - creditPacks:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 6c11df8439b867b8a60e8c66b7e226ef4b4217b6
+sourceRef: 63983307583a0a4021efa8b41690a2b135394279
 keywords:
   - crear paquete de clases
   - paquete de créditos
@@ -36,6 +36,11 @@ keywords:
   - empieza en tu primera clase
   - la compra no tiene fecha de vencimiento
   - quitar el máximo por cliente
+  - cantidad a redimir
+  - descontar varios créditos
+  - no alcanzan para canjear
+  - canjeé una clase por error
+  - regresar una clase a un paquete agotado
 ---
 
 ## Antes de empezar
@@ -96,6 +101,8 @@ Cada producto, servicio o clase del paquete debe tener prendido *Acepta paquetes
   - «Este Ilimitado vence el …, antes de este horario.»: el horario nuevo empieza después del vencimiento del pase.
   - «El Ilimitado es personal: cubre 1 lugar por clase, a nombre de quien lo compró. Los demás lugares se pagan aparte.»: se pidió más de un lugar con el pase.
 - «Esta reserva se pagó con un Ilimitado y va a nombre de su titular: no se le puede cambiar el nombre ni el contacto.»: sale al editar esa reserva en el panel; las notas sí se pueden cambiar.
+- Para descontar créditos a mano desde el panel (por ejemplo, 3 bebidas de una vez), abre la compra en la pestaña *Compras* con la flecha, toca *Redimir*, escribe la *Cantidad a redimir* y toca *Redimir*: se descuentan juntos. Si sale «Sólo quedan 2 créditos: no alcanzan para canjear 3», no se descontó ninguno; escribe una cantidad menor. Un *Ilimitado* no pide cantidad: registra un uso a la vez. Necesitas permiso para canjear paquetes.
+- Si canjeaste créditos por error, abre la compra en la pestaña *Compras* con la flecha, toca *Ajustar Balance*, escribe cuántos regresar (por ejemplo, 1) y la razón, y toca *Ajustar*. También se puede si era la última y la compra ya dice «Agotado»: vuelve a «Activo». Con el saldo en 0, el botón sólo sale mientras el paquete no haya vencido; en una compra reembolsada no sale. Necesitas permiso para editar paquetes.
 - En un Ilimitado no aparece *Ajustar Balance*: no tiene saldo que ajustar (desde una versión vieja sale «Un paquete Ilimitado no tiene saldo que ajustar.»). Si hace falta, reembolsa la compra o vende otra.
 - En el POS, en la ficha de la clienta, *Vender paquete* enseña un paquete en gris con «Ya compró el máximo»: ya llegó a su *Máximo por Cliente* y desde ahí no se le vende. Si aun así se cobra desde *Cobrar*, el paquete se le entrega: lo cobrado no se pierde. Sin internet sale «No se pudo revisar si ya lo compró»; vuelve a intentarlo con internet.
 - Si cambias un paquete (precio, productos o días) mientras una clienta lo está pagando en tu página de reservas, ella recibe el paquete como estaba cuando lo pagó. Las compras que empiezan después ya llevan el cambio.

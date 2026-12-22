@@ -733,15 +733,25 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
         espera: id => ({
           obligacion: { tipo: 'SUSCRIPCION', id: `h1-${id}`, estado: 'FALLO', seCobraEl: ENE_14, hasta: ENE_17 },
           porCortar: `sub2-${id}`,
+          yaPago: false,
         }),
       },
       'renovación que Stripe todavía cobra (sin aviso de rechazo)': {
         hay: id => ({ hibridos: [sub(id, 1)], periodos: [pagado(id, 1, ENE_14)] }),
-        espera: id => ({ obligacion: { tipo: 'SUSCRIPCION', id: `h1-${id}`, estado: 'COBRANDO', seCobraEl: ENE_14 }, porCortar: null }),
+        // (P5 T0) Sólo está en sus 3 días: lo pagado ya terminó.
+        espera: id => ({
+          obligacion: { tipo: 'SUSCRIPCION', id: `h1-${id}`, estado: 'COBRANDO', seCobraEl: ENE_14 },
+          porCortar: null,
+          yaPago: false,
+        }),
       },
       'suscripción al corriente': {
         hay: id => ({ hibridos: [sub(id, 1)], periodos: [pagado(id, 1, ENE_20)] }),
-        espera: id => ({ obligacion: { tipo: 'SUSCRIPCION', id: `h1-${id}`, estado: 'AL_DIA', seCobraEl: ENE_20 }, porCortar: null }),
+        espera: id => ({
+          obligacion: { tipo: 'SUSCRIPCION', id: `h1-${id}`, estado: 'AL_DIA', seCobraEl: ENE_20 },
+          porCortar: null,
+          yaPago: true,
+        }),
       },
       'la tarjeta guardada no pasó en ESTE ciclo': {
         hay: id => ({
@@ -756,15 +766,58 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
           locales: [prueba({ id: `l-${id}`, venueId: id, endsAt: ENE_20 })],
           apuntes: [{ ...apunte(), venueId: id }],
         }),
-        espera: () => ({ obligacion: { tipo: 'APUNTE', estado: 'AL_DIA', seCobraEl: ENE_20, importeCents: 57884 }, porCortar: null }),
+        espera: () => ({
+          obligacion: { tipo: 'APUNTE', estado: 'AL_DIA', seCobraEl: ENE_20, importeCents: 57884 },
+          porCortar: null,
+          yaPago: false,
+        }),
       },
       'cortesía sin tarjeta': {
         hay: id => ({ locales: [cortesiaPremium({ id: `l-${id}`, venueId: id })] }),
-        espera: () => ({ obligacion: null, porCortar: null, manda: { planId: 'PREMIUM' } }),
+        espera: () => ({ obligacion: null, porCortar: null, manda: { planId: 'PREMIUM' }, yaPago: false }),
       },
       'baja programada': {
         hay: id => ({ hibridos: [sub(id, 1, { cancelAt: ENE_20 })], periodos: [pagado(id, 1, ENE_20)] }),
-        espera: () => ({ obligacion: null, porCortar: null }),
+        espera: () => ({ obligacion: null, porCortar: null, yaPago: true }),
+      },
+      // (P5 T0, Codex r4 H5) Lo pagado que corre hoy se dice aunque otro plan mande encima y ya no haya nada que cobrar.
+      'cortesía Premium larga sobre un Pro pagado con la baja puesta': {
+        hay: id => ({
+          locales: [cortesiaPremium({ id: `l-${id}`, venueId: id, endsAt: MAR_31 })],
+          hibridos: [sub(id, 1, { planId: 'PRO', cancelAt: ENE_20 })],
+          periodos: [pagado(id, 1, ENE_20)],
+        }),
+        espera: () => ({ obligacion: null, manda: { tipo: 'CORTESIA', planId: 'PREMIUM' }, yaPago: true }),
+      },
+      'la misma, con el pago del Pro devuelto': {
+        hay: id => ({
+          locales: [cortesiaPremium({ id: `l-${id}`, venueId: id, endsAt: MAR_31 })],
+          hibridos: [sub(id, 1, { planId: 'PRO', cancelAt: ENE_20 })],
+          periodos: [{ ...pagado(id, 1, ENE_20), revertidoAt: ENE_14 }],
+        }),
+        espera: () => ({ obligacion: null, manda: { planId: 'PREMIUM' }, yaPago: false }),
+      },
+      'prepago corriendo debajo de una cortesía': {
+        hay: id => ({
+          locales: [
+            cortesiaPremium({ id: `l-${id}`, venueId: id, endsAt: MAR_31 }),
+            prueba({ id: `p-${id}`, venueId: id, tipo: 'PREPAGO', endsAt: ENE_20 }),
+          ],
+        }),
+        espera: () => ({ obligacion: null, manda: { planId: 'PREMIUM' }, yaPago: true }),
+      },
+      'prepago que todavía no empieza': {
+        hay: id => ({
+          locales: [
+            cortesiaPremium({ id: `l-${id}`, venueId: id }),
+            prueba({ id: `p-${id}`, venueId: id, tipo: 'PREPAGO', startsAt: ENE_20, endsAt: MAR_31 }),
+          ],
+        }),
+        espera: () => ({ obligacion: null, manda: { planId: 'PREMIUM' }, yaPago: false }),
+      },
+      'prepago que sólo está en sus 3 días': {
+        hay: id => ({ locales: [prueba({ id: `p-${id}`, venueId: id, tipo: 'PREPAGO', endsAt: ENE_14 })] }),
+        espera: () => ({ obligacion: null, manda: { tipo: 'PREPAGO' }, yaPago: false }),
       },
     }
     const NOMBRES = Object.keys(CASOS)
@@ -796,6 +849,11 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
         'tarjeta guardada para el fin de la prueba': [1, 1, 0, 0],
         'cortesía sin tarjeta': [1, 1, 0, 0],
         'baja programada': [1, 1, 0, 0],
+        'cortesía Premium larga sobre un Pro pagado con la baja puesta': [1, 1, 0, 0],
+        'la misma, con el pago del Pro devuelto': [1, 1, 0, 0],
+        'prepago corriendo debajo de una cortesía': [1, 1, 0, 0],
+        'prepago que todavía no empieza': [1, 1, 0, 0],
+        'prepago que sólo está en sus 3 días': [1, 1, 0, 0],
       }
       for (const nombre of NOMBRES) {
         base(CASOS[nombre].hay(v))
@@ -806,6 +864,13 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
           expect([nombre, contratos, apuntes, compras, avisos]).toEqual([nombre, ...lee[nombre]])
         }
       }
+    })
+
+    it('(P5 T0) lo pagado corre desde su primer instante y deja de correr en el que termina', async () => {
+      base({ locales: [prueba({ tipo: 'PREPAGO', startsAt: ENE_14, endsAt: ENE_20 })] })
+      const yaPago = async (cuando: Date) => (await estadoDelPlan(v, cuando)).yaPago
+      expect([await yaPago(new Date(ENE_14.getTime() - 1)), await yaPago(ENE_14)]).toEqual([false, true])
+      expect([await yaPago(new Date(ENE_20.getTime() - 1)), await yaPago(ENE_20)]).toEqual([true, false])
     })
 
     it('200 negocios de distinta profundidad: las mismas consultas que uno solo, cada uno con su resultado, en cualquier orden', async () => {

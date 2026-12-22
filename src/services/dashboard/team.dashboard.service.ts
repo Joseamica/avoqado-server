@@ -196,6 +196,7 @@ export async function getTeamMembers(
   const [staffVenues, totalCount] = await prisma.$transaction([
     prisma.staffVenue.findMany({
       where: whereCondition,
+      omit: { pin: false },
       include: {
         staff: {
           select: {
@@ -339,6 +340,7 @@ export async function getTeamMember(venueId: string, teamMemberId: string, veElP
       id: teamMemberId,
       venueId,
     },
+    omit: { pin: false },
     include: {
       staff: true,
       venue: {
@@ -811,7 +813,9 @@ export async function inviteTeamMember(
         if (!alreadyAssigned) {
           await lockSeatCap(tx, [v.id])
           // This add's own PENDING invitation already reserves the seat it is about to fill: never count it twice.
-          await assertCanAddSeat(v.id, { excludeInvitationId: invitation.id, db: tx })
+          // Si la llena no es la sucursal abierta, el mensaje dice cuál (Codex P5 r2 #4).
+          const sucursal = v.id === venueId ? undefined : v.name
+          await assertCanAddSeat(v.id, { excludeInvitationId: invitation.id, db: tx, sucursal })
         }
         // Si trasladaron este negocio desde que se leyó, la persona queda como si la hubieran agregado justo antes: el traslado le da
         // membresía en la organización nueva a todo su personal, y a ésta no la alcanzó a ver (hz:f5c19a81:D1, Codex r1 #1 y r2).
@@ -984,6 +988,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
       id: teamMemberId,
       venueId,
     },
+    omit: { pin: false },
     include: {
       staff: true,
     },
@@ -1122,6 +1127,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
           ...(updates.active !== undefined && { active: updates.active, deactivatedBySeatCap: false }),
           ...(pinToStore !== undefined && { pin: pinToStore }),
         },
+        omit: { pin: false },
         include: {
           staff: true,
           permissionSet: { select: { id: true, name: true } },

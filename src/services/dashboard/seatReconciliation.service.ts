@@ -39,6 +39,8 @@ import {
   getActiveSeatCount,
   getPendingInvitationCount,
   lockSeatCap,
+  planQueSubeElTope,
+  topeYContrato,
 } from '@/services/access/seatCap.service'
 import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
 import { marcarSeleccionUsada, pagosDelNegocio, seleccionPorAplicar } from '@/services/planesLibres/contratoLocal.service'
@@ -889,6 +891,8 @@ export async function getVenueSeatStatus(venueId: string): Promise<{
   allowed: boolean
   exempt: boolean
   suspendedByCap: SeatCapSuspended
+  /** B4: el tope es de un plan nuevo. Su nombre y el plan que da más lugares (null = ninguno, o no se pudo saber: «Escríbenos»). */
+  limite?: { plan: string; sube: { plan: string; usuarios: number | null } | null }
   /**
    * Cuándo EMPEZÓ esta lectura (reloj del servidor, una sola instancia): toda consulta de abajo ve al menos lo guardado antes de
    * esa hora. El panel recibe el cupo por dos caminos (esta lectura y la respuesta de «Volver a activarlas») y se queda con el
@@ -902,8 +906,8 @@ export async function getVenueSeatStatus(venueId: string): Promise<{
   // so this status can never disagree with the gate it is reporting on.
   const exempt = resolveGrandfathered(venue)
   // Sólo se MUESTRA (panel, MCP): con una lectura incompleta del plan, el tope que se ve degrada como antes (planes libres, ola 12).
-  const [cap, active, pending, suspendedTotal, suspended] = await Promise.all([
-    getVenueSeatCap(venueId, prisma, undefined, { degradar: true }),
+  const [{ cap, nuevo }, active, pending, suspendedTotal, suspended] = await Promise.all([
+    topeYContrato(venueId, prisma, undefined, { degradar: true }),
     getActiveSeatCount(venueId),
     getPendingInvitationCount(venueId),
     prisma.staffVenue.count({ where: APAGADOS_POR_EL_TOPE(venueId) }),
@@ -918,7 +922,19 @@ export async function getVenueSeatStatus(venueId: string): Promise<{
   // Unlimited (cap null) is always allowed; otherwise allowed only while current < cap.
   const allowed = cap === null ? true : current < cap
   const suspendedByCap: SeatCapSuspended = { total: suspendedTotal, people: suspended.map(personaDelAviso) }
-  return { cap, active, pending, current, allowed, exempt, suspendedByCap, readAt }
+  // También con lugares libres: así el panel ya lo tiene cuando alguien llega al límite. Es sólo lo que se muestra: nunca tumba la respuesta.
+  const sube =
+    nuevo && cap !== null
+      ? await planQueSubeElTope(cap, venueId).catch(error => {
+          logger.warn('getVenueSeatStatus: no se pudo saber a qué plan subir; el panel no nombra uno', {
+            venueId,
+            error: error instanceof Error ? error.message : String(error),
+          })
+          return undefined
+        })
+      : undefined
+  const limite = nuevo && cap !== null ? { plan: nuevo.planName, sube: sube ?? null } : undefined
+  return { cap, active, pending, current, allowed, exempt, suspendedByCap, ...(limite && { limite }), readAt }
 }
 
 export default {
