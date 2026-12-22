@@ -235,6 +235,10 @@ router.use(touchTerminalHeartbeatMiddleware)
  *           items:
  *             type: object
  *             properties:
+ *               pin:
+ *                 type: string
+ *                 nullable: true
+ *                 description: Siempre null. El PIN del personal no sale de esta ruta (hz:b18b3ed3:D2)
  *               staff:
  *                 type: object
  *                 properties:
@@ -244,9 +248,6 @@ router.use(touchTerminalHeartbeatMiddleware)
  *                     type: string
  *                   lastName:
  *                     type: string
- *                   pin:
- *                     type: string
- *                     nullable: true
  */
 
 /**
@@ -3751,10 +3752,11 @@ router.post(
  *       terminal puede quedar sin intento correlacionado: entonces nada la alcanza —toda la recuperación pregunta
  *       por intento— y el aviso de «cobro sin confirmar» se queda para siempre, aunque el servidor ya lo haya
  *       resuelto. Sólo lectura, con la misma pertenencia que la consulta por intento: venue del token y terminal
- *       del JWT. Devuelve `{ success, requestId, request: {…la proyección de siempre…, closedVia}, resuelta }`.
+ *       del JWT. Devuelve `{ success, requestId, request: {…la proyección de siempre…, closedVia}, resuelta, ejecutable }`.
  *       🔴 `resuelta` dice que el servidor ya NO cuenta esa solicitud como desenlace pendiente — se calcula con el
  *       MISMO predicado que retiene la ranura. NUNCA acredita por sí sola ausencia de cobro: eso lo dicen `outcome`
- *       y `outcomeEvidence`.
+ *       y `outcomeEvidence`. `ejecutable` dice si la terminal todavía puede abrir el lector para ella (la misma regla que
+ *       `executionAuthorized` del vínculo); la pregunta la PAX antes de pedir la tarjeta.
  *     parameters:
  *       - in: path
  *         name: venueId
@@ -3768,7 +3770,7 @@ router.post(
  *           type: string
  *     responses:
  *       200:
- *         description: "{ success, requestId, request: { …, closedVia }, resuelta }"
+ *         description: "{ success, requestId, request: { …, closedVia }, resuelta, ejecutable }"
  *       403:
  *         description: El token no lleva identidad de terminal (TERMINAL_IDENTITY_REQUIRED) o el venue no es el del token
  *       404:

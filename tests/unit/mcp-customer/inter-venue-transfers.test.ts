@@ -186,6 +186,8 @@ describe('surtir en presentación', () => {
     const previo = parse(await call('receive_inter_venue_transfer', args))
     expect(previo).toMatchObject({
       expectedVersion: 7,
+      // Lo que no va a quedar a la venta se dice antes del «sí» (hz:nube0000:na8087e3).
+      message: expect.stringMatching(/caducó antes de hoy.*cubre primero lo vendido sin existencia.*lote retenido o ya dado de baja/),
       change: {
         items: [
           { itemId: 'i1', presentationQuantity: 1, insumo: insumo.name, faltaPorRecibir: '3 caja', equivale: '1 caja = 21.9605 KILOGRAM' },

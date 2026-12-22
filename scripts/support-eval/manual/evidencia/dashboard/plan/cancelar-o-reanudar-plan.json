@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9",
+  "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252",
   "version": "main",
   "pasos": [
     {
@@ -43,37 +43,37 @@
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 265,
+      "linea": 267,
       "cita": "{t('currentPlan.actions.cancel')}"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/billing.json",
-      "linea": 412,
+      "linea": 413,
       "cita": "\"cancel\": \"Cancelar plan\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 279,
+      "linea": 281,
       "cita": "{origin.kind === 'CONTRACT' && !origin.cancelAt && ("
     },
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 281,
+      "linea": 283,
       "cita": "{t('hybrid.cancelContract')}"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/billing.json",
-      "linea": 844,
+      "linea": 845,
       "cita": "\"cancelContract\": \"Cancelar renovación\","
     },
     {
       "paso": 2,
       "archivo": "src/components/billing/CancelPlanDialog.tsx",
-      "linea": 97,
+      "linea": 101,
       "cita": "<DialogTitle>{t('plan.cancel.reason.title')}</DialogTitle>"
     },
     {
@@ -85,13 +85,13 @@
     {
       "paso": 2,
       "archivo": "src/components/billing/CancelPlanDialog.tsx",
-      "linea": 112,
+      "linea": 116,
       "cita": "{t(`plan.cancel.reason.options.${id}`)}"
     },
     {
       "paso": 2,
       "archivo": "src/components/billing/CancelPlanDialog.tsx",
-      "linea": 131,
+      "linea": 139,
       "cita": "placeholder={t('plan.cancel.reason.otherPlaceholder')}"
     },
     {
@@ -103,13 +103,13 @@
     {
       "paso": 2,
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 726,
+      "linea": 732,
       "cita": "kind: 'PLAN',"
     },
     {
       "paso": 2,
       "archivo": "src/components/billing/CancelPlanDialog.tsx",
-      "linea": 156,
+      "linea": 164,
       "cita": ": t(isPlan ? 'plan.cancel.confirm.cancelCta' : 'plan.cancel.reason.confirmContractCta')}"
     },
     {
@@ -140,7 +140,7 @@
       "paso": 3,
       "archivo": "src/locales/es/billing.json",
       "linea": 54,
-      "cita": "\"explainBody\": \"El plan Gratis permite {{cap}} usuarios y tienes {{currentActive}} activos. Elige quién se queda; los demás se desactivarán cuando termine tu periodo pagado (no se borran: si vuelves a un plan de pago, las activas de nuevo en Equipo con un toque).\","
+      "cita": "\"explainBody\": \"El plan Gratis permite {{cap}} usuarios y tienes {{currentActive}} activos. Elige quién se queda; los demás se desactivarán cuando termine tu plan (no se borran: si vuelves a un plan de pago, las activas de nuevo en Equipo con un toque).\","
     },
     {
       "paso": 3,
@@ -163,31 +163,37 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 247,
+      "linea": 248,
       "cita": "\"endsClassic\": \"Tu plan {{tier}} sigue activo hasta el {{date}}; después pasas a Gratis.\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 248,
+      "linea": 249,
       "cita": "\"endsContract\": \"Tu plan {{tier}} deja de renovarse el {{date}}.\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 260,
+      "linea": 262,
       "cita": "<Button size=\"sm\" disabled={!canManage || busy} onClick={props.onReactivate} data-tour=\"plan-reactivate\">"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 261,
+      "linea": 263,
       "cita": "{basic?.kind === 'TRIAL_ENDS_FREE' ? t('plan.basic.stayPro', { pro }) : t('plan.row.resume')}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 255,
+      "linea": 98,
+      "cita": "\"stayPro\": \"Quedarme en {{pro}}\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/billing.json",
+      "linea": 256,
       "cita": "\"resume\": \"Reanudar\","
     }
   ],
@@ -195,7 +201,7 @@
     {
       "permiso": "billing:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 887
+      "linea": 914
     },
     {
       "permiso": "billing:read",
@@ -205,27 +211,27 @@
     {
       "permiso": "billing:subscriptions:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 904
+      "linea": 922
     },
     {
       "permiso": "billing:subscriptions:manage",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 70
+      "linea": 96
     },
     {
       "permiso": "billing:subscriptions:manage",
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 210
+      "linea": 266
     },
     {
       "permiso": "billing:subscriptions:manage",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 2446
+      "linea": 2535
     },
     {
       "permiso": "billing:subscriptions:manage",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 2346
+      "linea": 2412
     }
   ],
   "plan": [],
@@ -244,62 +250,62 @@
     {
       "ruta": "Antes: sin fecha, hasta el final del periodo pagado",
       "archivo": "src/locales/es/billing.json",
-      "linea": 28
+      "linea": 30
     },
     {
       "ruta": "Antes: aviso al terminar",
       "archivo": "src/locales/es/billing.json",
-      "linea": 63
+      "linea": 64
     },
     {
       "ruta": "Antes: con el cobro suspendido sale el aviso, no la fecha",
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 179
+      "linea": 233
     },
     {
       "ruta": "Antes: con el cobro pendiente también",
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 182
+      "linea": 238
     },
     {
       "ruta": "Antes: la fecha sólo en el último caso",
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 196
+      "linea": 250
     },
     {
       "ruta": "Antes: texto suspendido (el acceso en pausa)",
       "archivo": "src/locales/es/billing.json",
-      "linea": 229
+      "linea": 253
     },
     {
       "ruta": "Antes: texto pendiente",
       "archivo": "src/locales/es/billing.json",
-      "linea": 231
+      "linea": 254
     },
     {
-      "ruta": "Paso 4: Reanudar sale aunque el cobro esté pendiente (fuera del bloque de la fecha)",
+      "ruta": "Paso 4: Reanudar no sale mientras haya un cobro pendiente",
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 261
+      "linea": 260
     },
     {
       "ruta": "Paso 1: Cancelar plan sólo en un plan clásico sin cancelación pedida",
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 204
+      "linea": 266
     },
     {
       "ruta": "Paso 2: la razón es opcional",
       "archivo": "src/components/billing/CancelPlanDialog.tsx",
-      "linea": 90
+      "linea": 94
     },
     {
       "ruta": "Paso 2: con Cancelar renovación se cancela la contratación",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 329
+      "linea": 495
     },
     {
       "ruta": "Paso 3: el plan clásico pide la vista previa antes de bajar",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 268
+      "linea": 507
     },
     {
       "ruta": "Paso 3: los dueños vienen marcados",
@@ -309,50 +315,50 @@
     {
       "ruta": "Paso 4: Reanudar llama a reactivar",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 371
+      "linea": 644
     },
     {
       "ruta": "Paso 4: aviso al reanudar",
       "archivo": "src/locales/es/billing.json",
-      "linea": 382
+      "linea": 426
     },
     {
       "ruta": "Problema: Reanudar sólo en un plan clásico con cancelación pedida",
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 261
+      "linea": 260
     },
     {
       "ruta": "Problema: la oferta sólo en plan clásico y con la razón",
       "archivo": "src/components/billing/CancelPlanDialog.tsx",
-      "linea": 82
+      "linea": 90
     },
     {
-      "ruta": "Problema: la oferta de pausa",
+      "ruta": "Problema: no se puede pausar; con «Cierre o pausa temporal» sale el texto de Gratis",
       "archivo": "src/components/billing/CancelPlanDialog.tsx",
-      "linea": 84
+      "linea": 123
     },
     {
       "ruta": "Problema: botones de la oferta",
       "archivo": "src/components/billing/CancelPlanDialog.tsx",
-      "linea": 122
+      "linea": 130
     },
     {
       "ruta": "Problema: texto Aceptar y quedarme",
       "archivo": "src/locales/es/billing.json",
+      "linea": 39
+    },
+    {
+      "ruta": "Problema: texto de Gratis en vez de pausar",
+      "archivo": "src/locales/es/billing.json",
       "linea": 36
     },
     {
-      "ruta": "Problema: texto Pausar mi plan",
-      "archivo": "src/locales/es/billing.json",
-      "linea": 38
-    },
-    {
-      "ruta": "Problema: razones con oferta",
+      "ruta": "Problema: razón con oferta",
       "archivo": "src/locales/es/billing.json",
       "linea": 17
     },
     {
-      "ruta": "Problema: razones con oferta (pausa)",
+      "ruta": "Problema: razón «Cierre o pausa temporal» (sin oferta)",
       "archivo": "src/locales/es/billing.json",
       "linea": 21
     },
@@ -364,52 +370,52 @@
     {
       "ruta": "Problema: se desactivan (no se borran)",
       "archivo": "avoqado-server/src/services/dashboard/seatReconciliation.service.ts",
-      "linea": 297
+      "linea": 519
     },
     {
       "ruta": "Problema: al volver a un plan de pago nadie vuelve solo (la dueña usa «Volver a activarlas»)",
       "archivo": "avoqado-server/src/services/stripe.webhook.service.ts",
-      "linea": 382
+      "linea": 411
     },
     {
       "ruta": "Problema: cortesía sin botones",
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 56
+      "linea": 259
     },
     {
       "ruta": "Problema: texto cortesía",
       "archivo": "src/locales/es/billing.json",
-      "linea": 227
+      "linea": 250
     },
     {
       "ruta": "Problema: fundador sin botones",
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 175
+      "linea": 227
     },
     {
       "ruta": "Problema: texto fundador",
       "archivo": "src/locales/es/billing.json",
-      "linea": 229
+      "linea": 252
     },
     {
       "ruta": "Problema: error en rojo con el texto del servidor",
       "archivo": "src/pages/Settings/Billing/plan/usePlanOperations.ts",
-      "linea": 51
+      "linea": 57
     },
     {
       "ruta": "Problema: bajar a Gratis no lleva llave de idempotencia",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 418
+      "linea": 516
     },
     {
       "ruta": "Problema: si Stripe no contesta, Plan sale con datos incompletos",
       "archivo": "avoqado-server/src/services/dashboard/planState.service.ts",
-      "linea": 311
+      "linea": 687
     },
     {
       "ruta": "Problema: reanudar también avisa con el texto del servidor",
       "archivo": "src/pages/Settings/Billing/plan/usePlanOperations.ts",
-      "linea": 109
+      "linea": 128
     },
     {
       "ruta": "Problema: volver a activarlas en Equipo (aviso)",
@@ -484,12 +490,22 @@
     {
       "ruta": "Problema: vuelven hasta 20 por toque (el aviso trae 20 y el botón manda esas)",
       "archivo": "avoqado-server/src/services/dashboard/seatReconciliation.service.ts",
-      "linea": 385
+      "linea": 621
     },
     {
       "ruta": "Problema: si tenías más de 20, tocas otra vez",
       "archivo": "src/pages/Team/components/SeatCapSuspendedNotice.tsx",
       "linea": 217
+    },
+    {
+      "ruta": "Problema: con un cobro pendiente se paga en «Actualizar método de pago»",
+      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
+      "linea": 278
+    },
+    {
+      "ruta": "Problema: el botón se llama «Actualizar método de pago»",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 415
     }
   ],
   "aparato": {

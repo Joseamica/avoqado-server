@@ -112,3 +112,53 @@ export const liberarCancelacionSchema = z.object({
   ),
   query: z.any().optional(),
 })
+
+/** Permisos 4e-3 (hz:1c2e2347:D7): el PIN del gerente atado a la operación. `null` o ausente = no lo mandó. */
+export const autorizacionOpcional = z
+  .string({ invalid_type_error: 'Autorización inválida' })
+  .uuid('Autorización inválida')
+  .nullish()
+  .transform(v => v ?? undefined)
+
+/** Permisos 4e-3 (hz:1c2e2347:D7): con PIN, la llave de la operación va dentro de la llave del PIN: 8–64, sin dos puntos. */
+const LLAVE_CON_PIN = /^[A-Za-z0-9_-]{8,64}$/
+const llaveSinDosPuntosConPin = (b: { operationKey: string; autorizacion?: string }, ctx: z.RefinementCtx) => {
+  if (b.autorizacion && !LLAVE_CON_PIN.test(b.operationKey))
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['operationKey'], message: 'Clave de operación inválida' })
+}
+
+/**
+ * Permisos 4e-3: cancelar la venta de tarjetas o mostrar sus códigos (`{ operationKey, autorizacion? }`). Sin `autorizacion`, igual que
+ * `operationKeyOnOrderSchema`.
+ */
+export const operationKeyOnOrderConAutorizacionSchema = z.object({
+  params: ordenParams,
+  body: z
+    .object({ operationKey, autorizacion: autorizacionOpcional }, { required_error: 'Falta la llave de la operación' })
+    .superRefine(llaveSinDosPuntosConPin),
+  query: z.any().optional(),
+})
+
+/**
+ * Permisos 4e-3: liberar la cancelación con el PIN. `cancelacionDesde` = el instante de la cancelación que el gerente vio al
+ * autorizar (si cambió, el PIN ya no sirve).
+ */
+export const liberarCancelacionConAutorizacionSchema = z.object({
+  params: ordenParams,
+  body: z
+    .object(
+      {
+        operationKey,
+        confirmacionNoDevuelto: z.literal(true, { errorMap: () => ({ message: MENSAJE_CONFIRMAR_NO_DEVUELTO }) }),
+        autorizacion: autorizacionOpcional,
+        cancelacionDesde: z
+          .string({ invalid_type_error: 'Fecha de la cancelación inválida' })
+          .datetime({ offset: true, message: 'Fecha de la cancelación inválida' })
+          .nullish()
+          .transform(v => v ?? undefined),
+      },
+      { required_error: 'Falta la llave de la operación' },
+    )
+    .superRefine(llaveSinDosPuntosConPin),
+  query: z.any().optional(),
+})
