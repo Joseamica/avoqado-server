@@ -105,7 +105,11 @@ export const impresoraObservadaSchema = z.object({
 export const kitchenPendingSchema = z.object({
   body: z.object({
     deviceId: z.string().min(1, 'El dispositivo es requerido').max(128, 'Máximo 128 caracteres'),
-    rev: z.number({ message: 'Revisión inválida' }).int('La revisión debe ser un entero').positive('La revisión debe ser mayor a 0'),
+    rev: z
+      .number({ message: 'Revisión inválida' })
+      .int('La revisión debe ser un entero')
+      .positive('La revisión debe ser mayor a 0')
+      .max(Number.MAX_SAFE_INTEGER, 'Revisión inválida'),
     stations: z
       .array(
         z.object({

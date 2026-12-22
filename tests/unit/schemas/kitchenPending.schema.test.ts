@@ -28,6 +28,7 @@ describe('kitchenPendingSchema', () => {
     expect(leer(lista(21, 1, 1)).success).toBe(false)
     expect(leer(lista(1, 21, 1)).success).toBe(false)
     expect(leer(lista(1, 1, 31)).success).toBe(false)
+    expect(leer({ ...lista(1, 1, 1), rev: 1e300 }).success).toBe(false) // no cabe en BigInt: era un 500
   })
 
   it('un campo de más de una app futura se ignora, no tira la lista', () => {
