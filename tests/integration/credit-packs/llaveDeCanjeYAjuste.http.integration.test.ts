@@ -1,0 +1,259 @@
+/**
+ * hz:16b4e757:D3, contra Postgres REAL y por las RUTAS reales (app + token firmado).
+ *
+ * Si se pierde la respuesta de «Canjear» (POS y panel) o de «Ajustar» (panel), la app repite con la MISMA `Idempotency-Key` y el
+ * SERVIDOR contesta el movimiento que ya hizo: uno solo. La llave vive en la fila del movimiento, así que vale sin importar quién
+ * repite, cuánto después ni que el primero haya agotado el paquete. Otra llave es otro canje, y sin llave va como siempre (apps viejas).
+ */
+import { randomUUID } from 'crypto'
+import type { Server } from 'http'
+import { Prisma } from '@prisma/client'
+import jwt from 'jsonwebtoken'
+import request from 'supertest'
+
+jest.setTimeout(60000)
+
+import app from '@/app'
+import { unaSolaVez } from '@/services/credits/llaveDelMovimiento'
+import { redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
+import prisma from '@/utils/prismaClient'
+
+const RUN = `${Date.now()}-${process.pid}`
+let server: Server
+let orgId: string
+let venueId: string
+let cocinaId: string
+let gerenteId: string
+let gerenteSv: string
+let clientaId: string
+let yogaId: string
+let packId: string
+
+beforeAll(async () => {
+  const url = new URL(process.env.TEST_DATABASE_URL ?? '')
+  expect(['localhost', '127.0.0.1']).toContain(url.hostname)
+  expect(url.pathname).toMatch(/^\/avoqado_[a-z0-9_]+_test_/)
+  orgId = (
+    await prisma.organization.create({ data: { name: `D3 canje ${RUN}`, email: `d3-canje-${RUN}@example.test`, phone: '5550000000' } })
+  ).id
+  venueId = (
+    await prisma.venue.create({
+      data: {
+        name: `D3 canje ${RUN}`,
+        slug: `d3-canje-${RUN}`,
+        organizationId: orgId,
+        address: 'X',
+        city: 'X',
+        state: 'X',
+        country: 'MX',
+        zipCode: '00000',
+        timezone: 'America/Mexico_City',
+      },
+    })
+  ).id
+  await prisma.venueSettings.create({ data: { venueId, managerPinOverrideEnabled: true } })
+  const persona = async (role: 'KITCHEN' | 'MANAGER') => {
+    const s = await prisma.staff.create({
+      data: {
+        email: `${role.toLowerCase()}-canje-${RUN}@example.test`,
+        firstName: role,
+        lastName: 'D3',
+        organizations: { create: { organizationId: orgId, role: 'MEMBER', isPrimary: true, isActive: true } },
+        venues: { create: { venueId, role, active: true } },
+      },
+      include: { venues: true },
+    })
+    return { id: s.id, sv: s.venues[0].id }
+  }
+  cocinaId = (await persona('KITCHEN')).id
+  const gerente = await persona('MANAGER')
+  gerenteId = gerente.id
+  gerenteSv = gerente.sv
+  const categoria = await prisma.menuCategory.create({ data: { venueId, name: 'Clases', slug: `clases-canje-${RUN}` } })
+  yogaId = (
+    await prisma.product.create({
+      data: { venueId, sku: `CJ-yoga-${RUN}`, name: 'Yoga', type: 'CLASS', categoryId: categoria.id, price: new Prisma.Decimal(200) },
+    })
+  ).id
+  packId = (
+    await prisma.creditPack.create({
+      data: {
+        venueId,
+        name: '10 clases',
+        price: new Prisma.Decimal(2000),
+        validityDays: 30,
+        items: { create: [{ productId: yogaId, quantity: 10 }] },
+      },
+    })
+  ).id
+  clientaId = (await prisma.customer.create({ data: { venueId, firstName: 'Ana' } })).id
+  server = app.listen(0, '127.0.0.1')
+  await new Promise<void>(listo => server.once('listening', () => listo()))
+})
+
+afterAll(async () => {
+  if (server) await new Promise<void>(listo => server.close(() => listo()))
+  if (!venueId || !orgId) return
+  const step = (fn: () => Promise<unknown>) => fn().catch(() => undefined)
+  await step(() => prisma.permissionOverride.deleteMany({ where: { venueId } }))
+  await step(() => prisma.creditTransaction.deleteMany({ where: { venueId } }))
+  await step(() => prisma.creditItemBalance.deleteMany({ where: { creditPackPurchase: { venueId } } }))
+  await step(() => prisma.creditPackPurchase.deleteMany({ where: { venueId } }))
+  await step(() => prisma.creditPackItem.deleteMany({ where: { creditPack: { venueId } } }))
+  await step(() => prisma.creditPack.deleteMany({ where: { venueId } }))
+  await step(() => prisma.product.deleteMany({ where: { venueId } }))
+  await step(() => prisma.menuCategory.deleteMany({ where: { venueId } }))
+  await step(() => prisma.activityLog.deleteMany({ where: { venueId } }))
+  await step(() => prisma.customer.deleteMany({ where: { venueId } }))
+  await step(() => prisma.venueSettings.deleteMany({ where: { venueId } }))
+  await step(() => prisma.staffVenue.deleteMany({ where: { venueId } }))
+  await step(() => prisma.venue.deleteMany({ where: { id: venueId } }))
+  await step(() => prisma.staffOrganization.deleteMany({ where: { organizationId: orgId } }))
+  await step(() => prisma.staff.deleteMany({ where: { email: { endsWith: `-canje-${RUN}@example.test` } } }))
+  await step(() => prisma.organization.deleteMany({ where: { id: orgId } }))
+})
+
+/** El PIN del gerente, ya tecleado: un token de un uso. */
+async function pin() {
+  const token = randomUUID()
+  await prisma.permissionOverride.create({
+    data: { venueId, token, permission: 'creditPacks:redeem', authorizedById: gerenteSv, expiresAt: new Date(Date.now() + 60_000) },
+  })
+  return token
+}
+
+const saldoNuevo = async (quedan: number) =>
+  (
+    await prisma.creditPackPurchase.create({
+      data: {
+        venueId,
+        customerId: clientaId,
+        creditPackId: packId,
+        amountPaid: new Prisma.Decimal(2000),
+        expiresAt: new Date(Date.now() + 30 * 86_400_000),
+        itemBalances: { create: [{ productId: yogaId, originalQuantity: 10, remainingQuantity: quedan }] },
+      },
+      select: { itemBalances: { select: { id: true } } },
+    })
+  ).itemBalances[0].id
+
+const quedan = async (id: string) => (await prisma.creditItemBalance.findUniqueOrThrow({ where: { id } })).remainingQuantity
+const movimientos = (id: string) => prisma.creditTransaction.count({ where: { creditItemBalanceId: id } })
+
+type Opciones = { llave?: string; token?: string; quien?: 'KITCHEN' | 'MANAGER' }
+
+function mandar(ruta: string, cuerpo: object, { llave, token, quien = 'MANAGER' }: Opciones = {}) {
+  const sesion = jwt.sign(
+    { sub: quien === 'MANAGER' ? gerenteId : cocinaId, orgId, venueId, role: quien, origen: 'POS' },
+    process.env.ACCESS_TOKEN_SECRET as string,
+    { expiresIn: '15m' },
+  )
+  let r = request(server).post(`/api/v1${ruta}`).set('Authorization', `Bearer ${sesion}`)
+  if (llave) r = r.set('Idempotency-Key', llave)
+  if (token) r = r.set('X-Permission-Override', token)
+  return r.send(cuerpo)
+}
+
+const enElPos = (id: string) => `/mobile/venues/${venueId}/credit-balances/${id}/redeem`
+const enElPanel = (id: string, accion: 'redeem' | 'adjust') => `/dashboard/venues/${venueId}/credit-packs/balances/${id}/${accion}`
+
+describe.each([
+  ['«Canjear» del POS', (id: string) => enElPos(id), {}, -1],
+  ['«Redimir» del panel', (id: string) => enElPanel(id, 'redeem'), { quantity: 1 }, -1],
+  ['«Ajustar» del panel, sumando', (id: string) => enElPanel(id, 'adjust'), { quantity: 2, reason: 'Cortesía' }, 2],
+  ['«Ajustar» del panel, restando', (id: string) => enElPanel(id, 'adjust'), { quantity: -1, reason: 'Corrección' }, -1],
+])('%s con llave', (_nombre, ruta, cuerpo, cambio) => {
+  it('repetir tras perder la respuesta contesta lo mismo y no lo aplica otra vez', async () => {
+    const id = await saldoNuevo(5)
+    const llave = randomUUID()
+    const primera = await mandar(ruta(id), cuerpo, { llave })
+    expect(primera.status).toBe(200)
+
+    const repetida = await mandar(ruta(id), cuerpo, { llave })
+    expect(repetida.status).toBe(200)
+    expect(repetida.body).toEqual(primera.body)
+    expect(await quedan(id)).toBe(5 + cambio)
+    expect(await movimientos(id)).toBe(1)
+  })
+
+  it('cinco a la vez con la misma llave, sobre el último crédito: un movimiento y las cinco dicen que sí', async () => {
+    const id = await saldoNuevo(1)
+    const llave = randomUUID()
+    const respuestas = await Promise.all(Array.from({ length: 5 }, () => mandar(ruta(id), cuerpo, { llave })))
+    expect(respuestas.map(r => r.status)).toEqual([200, 200, 200, 200, 200])
+    for (const r of respuestas) expect(r.body).toEqual(respuestas[0].body)
+    expect(await quedan(id)).toBe(1 + cambio)
+    expect(await movimientos(id)).toBe(1)
+  })
+
+  it('otra llave es otro movimiento, y sin llave va como siempre', async () => {
+    const id = await saldoNuevo(5)
+    for (const llave of [randomUUID(), randomUUID(), undefined]) {
+      expect((await mandar(ruta(id), cuerpo, { llave })).status).toBe(200)
+    }
+    expect(await movimientos(id)).toBe(3)
+    expect(await quedan(id)).toBe(5 + 3 * cambio)
+  })
+
+  it('un «no» no gasta la llave: cuando ya se puede, la misma llave sí lo aplica', async () => {
+    const id = await saldoNuevo(5)
+    const compra = { itemBalances: { some: { id } } }
+    await prisma.creditPackPurchase.updateMany({ where: compra, data: { status: 'REFUNDED' } })
+    const llave = randomUUID()
+    expect([400, 409]).toContain((await mandar(ruta(id), cuerpo, { llave })).status)
+    expect(await movimientos(id)).toBe(0)
+    await prisma.creditPackPurchase.updateMany({ where: compra, data: { status: 'ACTIVE' } })
+    expect((await mandar(ruta(id), cuerpo, { llave })).status).toBe(200)
+    expect(await movimientos(id)).toBe(1)
+  })
+
+  it('la misma llave sobre OTRO saldo no contesta lo ajeno: 409 y nada se mueve', async () => {
+    const [uno, otro] = [await saldoNuevo(5), await saldoNuevo(5)]
+    const llave = randomUUID()
+    expect((await mandar(ruta(uno), cuerpo, { llave })).status).toBe(200)
+    expect((await mandar(ruta(otro), cuerpo, { llave })).status).toBe(409)
+    expect(await quedan(otro)).toBe(5)
+  })
+
+  it('una llave vacía o larguísima se rechaza sin mover nada', async () => {
+    const id = await saldoNuevo(5)
+    expect((await mandar(ruta(id), cuerpo, { llave: 'x'.repeat(65) })).status).toBe(400)
+    expect(await movimientos(id)).toBe(0)
+  })
+})
+
+describe('Lo que la llave en la fila cierra', () => {
+  it('quien repite puede ser otra persona (cambió la sesión a media petición): contesta el mismo movimiento', async () => {
+    const id = await saldoNuevo(5)
+    const llave = randomUUID()
+    const deCocina = await mandar(enElPos(id), {}, { llave, quien: 'KITCHEN', token: await pin() })
+    expect(deCocina.status).toBe(200)
+    const deGerente = await mandar(enElPos(id), {}, { llave })
+    expect(deGerente.status).toBe(200)
+    expect(deGerente.body).toEqual(deCocina.body)
+    expect(await quedan(id)).toBe(4)
+  })
+
+  it('con el PIN ya gastado, repetir pide otro PIN y aun así no descuenta otra vez', async () => {
+    const id = await saldoNuevo(5)
+    const llave = randomUUID()
+    expect((await mandar(enElPos(id), {}, { llave, quien: 'KITCHEN', token: await pin() })).status).toBe(200)
+    expect((await mandar(enElPos(id), {}, { llave, quien: 'KITCHEN' })).status).toBe(403)
+    expect((await mandar(enElPos(id), {}, { llave, quien: 'KITCHEN', token: await pin() })).status).toBe(200)
+    expect(await quedan(id)).toBe(4)
+    expect(await movimientos(id)).toBe(1)
+  })
+
+  it('la base guardó pero su confirmación se perdió: se contesta lo guardado, no un error', async () => {
+    const id = await saldoNuevo(5)
+    const llave = randomUUID()
+    const pedido = { venueId, creditItemBalanceId: id, type: 'REDEEM' as const, quantity: -1 }
+    const hecho = await unaSolaVez(pedido, llave, async () => {
+      await redeemItemManually(venueId, id, gerenteSv, undefined, llave)
+      throw new Error('Connection terminated unexpectedly')
+    })
+    expect(hecho.idempotencyKey).toBe(llave)
+    expect(await quedan(id)).toBe(4)
+    expect(await movimientos(id)).toBe(1)
+  })
+})
