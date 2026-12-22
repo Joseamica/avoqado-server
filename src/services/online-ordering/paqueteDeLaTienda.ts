@@ -134,7 +134,8 @@ export async function paquetesVendiblesEnTienda(
 
 /**
  * `packVersion`: la huella corta de lo que la clienta compra (precio, moneda, vigencia, renglones: producto, cantidad e Ilimitado, y
- * «desde la primera clase» si lo trae). El nombre y los datos fiscales no entran. Sale de la foto, así que la que se compara al pedir es la de la foto que guarda el folio.
+ * «desde la primera clase» si lo trae). Las otras clases de un renglón (hz:cf6cbc51:D5) cuentan, su orden no. El nombre y los datos
+ * fiscales no entran. Sale de la foto, así que la que se compara al pedir es la de la foto que guarda el folio.
  */
 export const versionDelPaquete = (foto: CreditPackSnapshot): string =>
   createHash('sha256')
@@ -143,8 +144,10 @@ export const versionDelPaquete = (foto: CreditPackSnapshot): string =>
         foto.price,
         foto.currency,
         foto.validityDays,
-        // Un producto va una sola vez por foto: con él basta para ordenar.
-        foto.items.map(i => [i.productId, i.quantity, i.unlimited === true] as const).sort(([a], [b]) => (a < b ? -1 : 1)),
+        // Un producto va una sola vez por foto: con él basta para ordenar. Sin otras clases, el renglón de siempre.
+        foto.items
+          .map(i => [i.productId, i.quantity, i.unlimited === true, ...(i.alsoProductIds ? [[...i.alsoProductIds].sort()] : [])] as const)
+          .sort(([a], [b]) => (a < b ? -1 : 1)),
         // hz:79185340:D6: «desde la primera clase» es otra cosa que se compra; sin él, la versión de siempre.
         ...(foto.validityStartsOnFirstClass ? [true] : []),
       ]),

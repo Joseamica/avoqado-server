@@ -31,7 +31,8 @@ export type CreditPackSnapshot = {
   validityDays: number | null
   /** `unlimited` (D679): sólo en un renglón Ilimitado. Una foto vieja sin el campo es lo que se vendió entonces: normal.
    *  `satProductKey`, `satUnitKey`, `ivaTratamiento` (D18): la factura del producto al venderse, sólo en la foto de la tienda en
-   *  línea. Una foto sin ellos (vieja, o de la caja del POS) es válida. */
+   *  línea. Una foto sin ellos (vieja, o de la caja del POS) es válida.
+   *  `alsoProductIds` (hz:cf6cbc51:D5): las otras clases para las que sirve el renglón, ordenadas; sin otras, no va la llave. */
   items: {
     productId: string
     quantity: number
@@ -39,6 +40,7 @@ export type CreditPackSnapshot = {
     satProductKey?: string | null
     satUnitKey?: string | null
     ivaTratamiento?: IvaTratamiento
+    alsoProductIds?: string[]
   }[]
   /** hz:79185340:D6: «Contar los días desde la primera clase reservada», sólo si estaba prendido (y con días). Sin la llave, normal:
    *  así la foto, su firma y la versión de la tienda de un paquete normal salen byte por byte como antes. */
@@ -62,10 +64,14 @@ export const CreditPackSnapshotSchema: z.ZodType<CreditPackSnapshot> = z
           satProductKey: z.string().nullable().optional(),
           satUnitKey: z.string().nullable().optional(),
           ivaTratamiento: z.nativeEnum(IvaTratamiento).optional(),
+          alsoProductIds: z.array(z.string().min(1)).min(1).optional(),
         }),
       )
       .min(1, 'La foto del paquete no trae productos')
-      .refine(items => new Set(items.map(i => i.productId)).size === items.length, 'Producto repetido en la foto del paquete'),
+      .refine(items => {
+        const clases = items.flatMap(i => [i.productId, ...(i.alsoProductIds ?? [])])
+        return new Set(clases).size === clases.length
+      }, 'Producto repetido en la foto del paquete'),
     validityStartsOnFirstClass: z.literal(true).optional(),
   })
   .refine(foto => !foto.validityStartsOnFirstClass || foto.validityDays != null, 'Desde la primera clase necesita días de vigencia.')
@@ -101,6 +107,7 @@ export function buildCreditPackSnapshot(pack: {
       ...(i.satProductKey !== undefined ? { satProductKey: i.satProductKey } : {}),
       ...(i.satUnitKey !== undefined ? { satUnitKey: i.satUnitKey } : {}),
       ...(i.ivaTratamiento !== undefined ? { ivaTratamiento: i.ivaTratamiento } : {}),
+      ...(i.alsoProductIds?.length ? { alsoProductIds: [...i.alsoProductIds].sort() } : {}),
     })),
     // hz:79185340:D6: al final y sólo prendido (con días): un paquete normal sale idéntico a antes.
     ...(pack.validityStartsOnFirstClass && pack.validityDays ? { validityStartsOnFirstClass: true as const } : {}),
