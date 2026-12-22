@@ -791,8 +791,8 @@ describe('El asistente (`redeem_credit`, con el catálogo real)', () => {
     expect(await movimientos(id)).toBe(1)
   })
 
-  // Codex código r10 #5: «Yoga» también encuentra «Yoga prenatal», y la vista previa contaba lo de ése si fue lo último.
-  it('con dos servicios parecidos agotados, dice quién usó el que se pide', async () => {
+  // Codex código r10 #5 y r11 #1: «Yoga» también encuentra «Yoga prenatal». Si la clienta tiene o tuvo uno que se llama justo así, es ése.
+  it('con dos servicios parecidos, va el que se pide: ni ofrece el otro ni cuenta quién usó el otro', async () => {
     const customerId = await clienta('Ximena')
     const prenatal = await prisma.product.create({
       data: {
@@ -810,15 +810,23 @@ describe('El asistente (`redeem_credit`, con el catálogo real)', () => {
         customerId,
         creditPackId: packId,
         amountPaid: new Prisma.Decimal(200),
+        expiresAt: new Date(Date.now() + 5 * 86_400_000), // vence antes que el de Yoga: sin la regla, sería el elegido
         itemBalances: { create: [{ productId: prenatal.id, originalQuantity: 1, remainingQuantity: 1 }] },
       },
       include: { itemBalances: true },
     })
-    for (const id of [await saldoNuevo(1, customerId), suyo.itemBalances[0].id])
+    const elPrenatal = suyo.itemBalances[0].id
+    const usar = async (id: string) =>
       expect((await mandar(enElPos(id), { lastSeenTransactionId: null }, { llave: randomUUID() })).status).toBe(200)
-    expect((await llamar('Ximena', { product: 'yoga' })).error).toMatch(
-      /ya descontó 1 de Yoga a las .* Ximena no tiene créditos disponibles de "yoga"\.$/,
-    )
+
+    expect((await llamar('Ximena', { product: 'yoga' })).resolvedBalanceId).toBe(elPrenatal) // sólo tiene ése
+    const deYoga = await saldoNuevo(1, customerId)
+    expect((await llamar('Ximena', { product: 'yoga' })).resolvedBalanceId).toBe(deYoga)
+    await usar(deYoga)
+    const yaNoTiene = /ya descontó 1 de Yoga a las .* Ximena no tiene créditos disponibles de "yoga"\.$/
+    expect((await llamar('Ximena', { product: 'yoga' })).error).toMatch(yaNoTiene) // le queda el prenatal: no se lo ofrece
+    await usar(elPrenatal)
+    expect((await llamar('Ximena', { product: 'yoga' })).error).toMatch(yaNoTiene)
     expect((await llamar('Ximena', { product: 'prenatal' })).error).toMatch(/ya descontó 1 de Yoga prenatal a las /)
   })
 

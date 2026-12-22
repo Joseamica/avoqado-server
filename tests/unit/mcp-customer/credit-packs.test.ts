@@ -48,7 +48,7 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     customer: { findMany: (...a: unknown[]) => mockCustomerFindMany(...(a as [])) },
-    creditItemBalance: { findMany: (...a: unknown[]) => mockBalanceFindMany(...(a as [])) },
+    creditItemBalance: { findMany: (...a: unknown[]) => mockBalanceFindMany(...(a as [])), findFirst: async () => null },
     staffVenue: { findFirst: (...a: unknown[]) => mockStaffVenueFindFirst(...(a as [])) },
     venue: { findUnique: (...a: unknown[]) => mockVenueFindUnique(...(a as [])) },
     creditPack: { findMany: (...a: unknown[]) => mockPackFindMany(...(a as [])) },
@@ -56,7 +56,6 @@ jest.mock('@/utils/prismaClient', () => ({
     creditTransaction: {
       findFirst: (...a: unknown[]) => mockUltimoCanje(...(a as [])),
       findUnique: (...a: unknown[]) => mockCanjeGuardado(...(a as [])),
-      findMany: async () => [],
     },
   },
 }))

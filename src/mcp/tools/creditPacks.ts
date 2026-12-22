@@ -266,7 +266,16 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       // Al confirmar, SÓLO el paquete que se vio: volver a elegir descontaría de otro si el primero cambió mientras tanto. Y tenga lo que tenga:
       // por qué ya no se puede lo dice el servicio, que antes pregunta si no es el mismo canje (Codex código r8 #4).
       const elVisto = confirm ? resolvedBalanceId : undefined
-      const delServicio = product ? { product: { name: { contains: product, mode: 'insensitive' as const } } } : {}
+      // «Yoga» también encuentra «Yoga prenatal»: si la clienta tiene o tuvo uno que se llama justo así, es ése (Codex código r11 #1).
+      const justoAsi = { product: { name: { equals: product, mode: 'insensitive' as const } } }
+      const loHaTenido =
+        product &&
+        !elVisto &&
+        (await prisma.creditItemBalance.findFirst({
+          where: { creditPackPurchase: { venueId, customerId: c.id }, ...justoAsi },
+          select: { id: true },
+        }))
+      const delServicio = !product ? {} : loHaTenido ? justoAsi : { product: { name: { contains: product, mode: 'insensitive' as const } } }
       const balances = await prisma.creditItemBalance.findMany({
         where: {
           ...(elVisto ? { id: elVisto } : { remainingQuantity: { gt: 0 } }),
@@ -300,14 +309,11 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       if (balances.length === 0) {
         if (elVisto) return text({ ok: false, error: 'No encontré el paquete que se vio. Pide otra vista previa.' })
         // El último pudo usarse hace rato, con la respuesta perdida: quién y a qué hora se dice antes de «no tiene» (Codex código r9 #4).
-        const usados = await prisma.creditTransaction.findMany({
+        const usado = await prisma.creditTransaction.findFirst({
           where: { venueId, customerId: c.id, creditItemBalance: delServicio, ...aManoHaceRato(-1) },
           orderBy: { createdAt: 'desc' },
-          take: 20,
           select: { creditItemBalance: { select: { id: true, productId: true, unlimited: true, product: { select: { name: true } } } } },
         })
-        // «Yoga» también encuentra «Yoga prenatal»: primero el que se llama justo así (Codex código r10 #5).
-        const usado = usados.find(u => u.creditItemBalance.product?.name.toLowerCase() === product?.toLowerCase()) ?? usados[0]
         const yaUsado =
           usado && (await ultimoAMano(prisma, { ...usado.creditItemBalance, creditPackPurchase: { venueId, customerId: c.id } }, -1))
         return text({
