@@ -1056,6 +1056,7 @@ describe('(ola r10, A2) la factura pagada sin cubrir: una sola regla', () => {
     const c = await compraDeBasico(venueId, o)
     cobradaHaceDosHoras(c.invoiceId)
     const contrato = await aprovisionar(venueId, c.purchaseId)
+    expect((await venue(venueId)).conContratosNuevos).toBe(!o.clasica) // La marca la pone el aprovisionador, y sólo con un plan nuevo.
     const entregar = () => reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)
     await expect(entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
     const cargo = payments.get(c.invoiceId)![0].payment.charge

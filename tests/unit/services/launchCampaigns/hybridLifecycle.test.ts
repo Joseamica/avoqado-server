@@ -418,6 +418,32 @@ describe('(B4 P6) refund.failed: una devolución que no se completó', () => {
     deliver.mockImplementation(anota('conciliar', { status: 'ACTIVE' }))
   })
 
+  // La marca la pone quien escribe el contrato, en su misma transacción: sin ella no hay plan nuevo y el aviso se contesta como en develop.
+  // Sin `payment_intent`, de no mirarla primero leería Stripe las tres veces.
+  it.each([
+    ['un plan clásico (sin compra)', null],
+    ['la primera compra de todas, sin su contrato todavía (techo aceptado)', compra()],
+  ])('sin ningún negocio con la marca, la de %s: `false` sin leer Stripe, sin caso y sin escribir', async (_caso, encontrada) => {
+    prismaMock.venue.findFirst.mockResolvedValue(null)
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(encontrada)
+    const respuesta = await handleHybridStripeEvent(fallida({ payment_intent: null }))
+    const [cobro, pagos, factura] = [chargeRetrieve, invoicePayments, retrieveInvoice].map(lectura => lectura.mock.calls.length)
+    expect({ respuesta, cobro, pagos, factura, pasos }).toEqual({ respuesta: false, cobro: 0, pagos: 0, factura: 0, pasos: [] })
+    expect(prismaMock.venue.findFirst).toHaveBeenCalledWith({ where: { conContratosNuevos: true }, select: { id: true } })
+  })
+
+  it.each(['charge.refunded', 'charge.dispute.created', 'charge.dispute.closed'])(
+    '(REGRESIÓN) %s de una campaña sin ningún negocio con la marca: ni la lee, y concilia como en develop',
+    async type => {
+      prismaMock.venue.findFirst.mockResolvedValue(null)
+      prismaMock.hybridPurchase.findUnique.mockResolvedValue(CAMPANA)
+      const object = type === 'charge.refunded' ? { id: 'ch' } : { charge: 'ch' }
+      await expect(handleHybridStripeEvent({ type, data: { object } } as any)).resolves.toBe(true)
+      expect(prismaMock.venue.findFirst).not.toHaveBeenCalled()
+      expect(pasos).toEqual(['revisar', 'conciliar'])
+    },
+  )
+
   it.each<[string, Record<string, unknown>, string[]]>([
     ['sin `charge`, por su pago', { charge: null }, []],
     ['sin `payment_intent`, por su cobro', { payment_intent: null }, ['ch']],
@@ -460,6 +486,7 @@ describe('(B4 P6) refund.failed: una devolución que no se completó', () => {
   ])('de %s: `false`, sin caso, sin revisar otras compras y sin conciliar', async (_caso, encontrada) => {
     prismaMock.hybridPurchase.findUnique.mockResolvedValue(encontrada)
     await expect(handleHybridStripeEvent(fallida())).resolves.toBe(false)
+    expect(retrieveInvoice).toHaveBeenCalledTimes(1) // Con la marca sí llegó a su factura: la descarta su compra, no la marca.
     expect(pasos).toEqual([])
   })
 

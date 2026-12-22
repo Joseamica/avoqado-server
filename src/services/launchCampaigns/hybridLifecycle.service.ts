@@ -248,6 +248,9 @@ async function queueCustomerFundingReview(invoice: Stripe.Invoice) {
 export async function handleHybridStripeEvent(event: Stripe.Event): Promise<boolean> {
   // B4 P6: una devolución que no se completó llega a su compra por el mismo camino, desde su pago o su cobro (nunca desde su `re_…`).
   const devolucion = event.type === 'refund.failed' ? event.data.object : null
+  // Sin ningún negocio con la marca (la misma del lote) no hay plan nuevo que revisar: `false` como en develop, sin leer Stripe.
+  // Techo aceptado (extremadamente raro): si la primera compra de todas se devuelve sin contrato aún y esa devolución falla, no abre caso.
+  if (devolucion && !(await prisma.venue.findFirst({ where: { conContratosNuevos: true }, select: { id: true } }))) return false
   if (devolucion || event.type === 'charge.refunded' || event.type.startsWith('charge.dispute.')) {
     const chargeId =
       event.type === 'charge.refunded'
