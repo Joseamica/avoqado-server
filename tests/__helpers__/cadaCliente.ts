@@ -9,7 +9,8 @@ type Cliente = Prisma.TransactionClient
  */
 export function enCadaCliente(preparar: (db: Cliente) => void): jest.SpyInstance {
   // Llamado dos veces se suman: `spyOn` regresa el mismo espía, y ligarlo a sí mismo lo haría llamarse sin fin.
-  const anterior = jest.isMockFunction(prisma.$transaction) ? prisma.$transaction.getMockImplementation() : undefined
+  const abrir: unknown = prisma.$transaction
+  const anterior = jest.isMockFunction(abrir) ? abrir.getMockImplementation() : undefined
   const deVerdad = (anterior ?? prisma.$transaction.bind(prisma)) as (...a: unknown[]) => Promise<unknown>
   preparar(prisma)
   return jest.spyOn(prisma, '$transaction').mockImplementation(((trabajo: unknown, o?: unknown) =>
