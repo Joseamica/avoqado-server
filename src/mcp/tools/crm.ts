@@ -130,7 +130,7 @@ const ESTADO_TEXTO: Record<Estado, string> = {
 }
 const usaTexto = (value: string) => USA_TEXTO[value as Usa] ?? value
 /** C1b: what the client leaves Avoqado, said in words (the plan only: the monthly amount is known only to Stripe). */
-function ingresoTexto(ingreso: FilaDeClientes['ingreso'] | undefined): string | null {
+function ingresoTexto(ingreso: FilaDeClientes['ingreso'] | undefined, nivel: Nivel): string | null {
   if (!ingreso) return null
   const mensualidad = ingreso.mensualidad
     ? `Mensualidad (${ingreso.mensualidadNombre ?? NIVEL_TEXTO[ingreso.mensualidad as Nivel] ?? NIVEL_TEXTO.OTRO})`
@@ -143,7 +143,8 @@ function ingresoTexto(ingreso: FilaDeClientes['ingreso'] | undefined): string | 
     case 'TRANSACCIONES':
       return 'Transacciones con tarjeta por Avoqado'
     default:
-      return 'Sin ingreso (ni plan pagado ni tarjeta por Avoqado en 30 días)'
+      // Sin saber su plan no se afirma que no paga: pudo contratar hace un minuto.
+      return nivel === 'POR_CONFIRMAR' ? 'Ingreso por confirmar' : 'Sin ingreso (ni plan pagado ni tarjeta por Avoqado en 30 días)'
   }
 }
 const OPORTUNIDAD_TEXTO: Record<string, string> = {
@@ -172,7 +173,7 @@ function cliente(row: FilaDeClientes) {
     dueno: row.cuenta ? (row.cuenta.owner?.name ?? 'Sin dueño') : row.cuentaAjena ? 'De otra persona' : 'Sin cuenta en el CRM',
     motivo: alta?.motivo ?? null,
     perdido: alta?.perdido ?? false,
-    ingreso: ingresoTexto(row.ingreso),
+    ingreso: ingresoTexto(row.ingreso, plan.nivel),
     // MXN pesos, gross and without tips, over the last 30 days. Another currency is never converted nor added: only flagged.
     transaccionesConTarjeta30Dias: row.ingreso?.transacciones30d ?? null,
     moneda: row.ingreso?.transacciones30d != null ? 'MXN' : null,

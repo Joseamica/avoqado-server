@@ -382,6 +382,7 @@ describe('CRM MCP — crm_list_clients', () => {
         con({ nivel: 'OTRO', condicion: 'POR_RENOVAR', pagoVencido: true }, mensualidad),
         con({ nivel: 'PRO', nombre: 'Pro Plus', condicion: 'PRORROGA' }, { mensualidad: 'PRO', mensualidadNombre: 'Pro Plus' }),
         con({ nivel: 'POR_CONFIRMAR', condicion: null }, { codigo: 'NINGUNO', mensualidad: null }),
+        con({ nivel: 'FREE', condicion: 'GRATIS' }, { codigo: 'NINGUNO', mensualidad: null }),
         con({ nivel: 'PREMIUM', condicion: 'PAGADO' }, { ...mensualidad, mensualidad: 'PREMIUM' }),
       ],
     })
@@ -392,7 +393,8 @@ describe('CRM MCP — crm_list_clients', () => {
       ['Básico · pagado', 'Mensualidad (Básico)'],
       ['Otro plan · en sus 3 días para renovar · pago vencido', 'Mensualidad (Otro plan)'],
       ['Pro Plus · prórroga', 'Mensualidad (Pro Plus) y transacciones con tarjeta por Avoqado'],
-      ['Plan por confirmar', 'Sin ingreso (ni plan pagado ni tarjeta por Avoqado en 30 días)'],
+      ['Plan por confirmar', 'Ingreso por confirmar'],
+      ['Gratis · gratis', 'Sin ingreso (ni plan pagado ni tarjeta por Avoqado en 30 días)'],
       ['Premium · pagado', 'Mensualidad (Premium)'],
     ])
     expect(JSON.stringify(answer)).not.toContain('undefined')

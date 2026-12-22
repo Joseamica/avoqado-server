@@ -70,8 +70,9 @@ export function planVigenteSql(now: Date, plans: readonly PaidPlan[] = ['PRO', '
 /**
  * Ruling 35: who is a client — over an Organization aliased `o`, in ONE bounded query over the tables `getPlanState`
  * reads, never `getPlanState` per row: a REAL venue that charged real money, holds a paid plan in force (`planVigenteSql`)
- * or a commercial contract in force, or paid a new plan (its foto's `yaPago`, however old the foto: a late pass never takes a client
- * out); or a CRM account a seller won. Never the sales team's own organization (ruling 14).
+ * or a commercial contract in force, or paid a new plan (its foto's `yaPago`, however old the foto: a late pass takes no client out;
+ * but one that could not read the plan leaves it false, so a client only by its new plan is out until it can be read); or a CRM
+ * account a seller won. Never the sales team's own organization (ruling 14).
  *
  * Raw SQL with correlated EXISTS (ruling 51): as Prisma relation filters inside this OR, «charged real money» became a
  * hashed subplan over every completed payment of the platform, on every page and every total. Each EXISTS here stops at

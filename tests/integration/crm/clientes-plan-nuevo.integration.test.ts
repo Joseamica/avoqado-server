@@ -54,7 +54,7 @@ const cobro = (
   cobroNivel: Foto['cobroNivel'],
   cobroNombre: string,
   cobroCents: number,
-  over: Partial<Pick<Foto, 'cobroTipo' | 'cobroEstado'>> = {},
+  over: Partial<Pick<Foto, 'cobroTipo' | 'cobroEstado' | 'cobroIntervalo'>> = {},
 ): Partial<Foto> => ({
   cobroTipo: 'SUSCRIPCION',
   cobroEstado: 'AL_DIA',
@@ -220,6 +220,15 @@ const QUINCE: Caso[] = [
     },
   },
   {
+    // Manda el plan nuevo: el Pro clásico (sin fin y sin Stripe) sigue activo debajo y no lo mete también al público de Pro.
+    nombre: '09b cortesía Premium nueva sobre un Pro clásico sin Stripe',
+    sembrar: async v => {
+      await clasico(v, 'PRO')
+      await conFoto(v, usa('PREMIUM', 'Premium', 'CORTESIA'))
+    },
+    esperado: { nivel: 'PREMIUM', condicion: 'CORTESIA', nombre: 'Premium', mensualidad: null, cliente: true, publico: ['PREMIUM'] },
+  },
+  {
     nombre: '10 prueba de Pro sin tarjeta',
     sembrar: v => conFoto(v, usa('PRO', 'Pro', 'PRUEBA_SIN_TARJETA')),
     esperado: { nivel: 'PRO', condicion: 'PRUEBA_SIN_TARJETA', nombre: 'Pro', mensualidad: null, cliente: false, publico: ['PRO'] },
@@ -235,6 +244,19 @@ const QUINCE: Caso[] = [
     esperado: {
       nivel: 'PRO',
       condicion: 'POR_RENOVAR',
+      nombre: 'Pro',
+      mensualidad: null,
+      pagoVencido: true,
+      cliente: true,
+      publico: ['PRO'],
+    },
+  },
+  {
+    nombre: '12b Pro pagado, con su cobro en revisión',
+    sembrar: v => conFoto(v, { ...PRO_PAGADO, cobroEstado: 'REVISAR' }),
+    esperado: {
+      nivel: 'PRO',
+      condicion: 'PAGADO',
       nombre: 'Pro',
       mensualidad: null,
       pagoVencido: true,
@@ -266,6 +288,15 @@ const QUINCE: Caso[] = [
       await conFoto(v, NADA)
     },
     esperado: { nivel: 'PREMIUM', condicion: 'PAGADO', mensualidad: 'PREMIUM', cliente: true, publico: ['PREMIUM'] },
+  },
+  {
+    // Su clásico se sigue cobrando, pero sin foto vigente no se sabe si manda: ni al público de Pro ni a ninguno.
+    nombre: '15b marcado, con su Pro clásico y la foto vencida',
+    sembrar: async v => {
+      await clasico(v, 'PRO', { stripeSubscriptionId: `sub_${v}` })
+      await conFoto(v, NADA, hace(16 * MINUTO))
+    },
+    esperado: { nivel: 'POR_CONFIRMAR', condicion: null, mensualidad: 'PRO', cliente: true, publico: [] },
   },
 ]
 
@@ -537,6 +568,21 @@ it('dos planes del mismo nivel: varía entre sucursales y la mensualidad es la d
   const row = viaja((await pagina()).rows.find(r => r.id === organizationId)!)
   expect(row.plan).toMatchObject({ nivel: 'PRO', condicion: 'PAGADO', nombre: 'Pro', variaPorSucursal: true })
   expect(row.ingreso).toMatchObject({ codigo: 'MENSUALIDAD', mensualidad: 'PRO', mensualidadNombre: 'Pro Plus' })
+})
+
+it('el mayor importe se compara por mes: un anual cuenta entre 12', async () => {
+  const organizationId = await org('anual')
+  await conFoto(await sucursal(organizationId), { ...usa('PRO', 'Pro Plus', 'PAGADO'), yaPago: true, ...cobro('PRO', 'Pro Plus', 104_284) })
+  const { venueId } = await conFoto(await sucursal(organizationId), {
+    ...usa('PRO', 'Pro', 'PAGADO'),
+    yaPago: true,
+    ...cobro('PRO', 'Pro', 694_840, { cobroIntervalo: 'YEARLY' }),
+  })
+  const nombre = async () => (await pagina()).rows.find(r => r.id === organizationId)!.ingreso.mensualidadNombre
+  expect(await nombre()).toBe('Pro Plus')
+  // Y un anual que al mes sí es mayor, gana.
+  await prisma.fotoDelPlan.update({ where: { venueId }, data: { cobroCents: 12 * 104_285 } })
+  expect(await nombre()).toBe('Pro')
 })
 
 it('el nombre de la mensualidad es el del nivel que se dice: un Básico nuevo no bautiza un Premium clásico', async () => {

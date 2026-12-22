@@ -133,15 +133,17 @@ const NO_OCULTA = Prisma.sql`NOT EXISTS (SELECT 1 FROM "CrmHiddenClient" h WHERE
 
 /**
  * `planes` con la regla clásica de «Clientes» (`planVigenteSql`): GRATIS es no tener ninguno vigente. Con contratos nuevos (Planes
- * libres B4) cuenta además la foto vigente de la sucursal: quien tiene ahí Pro o Premium entra al suyo, y a GRATIS sólo entra si dice
- * que no usa, no ha pagado ni se le cobra ninguno nuevo. Sin foto vigente no se sabe, y no entra a GRATIS.
+ * libres B4) manda la foto vigente de la sucursal, como en la celda: si trae `nivel`, a PRO o PREMIUM entra sólo por ése; si no trae,
+ * decide la regla clásica. A GRATIS entra además sólo si dice que no usa, no ha pagado ni se le cobra ninguno nuevo. Sin foto vigente
+ * no se sabe, y no entra a ninguno.
  */
 function filtroDePlanes(planes: Array<'GRATIS' | PaidPlan>, ahora: Date): Prisma.Sql {
   const sinPlanNuevo = Prisma.sql`fp."nivel" IS NULL AND NOT fp."yaPago" AND fp."cobroTipo" IS NULL`
+  const mandaLoClasico = Prisma.sql`(NOT v."conContratosNuevos" OR ${conFotoSql(ahora, Prisma.sql`fp."nivel" IS NULL`)})`
   const partes = planes.map(plan =>
     plan === 'GRATIS'
       ? Prisma.sql`(NOT ${planVigenteSql(ahora)} AND (NOT v."conContratosNuevos" OR ${conFotoSql(ahora, sinPlanNuevo)}))`
-      : Prisma.sql`(${planVigenteSql(ahora, [plan])} OR ${conFotoSql(ahora, Prisma.sql`fp."nivel" = ${plan}`)})`,
+      : Prisma.sql`((${mandaLoClasico} AND ${planVigenteSql(ahora, [plan])}) OR ${conFotoSql(ahora, Prisma.sql`fp."nivel" = ${plan}`)})`,
   )
   return Prisma.sql` AND (${Prisma.join(partes, ' OR ')})`
 }

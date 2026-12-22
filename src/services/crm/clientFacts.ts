@@ -270,7 +270,8 @@ export function pagaSql(now: Date, tier?: 'PRO' | 'PREMIUM'): Prisma.Sql {
  * for the rows of the page (after the sort and the limit) unless a filter asks for them.
  * - `mensualidad`: `PREMIUM` / `PRO` / `OTRO`, the highest paid plan Avoqado charges ANY real venue — classic (`pagaSql`) or new (its
  *   foto) —, or null.
- * - `nueva`: de los planes nuevos que se le cobran, el de mayor nivel y, entre iguales, el de mayor importe (`{ nivel, nombre }`); o null.
+ * - `nueva`: de los planes nuevos que se le cobran, el de mayor nivel y, entre iguales, el de mayor importe al mes (`{ nivel, nombre }`);
+ *   o null.
  * - `ingreso`: `INGRESOS` — that, card money through Avoqado in the window (`pagoPorAvoqadoSql`), both or neither.
  * - `pista`: `PISTAS_DE_INGRESO` — a card recorded outside Avoqado in the window, else (with no card through Avoqado) only
  *   drawer cash in the window, else null. Asked in order, so a client with card through Avoqado never reads its whole window.
@@ -278,6 +279,8 @@ export function pagaSql(now: Date, tier?: 'PRO' | 'PREMIUM'): Prisma.Sql {
 export function ingresoSql(now: Date): Record<'ingreso' | 'mensualidad' | 'nueva' | 'pista', Prisma.Sql> {
   const desde = new Date(now.getTime() - WINDOW_MS)
   const cobraNuevo = conFotoSql(now, ES_MENSUALIDAD_SQL)
+  // Un anual, entre 12: como «Suscripciones».
+  const alMes = Prisma.sql`fp."cobroCents" / CASE WHEN fp."cobroIntervalo" = 'YEARLY' THEN 12.0 ELSE 1 END`
   const nuevaDe = (nivel: Prisma.Sql) => conFotoSql(now, Prisma.sql`${ES_MENSUALIDAD_SQL} AND fp."cobroNivel" = ${nivel}`)
   // Un solo agregado y no un EXISTS por nivel: así la página lee sólo las sucursales de sus renglones.
   const mensualidad = Prisma.sql`(
@@ -302,7 +305,7 @@ export function ingresoSql(now: Date): Record<'ingreso' | 'mensualidad' | 'nueva
     nueva: Prisma.sql`(
       SELECT jsonb_build_object('nivel', fp."cobroNivel", 'nombre', fp."cobroNombre") FROM "Venue" v JOIN "FotoDelPlan" fp ON fp."venueId" = v."id"
       WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL} AND v."conContratosNuevos" AND ${fotoVigenteSql(now)} AND ${ES_MENSUALIDAD_SQL}
-      ORDER BY ${ordenDelNivelSql(Prisma.sql`fp."cobroNivel"`)}, fp."cobroCents" DESC NULLS LAST, v."createdAt", v."id"
+      ORDER BY ${ordenDelNivelSql(Prisma.sql`fp."cobroNivel"`)}, ${alMes} DESC NULLS LAST, v."createdAt", v."id"
       LIMIT 1
     )`,
     ingreso: Prisma.sql`(CASE WHEN ${porAvoqado} THEN (CASE WHEN ${paga} THEN 'AMBOS' ELSE 'TRANSACCIONES' END)
