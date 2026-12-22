@@ -407,18 +407,20 @@ export async function quitarTarjeta(
         : null
     const fallo = ultimoFallo && fin && (await esDeEsteCiclo(venueId, ultimoFallo, fin, tx)) ? ultimoFallo : null
     const purchaseId = abierta?.id ?? (vivo?.estado === 'COBRANDO' ? vivo.purchaseId : null) ?? fallo?.purchaseId ?? null
+    const guardada = vivo ?? fallo
     let camino: Camino
     if (purchaseId) {
       const apunteId = abierta?.cobroAlVencerId ?? vivo?.id ?? fallo?.id ?? null
       const apunte = apunteId ? await tx.cobroAlVencer.findFirst({ where: { id: apunteId, venueId } }) : null
       laQueVio(apunte?.id, apunte?.revision)
       camino = { tipo: 'COMPRA', purchaseId, apunteId, tarjeta: apunte?.stripePaymentMethodId ?? null }
-    } else if (vivo ?? fallo) {
-      const apunte = (vivo ?? fallo)!
-      laQueVio(apunte.id, apunte.revision)
-      await tx.cobroAlVencer.update({ where: { id: apunte.id }, data: { estado: 'QUITADO', revision: { increment: 1 } } })
-      camino = { tipo: 'APUNTE', tarjeta: apunte.stripePaymentMethodId }
+    } else if (guardada && (c.obligacionId === undefined || c.obligacionId === guardada.id)) {
+      laQueVio(guardada.id, guardada.revision)
+      await tx.cobroAlVencer.update({ where: { id: guardada.id }, data: { estado: 'QUITADO', revision: { increment: 1 } } })
+      camino = { tipo: 'APUNTE', tarjeta: guardada.stripePaymentMethodId }
     } else {
+      // B4 P6: aquí también si lo que vio no es la guardada: su suscripción, reanudada en Stripe después de guardar otra tarjeta. Se quita la
+      // que vio y la guardada se queda.
       // La que enseña «Tu plan» (`decidirCobro`): la más nueva que ya se pagó. Codex b2-s2 r1 #2: una ya cortada en sus 3 días (su
       // `CANCEL_AT_CUT` observado) ya no cobra, como en `planQueManda`: un segundo toque no la vuelve a cortar ni guarda otra selección.
       const contrato = await tx.hybridContract.findFirst({
@@ -462,12 +464,13 @@ export async function quitarTarjeta(
         fin && new Date(fin.getTime() + GRACIA_DIAS * DIA_MS),
         await pagosDelNegocio(tx, venueId),
       )
+    const delApunte = camino.tipo === 'APUNTE' || camino.tipo === 'COMPRA' ? guardada : null
     await writeLegacyActivityAuditTx(tx, {
       staffId,
       venueId,
       action: 'TARJETA_DEL_PLAN_QUITADA',
-      entity: vivo || fallo ? 'CobroAlVencer' : 'Venue',
-      entityId: vivo?.id ?? fallo?.id ?? venueId,
+      entity: delApunte ? 'CobroAlVencer' : 'Venue',
+      entityId: delApunte?.id ?? venueId,
       data: {
         camino: camino.tipo,
         revisionDeTarjeta: venue.revisionDeTarjeta,

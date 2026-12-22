@@ -1549,6 +1549,60 @@ describe('(ola r10, A2) la factura pagada sin cubrir: una sola regla', () => {
       expect(await bitacora(contrato.id)).toEqual(suya)
     }, 60_000)
 
+    // Al reanudarla, el programa de Stripe ya no es el que dejó «Quitar tarjeta»: otro toque daba 409 siempre y dejaba la compra a medias.
+    it.each<[string, (programa: any) => string | null]>([
+      ['ya soltado', () => null],
+      ['todavía puesto', programa => Object.assign(programa, { end_behavior: 'release' }).id],
+    ])(
+      '«Quitar tarjeta», reanudada con su programa %s, y otra vez «Quitar tarjeta»: se quita, y su compra se sigue entregando',
+      async (_caso, programa) => {
+        const venueId = await negocio()
+        const { c, contrato } = await basicoEntregado(venueId)
+        const fin = new Date(c.fin * 1000)
+        await expect(quitarTarjeta(venueId, quien)).resolves.toMatchObject({ quitada: true })
+        await enStripe(c.sub, { cancel_at: null, schedule: programa(schedules.get(`sched_${c.sub.id}`)) })
+        const laQueVe = await cobro(venueId)
+        expect(laQueVe).toMatchObject({ tipo: 'SUSCRIPCION', id: contrato.id, estado: 'AL_DIA', seCobraEl: fin })
+
+        await expect(quitarTarjeta(venueId, quien, { obligacionId: laQueVe!.id, revision: laQueVe!.revision })).resolves.toMatchObject({
+          quitada: true,
+        })
+        expect(c.sub).toMatchObject({ cancel_at: c.fin })
+        const quitada = await contratoDe(contrato.id)
+        expect(quitada).toMatchObject({ cancelAt: fin, revision: contrato.revision + 2 })
+        expect(await cobro(venueId)).toBeNull()
+        const programas = { purchaseId: c.purchaseId, step: { startsWith: 'SCHEDULE_' } }
+        expect(await prisma.hybridBillingOperation.count({ where: { ...programas, resultHash: null } })).toBe(0)
+        await enStripe(c.sub)
+        expect(await contratoDe(contrato.id)).toEqual(quitada)
+      },
+      60_000,
+    )
+
+    it('reanudada cuando ya había guardado otra tarjeta: «Quitar tarjeta» quita la suscripción que ve, y la guardada se queda', async () => {
+      const venueId = await negocio()
+      const { c, contrato } = await basicoEntregado(venueId)
+      await enStripe(c.sub, { cancel_at: c.fin, cancel_at_period_end: true })
+      const guardada = await apunte(venueId, { estado: 'PENDIENTE', planId: 'BASICO_2', publicationId: c.publicationId })
+      expect(await cobro(venueId)).toMatchObject({ tipo: 'APUNTE', id: guardada.id })
+      await enStripe(c.sub, { cancel_at: null, cancel_at_period_end: false })
+      const laQueVe = await cobro(venueId)
+      expect(laQueVe).toMatchObject({ tipo: 'SUSCRIPCION', id: contrato.id })
+
+      await expect(quitarTarjeta(venueId, quien, { obligacionId: laQueVe!.id, revision: laQueVe!.revision })).resolves.toMatchObject({
+        quitada: true,
+      })
+      expect((await contratoDe(contrato.id)).cancelAt).toEqual(new Date(c.fin * 1000))
+      expect(await prisma.cobroAlVencer.findUniqueOrThrow({ where: { id: guardada.id } })).toEqual(guardada)
+      expect(await prisma.activityLog.findFirstOrThrow({ where: { venueId, action: 'TARJETA_DEL_PLAN_QUITADA' } })).toMatchObject({
+        entity: 'Venue',
+        entityId: venueId,
+        data: { camino: 'CONTRATO' },
+      })
+      // Y ahora ve la guardada, que es la que se cobrará ese día.
+      expect(await cobro(venueId)).toMatchObject({ tipo: 'APUNTE', id: guardada.id })
+    }, 60_000)
+
     it('devuelta y con la baja programada: también se guarda, y ya no hay cobro', async () => {
       const venueId = await negocio()
       const { c, contrato } = await basicoDevuelto(venueId)
