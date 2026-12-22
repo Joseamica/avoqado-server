@@ -42,7 +42,7 @@ export async function resolverLlave(venueId: string, idempotencyKey: string, now
     return null
   }, TX_OPTIONS)
   if (!r) return { estado: 'CERRADO' }
-  if (!('borrador' in r)) return { estado: 'EXISTE', ...r }
+  if (!r.borrador) return { estado: 'EXISTE', ...r }
   // Fuera del candado: si el borrador se quedó sin su página, se le pide a Stripe con la misma clave (502 si no contesta: se repite).
   const { trackingToken, status, checkoutUrl } = await recuperarBorrador(r.borrador, now)
   return { estado: 'EXISTE', trackingToken, orderNumber: '', status, checkoutUrl }
