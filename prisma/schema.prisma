@@ -17731,8 +17731,13 @@ model CreditTransaction {
   createdById String?
   createdBy   StaffVenue? @relation("CreditTransactionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
+  /// Llave del toque en «Canjear» / «Ajustar» a mano: con ella, repetir contesta este movimiento en vez de hacer otro (hz:16b4e757:D3).
+  /// NULL en lo que no la trae: reservas, ventas, reembolsos y las apps viejas.
+  idempotencyKey String?
+
   createdAt DateTime @default(now())
 
+  @@unique([venueId, idempotencyKey])
   @@index([creditItemBalanceId, createdAt])
   @@index([customerId, createdAt])
   @@index([reservationId])

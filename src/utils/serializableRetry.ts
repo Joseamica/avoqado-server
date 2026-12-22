@@ -2,6 +2,7 @@ import { Prisma, PrismaClient } from '@prisma/client'
 import logger from '@/config/logger'
 import { ConflictError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
+import { isTransientDbConnectionError } from '@/utils/retry'
 
 const RETRY_SQLSTATES = new Set(['40001', '55P03'])
 
@@ -103,6 +104,25 @@ export function isDeadlockError(error: unknown): boolean {
  */
 export function isModelLockTimeoutError(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientUnknownRequestError && error.message.includes('PostgresError { code: "55P03"')
+}
+
+/** SQLSTATE con el que la base dice que no puede contestar: conexión (08), sin recursos (53), cancelada o apagándose (57), transacción ya abortada. */
+const BASE_SIN_CONTESTAR = /^(?:08...|53...|57...|25P02)$/
+
+/**
+ * La base no pudo contestar, y no por los datos ni por la consulta: sin conexión (`isTransientDbConnectionError`), con la transacción
+ * de Prisma ya cerrada (P2028) o con uno de {@link BASE_SIN_CONTESTAR}, en las mismas formas que `isDeadlockError` (directo, en P2010 o
+ * sólo en el mensaje). Quien arma UNA respuesta con muchas lecturas la convierte en «intenta de nuevo», nunca en un dato faltante.
+ */
+export function isDatabaseUnavailableError(error: unknown): boolean {
+  if (isTransientDbConnectionError(error)) return true
+  if (!error || typeof error !== 'object') return false
+  const value = error as Record<string, unknown>
+  if (value.code === 'P2028') return true
+  const enElMensaje = () =>
+    error instanceof Prisma.PrismaClientUnknownRequestError ? /PostgresError \{ code: "(\w{5})"/.exec(error.message)?.[1] : undefined
+  const sqlstate = (value.code === 'P2010' ? nestedCode(value) : value.code) ?? enElMensaje()
+  return typeof sqlstate === 'string' && BASE_SIN_CONTESTAR.test(sqlstate)
 }
 
 function validateOptions(timeoutMs: number, maxRetries: number, baseDelayMs: number): void {

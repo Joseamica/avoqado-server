@@ -70,13 +70,22 @@ export async function entrarSinRespuesta(
     respetarActiveHasta?: Date
     /**
      * Sólo desde ese estado: `SENT` en el barrido de las acusadas sin final (R2-7: un cancel del POS en medio no entra por ahí) y
-     * `PENDING` en el acuse perdido de una reentrega o en el barrido de las que nunca acusaron (R3-10).
+     * `PENDING` en el acuse perdido de un envío (si alguno ya acusó, el cobro llegó: hz:a001a134:D14) o en el barrido de las que
+     * nunca acusaron (R3-10).
      */
     soloDesde?: 'SENT' | 'PENDING'
     /** Codex S1 r3 (R3-9): sólo si `probeActiveAt` sigue siendo éste (un ACTIVE sellado después de la lectura gana). */
     probeActiveAtLeido?: Date | null
-    /** Codex S1 r4 (R4-B): sólo si `deliveryAttempts` sigue siendo éste (una reentrega registrada después de la lectura gana). */
+    /**
+     * Sólo si `deliveryAttempts` sigue siendo éste: una reentrega registrada después de la lectura gana (Codex S1 r4, R4-B). `0` = sólo
+     * si nadie lo ha entregado (hz:a001a134:D14).
+     */
     entregasLeidas?: number
+    /**
+     * hz:a001a134:D14: sólo si el último envío registrado salió por esta conexión (`socketId`). El acuse vencido de un envío sólo
+     * habla de ESE envío: si después salió otro, decide el acuse de ése.
+     */
+    ultimoEnvioPor?: string
   },
 ): Promise<boolean> {
   const sobre = {
@@ -101,6 +110,7 @@ export async function entrarSinRespuesta(
       }
       ${input.probeActiveAtLeido !== undefined ? Prisma.sql`AND "probeActiveAt" IS NOT DISTINCT FROM ${utcTsOrNull(input.probeActiveAtLeido)}` : Prisma.empty}
       ${input.entregasLeidas !== undefined ? Prisma.sql`AND "deliveryAttempts" = ${input.entregasLeidas}` : Prisma.empty}
+      ${input.ultimoEnvioPor !== undefined ? Prisma.sql`AND "deliveryProvenance" #>> '{deliveries,-1,socketId}' = ${input.ultimoEnvioPor}` : Prisma.empty}
       ${
         input.respetarActiveHasta
           ? Prisma.sql`AND NOT ("status" = 'CANCEL_REQUESTED' AND "cancelDisposition" IS NOT DISTINCT FROM 'ACTIVE'

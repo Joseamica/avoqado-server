@@ -4,6 +4,9 @@
 //   2. Cortesía Premium → compró Básico con tarjeta → su renovación no pasó DURANTE la cortesía → la paga ahí mismo en sus 3 días.
 // Cada uno se repite con una cortesía más corta, una confirmación vieja, un precio que cambió, una transferencia y una cancelación.
 // Stripe, la oferta vigente, la destinataria del correo y el conciliador de la compra se simulan; lo demás es el código de verdad.
+import express from 'express'
+import jwt from 'jsonwebtoken'
+import request from 'supertest'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '@/mcp/scope'
 import { ofertaVigente, versionQueCobra } from '@/services/billing/planOffer'
@@ -19,12 +22,16 @@ import { aplicarTarjeta, cambiarIntervalo, prepararTarjeta, quitarTarjeta } from
 import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
 import { cotizarPlan, exigirQueSeCobreHoy } from '@/services/planesLibres/compraDePlan.service'
 import * as compraHibrida from '@/services/launchCampaigns/hybridPurchase.service'
-import { planQueManda } from '@/services/planesLibres/planQueManda'
+import { estadoDelPlan, estadosDelPlanPorLote, planQueManda } from '@/services/planesLibres/planQueManda'
 import { planStatus } from '@/services/support/data/capabilities/planStatus'
 import { renderPlan } from '@/services/support/data/planText'
 import type { DataScope } from '@/services/support/data/catalog'
 import { fmtDate } from '@/services/support/data/format'
 import { registerPlanAdminTools } from '@/mcp/tools/planAdmin'
+import { registerSubscriptionTools } from '@/mcp/tools/subscriptions'
+import superadminRoutes from '@/routes/superadmin.routes'
+import { cotizar } from '@/services/planesLibres/pagoManual/cotizacion'
+import { getVenueSubscriptions } from '@/services/superadmin/subscription.service'
 import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
 import { checkRendered } from '@/services/support/data/check'
 import { fechaCorta } from '@/services/depositos/depositos.service'
@@ -148,7 +155,8 @@ const BASICO = DEF.planes.find(p => p.id === 'BASICO_2')!
 // El MCP de clientes, con la tool registrada de verdad (sólo el guardia de alcance se simula).
 const alcance = { staffId: 's-mz', activeOrg: 'o-mz', allowedVenueIds: [] as string[], perVenueAccess: new Map() } as unknown as McpScope
 const tools = new Map<string, (a: Record<string, unknown>) => Promise<{ content: Array<{ text: string }> }>>()
-registerPlanAdminTools({ tool: (...a: any[]) => tools.set(a[0], a[a.length - 1]) } as never, alcance)
+for (const registrar of [registerPlanAdminTools, registerSubscriptionTools])
+  registrar({ tool: (...a: any[]) => tools.set(a[0], a[a.length - 1]) } as never, alcance)
 
 beforeAll(async () => {
   for (const [number, definition, lista] of [
@@ -356,7 +364,10 @@ interface Visto {
 
 async function ver(venueId: string): Promise<Visto> {
   const ahora = new Date()
-  const tuPlan = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
+  // B4: leído JUNTO con los negocios de todos los casos anteriores contesta lo mismo que solo (Suscripciones, «Versiones» y el MCP leen así).
+  const { estados } = await estadosDelPlanPorLote(ids.venues, ahora)
+  expect(estados.get(venueId)).toEqual(await estadoDelPlan(venueId, ahora))
+  const tuPlan = await getPlanState(venueId, { degradar: true, conBotones: true })
   const scope = {
     venueId,
     organizationId: 'o',
@@ -410,6 +421,89 @@ async function confirmar(venueId: string, llamada = mockCrearSetupIntent.mock.ca
 }
 const vivo = (venueId: string) =>
   prisma.cobroAlVencer.findFirst({ where: { venueId, estado: { in: ['PENDIENTE', 'COBRANDO', 'FALLO', 'REVISAR'] } } })
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// B4 · Lo que USA y lo que se le COBRA, en «Suscripciones» del SUPERADMIN y en el MCP (Codex código r3 H3)
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+describe('B4 · dos cortesías Premium iguales; sólo una dueña dejó su tarjeta para el Básico', () => {
+  const negociosConCortesia = async () => {
+    const [conTarjeta, sinTarjeta] = [await negocio(), await negocio()]
+    const fin = enDias(20)
+    for (const venueId of [conTarjeta, sinTarjeta]) await local(venueId, 'CORTESIA', 'PREMIUM', -1, 20)
+    await prisma.contratoLocal.updateMany({ where: { venueId: { in: [conTarjeta, sinTarjeta] } }, data: { endsAt: fin } })
+    await tarjetaDelBasico(conTarjeta)
+    return { conTarjeta, sinTarjeta, fin: fin.toISOString() }
+  }
+
+  it('por el endpoint del SUPERADMIN y por `subscription_status`: el mismo acceso, y sólo a la primera se le va a cobrar', async () => {
+    const { conTarjeta, sinTarjeta, fin } = await negociosConCortesia()
+    await prisma.staffVenue.create({ data: { staffId: ids.staff, venueId: conTarjeta, role: 'SUPERADMIN' } })
+    const sesion = { sub: ids.staff, orgId: ids.orgs[0], venueId: conTarjeta, role: 'SUPERADMIN' }
+    const token = jwt.sign(sesion, process.env.ACCESS_TOKEN_SECRET!, { algorithm: 'HS256', expiresIn: '10m' })
+    const api = express().use('/superadmin', superadminRoutes)
+    const enSuscripciones = async (venueId: string) => {
+      const { slug } = await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, select: { slug: true } })
+      const r = await request(api).get('/superadmin/subscriptions/venues').query({ q: slug }).set('Authorization', `Bearer ${token}`)
+      expect(r.status).toBe(200)
+      const fila = r.body.data.find((f: { venueId: string }) => f.venueId === venueId)
+      // Codex código r4 H5: por su id exacto, la misma fila (con la revisión que pide «Corregir fin»).
+      const suya = await request(api).get(`/superadmin/subscriptions/venues/${venueId}`).set('Authorization', `Bearer ${token}`)
+      expect(suya.body).toEqual({ success: true, data: fila })
+      return fila
+    }
+    const acceso = {
+      planTier: 'PREMIUM',
+      state: 'active',
+      trialEndsAt: null,
+      currentPeriodEnd: fin,
+      mrr: 0,
+      planV2: { planId: 'PREMIUM', planName: 'Premium', origen: 'CORTESIA', contratoId: expect.any(String), endsAt: fin },
+      contratosLocales: [expect.objectContaining({ tipo: 'CORTESIA', planId: 'PREMIUM', endsAt: fin, puedeCorregir: true })],
+    }
+    const una = await enSuscripciones(conTarjeta)
+    const otra = await enSuscripciones(sinTarjeta)
+    expect(una).toMatchObject({
+      ...acceso,
+      obligacion: {
+        tipo: 'APUNTE',
+        planId: 'BASICO_2',
+        planName: 'Básico',
+        importe: 522,
+        intervalo: 'MONTHLY',
+        estado: 'AL_DIA',
+        seCobraEl: fin,
+      },
+    })
+    expect(otra).toMatchObject({ ...acceso, obligacion: null })
+
+    // El MCP dice lo mismo, sin los contratos (con su revisión) que sólo sirven para «Corregir fin».
+    for (const fila of [una, otra].map(({ contratosLocales: _contratos, ...f }) => f)) {
+      const r = JSON.parse((await tools.get('subscription_status')!({ venueId: fila.venueId })).content[0].text)
+      expect(r.venues).toEqual([fila])
+    }
+  }, 60_000)
+
+  it('con la consulta del nombre histórico caída, cotizar su Básico sigue con su versión y su importe; sólo el nombre cae a su id', async () => {
+    const { conTarjeta } = await negociosConCortesia()
+    const deVerdad = prisma.planOfferVersion.findMany.bind(prisma.planOfferVersion)
+    // La del nombre no pide `id`; la de las versiones que deciden el dinero, sí.
+    const nombres = jest.fn(async () => Promise.reject(new Error('sin los nombres históricos')))
+    jest
+      .spyOn(prisma.planOfferVersion, 'findMany')
+      .mockImplementation(((a: Parameters<typeof deVerdad>[0]) => (a?.select?.id ? deVerdad(a) : nombres())) as never)
+    await expect(cotizar(prisma, conTarjeta, { motivo: 'RENOVAR', planId: 'BASICO_2', opcion: 'MES' }, new Date())).resolves.toMatchObject({
+      planId: 'BASICO_2',
+      planName: 'Básico',
+      ofertaNumero: OFERTA_VIEJA,
+      importeCents: IMPORTE_VIEJO,
+    })
+    expect(nombres).not.toHaveBeenCalled()
+    // Y de verdad está caída: la fila del SUPERADMIN trae su importe, con el id en vez del nombre.
+    expect((await getVenueSubscriptions([conTarjeta]))[0].obligacion).toMatchObject({ planName: 'BASICO_2', importe: 522 })
+    expect(nombres).toHaveBeenCalledTimes(1)
+  }, 60_000)
+})
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Caso 1 · Básico con tarjeta guardada y una cortesía Premium encima
@@ -570,7 +664,7 @@ describe('caso 2 · cortesía Premium y su Básico con tarjeta que se renueva so
     })
     expect(v.botones).toEqual(expect.arrayContaining(['PAGAR_AHORA', 'QUITAR_TARJETA']))
     expect(v.bot).toContain('No pudimos cobrar tu tarjeta')
-    const tuPlan = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
+    const tuPlan = await getPlanState(venueId, { degradar: true, conBotones: true })
     expect(tuPlan.cobroFallido).toEqual({ el: finDelPeriodo.toISOString(), hasta: hasta.toISOString() })
 
     // «Pagar ahora»: la factura de esa renovación, dentro de sus 3 días.
@@ -1047,7 +1141,7 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
     expect(v).toMatchObject({ acceso: 'BASICO_2', cobro: null, mcp: null, planDeLaTarjeta: 'BASICO_2' })
     expect(v.botones).toEqual(expect.arrayContaining(['GUARDAR_TARJETA', 'PAGA_12_MESES']))
     expect(v.botones).not.toContain('QUITAR_TARJETA')
-    const tuPlan = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
+    const tuPlan = await getPlanState(venueId, { degradar: true, conBotones: true })
     expect(tuPlan.mensajeDelCobro).toBe(
       `Pagado hasta el ${fechaCorta(finDelPeriodo, ZONA)} · sin cobro automático. Pon tu tarjeta para que se renueve sola`,
     )
@@ -1065,7 +1159,7 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
     expect(await vivo(venueId)).toMatchObject({ intervalo: 'YEARLY' })
     expect(conTarjeta.botones).toContain('QUITAR_TARJETA')
     // Con la tarjeta guardada se renueva: no pasa a Gratis.
-    expect((await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })).pasaAGratisEl).toBeNull()
+    expect((await getPlanState(venueId, { degradar: true, conBotones: true })).pasaAGratisEl).toBeNull()
   }, 60_000)
 
   it('Codex d3a r3 #2 · una cortesía y un prepago que empieza dentro de su gracia: pasa a Gratis al terminar el PREPAGO más su gracia', async () => {
@@ -1073,7 +1167,7 @@ describe('ola r6 · B: una suscripción que Stripe canceló con su periodo pagad
     await local(venueId, 'CORTESIA', 'PRO', -5, 10)
     await local(venueId, 'PREPAGO', 'BASICO_2', 12, 42)
     const prepago = await prisma.contratoLocal.findFirstOrThrow({ where: { venueId, tipo: 'PREPAGO' }, select: { endsAt: true } })
-    const tuPlan = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
+    const tuPlan = await getPlanState(venueId, { degradar: true, conBotones: true })
     // «Pagado hasta» sigue siendo el de la cortesía; el día de Gratis es el de toda la cadena.
     expect(tuPlan.pasaAGratisEl).toBe(new Date(prepago.endsAt.getTime() + 3 * DIA).toISOString())
   }, 60_000)
@@ -1224,7 +1318,7 @@ describe('ola r7 · ronda 1 · M3: «Sube a…» sale de la misma regla que el 4
     await stripeLaCancelo(sub)
     // Cancelada: comprar Premium hoy da 409 PLAN_PAGADO_VIGENTE, y por la misma regla «Tu plan» ya no lo ofrece.
     await expect(exigirQueSeCobreHoy(prisma, venueId, 'PREMIUM', new Date())).rejects.toMatchObject({ code: 'PLAN_PAGADO_VIGENTE' })
-    const tuPlan = await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
+    const tuPlan = await getPlanState(venueId, { degradar: true, conBotones: true })
     expect(tuPlan.subeA).toBeNull()
     expect(tuPlan.botones).not.toContain('SUBE_A')
     // El correo de «vence en 7 días» (fin de lo pagado) tampoco.
@@ -1242,7 +1336,7 @@ describe('ola r6 · C: «Paga 12 meses» con una confirmación vieja', () => {
     const venueId = await negocio()
     await local(venueId, 'CORTESIA', 'PREMIUM', -20, 20)
     await tarjetaDelBasico(venueId)
-    const tuPlan = async () => (await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })).cobroAlVencer!
+    const tuPlan = async () => (await getPlanState(venueId, { degradar: true, conBotones: true })).cobroAlVencer!
     const vista = await tuPlan()
     expect(vista).toMatchObject({ apunteId: expect.any(String), revision: expect.any(Number) })
 

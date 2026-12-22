@@ -749,6 +749,9 @@ prismaMock.hybridContract.findMany.mockResolvedValue([])
 // Por default ninguno: un negocio de hoy, que contesta igual que antes.
 prismaMock.venue.findMany.mockResolvedValue([])
 prismaMock.contratoLocal.findMany.mockResolvedValue([])
+// El estado común (B4) pregunta además, en lote, por la tarjeta guardada y por el aviso de cobro fallido: por default, ninguno.
+prismaMock.cobroAlVencer.findMany.mockResolvedValue([])
+prismaMock.avisoDelPlan.findMany.mockResolvedValue([])
 // Planes editables F2 (Task 10): `planDelNegocio` lee en cada portón los contratos de plan con concesión vigente
 // (`hybridContract.groupBy`). Por default ninguno, igual que venueFeature.findMany arriba.
 prismaMock.hybridContract.groupBy.mockResolvedValue([])

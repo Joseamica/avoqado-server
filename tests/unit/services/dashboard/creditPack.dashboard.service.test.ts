@@ -1484,6 +1484,40 @@ describe('Credit Pack Dashboard Service', () => {
       // Should not throw — remaining 3 + (-3) = 0, which is valid
       await expect(adjustItemBalance('venue-123', 'balance-123', -3, 'Zero out', 'staff-123')).resolves.toBeDefined()
     })
+
+    // hz:b32ef103:D3: el estado sigue al saldo también al bajar, igual que en el canje.
+    describe('ajuste a la baja y el estado de la compra', () => {
+      const bajarA0 = async (estado: CreditPurchaseStatus, otrosConSaldo: unknown[]) => {
+        prismaMock.creditItemBalance.findUnique.mockResolvedValue(
+          createMockBalance({
+            remainingQuantity: 3,
+            creditPackPurchase: { id: 'purchase-123', venueId: 'venue-123', customerId: 'customer-123', status: estado },
+          }),
+        )
+        prismaMock.creditTransaction.create.mockResolvedValue(createMockTransaction({ type: 'ADJUST', quantity: -3 }))
+        prismaMock.$queryRaw.mockResolvedValue([{ status: estado }] as any)
+        prismaMock.creditItemBalance.findMany.mockResolvedValue(otrosConSaldo as any)
+        await adjustItemBalance('venue-123', 'balance-123', -3, 'Zero out', 'staff-123')
+      }
+
+      it('sin ningún saldo, la compra pasa a EXHAUSTED', async () => {
+        await bajarA0(CreditPurchaseStatus.ACTIVE, [])
+        expect(prismaMock.creditPackPurchase.update).toHaveBeenCalledWith({
+          where: { id: 'purchase-123' },
+          data: { status: CreditPurchaseStatus.EXHAUSTED },
+        })
+      })
+
+      it('si otro renglón todavía tiene saldo, la compra sigue ACTIVE', async () => {
+        await bajarA0(CreditPurchaseStatus.ACTIVE, [createMockBalance({ id: 'balance-456', remainingQuantity: 1 })])
+        expect(prismaMock.creditPackPurchase.update).not.toHaveBeenCalled()
+      })
+
+      it('una compra EXPIRED no cambia de estado', async () => {
+        await bajarA0(CreditPurchaseStatus.EXPIRED, [])
+        expect(prismaMock.creditPackPurchase.update).not.toHaveBeenCalled()
+      })
+    })
   })
 
   // ==========================================

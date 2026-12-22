@@ -10,6 +10,7 @@ import { NextFunction, Request, Response } from 'express'
 import prisma from '../../utils/prismaClient'
 import { getAvailablePacks } from '../../services/dashboard/creditPack.public.service'
 import { redeemItemManually } from '../../services/dashboard/creditPack.dashboard.service'
+import { llaveDeLaPeticion } from '../../services/credits/llaveDelMovimiento'
 import * as creditPackService from '../../services/mobile/creditPack.mobile.service'
 import { firmarFotoDelPaquete, leerFotoDelPaquete } from '../../services/shared/creditPacksOnPaidOrder'
 
@@ -109,7 +110,7 @@ export const redeemCredit = async (req: Request, res: Response, next: NextFuncti
     const { reason } = req.body
 
     const staffVenueId = await resolveStaffVenueId(venueId, req.authContext?.userId || '')
-    const transaction = await redeemItemManually(venueId, balanceId, staffVenueId, reason)
+    const transaction = await redeemItemManually(venueId, balanceId, staffVenueId, reason, llaveDeLaPeticion(req))
     return res.json({ success: true, transaction })
   } catch (error) {
     next(error)

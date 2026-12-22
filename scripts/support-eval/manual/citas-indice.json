@@ -13,8 +13,16 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/articles/data/ArticlesRepository.kt": [
       {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      },
+      {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
         "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
@@ -242,7 +250,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -258,7 +266,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -276,11 +284,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CierreConFondo.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/ComprobantesDeRetiroPorImprimir.kt": [
@@ -292,29 +300,29 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -322,11 +330,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -357,8 +365,16 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt": [
       {
+        "pagina": "android/caja/abrir-y-cerrar-caja",
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
+      },
+      {
         "pagina": "android/cobro/caja-cerrada-al-cobrar",
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
+      },
+      {
+        "pagina": "windows/caja/abrir-y-cerrar-caja",
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/cobro/caja-cerrada-al-cobrar",
@@ -368,11 +384,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
@@ -384,11 +400,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -406,11 +422,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -426,11 +442,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -458,29 +474,29 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -492,11 +508,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -546,7 +562,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/cobro/caja-cerrada-al-cobrar",
@@ -554,7 +570,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/cobro/caja-cerrada-al-cobrar",
@@ -729,12 +745,20 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/EnvioConLlave.kt": [
       {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      },
+      {
         "pagina": "android/clientes/crear-cliente",
         "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
         "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -960,11 +984,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -985,6 +1009,10 @@
       {
         "pagina": "android/clientes/agregar-cliente-a-una-venta-cobrada",
         "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+      },
+      {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "android/clientes/crear-cliente",
@@ -1088,11 +1116,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -1109,6 +1137,10 @@
       {
         "pagina": "windows/clientes/agregar-cliente-a-una-venta-cobrada",
         "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -1409,6 +1441,26 @@
         "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt": [
+      {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt": [
+      {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt": [
       {
         "pagina": "android/lealtad/ajustar-sellos",
@@ -1439,6 +1491,10 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/customers/presentation/CustomersScreen.kt": [
       {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      },
+      {
         "pagina": "android/clientes/crear-cliente",
         "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
       },
@@ -1449,6 +1505,10 @@
       {
         "pagina": "android/lealtad/ajustar-sellos",
         "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -3054,7 +3114,7 @@
       },
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
@@ -3067,6 +3127,10 @@
       {
         "pagina": "android/clientes/agregar-cliente-a-una-venta-cobrada",
         "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+      },
+      {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "android/clientes/crear-cliente",
@@ -3190,7 +3254,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -3199,6 +3263,10 @@
       {
         "pagina": "windows/clientes/agregar-cliente-a-una-venta-cobrada",
         "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -3774,7 +3842,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
@@ -3794,7 +3862,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -4687,10 +4755,24 @@
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartCreditsCard.kt": [
+      {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt": [
       {
         "pagina": "android/clientes/agregar-cliente-a-la-venta",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "android/clientes/capturar-codigo-de-referido",
@@ -4747,6 +4829,10 @@
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "windows/clientes/capturar-codigo-de-referido",
@@ -6032,11 +6118,11 @@
       },
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -6049,6 +6135,10 @@
       {
         "pagina": "android/caja/reimprimir-un-retiro",
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
+      },
+      {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "android/clientes/crear-cliente",
@@ -6164,11 +6254,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -6177,6 +6267,10 @@
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
         "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -6371,6 +6465,10 @@
         "sourceRef": "440dfac2453b074f3500b39765d36147b608401a"
       },
       {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+      },
+      {
         "pagina": "android/clientes/crear-cliente",
         "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
       },
@@ -6393,6 +6491,10 @@
       {
         "pagina": "windows/ayuda/ajustes-de-este-aparato",
         "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -7686,11 +7788,11 @@
     "avoqado-android:avoqado-server/src/routes/mobile.routes.ts": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -7707,6 +7809,10 @@
       {
         "pagina": "android/clientes/agregar-cliente-a-la-venta",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "android/clientes/crear-cliente",
@@ -7886,11 +7992,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -7903,6 +8009,10 @@
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -8878,7 +8988,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/core/di/DatabaseModule.kt": [
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -8938,7 +9048,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -9004,7 +9114,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -10974,7 +11084,7 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/onlineorders/data/VigilanteDePedidosEnLinea.kt": [
@@ -11016,7 +11126,7 @@
     "avoqado-web-dashboard:avoqado-booking-widget/src/components/ui/PaqueteExtras.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/order/components/TrackingScreen.tsx": [
@@ -11054,7 +11164,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/creditPack.dashboard.controller.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/financialConnection.controller.ts": [
@@ -11346,7 +11456,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+        "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -11412,7 +11522,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/creditPack.routes.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/financialConnection.routes.ts": [
@@ -11552,7 +11662,7 @@
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/creditPack.schema.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/inventory.schema.ts": [
@@ -11606,13 +11716,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/credits/ilimitado.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/paqueteVendible.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -11622,7 +11732,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/credits/vigenciaDesdePrimeraClase.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts": [
@@ -11640,13 +11750,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/creditPack.public.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -11744,7 +11854,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/planState.service.ts": [
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+        "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/productInventoryIntegration.service.ts": [
@@ -11838,7 +11948,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/seatReconciliation.service.ts": [
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+        "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/shift.dashboard.service.ts": [
@@ -11872,7 +11982,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/financial-connections/financialConnection.service.ts": [
@@ -12166,7 +12276,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+        "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/wallet/redeemStampReward.service.ts": [
@@ -12252,7 +12362,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12458,7 +12568,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12478,7 +12588,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+        "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -12574,13 +12684,13 @@
     "avoqado-web-dashboard:src/components/billing/CancelPlanDialog.tsx": [
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+        "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       }
     ],
     "avoqado-web-dashboard:src/components/billing/DowngradeReconcileDialog.tsx": [
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+        "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       }
     ],
     "avoqado-web-dashboard:src/components/billing/FeatureGate.tsx": [
@@ -12632,7 +12742,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12742,7 +12852,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+        "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -12828,7 +12938,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12866,7 +12976,7 @@
     "avoqado-web-dashboard:src/locales/es/creditPacks.json": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -13006,7 +13116,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -13198,7 +13308,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+        "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -13346,7 +13456,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -13374,7 +13484,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+        "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -13472,7 +13582,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+        "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/tenderTypes.json": [
@@ -13634,13 +13744,13 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackForm.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackPurchases.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
@@ -13650,7 +13760,7 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPacks.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -13680,7 +13790,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/CustomerGroups.tsx": [
@@ -14484,7 +14594,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+        "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -14498,7 +14608,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+        "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -14512,7 +14622,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+        "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -14538,7 +14648,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+        "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -14564,7 +14674,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+        "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -14664,7 +14774,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+        "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       }
     ],
     "avoqado-web-dashboard:src/pages/Team/components/EditTeamMemberForm.tsx": [
@@ -14688,7 +14798,7 @@
     "avoqado-web-dashboard:src/pages/Team/components/SeatCapSuspendedNotice.tsx": [
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+        "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       }
     ],
     "avoqado-web-dashboard:src/pages/Tpv/TpvId.tsx": [
@@ -14886,7 +14996,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -14902,7 +15012,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
+        "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -15050,7 +15160,7 @@
     "avoqado-web-dashboard:src/types/creditPack.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "63983307583a0a4021efa8b41690a2b135394279"
       }
     ],
     "avoqado-web-dashboard:src/utils/dashboard-comparison.ts": [
