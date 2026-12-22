@@ -2,7 +2,7 @@ import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError
 import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { usosVivos } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
-import { withDeadlockRetry } from '@/utils/serializableRetry'
+import { withSerializableRetry } from '@/utils/serializableRetry'
 import { addCivilDays, firstInstantOfDay, venueDayKey } from '@/utils/venueDateKeys'
 
 /** Un año mal tecleado («2207») no deja un paquete eterno. */
@@ -27,7 +27,7 @@ export type CambioDeVencimiento = {
  * ya cambió, se rechaza aunque la fecha haya vuelto a ser la que vio (`updatedAt` sólo avanza). Por eso no necesita llave.
  *
  * Con los candados del canje (saldos y después la compra): una reserva que se está pagando a la vez se ve en la cuenta o se rechaza por la
- * fecha nueva, nunca ninguna de las dos.
+ * fecha nueva, nunca ninguna de las dos. Y SERIALIZABLE, como los cambios de horario: ésos leen la fecha del pase sin su candado.
  */
 export async function cambiarVencimiento(
   venueId: string,
@@ -38,15 +38,18 @@ export async function cambiarVencimiento(
 ) {
   // «2027-02-30» pasa el formato y la aritmética la correría al 2 de marzo.
   if (addCivilDays(expiresOn, 0) !== expiresOn) throw new BadRequestError('Esa fecha no existe')
-  return withDeadlockRetry(
+  return withSerializableRetry(
     async tx => {
-      const saldos = await tx.creditItemBalance.findMany({
-        where: { creditPackPurchase: { id: purchaseId, venueId } },
-        select: { id: true },
+      const vista = await tx.creditPackPurchase.findFirst({
+        where: { id: purchaseId, venueId },
+        select: { customerId: true, itemBalances: { select: { id: true } } },
       })
+      if (!vista) throw new NotFoundError('Compra no encontrada')
+      // La ficha primero, como la baja del cliente: o ella espera y ve el paquete vigente, o aquí se ve que ya no está activa.
+      await tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${vista.customerId} FOR SHARE`
       await bloquearSaldosYComprasPorId(
         tx,
-        saldos.map(s => s.id),
+        vista.itemBalances.map(s => s.id),
       )
       const compra = await tx.creditPackPurchase.findFirst({
         where: { id: purchaseId, venueId },
@@ -115,6 +118,6 @@ export async function cambiarVencimiento(
       })
       return { id: purchaseId, expiresAt, daysFromFirstClass: null, updatedAt, reservationsAfter }
     },
-    { etiqueta: 'cambiarVencimiento' },
+    { reintentarInterbloqueo: true, etiqueta: 'cambiarVencimiento' },
   )
 }

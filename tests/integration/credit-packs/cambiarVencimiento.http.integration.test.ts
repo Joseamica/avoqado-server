@@ -19,8 +19,10 @@ import { configureToolCatalog } from '@/mcp/catalog'
 import type { McpScope } from '@/mcp/scope'
 import { registerCreditPackTools } from '@/mcp/tools/creditPacks'
 import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
-import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
+import { eliminarCliente, eliminarClienteEnTx } from '@/services/customers/eliminarCliente'
+import { pasesDeLaReserva, redeemCreditsForReservation, revisarPase } from '@/services/reservation/creditRedemption.service'
 import { redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
+import type { TxConReintento } from '@/utils/serializableRetry'
 import prisma from '@/utils/prismaClient'
 import { addCivilDays, firstInstantOfDay, venueDayKey } from '@/utils/venueDateKeys'
 import { enFila } from './enFila'
@@ -174,7 +176,7 @@ const reservar = async (c: Compra, startsAt: Date) => {
 }
 
 const cambiar = (
-  c: { id: string; expiresAt: Date | null },
+  c: { id: string; updatedAt: Date },
   cuerpo: Record<string, unknown> = {},
   quien = gerente,
   role = 'MANAGER',
@@ -359,6 +361,85 @@ describe('hz:c222f6db:D2 · cambiar el vencimiento de un paquete ya comprado', (
     },
   )
 
+  // Codex código r1 #2: mover una cita pagada con un Ilimitado mira la fecha del pase sin su candado; sólo lo ve el SERIALIZABLE de los dos lados.
+  it.each(['cambia la fecha entre que se revisa el pase y se mueve la cita', 'la cita ya se movió y falta el COMMIT'] as const)(
+    'reagendar con Ilimitado a la vez: %s',
+    async orden => {
+      const c = await compra({ ilimitado: true })
+      const { id: reservationId } = await reservar(c, enDias(5))
+      const nueva = enDias(40)
+      let respuesta: request.Response
+      const movida = await prisma
+        .$transaction(
+          async tx => {
+            const [pase] = await pasesDeLaReserva(tx, venueId, reservationId)
+            await revisarPase(tx, {
+              ...pase,
+              venueId,
+              timezone: TZ,
+              startsAt: nueva,
+              classSessionId: null,
+              personas: 1,
+              excludeReservationId: reservationId,
+            })
+            const mover = () =>
+              tx.reservation.update({
+                where: { id: reservationId },
+                data: { startsAt: nueva, endsAt: new Date(nueva.getTime() + H), blockedEndsAt: new Date(nueva.getTime() + H) },
+              })
+            if (orden.startsWith('la cita')) await mover()
+            respuesta = await cambiar(c)
+            if (!orden.startsWith('la cita')) await mover()
+          },
+          { isolationLevel: 'Serializable', timeout: 30_000 },
+        )
+        .then(
+          () => 'movida',
+          () => 'se reintenta',
+        )
+      expect(respuesta!.status).toBe(200)
+      expect([movida, respuesta!.body.reservationsAfter]).toEqual(['se reintenta', 0])
+    },
+  )
+
+  // Codex código r1 #1.
+  it('eliminar a la clienta a la vez: no queda un paquete revivido en una ficha eliminada, en ninguno de los dos órdenes', async () => {
+    const ficha = async () => {
+      const { id } = await prisma.customer.create({ data: { venueId, firstName: 'Se va' } })
+      const c = await compra({ expiresAt: enDias(-5) })
+      await prisma.creditPackPurchase.update({ where: { id: c.id }, data: { customerId: id } })
+      return { id, c: await leer(c.id), balanceId: c.balanceId }
+    }
+    const espera = () => new Promise(listo => setTimeout(listo, 700))
+
+    const uno = await ficha()
+    let cambio: Promise<request.Response>
+    await prisma.$transaction(
+      async tx => {
+        await eliminarClienteEnTx(tx as TxConReintento, venueId, uno.id, gerente.id)
+        cambio = cambiar(uno.c).then(x => x)
+        await espera()
+      },
+      { timeout: 30_000 },
+    )
+    expect((await cambio!).status).toBe(400)
+    expect((await leer(uno.c.id)).expiresAt).toEqual(uno.c.expiresAt)
+
+    const dos = await ficha()
+    let baja: Promise<unknown>
+    await prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT id FROM "CreditItemBalance" WHERE id = ${dos.balanceId} FOR UPDATE`
+        cambio = cambiar(dos.c).then(x => x)
+        await espera()
+        baja = eliminarCliente(venueId, dos.id, gerente.id).catch(e => e.code)
+        await espera()
+      },
+      { timeout: 30_000 },
+    )
+    expect([(await cambio!).status, await baja!]).toEqual([200, 'CUSTOMER_HAS_PENDING'])
+  })
+
   it('de una clienta eliminada: no se revive', async () => {
     const c = await compra({ expiresAt: enDias(-5) })
     await prisma.customer.update({ where: { id: clientaId }, data: { active: false } })
@@ -486,6 +567,16 @@ describe('El asistente (`change_credit_pack_expiration`, con el catálogo real)'
     expect(pregunta.purchases.map((p: any) => p.purchaseId).sort()).toEqual([a.id, b.id].sort())
     expect(await llamar('Renata', { purchaseId: b.id })).toMatchObject({ requiresConfirmation: true, purchaseId: b.id })
     expect(await llamar('Renata', { purchaseId: devuelto.id })).toMatchObject({ ok: false })
+  })
+
+  it('con más de 20 paquetes dice cuántos son y enseña los demás', async () => {
+    const a = await deNueva('Ximena')
+    const ids = [a.id]
+    for (let i = 0; i < 20; i += 1) ids.push((await compra()).id)
+    await prisma.creditPackPurchase.updateMany({ where: { id: { in: ids } }, data: { customerId: a.customerId, purchasedAt: enDias(-1) } })
+    const [uno, dos] = [await llamar('Ximena'), await llamar('Ximena', { page: 2 })]
+    expect([uno.total, uno.pages, uno.purchases.length, dos.purchases.length]).toEqual([21, 2, 20, 1])
+    expect([...uno.purchases, ...dos.purchases].map((p: any) => p.purchaseId).sort()).toEqual([...ids].sort())
   })
 
   it('una fecha pasada o que no existe se rechaza al confirmar; sin permiso no se ve ni se cambia', async () => {

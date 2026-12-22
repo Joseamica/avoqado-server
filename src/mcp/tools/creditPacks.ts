@@ -599,6 +599,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         .describe('Last day the pack can be used, YYYY-MM-DD, venue-local: from today up to 5 years ahead'),
       reason: z.string().trim().min(1).max(500).describe('Why it changes; it stays in the audit trail'),
       purchaseId: z.string().optional().describe('Which purchase, when the customer has several'),
+      page: z.number().int().min(1).optional().describe('Page of the customer purchases (20 each, newest first) when they have more'),
       confirm: z.boolean().optional().describe('Must be true to actually change it; without it you get a preview'),
       expectedUpdatedAt: z
         .string()
@@ -606,7 +607,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         .optional()
         .describe("With confirm:true, the preview's `expectedUpdatedAt`: if the pack changed since, nothing is written"),
     },
-    async ({ venueId, search, expiresOn, reason, purchaseId, confirm, expectedUpdatedAt }) => {
+    async ({ venueId, search, expiresOn, reason, purchaseId, page, confirm, expectedUpdatedAt }) => {
       const base = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('creditPacks:update', venueId) // el de la ruta del panel
       if (confirm && !(purchaseId && expectedUpdatedAt)) {
@@ -630,13 +631,17 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         })
       }
 
+      const where = {
+        venueId,
+        customerId: clientes[0].id,
+        status: { not: CreditPurchaseStatus.REFUNDED },
+        ...(purchaseId ? { id: purchaseId } : {}),
+      }
+      const POR_PAGINA = 20
+      const pagina = purchaseId ? 1 : (page ?? 1)
+      const total = await prisma.creditPackPurchase.count({ where })
       const compras = await prisma.creditPackPurchase.findMany({
-        where: {
-          venueId,
-          customerId: clientes[0].id,
-          status: { not: CreditPurchaseStatus.REFUNDED },
-          ...(purchaseId ? { id: purchaseId } : {}),
-        },
+        where,
         select: {
           id: true,
           purchasedAt: true,
@@ -645,11 +650,12 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           updatedAt: true,
           creditPack: { select: { name: true } },
         },
-        orderBy: { purchasedAt: 'desc' },
-        take: 20,
+        orderBy: [{ purchasedAt: 'desc' }, { id: 'desc' }],
+        skip: (pagina - 1) * POR_PAGINA,
+        take: POR_PAGINA,
       })
       const cliente = nombreDe(clientes[0])
-      if (compras.length === 0) return text({ ok: false, error: `${cliente} no tiene un paquete al que cambiarle el vencimiento.` })
+      if (total === 0) return text({ ok: false, error: `${cliente} no tiene un paquete al que cambiarle el vencimiento.` })
       const tz = await zonaDe(venueId)
       const vence = (c: (typeof compras)[number]) =>
         c.expiresAt
@@ -657,11 +663,17 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           : c.daysFromFirstClass
             ? `empieza en su primera clase · ${dias(c.daysFromFirstClass)}`
             : 'sin vencimiento'
-      if (compras.length > 1) {
+      if (total > 1) {
+        const pages = Math.ceil(total / POR_PAGINA)
         return text({
           ok: false,
           ambiguous: true,
-          error: `${cliente} tiene varios paquetes: pregunta cuál y manda su "purchaseId".`,
+          error:
+            `${cliente} tiene ${total} paquetes: pregunta cuál y manda su "purchaseId".` +
+            (pages > 1 ? ` Ésta es la página ${pagina} de ${pages}: pide las demás con "page".` : ''),
+          total,
+          page: pagina,
+          pages,
           purchases: compras.map(c => ({
             purchaseId: c.id,
             pack: c.creditPack.name,
