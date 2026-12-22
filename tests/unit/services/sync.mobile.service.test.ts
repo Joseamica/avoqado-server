@@ -29,6 +29,7 @@ jest.mock('@/utils/prismaClient', () => ({
       findUnique: jest.fn(),
       findFirst: jest.fn(),
       create: jest.fn(),
+      createMany: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn(),
       delete: jest.fn(),
@@ -2936,25 +2937,30 @@ describe('preparation replay and financial FIFO', () => {
       expect(prisma.posSyncIntent.updateMany).not.toHaveBeenCalled()
     },
   )
-  // hz:f9598584:D1: lo que esperaba no llegó en más de un día desde que el SERVIDOR lo vio esperar; antes detenía para siempre los
-  // avances de las demás mesas del aparato. Lo tocado hace días que apenas llega NO se rechaza: su caja puede venir detrás.
+  // hz:f9598584:D1 (auditorías r3 y r4): lo que espera su comanda ya no detiene a las demás mesas del aparato. Se contesta al final porque
+  // las apps dejan de leer en el primer RETRY. El tope sólo limpia, y cuenta desde que el SERVIDOR lo vio (el toque fue hace 60 h).
   it.each([
-    ['PREPARATION_DEPENDENCY_PENDING', 25, 'REJECTED'],
-    ['PREPARATION_REVISION_PENDING', 25, 'REJECTED'],
-    ['PREPARATION_DEPENDENCY_PENDING', 23, 'RETRY'],
-    ['PREPARATION_DEPENDENCY_PENDING', null, 'RETRY'], // primera vez que llega
-    ['P2024', 25, 'RETRY'], // la base ocupada no es una dependencia
-  ])('%s esperando aquí desde hace %s h → %s', async (code, horas, status) => {
+    ['PREPARATION_DEPENDENCY_PENDING', null, ['prep-2:ACKED', 'prep-1:RETRY']],
+    ['PREPARATION_DEPENDENCY_PENDING', 6, ['prep-2:ACKED', 'prep-1:RETRY']],
+    ['PREPARATION_REVISION_PENDING', 6, ['prep-2:ACKED', 'prep-1:RETRY']],
+    ['PREPARATION_DEPENDENCY_PENDING', 8, ['prep-1:REJECTED', 'prep-2:ACKED']],
+    ['P2024', 8, ['prep-1:RETRY']], // la base ocupada sí detiene su carril
+  ])('%s esperando aquí desde hace %s días → %j', async (code, dias, esperado) => {
     ;(prisma.posSyncIntent.findUnique as jest.Mock).mockImplementation(async ({ where }) =>
-      horas !== null && where.venueId_idempotencyKey.idempotencyKey.startsWith('espera:')
-        ? { createdAt: new Date(Date.now() - horas * 3_600_000) }
+      dias !== null && where.venueId_idempotencyKey.idempotencyKey.startsWith('espera:')
+        ? { createdAt: new Date(Date.now() - dias * 86_400_000) }
         : null,
     )
     preparation.mockRejectedValueOnce(Object.assign(new Error('Esperando'), { code }))
     const viejo = { ...progress('prep-1', 1), createdAtLocal: Date.now() - 60 * 3_600_000 }
     const acks = await processIntents(baseParams([viejo, progress('prep-2', 2)] as any))
-    expect(acks[0]).toMatchObject({ id: 'prep-1', status, errorCode: status === 'REJECTED' ? 'PREPARATION_DEPENDENCY_EXPIRED' : code })
-    expect(acks.map(a => a.id)).toEqual(status === 'REJECTED' ? ['prep-1', 'prep-2'] : ['prep-1'])
+    expect(acks.map(a => `${a.id}:${a.status}`)).toEqual(esperado)
+  })
+  it('si no se pudo anotar la espera, detiene su carril como siempre', async () => {
+    ;(prisma.posSyncIntent.createMany as jest.Mock).mockRejectedValueOnce(new Error('sin base'))
+    preparation.mockRejectedValueOnce(Object.assign(new Error('Esperando'), { code: 'PREPARATION_DEPENDENCY_PENDING' }))
+    const acks = await processIntents(baseParams([progress('prep-1', 1), progress('prep-2', 2)]))
+    expect(acks.map(a => `${a.id}:${a.status}`)).toEqual(['prep-1:RETRY'])
   })
   it('preparation retry pauses later preparation while both later cash payments still replay', async () => {
     preparation.mockRejectedValue(Object.assign(new Error('Pool ocupado'), { code: 'P2024' }))

@@ -407,8 +407,9 @@ test('a future kitchen revision remains pending while financial updates can fini
     payload: { orderId: order.id, name: 'FULLTEST-Financial lane progressed' },
   }
   const acks = await processIntents({ ...params, intents: [preparation, financial] })
-  expect(acks[0]).toMatchObject({ status: 'RETRY', errorCode: 'PREPARATION_REVISION_PENDING' })
-  expect(acks[1].status).toBe('ACKED')
+  // Lo que espera se contesta al final: las apps dejan de leer en el primer RETRY.
+  expect(acks[0]).toMatchObject({ id: financial.id, status: 'ACKED' })
+  expect(acks[1]).toMatchObject({ id: preparation.id, status: 'RETRY', errorCode: 'PREPARATION_REVISION_PENDING' })
   expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).customerName).toBe(financial.payload.name)
   await act('RELEASE', 1)
   expect((await processIntents({ ...params, intents: [preparation] }))[0].status).toBe('ACKED')
@@ -875,21 +876,64 @@ describe('lo que se liberó de una ronda que el SERVIDOR rechazó', () => {
     expect(ack).toMatchObject({ status, errorCode })
   })
 
-  // Auditoría r3 #1: tras un corte largo la cocina se conecta antes que la caja; su avance viejo espera, y sólo vence tras un día AQUÍ.
-  test('un avance tocado hace 3 días espera; vence al día de esperar en el SERVIDOR y deja pasar al siguiente', async () => {
+  // Auditorías r3 y r4: lo que espera, espera solo. La cocina puede conectarse días antes que la caja.
+  test('dos avances sin su comanda esperan, el de otra mesa pasa, y al llegar la comanda se aplican en orden', async () => {
     const { order, rows } = await fixture()
-    const viejo = { ...avance(1, { orderId: order.id, items: [de(randomUUID())] }), createdAtLocal: Date.now() - 72 * 3_600_000 }
-    const bueno = avance(2, { orderId: order.id, items: [{ id: rows[0].id, expectedRevision: 0, quantity: 1 }] })
-    const params = { ...cola(), intents: [viejo, bueno] }
-    for (let i = 0; i < 2; i++) expect((await processIntents(params)).map(a => a.status)).toEqual(['RETRY'])
+    const ronda = randomUUID()
+    const hace3dias = { createdAtLocal: Date.now() - 72 * 3_600_000 }
+    const liberar = { ...avance(1, { orderId: order.id, items: [de(ronda)] }), ...hace3dias }
+    const preparar = { ...avance(2, { action: 'START', orderId: order.id, items: [{ ...de(ronda), expectedRevision: 1 }] }), ...hace3dias }
+    const deOtraMesa = avance(3, { orderId: order.id, items: [{ id: rows[0].id, expectedRevision: 0, quantity: 1 }] })
+    const params = cola()
+    const primera = await processIntents({ ...params, intents: [liberar, preparar, deOtraMesa] })
+    expect(primera.map(a => [a.id, a.status])).toEqual([
+      [deOtraMesa.id, 'ACKED'],
+      [liberar.id, 'RETRY'],
+      [preparar.id, 'RETRY'],
+    ])
+    await prisma.kdsOrder.create({
+      data: {
+        venueId,
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        printStationId: stations[0],
+        sourceKey: de(ronda).sourceKey,
+        preparationVersion: 1,
+        items: {
+          create: {
+            productName: 'FULLTEST-Flan',
+            quantity: 1,
+            externalLineId: de(ronda).externalId,
+            preparation: initialPreparation(1, 'STANDARD'),
+          },
+        },
+      },
+    })
+    // Vuelven con una `seq` menor que la que ya pasó: no son una secuencia repetida.
+    const segunda = await processIntents({ ...params, intents: [liberar, preparar] })
+    expect(segunda.map(a => [a.id, a.status])).toEqual([
+      [liberar.id, 'ACKED'],
+      [preparar.id, 'ACKED'],
+    ])
+    // Y repetidos (respuesta perdida) contestan su mismo acuse, sin otro avance.
+    expect((await processIntents({ ...params, intents: [liberar, preparar] })).map(a => a.status)).toEqual(['ACKED', 'ACKED'])
+    expect(await prisma.kdsOrderItem.findFirstOrThrow({ where: { externalLineId: de(ronda).externalId } })).toMatchObject({
+      preparationRevision: 2,
+      preparation: expect.objectContaining({ PREPARING: 1 }),
+    })
+    // Uno que nunca esperó, con una `seq` ya usada, sí se rechaza.
+    const [repetida] = await processIntents({ ...params, intents: [avance(1, { orderId: order.id, items: [de(randomUUID())] })] })
+    expect(repetida).toMatchObject({ status: 'REJECTED', errorCode: 'STALE_DEVICE_SEQUENCE' })
+  })
+
+  test('lo que nunca llega se limpia a los 7 días de esperar en el SERVIDOR', async () => {
+    const { order } = await fixture()
+    const params = { ...cola(), intents: [avance(1, { orderId: order.id, items: [de(randomUUID())] })] }
+    expect((await processIntents(params))[0].status).toBe('RETRY')
     const espera = { venueId, deviceId: params.deviceId, idempotencyKey: { startsWith: 'espera:' } }
     expect(await prisma.posSyncIntent.count({ where: espera })).toBe(1)
-    await prisma.posSyncIntent.updateMany({ where: espera, data: { createdAt: new Date(Date.now() - 25 * 3_600_000) } })
-    const acks = await processIntents(params)
-    expect(acks.map(a => [a.status, a.errorCode])).toEqual([
-      ['REJECTED', 'PREPARATION_DEPENDENCY_EXPIRED'],
-      ['ACKED', undefined],
-    ])
+    await prisma.posSyncIntent.updateMany({ where: espera, data: { createdAt: new Date(Date.now() - 8 * 86_400_000) } })
+    expect((await processIntents(params))[0]).toMatchObject({ status: 'REJECTED', errorCode: 'PREPARATION_DEPENDENCY_EXPIRED' })
   })
 
   test('una acción con un producto bueno y uno de la ronda rechazada no se aplica a medias', async () => {
