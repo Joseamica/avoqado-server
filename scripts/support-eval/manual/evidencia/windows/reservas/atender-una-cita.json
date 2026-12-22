@@ -1,7 +1,7 @@
 {
   "pagina": "windows/reservas/atender-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "17135f72fa1430d161daec59a5041a3df8da0d1d",
+  "sourceRef": "cc3d1e6982812d5f69d9f3c54b4e1c00276aec8e",
   "version": "sin publicar; sale en 2.25.85-escritorio o después",
   "pasos": [
     {
@@ -252,17 +252,17 @@
     {
       "ruta": "Problema: sin reservations:update los botones salen apagados",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt",
-      "linea": 57
+      "linea": 58
     },
     {
       "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): con el depósito pagado, la llegada abre la cuenta con el anticipo como pago; toma a lo más el total de la cuenta",
       "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
-      "linea": 40
+      "linea": 41
     },
     {
       "ruta": "Problema (D14): el pago «Pagado en línea» nace sin turno ni quien lo cobró (no lo cobró la caja)",
       "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
-      "linea": 507
+      "linea": 550
     },
     {
       "ruta": "Problema (D14): su medio es de sistema, fuera de la caja (EXTERNAL_RECORDED) y oculto en el POS",
@@ -382,7 +382,7 @@
     {
       "ruta": "Problema (hz:0fd37c8c:D1): al tocar Check-in se usa la cuenta viva de la cita, no se abre otra",
       "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
-      "linea": 122
+      "linea": 123
     },
     {
       "ruta": "Problema (hz:0fd37c8c:D1): ventana «No se pudo diferir el pago» con «Entendido»",
@@ -392,7 +392,7 @@
     {
       "ruta": "Problema (hz:0fd37c8c:D1): texto exacto «Esta cita ya tiene su cuenta …: cóbrala ahí.»",
       "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
-      "linea": 158
+      "linea": 201
     },
     {
       "ruta": "Problema (hz:0fd37c8c:D1): en Carritos guardados, «No se pudo dejar para después: …»",
@@ -412,7 +412,7 @@
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): no sale en la llegada que corrigió un «No se presentó» ni en la de un pase",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt",
-      "linea": 40
+      "linea": 41
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): con un cobro no se deshace",

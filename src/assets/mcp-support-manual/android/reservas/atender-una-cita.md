@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 17135f72fa1430d161daec59a5041a3df8da0d1d
+sourceRef: cc3d1e6982812d5f69d9f3c54b4e1c00276aec8e
 keywords:
   - la reserva ahora es de 2 personas
   - cambiaron las personas de la reserva

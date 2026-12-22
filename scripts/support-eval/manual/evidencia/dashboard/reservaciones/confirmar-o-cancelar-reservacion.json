@@ -217,7 +217,7 @@
     {
       "afirmacion": "Volver a cancelarla no devuelve ni descuenta nada dos veces: el SERVIDOR contesta «ya estaba cancelada»",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1561
+      "linea": 1576
     },
     {
       "afirmacion": "Otro error: la ventana sigue abierta y sale su mensaje",
@@ -234,17 +234,17 @@
     {
       "ruta": "Problema: cancelar aplica la política de créditos",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1521
+      "linea": 1536
     },
     {
       "ruta": "Problema: y la del depósito",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1541
+      "linea": 1556
     },
     {
       "ruta": "Problema: el depósito puede perderse según la regla",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1605
+      "linea": 1620
     },
     {
       "ruta": "Problema: reglas de Cancelación del negocio",
@@ -254,12 +254,12 @@
     {
       "ruta": "Problema: o la devolución puede fallar",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1574
+      "linea": 1589
     },
     {
       "ruta": "Problema: el SERVIDOR cancela primero y después créditos y depósito",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1507
+      "linea": 1522
     },
     {
       "ruta": "Problema: sin respuesta, la ventana se cierra, la reservación se relee desde cero y sale el aviso de duda",
@@ -274,12 +274,12 @@
     {
       "ruta": "Problema (D7, rama fix/d7-cita-nace-pagada @87d374b78): la cita con pago obligatorio nace ya CONFIRMED y con el depósito PAID, no PENDING",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 717
+      "linea": 721
     },
     {
       "ruta": "Problema (D7): la liga de pago dura el mínimo de 35 min si el negocio no configuró otra ventana",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 163
+      "linea": 167
     },
     {
       "ruta": "Problema (D7): la liga vence con esa ventana, mientras no hay cita sólo existe la cita por pagar",

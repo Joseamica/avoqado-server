@@ -472,7 +472,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "999ebc6f7894f93e9a8ccb6189b4f658ae0368e8ea09f2db45cfde8e6726beab",
+      "sha256": "3e0a4e7a89cff06e30af4030859bcf15d2eebe3ecf2151acf6c77df4986a0b92",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1328,7 +1328,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "e91b940474b761e92c5518914ba88166cfff39acca74a5d7ccdcac781efe848c",
+      "sha256": "08012471f7da4fb67f50cabe47ade53f2c8dd67b5892c6d21c3e189fc34e2165",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -2206,7 +2206,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "564edbbe2fbfc6e07ba19789146e66b17d6d57ee7a4d177600b0b3764db1a65e",
+      "sha256": "efe9f1898588a252d183e8f0c483dd145dcc38a1251daf3d40df8543971c230f",
       "requiredPermissions": [
         "reservations:update"
       ],
