@@ -78,7 +78,7 @@
       ]
     },
     "android/clientes/canjear-credito": {
-      "sha256": "53d38fe6d789a39b7dd8e1a42257d98c6a940d62b866086f7ed89977e19a4532",
+      "sha256": "149b61d14a28b3c81613aa379d04dcb4412cdce4517cd182f784fc7d769860cf",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
@@ -1085,7 +1085,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "8b02b831bfd8930ec17a23996e805d8fb726a0b39ac1fb298bdefe46a5f9a5cb",
+      "sha256": "c0a60eb5b104fa03628cac5258436a390b6b07ed70a5b1c296325bcd46067644",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
@@ -1787,7 +1787,7 @@
       ]
     },
     "windows/clientes/canjear-credito": {
-      "sha256": "d3d11ff90cc1b70628de7bc279221812cad5385122c07768b5608ebe3f041bf0",
+      "sha256": "8d9398e1edad5d23acad958c4bf98eccfc0a5926fac244004c7a1295d01c6cbe",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
