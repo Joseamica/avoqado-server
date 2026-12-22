@@ -2936,16 +2936,22 @@ describe('preparation replay and financial FIFO', () => {
       expect(prisma.posSyncIntent.updateMany).not.toHaveBeenCalled()
     },
   )
-  // hz:f9598584:D1: lo que esperaba no llegó en más de un día; antes detenía para siempre los avances de las demás mesas del aparato.
+  // hz:f9598584:D1: lo que esperaba no llegó en más de un día desde que el SERVIDOR lo vio esperar; antes detenía para siempre los
+  // avances de las demás mesas del aparato. Lo tocado hace días que apenas llega NO se rechaza: su caja puede venir detrás.
   it.each([
     ['PREPARATION_DEPENDENCY_PENDING', 25, 'REJECTED'],
     ['PREPARATION_REVISION_PENDING', 25, 'REJECTED'],
     ['PREPARATION_DEPENDENCY_PENDING', 23, 'RETRY'],
-    ['PREPARATION_DEPENDENCY_PENDING', -48, 'RETRY'], // reloj adelantado: espera, como siempre
+    ['PREPARATION_DEPENDENCY_PENDING', null, 'RETRY'], // primera vez que llega
     ['P2024', 25, 'RETRY'], // la base ocupada no es una dependencia
-  ])('%s tomado hace %i h → %s', async (code, horas, status) => {
+  ])('%s esperando aquí desde hace %s h → %s', async (code, horas, status) => {
+    ;(prisma.posSyncIntent.findUnique as jest.Mock).mockImplementation(async ({ where }) =>
+      horas !== null && where.venueId_idempotencyKey.idempotencyKey.startsWith('espera:')
+        ? { createdAt: new Date(Date.now() - horas * 3_600_000) }
+        : null,
+    )
     preparation.mockRejectedValueOnce(Object.assign(new Error('Esperando'), { code }))
-    const viejo = { ...progress('prep-1', 1), createdAtLocal: Date.now() - horas * 3_600_000 }
+    const viejo = { ...progress('prep-1', 1), createdAtLocal: Date.now() - 60 * 3_600_000 }
     const acks = await processIntents(baseParams([viejo, progress('prep-2', 2)] as any))
     expect(acks[0]).toMatchObject({ id: 'prep-1', status, errorCode: status === 'REJECTED' ? 'PREPARATION_DEPENDENCY_EXPIRED' : code })
     expect(acks.map(a => a.id)).toEqual(status === 'REJECTED' ? ['prep-1', 'prep-2'] : ['prep-1'])

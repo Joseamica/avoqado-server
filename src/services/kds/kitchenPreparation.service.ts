@@ -6,7 +6,7 @@ import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { tomarCandadoDeComandas } from './kitchenTicketAuthoring.service'
-import { LLAVE_DE_RONDA } from './kitchenTicketPlanning'
+import { KITCHEN_STALENESS_MS, LLAVE_DE_RONDA } from './kitchenTicketPlanning'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import {
   accionYaCumplida,
@@ -150,6 +150,8 @@ async function yaLaHizoOtroAparato(
   return misma != null && PREPARATION_STATES.every(s => misma[s] === anterior.after[s])
 }
 
+export const TEXTO_COMANDA_VENCIDA =
+  'Este producto llegó más de 12 horas después de pedirse: ya no salió en la pantalla de cocina y su marca no se aplicó.'
 const CUENTA_POR_SINCRONIZAR = 'La cuenta y su comanda todavía están por sincronizar. La preparación sigue pendiente.'
 
 /**
@@ -189,6 +191,18 @@ async function esperarSuComanda(
       )
     }
   }
+  // Auditoría r3 #2: a lo que se vendió hace más de 12 h no se le arma comanda (`planKitchenTickets`, misma hora): ésa tampoco va a existir.
+  const limite = new Date(Date.now() - KITCHEN_STALENESS_MS)
+  const pedidos = faltantes.flatMap(f => (f.externalId ? [f.externalId] : []))
+  const vencido = await db.orderItem.findFirst({
+    where: {
+      externalId: { in: pedidos },
+      order: { venueId },
+      OR: [{ sentToKitchenAt: { lt: limite } }, { sentToKitchenAt: null, createdAt: { lt: limite } }],
+    },
+    select: { id: true },
+  })
+  if (vencido) throw new ConflictError(TEXTO_COMANDA_VENCIDA, 'PREPARATION_TICKET_TOO_OLD')
   throw new ConflictError(mensaje, 'PREPARATION_DEPENDENCY_PENDING')
 }
 

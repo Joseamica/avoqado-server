@@ -62,13 +62,18 @@ import { logAction } from '../dashboard/activity-log.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { markKitchenTicket } from '../kds/kitchenTicketAuthoring.service'
 import { FOLIO_VALIDO } from '../kds/kitchenTicketPlanning'
-import { applyKitchenPreparation, preparationActionSchema, preparationCommandSchema } from '../kds/kitchenPreparation.service'
+import {
+  applyKitchenPreparation,
+  preparationActionSchema,
+  preparationCommandSchema,
+  TEXTO_COMANDA_VENCIDA,
+} from '../kds/kitchenPreparation.service'
 import { preparationPermissions } from '../kds/kitchenPreparation'
 import { motivoDelDescuento } from '../shared/motivoDelDescuento'
 import { DESCUENTO_SIN_PENDIENTE, DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { TIPO_CIERRE_DE_LLAVE } from '../giftCards/giftCardPayKey'
-import { capturadaAntesDeLlegar, horaRealDelAparato, llegadaDeLaPeticion, VENTANA_HORA_DEL_APARATO_MS } from '../shared/horaRealDelAparato'
+import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { cambiosDeOrdenExistente, horaDeLaVenta, renglonesPorLlave } from './precioQueVioElCliente'
 import { esLlaveDeRonda, llavesDeLaRonda, rondaDeLaLlave, rondaSegura } from './llaveDeRonda'
 import {
@@ -234,6 +239,33 @@ async function contestarVigente(venueId: string, intentId: string): Promise<Sync
   return ackDeFilaCerrada(vigente, intentId)
 }
 
+/** Marca interna en `PosSyncIntent`: desde cuándo espera un avance de cocina. No es una operación del aparato (sin `seq`). */
+const TIPO_ESPERA_DE_COCINA = 'KDS_WAIT_V1'
+const ESPERA_MAXIMA_DE_COCINA_MS = 24 * 60 * 60 * 1000
+
+/**
+ * hz:f9598584:D1 (auditoría r3 #1): el día se cuenta desde la primera vez que el SERVIDOR lo vio esperar, no desde que se tocó el botón.
+ * Tras un corte largo la pantalla de cocina puede conectarse horas antes que la caja: contado desde el toque se rechazaba lo que sí iba a
+ * entrar. Va en la base porque un reinicio borraría la cuenta. Si no se puede medir, sigue esperando.
+ */
+async function llevaMasDeUnDiaEsperando(venueId: string, deviceId: string, intentId: string): Promise<boolean> {
+  const idempotencyKey = `espera:${createHash('sha256').update(intentId).digest('hex').slice(0, 40)}`
+  try {
+    const desde = await prisma.posSyncIntent.findUnique({
+      where: { venueId_idempotencyKey: { venueId, idempotencyKey } },
+      select: { createdAt: true },
+    })
+    if (desde) return Date.now() - desde.createdAt.getTime() > ESPERA_MAXIMA_DE_COCINA_MS
+    await prisma.posSyncIntent.createMany({
+      data: [{ venueId, deviceId, type: TIPO_ESPERA_DE_COCINA, idempotencyKey, status: 'ACKED', createdAt: new Date() }],
+      skipDuplicates: true,
+    })
+  } catch (error) {
+    logger.warn(`⚠️ [POS SYNC] No se pudo medir la espera de ${intentId}: sigue esperando`, error)
+  }
+  return false
+}
+
 const TEXTO_AVANCE_VENCIDO = 'Esta marca de cocina esperó su pedido más de un día y ya no se aplicó. Revisa el producto con cocina.'
 
 /**
@@ -253,6 +285,8 @@ function textoDelRechazoRepetido(errorCode: string | null | undefined, tipo: str
       return `Tipo de intent desconocido: ${tipo ?? ''}`.trimEnd()
     case 'PREPARATION_ROUND_REJECTED':
       return 'El pedido de este producto no entró a la cuenta: ya no se prepara. Avisa a cocina.'
+    case 'PREPARATION_TICKET_TOO_OLD':
+      return TEXTO_COMANDA_VENCIDA
     case 'PREPARATION_DEPENDENCY_EXPIRED':
       return TEXTO_AVANCE_VENCIDO
     case 'ORDER_MOVED':
@@ -1214,13 +1248,7 @@ async function applyIntent(ctx: {
       (errorCode === 'PREPARATION_DEPENDENCY_PENDING' || errorCode === 'PREPARATION_REVISION_PENDING')
     // hz:f9598584:D1: lo que esperaba (su comanda, o el avance de otro aparato) no llegó en más de un día: ya no llega. Sin este tope, un
     // solo avance así detenía para siempre los de las demás mesas del aparato. Se rechaza a la vista del gerente.
-    if (
-      preparationDependency &&
-      capturadaAntesDeLlegar(
-        { isOfflineReplay: true, createdAtLocal: intent.createdAtLocal },
-        new Date(llegadaDeLaPeticion().getTime() - VENTANA_HORA_DEL_APARATO_MS),
-      )
-    ) {
+    if (preparationDependency && (await llevaMasDeUnDiaEsperando(venueId, ctx.deviceId, intent.id))) {
       logger.warn(`⚠️ [POS SYNC] ${intent.id} esperó más de 24 h (${errorCode}) — rechazado`)
       return {
         id: intent.id,
@@ -3328,7 +3356,7 @@ function horaDeLaMarca(intent: SyncIntentInput): Date {
 export async function getRecentIntents(venueId: string, limit = 50) {
   return prisma.posSyncIntent.findMany({
     // Ni las operaciones HTTP ni el cierre de un cobro con saldo (hz:a029cb6b:D26) son ventas de la cola sin red.
-    where: { venueId, type: { notIn: ['HTTP_OP_V1', TIPO_CIERRE_DE_LLAVE] } },
+    where: { venueId, type: { notIn: ['HTTP_OP_V1', TIPO_CIERRE_DE_LLAVE, TIPO_ESPERA_DE_COCINA] } },
     orderBy: { createdAt: 'desc' },
     take: Math.min(limit, 200),
     select: {

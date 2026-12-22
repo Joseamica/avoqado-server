@@ -850,6 +850,48 @@ describe('lo que se liberó de una ronda que el SERVIDOR rechazó', () => {
     expect((await processIntents(params))[0].status).toBe('ACKED')
   })
 
+  // Auditoría r3 #2: a lo vendido hace más de 12 h no se le arma comanda.
+  test.each([
+    [13, 'REJECTED', 'PREPARATION_TICKET_TOO_OLD'],
+    [11, 'RETRY', 'PREPARATION_DEPENDENCY_PENDING'],
+  ])('un combo vendido hace %i h y sin comanda → %s', async (horas, status, errorCode) => {
+    const { order } = await fixture()
+    const ronda = randomUUID()
+    const item = { ...de(ronda), externalId: `sync:${ronda}:0:g:postre` }
+    const sentToKitchenAt = new Date(Date.now() - Number(horas) * 3_600_000)
+    await prisma.orderItem.create({
+      data: {
+        orderId: order.id,
+        externalId: item.externalId,
+        productName: 'FULLTEST-Flan',
+        quantity: 1,
+        unitPrice: 10,
+        taxAmount: 0,
+        total: 10,
+        sentToKitchenAt,
+      },
+    })
+    const [ack] = await processIntents({ ...cola(), intents: [avance(1, { orderId: order.id, items: [item] })] })
+    expect(ack).toMatchObject({ status, errorCode })
+  })
+
+  // Auditoría r3 #1: tras un corte largo la cocina se conecta antes que la caja; su avance viejo espera, y sólo vence tras un día AQUÍ.
+  test('un avance tocado hace 3 días espera; vence al día de esperar en el SERVIDOR y deja pasar al siguiente', async () => {
+    const { order, rows } = await fixture()
+    const viejo = { ...avance(1, { orderId: order.id, items: [de(randomUUID())] }), createdAtLocal: Date.now() - 72 * 3_600_000 }
+    const bueno = avance(2, { orderId: order.id, items: [{ id: rows[0].id, expectedRevision: 0, quantity: 1 }] })
+    const params = { ...cola(), intents: [viejo, bueno] }
+    for (let i = 0; i < 2; i++) expect((await processIntents(params)).map(a => a.status)).toEqual(['RETRY'])
+    const espera = { venueId, deviceId: params.deviceId, idempotencyKey: { startsWith: 'espera:' } }
+    expect(await prisma.posSyncIntent.count({ where: espera })).toBe(1)
+    await prisma.posSyncIntent.updateMany({ where: espera, data: { createdAt: new Date(Date.now() - 25 * 3_600_000) } })
+    const acks = await processIntents(params)
+    expect(acks.map(a => [a.status, a.errorCode])).toEqual([
+      ['REJECTED', 'PREPARATION_DEPENDENCY_EXPIRED'],
+      ['ACKED', undefined],
+    ])
+  })
+
   test('una acción con un producto bueno y uno de la ronda rechazada no se aplica a medias', async () => {
     const { order, rows } = await fixture()
     const ronda = await rechazada('FULLTEST-caja')
