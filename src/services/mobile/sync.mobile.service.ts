@@ -230,8 +230,11 @@ export function dejarHuellaCon(venueId: string, intentId: string, reclamo: Date,
   }
 }
 
-/** Cierra la reserva con el rechazo de su separación DENTRO de su transacción (`conRechazoEnSuReserva`), si sigue siendo su turno. */
-function cerrarRechazoCon(venueId: string, intentId: string, reclamo: Date): CerrarRechazo {
+/**
+ * Cierra la reserva con el rechazo de su separación DENTRO de su transacción (`conRechazoEnSuReserva`), si sigue siendo su turno.
+ * Exportada para su prueba de integración; en producción sólo la usa processIntents.
+ */
+export function cerrarRechazoCon(venueId: string, intentId: string, reclamo: Date): CerrarRechazo {
   return async (tx, error) => {
     const ack = ackDelRechazo(intentId, error)
     const { count } = await tx.posSyncIntent.updateMany({
@@ -254,6 +257,16 @@ async function contestarVigente(venueId: string, intentId: string): Promise<Sync
   const vigente = await prisma.posSyncIntent.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: intentId } } })
   if (!vigente || vigente.status === 'PROCESSING') return enCurso(intentId)
   return ackDeFilaCerrada(vigente, intentId)
+}
+
+/**
+ * Lo mismo, para quien traía su propio desenlace y no pudo cerrar: ya no es su turno (otro la retomó) o un servicio la cerró en su
+ * transacción. Manda la fila; si es su mismo rechazo, se contesta el suyo, que sí trae su texto (la fila sólo guarda el código).
+ */
+async function contestarLoQueQuedo(venueId: string, ack: SyncIntentAck): Promise<SyncIntentAck> {
+  const vigente = await contestarVigente(venueId, ack.id)
+  const esElNuestro = ack.status === 'REJECTED' && vigente.status === 'REJECTED' && vigente.errorCode === ack.errorCode
+  return esElNuestro ? ack : vigente
 }
 
 /**
@@ -837,6 +850,10 @@ export async function processIntents(params: {
       continue
     }
 
+    // hz:cf2c4372:D4: el rechazo de una separación con llave se cierra con la llave tomada (el paso 4 ya encuentra la fila cerrada).
+    const llave = ack.status === 'REJECTED' ? llaveDeLaCola(intent) : null
+    if (llave) ack = await cerrarReservaDeSeparar({ venueId, intent, llave, turno, localRefMap }, ack)
+
     // RETRY (transitorio): NO se persiste (para que un próximo replay lo
     // re-drive) y se DETIENE su carril. Los posteriores de ese mismo carril
     // quedan sin procesar y PENDING; preparación no detiene cobros ni viceversa.
@@ -870,11 +887,8 @@ export async function processIntents(params: {
         },
       })
       if (count !== 1) {
-        // Ya no es su turno (otro la retomó) o un servicio la cerró en su transacción: manda la fila.
-        const vigente = await contestarVigente(venueId, intent.id)
-        // La separación cerró aquí mismo su rechazo: es el nuestro, y éste sí trae su texto (la fila sólo guarda el código).
-        const esElNuestro = ack.status === 'REJECTED' && vigente.status === 'REJECTED' && vigente.errorCode === ack.errorCode
-        acks.push(esElNuestro ? ack : vigente)
+        const vigente = await contestarLoQueQuedo(venueId, ack)
+        acks.push(vigente)
         if (vigente.status === 'RETRY') blockedLanes.add(lane)
         continue
       }
@@ -901,7 +915,7 @@ type Retoma = { tipo: 'contestar'; ack: SyncIntentAck } | { tipo: 'retomar'; rec
  * Decide qué hacer con una reserva que ya existe. Sólo se retoma una fila con huella transaccional (`huella-v1`,
  * retomable), del mismo tipo, con ≥ RETOMA_MS y de SU dueño (mismo aparato, persona y secuencia) con permiso vigente.
  * Una petición ajena o sin permiso NUNCA toca la fila: se le contesta sin persistir y la reserva queda para su dueño.
- * La única excepción es una separación con llave del mismo aparato (`cerrarSeparacionInterrumpida`).
+ * La única excepción es una separación con llave del mismo aparato (`cerrarReservaDeSeparar`).
  */
 async function intentarRetomar(p: {
   existing: any
@@ -930,19 +944,21 @@ async function intentarRetomar(p: {
     : undefined
   if (!mismoDueño || sinPermiso) {
     // D20: antes de rechazar, ¿la huella ya prueba el cobro? Entonces el dinero está registrado y se contesta con él.
-    const yaHecho = (await ackDelCobroYaRegistrado({ ...p, marca })) ?? (await ackDeLoYaHecho(p.venueId, p.deviceId, intent, p.localRefMap))
-    if (yaHecho) return { tipo: 'contestar', ack: yaHecho }
-    const rechazo: SyncIntentAck = {
-      id: intent.id,
-      status: 'REJECTED',
-      ...(mismoDueño
-        ? { errorCode: 'PERMISSION_DENIED', message: `No tienes permiso para reproducir ${intent.type}.` }
-        : {
-            errorCode: 'ACTOR_MISMATCH',
-            message: 'La operación quedó apartada por otra sesión o aparato. Requiere revisión del gerente.',
-          }),
-    }
-    return { tipo: 'contestar', ack: await cerrarSeparacionInterrumpida(p, rechazo) }
+    const ack = (await ackDelCobroYaRegistrado({ ...p, marca })) ??
+      (await ackDeLoYaHecho(p.venueId, p.deviceId, intent, p.localRefMap)) ?? {
+        id: intent.id,
+        status: 'REJECTED',
+        ...(mismoDueño
+          ? { errorCode: 'PERMISSION_DENIED', message: `No tienes permiso para reproducir ${intent.type}.` }
+          : {
+              errorCode: 'ACTOR_MISMATCH',
+              message: 'La operación quedó apartada por otra sesión o aparato. Requiere revisión del gerente.',
+            }),
+      }
+    // Una separación con llave de ESTE aparato no se queda abierta: él aparta el rechazo y no la vuelve a mandar, y el efectivo de esa
+    // llave esperaría para siempre. La de otro aparato no se toca: su dueño la retoma.
+    const llave: string | null = existing.type === 'SPLIT_ORDER' && existing.deviceId === p.deviceId ? existing.localRefCreado : null
+    return { tipo: 'contestar', ack: llave ? await cerrarReservaDeSeparar({ ...p, llave, turno: existing.createdAt }, ack) : ack }
   }
   const reclamo = new Date()
   const { count } = await prisma.posSyncIntent.updateMany({
@@ -960,42 +976,41 @@ async function intentarRetomar(p: {
 }
 
 /**
- * hz:cf2c4372:D4: una separación con llave que se interrumpió y ESTE aparato reenvía con otra persona, otra secuencia o sin permiso. El
- * aparato aparta el rechazo y no la vuelve a mandar: con la reserva abierta, el efectivo de esa llave esperaría para siempre. Con la llave
- * tomada, o ya se separó (se contesta con eso) o se cierra con el mismo rechazo. La de otro aparato no se toca: su dueño la retoma.
+ * hz:cf2c4372:D4: el ÚNICO cierre de la reserva de una separación con llave que no pasó por su escritor (se rechazó antes de su transacción,
+ * o se interrumpió). Con la llave tomada: si ya se separó con ella —la llamada directa pudo terminar en medio—, se cierra y se contesta con
+ * esa separación; si no, con `ack`. Sin el candado quedaría separada y REJECTED a la vez.
  */
-async function cerrarSeparacionInterrumpida(
-  p: { existing: any; intent: SyncIntentInput; venueId: string; deviceId: string; localRefMap: Map<string, string> },
-  rechazo: SyncIntentAck,
+async function cerrarReservaDeSeparar(
+  {
+    venueId,
+    intent,
+    llave,
+    turno,
+    localRefMap,
+  }: { venueId: string; intent: SyncIntentInput; llave: string; turno: Date; localRefMap: Map<string, string> },
+  ack: SyncIntentAck,
 ): Promise<SyncIntentAck> {
-  const { existing, intent, venueId, localRefMap } = p
-  const llave: string | null = existing.type === 'SPLIT_ORDER' ? existing.localRefCreado : null
-  if (!llave || existing.deviceId !== p.deviceId) return rechazo
   try {
     const { hecha, cerrada } = await withDeadlockRetry(
       async tx => {
         await tomarLlaveDeSeparar(tx, venueId, llave)
         const previa = await separacionYaHecha(tx, venueId, llave, intent.payload?.itemRefs)
-        if (previa?.esLaMisma) return { hecha: previa.resultado, cerrada: false }
+        const hecha = previa?.esLaMisma ? previa.resultado : null
+        // El mapa del lote se escribe al confirmar; aquí, uno desechable.
+        const final = hecha ? ackDeSeparar(intent.id, hecha, llave, new Map()) : ack
         const { count } = await tx.posSyncIntent.updateMany({
-          where: {
-            venueId,
-            idempotencyKey: intent.id,
-            status: 'PROCESSING',
-            createdAt: existing.createdAt,
-            resultJson: filtroJson(existing.resultJson),
-          },
-          data: { status: 'REJECTED', errorCode: rechazo.errorCode, resultJson: Prisma.DbNull },
+          where: { venueId, idempotencyKey: intent.id, status: 'PROCESSING', createdAt: turno },
+          data: { status: final.status, errorCode: final.errorCode ?? null, resultJson: resultadoGuardado(final) },
         })
-        return { hecha: null, cerrada: count === 1 }
+        return { hecha, cerrada: count === 1 }
       },
-      { etiqueta: 'cerrarSeparacionInterrumpida', ...ORDER_LOCK_WAIT_BUDGET },
+      { etiqueta: 'cerrarReservaDeSeparar', ...ORDER_LOCK_WAIT_BUDGET },
     )
     if (hecha) return ackDeSeparar(intent.id, hecha, llave, localRefMap)
-    return cerrada ? rechazo : await contestarVigente(venueId, intent.id)
+    return cerrada ? ack : await contestarLoQueQuedo(venueId, ack)
   } catch (error) {
     // No quedó nada escrito: se vuelve a intentar, sin tumbar el lote.
-    logger.error(`❌ [POS SYNC] No se pudo cerrar la separación interrumpida ${intent.id}`, error)
+    logger.error(`❌ [POS SYNC] No se pudo cerrar la separación ${intent.id}`, error)
     return {
       id: intent.id,
       status: 'RETRY',

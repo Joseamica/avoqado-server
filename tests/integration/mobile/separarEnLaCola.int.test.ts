@@ -9,9 +9,9 @@
 import { randomUUID } from 'crypto'
 import type { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import type { TxConReintento } from '@/utils/serializableRetry'
-import { mergeOrders, splitOrderItems, splitOrderItemsInTransaction } from '@/services/mobile/order.mobile.service'
+import { mergeOrders, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import {
+  cerrarRechazoCon,
   dejarHuellaCon,
   processIntents,
   ReservaPerdida,
@@ -21,7 +21,17 @@ import {
 } from '@/services/mobile/sync.mobile.service'
 import { SEPARACION_YA_RECHAZADA } from '@/services/mobile/separarCuenta/desenlaceDeLaLlave'
 import { tomarLlaveDeSeparar } from '@/services/mobile/separarCuenta/separarEnLaCola'
-import { borrarLasMesas, dinero, mesa4, renglon, separarRefrescoYPozole } from '@tests/__helpers__/mesaSeparada'
+import {
+  borrarLasMesas,
+  dinero,
+  directaLenta,
+  hastaQueAlguienEspere,
+  linea,
+  mesa4,
+  pausa,
+  renglon,
+  separarRefrescoYPozole,
+} from '@tests/__helpers__/mesaSeparada'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomerPassUpdated: jest.fn() }))
@@ -111,22 +121,27 @@ async function otraPersona(m: Mesa) {
   return s.id
 }
 
-/** Una promesa que se cumple a mano, para detener una transacción de verdad en medio. */
-function pausa() {
-  let seguir!: () => void
-  const espera = new Promise<void>(r => (seguir = r))
-  return { espera, seguir }
+/** La cuenta abierta de otra mesa del mismo negocio, con un Agua de $20. */
+async function otraMesa(m: Mesa) {
+  const mesaDos = await prisma.table.create({ data: { venueId: m.venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })
+  const otra = await prisma.order.create({
+    data: {
+      venueId: m.venueId,
+      tableId: mesaDos.id,
+      orderNumber: randomUUID(),
+      servedById: m.staffId,
+      subtotal: 20,
+      taxAmount: 0,
+      total: 20,
+      remainingBalance: 20,
+      contratoDePrecio: 'IVA_INCLUIDO',
+    },
+    select: { id: true },
+  })
+  await renglon(otra.id, 'Agua', 20, 0, 9)
+  return otra.id
 }
-/** Espera a que otra conexión esté detenida por un candado en esta base. */
-async function hastaQueAlguienEspere() {
-  for (let i = 0; i < 100; i += 1) {
-    const [{ n }] = await prisma.$queryRaw<Array<{ n: number }>>`
-      SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`
-    if (n > 0) return
-    await new Promise(r => setTimeout(r, 50))
-  }
-  throw new Error('nadie se detuvo en un candado')
-}
+
 /** El proceso que ya separó dentro de su transacción y se detiene justo antes de dejar su huella. `error`: con qué terminó (null = bien). */
 function separarLento(m: Mesa & { llave: string }, intent: SyncIntentInput, turno: Date) {
   const { espera: adentro, seguir: avisar } = pausa()
@@ -283,11 +298,17 @@ describe('Un rechazo cierra la llave', () => {
     const m = await mesa({ conCupon: false })
     await prisma.orderServiceCharge.updateMany({ where: { orderId: m.orderId }, data: { type: 'FIXED_AMOUNT', value: 30, amount: 30 } })
     await prisma.orderItem.updateMany({ where: { orderId: m.orderId }, data: { isCortesia: true } })
+    // Con la separación sola, sin la cola que después cerraría la reserva por fuera: lo que quede lo escribió su transacción.
     const intent = separar(m)
-    // El servidor se cae antes de cerrar la reserva por fuera: lo que quede lo escribió la transacción de separar.
-    jest.spyOn(prisma.posSyncIntent, 'updateMany').mockRejectedValueOnce(new Error('se cayó antes de cerrar'))
-    expect(await subirUno(m, intent)).toMatchObject({ status: 'REJECTED', message: QUITA_LOS_CARGOS })
+    const { createdAt: turno } = await reservaAbierta(m, intent.id)
+    await expect(
+      splitOrderItems(m.venueId, m.orderId, [m.refresco, m.pozole], m.staffId, {
+        newLocalOrderId: m.llave,
+        cola: { reserva: intent.id, cerrarRechazo: cerrarRechazoCon(m.venueId, intent.id, turno) },
+      }),
+    ).rejects.toMatchObject({ message: QUITA_LOS_CARGOS })
     expect(await reserva(m, intent.id)).toMatchObject({ status: 'REJECTED', localRefCreado: m.llave, origenOrderId: m.orderId })
+    expect(await subirUno(m, separar({ ...m, llave: randomUUID() }))).toMatchObject({ status: 'REJECTED', message: QUITA_LOS_CARGOS })
     expect(await cuentas(m)).toHaveLength(1)
     expect(await renglonesDe(m.orderId)).toHaveLength(3)
     // Nadie la aplica después.
@@ -410,7 +431,7 @@ describe('El proceso muere o pierde su turno (R6-7)', () => {
     }
   })
 
-  it('la misma retoma con la separación ya hecha contesta su ack; desde otro aparato no se toca la reserva (8-h)', async () => {
+  it('la misma retoma con la separación ya hecha contesta su ack y la cierra; desde otro aparato no se toca la reserva (8-h, 9-f)', async () => {
     const m = await mesa()
     const directa = await splitOrderItems(m.venueId, m.orderId, [m.refresco, m.pozole], m.staffId, { newLocalOrderId: m.llave })
     const intent = separar(m)
@@ -419,6 +440,15 @@ describe('El proceso muere o pierde su turno (R6-7)', () => {
       status: 'ACKED',
       result: { createdOrderId: directa.created.id },
     })
+    expect(await reserva(m, intent.id)).toMatchObject({
+      status: 'ACKED',
+      errorCode: null,
+      resultJson: { createdOrderId: directa.created.id, newLocalOrderId: m.llave },
+    })
+    // Lo que sigue en otro envío nombra la cuenta nueva por su llave: la encuentra por esa fila.
+    const ronda = { id: randomUUID(), type: 'ADD_ITEMS' as const, payload: { localOrderId: m.llave, items: [linea('Café', 35)] } }
+    expect(await subirUno(m, ronda)).toMatchObject({ status: 'ACKED', result: { orderId: directa.created.id } })
+
     const n = await mesa()
     const ajeno = separar(n)
     await reservaAbierta(n, ajeno.id)
@@ -457,6 +487,35 @@ describe('El proceso muere o pierde su turno (R6-7)', () => {
     expect(await reenvio).toMatchObject({ status: 'ACKED', result: { createdOrderId: hecha.newOrderId } })
     expect(await cuentas(m)).toHaveLength(2)
   })
+
+  it.each([
+    ['otra persona', async (m: Mesa) => ({ staffId: await otraPersona(m) })],
+    [
+      'la mesa es de otro mesero',
+      async (m: Mesa) => {
+        await prisma.venueSettings.create({ data: { venueId: m.venueId, enforceTableOwnership: true } })
+        return { staffId: await otraPersona(m) }
+      },
+    ],
+  ])(
+    'la directa va a media transacción y la cola se rechaza por %s: espera la llave y contesta esa separación (9-f)',
+    async (por, quien) => {
+      const m = await mesa()
+      const extra = await quien(m)
+      const { adentro, seguir, directa } = directaLenta(m, { newLocalOrderId: m.llave })
+      await adentro
+      // «Otra persona»: el toque es de quien separó y lo sube la siguiente en la tableta. La mesa ajena la rechaza ya aplicando.
+      const intent = separar(m, por === 'otra persona' ? { staffId: m.staffId } : {})
+      const cola = subirUno(m, intent, extra)
+      await hastaQueAlguienEspere()
+      seguir()
+
+      const { newOrder } = await directa
+      expect(await cola).toMatchObject({ status: 'ACKED', result: { createdOrderId: newOrder.id, newLocalOrderId: m.llave } })
+      expect(await reserva(m, intent.id)).toMatchObject({ status: 'ACKED', errorCode: null })
+      expect(await cuentas(m)).toHaveLength(2)
+    },
+  )
 
   it('un rechazo que perdió su turno no cierra la reserva de quien la retomó', async () => {
     const m = await mesa({ conCupon: false })
@@ -533,29 +592,30 @@ describe('La directa sin llave y la cola con llave (8-l)', () => {
   })
 
   it.each([
+    [
+      'ya se juntó con otra mesa',
+      async (m: Mesa, nueva: string) => void (await mergeOrders(m.venueId, await otraMesa(m), nueva, m.staffId)),
+    ],
+    [
+      'se canceló',
+      async (_m: Mesa, nueva: string) => void (await prisma.order.update({ where: { id: nueva }, data: { status: 'CANCELLED' } })),
+    ],
+  ])('la cuenta nueva %s: no se adopta, ITEMS_NOT_RESOLVED (9-g)', async (_que, despues) => {
+    const m = await mesa()
+    const directa = await splitOrderItems(m.venueId, m.orderId, [m.refresco, m.pozole], m.staffId)
+    await despues(m, directa.created.id)
+    const intent = separar(m)
+    expect(await subirUno(m, intent)).toMatchObject({ status: 'REJECTED', errorCode: 'ITEMS_NOT_RESOLVED' })
+    expect(await reserva(m, intent.id)).toMatchObject({ status: 'REJECTED', errorCode: 'ITEMS_NOT_RESOLVED' })
+    expect((await separaciones(m)).map(s => s.newLocalOrderId)).toEqual([null])
+  })
+
+  it.each([
     ['sin llave (las apps de hoy)', false],
     ['con la misma llave', true],
   ])('directa %s y cola a la vez: una sola pareja y ningún rechazo', async (_quien, conLlave) => {
     const m = await mesa()
-    const { espera: adentro, seguir: avisar } = pausa()
-    const { espera, seguir } = pausa()
-    const directa = prisma.$transaction(
-      async tx => {
-        const r = await splitOrderItemsInTransaction(
-          tx as TxConReintento,
-          m.venueId,
-          m.orderId,
-          [m.refresco, m.pozole],
-          m.staffId,
-          false,
-          conLlave ? { newLocalOrderId: m.llave } : {},
-        )
-        avisar()
-        await espera
-        return r
-      },
-      { timeout: 30_000 },
-    )
+    const { adentro, seguir, directa } = directaLenta(m, conLlave ? { newLocalOrderId: m.llave } : {})
     await adentro
     const intent = separar(m)
     const cola = subirUno(m, intent)

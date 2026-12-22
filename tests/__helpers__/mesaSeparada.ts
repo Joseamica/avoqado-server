@@ -9,7 +9,8 @@
 import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { splitOrderItems } from '@/services/mobile/order.mobile.service'
+import type { TxConReintento } from '@/utils/serializableRetry'
+import { splitOrderItems, splitOrderItemsInTransaction } from '@/services/mobile/order.mobile.service'
 import { recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
 import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
 import { nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
@@ -221,6 +222,46 @@ export async function combo(venueId: string, orderId: string, pesos: number) {
   const id = await renglon(orderId, 'Combo', pesos, 0, 30, { orderPromotionId: instancia.id })
   await recalcular(orderId)
   return id
+}
+
+/** Una promesa que se cumple a mano, para detener una transacción de verdad en medio. */
+export function pausa() {
+  let seguir!: () => void
+  const espera = new Promise<void>(r => (seguir = r))
+  return { espera, seguir }
+}
+/** Espera a que otra conexión esté detenida por un candado en esta base. */
+export async function hastaQueAlguienEspere() {
+  for (let i = 0; i < 100; i += 1) {
+    const [{ n }] = await prisma.$queryRaw<Array<{ n: number }>>`
+      SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`
+    if (n > 0) return
+    await new Promise(r => setTimeout(r, 50))
+  }
+  throw new Error('nadie se detuvo en un candado')
+}
+/** La llamada directa que ya separó dentro de su transacción y se detiene antes de confirmarla. */
+export function directaLenta(m: Awaited<ReturnType<typeof mesa4>>, opciones: Parameters<typeof splitOrderItemsInTransaction>[6] = {}) {
+  const { espera: adentro, seguir: avisar } = pausa()
+  const { espera, seguir } = pausa()
+  const directa = prisma.$transaction(
+    async tx => {
+      const r = await splitOrderItemsInTransaction(
+        tx as TxConReintento,
+        m.venueId,
+        m.orderId,
+        [m.refresco, m.pozole],
+        m.staffId,
+        false,
+        opciones,
+      )
+      avisar()
+      await espera
+      return r
+    },
+    { timeout: 30_000 },
+  )
+  return { adentro, seguir, directa }
 }
 
 /** El `afterAll` de quien usa estas mesas. */

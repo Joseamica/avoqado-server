@@ -147,8 +147,8 @@ export async function separacionYaHecha(
 /**
  * 8-l: la app de hoy separa directo SIN llave y, si se pierde la respuesta, la cola manda el mismo toque con una. Con la mesa tomada, si lo
  * que se pide ya no está en la cuenta, se busca la separación sin llave que movió exactamente eso: se le pone la llave y ésa es la respuesta
- * (antes decía «1 operación necesita revisión» de algo que sí pasó). Una deshecha no cuenta. Sin una idéntica, `ITEMS_NOT_RESOLVED`.
- * null = todo sigue en la cuenta: se separa.
+ * (antes decía «1 operación necesita revisión» de algo que sí pasó). Una deshecha no cuenta, ni una cuya cuenta nueva ya se juntó con otra o
+ * se canceló: ahí ya no están esos productos. Sin una idéntica, `ITEMS_NOT_RESOLVED`. null = todo sigue en la cuenta: se separa.
  */
 export async function adoptarSeparacionSinLlave(
   tx: Prisma.TransactionClient,
@@ -161,6 +161,10 @@ export async function adoptarSeparacionSinLlave(
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
   })
   if (!sinLlave) throw itemsSinResolver()
+  const sigueViva = await tx.order.count({
+    where: { id: sinLlave.newOrderId, venueId, mergedIntoOrderId: null, status: { notIn: ['CANCELLED', 'DELETED'] } },
+  })
+  if (!sigueViva) throw itemsSinResolver()
   const { count } = await tx.separacionDeCuenta.updateMany({
     where: { id: sinLlave.id, newLocalOrderId: null },
     data: { newLocalOrderId: llave },
