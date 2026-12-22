@@ -176,8 +176,15 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         .string()
         .optional()
         .describe("With confirm:true, the preview's `resolvedBalanceId`: credits come out of exactly that pack or nothing happens"),
+      expectedRemaining: z
+        .number()
+        .int()
+        .optional()
+        .describe(
+          "With confirm:true, the preview's `expectedRemaining`: if the pack no longer has that many (e.g. this same confirmation already went through) nothing happens",
+        ),
     },
-    async ({ venueId, search, product, quantity: cantidad = 1, reason, confirm, resolvedBalanceId }) => {
+    async ({ venueId, search, product, quantity: cantidad = 1, reason, confirm, resolvedBalanceId, expectedRemaining }) => {
       const base = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('creditPacks:redeem', venueId) // permiso de MOSTRADOR, espejo de la ruta del POS (no el de catálogo)
       // hz:b32ef103:D1: se confirma el paquete que se VIO. Una vista previa de antes de esta regla no lo trae, y sin él se elegiría otra vez.
@@ -294,6 +301,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           ok: false,
           requiresConfirmation: true,
           resolvedBalanceId: target.id,
+          expectedRemaining: target.remainingQuantity,
           preview: {
             customer: name,
             product: productName,
@@ -312,6 +320,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           ok: false,
           requiresConfirmation: true,
           resolvedBalanceId: target.id,
+          expectedRemaining: target.remainingQuantity,
           preview: {
             customer: name,
             product: productName,
@@ -331,7 +340,8 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       if (!sv) return text({ ok: false, error: 'No pude resolver tu asignación a este local para registrar el canje.' })
 
       try {
-        const tx = await redeemItemManually(venueId, target.id, sv.id, reason, undefined, cantidad) // service re-validates active/expiry/remaining
+        // service re-validates active/expiry/remaining
+        const tx = await redeemItemManually(venueId, target.id, sv.id, reason, undefined, cantidad, expectedRemaining)
         await auditMcpWrite(scope, {
           action: 'CREDIT_REDEEMED',
           entity: 'CreditItemBalance',

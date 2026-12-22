@@ -383,9 +383,16 @@ describe('redeem_credit (write, confirm-gated, creditPacks:redeem)', () => {
     mockStaffVenueFindFirst.mockResolvedValueOnce({ id: 'sv-1' }) // CreditTransaction.createdById FKs to StaffVenue.id
     mockRedeem.mockResolvedValueOnce({ id: 'txn1' })
     const out = parse(
-      await call('redeem_credit', { venueId: 'v1', search: 'juan', reason: 'asistió 7pm', confirm: true, resolvedBalanceId: 'bal1' }),
+      await call('redeem_credit', {
+        venueId: 'v1',
+        search: 'juan',
+        reason: 'asistió 7pm',
+        confirm: true,
+        resolvedBalanceId: 'bal1',
+        expectedRemaining: 6,
+      }),
     )
-    expect(mockRedeem).toHaveBeenCalledWith('v1', 'bal1', 'sv-1', 'asistió 7pm', undefined, 1) // StaffVenue.id, NOT scope.staffId
+    expect(mockRedeem).toHaveBeenCalledWith('v1', 'bal1', 'sv-1', 'asistió 7pm', undefined, 1, 6) // StaffVenue.id, NOT scope.staffId
     expect(out).toMatchObject({ ok: true, redeemed: { customer: 'Juan P', product: 'Clase Yoga', remaining: 5, transactionId: 'txn1' } })
     expect(mockAudit.mock.calls[0][1]).toMatchObject({ action: 'CREDIT_REDEEMED', entityId: 'bal1', venueId: 'v1' })
   })

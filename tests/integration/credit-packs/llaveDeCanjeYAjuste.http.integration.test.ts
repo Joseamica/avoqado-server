@@ -396,24 +396,27 @@ describe('Lo que enseñaba la pantalla (`expectedRemaining`)', () => {
     ['«Redimir»', redimir, 4, 'ahora quedan 4'],
     ['«Ajustar» sumando', (id: string, visto: number, llave?: string) => ajustar(id, visto, 2, llave), 7, 'ahora quedan 7'],
     ['«Ajustar» restando', (id: string, visto: number, llave?: string) => ajustar(id, visto, -4, llave), 1, 'ahora queda 1'],
-  ])('%s desde una pantalla con el número viejo no mueve nada; repetir con su llave sí contesta lo hecho', async (_n, tocar, deja, dice) => {
-    const id = await saldoNuevo(5)
-    const llave = randomUUID()
-    const primera = await tocar(id, 5, llave)
-    expect(primera.status).toBe(200)
+  ])(
+    '%s desde una pantalla con el número viejo no mueve nada; repetir con su llave sí contesta lo hecho',
+    async (_n, tocar, deja, dice) => {
+      const id = await saldoNuevo(5)
+      const llave = randomUUID()
+      const primera = await tocar(id, 5, llave)
+      expect(primera.status).toBe(200)
 
-    const pantallaVieja = await tocar(id, 5)
-    expect(pantallaVieja.status).toBe(409)
-    expect(pantallaVieja.body.code).toBe('CREDIT_BALANCE_CHANGED')
-    expect(pantallaVieja.body.message).toBe(
-      `Este saldo cambió mientras lo veías: ${dice}. No se movió nada; revísalo antes de volver a intentarlo.`,
-    )
-    const repetida = await tocar(id, 5, llave)
-    expect(repetida.status).toBe(200)
-    expect(repetida.body).toEqual(primera.body)
-    expect(await quedan(id)).toBe(deja)
-    expect(await movimientos(id)).toBe(1)
-  })
+      const pantallaVieja = await tocar(id, 5)
+      expect(pantallaVieja.status).toBe(409)
+      expect(pantallaVieja.body.code).toBe('CREDIT_BALANCE_CHANGED')
+      expect(pantallaVieja.body.message).toBe(
+        `Este saldo cambió mientras lo veías: ${dice}. No se movió nada; revísalo antes de volver a intentarlo.`,
+      )
+      const repetida = await tocar(id, 5, llave)
+      expect(repetida.status).toBe(200)
+      expect(repetida.body).toEqual(primera.body)
+      expect(await quedan(id)).toBe(deja)
+      expect(await movimientos(id)).toBe(1)
+    },
+  )
 
   it('con el número de hoy el siguiente sí pasa, también desde 0', async () => {
     const id = await saldoNuevo(2)
@@ -456,7 +459,9 @@ describe('Lo que enseñaba la pantalla (`expectedRemaining`)', () => {
     expect((await redimir(id, 99_999)).status).toBe(200)
     const pantallaVieja = await redimir(id, 99_999)
     expect(pantallaVieja.status).toBe(409)
-    expect(pantallaVieja.body.message).toBe('Este paquete cambió mientras lo veías. No se movió nada; revísalo antes de volver a intentarlo.')
+    expect(pantallaVieja.body.message).toBe(
+      'Este paquete cambió mientras lo veías. No se movió nada; revísalo antes de volver a intentarlo.',
+    )
     expect(await movimientos(id)).toBe(1)
   })
 
