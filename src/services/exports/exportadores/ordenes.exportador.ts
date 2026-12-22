@@ -1,10 +1,25 @@
 import type { ExportColumnDef } from '@/services/dashboard/export.helpers'
 import { aBooleanoWithVoids } from '@/services/dashboard/listSummary.shared'
 import { countOrdersForExportHasta, fetchOrdersExportPage, type OrderFilters } from '@/services/dashboard/order.dashboard.service'
+import { beneficiarioDeLaVenta } from '@/services/shared/beneficiarioDeLaVenta'
 import { construirWhereKeyset, fecha, lista, str } from './comun'
 import type { Exportador } from './types'
 
 export type FilaOrden = Awaited<ReturnType<typeof fetchOrdersExportPage>>[number]
+
+/** La misma clienta que enseña la columna «Cliente» del panel (`clienteDeLaVenta.ts`); sin clienta, el nombre de la cuenta. */
+function nombreParaExportar(r: FilaOrden): string {
+  const deLaLista = r.orderCustomers[0]
+  const ficha = beneficiarioDeLaVenta(deLaLista?.isPrimary ? deLaLista.customer : null, r.customer) ?? deLaLista?.customer
+  if (!ficha) return r.customerName ?? ''
+  // El nombre de la cuenta puede ser el de la clienta anterior: el POS lo conserva al cambiarla.
+  return (
+    [ficha.firstName, ficha.lastName]
+      .map(p => p?.trim())
+      .filter(Boolean)
+      .join(' ') || 'Cliente sin nombre'
+  )
+}
 
 // Mismo registro que el GET viejo (`order.dashboard.controller.ts`, `exportOrdersData`); ahora vive aquí y el controller lo importa.
 export const ORDENES_COLUMNAS: ExportColumnDef<FilaOrden>[] = [
@@ -12,7 +27,7 @@ export const ORDENES_COLUMNAS: ExportColumnDef<FilaOrden>[] = [
   { id: 'orderId', label: 'ID', value: r => r.id },
   { id: 'orderNumber', label: 'Folio', value: r => r.orderNumber ?? '' },
   { id: 'type', label: 'Tipo', value: r => r.type ?? '' },
-  { id: 'customerName', label: 'Cliente', value: r => r.customerName ?? '' },
+  { id: 'customerName', label: 'Cliente', value: nombreParaExportar },
   { id: 'tableName', label: 'Mesa', value: r => r.table?.number ?? '' },
   {
     id: 'waiterName',

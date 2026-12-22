@@ -11,7 +11,7 @@
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
-import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento } from './reglasDeDescuento'
+import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento, valorAlEditar } from './reglasDeDescuento'
 import logger from '@/config/logger'
 import { DiscountType, DiscountScope, OrderStatus, Prisma } from '@prisma/client'
 import { logAction } from './activity-log.service'
@@ -496,6 +496,7 @@ export async function updateDiscount(venueId: string, discountId: string, data: 
   // Validate value based on type
   const type = data.type ?? existing.type
   const value = data.value ?? Number(existing.value)
+  const valor = valorAlEditar(existing.type, data)
 
   if (type === 'PERCENTAGE') {
     if (value < 0 || value > 100) {
@@ -515,7 +516,7 @@ export async function updateDiscount(venueId: string, discountId: string, data: 
           ...(data.name !== undefined && { name: data.name }),
           ...(data.description !== undefined && { description: data.description }),
           ...(data.type !== undefined && { type: data.type }),
-          ...(data.value !== undefined && { value: data.value }),
+          ...(valor !== undefined && { value: valor }),
           ...(data.scope !== undefined && { scope: data.scope }),
           ...(data.targetItemIds !== undefined && { targetItemIds: data.targetItemIds }),
           ...(data.targetCategoryIds !== undefined && { targetCategoryIds: data.targetCategoryIds }),

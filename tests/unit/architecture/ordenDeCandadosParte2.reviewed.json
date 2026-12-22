@@ -1512,6 +1512,12 @@
       "cantidad": 1,
       "nota": "hz:575c6f3a:D1: la baja, su freno y su bitácora en una sola transacción."
     },
+    "src/services/credits/cambiarVencimiento.ts#cambiarVencimiento": {
+      "etiqueta": "cambiarVencimiento",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:c222f6db:D2: ficha (FOR SHARE) → saldos → compra; el cuerpo sólo toca la base y su bitácora va en la misma transacción."
+    },
     "src/services/dashboard/reservationWaitlist.service.ts#addToWaitlist": {
       "etiqueta": "addToWaitlist",
       "cantidad": 1
