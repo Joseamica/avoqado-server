@@ -153,27 +153,27 @@
     {
       "ruta": "Problema: con pago parcial (PARTIAL) separar se rechaza aunque el cobro se haya devuelto",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5560
+      "linea": 5570
     },
     {
       "ruta": "Con descuento: qué descuentos se parten por producto (de toda la cuenta) y cuáles no",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5809
+      "linea": 5819
     },
     {
       "ruta": "Problema: el texto de quitar los descuentos",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5421
+      "linea": 5431
     },
     {
       "ruta": "Problema: un cobro por servicio puesto a mano se quita antes",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5584
+      "linea": 5594
     },
     {
       "ruta": "Problema: una promoción se mueve completa",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5615
+      "linea": 5625
     },
     {
       "ruta": "Con cobro por servicio: la app enseña «Quitar» si el SERVIDOR no lo manda como automático",
@@ -188,7 +188,7 @@
     {
       "ruta": "Problema: uno de los productos ya no está en la cuenta (otra persona lo movió o lo quitó): no se separa nada",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5593
+      "linea": 5603
     }
   ],
   "aparato": {
