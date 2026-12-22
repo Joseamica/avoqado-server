@@ -12,10 +12,11 @@ jest.mock('@/services/shared/orderCancelGuard', () => ({
   assertNoLiveTerminalCharge: jest.fn(),
   devolverCanjesDeVentaAnuladaEnTx: jest.fn(),
 }))
-jest.mock('@/services/shared/tableOrderLock', () => ({ lockTableOrderScope: jest.fn() }))
+jest.mock('@/services/shared/tableOrderLock', () => ({ lockTableOrderScope: jest.fn(), lockOrdersForUpdate: jest.fn() }))
 jest.mock('@/services/kds/kitchenTicketAuthoring.service', () => ({
   cuentasDeSusComandas: jest.fn(),
   retirarComandasDeVentaAnulada: jest.fn(),
+  tomarCandadoDeComandas: jest.fn(),
 }))
 jest.mock('@/services/tpv/table.tpv.service', () => ({ reconcileTableAfterOrderRemovedInTransaction: jest.fn() }))
 
@@ -23,8 +24,8 @@ import { bloquearCobroParaReembolso, writeRefundInTx } from '@/services/shared/w
 import { enqueueRefundPaymentEffectsInTx } from '@/services/tpv/paymentEffects.service'
 import { reverseSalePostingEnTx } from '@/services/inventory/reverseSalePosting.service'
 import { assertNoLiveTerminalCharge, devolverCanjesDeVentaAnuladaEnTx } from '@/services/shared/orderCancelGuard'
-import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
-import { cuentasDeSusComandas, retirarComandasDeVentaAnulada } from '@/services/kds/kitchenTicketAuthoring.service'
+import { lockOrdersForUpdate, lockTableOrderScope } from '@/services/shared/tableOrderLock'
+import { cuentasDeSusComandas, retirarComandasDeVentaAnulada, tomarCandadoDeComandas } from '@/services/kds/kitchenTicketAuthoring.service'
 import { reconcileTableAfterOrderRemovedInTransaction } from '@/services/tpv/table.tpv.service'
 
 /**
@@ -77,6 +78,10 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
 
   const loReservado = { productId: 'corte', productIds: [], partySize: 1, changedToReservationId: null }
   const cuentaConLoReservado = { reservation: loReservado, items: [{ productId: 'corte', quantity: 1 }] }
+  /** `viva`: la cuenta que abrió la llegada. Las otras lecturas (¿la unieron?) no encuentran ninguna. */
+  const lecturas = (viva: object | null, contenido = cuentaConLoReservado) =>
+    jest.fn().mockImplementation(async ({ select }: any) => (select?.items ? contenido : select?.total ? viva : null))
+  const viva = { id: 'ord-1', orderNumber: 'RES-1', paymentStatus: 'PAID', total: '200.00' }
 
   let tx: any
   beforeEach(() => {
@@ -91,8 +96,8 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
       },
       order: {
         findMany: jest.fn().mockResolvedValue(cuenta([anticipo])),
-        // Sólo `traeSoloLoReservado` pide los renglones; las demás lecturas no encuentran otra cuenta.
-        findFirst: jest.fn().mockImplementation(async ({ select }: any) => (select?.items ? cuentaConLoReservado : null)),
+        findFirst: lecturas(viva),
+        count: jest.fn().mockResolvedValue(0),
         update: jest.fn().mockResolvedValue({ tableId: 'mesa-1' }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
@@ -178,12 +183,14 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
         data: expect.objectContaining({ action: 'RESERVATION_DEPOSIT_UNAPPLIED', entity: 'Order', entityId: 'ord-1' }),
       }),
     )
-    // Orden de candados: la reserva (CAS) → la cuenta → el cobro.
-    const cas = tx.reservation.updateMany.mock.invocationCallOrder[0]
-    const candado = (lockTableOrderScope as jest.Mock).mock.invocationCallOrder[0]
-    const cobro = (bloquearCobroParaReembolso as jest.Mock).mock.invocationCallOrder[0]
-    expect(cas).toBeLessThan(candado)
-    expect(candado).toBeLessThan(cobro)
+    // hz:nube0000:na59c6c6: comandas → su cuenta, y sólo entonces se leen sus cobros, su contenido y se escribe la reserva (Codex código
+    // r1 #7). El cobro, al final.
+    const turno = (f: unknown) => (f as jest.Mock).mock.invocationCallOrder[0]
+    expect(lockOrdersForUpdate).toHaveBeenCalledWith(tx, { venueId: 'venue-1', orderIds: ['ord-1'] })
+    expect(turno(tomarCandadoDeComandas)).toBeLessThan(turno(lockOrdersForUpdate))
+    expect(turno(lockOrdersForUpdate)).toBeLessThan(turno(tx.order.findMany))
+    expect(turno(tx.order.findMany)).toBeLessThan(turno(tx.reservation.updateMany))
+    expect(turno(tx.reservation.updateMany)).toBeLessThan(turno(bloquearCobroParaReembolso))
   })
 
   // Codex c1 #1: la apertura de la cuenta toma el MISMO candado de la fila de la reserva. Leer la reserva y sus cuentas ANTES de
@@ -236,16 +243,19 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
     expect(writeRefundInTx).not.toHaveBeenCalled()
   })
 
-  it('🔴 sin anticipo y con su cuenta cobrada y reembolsada (ya no se debe): se deshace y esa cuenta se queda como está', async () => {
+  it('🔴 sin anticipo y con su cuenta cobrada y reembolsada (ya no se debe): se suelta de la reserva y queda como historia', async () => {
     tx.order.findMany.mockResolvedValue(cuenta([tarjeta, devolucionDeTarjeta]))
     const { undoCheckIn } = await import('@/services/reservation/checkIn.service')
 
     const res = await undoCheckIn(tx, cmd(), tx)
 
-    expect(res.outcome).toBe('UNDONE')
+    expect(res).toMatchObject({ outcome: 'UNDONE', cuentaCancelada: null })
+    expect(tx.order.update.mock.calls).toEqual([
+      [{ where: { id: 'ord-1', venueId: 'venue-1' }, data: { reservationId: null }, select: { id: true } }],
+    ])
+    expect(tx.activityLog.create.mock.calls[0][0].data.data).toMatchObject({ releasedOrderId: 'ord-1', releasedOrderNumber: 'RES-1' })
     expect(lockTableOrderScope).not.toHaveBeenCalled()
     expect(writeRefundInTx).not.toHaveBeenCalled()
-    expect(tx.order.update).not.toHaveBeenCalled()
   })
 
   it('🔴 el anticipo ya anulado (reintento): se deshace como hoy, sin escribir otra devolución', async () => {
@@ -257,6 +267,7 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
       processorData: { originalPaymentId: 'pay-ant' },
     }
     tx.order.findMany.mockResolvedValue(cuenta([anticipo, yaAnulado], 'CANCELLED'))
+    tx.order.findFirst = lecturas(null)
     const { undoCheckIn } = await import('@/services/reservation/checkIn.service')
 
     const res = await undoCheckIn(tx, cmd(), tx)
@@ -313,17 +324,21 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
     expect(writeRefundInTx).not.toHaveBeenCalled()
   })
 
-  it('🔴 un cobro real que aparece bajo el candado (entre la lectura y el candado) frena', async () => {
-    tx.order.findMany.mockResolvedValueOnce(cuenta([anticipo])).mockResolvedValueOnce(cuenta([anticipo, tarjeta]))
+  it('🔴 mientras esperaba su cuenta alguien la canceló, pero su anticipo sigue vivo: el rechazo de siempre, sin tocar nada', async () => {
+    tx.order.findFirst = jest.fn().mockImplementation(async () => null)
+    tx.order.findFirst.mockResolvedValueOnce(viva)
     const { undoCheckIn, CHECK_IN_UNDO_HAS_PAYMENT } = await import('@/services/reservation/checkIn.service')
 
     await expect(undoCheckIn(tx, cmd(), tx)).rejects.toMatchObject({ code: CHECK_IN_UNDO_HAS_PAYMENT })
+    expect(tx.reservation.updateMany).not.toHaveBeenCalled()
     expect(writeRefundInTx).not.toHaveBeenCalled()
   })
 
-  it('🔴 otro producto en la cuenta frena antes de escribir la devolución (hz:nube0000:na59c6c6)', async () => {
-    const conShampoo = { ...cuentaConLoReservado, items: [...cuentaConLoReservado.items, { productId: 'shampoo', quantity: 1 }] }
-    tx.order.findFirst.mockImplementation(async ({ select }: any) => (select?.items ? conShampoo : null))
+  it('🔴 otro producto en la cuenta frena antes de escribir nada (hz:nube0000:na59c6c6)', async () => {
+    tx.order.findFirst = lecturas(viva, {
+      ...cuentaConLoReservado,
+      items: [...cuentaConLoReservado.items, { productId: 'shampoo', quantity: 1 }],
+    })
     const { undoCheckIn, CHECK_IN_UNDO_ORDER_HAS_ITEMS } = await import('@/services/reservation/checkIn.service')
 
     await expect(undoCheckIn(tx, cmd(), tx)).rejects.toMatchObject({
@@ -331,10 +346,7 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
       message: 'Su cuenta RES-1 ya no trae sólo lo de la reserva: revísala o cancélala, y vuelve a intentar.',
       details: { orderId: 'ord-1', orderNumber: 'RES-1' },
     })
-    const leyoLosRenglones = tx.order.findFirst.mock.calls.findIndex(([q]: any[]) => q.select?.items)
-    expect(tx.order.findFirst.mock.invocationCallOrder[leyoLosRenglones]).toBeGreaterThan(
-      (lockTableOrderScope as jest.Mock).mock.invocationCallOrder[0],
-    )
+    expect(tx.reservation.updateMany).not.toHaveBeenCalled()
     expect(writeRefundInTx).not.toHaveBeenCalled()
   })
 

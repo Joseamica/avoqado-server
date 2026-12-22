@@ -50,6 +50,8 @@ describe('quién puede deshacer una llegada', () => {
   it('recepción (HOST) deshace la suya, o la que no deja nada por cobrar, sin más permiso', async () => {
     expect((await pedir('HOST')).status).toBe(200)
     expect(cancelaAjena).toHaveBeenCalledWith({ venueId: 'v1', reservationId: 'r1', staffId: 'yo' })
+    // 🔴 Y el servicio sabe que pasó sin el permiso: la cuenta pudo abrirse después de esta pregunta (Codex código r1 #2).
+    expect(deshacer).toHaveBeenCalledWith(expect.objectContaining({ sinPermisoDeCancelar: true }))
   })
 
   it('🔴 recepción NO deshace la de otra persona con su cuenta por cobrar: 403 del permiso de cancelar cuentas (el del PIN)', async () => {
@@ -64,6 +66,7 @@ describe('quién puede deshacer una llegada', () => {
     cancelaAjena.mockResolvedValue(true)
     expect((await pedir(puesto)).status).toBe(200)
     expect(cancelaAjena).not.toHaveBeenCalled()
+    expect(deshacer).toHaveBeenCalledWith(expect.objectContaining({ sinPermisoDeCancelar: false }))
   })
 
   it('sin el permiso de la llegada, 403 de siempre', async () => {

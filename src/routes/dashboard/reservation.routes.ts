@@ -210,8 +210,15 @@ router.post(
   checkPermission('orders:cancel-unpaid', {
     otroPermiso: {
       permiso: 'reservations:update',
-      basta: async (req, venueId) =>
-        !(await deshacerCancelaCuentaAjena({ venueId, reservationId: req.params.id, staffId: (req as any).authContext.userId })),
+      basta: async (req: any, venueId) => {
+        // Pasa sin ese permiso porque ahora no hace falta: el servicio lo vuelve a preguntar con la cuenta ya tomada.
+        req.sinPermisoDeCancelarCuentas = !(await deshacerCancelaCuentaAjena({
+          venueId,
+          reservationId: req.params.id,
+          staffId: req.authContext.userId,
+        }))
+        return req.sinPermisoDeCancelarCuentas
+      },
     },
   }),
   validateRequest(z.object({ body: undoCheckInBodySchema })),

@@ -10,6 +10,7 @@ import { ConflictError } from '../../../src/errors/AppError'
 import type { McpScope } from '../../../src/mcp/scope'
 
 const mockFindFirst = jest.fn()
+const mockCuenta = jest.fn()
 const mockDeshacer = jest.fn()
 const mockCuentaAjena = jest.fn()
 const mockTienePermiso = jest.fn()
@@ -19,6 +20,7 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     reservation: { findFirst: (...a: unknown[]) => mockFindFirst(...(a as [])), findMany: jest.fn() },
+    order: { findFirst: (...a: unknown[]) => mockCuenta(...(a as [])) },
   },
 }))
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: jest.fn().mockResolvedValue(null), textoDePlanRequerido: jest.fn() }))
@@ -49,6 +51,13 @@ const scope = {
   perVenueAccess: new Map(),
   scopes: ['mcp:read', 'mcp:write'],
 } as unknown as McpScope
+const LLEGO = {
+  id: 'r1',
+  venueId: 'v1',
+  status: 'CHECKED_IN',
+  checkedInAt: new Date('2026-12-22T16:05:00.000Z'),
+  venue: { timezone: 'America/Mexico_City' },
+}
 const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
 const descriptions = new Map<string, string>()
 const shapes = new Map<string, Record<string, { description?: string }>>()
@@ -67,7 +76,8 @@ beforeAll(() => {
 
 beforeEach(() => {
   jest.clearAllMocks()
-  mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', status: 'CHECKED_IN' })
+  mockFindFirst.mockResolvedValue(LLEGO)
+  mockCuenta.mockResolvedValue({ id: 'o1', orderNumber: 'RES-1', paymentStatus: 'PENDING', total: 200 })
   mockTienePermiso.mockReturnValue(true)
   mockCuentaAjena.mockResolvedValue(false)
 })
@@ -90,32 +100,77 @@ describe('S8 · las descripciones dicen qué pasa con el sello de la llegada', (
 })
 
 describe('S8 · undo_check_in del MCP pasa por el mismo «Deshacer llegada» que el panel y el POS (con su sello y su cuenta)', () => {
-  const parse = (r: { content: Array<{ text: string }> }) => JSON.parse(r.content[0].text)
+  const ARGS = { venueId: 'v1', confirmationCode: 'RES-1' }
+  const llamar = async (extra: Record<string, unknown> = {}) =>
+    JSON.parse((await handlers.get('undo_check_in')!({ ...ARGS, ...extra }, {})).content[0].text)
+  /** Los dos pasos: la vista previa y, con su token, la de verdad. */
+  const confirmar = async (extra: Record<string, unknown> = {}) =>
+    llamar({ ...extra, confirmationToken: (await llamar(extra)).confirmationToken })
+
+  it('🔴 la primera llamada no escribe nada: dice cuál llegada, a la hora del negocio, y qué cuenta se cancelaría', async () => {
+    const out = await llamar()
+    expect(out).toMatchObject({
+      ok: false,
+      requiresConfirmation: true,
+      preview: { confirmationCode: 'RES-1', checkedInAtLocal: '2026-12-22 10:05', order: { orderNumber: 'RES-1', total: 200 } },
+      confirmationToken: expect.any(String),
+    })
+    expect(out.message).toContain('Su cuenta RES-1 de $200, sin cobrar, también se cancela.')
+    expect(mockDeshacer).not.toHaveBeenCalled()
+    expect(mockAudit).not.toHaveBeenCalled()
+  })
+
+  it('🔴 mientras el operador confirmaba se deshizo y la clienta volvió a llegar: el token viejo no borra la llegada nueva', async () => {
+    const { confirmationToken } = await llamar()
+    mockFindFirst.mockResolvedValue({ ...LLEGO, checkedInAt: new Date('2026-12-22T16:20:00.000Z') })
+    expect(await llamar({ confirmationToken })).toMatchObject({ ok: false, code: 'CHECK_IN_UNDO_CONFIRMATION_INVALID' })
+    expect(mockDeshacer).not.toHaveBeenCalled()
+  })
+
+  it('un token de otro motivo, o inventado, tampoco sirve', async () => {
+    const { confirmationToken } = await llamar({ reason: 'Me equivoqué' })
+    for (const args of [{ confirmationToken }, { reason: 'Me equivoqué', confirmationToken: 'inventado' }])
+      expect(await llamar(args)).toMatchObject({ ok: false, code: 'CHECK_IN_UNDO_CONFIRMATION_INVALID' })
+    expect(mockDeshacer).not.toHaveBeenCalled()
+  })
+
+  it('se perdió la respuesta y se repite: ya no está «Llegó», contesta «ya estaba deshecha» sin pedir otra confirmación', async () => {
+    const { confirmationToken } = await llamar()
+    mockFindFirst.mockResolvedValue({ ...LLEGO, status: 'CONFIRMED', checkedInAt: null })
+    mockDeshacer.mockResolvedValue({ outcome: 'ALREADY_UNDONE', reservation: { id: 'r1' }, cancelledOrder: null })
+    expect(await llamar({ confirmationToken })).toMatchObject({ ok: true, outcome: 'ALREADY_UNDONE' })
+  })
 
   it('con el premio en una cuenta abierta devuelve ok:false con el texto del freno y no audita nada', async () => {
     mockDeshacer.mockRejectedValue(
       new ConflictError('Quita el premio de la cuenta antes de deshacer la llegada.', 'CHECK_IN_UNDO_NOT_APPLICABLE', { orderId: 'o9' }),
     )
-    const out = parse(await handlers.get('undo_check_in')!({ venueId: 'v1', confirmationCode: 'RES-1' }, {}))
-    expect(out).toEqual({ ok: false, error: 'Quita el premio de la cuenta antes de deshacer la llegada.' })
-    expect(mockDeshacer).toHaveBeenCalledWith(expect.objectContaining({ reservationId: 'r1', venueId: 'v1', source: 'MCP' }))
+    expect(await confirmar()).toEqual({ ok: false, error: 'Quita el premio de la cuenta antes de deshacer la llegada.' })
+    expect(mockDeshacer).toHaveBeenCalledWith(
+      expect.objectContaining({ reservationId: 'r1', venueId: 'v1', source: 'MCP', llegadaVista: LLEGO.checkedInAt }),
+    )
     expect(mockAudit).not.toHaveBeenCalled()
   })
 
   it('🔴 la marcó otra persona, su cuenta sigue por cobrar y no puede cancelar cuentas: lo dice y no deshace nada', async () => {
     mockTienePermiso.mockReturnValue(false)
     mockCuentaAjena.mockResolvedValue(true)
-    const out = parse(await handlers.get('undo_check_in')!({ venueId: 'v1', confirmationCode: 'RES-1' }, {}))
-    expect(out).toEqual({ ok: false, error: expect.stringContaining('orders:cancel-unpaid') })
+    expect(await llamar()).toEqual({ ok: false, error: expect.stringContaining('orders:cancel-unpaid') })
     expect(mockTienePermiso).toHaveBeenCalledWith('orders:cancel-unpaid', 'v1')
     expect(mockCuentaAjena).toHaveBeenCalledWith({ venueId: 'v1', reservationId: 'r1', staffId: 's1' })
     expect(mockDeshacer).not.toHaveBeenCalled()
   })
 
+  it('🔴 sin ese permiso y sin cuenta ajena por ahora, el servicio lo sabe: la cuenta pudo abrirse después de preguntar', async () => {
+    mockTienePermiso.mockReturnValue(false)
+    mockDeshacer.mockResolvedValue({ outcome: 'UNDONE', reservation: { id: 'r1' }, cancelledOrder: null })
+    await confirmar()
+    expect(mockDeshacer).toHaveBeenCalledWith(expect.objectContaining({ sinPermisoDeCancelar: true }))
+  })
+
   it('sin premio de por medio deshace, dice qué cuenta se canceló y audita como hoy', async () => {
     mockDeshacer.mockResolvedValue({ outcome: 'UNDONE', reservation: { id: 'r1' }, cancelledOrder: { id: 'o1', orderNumber: 'RES-1' } })
-    const out = parse(await handlers.get('undo_check_in')!({ venueId: 'v1', confirmationCode: 'RES-1' }, {}))
-    expect(out).toMatchObject({ ok: true, outcome: 'UNDONE', cancelledOrder: { id: 'o1', orderNumber: 'RES-1' } })
+    expect(await confirmar()).toMatchObject({ ok: true, outcome: 'UNDONE', cancelledOrder: { id: 'o1', orderNumber: 'RES-1' } })
     expect(mockAudit).toHaveBeenCalledWith(scope, expect.objectContaining({ action: 'RESERVATION_CHECK_IN_UNDONE', entityId: 'r1' }))
   })
 })

@@ -313,6 +313,7 @@ export async function undoReservationCheckIn(req: Request, res: Response, next: 
       now: new Date(),
       reason: req.body?.reason || undefined,
       llegadaVista: req.body?.expectedCheckedInAt ? new Date(req.body.expectedCheckedInAt) : undefined,
+      sinPermisoDeCancelar: (req as any).sinPermisoDeCancelarCuentas === true,
     })
     res.json(result)
   } catch (error) {

@@ -71,25 +71,30 @@ export function productIdsDeLaReserva(r: { productIds: string[] | null; productI
 
 /**
  * hz:nube0000:na59c6c6 · ¿La cuenta trae EXACTAMENTE lo que hoy reserva su cita (cada servicio, por sus lugares)? Ni de más (un producto
- * agregado) ni de menos (se separó o se quitó algo, o la reserva ya es para más personas). La de un folio que se cambió de clase, no.
+ * agregado) ni de menos (se separó o se quitó algo, o la reserva ya es para más personas). La de un folio que se cambió de clase, no; ni
+ * la que recibió otra cuenta: lo que llegó puede tapar lo que se separó (Codex código r1 #3).
+ *
+ * `yaCerrada`: la cuenta se cerró y no le queda dinero; lo de más ya no importa, sólo que no le hayan separado nada (lo anulado sigue
+ * siendo suyo).
  */
 export async function traeSoloLoReservado(
   tx: Pick<Prisma.TransactionClient, 'order'>,
-  a: { venueId: string; orderId: string },
+  a: { venueId: string; orderId: string; yaCerrada?: boolean },
 ): Promise<boolean> {
   const cuenta = await tx.order.findFirst({
     where: { id: a.orderId, venueId: a.venueId },
     select: {
       reservation: { select: { productId: true, productIds: true, partySize: true, changedToReservationId: true } },
-      items: { where: { removedAt: null }, select: { productId: true, quantity: true } },
+      items: { where: a.yaCerrada ? {} : { removedAt: null }, select: { productId: true, quantity: true } },
     },
   })
   if (!cuenta?.reservation || cuenta.reservation.changedToReservationId) return false
+  if ((await tx.order.count({ where: { venueId: a.venueId, mergedIntoOrderId: a.orderId } })) > 0) return false
   const diferencia = new Map<string | null, number>()
   const suma = (id: string | null, n: number) => diferencia.set(id, (diferencia.get(id) ?? 0) + n)
   for (const id of productIdsDeLaReserva(cuenta.reservation)) suma(id, cuenta.reservation.partySize ?? 1)
   for (const renglon of cuenta.items) suma(renglon.productId, -renglon.quantity)
-  return [...diferencia.values()].every(n => n === 0)
+  return [...diferencia.values()].every(n => (a.yaCerrada ? n <= 0 : n === 0))
 }
 
 /**

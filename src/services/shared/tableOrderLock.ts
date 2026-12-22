@@ -102,6 +102,10 @@ export async function lockOrdersForUpdate(
     Array<{ id: string }>
   >`SELECT id FROM "Order" WHERE "venueId"=${input.venueId} AND id=ANY(${[...new Set(input.orderIds)]}::text[]) ORDER BY "createdAt" DESC, id DESC FOR UPDATE`
 }
+/** Todas las cuentas de UNA reserva ya tomada (reserva → cuentas), también las canceladas: dinero tardío puede revivir una. */
+export async function lockOrdersOfReservation(tx: Pick<Tx, '$queryRaw'>, input: { venueId: string; reservationId: string }): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM "Order" WHERE "venueId"=${input.venueId} AND "reservationId"=${input.reservationId} ORDER BY "createdAt" DESC, id DESC FOR UPDATE`
+}
 export async function lockTableOrderScope(tx: Tx, input: ScopeInput): Promise<LockedTableScope> {
   if (
     input.optionalOrderId !== undefined &&
