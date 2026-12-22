@@ -246,6 +246,22 @@ describe('Una llave, un desenlace (R6-6)', () => {
     expect(await renglonesDe(m.orderId)).toEqual([m.tacos])
   })
 
+  it('una referencia que no se puede leer: se rechaza completa, no se separa sólo lo que sí se entiende', async () => {
+    const m = await mesa()
+    for (const mala of [{}, { id: 7 }, { id: '' }, '', null]) {
+      const ack = await subirUno(m, separar(m, { itemRefs: [{ id: m.refresco }, mala] }))
+      expect({ mala, ack }).toMatchObject({ mala, ack: { status: 'REJECTED', errorCode: 'INVALID_PAYLOAD' } })
+      expect(await cuentas(m)).toHaveLength(1)
+      m.llave = randomUUID() // el rechazo cerró la anterior
+    }
+    // Con la llave de una separación ya hecha, tampoco se contesta que es la misma.
+    expect((await subirUno(m, separar(m))).status).toBe('ACKED')
+    expect(await subirUno(m, separar(m, { itemRefs: [{ id: m.refresco }, { id: m.pozole }, {}] }))).toMatchObject({
+      status: 'REJECTED',
+      errorCode: 'SEPARAR_LLAVE_CON_OTROS_PRODUCTOS',
+    })
+  })
+
   it('un externalId que está en dos cuentas: gana la fila de la cuenta que se separa; sin ella, ITEMS_NOT_RESOLVED (8-c)', async () => {
     const m = await mesa()
     const ajenas = await Promise.all(

@@ -39,23 +39,21 @@ export const llaveConOtrosProductos = (newOrderId: string) =>
 
 // ─── Los renglones que pide ─────────────────────────────────────────────────
 
-/** `itemRefs`: `"id"`, `{ id }` o `{ externalId }` (el que la tableta conoce antes de sincronizar). null = no trae ninguno. */
+/**
+ * `itemRefs`: `"id"`, `{ id }` o `{ externalId }` (el que la tableta conoce antes de sincronizar). null = no trae ninguno, o uno no se puede
+ * leer: separar sólo los demás dejaría la cuenta partida a medias.
+ */
 export function leerReferencias(refs: unknown): { directIds: string[]; externalIds: string[] } | null {
   if (!Array.isArray(refs) || refs.length === 0) return null
   const directIds: string[] = []
   const externalIds: string[] = []
   for (const raw of refs) {
-    if (typeof raw === 'string') {
-      directIds.push(raw) // forma corta: itemRefs: ["id1", "id2"]
-      continue
-    }
-    if (raw && typeof raw === 'object') {
-      const r = raw as Record<string, unknown>
-      if (typeof r.id === 'string' && r.id.length > 0) directIds.push(r.id)
-      else if (typeof r.externalId === 'string' && r.externalId.length > 0) externalIds.push(r.externalId)
-    }
+    const r = (typeof raw === 'string' ? { id: raw } : raw) as { id?: unknown; externalId?: unknown } | null
+    if (typeof r?.id === 'string' && r.id) directIds.push(r.id)
+    else if (typeof r?.externalId === 'string' && r.externalId) externalIds.push(r.externalId)
+    else return null
   }
-  return directIds.length + externalIds.length > 0 ? { directIds, externalIds } : null
+  return { directIds, externalIds }
 }
 
 /** `externalId` es único por cuenta, no por negocio: con más filas que éstas por referencia no se adivina cuál es. */
