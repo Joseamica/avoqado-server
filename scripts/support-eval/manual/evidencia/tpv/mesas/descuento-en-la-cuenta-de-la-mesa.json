@@ -85,12 +85,12 @@
     {
       "permiso": "discounts:apply",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 5745
+      "linea": 5746
     },
     {
       "permiso": "discounts:apply",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 5964
+      "linea": 5965
     }
   ],
   "plan": [

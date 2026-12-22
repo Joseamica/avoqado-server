@@ -57,7 +57,7 @@
     {
       "permiso": "orders:update",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 4528
+      "linea": 4529
     }
   ],
   "plan": [
@@ -69,7 +69,7 @@
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 4527
+      "linea": 4528
     }
   ],
   "sinInternet": [

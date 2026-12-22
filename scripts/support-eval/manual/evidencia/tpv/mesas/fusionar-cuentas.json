@@ -39,7 +39,7 @@
     {
       "permiso": "orders:merge",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 4561
+      "linea": 4562
     }
   ],
   "plan": [

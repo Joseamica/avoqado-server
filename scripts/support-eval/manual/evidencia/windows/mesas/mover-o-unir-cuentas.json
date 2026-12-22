@@ -69,7 +69,7 @@
     {
       "permiso": "tables:read",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3335
+      "linea": 3345
     },
     {
       "permiso": "tables:read",
@@ -79,7 +79,7 @@
     {
       "permiso": "tables:update",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3443
+      "linea": 3453
     },
     {
       "permiso": "tables:update",
@@ -89,7 +89,7 @@
     {
       "permiso": "orders:merge",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3874
+      "linea": 3884
     },
     {
       "permiso": "orders:merge",
@@ -106,7 +106,7 @@
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3442
+      "linea": 3452
     }
   ],
   "sinInternet": [
