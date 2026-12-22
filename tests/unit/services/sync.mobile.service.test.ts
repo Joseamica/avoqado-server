@@ -7,7 +7,6 @@
  * 5. Carrera de persistencia (P2002) → devuelve el ack del ganador.
  */
 
-import { Prisma } from '@prisma/client'
 import { processIntents, requiredPermissionForIntent, uuidDeLaTpv } from '@/services/mobile/sync.mobile.service'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError, ConflictError, ForbiddenError } from '@/errors/AppError'
@@ -21,7 +20,6 @@ import * as promotionService from '@/services/promotions/promotion.service'
 import * as featureAccess from '@/middlewares/checkFeatureAccess.middleware'
 import * as tableOwnership from '@/middlewares/checkTableOwnership.middleware'
 import * as kitchenPreparation from '@/services/kds/kitchenPreparation.service'
-import { runWithContext } from '@/observability/executionContext'
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -2361,59 +2359,6 @@ describe('ADD_ITEMS — la cortesía y las cantidades no se cuelan por el replay
   })
 })
 
-// hz:nube0000:na45839e: la comanda de una ronda nace con la hora en que LLEGÓ; el historial de cocina la mide desde que se mandó.
-describe('ADD_ITEMS — el renglón de la cola guarda la hora en que se mandó la ronda', () => {
-  const LLEGADA = Date.parse('2026-12-20T20:40:00Z')
-  const hace = (minutos: number) => LLEGADA - minutos * 60_000
-  const ronda = { type: 'ADD_ITEMS', payload: { orderId: 'order-1', items: [{ productId: 'p1', quantity: 1 }] } }
-  const subir = async (intent: Record<string, unknown>) => {
-    const [ack] = await runWithContext({ correlationId: 'c', source: 'http', entrypoint: 'POST /x', llegadaAt: LLEGADA }, () =>
-      processIntents(baseParams([{ id: 'i-hora', ...intent }])),
-    )
-    return { ack, guardado: (prisma.posSyncIntent.updateMany as jest.Mock).mock.calls.at(-1)[0].data }
-  }
-
-  beforeEach(() => {
-    jest.clearAllMocks()
-    ;(prisma.posSyncIntent.findUnique as jest.Mock).mockResolvedValue(null)
-    ;(prisma.posSyncIntent.create as jest.Mock).mockResolvedValue({})
-    ;(featureAccess.hasFeatureAccess as jest.Mock).mockResolvedValue({ hasAccess: true })
-    ;(tableOwnership.isTableOwnershipEnforced as jest.Mock).mockResolvedValue(false)
-    ;(prisma.order.findFirst as jest.Mock).mockReset().mockResolvedValue({ version: 3, status: 'PENDING' })
-    ;(orderTpvService.addItemsToOrder as jest.Mock).mockReset().mockResolvedValue({ id: 'order-1', version: 4 })
-  })
-
-  it('de hace 35 minutos: la guarda, y el acuse que recibe el aparato no cambia', async () => {
-    const { ack, guardado } = await subir({ ...ronda, createdAtLocal: hace(35) })
-    expect(ack).toMatchObject({ status: 'ACKED', result: { orderId: 'order-1' } })
-    expect(ack.result).not.toHaveProperty('horaDelAparato')
-    expect(guardado.resultJson).toEqual({ ...ack.result, horaDelAparato: '2026-12-20T20:05:00.000Z' })
-  })
-
-  it.each([
-    ['sin hora (app vieja)', undefined],
-    ['del futuro (reloj adelantado)', hace(-5)],
-    ['de hace más de 24 h', hace(24 * 60 + 1)],
-  ])('%s: guarda sólo el resultado', async (_caso, createdAtLocal) => {
-    const { ack, guardado } = await subir({ ...ronda, createdAtLocal })
-    expect(ack.status).toBe('ACKED')
-    expect(guardado.resultJson).toEqual(ack.result)
-  })
-
-  it('rechazada: no guarda la hora', async () => {
-    const { ack, guardado } = await subir({ ...ronda, payload: { orderId: 'order-1', items: [] }, createdAtLocal: hace(35) })
-    expect(ack.status).toBe('REJECTED')
-    expect(guardado).toMatchObject({ status: 'REJECTED', resultJson: Prisma.DbNull })
-  })
-
-  it('abrir la mesa: guarda sólo el resultado', async () => {
-    ;(tableService.assignTable as jest.Mock).mockResolvedValue({ order: { id: 'order-1', version: 1 }, isNewOrder: true })
-    const { ack, guardado } = await subir({ type: 'OPEN_TABLE', payload: { tableId: 't1', covers: 2 }, createdAtLocal: hace(35) })
-    expect(ack.status).toBe('ACKED')
-    expect(guardado.resultJson).toEqual(ack.result)
-  })
-})
-
 /**
  * Plan3b T4 — la promoción de un ADD_ITEMS espera el candado de la orden y relee bajo él. Su clasificación no cambia: un
  * rechazo de NEGOCIO sigue siendo REJECTED, y una espera que agota la transacción (P2028) es transitoria → RETRY, sin persistir y
@@ -2742,15 +2687,7 @@ describe('preparation replay and financial FIFO', () => {
       }
       const [ack] = await processIntents(baseParams([intent]))
       expect(ack).toMatchObject({ status: 'RETRY', errorCode: 'PREPARATION_DEPENDENCY_PENDING' })
-      expect(preparation).toHaveBeenCalledWith(
-        VENUE,
-        '',
-        expect.objectContaining({ items: intent.payload.items }),
-        STAFF,
-        intent.id,
-        undefined,
-        undefined,
-      )
+      expect(preparation).toHaveBeenCalledWith(VENUE, '', expect.objectContaining({ items: intent.payload.items }), STAFF, intent.id)
       expect(prisma.posSyncIntent.updateMany).not.toHaveBeenCalled()
     },
   )
@@ -2767,22 +2704,7 @@ describe('preparation replay and financial FIFO', () => {
       where: { venueId: VENUE, sourceKey: 'round:r1:s1' },
       select: { orderId: true },
     })
-    expect(preparation).toHaveBeenCalledWith(VENUE, 'order-1', expect.anything(), STAFF, intent.id, undefined, undefined)
-  })
-  // La bitácora de cocina guarda la hora CRUDA de la tablet, también adelantada, y de cuál es (hz:nube0000:na45839e): el historial
-  // mide con ellas cuánto va corrido cada reloj.
-  const LLEGADA = Date.parse('2026-12-20T20:15:00Z')
-  it.each([
-    ['de hace 20 segundos', LLEGADA - 20_000, LLEGADA - 20_000],
-    ['de hace una hora (reloj atrasado)', LLEGADA - 60 * 60_000, LLEGADA - 60 * 60_000],
-    ['de dentro de 10 minutos (reloj adelantado)', LLEGADA + 10 * 60_000, LLEGADA + 10 * 60_000],
-    ['ausente (app vieja)', undefined, undefined],
-    ['de hace más de 24 h', LLEGADA - (24 * 60 + 1) * 60_000, undefined],
-  ])('a la preparación le pasa la hora de la tablet y cuál es: %s', async (_caso, createdAtLocal, esperada) => {
-    await runWithContext({ correlationId: 'c', source: 'http', entrypoint: 'POST /x', llegadaAt: LLEGADA }, () =>
-      processIntents(baseParams([{ ...progress('prep-hora', 1), createdAtLocal }])),
-    )
-    expect(preparation.mock.calls[0][6]).toEqual(esperada === undefined ? undefined : { hora: new Date(esperada), deviceId: DEVICE })
+    expect(preparation).toHaveBeenCalledWith(VENUE, 'order-1', expect.anything(), STAFF, intent.id)
   })
   // D17 (founder, 20-nov): «La cocina puede liberar tiempos desde su pantalla». La cocina (sin orders:create) libera la mesa de
   // cualquier mesero; el SERVIDOR lo vuelve a medir dentro de la operación (7º argumento). Apagado: se rechaza como siempre.
@@ -2808,7 +2730,7 @@ describe('preparation replay and financial FIFO', () => {
     it('la cocina libera la mesa de otro mesero; el interruptor lo revisa la operación (7º argumento)', async () => {
       const [ack] = await processIntents(cocina())
       expect(ack.status).toBe('ACKED')
-      expect(preparation).toHaveBeenCalledWith(VENUE, 'order-1', expect.anything(), STAFF, 'rel-1', true, undefined)
+      expect(preparation).toHaveBeenCalledWith(VENUE, 'order-1', expect.anything(), STAFF, 'rel-1', true)
     })
 
     it('apagado: la operación lo rechaza y queda visible (KITCHEN_RELEASE_DISABLED), sin reintento eterno', async () => {
@@ -2823,7 +2745,7 @@ describe('preparation replay and financial FIFO', () => {
       const desdeLaCocina = { ...release('rel-3'), payload: { ...release('rel-3').payload, origen: 'COCINA' } }
       const [ack] = await processIntents(baseParams([desdeLaCocina]))
       expect(ack.status).toBe('ACKED')
-      expect(preparation).toHaveBeenCalledWith(VENUE, 'order-1', expect.anything(), STAFF, 'rel-3', true, undefined)
+      expect(preparation).toHaveBeenCalledWith(VENUE, 'order-1', expect.anything(), STAFF, 'rel-3', true)
     })
 
     it('la caja (con orders:create) sigue con la propiedad de mesa de siempre', async () => {

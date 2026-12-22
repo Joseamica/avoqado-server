@@ -44,7 +44,6 @@ describe('cancelDeliveryOrder', () => {
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue(ordenLeida())
     ;(prisma.order.findUnique as jest.Mock).mockResolvedValue({ status: 'CONFIRMED' })
     ;(prisma.order.update as jest.Mock).mockResolvedValue({ id: 'ord1' })
-    ;(prisma.kdsOrder.findMany as jest.Mock).mockResolvedValue([])
     ;(prisma.kdsOrderItem.deleteMany as jest.Mock).mockResolvedValue({ count: 0 })
     ;(prisma.kdsOrder.deleteMany as jest.Mock).mockResolvedValue({ count: 1 })
     // Rappi 2b: sin cobros en la caja (el caso con efectivo cobrado se prueba contra Postgres en rappiEfectivoCobro.test.ts).
@@ -120,39 +119,6 @@ describe('cancelDeliveryOrder', () => {
       venueId: 'v1',
       data: { externalId: 'RAPPI:392625', provider: 'RAPPI', motivo: 'cancelado por Rappi: canceled_with_charge', total: '90' },
     })
-  })
-
-  // hz:nube0000:na45839e: el historial de cocina dice qué se canceló aunque la comanda ya no exista.
-  it('la comanda queda en la bitácora antes de borrarla, después de que la cocina decidió', async () => {
-    const items = [{ id: 'kdi1', kdsOrderId: 'kds1', productName: 'Sopa', quantity: 1 }]
-    const comanda = { id: 'kds1', venueId: 'v1', orderId: 'ord1', status: 'NEW', preparationVersion: 0 }
-    ;(prisma.kdsOrder.findMany as jest.Mock).mockResolvedValue([{ ...comanda, items }])
-
-    await cancelDeliveryOrder('392625', 'RAPPI' as never, 'rechazado por el negocio', 'staff-1')
-
-    expect(prisma.kdsOrder.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { venueId: 'v1', orderId: 'ord1' } }))
-    const guardada = (prisma.activityLog.createMany as jest.Mock).mock
-    expect(guardada.calls).toEqual([
-      [
-        {
-          data: [
-            {
-              venueId: 'v1',
-              staffId: 'staff-1',
-              action: 'KITCHEN_ORDER_CANCEL',
-              entity: 'KdsOrder',
-              entityId: 'kds1',
-              data: { orderId: 'ord1', reason: 'rechazado por el negocio', _comanda: comanda, _productos: items },
-            },
-          ],
-        },
-      ],
-    ])
-    const consultas = (prisma.$queryRaw as jest.Mock).mock
-    const laCocinaDecide = consultas.calls.findIndex(c => Array.isArray(c[0]) && /FROM\s+"KdsOrder"[\s\S]*FOR UPDATE/.test(c[0].join('?')))
-    expect(guardada.invocationCallOrder[0]).toBeGreaterThan(consultas.invocationCallOrder[laCocinaDecide])
-    for (const borrado of [prisma.kdsOrderItem.deleteMany, prisma.kdsOrder.deleteMany])
-      expect(guardada.invocationCallOrder[0]).toBeLessThan((borrado as jest.Mock).mock.invocationCallOrder[0])
   })
 
   it('ya CANCELLED antes del candado: ALREADY_CANCELLED sin abrir la transacción (como siempre)', async () => {

@@ -12,7 +12,7 @@ import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
-import { guardarComandasBorradas, tomarCandadoDeComandas } from '@/services/kds/kitchenTicketAuthoring.service'
+import { tomarCandadoDeComandas } from '@/services/kds/kitchenTicketAuthoring.service'
 import { findLiveTerminalCharge } from '@/services/shared/orderCancelGuard'
 import { CFDI_VIVO, globalVivaDeLaOrden } from '@/services/fiscal/exclusionGlobal'
 import { notificarConciliacionDeReparto } from '@/services/shared/avisoDeRappiEfectivo'
@@ -117,7 +117,6 @@ export async function cancelDeliveryOrder(
     // Order, en el ActivityLog y en el payload crudo del evento.
     // 🔴 Antes de borrarla, la pantalla de cocina decide si los insumos regresan (hz:a66e7173:D1, familia 2b).
     await decidirConLaCocina(tx, order, provider, externalId, motivo, staffId ?? null)
-    await guardarComandasBorradas(tx, { venueId: order.venueId, orderId: order.id }, { staffId, reason: motivo })
     await tx.kdsOrderItem.deleteMany({ where: { kdsOrder: { orderId: order.id } } })
     await tx.kdsOrder.deleteMany({ where: { orderId: order.id } })
     return { yaCancelada: false as const, cobroVivo, cobradoEnCaja: cobradoEnCaja._count._all > 0 }

@@ -60,15 +60,6 @@ export function horaRealDelAparato(input: { isOfflineReplay?: boolean | null; cr
 }
 
 /**
- * La hora del reloj del aparato tal cual, también si va adelantada, o `null` si es ilegible o cae a 24 h o más de `llegada`. No dice
- * cuándo pasó algo: sirve para medir cuánto va corrido ese reloj (historial de cocina). Para fechar, `horaRealDelAparato`.
- */
-export function relojDelAparato(createdAtLocal: unknown, llegada: Date): Date | null {
-  const hora = leerHora(createdAtLocal)
-  return hora && Math.abs(hora.getTime() - llegada.getTime()) < VENTANA_HORA_DEL_APARATO_MS ? hora : null
-}
-
-/**
  * Codex código r3 · R3b: cuánto puede ir ADELANTADO el reloj del aparato para `capturadaAntesDeLlegar`. ANDROID manda la hora de captura
  * en toda venta de la reserva del efectivo, también la que sube al instante: un reloj unos minutos adelantado no la saca de la cola. No
  * abre nada: quien finge la cola ya puede poner cualquier hora pasada. Sólo esa decisión; `horaRealDelAparato` no la usa.

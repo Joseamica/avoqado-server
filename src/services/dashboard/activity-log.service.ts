@@ -154,15 +154,6 @@ export interface QueryActivityLogsParams {
   actionPrefix?: string
 }
 
-/**
- * Lo que un asiento guarda sólo para el sistema va en llaves que empiezan con `_` (p. ej. la comanda que se borró al cancelar una
- * cuenta): ninguna pantalla, descarga ni herramienta lo enseña. Sólo mira el primer nivel de un objeto; lo demás sale igual.
- */
-export function sinDatosInternos(data: unknown): unknown {
-  if (data === null || typeof data !== 'object' || Array.isArray(data)) return data
-  return Object.fromEntries(Object.entries(data).filter(([llave]) => !llave.startsWith('_')))
-}
-
 export interface ActivityLogEntry {
   id: string
   action: string
@@ -269,7 +260,7 @@ export async function queryActivityLogs(params: QueryActivityLogsParams): Promis
     action: log.action,
     entity: log.entity,
     entityId: log.entityId,
-    data: sinDatosInternos(log.data),
+    data: log.data,
     ipAddress: log.ipAddress,
     createdAt: log.createdAt,
     staff: log.staff,
@@ -386,7 +377,7 @@ export async function queryVenueActivityLogs(params: QueryVenueActivityLogsParam
     action: log.action,
     entity: log.entity,
     entityId: log.entityId,
-    data: sinDatosInternos(log.data),
+    data: log.data,
     ipAddress: log.ipAddress,
     createdAt: log.createdAt,
     staff: log.staff,
@@ -421,7 +412,7 @@ export async function fetchVenueActivityLogsForExport(params: QueryVenueActivity
     action: log.action,
     entity: log.entity,
     entityId: log.entityId,
-    data: sinDatosInternos(log.data),
+    data: log.data,
     ipAddress: log.ipAddress,
     createdAt: log.createdAt,
     staff: log.staff,
@@ -575,7 +566,7 @@ export async function querySuperadminActivityLogs(params: SuperadminQueryActivit
       action: log.action,
       entity: log.entity,
       entityId: log.entityId,
-      data: sinDatosInternos(log.data),
+      data: log.data,
       ipAddress: log.ipAddress,
       createdAt: log.createdAt,
       staff: log.staff,

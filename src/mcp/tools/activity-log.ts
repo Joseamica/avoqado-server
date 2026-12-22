@@ -7,7 +7,6 @@ import { createGuard } from '../guard'
 import { text } from '../respond'
 import { DIA } from '../dia'
 import { hasPermission } from '@/services/access/access.service'
-import { sinDatosInternos } from '@/services/dashboard/activity-log.service'
 
 export function registerActivityLogTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
@@ -67,7 +66,7 @@ export function registerActivityLogTools(server: McpServer, scope: McpScope) {
         orderBy: { createdAt: 'desc' },
         take: limit,
       })
-      return text({ count: logs.length, logs: logs.map(log => ({ ...log, data: sinDatosInternos(log.data) })) })
+      return text({ count: logs.length, logs })
     },
   )
 }
