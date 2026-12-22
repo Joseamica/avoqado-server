@@ -1671,6 +1671,59 @@ describe('P6 · la fecha del siguiente cobro es el fin del último periodo, devu
     })
     expect((await ver(venueId)).bot).toContain(`Básico. Tu tarjeta paga tu plan Básico el ${fmtDate(seCobraEl, ZONA)}.`)
   }, 60_000)
+
+  it('3 b · su único periodo devuelto y la tarjeta falla en el ciclo siguiente: UN «No pudimos cobrar» con sus fechas, y sigue en Gratis', async () => {
+    const venueId = await negocio()
+    const el = enDias(-1)
+    const sub = await suscripcionDelBasico(venueId, el)
+    await prisma.hybridPaymentPeriod.updateMany({
+      where: { stripeSubscriptionId: sub },
+      data: { refundedAmount: '578.84', revertidoAt: enDias(-20) },
+    })
+    const { purchaseId, cancelAt } = await prisma.hybridContract.findFirstOrThrow({
+      where: { stripeSubscriptionId: sub },
+      select: { purchaseId: true, cancelAt: true },
+    })
+    expect(cancelAt).toBeNull()
+    // Lo devuelto no da acceso, tampoco en sus 3 días; Stripe la cobra otra vez al fin de ese periodo.
+    const enGratis = (estado: string) => ({
+      acceso: 'FREE',
+      cobro: { tipo: 'SUSCRIPCION', planId: 'BASICO_2', el: el.toISOString(), estado },
+    })
+    expect(await ver(venueId)).toMatchObject(enGratis('COBRANDO'))
+    ;(emailService.sendEmail as jest.Mock).mockClear()
+
+    // 1 · El aviso de Stripe (`invoice.payment_failed`) de ese ciclo.
+    expect(await avisarRenovacionFallida(sub, new Date(), el)).toBe(true)
+    // 2 · Y el conciliador, que ve la misma factura rechazada: la misma fila, ningún correo de más.
+    mockFactura = rechazada(el)
+    expect(await avisarSiStripeLaRechazo(venueId, purchaseId)).toBe(false)
+    expect(await avisos(venueId)).toEqual([{ tipo: 'COBRO_FALLIDO', paraFecha: diaLocal(el, ZONA) }])
+    const correos = (emailService.sendEmail as jest.Mock).mock.calls.map(c => String(c[0]?.text ?? ''))
+    expect(correos).toHaveLength(1)
+    expect(correos[0]).toContain(
+      `No pudimos cobrar tu tarjeta el ${fechaCorta(el, ZONA)}. Tienes hasta el ${fechaCorta(masDias(el, 3), ZONA)}`,
+    )
+
+    // 3 · El periodo devuelto no recupera acceso.
+    expect(await ver(venueId)).toMatchObject(enGratis('FALLO'))
+  }, 60_000)
+
+  it('3 c · lo mismo con el aviso de Stripe perdido: lo registra el conciliador, y el aviso que llega tarde no manda otro', async () => {
+    const venueId = await negocio()
+    const el = enDias(-1)
+    const sub = await suscripcionDelBasico(venueId, el)
+    await prisma.hybridPaymentPeriod.updateMany({ where: { stripeSubscriptionId: sub }, data: { revertidoAt: enDias(-20) } })
+    const { purchaseId } = await prisma.hybridContract.findFirstOrThrow({
+      where: { stripeSubscriptionId: sub },
+      select: { purchaseId: true },
+    })
+    mockFactura = rechazada(el)
+    expect(await avisarSiStripeLaRechazo(venueId, purchaseId)).toBe(true)
+    expect(await avisarRenovacionFallida(sub, new Date(), el)).toBe(false)
+    expect(await avisos(venueId)).toEqual([{ tipo: 'COBRO_FALLIDO', paraFecha: diaLocal(el, ZONA) }])
+    expect((await planQueManda(venueId, new Date())).planId).toBe('FREE')
+  }, 60_000)
 })
 
 describe('P6 · el nombre de lo que se cobra es el que ella contrató', () => {
