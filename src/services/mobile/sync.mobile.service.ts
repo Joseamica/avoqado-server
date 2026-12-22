@@ -283,14 +283,18 @@ async function anotarEspera(venueId: string, deviceId: string, intentId: string)
 
 /**
  * ¿`posterior` se tocó contando con `anterior` (mismo producto, revisión mayor)? Rechazado el anterior, la revisión que espera el posterior
- * no va a llegar por este aparato: se rechaza con él. Dejarlo esperando descomponía el tablero de esa pantalla (auditoría r5 #3).
+ * no va a llegar por este aparato: se rechaza con él. Dejarlo esperando descomponía el tablero de esa pantalla (auditoría r5 #3). Salvo que
+ * el rechazo diga que la fila ya iba más adelante: otro aparato hizo ese paso y lo que falta viene de otro lado; espera (r6 #1).
  */
-function dependeDe(posterior: SyncIntentInput, anterior: SyncIntentInput): boolean {
+function dependeDe(posterior: SyncIntentInput, anterior: SyncIntentInput, rechazo: SyncIntentAck): boolean {
   if (anterior.type !== 'KDS_ITEM_PROGRESS') return false
   const renglones = (i: SyncIntentInput): any[] => (Array.isArray(i.payload?.items) ? (i.payload.items as any[]) : [])
   const mismo = (a: any, b: any) =>
     a.id && b.id ? a.id === b.id : !!a.externalId && a.externalId === b.externalId && a.sourceKey === b.sourceKey
-  return renglones(posterior).some(p => renglones(anterior).some(a => mismo(p, a) && a.expectedRevision < p.expectedRevision))
+  const vaEn = (rechazo.details as { preparationRevision?: number } | undefined)?.preparationRevision ?? 0
+  return renglones(posterior).some(p =>
+    renglones(anterior).some(a => mismo(p, a) && a.expectedRevision < p.expectedRevision && a.expectedRevision >= vaEn),
+  )
 }
 
 const TEXTO_AVANCE_VENCIDO = 'Esta marca de cocina esperó su pedido más de una semana y ya no se aplicó. Revisa el producto con cocina.'
@@ -880,7 +884,7 @@ export async function processIntents(params: {
 
     if (
       ack.errorCode === 'PREPARATION_REVISION_PENDING' &&
-      acks.some(a => a.status === 'REJECTED' && intents.some(previo => previo.id === a.id && dependeDe(intent, previo)))
+      acks.some(a => a.status === 'REJECTED' && intents.some(previo => previo.id === a.id && dependeDe(intent, previo, a)))
     ) {
       ack = {
         id: intent.id,

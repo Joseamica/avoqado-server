@@ -2977,6 +2977,18 @@ describe('preparation replay and financial FIFO', () => {
       ['c', 'RETRY', 'PREPARATION_REVISION_PENDING'],
     ])
   })
+  // Auditoría r6 #1: otra caja ya hizo ese «Liberar» (la fila va más adelante); lo que falta viene de otro aparato: «Entregar» espera.
+  it('si la marca rechazada ya la había hecho otro aparato, la siguiente espera en vez de rechazarse', async () => {
+    const de = (id: string, seq: number, expectedRevision: number) => ({
+      ...progress(id, seq),
+      payload: { orderId: 'o1', action: 'READY', items: [{ id: 'flan', quantity: 1, expectedRevision }] },
+    })
+    preparation
+      .mockRejectedValueOnce(new ConflictError('Otro compañero', 'PREPARATION_CONFLICT', { id: 'flan', preparationRevision: 3 }))
+      .mockRejectedValueOnce(Object.assign(new Error('Esperando'), { code: 'PREPARATION_REVISION_PENDING' }))
+    const acks = await processIntents(baseParams([de('liberar', 1, 0), de('entregar', 2, 5)] as any))
+    expect(acks.map(a => `${a.id}:${a.status}`)).toEqual(['liberar:REJECTED', 'entregar:RETRY'])
+  })
   it('si no se pudo anotar la espera, detiene su carril como siempre', async () => {
     ;(prisma.posSyncIntent.createMany as jest.Mock).mockRejectedValueOnce(new Error('sin base'))
     preparation.mockRejectedValueOnce(Object.assign(new Error('Esperando'), { code: 'PREPARATION_DEPENDENCY_PENDING' }))
