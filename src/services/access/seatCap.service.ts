@@ -135,20 +135,22 @@ export async function lockSeatCap(tx: Prisma.TransactionClient, venueIds: string
 
 /**
  * User-facing Spanish message when the cap is reached. Sin `plan` (lo clásico), a finite cap other than Free's can only come
- * from a Plan Básico. Con `plan` (B4: el tope de un contrato nuevo), el nombre de ese plan.
+ * from a Plan Básico. Con `plan` (B4: el tope de un contrato nuevo), el nombre de ese plan. Con `sucursal`, dice cuál se llenó: la que
+ * rechaza no es la que esa persona tiene abierta (Codex P5 r2 #4).
  * ponytail: a Básico whose seatCap is exactly 2 reads «plan Gratis»; pass the source if that ever matters.
  */
-async function seatCapReachedMessage(venueId: string, cap: number | null, plan?: string): Promise<string> {
+async function seatCapReachedMessage(venueId: string, cap: number | null, plan?: string, sucursal?: string): Promise<string> {
   const subir = cap === null ? null : await comoSubirElTope(cap, venueId)
+  const [llego, suyo] = sucursal ? [`«${sucursal}» llegó`, 'de su'] : ['Llegaste', 'de tu']
   if (plan) {
-    return `Llegaste al límite de ${cap} usuarios de tu plan ${plan} (incluye invitaciones pendientes). ${subir ?? 'Mejora tu plan para agregar más usuarios.'}`
+    return `${llego} al límite de ${cap} usuarios ${suyo} plan ${plan} (incluye invitaciones pendientes). ${subir ?? 'Mejora tu plan para agregar más usuarios.'}`
   }
   // Ola r6 (K): Gratis con el nombre que publicó la vigente (interruptor y v2); apagado, el de hoy sin leer la oferta.
   const deDonde =
     cap === FREE_TIER_SEAT_CAP
       ? `del plan ${nombreDeGratis(PLANES_LIBRES_LISTOS ? await vigenteV2ParaMostrar() : null)}`
-      : 'de tu Plan Básico'
-  return `Llegaste al límite de ${cap} usuarios ${deDonde} (incluye invitaciones pendientes). ${subir ?? 'Mejora a Pro para agregar usuarios ilimitados.'}`
+      : `${suyo} Plan Básico`
+  return `${llego} al límite de ${cap} usuarios ${deDonde} (incluye invitaciones pendientes). ${subir ?? 'Mejora a Pro para agregar usuarios ilimitados.'}`
 }
 
 /**
@@ -264,12 +266,16 @@ export async function canAddSeat(
  * Pass `excludeInvitationId` from the accept flow so the invite being accepted is not counted
  * as both a pending seat and the active seat it becomes (off-by-one guard).
  *
- * The message is user-facing Spanish (it surfaces raw to the dashboard).
+ * The message is user-facing Spanish (it surfaces raw to the dashboard). `sucursal`: the venue's name, ONLY when it is not the
+ * one the caller has open, so the message says which one is full.
  */
-export async function assertCanAddSeat(venueId: string, opts: SeatCheckOptions & { db: Prisma.TransactionClient }): Promise<void> {
+export async function assertCanAddSeat(
+  venueId: string,
+  opts: SeatCheckOptions & { db: Prisma.TransactionClient; sucursal?: string },
+): Promise<void> {
   const { allowed, cap, plan } = await canAddSeat(venueId, opts)
   if (allowed) return
-  throw new ForbiddenError(await seatCapReachedMessage(venueId, cap, plan), SEAT_CAP_REACHED_CODE)
+  throw new ForbiddenError(await seatCapReachedMessage(venueId, cap, plan, opts.sucursal), SEAT_CAP_REACHED_CODE)
 }
 
 /**
