@@ -1,6 +1,6 @@
 // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
 import { repartirProporcional } from '@/services/fiscal/ivaMath'
-import { sigueSiendoLoSuyo } from '@/services/shared/cargoPorRenglones'
+import { sigueSiendoLoSuyo, type CentavosDelCargo } from '@/services/shared/cargoPorRenglones'
 import { aCentavos, leerReparto, porcentajeEnCentavos, type RepartoDescuento } from '@/services/shared/repartoDescuento'
 
 /**
@@ -44,7 +44,7 @@ export type ParteDeDescuento<F extends FilaDescuento> = Omit<
 
 export type ParteDeCargo<F extends FilaCargo> = Omit<F, 'amount' | 'renglones'> & {
   amount: number
-  renglones: Record<string, number>
+  renglones: CentavosDelCargo
 }
 
 const aPesos = (centavos: number) => centavos / 100
@@ -52,9 +52,9 @@ const suma = (mapa: Record<string, number>) => Object.values(mapa).reduce((s, c)
 const tiene = (mapa: object, id: string) => Object.prototype.hasOwnProperty.call(mapa, id)
 
 /** Un mapa por renglón → sus dos mitades: los que se quedan y los que se van. */
-function partirMapa(mapa: Record<string, number>, movidos: ReadonlySet<string>) {
-  const queda: Record<string, number> = {}
-  const sale: Record<string, number> = {}
+function partirMapa<T>(mapa: Record<string, T>, movidos: ReadonlySet<string>) {
+  const queda: Record<string, T> = {}
+  const sale: Record<string, T> = {}
   for (const [id, c] of Object.entries(mapa)) (movidos.has(id) ? sale : queda)[id] = c
   return { queda, sale }
 }
@@ -64,9 +64,9 @@ function partirMapa(mapa: Record<string, number>, movidos: ReadonlySet<string>) 
  * `guardaLoQueCabe`: lo que ya estaba son centavos de sus productos, ya no un % de la cuenta. Lanza si el reparto no se lee o no suma el
  * importe de la fila: partir algo que no cuadra dejaría dos filas que juntas no son la de antes.
  *
- * `conLugar`, sólo de un % que crece con lo que llega después (`esParteDePorcentaje`): los renglones a los que todavía les cabe algo. El
- * que no recibió ni un centavo se guarda con 0: ya estaba al separar, y si el recálculo lo tomara por agregado le daría el suyo y las dos
- * cuentas ya no sumarían la de antes.
+ * `bases`, sólo de un % que crece con lo que llega después (`esParteDePorcentaje`; `null` = no crece): lo que le quedaba a cada renglón en
+ * el turno de este % (`basesDeLosPorcentajes`). Viaja con sus centavos y dice hasta cuándo valen. El que no recibió ni un centavo se guarda
+ * con 0: ya estaba al separar, y si el recálculo lo tomara por agregado le daría el suyo y las dos cuentas ya no sumarían la de antes.
  *
  * `tasaPb`: la tasa de IVA de cada renglón en puntos base (16 % = 1600; sin IVA = 0). Sólo se usa la PRIMERA vez que se parte una
  * reducción de IVA (D16) que todavía no está guardada por renglón; si ya lo está (`reduccionPorRenglon`), se parte lo guardado. Pásala en
@@ -78,7 +78,7 @@ export function partirDescuento<F extends FilaDescuento>(
   fila: F,
   movidos: ReadonlySet<string>,
   tasaPb: Record<string, number>,
-  conLugar: Iterable<string> = [],
+  bases: Record<string, number> | null = null,
   valeCents: Record<string, number> = {},
 ): { queda: ParteDeDescuento<F>; sale: ParteDeDescuento<F> } {
   const reparto = leerReparto(fila.reparto)
@@ -88,7 +88,7 @@ export function partirDescuento<F extends FilaDescuento>(
     throw new Error(`partirDescuento: los renglones suman ${suma(reparto.renglones)} centavos y la fila dice ${importeCents}`)
   }
 
-  const hoy = { ...Object.fromEntries([...conLugar].map(id => [id, 0] as const)), ...reparto.renglones }
+  const hoy = { ...Object.fromEntries(Object.keys(bases ?? {}).map(id => [id, 0] as const)), ...reparto.renglones }
   const renglones = partirMapa(hoy, movidos)
 
   // Los centavos de IVA que la fila restó (D16), por renglón: lo guardado se parte tal cual; si todavía no hay, se reparten una vez.
@@ -114,14 +114,19 @@ export function partirDescuento<F extends FilaDescuento>(
     )
     reduccion = partirMapa(Object.fromEntries(ids.map((id, i) => [id, partes[i]] as const)), movidos)
   }
-  // Fix round 1: el TECHO de cada renglón (lo que tenía al separar) viaja con él, también el de un renglón que hoy no tiene lugar (una
-  // cortesía): si se lo devuelven, vuelve. La primera vez, el techo es lo que hoy tiene; después, también lo de los agregados.
-  const techo = partirMapa({ ...hoy, ...reparto.guardadoPorRenglon }, movidos)
-  const techoDeReduccion = reparto.guardadoPorRenglon
-    ? reparto.reduccionPorRenglon || reparto.reduccionGuardadaPorRenglon
-      ? partirMapa({ ...reparto.reduccionPorRenglon, ...reparto.reduccionGuardadaPorRenglon }, movidos)
-      : null
-    : reduccion
+  // Lo guardado de cada renglón viaja con él. En un fijo es su TECHO (lo que tenía al separar), también el de un renglón que hoy no tiene
+  // lugar (una cortesía): si se lo devuelven, vuelve. En un % se guarda lo de hoy, con lo que hoy le queda al renglón; lo guardado sin base
+  // (un 0 a propósito, `fundirPartesEnTx`) sigue sin ella.
+  const sinBase = (id: string) => reparto.guardadoPorRenglon?.[id] !== undefined && reparto.basePorRenglon?.[id] === undefined
+  const basesDeHoy = bases && Object.fromEntries(Object.entries(bases).filter(([id]) => !sinBase(id)))
+  const techo = partirMapa(bases ? hoy : { ...hoy, ...reparto.guardadoPorRenglon }, movidos)
+  const basesPartidas = basesDeHoy && partirMapa(basesDeHoy, movidos)
+  const techoDeReduccion =
+    reparto.guardadoPorRenglon && !bases
+      ? reparto.reduccionPorRenglon || reparto.reduccionGuardadaPorRenglon
+        ? partirMapa({ ...reparto.reduccionPorRenglon, ...reparto.reduccionGuardadaPorRenglon }, movidos)
+        : null
+      : reduccion
 
   // El tope en pesos también se parte: lo que cada parte ya usa más lo que sobra, según lo que VALE cada cuenta y no lo que ya usó (la
   // que se lleva sólo un combo no ha usado nada). Σ = el tope; si nadie cobra, lo que sobra se queda en la original.
@@ -139,6 +144,7 @@ export function partirDescuento<F extends FilaDescuento>(
     sobreLoRebajado: _sobre,
     reduccionPorRenglon: _reduccion,
     guardadoPorRenglon: _techo,
+    basePorRenglon: _bases,
     reduccionGuardadaPorRenglon: _techoDeReduccion,
     ...resto
   } = reparto
@@ -154,6 +160,7 @@ export function partirDescuento<F extends FilaDescuento>(
       guardaLoQueCabe: true,
       ...(suReduccion ? { reduccionPorRenglon: suReduccion } : {}),
       guardadoPorRenglon: techo[cual],
+      ...(basesPartidas ? { basePorRenglon: basesPartidas[cual] } : {}),
       ...(techoDeReduccion ? { reduccionGuardadaPorRenglon: techoDeReduccion[cual] } : {}),
     }
     return {
@@ -176,9 +183,8 @@ export function partirDescuento<F extends FilaDescuento>(
  * que ya no valen lo mismo) y se les reparte y guarda en proporción de `baseCents` (`baseDelCargo`: lo que cada renglón pone como base, en
  * el orden de la original).
  *
- * `vivos` (fix round 1): los renglones que hoy cobran (no en cortesía). `renglones` guarda TODOS los centavos de cada renglón, también
- * los de uno en cortesía (si se la quitan, vuelven); `amount` es la suma de los vivos (`guardarCargoPorRenglonesEnTx`). Sin `vivos`,
- * todos cobran.
+ * `vivos` (fix round 1): los renglones que hoy cobran (no en cortesía). `renglones` guarda lo de TODOS, también lo de uno en cortesía (si
+ * se la quitan, vuelve); `amount` es la suma de los vivos (`guardarCargoPorRenglonesEnTx`). Sin `vivos`, todos cobran.
  */
 export function partirCargo<F extends FilaCargo>(
   cargo: F,
@@ -186,18 +192,15 @@ export function partirCargo<F extends FilaCargo>(
   movidos: ReadonlySet<string>,
   vivos?: ReadonlySet<string>,
 ): { queda: ParteDeCargo<F>; sale: ParteDeCargo<F> } {
-  const cobra = (mapa: Record<string, number>) => Object.entries(mapa).reduce((s, [id, c]) => (!vivos || vivos.has(id) ? s + c : s), 0)
+  const cobra = (mapa: CentavosDelCargo) => Object.entries(mapa).reduce((s, [id, x]) => (!vivos || vivos.has(id) ? s + x.cents : s), 0)
   const importeCents = aCentavos(cargo.amount)
-  const guardado = cargo.renglones
-  if (
-    guardado != null &&
-    (typeof guardado !== 'object' ||
-      Array.isArray(guardado) ||
-      !Object.values(guardado as Record<string, unknown>).every(c => typeof c === 'number' && Number.isInteger(c) && c >= 0))
-  ) {
+  const guardado = cargo.renglones as CentavosDelCargo | null
+  const seLee = (x: CentavosDelCargo[string] | null) =>
+    !!x && Number.isInteger(x.cents) && x.cents >= 0 && (x.base === null || Number.isInteger(x.base))
+  if (guardado != null && (typeof guardado !== 'object' || Array.isArray(guardado) || !Object.values(guardado).every(seLee))) {
     throw new Error('partirCargo: los renglones guardados del cargo no se pueden leer')
   }
-  const porRenglon = { ...(guardado as Record<string, number> | null) }
+  const porRenglon: CentavosDelCargo = { ...guardado }
   for (const [id, base] of Object.entries(baseCents)) {
     if (tiene(porRenglon, id) && !sigueSiendoLoSuyo(cargo, porRenglon[id], base)) delete porRenglon[id]
   }
@@ -207,21 +210,20 @@ export function partirCargo<F extends FilaCargo>(
   if (guardado == null && resto !== 0 && nuevos.length === 0) {
     throw new Error('partirCargo: el cargo no tiene renglones guardados y no hay base para repartirlo')
   }
-  // Ya partido, lo demás es exactamente el % de `nuevos` (la misma cuenta que `centavosDelCargoPartido`); un fijo no crece.
-  const agregado =
-    cargo.type === 'PERCENTAGE'
-      ? porcentajeEnCentavos(
-          pesos.reduce((s, c) => s + c, 0),
-          cargo.value,
-        )
-      : 0
+  const esPorcentaje = cargo.type === 'PERCENTAGE'
+  const agregado = esPorcentaje
+    ? porcentajeEnCentavos(
+        pesos.reduce((s, c) => s + c, 0),
+        cargo.value,
+      )
+    : 0
   if (guardado != null && resto !== agregado) {
     throw new Error(`partirCargo: los renglones suman ${cobra(porRenglon) + agregado} centavos y el cargo dice ${importeCents}`)
   }
   const partes = repartirProporcional(resto, pesos)
-  // Un renglón sin nada que cobrarle hoy no se guarda: si después vuelve a costar, lleva su % como uno agregado.
+  // Un % guarda también los 0, con su base: si el renglón vuelve a costar, su servicio se calcula otra vez.
   nuevos.forEach((id, i) => {
-    if (partes[i] > 0 || pesos[i] > 0) porRenglon[id] = partes[i]
+    if (esPorcentaje || partes[i] > 0) porRenglon[id] = { cents: partes[i], base: esPorcentaje ? pesos[i] : null }
   })
 
   const mitades = partirMapa(porRenglon, movidos)

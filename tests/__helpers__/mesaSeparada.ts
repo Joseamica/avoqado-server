@@ -10,8 +10,14 @@ import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import type { TxConReintento } from '@/utils/serializableRetry'
-import { splitOrderItems, splitOrderItemsInTransaction } from '@/services/mobile/order.mobile.service'
+import {
+  removeOrderDiscount,
+  splitOrderItems,
+  splitOrderItemsInTransaction,
+  updateOrderDetails,
+} from '@/services/mobile/order.mobile.service'
 import { recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
+import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
 import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
 import { nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
 
@@ -132,6 +138,19 @@ export async function mesa4({
   return { venueId, staffId, tableId, orderId: orden.id, tacos, refresco, pozole }
 }
 
+/** Mesa 4 sin cupón ni servicio (2 comensales) y con $50 fijos de toda la cuenta: $200. */
+export async function mesaConFijo() {
+  const reparto = nuevoRepartoDeCuenta({ conPromociones: true }) as unknown as Prisma.InputJsonValue
+  const m = await mesa4({
+    conCupon: false,
+    descuentos: [{ type: 'FIXED_AMOUNT', name: '$50', value: 50, amount: 50, reparto }],
+    total: 220,
+  })
+  await updateOrderDetails(m.venueId, m.orderId, { covers: 2 })
+  expect(Number((await dinero(m.orderId)).total)).toBe(200)
+  return m
+}
+
 /** Mesa con IVA aparte: Tacos $120.30 + Pozole $120.30, IVA 19.25 cada uno, 10 % de cuenta que resta IVA (3.85): IVA 34.65. */
 export async function mesaConIvaAparte() {
   const { venueId, staffId, tableId } = await negocio()
@@ -199,6 +218,34 @@ export async function ronda(venueId: string, orderId: string, ...productos: Arra
   return nuevos.map(r => r.id)
 }
 export const cerveza = async (venueId: string, orderId: string) => (await ronda(venueId, orderId, ['Cerveza', 100]))[0]
+
+/** Liga un renglón de la mesa a su producto del catálogo, con la llave con que la terminal lo vuelve a mandar. Devuelve el producto. */
+export async function delCatalogo(venueId: string, itemId: string, name: string, price: number) {
+  const sku = `${name}-${randomUUID()}`
+  const { id: categoryId } = await prisma.menuCategory.create({ data: { venueId, name, slug: sku }, select: { id: true } })
+  const { id: productId } = await prisma.product.create({ data: { venueId, categoryId, name, sku, price }, select: { id: true } })
+  await prisma.orderItem.update({ where: { id: itemId }, data: { productId, externalId: itemId } })
+  return productId
+}
+
+/** La terminal cambia la cantidad de un renglón de `delCatalogo`: manda su carrito, no una ronda. */
+export const cambiarCantidad = async (venueId: string, orderId: string, productId: string, itemId: string, quantity: number) =>
+  addItemsToOrder(venueId, orderId, [{ productId, quantity, externalId: itemId }], (await dinero(orderId)).version)
+
+/** Un 50 % del catálogo a UN producto de $90, desde «Mesas» de la terminal. */
+export async function mitadDelPozole(venueId: string, orderId: string, productId: string) {
+  const { id } = await prisma.discount.create({
+    data: { venueId, name: '50 %', type: 'PERCENTAGE', value: 50, scope: 'ITEM', targetItemIds: [productId], isStackable: true },
+    select: { id: true },
+  })
+  expect(await applyPredefinedDiscount(venueId, orderId, id, undefined)).toMatchObject({ success: true, amount: 45 })
+}
+
+/** Quita el descuento que se puso DESPUÉS de separar: la parte trae su aplicación; éste, no. */
+export async function quitarLoPuesto(m: { venueId: string; staffId: string }, orderId: string) {
+  const { id } = await prisma.orderDiscount.findFirstOrThrow({ where: { orderId, aplicacionId: null }, select: { id: true } })
+  await removeOrderDiscount(m.venueId, orderId, id, m.staffId)
+}
 
 /** Un combo de `pesos` ya resuelto en la cuenta (su instancia y su renglón). */
 export async function combo(venueId: string, orderId: string, pesos: number) {

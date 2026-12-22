@@ -70,7 +70,7 @@ function cuenta(): DatosDeLaCuenta {
         taxable: true,
         isAutomatic: true,
         aplicacionId: 'apl2',
-        renglones: { it1: 1080, it2: 360, it3: 810 },
+        renglones: { it1: { cents: 1080, base: 10800 }, it2: { cents: 360, base: 3600 }, it3: { cents: 810, base: 8100 } },
         createdAt: ANTES,
       },
     ],
@@ -162,7 +162,8 @@ describe('huellaDe: la foto del dinero de una cuenta', () => {
     expect(huellaDe(cargo)).not.toBe(base)
 
     const reparto = cuenta()
-    reparto.cargos[0].renglones = { it1: 1081, it2: 360, it3: 809 } // mismo total, otra repartición
+    // mismo total, otra repartición
+    reparto.cargos[0].renglones = { it1: { cents: 1081, base: 10800 }, it2: { cents: 360, base: 3600 }, it3: { cents: 809, base: 8100 } }
     expect(huellaDe(reparto)).not.toBe(base)
   })
 

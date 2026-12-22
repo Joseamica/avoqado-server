@@ -1,5 +1,6 @@
 /**
- * Después de separar (hz:cf2c4372:D4, Task 4, R6-3), contra PostgreSQL real: los centavos que cada producto ya tenía mandan y se guardan.
+ * Después de separar (hz:cf2c4372:D4, Task 4, R6-3), contra PostgreSQL real: los centavos que cada producto ya tenía se guardan y mandan
+ * mientras le quede lo mismo que al separar; si cambia, se cobra como en una cuenta sin separar (Codex r2).
  *
  * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
  *
@@ -14,18 +15,24 @@ import prisma from '@/utils/prismaClient'
 import { applyOrderDiscount, removeOrderDiscount, splitOrderBySeat, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
 import { applyCouponCode } from '@/services/tpv/discount.tpv.service'
-import { compItems, voidItems } from '@/services/tpv/order.tpv.service'
+import { applyDiscount, compItems, voidItems } from '@/services/tpv/order.tpv.service'
 import { baseDeCargos, recalcularCargosPorServicio } from '@/services/shared/serviceCharges'
+import type { CentavosDelCargo } from '@/services/shared/cargoPorRenglones'
 import { buildItemDiscountRow } from '@/services/shared/discount.service'
 import { chargedTotalDe, leerCobradoDeLaOrden } from '@/services/fiscal/cobradoDeLaOrden'
 import {
   borrarLasMesas,
+  cambiarCantidad,
+  delCatalogo,
   dinero,
   mesa4,
+  mesaConFijo,
   mesaConIvaAparte,
+  mitadDelPozole,
   negocio,
   parteDeCargo,
   parteDeDescuento,
+  quitarLoPuesto,
   recalcular,
   renglon,
   separarRefrescoYPozole,
@@ -90,22 +97,22 @@ describe('Después de separar: los centavos de cada producto mandan y se guardan
     expect(Number(original.taxReduction)).toBe(1.93)
   })
 
-  it('cortesía de $85.50 al Pozole (le quedan $4.50 de lugar): su parte baja de 900 a 450 y su servicio sigue a lo que vale hoy; al quitarla, todo vuelve', async () => {
+  it('cortesía de $85.50 al Pozole (le quedan $4.50): lleva el 10 % de eso, 45 en vez de 900, y su servicio; al quitarla, todo vuelve', async () => {
     const m = await mesa4()
     const nueva = await separarRefrescoYPozole(m)
     const propio = await descuentoPropio(nueva, m.pozole, 85.5)
 
     const parte = await parteDeDescuento(nueva)
     const renglones = (parte.reparto as { renglones: Record<string, number> }).renglones
-    expect(renglones[m.pozole]).toBe(450)
-    expect(renglones[m.refresco]).toBe(400) // no recibe lo que al Pozole ya no le cupo
-    expect(Number(parte.amount)).toBe(8.5)
+    expect(renglones[m.pozole]).toBe(45)
+    expect(renglones[m.refresco]).toBe(400) // no recibe lo que al Pozole ya no le toca
+    expect(Number(parte.amount)).toBe(4.45)
     const cargo = await parteDeCargo(nueva)
-    expect((cargo.renglones as Record<string, number>)[m.pozole]).toBe(810) // lo guardado no se reescribe
-    expect(Number(cargo.amount)).toBe(3.6) // el Pozole hoy vale $0: sólo cobra el del Refresco
-    // Una segunda pasada da lo mismo (los centavos guardados mandan).
+    expect((cargo.renglones as CentavosDelCargo)[m.pozole]).toEqual({ cents: 810, base: 8100 }) // lo guardado no se reescribe
+    expect(Number(cargo.amount)).toBe(4.01) // $3.60 del Refresco y el 10 % de los $4.05 que hoy vale el Pozole
+    // Una segunda pasada da lo mismo.
     await recalcular(nueva)
-    expect(Number((await parteDeDescuento(nueva)).amount)).toBe(8.5)
+    expect(Number((await parteDeDescuento(nueva)).amount)).toBe(4.45)
     // Sin ese descuento, lo guardado vuelve a valer.
     await prisma.orderDiscount.delete({ where: { id: propio } })
     await prisma.orderItem.update({ where: { id: m.pozole }, data: { discountAmount: 0 } })
@@ -224,13 +231,13 @@ async function cortesiaYQuitarla(m: { venueId: string; staffId: string; pozole: 
   return conCortesia
 }
 
-describe('Fix round 1: los centavos guardados son un TECHO; lo que vuelve a caber, vuelve (R6-3)', () => {
-  it('(a) descuento propio de $85.50 al Pozole y luego se quita: su parte va 900 → 450 → 900 y la cuenta vuelve a $128.70', async () => {
+describe('Lo guardado vale mientras al producto le quede lo mismo: si cambia y luego regresa, vuelve exacto (R6-3)', () => {
+  it('(a) descuento propio de $85.50 al Pozole y luego se quita: su parte va 900 → 45 → 900 y la cuenta vuelve a $128.70', async () => {
     const m = await mesa4()
     const nueva = await separarRefrescoYPozole(m)
     const antes = await dinero(nueva)
     const fila = await descuentoPropio(nueva, m.pozole, 85.5)
-    expect(repartoDe(await parteDeDescuento(nueva)).renglones[m.pozole]).toBe(450)
+    expect(repartoDe(await parteDeDescuento(nueva)).renglones[m.pozole]).toBe(45)
 
     await removeOrderDiscount(m.venueId, nueva, fila, m.staffId)
 
@@ -254,7 +261,7 @@ describe('Fix round 1: los centavos guardados son un TECHO; lo que vuelve a cabe
     expect(repartoDe(parte).renglones[m.pozole]).toBe(900)
     expect(Number(parte.amount)).toBe(13)
     const cargo = await parteDeCargo(nueva)
-    expect((cargo.renglones as Record<string, number>)[m.pozole]).toBe(810)
+    expect((cargo.renglones as CentavosDelCargo)[m.pozole]).toEqual({ cents: 810, base: 8100 })
     expect(Number(cargo.amount)).toBe(11.7)
     const despues = await dinero(nueva)
     expect(Number(despues.total)).toBe(Number(antes.total))
@@ -278,20 +285,19 @@ describe('Fix round 1: los centavos guardados son un TECHO; lo que vuelve a cabe
     expect(Number(despues.total)).toBe(Number(antes.total))
   })
 
-  it('IVA aparte: un descuento propio que deja al Pozole con menos lugar que su parte baja su IVA restado a round(red × n ÷ g)', async () => {
+  it('IVA aparte: un descuento propio de $110 deja al Pozole en $10.30: lleva el 10 % de eso, $1.03, y resta sólo su IVA, $0.16', async () => {
     const m = await mesaConIvaAparte()
     const r = await splitOrderItems(m.venueId, m.orderId, [m.pozole], m.staffId)
     const nueva = r.created.id
-    const g = repartoDe(await parteDeDescuento(nueva)).renglones[m.pozole]
-    const red = repartoDe(await parteDeDescuento(nueva)).reduccionPorRenglon![m.pozole]
-    expect([g, red]).toEqual([1203, 192])
-    // $110 de descuento propio: al Pozole le quedan $10.30 de lugar (1030 < 1203).
+    const delPozole = async () => {
+      const reparto = repartoDe(await parteDeDescuento(nueva))
+      return [reparto.renglones[m.pozole], reparto.reduccionPorRenglon?.[m.pozole]]
+    }
+    expect(await delPozole()).toEqual([1203, 192])
     await descuentoPropio(nueva, m.pozole, 110)
 
+    expect(await delPozole()).toEqual([103, 16]) // 103 × $19.25 de IVA ÷ $120.30
     const parte = await parteDeDescuento(nueva)
-    const n = repartoDe(parte).renglones[m.pozole]
-    expect(n).toBe(1030)
-    expect(repartoDe(parte).reduccionPorRenglon?.[m.pozole]).toBe(Math.round((red * n) / g)) // 164
     expect(Math.round(Number(parte.taxReduction) * 100)).toBe(sumaDe(repartoDe(parte).reduccionPorRenglon))
     // El IVA de la cuenta = IVA de sus renglones − lo que restan sus filas.
     const renglones = await prisma.orderItem.findMany({ where: { orderId: nueva }, select: { taxAmount: true }, take: 10 })
@@ -300,6 +306,71 @@ describe('Fix round 1: los centavos guardados son un TECHO; lo que vuelve a cabe
       renglones.reduce((s, x) => s + Math.round(Number(x.taxAmount) * 100), 0) -
       filas.reduce((s, f) => s + Math.round(Number(f.taxReduction) * 100), 0)
     expect(Math.round(Number((await dinero(nueva)).taxAmount) * 100)).toBe(iva)
+  })
+})
+
+describe('Lo que cambia después de separar se cobra como en una cuenta sin separar (Codex r2)', () => {
+  /** Lo que se debe en «Mesa 4 - 2» y en «Mesa 4». */
+  const lasDos = async (m: { orderId: string }, nueva: string) => [
+    Number((await dinero(nueva)).total),
+    Number((await dinero(m.orderId)).total),
+  ]
+
+  it('$50 fijos ya separados y luego un 10 % de toda la cuenta: el 10 % va sobre los $130, no sobre lo que dejó el fijo: $91.00', async () => {
+    const m = await mesaConFijo()
+    const nueva = await separarRefrescoYPozole(m)
+    const antes = await lasDos(m, nueva)
+    await applyOrderDiscount(m.venueId, nueva, { type: 'PERCENTAGE', value: 10, name: '10 %', llave: randomUUID() }, m.staffId, true)
+    expect([antes, await lasDos(m, nueva)]).toEqual([
+      [104, 96],
+      [91, 96],
+    ])
+  })
+
+  it('50 % sólo al Pozole: $84.15, las dos $202.95 como sin separar; al quitarlo, $128.70', async () => {
+    const m = await mesa4()
+    const pozole = await delCatalogo(m.venueId, m.pozole, 'Pozole', 90)
+    const nueva = await separarRefrescoYPozole(m)
+    await mitadDelPozole(m.venueId, nueva, pozole)
+    const conEl50 = await lasDos(m, nueva)
+    await quitarLoPuesto(m, nueva)
+    expect([conEl50, await lasDos(m, nueva)]).toEqual([
+      [84.15, 118.8],
+      [128.7, 118.8],
+    ])
+  })
+
+  // Esa ruta sólo suma lo suyo a la cabecera: el cupón baja hasta el siguiente recálculo, separada o no.
+  it('el mismo 50 % desde «Órdenes» de una terminal vieja: las dos $198.00, como sin separar; al quitarlo, $128.70', async () => {
+    const poner = async (m: Awaited<ReturnType<typeof mesa4>>, orderId: string) =>
+      applyDiscount(m.venueId, orderId, {
+        type: 'PERCENTAGE',
+        value: 50,
+        staffId: m.staffId,
+        itemIds: [m.pozole],
+        expectedVersion: (await dinero(orderId)).version,
+      })
+    const sinSeparar = await mesa4()
+    await poner(sinSeparar, sinSeparar.orderId)
+    expect(Number((await dinero(sinSeparar.orderId)).total)).toBe(198)
+
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    await poner(m, nueva)
+    const conEl50 = await lasDos(m, nueva)
+    await quitarLoPuesto(m, nueva)
+    expect([conEl50, await lasDos(m, nueva)]).toEqual([
+      [79.2, 118.8],
+      [128.7, 118.8],
+    ])
+  })
+
+  it('el Refresco de «Mesa 4 - 2» pasa de 1 a 2: $168.30, las dos $287.10 como sin separar', async () => {
+    const m = await mesa4()
+    const refresco = await delCatalogo(m.venueId, m.refresco, 'Refresco', 40)
+    const nueva = await separarRefrescoYPozole(m)
+    await cambiarCantidad(m.venueId, nueva, refresco, m.refresco, 2)
+    expect(await lasDos(m, nueva)).toEqual([168.3, 118.8])
   })
 })
 

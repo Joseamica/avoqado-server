@@ -4,6 +4,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { BadRequestError } from '../../errors/AppError'
+import { repartirProporcional } from '../fiscal/ivaMath'
 import { buildItemDiscountRow } from './discount.service'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { pasarLaMarcaDeLaParteEnTx, tomarFilas } from './usoDelDescuento'
@@ -252,17 +253,21 @@ export async function sincronizarRepartos(
       // cuenta y nunca se recalculan (recalcular por parte redondea cada una por su lado y la suma ya no da la de antes: 1.93 + 1.92).
       const vivos = new Set(renglones.map(r => r.id))
       for (const f of participan) {
-        // Lo que llegó DESPUÉS de separar resta el IVA cobrado de lo que recibió, renglón por renglón. Se anota junto a lo guardado (Σ =
-        // `taxReduction`), nunca en el techo: cada pasada lo calcula otra vez.
+        // Lo que llegó DESPUÉS de separar, o ya no vale lo mismo, resta el IVA cobrado de lo que recibió: un solo redondeo, y se anota por
+        // renglón junto a lo guardado (Σ = `taxReduction`). Cada pasada lo calcula otra vez.
         const parte = finales.get(f.id)!
         const nuevos = loAgregado(parte)
         if (nuevos.length > 0) {
-          const reduccionPorRenglon = { ...parte.reduccionPorRenglon }
-          let libre = Object.values(reduccionPorRenglon).reduce((s, c) => s.minus(new Prisma.Decimal(c).div(100)), disponible)
-          for (const [id, cents] of nuevos) {
-            const resta = reduccionDeImpuestoCobrado(orden.contratoDePrecio, { [id]: cents }, renglones, libre)
-            reduccionPorRenglon[id] = aCentavos(resta)
-            libre = libre.minus(resta)
+          const guardado = Object.values(parte.reduccionPorRenglon ?? {}).reduce((s, c) => s + c, 0)
+          const resta = (de: Array<[string, number]>, tope?: Prisma.Decimal) =>
+            aCentavos(reduccionDeImpuestoCobrado(orden.contratoDePrecio, Object.fromEntries(de), renglones, tope))
+          const partes = repartirProporcional(
+            resta(nuevos, disponible.minus(new Prisma.Decimal(guardado).div(100))),
+            nuevos.map(n => resta([n])),
+          )
+          const reduccionPorRenglon = {
+            ...parte.reduccionPorRenglon,
+            ...Object.fromEntries(nuevos.map(([id], i) => [id, partes[i]] as const)),
           }
           finales.set(f.id, { ...parte, reduccionPorRenglon })
         }
@@ -363,7 +368,7 @@ export async function recortarDescuentosDeRenglones(
     captureBenefits?: boolean
     /**
      * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
-     * Los renglones SIGUEN en la cuenta (una cortesía, no una anulación): una parte separada conserva su techo (`recorteDeFila`).
+     * Los renglones SIGUEN en la cuenta (una cortesía, no una anulación): una parte separada conserva lo guardado (`recorteDeFila`).
      */
     seQuedanEnLaCuenta?: boolean
   },

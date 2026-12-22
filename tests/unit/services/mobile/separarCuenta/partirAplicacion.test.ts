@@ -6,10 +6,12 @@
  */
 import { Prisma } from '@prisma/client'
 import { partirCargo, partirDescuento } from '@/services/mobile/separarCuenta/partirAplicacion'
+import type { CentavosDelCargo } from '@/services/shared/cargoPorRenglones'
 import { leerReparto } from '@/services/shared/repartoDescuento'
 
 const centavos = (pesos: number) => Math.round(pesos * 100)
 const suma = (m: Record<string, number>) => Object.values(m).reduce((s, c) => s + c, 0)
+const sumaDelCargo = (m: CentavosDelCargo) => Object.values(m).reduce((s, x) => s + x.cents, 0)
 
 /** El cupón MESA10 de la Mesa 4: −$12 Tacos, −$4 Refresco, −$9 Pozole. */
 const cupon = (extra: Record<string, unknown> = {}) => ({
@@ -189,7 +191,7 @@ describe('partirDescuento — el IVA que el descuento restó (IVA aparte)', () =
 describe('partirDescuento — el tope en pesos', () => {
   const topes = (tope: number, vale?: Record<string, number>, movidos: ReadonlySet<string> = sale) => {
     const fila = cupon({ reparto: { ...(cupon().reparto as object), tope } })
-    const partes = partirDescuento(fila, movidos, {}, [], vale)
+    const partes = partirDescuento(fila, movidos, {}, null, vale)
     return [partes.queda.reparto.tope, partes.sale.reparto.tope] as [number, number]
   }
 
@@ -209,6 +211,62 @@ describe('partirDescuento — el tope en pesos', () => {
       const [queda, seVa] = topes(tope, vale, movidos)
       expect(centavos(queda) + centavos(seVa)).toBe(centavos(tope))
     }
+  })
+})
+
+describe('partirDescuento — lo guardado de cada renglón y hasta cuándo vale', () => {
+  // El chicle de 3¢ no recibió ni un centavo del 10 %: se guarda con 0 y con lo que le quedaba.
+  const bases = { tacos: 12000, refresco: 4000, pozole: 9000, chicle: 3 }
+
+  it('un %: cada renglón se va con sus centavos y con lo que le quedaba cuando se los dieron', () => {
+    const { queda, sale: nueva } = partirDescuento(cupon(), sale, {}, bases)
+    expect(queda.reparto).toMatchObject({
+      guardadoPorRenglon: { tacos: 1200, chicle: 0 },
+      basePorRenglon: { tacos: 12000, chicle: 3 },
+    })
+    expect(nueva.reparto).toMatchObject({
+      guardadoPorRenglon: { refresco: 400, pozole: 900 },
+      basePorRenglon: { refresco: 4000, pozole: 9000 },
+    })
+    for (const parte of [queda, nueva]) expect(leerReparto(parte.reparto)).toEqual(parte.reparto)
+  })
+
+  it('volver a separar un % guarda lo de HOY con lo que HOY le queda; un 0 sin base sigue sin ella', () => {
+    // El Pozole trae ya otro 50 %: hoy lleva 450, no 900. El Postre es de la cuenta a la que llegó esta parte (`fundirPartesEnTx`).
+    const parte = cupon({
+      amount: 8.5,
+      reparto: {
+        ...(cupon().reparto as object),
+        alcance: 'DIRIGIDO',
+        conPromociones: null,
+        renglones: { refresco: 400, pozole: 450, postre: 0 },
+        guardadoPorRenglon: { refresco: 400, pozole: 900, postre: 0 },
+        basePorRenglon: { refresco: 4000, pozole: 9000 },
+      },
+    })
+    const { queda, sale: nueva } = partirDescuento(parte, new Set(['pozole']), {}, { refresco: 4000, pozole: 4500, postre: 5000 })
+    expect(queda.reparto).toMatchObject({ guardadoPorRenglon: { refresco: 400, postre: 0 }, basePorRenglon: { refresco: 4000 } })
+    expect(queda.reparto.basePorRenglon).not.toHaveProperty('postre')
+    expect(nueva.reparto).toMatchObject({ guardadoPorRenglon: { pozole: 450 }, basePorRenglon: { pozole: 4500 } })
+  })
+
+  it('un fijo no guarda base y conserva lo que tenía al separar, aunque hoy le quepa menos', () => {
+    const fijo = cupon({
+      type: 'FIXED_AMOUNT',
+      value: 25,
+      amount: 20.5,
+      reparto: {
+        ...(cupon().reparto as object),
+        alcance: 'DIRIGIDO',
+        conPromociones: null,
+        renglones: { tacos: 1200, refresco: 400, pozole: 450 },
+        guardadoPorRenglon: { tacos: 1200, refresco: 400, pozole: 900 },
+      },
+    })
+    const { queda, sale: nueva } = partirDescuento(fijo, sale, {}, null)
+    expect(nueva.amount).toBe(8.5)
+    expect(nueva.reparto.guardadoPorRenglon).toEqual({ refresco: 400, pozole: 900 })
+    for (const parte of [queda, nueva]) expect(parte.reparto).not.toHaveProperty('basePorRenglon')
   })
 })
 
@@ -237,8 +295,9 @@ describe('partirCargo — el servicio automático de la Mesa 4', () => {
     const { queda, sale: nueva } = partirCargo(servicio(), base, sale)
     expect(queda.amount).toBe(10.8)
     expect(nueva.amount).toBe(11.7)
-    expect(queda.renglones).toEqual({ tacos: 1080 })
-    expect(nueva.renglones).toEqual({ refresco: 360, pozole: 810 })
+    // Cada renglón guarda sus centavos y lo que valía entonces.
+    expect(queda.renglones).toEqual({ tacos: { cents: 1080, base: 10800 } })
+    expect(nueva.renglones).toEqual({ refresco: { cents: 360, base: 3600 }, pozole: { cents: 810, base: 8100 } })
     for (const parte of [queda, nueva]) {
       expect(parte.type).toBe('PERCENTAGE') // Task 6c: lo que se agregue después lleva este %
       expect(parte.value).toBe(10)
@@ -273,20 +332,20 @@ describe('partirCargo — el servicio automático de la Mesa 4', () => {
       type: 'FIXED_AMOUNT',
       amount: 11.7,
       aplicacionId: 'apl9',
-      renglones: { refresco: 360, pozole: 810 },
+      renglones: { refresco: { cents: 360, base: null }, pozole: { cents: 810, base: null } },
     })
     const { queda, sale: nueva } = partirCargo(yaPartido, { refresco: 1, pozole: 99999 }, new Set(['pozole']))
-    expect(queda.renglones).toEqual({ refresco: 360 })
-    expect(nueva.renglones).toEqual({ pozole: 810 })
+    expect(queda.renglones).toEqual({ refresco: { cents: 360, base: null } })
+    expect(nueva.renglones).toEqual({ pozole: { cents: 810, base: null } })
     expect(queda.amount).toBe(3.6)
     expect(nueva.amount).toBe(8.1)
     expect(queda.value).toBe(10)
   })
 
   it('un cargo cuyos renglones no suman su importe, o no se leen, no se parte: lanza', () => {
-    expect(() => partirCargo(servicio({ amount: 12, renglones: { tacos: 1080 } }), base, sale)).toThrow(/centavo/)
-    expect(() => partirCargo(servicio({ renglones: { tacos: 10.5 } }), base, sale)).toThrow(/renglones/)
-    expect(() => partirCargo(servicio({ renglones: ['tacos'] }), base, sale)).toThrow(/renglones/)
+    expect(() => partirCargo(servicio({ amount: 12, renglones: { tacos: { cents: 1080, base: 10800 } } }), base, sale)).toThrow(/centavo/)
+    const ilegibles = [{ tacos: 1080 }, { tacos: { cents: 10.5, base: 10800 } }, { tacos: { cents: 1080 } }, { tacos: null }, ['tacos']]
+    for (const renglones of ilegibles) expect(() => partirCargo(servicio({ renglones }), base, sale)).toThrow(/no se pueden leer/)
     expect(() => partirCargo(servicio(), {}, sale)).toThrow(/base/)
   })
 
@@ -381,13 +440,13 @@ describe('propiedad: la suma de las partes es la fila de antes', () => {
       )
 
       expect(centavos(queda.amount) + centavos(nueva.amount)).toBe(importe)
-      expect(centavos(queda.amount)).toBe(suma(queda.renglones))
-      expect(centavos(nueva.amount)).toBe(suma(nueva.renglones))
+      expect(centavos(queda.amount)).toBe(sumaDelCargo(queda.renglones))
+      expect(centavos(nueva.amount)).toBe(sumaDelCargo(nueva.renglones))
       expect(Object.keys(queda.renglones).some(id => movidos.has(id))).toBe(false)
       expect(Object.keys(nueva.renglones).every(id => movidos.has(id))).toBe(true)
       // Un producto sin base no se lleva servicio, salvo que ninguno tenga base (entonces el primero se lleva todo).
       if (ids.some(id => baseCents[id] > 0)) {
-        for (const id of ids) if (baseCents[id] === 0) expect({ ...queda.renglones, ...nueva.renglones }[id] ?? 0).toBe(0)
+        for (const id of ids) if (baseCents[id] === 0) expect({ ...queda.renglones, ...nueva.renglones }[id]?.cents ?? 0).toBe(0)
       }
       // Y volver a partir lo ya partido da exactamente las mismas piezas: nada se recalcula.
       const otraVez = partirCargo(nueva, {}, new Set(ids))

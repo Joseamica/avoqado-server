@@ -5,10 +5,10 @@
  * la cuenta sin separar con esos productos, ± 2¢ de descuento y ± 2¢ de servicio (cada cuenta redondea lo suyo); quitar lo agregado
  * regresa al centavo y repetir el recálculo no cambia nada. Puro: las funciones que usan `recalculateOrderTotals` y separar.
  *
- * Y 300 más con un descuento de cuenta puesto DESPUÉS de separar: el servicio de cada parte sigue a lo que hoy vale cada producto.
+ * Y 300 más con un descuento de cuenta puesto DESPUÉS de separar: el servicio de cada parte es el de lo que hoy vale cada producto, ± 2¢.
  */
 import {
-  capacidadRestante,
+  basesDeLosPorcentajes,
   importesDeLasFilas,
   leerReparto,
   nuevoRepartoDeCuenta,
@@ -46,14 +46,12 @@ function recalcular({ renglones, filas, cargo }: Cuenta): Cuenta {
 
 /** Separa y comprueba lo que ya se exigía: entre las dos suman lo de antes al centavo, y recalcularlas no mueve nada. */
 function separar(c: Cuenta, movidos: Set<string>, caso: string): [Cuenta, Cuenta] {
-  const conLugar = [...capacidadRestante(c.renglones, c.filas)].filter(([, lugar]) => lugar > 0).map(([id]) => id)
+  const bases = basesDeLosPorcentajes(c.renglones, c.filas)
   const base = baseDelCargo(
     c.renglones,
     c.filas.map(f => leerReparto(f.reparto)),
   )
-  const partes = c.filas.map(f =>
-    partirDescuento({ ...f, aplicacionId: f.aplicacionId ?? f.id }, movidos, {}, f.type === 'PERCENTAGE' ? conLugar : []),
-  )
+  const partes = c.filas.map(f => partirDescuento({ ...f, aplicacionId: f.aplicacionId ?? f.id }, movidos, {}, bases.get(f.id) ?? null))
   const cargo = partirCargo(c.cargo, base, movidos, new Set(Object.keys(base)))
   const lado = (cual: 'queda' | 'sale'): Cuenta => ({
     renglones: c.renglones.filter(r => movidos.has(r.id) === (cual === 'sale')),
@@ -149,7 +147,7 @@ describe('Agregar después de separar = la cuenta sin separar (Task 6c)', () => 
 })
 
 describe('Un descuento puesto después de separar: el servicio sigue a lo que hoy vale cada producto', () => {
-  it('300 cuentas al azar, un % de 5 a 100 en cada parte: como sin separar, ± 1.5¢ por renglón; quitarlo regresa al centavo', () => {
+  it('300 cuentas al azar, un % de 5 a 100 en cada parte: como sin separar, ± 2¢; quitarlo regresa al centavo', () => {
     const { entero, algunos, cuenta } = alAzar(20261222)
     for (let n = 0; n < 300; n++) {
       const original = cuenta()
@@ -161,7 +159,7 @@ describe('Un descuento puesto después de separar: el servicio sigue a lo que ho
         // Los mismos productos con los mismos descuentos, y el servicio sin partir.
         const sinSeparar = recalcular({ ...rebajada, cargo: { ...rebajada.cargo, renglones: null } })
         const diferencia = Math.abs(servicioDe(rebajada) - servicioDe(sinSeparar))
-        expect([caso, diferencia, diferencia <= 1.5 * parte.renglones.length]).toEqual([caso, diferencia, true])
+        expect([caso, diferencia, diferencia <= 2]).toEqual([caso, diferencia, true])
         if (valor === 100 && !parte.renglones.some(x => x.orderPromotionId)) expect([caso, servicioDe(rebajada)]).toEqual([caso, 0])
 
         expect([caso, guardado(recalcular(rebajada))]).toEqual([caso, guardado(rebajada)])

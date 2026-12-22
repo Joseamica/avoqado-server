@@ -16,7 +16,7 @@ import prisma from '@/utils/prismaClient'
 import { mergeOrders as unirEnElPos } from '@/controllers/mobile/order.mobile.controller'
 import { mergeOrders as unirEnLaTpv } from '@/controllers/tpv/order-table.tpv.controller'
 import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
-import { mergeOrders, payCashOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { applyOrderDiscount, mergeOrders, payCashOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { removePromotionFromOrder } from '@/services/promotions/promotion.service'
 import { apartadosDeCupones } from '@/services/shared/aplicacionDelDescuento'
@@ -26,13 +26,17 @@ import { voidItems } from '@/services/tpv/order.tpv.service'
 import * as activityLog from '@/services/dashboard/activity-log.service'
 import {
   borrarLasMesas,
+  cambiarCantidad,
   cerveza,
   combo,
+  delCatalogo,
   dinero,
   mesa4,
   mesaConIvaAparte,
+  mitadDelPozole,
   parteDeCargo,
   parteDeDescuento,
+  quitarLoPuesto,
   recalcular,
   renglon,
   separarRefrescoYPozole,
@@ -311,6 +315,42 @@ describe('«Deshacer separación»: la pareja exacta, una vez', () => {
     }
   })
 
+  it.each<[que: string, ponerYQuitar: (m: Awaited<ReturnType<typeof mesa4>>, nueva: string) => Promise<unknown>]>([
+    [
+      'un 50 % sólo al Pozole',
+      async (m, nueva) => {
+        const { productId } = await prisma.orderItem.findUniqueOrThrow({ where: { id: m.pozole }, select: { productId: true } })
+        await mitadDelPozole(m.venueId, nueva, productId!)
+        await quitarLoPuesto(m, nueva)
+      },
+    ],
+    [
+      'otro Refresco',
+      async (m, nueva) => {
+        const { productId } = await prisma.orderItem.findUniqueOrThrow({ where: { id: m.refresco }, select: { productId: true } })
+        await cambiarCantidad(m.venueId, nueva, productId!, m.refresco, 2)
+        await cambiarCantidad(m.venueId, nueva, productId!, m.refresco, 1)
+      },
+    ],
+    [
+      '$50 fijos de toda la cuenta',
+      async (m, nueva) => {
+        await applyOrderDiscount(m.venueId, nueva, { type: 'FIXED_AMOUNT', value: 50, name: '$50', llave: randomUUID() }, m.staffId, true)
+        await quitarLoPuesto(m, nueva)
+      },
+    ],
+  ])('poner y quitar %s en «Mesa 4 - 2» y luego deshacer: la cuenta de antes, $247.50', async (_que, ponerYQuitar) => {
+    const m = await mesa4()
+    await delCatalogo(m.venueId, m.refresco, 'Refresco', 40)
+    await delCatalogo(m.venueId, m.pozole, 'Pozole', 90)
+    const antes = await foto(m.orderId)
+    const nueva = await separarRefrescoYPozole(m)
+    await ponerYQuitar(m, nueva)
+    await deshacer(m, nueva)
+    expect(await foto(m.orderId)).toEqual(antes)
+    expect(await total(m.orderId)).toBe(247.5)
+  })
+
   it('deshacer con un pago en la nueva rechaza con el texto de abono de hoy', async () => {
     const m = await mesa4()
     const nueva = await separarRefrescoYPozole(m)
@@ -403,7 +443,11 @@ describe('«Juntar cuentas»: las partes de una separación se funden con sus ce
     expect(await prisma.orderServiceCharge.count({ where: { orderId: m.orderId } })).toBe(1)
     const cargo = await parteDeCargo(m.orderId)
     expect(Number(cargo.amount)).toBe(22.5)
-    expect(cargo.renglones).toEqual({ [m.tacos]: 1080, [m.refresco]: 360, [m.pozole]: 810 })
+    expect(cargo.renglones).toEqual({
+      [m.tacos]: { cents: 1080, base: 10800 },
+      [m.refresco]: { cents: 360, base: 3600 },
+      [m.pozole]: { cents: 810, base: 8100 },
+    })
     expect(await total(m.orderId)).toBe(247.5)
   })
 

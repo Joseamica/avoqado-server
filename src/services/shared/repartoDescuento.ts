@@ -81,21 +81,27 @@ export type RepartoDescuento = {
   /**
    * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
    * `OrderItem.id` → centavos de IVA que ESE renglón le restó a la cuenta (D16), congelados al separar. Σ = `taxReduction` de la fila. Una
-   * fila partida (con `aplicacionId`) los reparte o los suma; nunca los recalcula ni los mueve a otro renglón. Sólo renglones de `renglones`.
-   * Lo de uno que llegó después de separar no está congelado: cada `sincronizarRepartos` lo calcula otra vez (`loAgregado`).
+   * fila partida (con `aplicacionId`) los reparte o los suma; nunca los mueve a otro renglón. Sólo renglones de `renglones`. Los de uno que
+   * llegó después de separar, o que ya no vale lo mismo, los calcula otra vez cada `sincronizarRepartos` (`loAgregado`).
    * Ausente = sin repartir (filas de antes y filas sin IVA reducido).
    */
   reduccionPorRenglon?: Record<string, number>
   /**
    * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
-   * Sólo una parte de una aplicación ya separada (con `aplicacionId`): `OrderItem.id` → los centavos que ese renglón tenía AL SEPARAR. Es
-   * el TECHO de su parte: `renglones` lleva lo que hoy le cabe (≤ techo); si un descuento propio o una cortesía le quitan lugar y luego se
-   * quitan, la parte vuelve hasta el techo, nunca más. Un renglón sale de aquí sólo si sale de la cuenta (se anula, se borra o se mueve).
+   * Sólo una parte de una aplicación ya separada (con `aplicacionId`): `OrderItem.id` → los centavos que ese renglón tenía AL SEPARAR.
+   * Ningún recálculo los reescribe: `renglones` lleva lo de hoy. En un % valen mientras al renglón le quede lo mismo (`basePorRenglon`);
+   * en un fijo son su techo: lo que no le cabe no pasa a otro renglón, y vuelve cuando le vuelve a caber.
    * Uno de `renglones` que no está aquí llegó DESPUÉS de separar: es lo suyo del %, y se vuelve a calcular en cada pasada (`calcular`).
-   * Ausente = el techo es `renglones` (filas sin separar).
+   * Ausente = lo guardado es `renglones` (filas sin separar).
    */
   guardadoPorRenglon?: Record<string, number>
-  /** Lo mismo para el IVA restado (D16): el techo de `reduccionPorRenglon`. Sólo renglones de `guardadoPorRenglon`. */
+  /**
+   * Sólo la parte de un % de toda la cuenta: lo que le quedaba al renglón cuando este % le puso sus centavos guardados. Mientras le quede
+   * eso mismo, valen; si no (otro descuento, otra cantidad, le quitaron uno), su parte se calcula otra vez como en una cuenta sin separar.
+   * Un renglón guardado SIN base aquí conserva lo suyo pase lo que pase (el 0 de lo que ya estaba en la cuenta a la que llegó la parte).
+   */
+  basePorRenglon?: Record<string, number>
+  /** El IVA restado (D16) que iba con esos centavos; vale con ellos. Sólo renglones de `guardadoPorRenglon`. */
   reduccionGuardadaPorRenglon?: Record<string, number>
 }
 
@@ -127,7 +133,7 @@ export type FilaParaReparto = {
   createdAt?: Date | string | null
   /** D16 (B2b): lo que la fila restó de `Order.taxAmount`; `sincronizarRepartos` lo recalcula si participa. */
   taxReduction?: unknown
-  /** Una parte de una aplicación ya separada (T-S): sus centavos por renglón mandan (`calcular`, `dar`). */
+  /** Una parte de una aplicación ya separada (T-S): sus centavos por renglón mandan (`calcular`). */
   aplicacionId?: string | null
 }
 
@@ -339,7 +345,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
           ),
         )
       : null
-  // T-S, fix round 1: el techo de una parte separada. Entero ≥ 0 por renglón; uno mal formado se ignora entero (la parte usa `renglones`).
+  // T-S: lo guardado de una parte separada. Entero ≥ 0 por renglón; uno mal formado se ignora entero (la parte usa `renglones`).
   const enteros = (x: unknown, dentro?: Record<string, number>) =>
     x && typeof x === 'object' && !Array.isArray(x)
       ? (Object.fromEntries(
@@ -351,6 +357,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
       : null
   const guardadoPorRenglon = enteros(r.guardadoPorRenglon)
   const reduccionGuardadaPorRenglon = guardadoPorRenglon ? enteros(r.reduccionGuardadaPorRenglon, guardadoPorRenglon) : null
+  const basePorRenglon = guardadoPorRenglon ? enteros(r.basePorRenglon, guardadoPorRenglon) : null
   const conBase = r.alcance === 'CUENTA' && Array.isArray(base) && base.length > 0
   return {
     v: REPARTO_VERSION,
@@ -371,6 +378,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
     ...(mapaValido ? { ambitoPorRenglon: { ...(porRenglon as Record<string, boolean>) } } : {}),
     ...(reduccionPorRenglon ? { reduccionPorRenglon: reduccionPorRenglon as Record<string, number> } : {}),
     ...(guardadoPorRenglon ? { guardadoPorRenglon } : {}),
+    ...(basePorRenglon ? { basePorRenglon } : {}),
     ...(reduccionGuardadaPorRenglon ? { reduccionGuardadaPorRenglon } : {}),
   }
 }
@@ -399,6 +407,7 @@ export function mismoReparto(a: RepartoDescuento | null, b: RepartoDescuento | n
     mismoMapa(a.ambitoPorRenglon, b.ambitoPorRenglon) &&
     mismoMapa(a.reduccionPorRenglon, b.reduccionPorRenglon) &&
     mismoMapa(a.guardadoPorRenglon, b.guardadoPorRenglon) &&
+    mismoMapa(a.basePorRenglon, b.basePorRenglon) &&
     mismoMapa(a.reduccionGuardadaPorRenglon, b.reduccionGuardadaPorRenglon) &&
     igualLista(ordenada(a.base), ordenada(b.base)) &&
     igualLista(ka, kb) &&
@@ -429,16 +438,16 @@ export function seRecalculaComoPorcentajeDeCuenta(fila: FilaParaReparto): boolea
 
 /**
  * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
- * ¿La fila es la parte de un % de toda la cuenta que ya se separó? Sigue siendo un % para lo que llegue después (`calcular`) y se queda en
- * $0 aunque salgan todos sus renglones (`recorteDeFila`). Un fijo, una cortesía de cuenta o un % que se aplicó a ciertos renglones
- * (`appliedToItemIds`: importe congelado) no crecen, igual que sin separar.
+ * ¿La fila es la parte de un % de toda la cuenta que ya se separó? Sigue siendo un % para lo que llegue después y para lo que cambie
+ * (`calcular`), y se queda en $0 aunque salgan todos sus renglones (`recorteDeFila`). Un fijo, una cortesía de cuenta o un % que se aplicó
+ * a ciertos renglones (`appliedToItemIds`: importe congelado) no crecen, igual que sin separar.
  */
 export const esParteDePorcentaje = (fila: FilaParaReparto): boolean =>
   !!fila.aplicacionId && !!leerReparto(fila.reparto)?.guardadoPorRenglon && seRecalculaComoPorcentajeDeCuenta({ ...fila, reparto: null })
 
-/** Lo que una parte le da hoy a lo que llegó DESPUÉS de separar: sus renglones que no están en `guardadoPorRenglon`. */
+/** Lo que una parte da hoy y no es lo guardado: a lo que llegó DESPUÉS de separar y a lo que ya no vale lo mismo que entonces. */
 export const loAgregado = ({ renglones, guardadoPorRenglon }: RepartoDescuento): Array<[id: string, cents: number]> =>
-  guardadoPorRenglon ? Object.entries(renglones).filter(([id]) => guardadoPorRenglon[id] === undefined) : []
+  guardadoPorRenglon ? Object.entries(renglones).filter(([id, c]) => guardadoPorRenglon[id] !== c) : []
 
 /** ¿El producto o la categoría del renglón están en la lista, HOY? (sin mirar promoción: eso se decide en cada pasada). */
 const coincide = (productId: string | null | undefined, categoria: string | null | undefined, ambito: Ambito): boolean =>
@@ -527,7 +536,7 @@ export function regaladoPorRenglon(renglones: RenglonParaReparto[], filas: FilaP
   for (const x of renglones) if (estaRegalado(x)) fuera.set(x.id, Math.max(0, aCentavos(x.total)))
   const fijas = filas.filter(f => {
     const r = leerReparto(f.reparto)
-    return r?.alcance === 'DIRIGIDO' && !r.espejo && !seRecalculaDentroDeSuAmbito(f)
+    return r?.alcance === 'DIRIGIDO' && !f.aplicacionId && !r.espejo && !seRecalculaDentroDeSuAmbito(f)
   })
   if (!fijas.some(esRegalo)) return fuera
   const { finales, capacidad } = calcular(renglones, fijas, {})
@@ -587,7 +596,7 @@ function servirLoDirigido(
   const dirigidas = filas
     .filter(f => leerReparto(f.reparto)?.alcance === 'DIRIGIDO')
     .map(f => (montos.has(f.id) ? { ...f, amount: montos.get(f.id)! } : f))
-  const { finales, capacidad } = calcular(renglones, dirigidas, { rederivadas: new Set(montos.keys()) })
+  const { finales, paraPorcentaje: capacidad } = calcular(renglones, dirigidas, { rederivadas: new Set(montos.keys()) })
   for (const [id, monto] of montos) {
     const cabe = Object.values(finales.get(id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
     if (cabe < aCentavos(monto)) montos.set(id, cabe / 100)
@@ -697,7 +706,7 @@ export function importesDeLasFilas(
     for (const fila of fijos) {
       const reparte = Object.values(finales.get(fila.id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
       // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
-      // Una parte separada SÍ sube: lo que reparte nunca pasa de su techo (`dar`), así que subir sólo devuelve lo que ya tenía.
+      // Una parte separada SÍ sube: la de un % sigue a lo de hoy, y la de un fijo nunca pasa de lo que tenía al separar (`calcular`).
       // D15: la que se calcula desde lo que dio la mesa se guarda siempre (pudo subir desde lo guardado).
       if (reparte < aCentavos(fila.amount) || !guardadas.includes(fila) || (fila.aplicacionId && reparte !== aCentavos(fila.amount)))
         montosRederivados.set(fila.id, reparte / 100)
@@ -729,7 +738,7 @@ const cronologico = (a: FilaParaReparto, b: FilaParaReparto) => {
 
 /**
  * El reparto final de cada fila con reparto (incluidas las espejo, intactas). Ver «Cálculo canónico» del plan B2:
- * capacidad por renglón; DIRIGIDAS primero y luego de CUENTA, cada grupo por (createdAt, id).
+ * capacidad por renglón; DIRIGIDAS primero, luego las partes de una cuenta separada y al final de CUENTA, cada grupo por (createdAt, id).
  */
 export function repartosDeLaOrden(
   renglones: RenglonParaReparto[],
@@ -737,6 +746,18 @@ export function repartosDeLaOrden(
   o: { rederivadas?: ReadonlySet<string> } = {},
 ): Map<string, RepartoDescuento> {
   return calcular(renglones, filas, o).finales
+}
+
+/** T-S: de cada % de toda la cuenta (entero o ya separado), lo que le quedaba a cada renglón cuando tomó su turno. Un fijo no la baja. */
+export function basesDeLosPorcentajes(renglones: RenglonParaReparto[], filas: FilaParaReparto[]): Map<string, Record<string, number>> {
+  const alcanza = renglones.filter(x => !x.orderPromotionId && !esRenglonDePaquete(x))
+  const queda = new Map(alcanza.map(x => [x.id, aportacionCents(x)] as const))
+  const bases = new Map<string, Record<string, number>>()
+  for (const f of filas.filter(f => seRecalculaComoPorcentajeDeCuenta({ ...f, reparto: null })).sort(cronologico)) {
+    bases.set(f.id, Object.fromEntries(queda))
+    for (const [id, c] of Object.entries(leerReparto(f.reparto)?.renglones ?? {})) if (queda.has(id)) queda.set(id, queda.get(id)! - c)
+  }
+  return bases
 }
 
 /** Lo que cada renglón todavía puede recibir después de todas las filas de la orden (P11 elige y topa el premio con esto). */
@@ -748,13 +769,14 @@ function calcular(
   renglones: RenglonParaReparto[],
   filas: FilaParaReparto[],
   o: { rederivadas?: ReadonlySet<string> },
-): { finales: Map<string, RepartoDescuento>; capacidad: Map<string, number> } {
+): { finales: Map<string, RepartoDescuento>; capacidad: Map<string, number>; paraPorcentaje: Map<string, number> } {
   // hz:433063d4:D18: el renglón del paquete no tiene lugar: ninguna fila, de cuenta ni dirigida, le da parte.
   const capacidad = new Map(renglones.map(x => [x.id, esRenglonDePaquete(x) ? 0 : aportacionCents(x)] as const))
   const promo = new Set(renglones.filter(x => x.orderPromotionId).map(x => x.id))
   const ordenados = [...renglones.map(x => x.id)].sort(porId)
   const finales = new Map<string, RepartoDescuento>()
   const dirigidas: Array<[FilaParaReparto, RepartoDescuento]> = []
+  const partes: Array<[FilaParaReparto, RepartoDescuento]> = []
   const deCuenta: Array<[FilaParaReparto, RepartoDescuento]> = []
   for (const fila of filas) {
     if (o.rederivadas?.has(fila.id)) {
@@ -764,6 +786,10 @@ function calcular(
         const pesos = Object.fromEntries(renglones.filter(x => enSuAmbito(x, previo)).map(x => [x.id, aCentavos(x.total)] as const))
         dirigidas.push([fila, { ...previo, renglones: pesos }])
       } else if (previo?.alcance === 'DIRIGIDO') {
+        if (fila.aplicacionId) {
+          partes.push([fila, previo])
+          continue
+        }
         // D6: el fijo que `importesDeLasFilas` bajó a lo que reparte sigue DIRIGIDO a sus mismos renglones (sin ámbito no se re-deriva).
         dirigidas.push([fila, previo])
       } else if (previo?.alcance === 'CUENTA' && !seRecalculaComoPorcentajeDeCuenta(fila)) {
@@ -785,37 +811,11 @@ function calcular(
     const actual = leerReparto(fila.reparto)
     if (!actual) continue
     if (actual.espejo) finales.set(fila.id, actual)
-    else (actual.alcance === 'DIRIGIDO' ? dirigidas : deCuenta).push([fila, actual])
+    else (actual.alcance === 'DIRIGIDO' ? (fila.aplicacionId ? partes : dirigidas) : deCuenta).push([fila, actual])
   }
   const dar = (fila: FilaParaReparto, r: RepartoDescuento, ids: string[], pesos: number[]) => {
     const monto = aCentavos(fila.amount)
     const tope = (id: string) => capacidad.get(id) ?? 0
-    if (fila.aplicacionId && r.alcance === 'DIRIGIDO') {
-      // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
-      // R6-3: cada renglón recibe min(lo que tenía al separar, su lugar de hoy): lo guardado es un TECHO (fix round 1), así que lo que
-      // vuelve a caber vuelve y nunca pasa del techo; lo que no cabe NO pasa a otro producto (la fila baja o sube con
-      // `importesDeLasFilas`). Su IVA restado sigue la misma proporción contra su techo, con un redondeo por renglón.
-      const partes = ids.map((id, i) => Math.max(0, Math.min(pesos[i], tope(id))))
-      ids.forEach((id, i) => capacidad.set(id, tope(id) - partes[i]))
-      const guardada = r.reduccionGuardadaPorRenglon ?? r.reduccionPorRenglon
-      const reduccionPorRenglon = guardada
-        ? Object.fromEntries(
-            ids
-              .map((id, i) => [id, i] as const)
-              .filter(([id]) => Object.prototype.hasOwnProperty.call(guardada, id))
-              .map(([id, i]) => [
-                id,
-                pesos[i] > 0 && partes[i] < pesos[i] ? Math.round((guardada[id] * partes[i]) / pesos[i]) : guardada[id],
-              ]),
-          )
-        : undefined
-      finales.set(fila.id, {
-        ...r,
-        renglones: Object.fromEntries(ids.map((id, i) => [id, partes[i]] as const)),
-        ...(reduccionPorRenglon ? { reduccionPorRenglon } : {}),
-      })
-      return
-    }
     const partes = repartirConTopes(
       monto,
       ids.map((id, i) => ({ peso: pesos[i], tope: tope(id) })),
@@ -843,37 +843,65 @@ function calcular(
   for (const [fila, r] of dirigidas.sort(
     ([a], [b]) => Number(esRegalo(b)) - Number(esRegalo(a)) || rederivada(a) - rederivada(b) || cronologico(a, b),
   )) {
-    // T-S, fix round 1: una parte separada reparte contra su techo (`guardadoPorRenglon`), no contra lo que le cupo la última vez.
-    const techo = (fila.aplicacionId && r.guardadoPorRenglon) || r.renglones
-    const ids = Object.keys(techo)
+    const ids = Object.keys(r.renglones)
       .filter(id => capacidad.has(id))
       .sort(porId)
     dar(
       fila,
       r,
       ids,
-      ids.map(id => techo[id]),
+      ids.map(id => r.renglones[id]),
     )
   }
-  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
-  // Lo que llegó DESPUÉS de separar lleva el % de cada parte como en una cuenta sin separar: sobre lo que le deja todo lo dirigido, en
-  // cascada por fecha, sin combos, con un solo redondeo por fila y sin pasar de su tope. No entra a `guardadoPorRenglon`: cada pasada lo
-  // calcula otra vez, así que quitar el renglón deja la parte como estaba.
-  for (const [fila] of dirigidas.filter(([f]) => esParteDePorcentaje(f)).sort(([a], [b]) => cronologico(a, b))) {
-    const parte = finales.get(fila.id)!
-    const nuevos = ordenados.filter(id => !promo.has(id) && parte.guardadoPorRenglon![id] === undefined && capacidad.get(id)! > 0)
-    const lugar = nuevos.map(id => capacidad.get(id)!)
-    const yaReparte = Object.values(parte.renglones).reduce((s, c) => s + c, 0)
+  // T-S: las partes de una cuenta separada van donde iban de enteras: después de lo dirigido y antes de lo que se puso después. Primero los
+  // %, por fecha, cada uno sobre lo que le queda al renglón. Lo guardado de un renglón vale mientras le quede lo mismo que cuando se guardó;
+  // lo demás (lo que llegó después y lo que ya no vale lo mismo) lleva el % como en una cuenta sin separar: un solo redondeo por fila.
+  const terminar = (fila: FilaParaReparto, { reduccionPorRenglon: _hoy, ...r }: RepartoDescuento, suyos: Record<string, number>) => {
+    for (const [id, c] of Object.entries(suyos)) capacidad.set(id, capacidad.get(id)! - c)
+    // El IVA que restó un renglón vale con sus centavos guardados; el de los demás lo pone `sincronizarRepartos` (`loAgregado`).
+    const guardada = r.reduccionGuardadaPorRenglon ?? _hoy
+    const reduccion =
+      guardada && Object.entries(guardada).filter(([id]) => suyos[id] !== undefined && suyos[id] === r.guardadoPorRenglon?.[id])
+    finales.set(fila.id, { ...r, renglones: suyos, ...(reduccion ? { reduccionPorRenglon: Object.fromEntries(reduccion) } : {}) })
+  }
+  partes.sort(([a], [b]) => cronologico(a, b))
+  for (const [fila, r] of partes.filter(([f]) => esParteDePorcentaje(f))) {
+    const guardado = r.guardadoPorRenglon!
+    const bases = r.basePorRenglon ?? {}
+    // Con un tope en pesos lo que le toca a uno depende de todos: si uno cambió o se fue, se calculan todos.
+    const igual = (id: string) => bases[id] === capacidad.get(id)
+    const todos = r.tope === undefined || Object.keys(bases).every(igual)
+    const vale = (id: string) => guardado[id] !== undefined && (bases[id] === undefined || (todos && igual(id)))
+    const suyos = Object.fromEntries(
+      ordenados
+        .filter(id => guardado[id] !== undefined)
+        .map(id => [id, vale(id) ? Math.min(guardado[id], capacidad.get(id)!) : 0] as const),
+    )
+    const otros = ordenados.filter(id => !vale(id) && !promo.has(id) && capacidad.get(id)! > 0)
+    const lugar = otros.map(id => capacidad.get(id)!)
     const porciento = porcentajeEnCentavos(
       lugar.reduce((s, c) => s + c, 0),
       fila.value,
     )
-    const partes = repartirConTopes(
-      parte.tope === undefined ? porciento : Math.min(porciento, aCentavos(parte.tope) - yaReparte),
+    const libre = r.tope === undefined ? porciento : aCentavos(r.tope) - Object.values(suyos).reduce((s, c) => s + c, 0)
+    const nuevos = repartirConTopes(
+      Math.max(0, Math.min(porciento, libre)),
       lugar.map(l => ({ peso: l, tope: l })),
     )
-    nuevos.forEach((id, i) => capacidad.set(id, lugar[i] - partes[i]))
-    finales.set(fila.id, { ...parte, renglones: { ...parte.renglones, ...aObjeto(nuevos, partes) } })
+    terminar(fila, r, { ...suyos, ...Object.fromEntries(otros.map((id, i) => [id, nuevos[i]] as const)) })
+  }
+  // Un fijo de toda la cuenta no baja la base de un % (founder, 9-dic): lo que les queda a los que se pongan después se mide antes de ellos.
+  const paraPorcentaje = new Map(capacidad)
+  // Cada renglón de un fijo separado, lo que tenía al separar o lo que hoy le cabe; lo que no cabe no pasa a otro.
+  for (const [fila, r] of partes.filter(([f]) => !esParteDePorcentaje(f))) {
+    const guardado = r.guardadoPorRenglon ?? r.renglones
+    terminar(
+      fila,
+      r,
+      Object.fromEntries(
+        ordenados.filter(id => guardado[id] !== undefined).map(id => [id, Math.min(guardado[id], capacidad.get(id)!)] as const),
+      ),
+    )
   }
   for (const [fila, r] of deCuenta.sort(([a], [b]) => cronologico(a, b))) {
     const base = r.base && r.base.length > 0 ? new Set(r.base) : null
@@ -885,7 +913,7 @@ function calcular(
       ids.map(id => capacidad.get(id) ?? 0),
     )
   }
-  return { finales, capacidad }
+  return { finales, capacidad, paraPorcentaje }
 }
 
 /** Decimal de cualquier entrada; nulo, basura o infinito ⇒ 0. Nunca lanza (ver cabecera del módulo). */
@@ -967,7 +995,7 @@ export type RenglonQueCambia = {
   appliedDiscountId?: string | null
   isCortesia?: boolean
   discountAmount: unknown
-  /** T-S, fix round 1: el renglón SIGUE en la cuenta (se regala, no se anula ni se mueve): una parte separada conserva su techo. */
+  /** T-S, fix round 1: el renglón SIGUE en la cuenta (se regala, no se anula ni se mueve): una parte separada conserva lo guardado. */
   seQueda?: boolean
 }
 export type FilaParaRecorte = FilaParaReparto & { discountId?: string | null; isComp?: boolean }
@@ -1027,9 +1055,9 @@ export function recorteDeFila(
         }
   if (reparto?.alcance === 'DIRIGIDO' && fila.aplicacionId && reparto.guardadoPorRenglon) {
     // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
-    // Fix round 1: un renglón que se REGALA sigue en la cuenta: su parte queda en 0 (y su IVA restado), y su techo se conserva para
-    // cuando le quiten la cortesía. Sólo el que SALE de la cuenta se va de los cuatro mapas; si salen todos, la fila se retira. La parte de
-    // un % se queda en $0 (Task 6c), como el % de una cuenta sin separar que se vació: lo que se agregue después lo lleva.
+    // Fix round 1: un renglón que se REGALA sigue en la cuenta: su parte queda en 0 (y su IVA restado), y lo guardado se conserva para
+    // cuando le quiten la cortesía. Sólo el que SALE de la cuenta se va de la fila; si salen todos, la fila se retira. La parte de un % se
+    // queda en $0 (Task 6c), como el % de una cuenta sin separar que se vació: lo que se agregue después lo lleva.
     const techo = reparto.guardadoPorRenglon
     const destinos = [...new Set([...Object.keys(techo), ...Object.keys(reparto.renglones)])]
     const tocados = destinos.filter(id => salen.has(id))
@@ -1053,10 +1081,15 @@ export function recorteDeFila(
         ...reparto,
         renglones: ajusta(reparto.renglones),
         ...(reparto.reduccionPorRenglon ? { reduccionPorRenglon: ajusta(reparto.reduccionPorRenglon) } : {}),
-        guardadoPorRenglon: sinLosQueSeVan(techo),
-        ...(reparto.reduccionGuardadaPorRenglon
-          ? { reduccionGuardadaPorRenglon: sinLosQueSeVan(reparto.reduccionGuardadaPorRenglon) }
-          : {}),
+        // La memoria de un % se queda como está: `calcular` sólo lee la de los que siguen, y con un tope ve que uno se fue.
+        ...(esParteDePorcentaje(fila)
+          ? {}
+          : {
+              guardadoPorRenglon: sinLosQueSeVan(techo),
+              ...(reparto.reduccionGuardadaPorRenglon
+                ? { reduccionGuardadaPorRenglon: sinLosQueSeVan(reparto.reduccionGuardadaPorRenglon) }
+                : {}),
+            }),
       },
     }
   }

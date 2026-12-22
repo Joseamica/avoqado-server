@@ -1,6 +1,6 @@
 /**
  * 🔴 DINERO, contra PostgreSQL real — hz:cf2c4372:D4, Task 6c: lo que se agrega a una cuenta DESPUÉS de separarla lleva el % de la cuenta y
- * su servicio, como en una cuenta sin separar. Lo que ya estaba al separar no se mueve.
+ * su servicio, como en una cuenta sin separar. Lo que ya estaba al separar no se mueve mientras valga lo mismo.
  *
  * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
  *
@@ -101,7 +101,7 @@ describe('Lo que se agrega después de separar lleva su % y su servicio (Task 6c
     expect(mapasDe(parte).guardadoPorRenglon).toEqual({ [m.refresco]: 400, [m.pozole]: 900 })
     const cargo = await parteDeCargo(nueva)
     expect(Number(cargo.amount)).toBe(20.7)
-    expect(cargo.renglones).toEqual({ [m.refresco]: 360, [m.pozole]: 810 })
+    expect(cargo.renglones).toEqual({ [m.refresco]: { cents: 360, base: 3600 }, [m.pozole]: { cents: 810, base: 8100 } })
 
     // Repetir el recálculo no escribe ninguna fila.
     const antes = await sellos(nueva)
@@ -225,6 +225,15 @@ describe('Lo que se agrega después de separar lleva su % y su servicio (Task 6c
     expect(await total(otra)).toBe(241.56) // 230 − 10.40 + 11.96 + 10
   })
 
+  it('10 % con tope de $20 ya separado y se anula el Pozole: el Refresco lleva su 10 % entero, −$4.00', async () => {
+    const m = await mesa4({ conCupon: false, descuentos: [porciento(10, 1, { tope: 20 })], total: 253 })
+    const nueva = await separarRefrescoYPozole(m)
+    const baja = async () => Number((await parteDeDescuento(nueva)).amount)
+    const antes = await baja()
+    await anular(m, nueva, [m.pozole])
+    expect([antes, await baja()]).toEqual([10.4, 4])
+  })
+
   it('10 % con tope de $100 y sólo se separa el combo: lo que sobra del tope va según lo que vale cada cuenta, $78.57 y $21.43', async () => {
     const m = await mesa4({ conCupon: false, descuentos: [porciento(10, 1, { tope: 100 })], total: 247.5 })
     const idCombo = await combo(m.venueId, m.orderId, 100)
@@ -272,7 +281,10 @@ describe('Lo que se agrega después de separar lleva su % y su servicio (Task 6c
     // Al separar otra vez, la Cerveza ya es de lo que estaba: queda guardada. Lo que llegue después vuelve a llevar su %.
     const parte = await parteDeDescuento(r.created.id)
     expect(mapasDe(parte).guardadoPorRenglon).toEqual({ [m.refresco]: 400, [id]: 1000 })
-    expect((await parteDeCargo(r.created.id)).renglones).toEqual({ [m.refresco]: 360, [id]: 900 })
+    expect((await parteDeCargo(r.created.id)).renglones).toEqual({
+      [m.refresco]: { cents: 360, base: 3600 },
+      [id]: { cents: 900, base: 9000 },
+    })
     await cerveza(m.venueId, r.created.id)
     expect(await total(r.created.id)).toBe(237.6)
   })

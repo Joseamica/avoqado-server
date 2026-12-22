@@ -11198,7 +11198,7 @@ model OrderServiceCharge {
   // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
   /// Identidad de la aplicación del cargo (una misma en las cuentas en que se separó). Null = fila de antes.
   aplicacionId String?
-  /// Centavos del cargo por `orderItemId`, guardados al separar (un % cobra además lo agregado y lo que cambió de precio). Null = sin repartir (de antes).
+  /// Por `orderItemId`, centavos del cargo al separar y lo que el producto valía (`cents`, `base`); en un %, lo agregado y lo que cambió cobran su % de hoy. Null = sin repartir (de antes).
   renglones    Json?
 
   // Dos requests concurrentes (doble tap / sync + apply) no pueden duplicar el

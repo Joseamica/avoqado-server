@@ -1,6 +1,7 @@
 // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
 import { Prisma, type OrderDiscount, type OrderServiceCharge, type SeparacionDeCuenta } from '@prisma/client'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
+import type { CentavosDelCargo } from '@/services/shared/cargoPorRenglones'
 import type { EsperadoDeUnir } from '@/services/shared/lugarEsperado'
 import { aCentavos, comoJson, esParteDePorcentaje, leerReparto, type RepartoDescuento } from '@/services/shared/repartoDescuento'
 import { tomarFilas } from '@/services/shared/usoDelDescuento'
@@ -198,8 +199,9 @@ const unir = (a?: Centavos, b?: Centavos): Centavos | undefined => (a || b ? { .
 /**
  * «Juntar»: las partes del origen pasan al destino ANTES que sus productos (`enCero` son los renglones que el destino ya tenía). Con su
  * pareja allá, se funden: Σ por renglón, el tope sumado y la marca del uso si cualquiera la tenía. Sin pareja, la fila cambia de cuenta y
- * lo que el destino ya tenía (también lo que está en cortesía) se guarda en 0: sigue a su precio, y sólo lo que se agregue después lleva
- * el %. Lo agregado después de separar sigue sin guardarse: el recálculo le da lo suyo. El origen se queda sin partes.
+ * lo que el destino ya tenía (también lo que está en cortesía) se guarda en 0 y sin base, así que vale siempre: sigue a su precio aunque
+ * cambie, y sólo lo que se agregue después lleva el %. Lo agregado después de separar sigue sin guardarse: el recálculo le da lo suyo. El
+ * origen se queda sin partes.
  */
 export async function fundirPartesEnTx(
   tx: TxConReintento,
@@ -238,6 +240,9 @@ export async function fundirPartesEnTx(
           ...deAlla,
           renglones: { ...deAlla.renglones, ...reparto.renglones },
           guardadoPorRenglon: { ...deAlla.guardadoPorRenglon, ...reparto.guardadoPorRenglon },
+          ...(deAlla.basePorRenglon || reparto.basePorRenglon
+            ? { basePorRenglon: { ...deAlla.basePorRenglon, ...reparto.basePorRenglon } }
+            : {}),
           ...(deAlla.tope === undefined ? {} : { tope: (aCentavos(deAlla.tope) + aCentavos(reparto.tope ?? 0)) / 100 }),
           ...(reduccionPorRenglon ? { reduccionPorRenglon } : {}),
           ...(reduccionGuardadaPorRenglon ? { reduccionGuardadaPorRenglon } : {}),
@@ -249,15 +254,16 @@ export async function fundirPartesEnTx(
 
   for (const c of origen.cargos) {
     if (!c.aplicacionId) continue // el automático que nunca se separó: se va con el origen
-    const suyos = c.renglones as Centavos
+    const suyos = c.renglones as CentavosDelCargo
     const pareja = destino.cargos.find(d => d.aplicacionId === c.aplicacionId)
     if (!pareja) {
-      await tx.orderServiceCharge.update({ where: { id: c.id }, data: { orderId: destinoId, renglones: { ...enCero, ...suyos } } })
+      const ceros: CentavosDelCargo = Object.fromEntries(Object.keys(enCero).map(id => [id, { cents: 0, base: null }] as const))
+      await tx.orderServiceCharge.update({ where: { id: c.id }, data: { orderId: destinoId, renglones: { ...ceros, ...suyos } } })
       continue
     }
     await tx.orderServiceCharge.update({
       where: { id: pareja.id },
-      data: { amount: pareja.amount.plus(c.amount), renglones: { ...(pareja.renglones as Centavos), ...suyos } },
+      data: { amount: pareja.amount.plus(c.amount), renglones: { ...(pareja.renglones as CentavosDelCargo), ...suyos } },
     })
     await tx.orderServiceCharge.delete({ where: { id: c.id } })
   }

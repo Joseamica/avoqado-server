@@ -29,30 +29,24 @@ export function baseDelCargo(
 export const seRetiraSolo = (cargo: { isAutomatic: boolean; aplicacionId: string | null }): boolean =>
   cargo.isAutomatic && !cargo.aplicacionId
 
-/**
- * ¿Los centavos guardados de un renglón siguen siendo lo suyo? Un monto fijo, siempre. Un %, mientras sean el % de lo que el renglón vale
- * HOY: si después de separar le pusieron o le quitaron un descuento, su servicio se calcula otra vez, como en una cuenta sin separar. El
- * margen es el del reparto: a cada renglón le toca a menos de 1¢ de su parte del total, y el total queda a ½¢ del % exacto. Un 0 guardado
- * es a propósito (lo que una cuenta ya tenía cuando le juntaron otra, `fundirPartesEnTx`): ese renglón no lo lleva.
- */
-export const sigueSiendoLoSuyo = (cargo: { type: unknown; value: unknown }, guardado: number, base: number): boolean =>
-  cargo.type !== 'PERCENTAGE' || guardado === 0 || (base > 0 && Math.abs(guardado - (base * Number(cargo.value)) / 100) <= 1.5)
+/** Lo que un cargo separado guarda de cada renglón: sus centavos y lo que el renglón valía entonces. `base: null` = no depende de eso. */
+export type CentavosDelCargo = Record<string, { cents: number; base: number | null }>
 
-/**
- * El importe de un cargo partido: los centavos guardados de los renglones que hoy cobran más, si es un %, el % de los demás (los que
- * llegaron después de separar y los que ya no valen lo mismo, `sigueSiendoLoSuyo`), con un solo redondeo. Un monto fijo no crece.
- */
+/** ¿Los centavos guardados siguen siendo lo suyo? Un monto fijo, siempre; un %, mientras el renglón valga lo mismo que al guardarlos. */
+export const sigueSiendoLoSuyo = (cargo: { type: unknown }, suyo: { base: number | null }, hoy: number): boolean =>
+  cargo.type !== 'PERCENTAGE' || suyo.base === null || suyo.base === hoy
+
+/** El importe de un cargo partido: lo guardado que sigue valiendo más, si es un %, el % de los demás, con un solo redondeo. */
 export function centavosDelCargoPartido(
   cargo: { type: unknown; value: unknown; renglones: Record<string, unknown> },
   base: Record<string, number>,
 ): number {
   let guardado = 0
   let agregado = 0
-  for (const [id, cents] of Object.entries(base)) {
-    const suyo = cargo.renglones[id]
-    const seLee = typeof suyo === 'number' && Number.isInteger(suyo) && suyo > 0
-    if (suyo === undefined || (seLee && !sigueSiendoLoSuyo(cargo, suyo, cents))) agregado += cents
-    else if (seLee) guardado += suyo
+  for (const [id, hoy] of Object.entries(base)) {
+    const suyo = (cargo.renglones as CentavosDelCargo)[id]
+    if (suyo === undefined || !sigueSiendoLoSuyo(cargo, suyo, hoy)) agregado += hoy
+    else guardado += suyo.cents
   }
   return guardado + (cargo.type === 'PERCENTAGE' ? porcentajeEnCentavos(agregado, cargo.value) : 0)
 }

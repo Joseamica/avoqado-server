@@ -605,12 +605,13 @@ describe('🔴 la base del cargo va a centavos ANTES del % (Codex r1 #11 de «An
 
 // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
 describe('🔴 un cargo partido lee TODA su cuenta y nunca cobra de menos por un tope (fix round 1 de la Task 4, Task 6c)', () => {
-  const cargoPartido = (renglones: Record<string, number>, type = 'PERCENTAGE') => ({
+  /** Un monto fijo guarda sus centavos sin base: valen siempre. */
+  const cargoPartido = (renglones: Record<string, { cents: number; base: number }>, type = 'PERCENTAGE') => ({
     id: 'c1',
     type,
     value: new Decimal(10),
-    amount: new Decimal(Object.values(renglones).reduce((s, c) => s + c, 0)).div(100),
-    renglones,
+    amount: new Decimal(Object.values(renglones).reduce((s, x) => s + x.cents, 0)).div(100),
+    renglones: Object.fromEntries(Object.entries(renglones).map(([id, x]) => [id, { ...x, base: type === 'PERCENTAGE' ? x.base : null }])),
   })
 
   it('lee los renglones que cobran (sin cortesía) y suma lo guardado de los vivos más el % de lo que llegó después', async () => {
@@ -621,7 +622,10 @@ describe('🔴 un cargo partido lee TODA su cuenta y nunca cobra de menos por un
       { id: 'cerveza', total: new Decimal(100) },
     ])
     const con = (type: string) => ({
-      orderServiceCharge: { findMany: jest.fn(async () => [cargoPartido({ refresco: 360, pozole: 810 }, type)]), update: jest.fn() },
+      orderServiceCharge: {
+        findMany: jest.fn(async () => [cargoPartido({ refresco: { cents: 360, base: 3600 }, pozole: { cents: 810, base: 8100 } }, type)]),
+        update: jest.fn(),
+      },
       orderItem: { findMany },
       orderDiscount: {
         findMany: jest.fn(async () => [
@@ -639,7 +643,7 @@ describe('🔴 un cargo partido lee TODA su cuenta y nunca cobra de menos por un
   it('una cuenta de más de 2000 renglones lanza en vez de cobrar de menos', async () => {
     const { recalcularCargosPorServicio } = await import('../../../../src/services/shared/serviceCharges')
     const db = {
-      orderServiceCharge: { findMany: jest.fn(async () => [cargoPartido({ r0: 1 })]), update: jest.fn() },
+      orderServiceCharge: { findMany: jest.fn(async () => [cargoPartido({ r0: { cents: 1, base: 10 } })]), update: jest.fn() },
       orderItem: { findMany: jest.fn(async () => Array.from({ length: 2001 }, (_, i) => ({ id: `r${i}`, total: new Decimal(1) }))) },
       orderDiscount: { findMany: jest.fn(async () => []) },
     }

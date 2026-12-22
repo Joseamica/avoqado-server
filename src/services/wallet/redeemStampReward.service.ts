@@ -18,7 +18,6 @@ import {
   comoJson,
   esParteDePorcentaje,
   leerReparto,
-  loAgregado,
   nuevoRepartoDeCuenta,
   nuevoRepartoDirigido,
   seRecalculaComoPorcentajeDeCuenta,
@@ -158,16 +157,16 @@ async function leerCuentaDelPremio(db: Prisma.TransactionClient, orderId: string
   // D1 (Codex r1 #1): tampoco un % dirigido que se re-deriva dentro de su ámbito (10 % al café): sin la pieza regalada vuelve a lo suyo.
   const filas = await filasDeLaOrden(db, orderId)
   const seRederiva = (f: (typeof filas)[number]) => seRecalculaComoPorcentajeDeCuenta(f) || seRecalculaDentroDeSuAmbito(f)
-  const dirigidas = filas.filter(f => leerReparto(f.reparto)?.alcance === 'DIRIGIDO')
   // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
-  // Ni lo que la parte de un % ya separado le da a lo que llegó después: sin la pieza regalada, vuelve a lo suyo. Lo guardado sí resta.
-  const agregado = dirigidas.flatMap(f => loAgregado(leerReparto(f.reparto)!)).reduce((s, [, c]) => s + c, 0)
-  const rederivables = filas.filter(seRederiva).reduce((s, f) => s + aCentavos(f.amount), agregado)
+  // Ni las partes de una cuenta separada: van después de lo dirigido, como cuando la fila era de cuenta. La de un % se vuelve a calcular sin
+  // la pieza regalada; la de un fijo conserva su importe y sigue contando en el tope.
+  const dirigidas = filas.filter(f => !f.aplicacionId && leerReparto(f.reparto)?.alcance === 'DIRIGIDO')
+  const rederivables = filas.filter(f => seRederiva(f) || esParteDePorcentaje(f)).reduce((s, f) => s + aCentavos(f.amount), 0)
   return {
     renglones,
     capacidad: capacidadRestante(
       renglones,
-      dirigidas.filter(f => !seRederiva(f)).map(f => (esParteDePorcentaje(f) ? { ...f, value: 0 } : f)),
+      dirigidas.filter(f => !seRederiva(f)),
     ),
     // D1 (dirección A, Codex r2 #3 y r4 #1): lo que cada renglón cobra con TODO lo dirigido (también un % de artículo que se re-deriva):
     // ORDENA, como develop y la caja. Las filas de cuenta no ordenan: se reparten por renglón, y un renglón de 2 × $80 quedaba con más

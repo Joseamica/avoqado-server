@@ -166,7 +166,7 @@ import { esRenglonDePaquete } from '../shared/baseSinPaquete'
 import { CON_PAQUETE, baseSinPaqueteDeLaCuentaEnTx, libreSinPaquete } from '../shared/baseSinPaqueteTx'
 import {
   aCentavos,
-  capacidadRestante,
+  basesDeLosPorcentajes,
   comoJson,
   esFilaDeValeV7,
   leerReparto,
@@ -5675,8 +5675,8 @@ export async function splitOrderItemsInTransaction(
   // (5) Cada descuento y cada cargo se parte con los centavos que CADA PRODUCTO ya tenía (T-S): la parte de la original se queda en su
   // fila y la de la nueva nace como copia de la fila, con la misma aplicación. Nada se recalcula.
   const tasaPb = Object.fromEntries(source.items.map(it => [it.id, Math.round(tasaDelRenglon(it) * 10000)] as const))
-  // Los renglones a los que todavía les cabe algo tras todos los descuentos (`conLugar` de `partirDescuento`).
-  const conLugar = [...capacidadRestante(source.items, filas)].filter(([, lugar]) => lugar > 0).map(([id]) => id)
+  // Lo que le quedaba a cada renglón en el turno de cada %, ANTES de mover: dice hasta cuándo valen los centavos que se le guardan.
+  const bases = basesDeLosPorcentajes(source.items, filas)
   const vale = baseDelCargo(source.items, []) // sin descuentos: el total de cada renglón que cobra
   let reduccionQueSale = 0
   for (const f of filas) {
@@ -5686,7 +5686,7 @@ export async function splitOrderItemsInTransaction(
       : { ...f, aplicacionId: f.id, nacioEnOrderId: f.nacioEnOrderId ?? source.id, beneficiarioCustomerId: source.customerId }
     // Un % de toda la cuenta lo sigue llevando lo que se agregue después, en cualquiera de las dos (`esParteDePorcentaje`).
     const crece = seRecalculaComoPorcentajeDeCuenta({ ...f, reparto: null })
-    const { queda, sale } = partirDescuento(fila, movingSet, tasaPb, crece ? conLugar : [], vale)
+    const { queda, sale } = partirDescuento(fila, movingSet, tasaPb, crece ? (bases.get(f.id) ?? null) : null, vale)
     // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
     // El canje que la original ya tenía de este cupón (registrado antes de separar) pasa a ser el de la aplicación: cobrar la nueva no
     // canjea otra vez. Si la aplicación ya tiene su canje, no se toca.

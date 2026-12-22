@@ -3,7 +3,8 @@
  *
  * Aquí se cruzan dos reglas de `repartoDescuento`, y las dos valen a la vez:
  * - el premio en % ocupa su turno en la cascada: un % de la cuenta que se pone después va sobre lo que el premio dejó;
- * - la parte de un % ya separado conserva los centavos que cada producto tenía al separar, y vuelven si algo se los quitó un rato.
+ * - la parte de un % ya separado guarda los centavos que cada producto tenía al separar: valen mientras a ese producto le quede lo mismo,
+ *   y vuelven si algo se los quitó un rato.
  *
  * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
  *
@@ -22,7 +23,7 @@ import {
 } from '@/services/mobile/order.mobile.service'
 import { compItems, voidItems } from '@/services/tpv/order.tpv.service'
 import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
-import { borrarLasMesas, dinero, mesa4, separarRefrescoYPozole } from '@tests/__helpers__/mesaSeparada'
+import { borrarLasMesas, dinero, mesa4, mesaConFijo, separarRefrescoYPozole } from '@tests/__helpers__/mesaSeparada'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/communication/sockets/managers/socketManager', () => {
@@ -97,8 +98,10 @@ async function separadaYGemela() {
   return { mesa, separada, gemela, cobran }
 }
 
-/** La clienta de la cuenta canjea su premio de 20 %. Devuelve la fila de su descuento. */
-async function canjearEl20({ venueId, staffId, orderId }: Cuenta) {
+type Premio = { rewardType: 'PERCENTAGE' | 'FREE_PRODUCT'; rewardValue?: number; rewardLabel: string }
+const DE_20: Premio = { rewardType: 'PERCENTAGE', rewardValue: 20, rewardLabel: '20 % de premio' }
+/** La clienta de la cuenta canjea su premio. Devuelve la fila de su descuento. */
+async function canjear({ venueId, staffId, orderId }: Cuenta, premio = DE_20) {
   const { id: customerId } = await prisma.customer.create({ data: { venueId, firstName: 'Clienta' }, select: { id: true } })
   await updateOrderDetails(venueId, orderId, { customerId })
   const { id: stampCardId } = await prisma.stampCard.create({
@@ -106,7 +109,7 @@ async function canjearEl20({ venueId, staffId, orderId }: Cuenta) {
     select: { id: true },
   })
   const { id } = await prisma.stampReward.create({
-    data: { stampCardId, customerId, venueId, rewardType: 'PERCENTAGE', rewardValue: 20, rewardLabel: '20 % de premio' },
+    data: { stampCardId, customerId, venueId, ...premio },
     select: { id: true },
   })
   await redeemStampReward(venueId, orderId, id, { origen: { tipo: 'PANEL' }, staffId })
@@ -133,7 +136,7 @@ const todoLoDe = async ({ venueId }: Cuenta) => ({
 describe('Premio de sellos en % en una cuenta que ya se separó', () => {
   it('premio de 20 % y luego otro 10 % a mano: $128.70 → $102.96 → $92.66, como la que nunca se separó; al quitarlos, regresa igual', async () => {
     const { separada, gemela, cobran } = await separadaYGemela()
-    const premios = [await canjearEl20(separada), await canjearEl20(gemela)]
+    const premios = [await canjear(separada), await canjear(gemela)]
     await cobran(CON_PREMIO)
     const manuales = [await otro10(separada), await otro10(gemela)]
     await cobran(CON_OTRO_10)
@@ -149,7 +152,7 @@ describe('Premio de sellos en % en una cuenta que ya se separó', () => {
   it('con el premio y el otro 10 % puestos, regalar el Pozole y quitar la cortesía: cada producto recupera sus centavos', async () => {
     const { separada, gemela, cobran } = await separadaYGemela()
     for (const c of [separada, gemela]) {
-      await canjearEl20(c)
+      await canjear(c)
       await otro10(c)
       await compItems(c.venueId, c.orderId, { itemIds: [c.pozole], reason: 'Tardó la cocina', staffId: c.staffId })
     }
@@ -163,10 +166,39 @@ describe('Premio de sellos en % en una cuenta que ya se separó', () => {
     await cobran(CON_OTRO_10)
   })
 
+  it('$50 fijos ya separados, premio de 10 % y luego otro 10 %: el otro va sobre los $119.60 que dejó el premio, no el fijo: $81.64', async () => {
+    const mesa = await mesaConFijo()
+    const nueva: Cuenta = { ...mesa, orderId: await separarRefrescoYPozole(mesa) }
+    const pasos = [await total(nueva.orderId)]
+    await canjear(nueva, { rewardType: 'PERCENTAGE', rewardValue: 10, rewardLabel: '10 % de premio' })
+    pasos.push(await total(nueva.orderId))
+    await otro10(nueva)
+    pasos.push(await total(nueva.orderId))
+    expect(pasos).toEqual([104, 93.6, 81.64]) // 104 − 10.40 del premio − 11.96
+  })
+
+  it('premio «producto gratis»: el Pozole entero y el 10 % sólo del Refresco, como la que nunca se separó: $39.60', async () => {
+    const { separada, gemela, cobran } = await separadaYGemela()
+    const gratis: Premio = { rewardType: 'FREE_PRODUCT', rewardLabel: 'Producto gratis' }
+    const premios = [await canjear(separada, gratis), await canjear(gemela, gratis)]
+    await cobran({
+      descuentos: [
+        { importe: 4, refresco: 4, pozole: 0 },
+        { importe: 90, refresco: 0, pozole: 90 },
+      ],
+      descuento: 94,
+      servicio: 3.6,
+      total: 39.6,
+    })
+    await quitar(separada, premios[0])
+    await quitar(gemela, premios[1])
+    await cobran(SEPARADA)
+  })
+
   it('con el premio puesto no se juntan ni se deshace, y nada cambia; sin él, se juntan: $247.50', async () => {
     const { mesa, separada } = await separadaYGemela()
     const { venueId, staffId } = mesa
-    const premio = await canjearEl20(separada)
+    const premio = await canjear(separada)
     const antes = await todoLoDe(mesa)
 
     await expect(mergeOrders(venueId, mesa.orderId, separada.orderId, staffId)).rejects.toMatchObject({
@@ -190,7 +222,7 @@ describe('Premio de sellos en % en una cuenta que ya se separó', () => {
     const entera = await mesa4()
     const { separada } = await separadaYGemela()
     for (const c of [entera, separada]) {
-      await canjearEl20(c)
+      await canjear(c)
       const antes = await todoLoDe(c)
       await expect(splitOrderItems(c.venueId, c.orderId, [c.pozole], c.staffId)).rejects.toMatchObject({
         statusCode: 400,

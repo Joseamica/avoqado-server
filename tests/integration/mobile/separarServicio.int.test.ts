@@ -10,6 +10,7 @@
  * La mesa es la Mesa 4 de `mesaSeparada`. Separada, «Mesa 4 - 2» (Refresco $40 + Pozole $90) queda en $143.00 sin cupón y en $128.70 con él.
  */
 import { randomUUID } from 'crypto'
+import type { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import {
   applyOrderDiscount,
@@ -22,7 +23,17 @@ import {
 import { removeServiceCharge } from '@/services/mobile/service-charge.mobile.service'
 import { applyManualDiscount, removeDiscount } from '@/services/tpv/discount.tpv.service'
 import { getOrder as cuentaDeLaTerminal } from '@/services/tpv/order.tpv.service'
-import { borrarLasMesas, cerveza, dinero, mesa4, separarRefrescoYPozole } from '@tests/__helpers__/mesaSeparada'
+import { nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
+import {
+  borrarLasMesas,
+  cerveza,
+  dinero,
+  mesa4,
+  negocio,
+  recalcular,
+  renglon,
+  separarRefrescoYPozole,
+} from '@tests/__helpers__/mesaSeparada'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/communication/sockets/managers/socketManager', () => {
@@ -40,6 +51,7 @@ jest.setTimeout(180_000)
 afterAll(borrarLasMesas)
 
 type Mesa = Awaited<ReturnType<typeof mesa4>>
+type Negocio = Pick<Mesa, 'venueId' | 'staffId'>
 type Tipo = 'PERCENTAGE' | 'FIXED_AMOUNT'
 const total = async (orderId: string) => Number((await dinero(orderId)).total)
 
@@ -47,17 +59,17 @@ const total = async (orderId: string) => Number((await dinero(orderId)).total)
 const CAJAS = [
   {
     caja: 'el POS',
-    poner: (m: Mesa, orderId: string, type: Tipo, value: number): Promise<unknown> =>
+    poner: (m: Negocio, orderId: string, type: Tipo, value: number): Promise<unknown> =>
       applyOrderDiscount(m.venueId, orderId, { type, value, name: 'Del gerente', llave: randomUUID() }, m.staffId, true),
-    quitar: (m: Mesa, orderId: string, fila: string): Promise<unknown> => removeOrderDiscount(m.venueId, orderId, fila, m.staffId),
+    quitar: (m: Negocio, orderId: string, fila: string): Promise<unknown> => removeOrderDiscount(m.venueId, orderId, fila, m.staffId),
   },
   {
     caja: 'la terminal',
-    poner: async (m: Mesa, orderId: string, type: Tipo, value: number): Promise<unknown> =>
+    poner: async (m: Negocio, orderId: string, type: Tipo, value: number): Promise<unknown> =>
       expect(await applyManualDiscount(m.venueId, orderId, type, value, 'Del gerente', undefined, undefined, {})).toMatchObject({
         success: true,
       }),
-    quitar: (m: Mesa, orderId: string, fila: string): Promise<unknown> => removeDiscount(m.venueId, orderId, fila, m.staffId),
+    quitar: (m: Negocio, orderId: string, fila: string): Promise<unknown> => removeDiscount(m.venueId, orderId, fila, m.staffId),
   },
 ]
 const idDelDescuento = async (orderId: string, cual: 'gerente' | 'cupón') =>
@@ -67,6 +79,44 @@ const idDelDescuento = async (orderId: string, cual: 'gerente' | 'cupón') =>
       select: { id: true },
     })
   ).id
+
+/** Diez productos de `precio` ya separados de otro de $100: 6 comensales, servicio automático de `servicio` % y, si se pide, `descuento` % de cuenta. */
+async function diezSeparados(precio: number, servicio: number, descuento?: number) {
+  const { venueId, staffId, tableId } = await negocio()
+  const { id: orderId } = await prisma.order.create({
+    data: {
+      venueId,
+      tableId,
+      orderNumber: randomUUID(),
+      servedById: staffId,
+      covers: 6,
+      subtotal: 0,
+      taxAmount: 0,
+      total: 0,
+      contratoDePrecio: 'IVA_INCLUIDO',
+    },
+    select: { id: true },
+  })
+  await renglon(orderId, 'Arrachera', 100, 0, 0)
+  const diez: string[] = []
+  for (let i = 1; i <= 10; i += 1) diez.push(await renglon(orderId, `Taco ${i}`, precio, 0, i))
+  const cargo = { name: 'Servicio', type: 'PERCENTAGE' as const, value: servicio, taxable: true }
+  const regla = await prisma.serviceCharge.create({ data: { ...cargo, venueId, autoApplyMinCovers: 6 }, select: { id: true } })
+  await prisma.orderServiceCharge.create({ data: { ...cargo, orderId, serviceChargeId: regla.id, amount: 0, isAutomatic: true } })
+  if (descuento) {
+    const reparto = nuevoRepartoDeCuenta({ conPromociones: false }) as unknown as Prisma.InputJsonValue
+    await prisma.orderDiscount.create({
+      data: { orderId, type: 'PERCENTAGE', name: `${descuento} %`, value: descuento, amount: 0, reparto },
+    })
+  }
+  await recalcular(orderId)
+  return { venueId, staffId, nueva: (await splitOrderItems(venueId, orderId, diez, staffId)).created.id }
+}
+/** El servicio y el total de una cuenta. */
+const servicioYTotal = async (orderId: string) => {
+  const { serviceChargeAmount, total: suTotal } = await dinero(orderId)
+  return [Number(serviceChargeAmount), Number(suTotal)]
+}
 
 /** Lo que pone el GERENTE en «Mesa 4 - 2» ya separada y cuánto queda, sin cupón y con él. */
 const LO_QUE_PONE: Array<[que: string, type: Tipo, value: number, sinCupon: number, conCupon: number]> = [
@@ -112,6 +162,20 @@ describe.each(CAJAS)('El servicio de una parte sigue a lo que hoy vale cada prod
 
     await quitar(m, nueva, await idDelDescuento(nueva, 'gerente'))
     expect([await total(nueva), await total(m.orderId)]).toEqual([143, 132])
+  })
+
+  it('$1 fijo entre diez productos de $20: el servicio baja con los 10 ¢ de cada uno: $19.90 y $218.90', async () => {
+    const c = await diezSeparados(20, 10)
+    expect(await servicioYTotal(c.nueva)).toEqual([20, 220])
+    await poner(c, c.nueva, 'FIXED_AMOUNT', 1)
+    expect(await servicioYTotal(c.nueva)).toEqual([19.9, 218.9])
+  })
+
+  it('separados con 99 % de descuento, cinco de diez iban con 0 ¢ de servicio; al quitarlo, los diez pagan su 5 %: $5.00', async () => {
+    const c = await diezSeparados(10, 5, 99)
+    expect(await servicioYTotal(c.nueva)).toEqual([0.05, 1.05])
+    await quitar(c, c.nueva, await idDelDescuento(c.nueva, 'gerente'))
+    expect(await servicioYTotal(c.nueva)).toEqual([5, 105])
   })
 })
 
