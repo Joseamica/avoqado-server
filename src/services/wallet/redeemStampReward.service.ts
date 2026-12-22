@@ -16,7 +16,9 @@ import {
   aCentavos,
   capacidadRestante,
   comoJson,
+  esParteDePorcentaje,
   leerReparto,
+  loAgregado,
   nuevoRepartoDeCuenta,
   nuevoRepartoDirigido,
   seRecalculaComoPorcentajeDeCuenta,
@@ -157,12 +159,15 @@ async function leerCuentaDelPremio(db: Prisma.TransactionClient, orderId: string
   const filas = await filasDeLaOrden(db, orderId)
   const seRederiva = (f: (typeof filas)[number]) => seRecalculaComoPorcentajeDeCuenta(f) || seRecalculaDentroDeSuAmbito(f)
   const dirigidas = filas.filter(f => leerReparto(f.reparto)?.alcance === 'DIRIGIDO')
-  const rederivables = filas.filter(seRederiva).reduce((s, f) => s + aCentavos(f.amount), 0)
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Ni lo que la parte de un % ya separado le da a lo que llegó después: sin la pieza regalada, vuelve a lo suyo. Lo guardado sí resta.
+  const agregado = dirigidas.flatMap(f => loAgregado(leerReparto(f.reparto)!)).reduce((s, [, c]) => s + c, 0)
+  const rederivables = filas.filter(seRederiva).reduce((s, f) => s + aCentavos(f.amount), agregado)
   return {
     renglones,
     capacidad: capacidadRestante(
       renglones,
-      dirigidas.filter(f => !seRederiva(f)),
+      dirigidas.filter(f => !seRederiva(f)).map(f => (esParteDePorcentaje(f) ? { ...f, value: 0 } : f)),
     ),
     // D1 (dirección A, Codex r2 #3 y r4 #1): lo que cada renglón cobra con TODO lo dirigido (también un % de artículo que se re-deriva):
     // ORDENA, como develop y la caja. Las filas de cuenta no ordenan: se reparten por renglón, y un renglón de 2 × $80 quedaba con más

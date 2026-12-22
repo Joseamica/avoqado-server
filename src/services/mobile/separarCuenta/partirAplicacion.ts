@@ -1,6 +1,6 @@
 // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
 import { repartirProporcional } from '@/services/fiscal/ivaMath'
-import { aCentavos, leerReparto, type RepartoDescuento } from '@/services/shared/repartoDescuento'
+import { aCentavos, leerReparto, porcentajeEnCentavos, type RepartoDescuento } from '@/services/shared/repartoDescuento'
 
 /**
  * Partir una aplicación (R6-4): un descuento de cuenta o un cargo por servicio se parte entre la cuenta que se queda y la que se separa
@@ -24,6 +24,8 @@ export type FilaDescuento = {
 
 /** Lo mínimo que se lee de una fila de `OrderServiceCharge`; el resto de sus columnas viaja tal cual (copia ENTERA de la fila). */
 export type FilaCargo = {
+  type: unknown
+  value: unknown
   amount: unknown
   renglones: unknown
 }
@@ -39,8 +41,7 @@ export type ParteDeDescuento<F extends FilaDescuento> = Omit<
   reparto: RepartoDescuento
 }
 
-export type ParteDeCargo<F extends FilaCargo> = Omit<F, 'type' | 'amount' | 'renglones'> & {
-  type: 'FIXED_AMOUNT'
+export type ParteDeCargo<F extends FilaCargo> = Omit<F, 'amount' | 'renglones'> & {
   amount: number
   renglones: Record<string, number>
 }
@@ -59,8 +60,12 @@ function partirMapa(mapa: Record<string, number>, movidos: ReadonlySet<string>) 
 
 /**
  * Parte un descuento entre lo que se queda y lo que se va. Cada parte queda DIRIGIDA (importes por producto, sin ámbito ni base) y
- * `guardaLoQueCabe`: ya no es un % de la cuenta, son centavos de sus productos. Lanza si el reparto no se lee o no suma el importe de la
- * fila: partir algo que no cuadra dejaría dos filas que juntas no son la de antes.
+ * `guardaLoQueCabe`: lo que ya estaba son centavos de sus productos, ya no un % de la cuenta. Lanza si el reparto no se lee o no suma el
+ * importe de la fila: partir algo que no cuadra dejaría dos filas que juntas no son la de antes.
+ *
+ * `conLugar`, sólo de un % que crece con lo que llega después (`esParteDePorcentaje`): los renglones a los que todavía les cabe algo. El
+ * que no recibió ni un centavo se guarda con 0: ya estaba al separar, y si el recálculo lo tomara por agregado le daría el suyo y las dos
+ * cuentas ya no sumarían la de antes.
  *
  * `tasaPb`: la tasa de IVA de cada renglón en puntos base (16 % = 1600; sin IVA = 0). Sólo se usa la PRIMERA vez que se parte una
  * reducción de IVA (D16) que todavía no está guardada por renglón; si ya lo está (`reduccionPorRenglon`), se parte lo guardado. Pásala en
@@ -70,6 +75,7 @@ export function partirDescuento<F extends FilaDescuento>(
   fila: F,
   movidos: ReadonlySet<string>,
   tasaPb: Record<string, number>,
+  conLugar: Iterable<string> = [],
 ): { queda: ParteDeDescuento<F>; sale: ParteDeDescuento<F> } {
   const reparto = leerReparto(fila.reparto)
   if (!reparto) throw new Error('partirDescuento: el reparto de la fila no se puede leer')
@@ -78,7 +84,8 @@ export function partirDescuento<F extends FilaDescuento>(
     throw new Error(`partirDescuento: los renglones suman ${suma(reparto.renglones)} centavos y la fila dice ${importeCents}`)
   }
 
-  const renglones = partirMapa(reparto.renglones, movidos)
+  const hoy = { ...Object.fromEntries([...conLugar].map(id => [id, 0] as const)), ...reparto.renglones }
+  const renglones = partirMapa(hoy, movidos)
 
   // Los centavos de IVA que la fila restó (D16), por renglón: lo guardado se parte tal cual; si todavía no hay, se reparten una vez.
   const reduccionCents = aCentavos(fila.taxReduction)
@@ -104,20 +111,25 @@ export function partirDescuento<F extends FilaDescuento>(
     reduccion = partirMapa(Object.fromEntries(ids.map((id, i) => [id, partes[i]] as const)), movidos)
   }
   // Fix round 1: el TECHO de cada renglón (lo que tenía al separar) viaja con él, también el de un renglón que hoy no tiene lugar (una
-  // cortesía): si se lo devuelven, vuelve. La primera vez, el techo es lo que hoy tiene.
-  const techo = partirMapa(reparto.guardadoPorRenglon ?? reparto.renglones, movidos)
+  // cortesía): si se lo devuelven, vuelve. La primera vez, el techo es lo que hoy tiene; después, también lo de los agregados.
+  const techo = partirMapa({ ...hoy, ...reparto.guardadoPorRenglon }, movidos)
   const techoDeReduccion = reparto.guardadoPorRenglon
-    ? reparto.reduccionGuardadaPorRenglon
-      ? partirMapa(reparto.reduccionGuardadaPorRenglon, movidos)
+    ? reparto.reduccionPorRenglon || reparto.reduccionGuardadaPorRenglon
+      ? partirMapa({ ...reparto.reduccionPorRenglon, ...reparto.reduccionGuardadaPorRenglon }, movidos)
       : null
     : reduccion
 
-  // Sin ámbito, base, tope ni «sobre lo rebajado»: cada parte ya es sus centavos por producto.
+  // El tope en pesos también se parte: lo que cada parte ya usa más lo que sobraba, en proporción (Σ = el tope).
+  const usado = [suma(renglones.queda), suma(renglones.sale)]
+  const sobra = repartirProporcional(Math.max(0, aCentavos(reparto.tope) - importeCents), usado)
+  const tope = { queda: usado[0] + sobra[0], sale: usado[1] + sobra[1] }
+
+  // Sin ámbito, base ni «sobre lo rebajado»: cada parte ya es sus centavos por producto.
   const {
     base: _base,
     ambito: _ambito,
     ambitoPorRenglon: _porRenglon,
-    tope: _tope,
+    tope: delCatalogo,
     sobreLoRebajado: _sobre,
     reduccionPorRenglon: _reduccion,
     guardadoPorRenglon: _techo,
@@ -132,6 +144,7 @@ export function partirDescuento<F extends FilaDescuento>(
       alcance: 'DIRIGIDO',
       conPromociones: null,
       renglones: suyos,
+      ...(delCatalogo === undefined ? {} : { tope: aPesos(tope[cual]) }),
       guardaLoQueCabe: true,
       ...(suReduccion ? { reduccionPorRenglon: suReduccion } : {}),
       guardadoPorRenglon: techo[cual],
@@ -151,10 +164,10 @@ export function partirDescuento<F extends FilaDescuento>(
 }
 
 /**
- * Parte un cargo por servicio entre lo que se queda y lo que se va. Copia ENTERA de la fila (`taxable`, `appliedById`,
- * `serviceChargeId`, `isAutomatic`, `name`, `value` = el % de antes, `aplicacionId`); sólo cambian `type` (ahora `FIXED_AMOUNT`: son
- * centavos fijos), `amount` y `renglones`. Si el cargo ya tiene sus centavos por renglón (ya se había partido), se parten ésos; si no, se
- * reparte el importe en proporción de `baseCents` (lo que cada renglón pone como base del cargo, en el orden de la original).
+ * Parte un cargo por servicio entre lo que se queda y lo que se va. Copia ENTERA de la fila (`type`, `value`, `taxable`, `appliedById`,
+ * `serviceChargeId`, `isAutomatic`, `name`, `aplicacionId`); sólo cambian `amount` y `renglones`. Los centavos que un renglón ya tenía
+ * guardados se parten tal cual; lo demás del importe es de los que todavía no los tienen (todos la primera vez; después, los agregados a un
+ * %) y se les reparte en proporción de `baseCents` (`baseDelCargo`: lo que cada renglón pone como base, en el orden de la original).
  *
  * `vivos` (fix round 1): los renglones que hoy cobran (no en cortesía). `renglones` guarda TODOS los centavos de cada renglón, también
  * los de uno en cortesía (si se la quitan, vuelven); `amount` es la suma de los vivos (`guardarCargoPorRenglonesEnTx`). Sin `vivos`,
@@ -168,36 +181,40 @@ export function partirCargo<F extends FilaCargo>(
 ): { queda: ParteDeCargo<F>; sale: ParteDeCargo<F> } {
   const cobra = (mapa: Record<string, number>) => Object.entries(mapa).reduce((s, [id, c]) => (!vivos || vivos.has(id) ? s + c : s), 0)
   const importeCents = aCentavos(cargo.amount)
-  let porRenglon: Record<string, number>
-  if (cargo.renglones != null) {
-    const guardado = cargo.renglones
-    if (
-      typeof guardado !== 'object' ||
+  const guardado = cargo.renglones
+  if (
+    guardado != null &&
+    (typeof guardado !== 'object' ||
       Array.isArray(guardado) ||
-      !Object.values(guardado as Record<string, unknown>).every(c => typeof c === 'number' && Number.isInteger(c) && c >= 0)
-    ) {
-      throw new Error('partirCargo: los renglones guardados del cargo no se pueden leer')
-    }
-    porRenglon = { ...(guardado as Record<string, number>) }
-    if (cobra(porRenglon) !== importeCents) {
-      throw new Error(`partirCargo: los renglones vivos suman ${cobra(porRenglon)} centavos y el cargo dice ${importeCents}`)
-    }
-  } else {
-    const ids = Object.keys(baseCents)
-    if (ids.length === 0) throw new Error('partirCargo: el cargo no tiene renglones guardados y no hay base para repartirlo')
-    const partes = repartirProporcional(
-      importeCents,
-      ids.map(id => baseCents[id]),
-    )
-    porRenglon = Object.fromEntries(ids.map((id, i) => [id, partes[i]] as const))
+      !Object.values(guardado as Record<string, unknown>).every(c => typeof c === 'number' && Number.isInteger(c) && c >= 0))
+  ) {
+    throw new Error('partirCargo: los renglones guardados del cargo no se pueden leer')
   }
+  const porRenglon = { ...(guardado as Record<string, number> | null) }
+  const nuevos = Object.keys(baseCents).filter(id => !tiene(porRenglon, id))
+  const pesos = nuevos.map(id => baseCents[id])
+  const resto = importeCents - cobra(porRenglon)
+  if (guardado == null && resto !== 0 && nuevos.length === 0) {
+    throw new Error('partirCargo: el cargo no tiene renglones guardados y no hay base para repartirlo')
+  }
+  // Ya partido, lo que no está guardado es exactamente el % de los agregados (`centavosDelCargoPartido`); un fijo no crece.
+  const agregado =
+    cargo.type === 'PERCENTAGE'
+      ? porcentajeEnCentavos(
+          pesos.reduce((s, c) => s + c, 0),
+          cargo.value,
+        )
+      : 0
+  if (guardado != null && resto !== agregado) {
+    throw new Error(`partirCargo: los renglones suman ${cobra(porRenglon) + agregado} centavos y el cargo dice ${importeCents}`)
+  }
+  const partes = repartirProporcional(resto, pesos)
+  // Un renglón sin nada que cobrarle hoy no se guarda: si después vuelve a costar, lleva su % como uno agregado.
+  nuevos.forEach((id, i) => {
+    if (partes[i] > 0 || pesos[i] > 0) porRenglon[id] = partes[i]
+  })
 
   const mitades = partirMapa(porRenglon, movidos)
-  const parte = (cual: 'queda' | 'sale'): ParteDeCargo<F> => ({
-    ...cargo,
-    type: 'FIXED_AMOUNT',
-    amount: aPesos(cobra(mitades[cual])),
-    renglones: mitades[cual],
-  })
+  const parte = (cual: 'queda' | 'sale'): ParteDeCargo<F> => ({ ...cargo, amount: aPesos(cobra(mitades[cual])), renglones: mitades[cual] })
   return { queda: parte('queda'), sale: parte('sale') }
 }

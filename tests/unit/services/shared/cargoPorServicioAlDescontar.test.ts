@@ -604,35 +604,44 @@ describe('🔴 la base del cargo va a centavos ANTES del % (Codex r1 #11 de «An
 })
 
 // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
-describe('🔴 un cargo partido lee SÓLO sus renglones y nunca cobra de menos por un tope (fix round 1 de la Task 4)', () => {
-  const cargoPartido = (renglones: Record<string, number>) => ({
+describe('🔴 un cargo partido lee TODA su cuenta y nunca cobra de menos por un tope (fix round 1 de la Task 4, Task 6c)', () => {
+  const cargoPartido = (renglones: Record<string, number>, type = 'PERCENTAGE') => ({
     id: 'c1',
-    type: 'FIXED_AMOUNT',
+    type,
     value: new Decimal(10),
     amount: new Decimal(Object.values(renglones).reduce((s, c) => s + c, 0)).div(100),
     renglones,
   })
 
-  it('pregunta por los ids de su mapa (sin cortesía) y suma los vivos', async () => {
+  it('lee los renglones que cobran (sin cortesía) y suma lo guardado de los vivos más el % de lo que llegó después', async () => {
     const { recalcularCargosPorServicio } = await import('../../../../src/services/shared/serviceCharges')
-    const findMany = jest.fn(async () => [{ id: 'refresco' }])
-    const db = {
-      orderServiceCharge: { findMany: jest.fn(async () => [cargoPartido({ refresco: 360, pozole: 810 })]), update: jest.fn() },
+    // El Pozole está en cortesía (la consulta no lo trae); la Cerveza de $100 llegó después y lleva su 10 % de descuento: base $90.
+    const findMany = jest.fn(async () => [
+      { id: 'refresco', total: new Decimal(40) },
+      { id: 'cerveza', total: new Decimal(100) },
+    ])
+    const con = (type: string) => ({
+      orderServiceCharge: { findMany: jest.fn(async () => [cargoPartido({ refresco: 360, pozole: 810 }, type)]), update: jest.fn() },
       orderItem: { findMany },
-    }
-    expect(await recalcularCargosPorServicio(db as any, 'o1', 0)).toBe(3.6)
-    const arg = (findMany.mock.calls[0] as unknown[])[0] as { where: { id: { in: string[] }; isCortesia: boolean }; take: number }
-    expect(arg.where.isCortesia).toBe(false)
-    expect([...arg.where.id.in].sort()).toEqual(['pozole', 'refresco'])
-    expect(arg.take).toBe(2)
+      orderDiscount: {
+        findMany: jest.fn(async () => [
+          { reparto: { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: false, renglones: { refresco: 400, cerveza: 1000 } } },
+        ]),
+      },
+    })
+    expect(await recalcularCargosPorServicio(con('PERCENTAGE') as any, 'o1', 0)).toBe(12.6)
+    expect(await recalcularCargosPorServicio(con('FIXED_AMOUNT') as any, 'o1', 0)).toBe(3.6) // un monto fijo no crece
+    const arg = (findMany.mock.calls[0] as unknown[])[0] as { where: Record<string, unknown>; take: number }
+    expect(arg.where).toEqual({ orderId: 'o1', isCortesia: false })
+    expect(arg.take).toBe(2001)
   })
 
-  it('un mapa de más de 2000 renglones lanza en vez de cobrar de menos', async () => {
+  it('una cuenta de más de 2000 renglones lanza en vez de cobrar de menos', async () => {
     const { recalcularCargosPorServicio } = await import('../../../../src/services/shared/serviceCharges')
-    const mapa = Object.fromEntries(Array.from({ length: 2001 }, (_, i) => [`r${i}`, 1] as const))
     const db = {
-      orderServiceCharge: { findMany: jest.fn(async () => [cargoPartido(mapa)]), update: jest.fn() },
-      orderItem: { findMany: jest.fn(async () => []) },
+      orderServiceCharge: { findMany: jest.fn(async () => [cargoPartido({ r0: 1 })]), update: jest.fn() },
+      orderItem: { findMany: jest.fn(async () => Array.from({ length: 2001 }, (_, i) => ({ id: `r${i}`, total: new Decimal(1) }))) },
+      orderDiscount: { findMany: jest.fn(async () => []) },
     }
     await expect(recalcularCargosPorServicio(db as any, 'o1', 0)).rejects.toThrow(/renglones/)
     expect(db.orderServiceCharge.update).not.toHaveBeenCalled()

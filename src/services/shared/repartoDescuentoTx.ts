@@ -15,6 +15,7 @@ import {
   impuestoQueSeLlevan,
   importesDeLasFilas,
   leerReparto,
+  loAgregado,
   mismoReparto,
   nuevoRepartoDirigido,
   recorteDeFila,
@@ -251,6 +252,20 @@ export async function sincronizarRepartos(
       // cuenta y nunca se recalculan (recalcular por parte redondea cada una por su lado y la suma ya no da la de antes: 1.93 + 1.92).
       const vivos = new Set(renglones.map(r => r.id))
       for (const f of participan) {
+        // Lo que llegó DESPUÉS de separar resta el IVA cobrado de lo que recibió, renglón por renglón. Se anota junto a lo guardado (Σ =
+        // `taxReduction`), nunca en el techo: cada pasada lo calcula otra vez.
+        const parte = finales.get(f.id)!
+        const nuevos = loAgregado(parte)
+        if (nuevos.length > 0) {
+          const reduccionPorRenglon = { ...parte.reduccionPorRenglon }
+          let libre = Object.values(reduccionPorRenglon).reduce((s, c) => s.minus(new Prisma.Decimal(c).div(100)), disponible)
+          for (const [id, cents] of nuevos) {
+            const resta = reduccionDeImpuestoCobrado(orden.contratoDePrecio, { [id]: cents }, renglones, libre)
+            reduccionPorRenglon[id] = aCentavos(resta)
+            libre = libre.minus(resta)
+          }
+          finales.set(f.id, { ...parte, reduccionPorRenglon })
+        }
         const guardada = finales.get(f.id)!.reduccionPorRenglon
         const nueva = guardada
           ? Math.min(

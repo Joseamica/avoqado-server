@@ -36,7 +36,7 @@ import { errorDePaquete } from '../creditPacks/erroresDelPaquete'
 import { esRenglonDePaquete } from '../shared/baseSinPaquete'
 import { importesDeLasFilas } from '../shared/repartoDescuento'
 import { baseDeCargos, importeDeCargo } from '../shared/serviceCharges'
-import { cobraElCargo, guardarCargoPorRenglonesEnTx } from '../shared/cargoPorRenglones'
+import { baseDelCargo, guardarCargoPorRenglonesEnTx } from '../shared/cargoPorRenglones'
 import {
   RENGLON_PARA_REPARTO_SELECT,
   conservarDescuentoHistorico,
@@ -332,7 +332,7 @@ export async function recalculateOrderTotals(
   // hoy; % dirigido con ámbito dentro de su ámbito (P1, Codex r2 N1). Repartos sincronizados en esta misma tx.
   const { montosRederivados, descuento } = importesDeLasFilas(items, orderDiscounts)
   let newDiscountAmount = descuento
-  await sincronizarRepartos(db, orderId, { renglones: items, filas: orderDiscounts, montosRederivados })
+  const sincronizado = await sincronizarRepartos(db, orderId, { renglones: items, filas: orderDiscounts, montosRederivados })
   if (orderDiscounts.length === 0 && fallbackDiscount > 0) {
     newDiscountAmount = fallbackDiscount
   }
@@ -345,15 +345,16 @@ export async function recalculateOrderTotals(
   const baseDec = baseDeCargos(newSubtotal, newDiscountAmount)
   const serviceCharges = await db.orderServiceCharge.findMany({ where: { orderId } })
   // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
-  // Una parte de un cargo separado cobra la suma de sus renglones vivos (sin anulados ni cortesías), y la guarda.
-  const vivos = new Set(items.filter(cobraElCargo).map(i => i.id))
+  // Una parte de un cargo separado (trae `renglones`) cobra lo guardado de sus renglones (sin anulados ni cortesías) y, si es un %, lo de
+  // los que llegaron después; y lo guarda.
+  const basePorRenglon = serviceCharges.some(sc => sc.renglones != null) ? baseDelCargo(items, sincronizado.repartos.values()) : {}
   let cargosDec = new Prisma.Decimal(0)
   for (const sc of serviceCharges) {
-    const amountDec =
-      sc.type === 'PERCENTAGE' ? importeDeCargo(sc.type, sc.value, baseDec) : await guardarCargoPorRenglonesEnTx(db, sc, vivos)
+    const deCuenta = sc.type === 'PERCENTAGE' && sc.renglones == null
+    const amountDec = deCuenta ? importeDeCargo(sc.type, sc.value, baseDec) : await guardarCargoPorRenglonesEnTx(db, sc, basePorRenglon)
     const amount = amountDec.toNumber()
     // Un % se re-calcula cuando cambia la cuenta; un monto fijo se respeta.
-    if (sc.type === 'PERCENTAGE' && !amountDec.equals(sc.amount)) {
+    if (deCuenta && !amountDec.equals(sc.amount)) {
       await db.orderServiceCharge.update({ where: { id: sc.id }, data: { amount } })
     }
     cargosDec = cargosDec.plus(amountDec)

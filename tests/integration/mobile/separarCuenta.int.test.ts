@@ -229,7 +229,7 @@ describe('Separar cuenta con descuento de cuenta y servicio, una sola operación
     })
     expect(cargos).toHaveLength(2)
     for (const c of cargos) {
-      expect(c.type).toBe('FIXED_AMOUNT')
+      expect(c.type).toBe('PERCENTAGE') // sigue siendo un %: lo que se agregue después lo lleva (Task 6c)
       expect(c.serviceChargeId).toBe(m.reglaId)
     }
     expect(new Set(cargos.map(c => c.aplicacionId)).size).toBe(1) // una aplicación en las dos cuentas

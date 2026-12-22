@@ -207,15 +207,15 @@ describe('partirDescuento — la identidad de la aplicación viaja con las dos p
 })
 
 describe('partirCargo — el servicio automático de la Mesa 4', () => {
-  it('Mesa 4: el servicio queda 10.80 y 3.60+8.10, FIXED_AMOUNT con value 10', () => {
+  it('Mesa 4: el servicio queda 10.80 y 3.60+8.10, y sigue siendo PERCENTAGE con value 10', () => {
     const { queda, sale: nueva } = partirCargo(servicio(), base, sale)
     expect(queda.amount).toBe(10.8)
     expect(nueva.amount).toBe(11.7)
     expect(queda.renglones).toEqual({ tacos: 1080 })
     expect(nueva.renglones).toEqual({ refresco: 360, pozole: 810 })
     for (const parte of [queda, nueva]) {
-      expect(parte.type).toBe('FIXED_AMOUNT')
-      expect(parte.value).toBe(10) // el % original, para enseñarlo y deshacer
+      expect(parte.type).toBe('PERCENTAGE') // Task 6c: lo que se agregue después lleva este %
+      expect(parte.value).toBe(10)
     }
   })
 

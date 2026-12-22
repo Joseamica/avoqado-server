@@ -2448,13 +2448,13 @@ describe('Task7 complete native split receipts', () => {
     expect(after.modifiers).toEqual(before.modifiers)
     expect(after.table).toEqual(before.table)
     if (action === 'splitOrder') {
-      // T-S: cada cargo queda en dos partes fijas de la misma aplicación (la de la original conserva su fila) que suman lo de antes.
+      // T-S: cada cargo queda en dos partes de la misma aplicación y del mismo tipo (la de la original conserva su fila) que suman lo de antes.
       expect(after.charges).toHaveLength(2 * before.charges.length)
       for (const original of before.charges) {
         const partes = after.charges.filter(x => x.aplicacionId === original.id)
         expect(partes.map(x => [x.orderId === f.order.id, x.type, x.serviceChargeId]).sort()).toEqual([
-          [false, 'FIXED_AMOUNT', original.serviceChargeId],
-          [true, 'FIXED_AMOUNT', original.serviceChargeId],
+          [false, original.type, original.serviceChargeId],
+          [true, original.type, original.serviceChargeId],
         ])
         expect(partes.find(x => x.orderId === f.order.id)!.id).toBe(original.id)
         expect(partes.reduce((s, x) => s + Math.round(Number(x.amount) * 100), 0)).toBe(Math.round(Number(original.amount) * 100))
@@ -2524,9 +2524,9 @@ describe('Task7 complete native split receipts', () => {
           observedIds.push(...children.map(x => x.id))
           for (const child of children) expect(inside.items.some(x => x.orderId === child.id)).toBe(true)
           for (const id of f.itemIds) expect(inside.items.find(x => x.id === id)!.orderId).not.toBe(f.order.id)
-          // T-S (hz:cf2c4372:D4): separar deja cada cargo en partes fijas; por asiento, el % se recalcula como antes.
+          // T-S (hz:cf2c4372:D4): separar deja cada cargo en dos partes de su mismo tipo; por asiento, el % se recalcula como antes.
           if (action === 'splitOrder')
-            expect(inside.charges.map(x => x.type)).toEqual(['FIXED_AMOUNT', 'FIXED_AMOUNT', 'FIXED_AMOUNT', 'FIXED_AMOUNT'])
+            expect(inside.charges.map(x => x.type).sort()).toEqual(['FIXED_AMOUNT', 'FIXED_AMOUNT', 'PERCENTAGE', 'PERCENTAGE'])
           else expect(Number(inside.charges.find(x => x.type === 'PERCENTAGE')!.amount)).toBe(4)
         },
       )

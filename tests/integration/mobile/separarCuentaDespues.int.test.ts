@@ -9,15 +9,25 @@
  */
 import { randomUUID } from 'crypto'
 import cuid from 'cuid'
-import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { removeOrderDiscount, splitOrderBySeat, splitOrderItems } from '@/services/mobile/order.mobile.service'
-import { compOrderItem, recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
+import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
 import { compItems, voidItems } from '@/services/tpv/order.tpv.service'
 import { baseDeCargos, recalcularCargosPorServicio } from '@/services/shared/serviceCharges'
 import { buildItemDiscountRow } from '@/services/shared/discount.service'
-import { nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
 import { chargedTotalDe, leerCobradoDeLaOrden } from '@/services/fiscal/cobradoDeLaOrden'
+import {
+  borrarLasMesas,
+  dinero,
+  mesa4,
+  mesaConIvaAparte,
+  negocio,
+  parteDeCargo,
+  parteDeDescuento,
+  recalcular,
+  renglon,
+  separarRefrescoYPozole,
+} from '@tests/__helpers__/mesaSeparada'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomerPassUpdated: jest.fn() }))
@@ -25,170 +35,10 @@ jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomer
 const QUITA_LOS_DESCUENTOS =
   'Quita los descuentos (o la recompensa) antes de separar la cuenta: su monto se calculó sobre la cuenta completa.'
 
-const venues: string[] = []
-
-async function negocio() {
-  const venueId = `separar-despues-${randomUUID()}`
-  venues.push(venueId)
-  await prisma.organization.create({ data: { id: venueId, name: 'Separar', email: `${venueId}@example.test`, phone: '5500000000' } })
-  await prisma.venue.create({ data: { id: venueId, organizationId: venueId, name: 'Separar', slug: venueId, salesEnabled: true } })
-  const staff = await prisma.staff.create({
-    data: { email: `${venueId}@staff.test`, firstName: 'Mesero', lastName: 'Prueba', active: true },
-  })
-  await prisma.staffVenue.create({ data: { venueId, staffId: staff.id, role: 'MANAGER', active: true } })
-  const table = await prisma.table.create({
-    data: { venueId, number: randomUUID(), capacity: 8, qrCode: randomUUID(), status: 'OCCUPIED' },
-  })
-  return { venueId, staffId: staff.id, tableId: table.id }
-}
-
-async function renglon(orderId: string, nombre: string, total: number, iva: number, segundo: number) {
-  const r = await prisma.orderItem.create({
-    data: {
-      orderId,
-      productName: nombre,
-      quantity: 1,
-      unitPrice: total,
-      total,
-      taxAmount: iva,
-      createdAt: new Date(Date.UTC(2026, 11, 21, 12, 0, segundo)),
-    },
-    select: { id: true },
-  })
-  return r.id
-}
-
-const recalcular = (orderId: string) => prisma.$transaction(tx => recalculateOrderTotals(orderId, 0, 0, tx))
-
-/** Mesa 4 con servicio y, si se pide, el cupón de 10 %: $247.50 (sin cupón, $275). */
-async function mesa4({ conCupon = true } = {}) {
-  const { venueId, staffId, tableId } = await negocio()
-  const regla = await prisma.serviceCharge.create({
-    data: { venueId, name: 'Servicio 10 % desde 6 personas', type: 'PERCENTAGE', value: 10, taxable: true, autoApplyMinCovers: 6 },
-    select: { id: true },
-  })
-  const orden = await prisma.order.create({
-    data: {
-      venueId,
-      tableId,
-      orderNumber: randomUUID(),
-      servedById: staffId,
-      covers: 6,
-      subtotal: 250,
-      taxAmount: 0,
-      total: 250,
-      remainingBalance: 250,
-      contratoDePrecio: 'IVA_INCLUIDO',
-    },
-    select: { id: true },
-  })
-  const tacos = await renglon(orden.id, 'Tacos', 120, 0, 1)
-  const refresco = await renglon(orden.id, 'Refresco', 40, 0, 2)
-  const pozole = await renglon(orden.id, 'Pozole', 90, 0, 3)
-  await prisma.table.update({ where: { id: tableId }, data: { currentOrderId: orden.id } })
-  if (conCupon) {
-    const descuento = await prisma.discount.create({
-      data: { venueId, name: 'Cupón 10 %', type: 'PERCENTAGE', value: 10, scope: 'ORDER', maxTotalUses: 100, currentUses: 10 },
-      select: { id: true },
-    })
-    const cupon = await prisma.couponCode.create({
-      data: { discountId: descuento.id, code: `MESA10-${randomUUID()}`, maxUses: 50, currentUses: 49 },
-      select: { id: true },
-    })
-    await prisma.orderDiscount.create({
-      data: {
-        orderId: orden.id,
-        discountId: descuento.id,
-        couponCodeId: cupon.id,
-        type: 'PERCENTAGE',
-        name: 'Cupón 10 %',
-        value: 10,
-        amount: 25,
-        usoContado: true,
-      },
-    })
-  }
-  await prisma.orderServiceCharge.create({
-    data: {
-      orderId: orden.id,
-      serviceChargeId: regla.id,
-      name: 'Servicio 10 % desde 6 personas',
-      type: 'PERCENTAGE',
-      value: 10,
-      amount: 25,
-      taxable: true,
-      isAutomatic: true,
-    },
-  })
-  const antes = await recalcular(orden.id)
-  expect(antes.total).toBe(conCupon ? 247.5 : 275) // la mesa del ejemplo sí se armó
-  return { venueId, staffId, tableId, orderId: orden.id, tacos, refresco, pozole }
-}
-
-/** Mesa con IVA aparte: Tacos $120.30 + Pozole $120.30, IVA 19.25 cada uno, 10 % de cuenta que resta IVA (3.85): IVA 34.65. */
-async function mesaConIvaAparte() {
-  const { venueId, staffId, tableId } = await negocio()
-  const orden = await prisma.order.create({
-    data: {
-      venueId,
-      tableId,
-      orderNumber: randomUUID(),
-      servedById: staffId,
-      covers: 2,
-      subtotal: 240.6,
-      taxAmount: 38.5,
-      total: 279.1,
-      remainingBalance: 279.1,
-      contratoDePrecio: 'IVA_APARTE',
-    },
-    select: { id: true },
-  })
-  const tacos = await renglon(orden.id, 'Tacos', 120.3, 19.25, 1)
-  const pozole = await renglon(orden.id, 'Pozole', 120.3, 19.25, 2)
-  await prisma.table.update({ where: { id: tableId }, data: { currentOrderId: orden.id } })
-  const reparto = { ...nuevoRepartoDeCuenta({ conPromociones: false }), reduceImpuesto: true }
-  await prisma.orderDiscount.create({
-    data: { orderId: orden.id, type: 'PERCENTAGE', name: '10 %', value: 10, amount: 24.06, reparto: reparto as Prisma.InputJsonValue },
-  })
-  await recalcular(orden.id)
-  const armada = await prisma.order.findUniqueOrThrow({ where: { id: orden.id }, select: { taxAmount: true } })
-  expect(Number(armada.taxAmount)).toBe(34.65)
-  return { venueId, staffId, tableId, orderId: orden.id, tacos, pozole }
-}
-
-/** Separa Refresco y Pozole de la Mesa 4: devuelve el id de «Mesa 4 - 2». */
-async function separarRefrescoYPozole(m: Awaited<ReturnType<typeof mesa4>>) {
-  const r = await splitOrderItems(m.venueId, m.orderId, [m.refresco, m.pozole], m.staffId, { newLocalOrderId: `llave-${randomUUID()}` })
-  return r.created.id
-}
-
-const dinero = (id: string) =>
-  prisma.order.findUniqueOrThrow({
-    where: { id },
-    select: { total: true, discountAmount: true, serviceChargeAmount: true, taxAmount: true, subtotal: true, version: true },
-  })
-const parteDeDescuento = (orderId: string) =>
-  prisma.orderDiscount.findFirstOrThrow({
-    where: { orderId, aplicacionId: { not: null } },
-    select: { amount: true, reparto: true, taxReduction: true },
-  })
-const parteDeCargo = (orderId: string) =>
-  prisma.orderServiceCharge.findFirstOrThrow({ where: { orderId }, select: { amount: true, renglones: true, aplicacionId: true } })
 const cuentasDeLaMesa = (venueId: string, tableId: string) =>
   prisma.order.findMany({ where: { venueId, tableId }, select: { id: true }, orderBy: { createdAt: 'asc' }, take: 10 })
 
-afterAll(async () => {
-  if (venues.length === 0) return
-  const ordenes = (await prisma.order.findMany({ where: { venueId: { in: venues } }, select: { id: true }, take: 500 })).map(o => o.id)
-  await prisma.separacionDeCuenta.deleteMany({ where: { venueId: { in: venues } } })
-  await prisma.orderAction.deleteMany({ where: { orderId: { in: ordenes } } })
-  await prisma.orderDiscount.deleteMany({ where: { orderId: { in: ordenes } } })
-  await prisma.orderServiceCharge.deleteMany({ where: { orderId: { in: ordenes } } })
-  await prisma.orderItem.deleteMany({ where: { orderId: { in: ordenes } } })
-  await prisma.table.updateMany({ where: { venueId: { in: venues } }, data: { currentOrderId: null } })
-  await prisma.order.deleteMany({ where: { id: { in: ordenes } } })
-  await prisma.$disconnect()
-})
+afterAll(borrarLasMesas)
 
 describe('Después de separar: los centavos de cada producto mandan y se guardan (R6-3)', () => {
   it('cortesía total al Pozole en «Mesa 4 - 2»: el Refresco sigue con −$4 (no −$13), la parte baja a $4 y la cuenta queda $39.60', async () => {

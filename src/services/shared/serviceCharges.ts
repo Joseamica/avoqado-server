@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
-import { guardarCargoPorRenglonesEnTx, RENGLON_QUE_COBRA_EL_CARGO } from './cargoPorRenglones'
+import { baseDelCargo, guardarCargoPorRenglonesEnTx, RENGLON_QUE_COBRA_EL_CARGO } from './cargoPorRenglones'
+import { leerReparto } from './repartoDescuento'
 
 /**
  * Los cargos por servicio de una orden: UNA sola definición de cómo se recalculan.
@@ -67,37 +68,34 @@ export function importeDeCargo(
   return baseDec.mul(value).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
 }
 
-/** Lo mínimo que necesita esta función de un cliente de Prisma: las filas de cargo. */
-export type ClienteDeCargos = Pick<Prisma.TransactionClient, 'orderServiceCharge' | 'orderItem'>
+/** Lo mínimo que necesita esta función de un cliente de Prisma: las filas de cargo y, si alguna está partida, la base de sus renglones. */
+export type ClienteDeCargos = Pick<Prisma.TransactionClient, 'orderServiceCharge' | 'orderItem' | 'orderDiscount'>
 
-/** Tope de renglones que se leen para saber cuáles siguen vivos (más de 2000 renglones no se separa: `TOPE_DE_FILAS_AL_SEPARAR`). */
-/** El tope de renglones de un cargo partido: el mismo de separar (`TOPE_DE_FILAS_AL_SEPARAR` − 1). */
+/** El tope de renglones de una cuenta con un cargo partido: el mismo de separar (`TOPE_DE_FILAS_AL_SEPARAR` − 1). */
 const TOPE_DE_RENGLONES_DEL_CARGO = 2000
 
 /**
  * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
- * Los renglones de los mapas de los cargos partidos que hoy cobran (siguen en la cuenta y no son cortesía). Se pregunta SÓLO por esos ids
- * (fix round 1): la lectura es exacta, nunca un subconjunto al azar de la cuenta. Un mapa más grande que el tope de separar lanza: cobrar
- * de menos en silencio sería peor.
+ * La base por renglón (`baseDelCargo`) de TODA la cuenta: lo que se agregó después de separar también lleva el servicio. Una cuenta más
+ * grande que el tope de separar lanza: con un pedazo de sus renglones cobraría de menos en silencio.
  */
-export async function renglonesVivosDeCargos(
-  db: Pick<Prisma.TransactionClient, 'orderItem'>,
-  orderId: string,
-  mapas: unknown[],
-): Promise<Set<string>> {
-  const ids = [...new Set(mapas.flatMap(m => (m != null && typeof m === 'object' && !Array.isArray(m) ? Object.keys(m as object) : [])))]
-  if (ids.length > TOPE_DE_RENGLONES_DEL_CARGO) {
+async function baseDeLosCargosPartidos(db: ClienteDeCargos, orderId: string): Promise<Record<string, number>> {
+  const tope = TOPE_DE_RENGLONES_DEL_CARGO + 1
+  const renglones = await db.orderItem.findMany({
+    where: { orderId, ...RENGLON_QUE_COBRA_EL_CARGO },
+    select: { id: true, total: true },
+    take: tope,
+  })
+  const filas = await db.orderDiscount.findMany({ where: { orderId }, select: { reparto: true }, take: tope })
+  if (renglones.length === tope || filas.length === tope) {
     throw new Error(
-      `Un cargo partido trae ${ids.length} renglones (tope ${TOPE_DE_RENGLONES_DEL_CARGO}); no se recalcula para no cobrar de menos`,
+      `Una cuenta con un cargo partido pasa de ${TOPE_DE_RENGLONES_DEL_CARGO} renglones; no se recalcula para no cobrar de menos`,
     )
   }
-  if (ids.length === 0) return new Set()
-  const vivos = await db.orderItem.findMany({
-    where: { orderId, ...RENGLON_QUE_COBRA_EL_CARGO, id: { in: ids } },
-    select: { id: true },
-    take: ids.length,
-  })
-  return new Set(vivos.map(r => r.id))
+  return baseDelCargo(
+    renglones,
+    filas.map(f => leerReparto(f.reparto)),
+  )
 }
 
 /**
@@ -116,25 +114,17 @@ export async function recalcularCargosPorServicio(db: ClienteDeCargos, orderId: 
 
   let total = new Prisma.Decimal(0)
   // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
-  // Una parte de un cargo separado guarda sus centavos por renglón: su importe es la suma de los vivos (`guardarCargoPorRenglonesEnTx`).
-  const partidos = charges.filter(c => c.type !== 'PERCENTAGE' && c.renglones != null)
-  const vivos =
-    partidos.length > 0
-      ? await renglonesVivosDeCargos(
-          db,
-          orderId,
-          partidos.map(c => c.renglones),
-        )
-      : null
+  // Una parte de un cargo separado (trae `renglones`, sea un % o un fijo) cobra lo guardado de sus renglones y, si es un %, lo suyo de lo
+  // que llegó después (`guardarCargoPorRenglonesEnTx`).
+  const basePorRenglon = charges.some(c => c.renglones != null) ? await baseDeLosCargosPartidos(db, orderId) : {}
   for (const charge of charges) {
+    if (charge.renglones != null) {
+      total = total.plus(await guardarCargoPorRenglonesEnTx(db, charge, basePorRenglon))
+      continue
+    }
     // Un % se re-calcula cuando cambia la cuenta; un MONTO FIJO (descorche, entrega) se
     // respeta tal cual — no depende de cuánto se consumió.
-    const amount =
-      charge.type === 'PERCENTAGE'
-        ? importeDeCargo(charge.type, charge.value, baseDec)
-        : vivos
-          ? await guardarCargoPorRenglonesEnTx(db, charge, vivos)
-          : new Prisma.Decimal(charge.amount)
+    const amount = charge.type === 'PERCENTAGE' ? importeDeCargo(charge.type, charge.value, baseDec) : new Prisma.Decimal(charge.amount)
     if (charge.type === 'PERCENTAGE' && !amount.equals(charge.amount)) {
       await db.orderServiceCharge.update({ where: { id: charge.id }, data: { amount } })
     }

@@ -56,7 +56,7 @@ import type { DejarHuella } from './sync.mobile.service'
 import { desenlaceDeLaLlave } from './separarCuenta/desenlaceDeLaLlave'
 import { huellaDeLaCuentaEnTx } from './separarCuenta/huellaDeLaCuenta'
 import { partirCargo, partirDescuento } from './separarCuenta/partirAplicacion'
-import { cobraElCargo } from '../shared/cargoPorRenglones'
+import { baseDelCargo } from '../shared/cargoPorRenglones'
 import { exigirQueLaSeparacionCuadre, TOPE_DE_FILAS_AL_SEPARAR } from './separarCuenta/separacionCuadra'
 import { leerCobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { tasaDelRenglon } from '../fiscal/ivaDeOrden'
@@ -147,6 +147,7 @@ import { esRenglonDePaquete } from '../shared/baseSinPaquete'
 import { CON_PAQUETE, baseSinPaqueteDeLaCuentaEnTx, libreSinPaquete } from '../shared/baseSinPaqueteTx'
 import {
   aCentavos,
+  capacidadRestante,
   comoJson,
   esFilaDeValeV7,
   leerReparto,
@@ -154,6 +155,7 @@ import {
   porcentajeEnCentavos,
   reduccionesQueNoVuelven,
   repartirConTopes,
+  seRecalculaComoPorcentajeDeCuenta,
 } from '../shared/repartoDescuento'
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
 import {
@@ -5551,10 +5553,12 @@ export async function splitOrderItemsInTransaction(
           areaTicketLineId: true,
           releasedAreaTicketLineId: true,
           total: true,
+          discountAmount: true,
+          creditPackId: true,
           isCortesia: true,
           taxAmount: true,
           ivaTratamiento: true,
-          product: { select: { taxRate: true, ivaTratamiento: true } },
+          product: { select: { taxRate: true, ivaTratamiento: true, categoryId: true } },
         },
       },
     },
@@ -5703,17 +5707,17 @@ export async function splitOrderItemsInTransaction(
   // (5) Cada descuento y cada cargo se parte con los centavos que CADA PRODUCTO ya tenía (T-S): la parte de la original se queda en su
   // fila y la de la nueva nace como copia de la fila, con la misma aplicación. Nada se recalcula.
   const tasaPb = Object.fromEntries(source.items.map(it => [it.id, Math.round(tasaDelRenglon(it) * 10000)] as const))
-  const quitaDeDescuentos = new Map<string, number>()
-  for (const f of filas) {
-    for (const [id, c] of Object.entries(leerReparto(f.reparto)!.renglones)) quitaDeDescuentos.set(id, (quitaDeDescuentos.get(id) ?? 0) + c)
-  }
+  // Los renglones a los que todavía les cabe algo tras todos los descuentos (`conLugar` de `partirDescuento`).
+  const conLugar = [...capacidadRestante(source.items, filas)].filter(([, lugar]) => lugar > 0).map(([id]) => id)
   let reduccionQueSale = 0
   for (const f of filas) {
     // La primera vez la fila ES la aplicación: su id, la cuenta donde nació y su cliente (también null) viajan a las dos partes.
     const fila = f.aplicacionId
       ? f
       : { ...f, aplicacionId: f.id, nacioEnOrderId: f.nacioEnOrderId ?? source.id, beneficiarioCustomerId: source.customerId }
-    const { queda, sale } = partirDescuento(fila, movingSet, tasaPb)
+    // Un % de toda la cuenta lo sigue llevando lo que se agregue después, en cualquiera de las dos (`esParteDePorcentaje`).
+    const crece = seRecalculaComoPorcentajeDeCuenta({ ...f, reparto: null })
+    const { queda, sale } = partirDescuento(fila, movingSet, tasaPb, crece ? conLugar : [])
     // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
     // El canje que la original ya tenía de este cupón (registrado antes de separar) pasa a ser el de la aplicación: cobrar la nueva no
     // canjea otra vez. Si la aplicación ya tiene su canje, no se toca.
@@ -5729,7 +5733,8 @@ export async function splitOrderItemsInTransaction(
       data: {
         amount: queda.amount,
         taxReduction: queda.taxReduction,
-        appliedToItemIds: queda.appliedToItemIds,
+        // Una lista vacía quiere decir «toda la cuenta»: el % aplicado a ciertos productos que se van todos conserva la suya y no crece.
+        appliedToItemIds: queda.appliedToItemIds.length > 0 ? queda.appliedToItemIds : f.appliedToItemIds,
         usoContado: queda.usoContado,
         reparto: comoJson(queda.reparto),
         aplicacionId: queda.aplicacionId,
@@ -5737,10 +5742,12 @@ export async function splitOrderItemsInTransaction(
         beneficiarioCustomerId: queda.beneficiarioCustomerId,
       },
     })
-    // Sin productos de esta fila en lo que se va, no hay parte que crear.
-    if (Object.keys(sale.reparto.renglones).length === 0) continue
+    // Sin productos de esta fila en lo que se va, no hay parte que crear; la de un % sí, en $0 (sólo se va un combo): lo que llegue después
+    // la lleva.
+    if (!crece && Object.keys(sale.reparto.renglones).length === 0) continue
     reduccionQueSale += aCentavos(sale.taxReduction)
-    const { id: _id, createdAt: _createdAt, orderId: _orderId, ...copia } = sale
+    // La copia conserva `createdAt`: es el orden en que se aplicaron, y la cascada de dos % va por él.
+    const { id: _id, orderId: _orderId, ...copia } = sale
     await tx.orderDiscount.create({
       data: { ...copia, orderId: created.id, reparto: comoJson(sale.reparto) } as Prisma.OrderDiscountUncheckedCreateInput,
     })
@@ -5748,15 +5755,16 @@ export async function splitOrderItemsInTransaction(
   // La base de cada renglón para un cargo es lo que cobra ya descontado, en el orden de la original.
   // Un cargo ya partido cobra sólo sus renglones vivos (`guardarCargoPorRenglonesEnTx`); los centavos de un renglón en cortesía se
   // parten con él (fix round 1: si le quitan la cortesía, vuelven). Un renglón en cortesía no pone base.
-  const vivosDelCargo = new Set(source.items.filter(cobraElCargo).map(it => it.id))
-  const baseDelCargo = Object.fromEntries(
-    source.items.map(it => [it.id, cobraElCargo(it) ? Math.max(0, aCentavos(it.total) - (quitaDeDescuentos.get(it.id) ?? 0)) : 0] as const),
+  const base = baseDelCargo(
+    source.items,
+    filas.map(f => leerReparto(f.reparto)),
   )
+  const vivosDelCargo = new Set(Object.keys(base))
   for (const sc of cargos) {
-    const { queda, sale } = partirCargo({ ...sc, aplicacionId: sc.aplicacionId ?? sc.id }, baseDelCargo, movingSet, vivosDelCargo)
+    const { queda, sale } = partirCargo({ ...sc, aplicacionId: sc.aplicacionId ?? sc.id }, base, movingSet, vivosDelCargo)
     await tx.orderServiceCharge.update({
       where: { id: sc.id },
-      data: { type: queda.type, amount: queda.amount, renglones: queda.renglones, aplicacionId: queda.aplicacionId },
+      data: { amount: queda.amount, renglones: queda.renglones, aplicacionId: queda.aplicacionId },
     })
     const { id: _id, createdAt: _createdAt, orderId: _orderId, ...copia } = sale
     await tx.orderServiceCharge.create({
