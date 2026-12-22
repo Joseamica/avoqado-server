@@ -739,6 +739,16 @@
       "ruta": "«No supimos si quedó…» al ajustar",
       "archivo": "src/locales/es/creditPacks.json",
       "linea": 149
+    },
+    {
+      "ruta": "«No supimos si quedó…» y era el último crédito: ese servicio ya no trae «Redimir»",
+      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 266
+    },
+    {
+      "ruta": "«No supimos si quedó…»: «Transacciones» dice la fecha y «Realizado por»",
+      "archivo": "src/pages/CreditPacks/CreditPackTransactions.tsx",
+      "linea": 178
     }
   ],
   "aparato": {

@@ -8299,6 +8299,16 @@
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
       }
     ],
+    "avoqado-android:avoqado-server/src/services/mobile/creditPack.mobile.service.ts": [
+      {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
+      }
+    ],
     "avoqado-android:avoqado-server/src/services/mobile/dactilar/plantillaDactilar.service.ts": [
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
@@ -8689,6 +8699,16 @@
       {
         "pagina": "windows/ayuda/pantalla-lenta-o-trabada",
         "sourceRef": "8f540228321648fb2d945cd76e86d5efa4c53fee"
+      }
+    ],
+    "avoqado-android:avoqado-web-dashboard/src/pages/CreditPacks/CreditPackPurchases.tsx": [
+      {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       }
     ],
     "avoqado-android:avoqado-web-dashboard/src/pages/Settings/ServiceCourses.tsx": [
@@ -13551,6 +13571,12 @@
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
         "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackTransactions.tsx": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPacks.tsx": [
