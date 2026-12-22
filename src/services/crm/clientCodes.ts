@@ -8,11 +8,38 @@ export type Usa = (typeof USA)[number]
 /** What a person may write by hand (✋); «Leerlo solo» clears it. */
 export const USA_ESCRITO = ['AMBOS', 'TERMINAL', 'POS'] as const
 export type UsaEscrito = (typeof USA_ESCRITO)[number]
-/** ENTERPRISE has no code in the database (`basePlan.service.ts`), so it is never a level here. */
-export const NIVELES = ['FREE', 'PRO', 'PREMIUM'] as const
+/**
+ * ENTERPRISE has no code in the database (`basePlan.service.ts`), so it is never a level here.
+ * Planes libres B4: `OTRO` es un plan nuevo que no llega a Pro (su nombre dice cuál) y `POR_CONFIRMAR`, uno que no se pudo leer hace poco.
+ */
+export const NIVELES = ['FREE', 'PRO', 'PREMIUM', 'OTRO', 'POR_CONFIRMAR'] as const
 export type Nivel = (typeof NIVELES)[number]
-export const CONDICIONES = ['PAGADO', 'CAMPANA', 'PRUEBA_CON_TARJETA', 'PRUEBA_SIN_TARJETA', 'CORTESIA', 'DE_ANTES', 'GRATIS'] as const
+/** El nivel que habla por una organización con varias sucursales; el SQL y la página usan este mismo orden. */
+export const NIVELES_DE_MAYOR_A_MENOR = ['PREMIUM', 'PRO', 'OTRO', 'POR_CONFIRMAR', 'FREE'] as const satisfies readonly Nivel[]
+export const CONDICIONES = [
+  'PAGADO',
+  'CAMPANA',
+  'POR_RENOVAR',
+  'PRUEBA_CON_TARJETA',
+  'PRUEBA_SIN_TARJETA',
+  'CORTESIA',
+  'PRORROGA',
+  'DE_ANTES',
+  'GRATIS',
+] as const
 export type Condicion = (typeof CONDICIONES)[number]
+/** Which venue speaks for the organization among those of its highest level (an order of the conditions, never of plan rows). */
+export const CONDICION_ORDEN: Record<Condicion, number> = {
+  PAGADO: 7,
+  CAMPANA: 7,
+  POR_RENOVAR: 6,
+  PRUEBA_CON_TARJETA: 5,
+  PRUEBA_SIN_TARJETA: 4,
+  CORTESIA: 3,
+  PRORROGA: 2,
+  DE_ANTES: 1,
+  GRATIS: 0,
+}
 export const ESTADOS = ['ALTA_SIN_TARJETA', 'COBRA', 'SIN_COBROS', 'NUNCA'] as const
 export type Estado = (typeof ESTADOS)[number]
 export const MOTIVOS_DEL_ALTA = ['PRECIO', 'NO_QUISO_TARJETA', 'SOLO_VEIA', 'OTRO_SISTEMA', 'PROBLEMA_TECNICO', 'DESPUES', 'OTRO'] as const

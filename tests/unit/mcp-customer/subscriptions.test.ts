@@ -105,8 +105,16 @@ describe('subscription_status', () => {
 
   it('B4 (Codex código r3 H7): una sucursal ilegible sale sin datos de plan: los clásicos que trae no dicen cuál tiene', async () => {
     const salida = await contesta([{ ...row('active', 0), currentPeriodEnd: '2027-01-15T06:00:00.000Z', ilegible: true }])
-    expect(salida.venues).toEqual([{ venueId: 'v0', name: 'V0', slug: 'v0', owner: { name: null, email: null }, ilegible: true }])
+    const sinDatos = { planTier: null, state: null, trialEndsAt: null, currentPeriodEnd: null, mrr: null, stripeSubscriptionId: null }
+    expect(salida.venues).toEqual([
+      { venueId: 'v0', name: 'V0', slug: 'v0', owner: { name: null, email: null }, ...sinDatos, ilegible: true },
+    ])
     expect(salida.overview).toMatchObject({ ilegibles: 1, mrrTotal: 0, counts: { active: 0, total: 0 } })
+  })
+
+  it('B4: a una sucursal ilegible no le falta ninguno de los campos que trae siempre una normal', async () => {
+    const [ilegible] = (await contesta([{ ...row('active', 0), ilegible: true }])).venues
+    expect(Object.keys(ilegible)).toEqual(expect.arrayContaining(Object.keys(row('active', 0))))
   })
 
   // Codex código r4 y r5 H7: los datos no dicen POR QUÉ no se cobró ni cuándo se queda sin acceso; decirlo aquí le miente a la dueña.

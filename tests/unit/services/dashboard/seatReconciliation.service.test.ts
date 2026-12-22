@@ -12,6 +12,7 @@
  */
 import { prismaMock } from '../../../__helpers__/setup'
 import { InvitationStatus, StaffRole } from '@prisma/client'
+import logger from '@/config/logger'
 import { BadRequestError } from '@/errors/AppError'
 
 // Ola r6 (K): el nombre publicado de Gratis, con el interruptor y una v2.
@@ -52,6 +53,8 @@ jest.mock('@/services/stripe.service', () => ({
 
 import * as planState from '@/services/dashboard/planState.service'
 import { getActiveSeatCount, getVenueSeatCap } from '@/services/access/seatCap.service'
+import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
+import * as planQueLeSirve from '@/services/planesLibres/planQueLeSirve'
 import {
   getDowngradePreview,
   scheduleDowngradeToFree,
@@ -1149,7 +1152,9 @@ describe('seatReconciliation.service', () => {
     const nadieEspera = { suspendedByCap: { total: 0, people: [] }, readAt: expect.any(String) }
 
     it('🔴 dice a qué hora EMPEZÓ a leer, antes de la primera consulta: el panel se queda con la lectura más nueva (Codex c12)', async () => {
+      let primeraConsulta = 0
       prismaMock.venue.findUnique.mockImplementation((async () => {
+        primeraConsulta ||= Date.now()
         await new Promise(r => setTimeout(r, 30))
         return { seatCapExempt: false }
       }) as never)
@@ -1159,7 +1164,7 @@ describe('seatReconciliation.service', () => {
       const status = await getVenueSeatStatus('venue_1')
       const leida = Date.parse(status.readAt)
       expect(leida).toBeGreaterThanOrEqual(antes)
-      expect(leida).toBeLessThan(antes + 25) // antes de esperar a la primera consulta, no al terminar
+      expect(leida).toBeLessThanOrEqual(primeraConsulta) // sin un margen en milisegundos: con la máquina cargada fallaba sola
     })
 
     it('Free venue: current = active + pending; blocked when current === cap', async () => {
@@ -1212,6 +1217,91 @@ describe('seatReconciliation.service', () => {
       expect(where.status).toBe(InvitationStatus.PENDING)
       expect(where.role).toEqual({ not: StaffRole.SUPERADMIN })
       expect(where.expiresAt.gt).toBeInstanceOf(Date)
+    })
+
+    // B4 P5: el tope de un plan nuevo va con su nombre y con el plan que da más lugares: el panel no dice «Gratis» ni adivina a cuál subir.
+    describe('limite', () => {
+      const { definicionV2DePrueba } = jest.requireActual<typeof import('@tests/__helpers__/planOfferFixtures')>(
+        '@tests/__helpers__/planOfferFixtures',
+      )
+      const mandan = contratosNuevosQueMandan as jest.Mock
+      const conV2 = (cambiar: (d: ReturnType<typeof definicionV2DePrueba>) => void = () => undefined) => {
+        const definition = definicionV2DePrueba()
+        cambiar(definition)
+        mockVigenteV2.mockResolvedValue({ number: 4, definition })
+      }
+      /** El tope de `seatCap` lo da un contrato nuevo, con `activos` lugares usados. */
+      const conPlanNuevo = (seatCap: number | null, activos = 1, seatCapExempt = false) => {
+        prismaMock.venue.findUnique.mockResolvedValue({ seatCapExempt, conContratosNuevos: true })
+        mandan.mockResolvedValue(new Map([['venue_1', { fuente: 'HIBRIDO', contratoId: 'cc', seatCap, planName: 'Esencial' }]]))
+        activeCountMock.mockResolvedValue(activos)
+      }
+      beforeEach(() => {
+        mockListos = true
+        conV2()
+        prismaMock.invitation.count.mockResolvedValue(0)
+      })
+      afterEach(() => {
+        mockListos = false
+        mockVigenteV2.mockReset().mockResolvedValue(null)
+        mandan.mockReset().mockResolvedValue(new Map())
+      })
+
+      it('con lugares libres y al llegar al límite: el nombre de su plan y el primero que da más', async () => {
+        conPlanNuevo(2)
+        const limite = { plan: 'Esencial', sube: { plan: 'Básico', usuarios: 3 } }
+        expect(await getVenueSeatStatus('venue_1')).toEqual({
+          cap: 2,
+          active: 1,
+          pending: 0,
+          current: 1,
+          allowed: true,
+          exempt: false,
+          ...nadieEspera,
+          limite,
+        })
+        conPlanNuevo(2, 2)
+        expect(await getVenueSeatStatus('venue_1')).toMatchObject({ cap: 2, current: 2, allowed: false, limite })
+      })
+
+      it('el que sube puede ser sin límite (null usuarios), y sin ninguno a la venta `sube` es null: «Escríbenos»', async () => {
+        conPlanNuevo(3)
+        expect((await getVenueSeatStatus('venue_1')).limite).toEqual({ plan: 'Esencial', sube: { plan: 'Pro', usuarios: null } })
+        conV2(d => d.planes.slice(1).forEach(p => (p.estado = 'RETIRADO')))
+        expect((await getVenueSeatStatus('venue_1')).limite).toEqual({ plan: 'Esencial', sube: null })
+      })
+
+      it.each<[string, () => unknown]>([
+        ['el tope es el de Gratis (nada nuevo manda)', () => mandan.mockResolvedValue(new Map())],
+        ['su plan nuevo no tiene límite', () => conPlanNuevo(null)],
+        ['está exento', () => conPlanNuevo(2, 1, true)],
+      ])('no va cuando %s, y la respuesta sale igual', async (_caso, preparar) => {
+        conPlanNuevo(2)
+        preparar()
+        const status = await getVenueSeatStatus('venue_1')
+        expect(status).not.toHaveProperty('limite')
+        expect(status).toMatchObject({ active: 1, pending: 0, allowed: true })
+      })
+
+      // De quién es el tope ya se sabe; lo que falta es a cuál subir. Sin su nombre, el panel diría «tu plan Gratis».
+      const SIN_SABER_A_CUAL = { cap: 2, active: 1, pending: 0, allowed: true, limite: { plan: 'Esencial', sube: null } }
+      it.each<[string, () => unknown]>([
+        ['el interruptor está apagado', () => (mockListos = false)],
+        ['vende la v1', () => mockVigenteV2.mockResolvedValue(null)],
+        ['no se pudo leer la oferta', () => mockVigenteV2.mockRejectedValue(new Error('sin base'))],
+      ])('🔴 dice su plan aunque no se sepa a cuál subir porque %s: «Escríbenos»', async (_caso, preparar) => {
+        conPlanNuevo(2)
+        preparar()
+        expect(await getVenueSeatStatus('venue_1')).toMatchObject(SIN_SABER_A_CUAL)
+      })
+
+      it('🔴 si truena buscar a qué plan subir, igual dice el suyo, y queda en el log con su negocio', async () => {
+        conPlanNuevo(2)
+        const busca = jest.spyOn(planQueLeSirve, 'primerPlanQueLeSirve').mockRejectedValueOnce(new Error('sin plan que ofrecer'))
+        expect(await getVenueSeatStatus('venue_1')).toMatchObject(SIN_SABER_A_CUAL)
+        expect(logger.warn).toHaveBeenCalledWith(expect.any(String), { venueId: 'venue_1', error: 'sin plan que ofrecer' })
+        busca.mockRestore()
+      })
     })
   })
 })
