@@ -155,11 +155,14 @@ describe('La cuenta del efectivo de una separación', () => {
     expect(await prisma.orderItem.count({ where: { orderId: m.orderId, productName: 'Café' } })).toBe(2)
   })
 
-  it('dos separaciones seguidas, las dos rechazadas: el efectivo de la segunda cae en «Mesa 4» (9-b)', async () => {
+  it.each([2, 6])('%i separaciones seguidas, todas rechazadas: el efectivo de la última cae en «Mesa 4» (9-b)', async cuantas => {
     const m = await mesa()
-    const segunda = randomUUID()
-    await rechazar(m, separar(m), intento('SPLIT_ORDER', { localOrderId: m.llave, itemRefs: [{ id: m.pozole }], newLocalOrderId: segunda }))
-    expect(await subirUno(m, cobrar(segunda, 8_910))).toMatchObject({ status: 'ACKED', result: { orderId: m.orderId } })
+    const llaves = [m.llave, ...Array.from({ length: cuantas - 1 }, () => randomUUID())]
+    const deLaAnterior = llaves
+      .slice(1)
+      .map((llave, i) => intento('SPLIT_ORDER', { localOrderId: llaves[i], itemRefs: [{ id: m.pozole }], newLocalOrderId: llave }))
+    await rechazar(m, separar(m), ...deLaAnterior)
+    expect(await subirUno(m, cobrar(llaves[cuantas - 1], 8_910))).toMatchObject({ status: 'ACKED', result: { orderId: m.orderId } })
     expect(await cobros(m)).toEqual([[m.orderId, 89.1]])
   })
 

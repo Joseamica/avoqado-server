@@ -1738,11 +1738,15 @@ async function resolveFromSplitResult(venueId: string, localRef: string): Promis
   return typeof match?.orderId === 'string' ? match.orderId : null
 }
 
+/** Cuántas separaciones rechazadas seguidas se recorren para llegar a la cuenta original. Sólo evita un ciclo: cada una es un toque. */
+const SEPARACIONES_SEGUIDAS_MAX = 50
+
 /**
  * hz:cf2c4372:D4 (R6-8): de qué cuenta es el efectivo que sólo sabe la llave de una separación. Ya separada ⇒ la nueva; separándose ⇒ se
  * espera; rechazada ⇒ la original: el dinero que ya está en el cajón nunca se descarta. Sus productos pueden ya no estar ahí (otro
  * aparato los separó con otra llave): el total de la mesa cuadra aunque el reparto entre sus cuentas no, y el de más lo abre el vigilante.
- * Si la original también iba a nacer de una separación rechazada, se sigue con la suya, hasta 5 seguidas. null = no viene de separar, o la cadena no llega a una cuenta: el rechazo visible de siempre.
+ * Si la original también iba a nacer de una separación rechazada, se sigue con la suya, hasta `SEPARACIONES_SEGUIDAS_MAX`. null = no
+ * viene de separar, o la cadena no llega a una cuenta: el rechazo visible de siempre.
  *
  * Con la llave tomada: si la llamada directa va a media transacción, se espera su resultado en vez de rechazar un cobro ya hecho.
  */
@@ -1752,7 +1756,7 @@ async function cuentaDeLaLlave(
   localRefMap: Map<string, string>,
 ): Promise<{ orderId: string } | { enCurso: true } | null> {
   let llave = llaveDelCobro
-  for (let salto = 0; salto < 5; salto += 1) {
+  for (let salto = 0; salto < SEPARACIONES_SEGUIDAS_MAX; salto += 1) {
     const desenlace = await withDeadlockRetry(
       async tx => {
         await tomarLlaveDeSeparar(tx, venueId, llave)
