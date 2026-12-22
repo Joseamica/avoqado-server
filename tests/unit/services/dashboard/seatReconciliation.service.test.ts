@@ -1273,9 +1273,6 @@ describe('seatReconciliation.service', () => {
         ['el tope es el de Gratis (nada nuevo manda)', () => mandan.mockResolvedValue(new Map())],
         ['su plan nuevo no tiene límite', () => conPlanNuevo(null)],
         ['está exento', () => conPlanNuevo(2, 1, true)],
-        ['el interruptor está apagado', () => (mockListos = false)],
-        ['vende la v1', () => mockVigenteV2.mockResolvedValue(null)],
-        ['no se pudo leer la oferta', () => mockVigenteV2.mockRejectedValue(new Error('sin base'))],
       ])('no va cuando %s, y la respuesta sale igual', async (_caso, preparar) => {
         conPlanNuevo(2)
         preparar()
@@ -1284,10 +1281,22 @@ describe('seatReconciliation.service', () => {
         expect(status).toMatchObject({ active: 1, pending: 0, allowed: true })
       })
 
-      it('si truena buscar a qué plan subir, la respuesta sale igual y queda en el log, con su negocio', async () => {
+      // De quién es el tope ya se sabe; lo que falta es a cuál subir. Sin su nombre, el panel diría «tu plan Gratis».
+      const SIN_SABER_A_CUAL = { cap: 2, active: 1, pending: 0, allowed: true, limite: { plan: 'Esencial', sube: null } }
+      it.each<[string, () => unknown]>([
+        ['el interruptor está apagado', () => (mockListos = false)],
+        ['vende la v1', () => mockVigenteV2.mockResolvedValue(null)],
+        ['no se pudo leer la oferta', () => mockVigenteV2.mockRejectedValue(new Error('sin base'))],
+      ])('🔴 dice su plan aunque no se sepa a cuál subir porque %s: «Escríbenos»', async (_caso, preparar) => {
+        conPlanNuevo(2)
+        preparar()
+        expect(await getVenueSeatStatus('venue_1')).toMatchObject(SIN_SABER_A_CUAL)
+      })
+
+      it('🔴 si truena buscar a qué plan subir, igual dice el suyo, y queda en el log con su negocio', async () => {
         conPlanNuevo(2)
         const busca = jest.spyOn(planQueLeSirve, 'primerPlanQueLeSirve').mockRejectedValueOnce(new Error('sin plan que ofrecer'))
-        expect(await getVenueSeatStatus('venue_1')).not.toHaveProperty('limite')
+        expect(await getVenueSeatStatus('venue_1')).toMatchObject(SIN_SABER_A_CUAL)
         expect(logger.warn).toHaveBeenCalledWith(expect.any(String), { venueId: 'venue_1', error: 'sin plan que ofrecer' })
         busca.mockRestore()
       })

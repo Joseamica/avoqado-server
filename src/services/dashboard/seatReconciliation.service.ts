@@ -891,7 +891,7 @@ export async function getVenueSeatStatus(venueId: string): Promise<{
   allowed: boolean
   exempt: boolean
   suspendedByCap: SeatCapSuspended
-  /** B4: el tope es de un plan nuevo. Su nombre y el plan que da más lugares (null = ninguno: «Escríbenos»). */
+  /** B4: el tope es de un plan nuevo. Su nombre y el plan que da más lugares (null = ninguno, o no se pudo saber: «Escríbenos»). */
   limite?: { plan: string; sube: { plan: string; usuarios: number | null } | null }
   /**
    * Cuándo EMPEZÓ esta lectura (reloj del servidor, una sola instancia): toda consulta de abajo ve al menos lo guardado antes de
@@ -933,7 +933,7 @@ export async function getVenueSeatStatus(venueId: string): Promise<{
           return undefined
         })
       : undefined
-  const limite = nuevo && sube !== undefined ? { plan: nuevo.planName, sube } : undefined
+  const limite = nuevo && cap !== null ? { plan: nuevo.planName, sube: sube ?? null } : undefined
   return { cap, active, pending, current, allowed, exempt, suspendedByCap, ...(limite && { limite }), readAt }
 }
 
