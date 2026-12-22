@@ -278,7 +278,12 @@ describe('resolver una llave: ¿cómo terminó este pedido? (integration, real D
       const pedido = await cuenta(key)
       const r = await resolver(key)
       expect(r.status).toBe(200)
-      expect(r.body.data).toEqual({ estado: 'EXISTE', trackingToken: pedido.trackingToken, orderNumber: pedido.orderNumber })
+      expect(r.body.data).toEqual({
+        estado: 'EXISTE',
+        trackingToken: pedido.trackingToken,
+        orderNumber: pedido.orderNumber,
+        status: 'PENDING_ACCEPTANCE',
+      })
       await expect(cuenta(key)).resolves.toMatchObject({ replay: true, trackingToken: pedido.trackingToken })
       expect(await creados(key)).toBe(1)
     })
@@ -294,6 +299,27 @@ describe('resolver una llave: ¿cómo terminó este pedido? (integration, real D
         guardado: true,
       })
       expect(await creados(key)).toBe(1)
+    })
+
+    it('si ya se canceló, lo dice (la tienda no le quita su carrito): la cuenta, y el guardado también al repetirlo', async () => {
+      const deCuenta = llave()
+      const pedido = await cuenta(deCuenta)
+      await prisma.onlineOrder.updateMany({ where: { trackingToken: pedido.trackingToken }, data: { status: 'CANCELLED_BY_STAFF' } })
+      expect((await resolver(deCuenta)).body.data).toMatchObject({ estado: 'EXISTE', status: 'CANCELLED_BY_STAFF' })
+      for (const [estado, dice] of [
+        ['CANCELADO', 'CANCELLED_BY_STAFF'],
+        ['CANCELADO_POR_CLIENTA', 'CANCELLED_BY_CUSTOMER'],
+      ] as const) {
+        const key = llave()
+        const g = (await alLlegar(key)).body.data
+        expect(g.status).toBeUndefined()
+        await prisma.onlineOrderGuardado.updateMany({
+          where: { trackingToken: g.trackingToken },
+          data: { status: estado, cerradoAt: new Date() },
+        })
+        expect((await resolver(key)).body.data).toMatchObject({ estado: 'EXISTE', guardado: true, status: dice })
+        expect((await alLlegar(key)).body.data).toMatchObject({ replay: true, status: dice })
+      }
     })
 
     it('el borrador de tarjeta: su seguimiento y SU página de pago, sin abrir otra', async () => {

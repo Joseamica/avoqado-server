@@ -23,10 +23,16 @@ export interface GuardadoCreado {
   total: string
   replay: boolean
   guardado: { valeHasta: string; abrimos: string | null }
+  /** Sólo si ya se canceló (hz:16b4e757:D4): la tienda se lo dice y no le quita su carrito. */
+  status?: 'CANCELLED_BY_CUSTOMER' | 'CANCELLED_BY_STAFF'
 }
 
+/** Con el nombre que la tienda ya conoce por la cuenta. */
+export const cierreDelGuardado = (status: OnlineOrderGuardado['status']): Pick<GuardadoCreado, 'status'> =>
+  status === 'CANCELADO' ? { status: 'CANCELLED_BY_STAFF' } : status === 'CANCELADO_POR_CLIENTA' ? { status: 'CANCELLED_BY_CUSTOMER' } : {}
+
 export const guardadoComoResultado = (
-  g: Pick<OnlineOrderGuardado, 'trackingToken' | 'folio' | 'total' | 'valeHasta' | 'abrimos'>,
+  g: Pick<OnlineOrderGuardado, 'trackingToken' | 'folio' | 'total' | 'valeHasta' | 'abrimos' | 'status'>,
   replay: boolean,
 ): GuardadoCreado => ({
   trackingToken: g.trackingToken,
@@ -34,6 +40,7 @@ export const guardadoComoResultado = (
   total: g.total.toFixed(2),
   replay,
   guardado: { valeHasta: g.valeHasta.toISOString(), abrimos: g.abrimos?.toISOString() ?? null },
+  ...cierreDelGuardado(g.status),
 })
 
 /** El guardado que ya tiene esta llave (la réplica propia del camino), o `null`. */
