@@ -2955,12 +2955,34 @@ describe('preparation replay and financial FIFO', () => {
     const viejo = { ...progress('prep-1', 1), createdAtLocal: Date.now() - 60 * 3_600_000 }
     const acks = await processIntents(baseParams([viejo, progress('prep-2', 2)] as any))
     expect(acks.map(a => `${a.id}:${a.status}`)).toEqual(esperado)
+    // La app sólo sigue con el lote siguiente si TODO lo que espera trae esta marca.
+    const espera = acks.find(a => a.status === 'RETRY')
+    if (espera) expect(espera.details).toEqual(code === 'P2024' ? undefined : { waitsAlone: true })
+  })
+  // Auditoría r5 #3: la que contaba con una marca rechazada del mismo producto se rechaza con ella; la de otro producto sigue esperando.
+  it('una marca que dependía de otra ya rechazada se rechaza; la de otro producto espera', async () => {
+    const de = (id: string, seq: number, producto: string, expectedRevision: number) => ({
+      ...progress(id, seq),
+      payload: { orderId: 'o1', action: 'READY', items: [{ id: producto, quantity: 1, expectedRevision }] },
+    })
+    const falla = (code: string) => Object.assign(new Error(code), { code })
+    preparation
+      .mockRejectedValueOnce(falla('PREPARATION_CONFLICT'))
+      .mockRejectedValueOnce(falla('PREPARATION_REVISION_PENDING'))
+      .mockRejectedValueOnce(falla('PREPARATION_REVISION_PENDING'))
+    const acks = await processIntents(baseParams([de('a', 1, 'flan', 0), de('b', 2, 'flan', 2), de('c', 3, 'café', 2)] as any))
+    expect(acks.map(a => [a.id, a.status, a.errorCode])).toEqual([
+      ['a', 'REJECTED', 'PREPARATION_CONFLICT'],
+      ['b', 'REJECTED', 'PREPARATION_CONFLICT'],
+      ['c', 'RETRY', 'PREPARATION_REVISION_PENDING'],
+    ])
   })
   it('si no se pudo anotar la espera, detiene su carril como siempre', async () => {
     ;(prisma.posSyncIntent.createMany as jest.Mock).mockRejectedValueOnce(new Error('sin base'))
     preparation.mockRejectedValueOnce(Object.assign(new Error('Esperando'), { code: 'PREPARATION_DEPENDENCY_PENDING' }))
     const acks = await processIntents(baseParams([progress('prep-1', 1), progress('prep-2', 2)]))
     expect(acks.map(a => `${a.id}:${a.status}`)).toEqual(['prep-1:RETRY'])
+    expect(acks[0].details).toBeUndefined()
   })
   it('preparation retry pauses later preparation while both later cash payments still replay', async () => {
     preparation.mockRejectedValue(Object.assign(new Error('Pool ocupado'), { code: 'P2024' }))

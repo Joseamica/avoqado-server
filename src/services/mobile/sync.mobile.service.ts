@@ -281,6 +281,18 @@ async function anotarEspera(venueId: string, deviceId: string, intentId: string)
   }
 }
 
+/**
+ * ¿`posterior` se tocó contando con `anterior` (mismo producto, revisión mayor)? Rechazado el anterior, la revisión que espera el posterior
+ * no va a llegar por este aparato: se rechaza con él. Dejarlo esperando descomponía el tablero de esa pantalla (auditoría r5 #3).
+ */
+function dependeDe(posterior: SyncIntentInput, anterior: SyncIntentInput): boolean {
+  if (anterior.type !== 'KDS_ITEM_PROGRESS') return false
+  const renglones = (i: SyncIntentInput): any[] => (Array.isArray(i.payload?.items) ? (i.payload.items as any[]) : [])
+  const mismo = (a: any, b: any) =>
+    a.id && b.id ? a.id === b.id : !!a.externalId && a.externalId === b.externalId && a.sourceKey === b.sourceKey
+  return renglones(posterior).some(p => renglones(anterior).some(a => mismo(p, a) && a.expectedRevision < p.expectedRevision))
+}
+
 const TEXTO_AVANCE_VENCIDO = 'Esta marca de cocina esperó su pedido más de una semana y ya no se aplicó. Revisa el producto con cocina.'
 
 /**
@@ -866,6 +878,18 @@ export async function processIntents(params: {
       continue
     }
 
+    if (
+      ack.errorCode === 'PREPARATION_REVISION_PENDING' &&
+      acks.some(a => a.status === 'REJECTED' && intents.some(previo => previo.id === a.id && dependeDe(intent, previo)))
+    ) {
+      ack = {
+        id: intent.id,
+        status: 'REJECTED',
+        errorCode: 'PREPARATION_CONFLICT',
+        message: 'Otro compañero cambió este producto. Revisa su estado.',
+      }
+    }
+
     let esperaSolo = false
     if (ack.status === 'RETRY' && lane === 'preparation' && ESPERAS_DE_COCINA.has(ack.errorCode ?? '')) {
       const espera = await anotarEspera(venueId, deviceId, intent.id)
@@ -892,7 +916,8 @@ export async function processIntents(params: {
           .catch(error => logger.error(`❌ [POS SYNC] No se pudo liberar reserva RETRY ${intent.id}`, error))
       }
       if (esperaSolo) {
-        enEspera.push(ack)
+        // `waitsAlone`: la app puede mandar el lote siguiente aunque éste espere. Sin la marca (servidor viejo, o nota que no se guardó), se detiene.
+        enEspera.push({ ...ack, details: { waitsAlone: true } })
         continue
       }
       acks.push(ack)

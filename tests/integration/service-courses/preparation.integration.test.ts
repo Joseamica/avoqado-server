@@ -688,7 +688,7 @@ describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
     expect((await tablero(stations[0])).data.some(k => k.id === kdsId)).toBe(true)
   })
 
-  test('Codex código r1 #3: dos estaciones con una retenida; los pasos atrasados como en develop y la revisión futura espera', async () => {
+  test('Codex código r1 #3: dos estaciones con una retenida; los pasos atrasados como en develop y el que dependía de uno rechazado se rechaza', async () => {
     const { order, rows, act } = await fixture(2)
     await act('RELEASE', 1) // cada estación: 1 retenido y 1 pendiente (revisión 1)
     const [estaFila] = rows
@@ -701,14 +701,15 @@ describe('hz:6ee38407:D2 · POST /kds/orders/:id/finish', () => {
       [estaFila.id, 'START', 1, 1], // «Preparar» atrasado: conflicto, como en develop (Codex código r4)
       [estaFila.id, 'READY', 2, 1], // «Listo» justo una revisión atrás y ya cumplido: la regla de develop lo reconoce
       [estaFila.id, 'START', 3, 1], // ya no hay nada pendiente: el conflicto de hoy
-      [estaFila.id, 'READY', 4, 1], // revisión que nadie va a escribir: espera (como en develop)
+      [estaFila.id, 'READY', 4, 1], // contaba con el «Preparar» que se acaba de rechazar
     ])
-    // El último pide una revisión que nadie va a escribir: espera, como en develop (Codex código r2 N3/N4; deuda anotada).
+    // hz:f9598584:D1 (auditoría r5 #3) cierra la deuda de Codex código r2 N3/N4: el último pedía una revisión que nadie iba a escribir y
+    // esperaba para siempre. Se rechaza a la vista; nunca se da por hecho (eso era N3) ni se aplica después por coincidencia (N1).
     expect(acks.map(a => [a.status, a.errorCode])).toEqual([
       ['REJECTED', 'PREPARATION_CONFLICT'],
       ['ACKED', undefined],
       ['REJECTED', 'PREPARATION_CONFLICT'],
-      ['RETRY', 'PREPARATION_REVISION_PENDING'],
+      ['REJECTED', 'PREPARATION_CONFLICT'],
     ])
     expect((acks[1].result as any)?.items?.[0]?.preparationRevision).toBe(3)
     expect(await prisma.kdsOrderItem.findUniqueOrThrow({ where: { id: estaFila.id } })).toMatchObject({ preparationRevision: 3 })
