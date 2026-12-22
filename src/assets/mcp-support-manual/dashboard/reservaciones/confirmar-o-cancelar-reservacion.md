@@ -10,12 +10,13 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 546d312471c8dd1fa7a3dd3b79b1a63a6592f227
+sourceRef: 21bb829a7f35fee33611b9c90a52ef1beef66e42
 browserTested: 2026-12-07
 keywords:
   - cancelar reservación
   - confirmar cita
   - check-in de la cita
+  - completé la cita y no la cobré
   - no se presentó
   - no show
   - devolución del depósito
@@ -54,3 +55,4 @@ Reservaciones es para los negocios que tienen incluida esa función. Para confir
 - Si el servicio tiene *Pago obligatorio al reservar*, la cita de la página pública NO aparece en *Reservaciones* hasta que la clienta termina de pagar: mientras paga, el horario sale ocupado (35 minutos si no configuraste otra ventana). Al llegar el pago, la cita aparece sola *Confirmada* y con el depósito pagado; si lo deja a medias, no se agenda nada y el horario se libera solo. Si pagó y el horario ya no estaba, la cita sale *Cancelada* y su depósito se le devuelve solo.
 - Con *Pago obligatorio al reservar*, la clienta paga en línea el precio del servicio más los extras que eligió para ese servicio (por ejemplo, masaje $800 + aromaterapia $80 = $880), y en la cita ya no debe nada de eso. Es lo mismo que le dice la página antes de pagar. Lo de un servicio con *Pagar en el local* se paga en el negocio.
 - Con *Check-in* hecho, antes de cancelar toca *Deshacer llegada*.
+- *Completar* no cobra. Si la cuenta que se abrió al llegar sigue sin pagar, sale «Falta cobrar $… de su cuenta RES-….» al completar y dentro de la reservación, hasta que se cobre: *Ver cuenta* la abre. Se cobra en el POS, en *Más* › *Cuentas*.

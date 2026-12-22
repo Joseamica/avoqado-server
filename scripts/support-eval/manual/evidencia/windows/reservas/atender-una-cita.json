@@ -1,7 +1,7 @@
 {
   "pagina": "windows/reservas/atender-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "4062f18e19ccaa61ad42b6aa4c7a915128426e5e",
+  "sourceRef": "d5b67d3576a6b20a40d2af0f7c1f455dca73fa78",
   "version": "sin publicar; sale en 2.25.85-escritorio o después",
   "pasos": [
     {
@@ -19,7 +19,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 262,
+      "linea": 309,
       "cita": "ActionPill(\"Confirmar\", libre && state.isAllowed(ReservationAction.CONFIRM), pending == ReservationAction.CONFIRM, onConfirm, Modifier.weight(1f))"
     },
     {
@@ -31,7 +31,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 263,
+      "linea": 310,
       "cita": "ActionPill(\"Check-in\", libre && state.isAllowed(ReservationAction.CHECK_IN), pending == ReservationAction.CHECK_IN, onCheckIn, Modifier.weight(1f))"
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 264,
+      "linea": 311,
       "cita": "ActionPill(\"Completar\", libre && state.isAllowed(ReservationAction.COMPLETE), pending == ReservationAction.COMPLETE, onComplete, Modifier.weight(1f))"
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 265,
+      "linea": 312,
       "cita": "ActionPill(\"No se presentó\", libre && state.isAllowed(ReservationAction.NO_SHOW), pending == ReservationAction.NO_SHOW, onNoShow, Modifier.weight(1f))"
     },
     {
@@ -73,7 +73,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 240,
+      "linea": 286,
       "cita": "private const val DESHACER_LLEGADA = \"Deshacer llegada\""
     }
   ],
@@ -135,7 +135,7 @@
     {
       "afirmacion": "Mientras espera, el botón dice «Guardando…» y los demás salen apagados",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 302
+      "linea": 349
     },
     {
       "afirmacion": "No se repite solo: un solo envío con su tope",
@@ -175,17 +175,17 @@
     {
       "afirmacion": "La comanda de la llegada sale una sola vez: sólo si la llegada se aplicó, con la cita abierta y de la sucursal abierta",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt",
-      "linea": 221
+      "linea": 234
     },
     {
       "afirmacion": "Una cita de otra sucursal no imprime en las impresoras de la abierta",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt",
-      "linea": 222
+      "linea": 235
     },
     {
       "afirmacion": "«Se registró la llegada, pero no se abrió su cuenta. Revisa la cita antes de cobrarla.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt",
-      "linea": 351
+      "linea": 364
     },
     {
       "afirmacion": "«Deshacer llegada» sin red: «Sin conexión: para deshacer la llegada necesitas internet. Inténtalo cuando regrese.»",
@@ -252,7 +252,7 @@
     {
       "ruta": "Problema: sin reservations:update los botones salen apagados",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt",
-      "linea": 49
+      "linea": 57
     },
     {
       "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): con el depósito pagado, la llegada abre la cuenta con el anticipo como pago; toma a lo más el total de la cuenta",
@@ -402,17 +402,17 @@
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): sale «Llegada deshecha»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 231
+      "linea": 277
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): y «Se canceló su cuenta RES-…»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 241
+      "linea": 287
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): no sale en la llegada que corrigió un «No se presentó» ni en la de un pase",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt",
-      "linea": 37
+      "linea": 40
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): con un cobro no se deshace",
@@ -437,7 +437,7 @@
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): y sin él sale «Esta llegada la marcó otra persona…»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt",
-      "linea": 354
+      "linea": 367
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, agregar productos): el botón y su total",
@@ -488,6 +488,26 @@
       "ruta": "Problema (hz:nube0000:na59c6c6, agregar productos): lo agregado por error: «Cancelar orden» en Cuentas por cobrar del panel",
       "archivo": "avoqado-web-dashboard/src/locales/es/reports.json",
       "linea": 467
+    },
+    {
+      "ruta": "«Falta cobrar $… de su cuenta RES-….» en la cita, en curso o completada",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
+      "linea": 288
+    },
+    {
+      "ruta": "Falta cobrar: al tocar «Completar» sale también en el aviso",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
+      "linea": 99
+    },
+    {
+      "ruta": "Falta cobrar: «Cobrar $…» abre el cobro de esa cuenta; sin internet, apagado",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
+      "linea": 174
+    },
+    {
+      "ruta": "Falta cobrar: la de una mesa dice «Está en una mesa: cóbrala en Mesas.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
+      "linea": 169
     }
   ],
   "aparato": {

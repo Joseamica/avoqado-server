@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 4062f18e19ccaa61ad42b6aa4c7a915128426e5e
+sourceRef: d5b67d3576a6b20a40d2af0f7c1f455dca73fa78
 keywords:
   - la reserva ahora es de 2 personas
   - cambiaron las personas de la reserva
@@ -20,6 +20,8 @@ keywords:
   - check-in
   - registrar llegada
   - completar cita
+  - completé la cita y no la cobré
+  - falta cobrar la cita
   - no se presentó
   - no show
   - no me deja marcar llegada sin internet
@@ -72,6 +74,7 @@ keywords:
 
 - Cada botón se prende sólo en su momento: *Confirmar* en una cita pendiente, *Check-in* y *No se presentó* antes de la llegada, y *Completar* después del *Check-in*.
 - Sin el permiso de editar reservaciones, los botones salen apagados.
+- *Completar* no cobra. Desde la versión 2.25.85, si la cuenta que se abrió al llegar sigue sin cobrar, la cita dice «Falta cobrar $… de su cuenta RES-….» desde la llegada, y otra vez al tocar *Completar*: toca *Cobrar $…* ahí mismo, o cóbrala en *Más*, *Cuentas*. Si dice «Está en una mesa: cóbrala en Mesas.», hazlo en *Mesas*. Sin internet, ese *Cobrar* sale apagado. Si no dice nada, esa cuenta ya no debe o la cita no tiene cuenta. Una versión anterior no avisa: revisa *Más*, *Cuentas*.
 - *Deshacer llegada* (desde la versión 2.25.85) regresa la cita a como estaba antes de marcarla. Si al llegar se abrió su cuenta y sigue sin cobrar, también se cancela y el aviso dice cuál («Llegada deshecha», «Se canceló su cuenta RES-….»). El anticipo pagado en línea se queda en la cita. La comanda que ya salió no se regresa: avísale a quien la iba a atender.
 - *Deshacer llegada* no sale si la cita ya se completó, si no tienes permiso de editar reservaciones, si esa llegada corrigió un *No se presentó* o si es de un pase como TotalPass o Wellhub. En una versión anterior a la 2.25.85 tampoco sale: actualiza la app o hazlo en el panel.
 - Si al deshacerla sale «Esta reserva ya tiene un cobro: mientras lo tenga, la llegada no se puede deshacer.», revisa si la clienta sí vino: entonces la llegada está bien. Si ese cobro también fue un error, reembólsalo y vuelve a tocar *Deshacer llegada*. Si sale «Su cuenta … ya no trae sólo lo de la reserva: mientras siga así, la llegada no se puede deshacer.», alguien le agregó o le quitó algo a esa cuenta: ábrela en *Más*, *Cuentas*, para ver qué trae. Si sale «Su cuenta se separó o se juntó con otra (…): mientras siga así, la llegada no se puede deshacer.», no canceles ni reembolses esa cuenta para poder deshacerla: ahí puede haber cosas de otra persona. La cita se queda *En curso* y se puede completar. En los tres casos no cambió nada.
