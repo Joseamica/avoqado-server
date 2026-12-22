@@ -4013,6 +4013,14 @@
       "paginas": ["dashboard/clientes/agregar-o-editar-cliente"]
     },
     {
+      "id": "accion:ruta:venue/customers/importar-clientes",
+      "tipo": "accion",
+      "nombre": "Importar",
+      "origen": "src/pages/Customers/Customers.tsx:372",
+      "quienLaVe": "Permiso customers:create (src/pages/Customers/Customers.tsx:369); si el archivo trae paquetes, el SERVIDOR pide además creditPacks:sell y creditPacks:update.",
+      "paginas": ["dashboard/clientes/importar-clientes"]
+    },
+    {
       "id": "accion:ruta:venue/customers/editar-cliente",
       "tipo": "accion",
       "nombre": "Editar",
@@ -6779,6 +6787,14 @@
       "origen": "src/pages/Reservations/ReservationDetail.tsx:245",
       "quienLaVe": "Todos los que abren la reservación (reservations:read): sin candado propio en la pantalla (src/pages/Reservations/ReservationDetail.tsx:78).",
       "paginas": ["dashboard/reservaciones/confirmar-o-cancelar-reservacion"]
+    },
+    {
+      "id": "accion:ruta:venue/reservations/:reservationId/deshacer-llegada",
+      "tipo": "accion",
+      "nombre": "Deshacer llegada",
+      "origen": "src/pages/Reservations/ReservationDetail.tsx:472",
+      "quienLaVe": "Permiso reservations:update; la que marcó otra persona, con su cuenta sin cobrar, pide además orders:cancel-unpaid (lo revisa el SERVIDOR).",
+      "paginas": ["dashboard/reservaciones/deshacer-llegada"]
     },
     {
       "id": "accion:ruta:venue/reservations/:reservationId/marcar-no-show",

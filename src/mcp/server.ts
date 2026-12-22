@@ -40,6 +40,7 @@ import { registerStaffTools } from './tools/staff'
 import { registerRhTools } from './tools/rh'
 import { registerReviewTools } from './tools/reviews'
 import { registerCustomerTools } from './tools/customers'
+import { registerImportCustomersTool } from './tools/importCustomers'
 import { registerCustomerGroupTools } from './tools/customerGroups'
 import { registerCampaignTools } from './tools/campaigns'
 import { registerReceiptLayoutTools } from './tools/receiptLayout'
@@ -166,6 +167,7 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerRhTools(server, scope)
   registerReviewTools(server, scope)
   registerCustomerTools(server, scope)
+  registerImportCustomersTool(server, scope) // importar clientas con su paquete (hz:c222f6db:D1): sólo /mcp libre
   registerCustomerGroupTools(server, scope)
   registerCampaignTools(server, scope)
   registerReceiptLayoutTools(server, scope)

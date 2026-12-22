@@ -1055,8 +1055,11 @@ export async function getBatchesForRawMaterial(
  *
  * Lotes con importe prendidos (hz:77bc0e80:D41, E5): la merma lleva TODO el importe en venta del lote, releído bajo el candado del
  * claim, y el lote conserva cantidad e importe como registro (fuera de la venta cuenta 0 en I1). Apagado, lo de hoy.
+ *
+ * `recepcion` (hz:nube0000:na8087e3): la llama la recepción de un traslado para que lo que caducó en camino no espere a la madrugada.
+ * Sólo mira los lotes a los que entró algo en ESA recepción, y sólo lo vencido antes de `antesDe`.
  */
-export async function markExpiredBatches(venueId?: string): Promise<number> {
+export async function markExpiredBatches(venueId?: string, recepcion?: { receiptId: string; antesDe: Date }): Promise<number> {
   const now = new Date()
 
   // Entry read of the batch-expiration cron — retried on transient connection
@@ -1066,10 +1069,9 @@ export async function markExpiredBatches(venueId?: string): Promise<number> {
       prisma.stockBatch.findMany({
         where: {
           ...(venueId && { venueId }),
+          ...(recepcion && { transferAllocationsIn: { some: { receiptLines: { some: { receiptId: recepcion.receiptId } } } } }),
           status: BatchStatus.ACTIVE,
-          expirationDate: {
-            lte: now,
-          },
+          expirationDate: recepcion ? { lt: recepcion.antesDe } : { lte: now },
         },
         select: {
           id: true,
@@ -1427,6 +1429,8 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
           })
         }
 
+        // El costo del insumo NO se toca a propósito (founder, 5-dic: hz:a66e7173:D10; hz:nube0000:na8087e3): retener el lote no lo
+        // movió, así que liberarlo tampoco. Promediar aquí con lo que vale el lote lo movería sin que nada haya cambiado.
         await tx.rawMaterial.update({
           where: { id: batch.rawMaterialId },
           data: { currentStock: newStock },

@@ -130,6 +130,11 @@
       "loops": 0,
       "reason": "Varias Orders en UNA sentencia, createdAt DESC/id DESC; fiscal no toma sesiones después de Orders."
     },
+    "src/services/shared/tableOrderLock.ts#lockOrdersOfReservation": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:nube0000:na59c6c6: las Orders de UNA reserva ya tomada, en UNA sentencia, createdAt DESC/id DESC."
+    },
     "src/services/terminal-payment.service.ts#TerminalPaymentService.sendPaymentToTerminal": {
       "count": 1,
       "loops": 0,
@@ -746,6 +751,16 @@
       "count": 1,
       "loops": 0,
       "reason": "Unión completa de sobres por id ASC; si reentra después del turno son sobres ya poseídos (R6)."
+    },
+    "src/services/dashboard/reservation.dashboard.service.ts#updateReservation#lockOrdersOfReservation": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:nube0000:na59c6c6: reserva → cuentas, y sólo si ninguna sigue viva; después no toma Payments, sobres ni sesiones. El cobro que revive una toma la reserva al guardar (FK): ese cruce se repite (reintentarInterbloqueo) y está probado en deshacer-llegada-cuenta.integration.test.ts."
+    },
+    "src/services/reservation/checkIn.service.ts#tomarCuentaDeLaLlegadaEnTx#lockOrdersForUpdate": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:nube0000:na59c6c6: una sola Order (la de la llegada) tras sus comandas y con la reserva ya tomada, antes de leer sus cobros; lo que la cancela después la reentra (lockTableOrderScope). Cruces con el cobro en deshacer-llegada-cuenta.integration.test.ts."
     },
     "src/services/reservation/checkIn.service.ts#anularAnticipoDeLaLlegadaEnTx#lockTableOrderScope": {
       "count": 1,
@@ -1466,6 +1481,11 @@
       "count": 1,
       "loops": 0,
       "reason": "hz:6d7988af:D4 (un registro por toque): sólo el reenvío de la cola, dentro de la transacción del recibo (executeHttpOperation); aparta la MISMA venta que luego reentra applyServiceChargeInTransaction por requireOpenOrder. Una venta, nunca bucle de Orders nuevas. S2 conserva COBRO (fence y ancestros); no amplía el conjunto después de topología."
+    },
+    "src/services/mobile/descuentoConRecibo.mobile.service.ts#aplicarDescuentoConRecibo#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:a3cf9914:D23 (un registro por toque): sólo el reenvío de la cola de quien nada más toca sus mesas, al inicio de la transacción del recibo (executeHttpOperation); aparta la MISMA venta que luego reentra applyOrderDiscountInTransaction por bloquearCuentaParaEditar (mismo helper), antes de Discount y de los renglones. Una venta, nunca bucle ni Orders nuevas. PostgreSQL real: mobileWriters.atomic «una cortesía por toque» (POST y cola a la vez)."
     }
   }
 }

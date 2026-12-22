@@ -16,6 +16,7 @@ jest.mock('stripe', () => {
 // hz:79185340:D6: la regla de la vigencia vive en su módulo (probada contra la base real); aquí sólo se ve que el canje a mano la llama.
 jest.mock('../../../../src/services/credits/vigenciaDesdePrimeraClase', () => ({ recalcularVigencia: jest.fn(async () => new Map()) }))
 
+import { NO_IMPORTADA } from '@/services/customers/importar/marcaDeImportada'
 import {
   getCreditPacks,
   getCreditPackById,
@@ -181,7 +182,7 @@ describe('Credit Pack Dashboard Service', () => {
               },
             },
           },
-          _count: { select: { purchases: true } },
+          _count: { select: { purchases: { where: NO_IMPORTADA } } },
         },
         orderBy: { displayOrder: 'asc' },
       })
@@ -243,7 +244,7 @@ describe('Credit Pack Dashboard Service', () => {
               },
             },
           },
-          _count: { select: { purchases: true } },
+          _count: { select: { purchases: { where: NO_IMPORTADA } } },
         },
       })
     })
@@ -829,13 +830,34 @@ describe('Credit Pack Dashboard Service', () => {
       prismaMock.creditPackPurchase.findMany.mockResolvedValue([])
       prismaMock.creditPackPurchase.count.mockResolvedValue(0)
 
-      await getCustomerPurchases('venue-123', { status: CreditPurchaseStatus.ACTIVE })
+      await getCustomerPurchases('venue-123', { status: CreditPurchaseStatus.EXHAUSTED })
 
       expect(prismaMock.creditPackPurchase.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { venueId: 'venue-123', status: CreditPurchaseStatus.ACTIVE },
+          where: { venueId: 'venue-123', status: CreditPurchaseStatus.EXHAUSTED },
         }),
       )
+    })
+
+    // hz:c222f6db:D4: filtro y etiqueta salen del mismo instante: si vence mientras la base contesta, «Activo» no trae una que diga «Expirado».
+    it('decides displayStatus with the same instant as the filter', async () => {
+      const vence = new Date('2030-01-01T06:00:00.000Z')
+      jest.useFakeTimers({ now: vence.getTime() - 1 })
+      try {
+        prismaMock.creditPackPurchase.findMany.mockImplementation(async () => {
+          jest.setSystemTime(vence.getTime() + 1000)
+          return [createMockPurchase({ status: CreditPurchaseStatus.ACTIVE, expiresAt: vence, itemBalances: [] })]
+        })
+        prismaMock.creditPackPurchase.count.mockResolvedValue(1)
+
+        const antes = await getCustomerPurchases('venue-123', { status: CreditPurchaseStatus.ACTIVE })
+        expect(antes.purchases[0]).toMatchObject({ status: 'ACTIVE', displayStatus: 'ACTIVE' })
+
+        const despues = await getCustomerPurchases('venue-123', { status: CreditPurchaseStatus.EXPIRED })
+        expect(despues.purchases[0]).toMatchObject({ status: 'ACTIVE', displayStatus: 'EXPIRED' })
+      } finally {
+        jest.useRealTimers()
+      }
     })
 
     it('should return correct pagination metadata', async () => {

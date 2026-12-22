@@ -21,6 +21,7 @@ import { horaPorPieza, initialPreparation, parsePreparation, PREPARATION_VERSION
 import { ConflictError } from '../../errors/AppError'
 import { parseServiceCourseSnapshot } from '../service-courses/serviceCourseContract'
 import { marcaCreible } from '../shared/horaRealDelAparato'
+import { esCuentaDeUnaLlegada } from '../reservation/reservationPrepaymentPredicates'
 import { esRenglonDeVale } from '../shared/renglonDeVale'
 import { cobradoATiempoEnTx } from '../shared/cuentaCancelada'
 
@@ -74,6 +75,7 @@ export async function authorKitchenTickets(params: {
       status: true,
       originSystem: true,
       deliveryChannelLinkId: true,
+      reservationId: true,
     },
   })
   if (!order) return { ticketIds: [] }
@@ -246,7 +248,9 @@ export async function authorKitchenTickets(params: {
         orderPromotionId: r.orderPromotionId,
       }))
 
-      const soloSinEnviar = trigger === 'PAID' || trigger === 'LEGACY_POST'
+      // hz:nube0000:na59c6c6: en la cuenta de una cita el sello dice «va en papel» (`esperaAlCobroEnLaCita`): ni el barrido lo repite.
+      const deCita = esCuentaDeUnaLlegada(order)
+      const soloSinEnviar = deCita || trigger === 'PAID' || trigger === 'LEGACY_POST'
       const entrada = {
         order: { id: order.id, externalId: order.externalId, tableId: order.tableId },
         lines,
@@ -261,6 +265,7 @@ export async function authorKitchenTickets(params: {
       // El pago no arma rondas ya enviadas, pero si una se quedó sin comanda (su gancho falló) la marca se queda:
       // sin ella el barrido ya no la ve nunca (Codex 3.6).
       rondaSinComanda ||=
+        !deCita &&
         soloSinEnviar &&
         planKitchenTickets({ ...entrada, soloSinEnviar: false }).some(p => p.lines.some(l => l.sentToKitchenAt && !sentUnits.has(l.id)))
 

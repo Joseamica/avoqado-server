@@ -468,6 +468,28 @@ describe('totalPassAdapter (HTTP)', () => {
     ])
     expect(JSON.parse(calls()[6][1].body)).toEqual({ webhook_url: 'https://x/c', webhook_type: 'CHECKIN' })
   })
+  // Forma REAL medida contra TotalPass (22-dic-2026): lista pelona y `webhookType`. Con la que se había supuesto, reconectar
+  // caía siempre en `create` y TotalPass contestaba 400 «Webhook type already exists: CHECKIN».
+  it('setup: reconoce el webhook que ya existe en la forma real de TotalPass (lista sin envoltura, webhookType)', async () => {
+    setupHasta()
+      .mockResolvedValueOnce(
+        json(200, [{ id: 1, partnerId: 2, placeIdentifier: 'uuid-place', url: 'https://viejo/c', webhookType: 'CHECKIN' }]),
+      )
+      .mockResolvedValueOnce(json(200, { status: 'success' }))
+    await expect(totalPassAdapter.setup(ctx, { booking: 'https://x/b', checkin: 'https://x/c' })).resolves.toMatchObject({ ok: true })
+    const seq = calls().map(c => `${c[1].method} ${c[0]}`)
+    expect(seq.slice(5)).toEqual([
+      'GET https://gym-service-api.totalpass.com/partner/webhook/get',
+      'PUT https://gym-service-api.totalpass.com/partner/webhook/update',
+    ])
+  })
+  it('setup: con la lista real vacía (primera conexión) lo crea', async () => {
+    setupHasta()
+      .mockResolvedValueOnce(json(200, []))
+      .mockResolvedValueOnce(json(201, { status: 'success' }))
+    await expect(totalPassAdapter.setup(ctx, { booking: 'https://x/b', checkin: 'https://x/c' })).resolves.toMatchObject({ ok: true })
+    expect(calls()[6][0]).toBe('https://gym-service-api.totalpass.com/partner/webhook/create')
+  })
   // nuevo — R14d: el error es el de la llamada elegida, sin probar la otra
   it('setup: si falla el create o el update elegido, devuelve ESE error sin intentar la otra llamada', async () => {
     setupHasta()

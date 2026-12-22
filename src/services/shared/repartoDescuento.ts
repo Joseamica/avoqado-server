@@ -40,7 +40,10 @@ export type RepartoDescuento = {
    * de categoría en el panel no cambia lo ya aplicado (Square, visto). Ausente = fila de antes de D4 (se llena en su siguiente pasada).
    */
   ambitoPorRenglon?: Record<string, boolean>
-  /** R6: el tope del catálogo (`maxDiscountAmount`) de un % que se re-deriva, de cuenta o dirigido. Ausente = sin tope. */
+  /**
+   * R6: el tope del catálogo (`maxDiscountAmount`) de un % que se re-deriva, de cuenta o dirigido. Ausente = sin tope.
+   * hz:a3cf9914:D15: en una fila de CUENTA con `guardaLoQueCabe`, lo que dio la mesa (`desdeLoQueDioLaMesa`).
+   */
   tope?: number
   /** La fila participa en D16 (la escribe el motor en B2b, aunque su reducción resulte 0). Ausente = no. */
   reduceImpuesto?: boolean
@@ -67,9 +70,11 @@ export type RepartoDescuento = {
    */
   naceDePorcentaje?: boolean
   /**
-   * hz:2a215c44:D6: sólo DIRIGIDO. Un FIJO de producto, categoría o extras del motor (D1: guarda lo que el reparto le pone, nunca más).
+   * hz:2a215c44:D6: DIRIGIDO. Un FIJO de producto, categoría o extras del motor (D1: guarda lo que el reparto le pone, nunca más).
    * Si un recálculo le quita lugar (una ronda le da un centavo más a un % que se sirve antes), `importesDeLasFilas` lo baja a lo que
    * reparte; nunca lo sube. Ausente = conserva su importe como siempre (el 2×1 de «Monto fijo», R10, y los fijos de antes de D6).
+   * hz:a3cf9914:D15: también la cortesía de CUENTA con tope que llega de la cola con lo que veía la caja (`base`): si anulan lo visto,
+   * baja con ello y no se pasa a lo que otra caja agregó. Ésta sí vuelve si regresa el lugar, hasta lo que dio la mesa (`tope`).
    */
   guardaLoQueCabe?: boolean
 }
@@ -192,6 +197,7 @@ export function nuevoRepartoDeCuenta(o: {
   base?: string[] | null
   tope?: number | null
   sobreLoRebajado?: boolean
+  guardaLoQueCabe?: boolean
   naceDePorcentaje?: boolean
 }): RepartoDescuento {
   const base = o.base && o.base.length > 0 ? [...new Set(o.base)].sort(porId) : null
@@ -204,6 +210,7 @@ export function nuevoRepartoDeCuenta(o: {
     renglones: {},
     ...(o.tope != null ? { tope: o.tope } : {}),
     ...(o.sobreLoRebajado !== false ? { sobreLoRebajado: true } : {}),
+    ...(o.guardaLoQueCabe ? { guardaLoQueCabe: true } : {}),
     ...(o.naceDePorcentaje ? { naceDePorcentaje: true } : {}),
   }
 }
@@ -536,6 +543,15 @@ export function fueraDeLaBaseDeCuenta(renglones: RenglonParaReparto[], filas: Fi
 }
 
 /**
+ * hz:a3cf9914:D15 (Codex r2 #1): la cortesía con tope dada sin red se calcula siempre desde lo que dio la mesa (`tope`), no desde lo último
+ * que cupo. Si no, anular un platillo de otra caja la bajaba para siempre y volver a agregarlo cobraba de más por los mismos productos.
+ */
+const desdeLoQueDioLaMesa = (fila: FilaParaReparto): FilaParaReparto => {
+  const r = leerReparto(fila.reparto)
+  return r?.alcance === 'CUENTA' && r.guardaLoQueCabe && r.tope != null ? { ...fila, amount: r.tope } : fila
+}
+
+/**
  * La regla ÚNICA de los recalculadores (los tres de hoy y, desde B2c, `voidItems`, `compItems` y el vale): un % dirigido con ámbito
  * se re-deriva sobre los renglones de su ámbito sin lo ya regalado (P1, R8); un % de cuenta, sobre lo que les queda a los renglones
  * sin promoción después de su descuento propio y de todo lo dirigido (hz:feb65e93:D1, `fueraDeLaBaseDeCuenta`). Lo demás conserva su
@@ -553,8 +569,9 @@ export function fueraDeLaBaseDeCuenta(renglones: RenglonParaReparto[], filas: Fi
  */
 export function importesDeLasFilas(
   renglones: RenglonParaReparto[],
-  filas: FilaParaReparto[],
+  guardadas: FilaParaReparto[],
 ): { montosRederivados: Map<string, number>; descuento: number } {
+  const filas = guardadas.map(desdeLoQueDioLaMesa)
   const { montos: montosRederivados, capacidad, fuera } = servirLoDirigido(renglones, filas)
   // hz:feb65e93:D1: un % de cuenta, sobre lo que lo dirigido les deja a los renglones sin promoción (80 % de la pizza de $189 + café
   // $30 ⇒ el 50 % de la cuenta va sobre $67.80; antes sobre $219, que el tope de abajo recortaba a lo que quedaba y la cuenta salía en $0).
@@ -615,7 +632,8 @@ export function importesDeLasFilas(
     )
     for (const fila of fijos) {
       const reparte = Object.values(finales.get(fila.id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
-      if (reparte < aCentavos(fila.amount)) montosRederivados.set(fila.id, reparte / 100)
+      // D15: la que se calcula desde lo que dio la mesa se guarda siempre (pudo subir desde lo guardado).
+      if (reparte < aCentavos(fila.amount) || !guardadas.includes(fila)) montosRederivados.set(fila.id, reparte / 100)
     }
   }
   const bajados = new Set(fijos.filter(f => montosRederivados.has(f.id)).map(f => f.id))

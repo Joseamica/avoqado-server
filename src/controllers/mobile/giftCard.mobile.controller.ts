@@ -53,22 +53,32 @@ import { aparatoDe, origenDe, segunElAparato, staffDe } from '@/utils/giftCardRe
 export async function createOrder(req: Request, res: Response) {
   const { venueId } = req.params
   const staffId = staffDe(req)
-  const data = await createGiftCardOrder(venueId, staffId, req.body)
-  if (!data.replay)
-    auditarTarjetas({
-      venueId,
-      staffId,
-      action: 'GIFT_CARD_SALE_CREATED',
-      entity: 'Order',
-      entityId: data.orderId,
-      // Q110: la venta es de la sesión; si el aparato dice que la empezó otra persona, va como nota.
-      data: { idempotencyKey: req.body.idempotencyKey, sobres: data.sobres.length, total: data.total, ...segunElAparato(req) },
-      ...origenDe(req),
-    })
-  else {
+  // Permisos 4e-3 (hz:1c2e2347:D7): con el PIN del gerente, el servicio lo gasta y escribe la bitácora en su transacción
+  // (`bitacoraEnLaTx`, interno: no va en la respuesta).
+  const { bitacoraEnLaTx, ...data } = await createGiftCardOrder(venueId, staffId, req.body, undefined, {
+    autorizacion: autorizacionDelRequest(req),
+    origen: origenDe(req),
+    aparato: segunElAparato(req),
+  })
+  if (!data.replay) {
+    // Con el PIN, la bitácora de la venta ya va en su transacción; una venta nueva nunca es un reenvío (no escribe salidas).
+    if (!bitacoraEnLaTx)
+      auditarTarjetas({
+        venueId,
+        staffId,
+        action: 'GIFT_CARD_SALE_CREATED',
+        entity: 'Order',
+        entityId: data.orderId,
+        // Q110: la venta es de la sesión; si el aparato dice que la empezó otra persona, va como nota.
+        data: { idempotencyKey: req.body.idempotencyKey, sobres: data.sobres.length, total: data.total, ...segunElAparato(req) },
+        ...origenDe(req),
+      })
+  } else {
     // Q36 + Q102: el reenvío que entrega el código (o la liga) de un sobre es una salida del secreto, esté como esté el sobre
     // (M1 de S4: un BLOCKED o un PENDING de hoy también lo trae). Lo decide lo que se devuelve, no el estado. Su renglón se guarda
     // ANTES de responder; si no, 503 y la venta no se responde (la app reintenta con la misma llave). La creación no escribe aquí.
+    // Permisos 4e-3 (hz:1c2e2347:D7): si salen por el PIN del gerente, el renglón también lo dice, como en `reveal`.
+    const gerente = autorizoElGerente(req)
     const salidas = data.sobres
       .filter(s => s.codigo !== null || s.pageToken !== null)
       .map(s => ({
@@ -77,7 +87,11 @@ export async function createOrder(req: Request, res: Response) {
         action: 'GIFT_CARD_CODE_REVEALED' as const,
         entity: 'GiftCard' as const,
         entityId: s.id,
-        data: { motivo: 'REPLAY', idempotencyKey: req.body.idempotencyKey },
+        data: {
+          motivo: 'REPLAY',
+          idempotencyKey: req.body.idempotencyKey,
+          ...(gerente ? { overrideAuthorizedBy: gerente } : {}),
+        },
         ...origenDe(req),
       }))
     try {
@@ -258,7 +272,9 @@ const RUTA = {
   revealCuenta: 'POST /mobile/venues/:venueId/gift-cards/orders/:orderId/reveal',
 } as const
 
-const autorizoElGerente = (req: Request): string | null => (req as any).authContext?.overrideAuthorizedBy ?? null
+/** Quién autorizó: el PIN suelto de esta petición o, Permisos 4e-3 (hz:1c2e2347:D7), el de la venta con que se muestran sus códigos. */
+const autorizoElGerente = (req: Request): string | null =>
+  (req as any).authContext?.overrideAuthorizedBy ?? autorizacionDelRequest(req)?.autorizadoPor ?? null
 
 /** Q16: qué puede QUIEN PREGUNTA, de verdad (sin PIN: `tienePermisoEnVenue` no lo honra). */
 async function quienPregunta(req: Request): Promise<QuienPregunta> {
@@ -272,6 +288,8 @@ async function quienPregunta(req: Request): Promise<QuienPregunta> {
 /**
  * Lo que la RUTA ya garantizó, sin otra consulta: `giftCards:sell` (o `giftCards:manage`, ya autorizado por `checkPermission` o el
  * PIN, que no se vuelve a preguntar: Q16). Para las acciones cuya regla no depende de quién pregunta.
+ * Permisos 4e-3 (hz:1c2e2347:D7): con el PIN de la venta (`revealCuenta`), quien pide puede NO tener `giftCards:sell`; aquí
+ * `puedeVender: true` sólo dice que la ruta lo dejó pasar.
  */
 function segunLaRuta(req: Request, gerente: boolean): QuienPregunta {
   return { staffId: staffDe(req), puedeVender: true, puedeGestionar: gerente, overrideAuthorizedBy: autorizoElGerente(req) }
