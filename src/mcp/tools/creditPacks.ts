@@ -12,7 +12,7 @@ import { auditMcpWrite, mcpProvenance } from '../audit'
 import { CreditPurchaseStatus, Prisma } from '@prisma/client'
 import AppError from '@/errors/AppError'
 import { cambiarVencimiento } from '@/services/credits/cambiarVencimiento'
-import { aManoHaceRato, ultimoAMano } from '@/services/credits/llaveDelMovimiento'
+import { ultimoMovimiento, yaMovido } from '@/services/credits/llaveDelMovimiento'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es } from 'date-fns/locale'
 import { clasesQueNoAceptanPaquetes } from '@/services/credits/paqueteVendible'
@@ -193,7 +193,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'redeem_credit',
-    'Redeem prepaid credits from a customer\'s pack in a venue you can access — ONE by default, or `quantity` of them at once — e.g. mark that they used a class/session today ("redime una clase a Juan", "redímele 3 shakes"). Find the customer by name/email/phone; if their pack covers several services pass `product` to pick which credit to use. Because it CONSUMES a prepaid credit (customer value, not trivially reversible), by DEFAULT it only PREVIEWS (remaining → remaining after); call again with confirm:true to apply. If somebody already redeemed that service for that customer in the last 12 hours, the preview says who and when: ask the operator whether this is ANOTHER one before confirming. This WRITES — requires creditPacks:redeem.',
+    'Redeem prepaid credits from a customer\'s pack in a venue you can access — ONE by default, or `quantity` of them at once — e.g. mark that they used a class/session today ("redime una clase a Juan", "redímele 3 shakes"). Find the customer by name/email/phone; if their pack covers several services pass `product` to pick which credit to use. Because it CONSUMES a prepaid credit (customer value, not trivially reversible), by DEFAULT it only PREVIEWS (remaining → remaining after); call again with confirm:true to apply. If somebody already redeemed that service for that customer in the last 12 hours, or their booking for today already used the credit, the preview says so: ask the operator whether this is ANOTHER one before confirming. This WRITES — requires creditPacks:redeem.',
     {
       venueId: z.string().describe('Venue that owns the customer (must be in your scope)'),
       search: z.string().min(1).describe('Customer name, email or phone (partial, case-insensitive)'),
@@ -313,13 +313,10 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       if (balances.length === 0) {
         if (elVisto) return text({ ok: false, error: 'No encontré el paquete que se vio. Pide otra vista previa.' })
         // El último pudo usarse hace rato, con la respuesta perdida: quién y a qué hora se dice antes de «no tiene» (Codex código r9 #4).
-        const usado = await prisma.creditTransaction.findFirst({
-          where: { venueId, customerId: c.id, creditItemBalance: delServicio, ...aManoHaceRato(-1) },
-          orderBy: { createdAt: 'desc' },
-          select: { creditItemBalance: { select: { id: true, productId: true, unlimited: true, product: { select: { name: true } } } } },
-        })
+        const usado = await yaMovido(prisma, { venueId, customerId: c.id, creditItemBalance: delServicio }, -1)
         const yaUsado =
-          usado && (await ultimoAMano(prisma, { ...usado.creditItemBalance, creditPackPurchase: { venueId, customerId: c.id } }, -1))
+          usado &&
+          (await ultimoMovimiento(prisma, { ...usado.cuentan[0].creditItemBalance, creditPackPurchase: { venueId, customerId: c.id } }, -1))
         return text({
           ok: false,
           error:
@@ -359,19 +356,21 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       // Lo que ya se le canjeó hace rato se dice desde aquí: confirmar esta vista previa es decir que es otro (hz:16b4e757:D3).
       const previo = confirm
         ? null
-        : await ultimoAMano(
+        : await ultimoMovimiento(
             prisma,
             { ...target, product: { name: productName }, creditPackPurchase: { venueId, customerId: c.id } },
             -cantidad,
           )
-      if (!confirm && target.remainingQuantity < cantidad) {
-        const quedan = target.remainingQuantity === 1 ? 'le queda 1' : `le quedan ${target.remainingQuantity}`
+      // Leído junto con lo descontado: el de arriba es de antes, y una reserva que quedó en medio lo desmentía.
+      const saldo = previo?.remaining ?? target.remainingQuantity
+      if (!confirm && saldo < cantidad) {
+        const quedan = saldo === 1 ? 'le queda 1' : `le quedan ${saldo}`
         return text({
           ok: false,
           error: `${previo ? `${previo.texto} ` : ''}Al paquete "${packName}" de ${name} sólo ${quedan} de "${productName}": no alcanza para canjear ${cantidad}.`,
         })
       }
-      const restante = target.remainingQuantity - cantidad
+      const restante = saldo - cantidad
       // hz:79185340:D6 (Codex código r1 H8, revisión final M2): sin estrenar, este canje es el que pone la fecha.
       const { expiresAt, daysFromFirstClass } = target.creditPackPurchase
       const estrena =
@@ -384,13 +383,16 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           : null
 
       const aviso = previo ? `${previo.texto} ¿Es otro? Pregúntaselo a la persona antes de confirmar. ` : ''
+      // Lo que enseñó ESTA vista previa. Si la pidieron con los argumentos de otra que sí enseñó algo, `''` lo borra: sin nada, el catálogo conserva lo
+      // de aquélla y el «Sí» valdría para algo que hoy no se dijo (Codex D4 r2 #2).
+      const seVio = previo?.lastTransactionId ?? (lastSeenTransactionId && '')
 
       if (!confirm && ilimitado) {
         return text({
           ok: false,
           requiresConfirmation: true,
           resolvedBalanceId: target.id,
-          lastSeenTransactionId: previo?.lastTransactionId,
+          lastSeenTransactionId: seVio,
           idempotencyKey: `mcp-${randomUUID()}`,
           preview: {
             customer: name,
@@ -410,17 +412,17 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           ok: false,
           requiresConfirmation: true,
           resolvedBalanceId: target.id,
-          lastSeenTransactionId: previo?.lastTransactionId,
+          lastSeenTransactionId: seVio,
           idempotencyKey: `mcp-${randomUUID()}`,
           preview: {
             customer: name,
             product: productName,
             pack: packName,
             expiresAt: target.creditPackPurchase.expiresAt?.toISOString() ?? null,
-            remaining: target.remainingQuantity,
+            remaining: saldo,
             after: restante,
           },
-          message: `${aviso}Esto CANJEARÁ ${cantidad} ${cantidad === 1 ? 'crédito' : 'créditos'} de "${productName}" (paquete "${packName}") de ${name}: ${target.remainingQuantity} → ${restante}.${estrena} Vuelve a llamar con confirm:true para aplicar.`,
+          message: `${aviso}Esto CANJEARÁ ${cantidad} ${cantidad === 1 ? 'crédito' : 'créditos'} de "${productName}" (paquete "${packName}") de ${name}: ${saldo} → ${restante}.${estrena} Vuelve a llamar con confirm:true para aplicar.`,
         })
       }
 

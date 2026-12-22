@@ -16,6 +16,7 @@ jest.mock('stripe', () => {
 // hz:79185340:D6: la regla de la vigencia vive en su módulo (probada contra la base real); aquí sólo se ve que el canje a mano la llama.
 jest.mock('../../../../src/services/credits/vigenciaDesdePrimeraClase', () => ({ recalcularVigencia: jest.fn(async () => new Map()) }))
 
+import { NO_IMPORTADA } from '@/services/customers/importar/marcaDeImportada'
 import {
   getCreditPacks,
   getCreditPackById,
@@ -181,7 +182,7 @@ describe('Credit Pack Dashboard Service', () => {
               },
             },
           },
-          _count: { select: { purchases: true } },
+          _count: { select: { purchases: { where: NO_IMPORTADA } } },
         },
         orderBy: { displayOrder: 'asc' },
       })
@@ -243,7 +244,7 @@ describe('Credit Pack Dashboard Service', () => {
               },
             },
           },
-          _count: { select: { purchases: true } },
+          _count: { select: { purchases: { where: NO_IMPORTADA } } },
         },
       })
     })

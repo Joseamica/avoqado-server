@@ -75,7 +75,7 @@
       ]
     },
     "android/clientes/canjear-credito": {
-      "sha256": "f4f7ab9be190f2d0b6b55ac16fdcb00e93fd83a57d66485bb8901db2be7fb355",
+      "sha256": "743bcb5d1f46cb5c145d4273a12d04befcc1054d758725ca8aa29ba957e18ec5",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
@@ -472,7 +472,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "5a59d5f3adedc86a56b74525bd5b7368d4c90e6878b2b2d4349c3d12e86071f0",
+      "sha256": "0b886373ee6f218a62f0443e9647b2c8f34fd1d4336d2ac3768c0c94d5842b3f",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -711,6 +711,13 @@
       "sha256": "428dde5404e05e21c2718959739b9008d89f0df63e4e81ee088fa9552249fc07",
       "requiredPermissions": [
         "customers:read"
+      ]
+    },
+    "dashboard/clientes/importar-clientes": {
+      "sha256": "1afcc087dd715bd120a785716e592cfd28bc41bcd0f54306ffbea1f2a37241d3",
+      "requiredPermissions": [
+        "customers:read",
+        "customers:create"
       ]
     },
     "dashboard/clientes/prender-y-configurar-tarjetas-de-regalo": {
@@ -1088,7 +1095,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "05f4a596e29e317309f0924f4ba3d60bc393337e50f22c35541d7349f8d60bbb",
+      "sha256": "25c7f956ced3668f81f435e5491a3e9ee5e39bc241915f7d6a62df1a6b6de907",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
@@ -1190,7 +1197,7 @@
       ]
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "34c0917ac412aeaf1192df57e8f2372c72d9a3acf2346c84b3167bd1533d193d",
+      "sha256": "ffea8943751cf2baf3690b2a55b285cbe042c908f05994d54e5f7df7ff6b2f04",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1321,7 +1328,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "5dce1b747a275200083b2d0f86d054aaaefa05480b0d3a1e67e1e24b277a8b4b",
+      "sha256": "560b0338703c3ac1bbd164d7240622a0e43eafe0825b72c30cd9c820219c629b",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1333,6 +1340,14 @@
       "requiredPermissions": [
         "reservations:read",
         "reservations:create"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
+    "dashboard/reservaciones/deshacer-llegada": {
+      "sha256": "edee3f71d246501039cc6cf32257fb20bfaadc09f5ef7ded228a4b9aa89afd2d",
+      "requiredPermissions": [
+        "reservations:update"
       ],
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
@@ -1794,7 +1809,7 @@
       ]
     },
     "windows/clientes/canjear-credito": {
-      "sha256": "6c3c9c4ab73e7e4f58856931578e3678513bd4a0aea82506f2f387177b5d64ce",
+      "sha256": "a86023b1dcaf22bd4d2898972fbfd25db3845ed2dc940626e668fdb0af1d98f2",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
@@ -2185,7 +2200,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "722408be88a76bdb80e7cdfe47396bdcb6c4078ba312d20c934f888460dc90cd",
+      "sha256": "708942e64cf91c3bdf6a04a3d07f9c6fdcc2d4a653a3717bcc192300b3bf600c",
       "requiredPermissions": [
         "reservations:update"
       ],

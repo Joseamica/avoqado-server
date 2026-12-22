@@ -1374,7 +1374,7 @@ describe('deshacer la llegada quita su sello (S5, Postgres real)', () => {
     })
     expect(await deshacer(r).catch((e: unknown) => e)).toMatchObject({
       code: 'CHECK_IN_UNDO_NOT_APPLICABLE',
-      message: 'Esta llegada corrigió un “No asistió”; no se puede deshacer el check-in.',
+      message: 'Esta llegada corrigió un “No asistió”: no se puede deshacer.',
     })
     expect(await reversas(r.id)).toHaveLength(0)
     expect(await sellosDe(r.customerId)).toBe(1)
