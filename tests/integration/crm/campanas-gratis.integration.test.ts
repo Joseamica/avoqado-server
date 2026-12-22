@@ -175,6 +175,29 @@ describe('un público con «Gratis» corre antes la pasada del conciliador', () 
     await expect(enqueueCampaign(actor, id, nueva.token!)).resolves.toEqual({ total: 1 })
   })
 
+  // Codex P5 r4 #3: si tocaba poner al día las fotos se decidía con el público leído ANTES del candado.
+  it('🔴 confirmar: alguien la pasó a Pro y la regresa a Gratis antes del candado: 409 «La campaña cambió» y no sale ninguno', async () => {
+    const { ciudad, venues } = await duena(2)
+    const id = await campana(ciudad, ['GRATIS'])
+    const { token } = await previewSend(actor, id)
+    const { audience } = await prisma.crmCampaign.findUniqueOrThrow({ where: { id }, select: { audience: true } })
+    await contratar(venues[0]) // su foto todavía dice «sin plan»
+    await updateCampaign(actor, id, { audience: { segmentos: [{ tipo: 'CLIENTES', ciudades: [ciudad], planes: ['PRO'] }] } })
+
+    const deVerdad = prisma.crmCampaign.findUnique.bind(prisma.crmCampaign)
+    jest.spyOn(prisma.crmCampaign, 'findUnique').mockImplementationOnce((async (q: never) => {
+      const leida = await deVerdad(q)
+      await prisma.crmCampaign.update({ where: { id }, data: { audience: audience as object } })
+      return leida
+    }) as never)
+    await expect(enqueueCampaign(actor, id, token!)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CRM_CAMPANA_CAMBIO',
+      message: 'La campaña cambió desde la vista previa: revísala y confirma otra vez',
+    })
+    await sigueEnBorrador(id)
+  })
+
   it.each(FALLAS)('🔴 si %s: 503 «intenta de nuevo», sin firmar ni encolar; al siguiente intento sale', async (_nombre, falla) => {
     const { ciudad } = await duena()
     const id = await campana(ciudad, ['GRATIS'])

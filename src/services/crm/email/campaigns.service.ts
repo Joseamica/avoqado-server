@@ -412,13 +412,17 @@ export async function updateCampaign(actor: CrmAccess, id: string, input: Cambio
 
 // ── Vista previa, prueba, envío y cancelación ────────────────────────────────────────────────────────────────────────
 
+const llevaGratis = (audience: Prisma.JsonValue): boolean =>
+  (leerPublico(audience)?.segmentos ?? []).some(s => s.tipo === 'CLIENTES' && !!s.planes?.includes('GRATIS'))
+
 /**
  * Planes libres B4: «Gratis» no se decide con fotos de hace unos minutos, o quien acaba de contratar recibiría «hoy usas el plan
- * gratuito». Los demás públicos leen la foto como esté.
+ * gratuito». Los demás públicos leen la foto como esté. Contesta si le tocó.
  */
-async function alDiaSiLlevaGratis(audience: Prisma.JsonValue): Promise<void> {
-  const segmentos = leerPublico(audience)?.segmentos ?? []
-  if (segmentos.some(s => s.tipo === 'CLIENTES' && s.planes?.includes('GRATIS'))) await ponerAlDiaLasFotos()
+async function alDiaSiLlevaGratis(audience: Prisma.JsonValue): Promise<boolean> {
+  if (!llevaGratis(audience)) return false
+  await ponerAlDiaLasFotos()
+  return true
 }
 
 /**
@@ -493,7 +497,7 @@ export async function sendCampaignTest(actor: CrmAccess, id: string, opciones: {
 export async function enqueueCampaign(actor: CrmAccess, id: string, token: string): Promise<{ total: number }> {
   // Fuera de la transacción: la pasada tarda segundos y no debe tener bloqueada la campaña. Todo se vuelve a leer bajo el candado.
   const previa = await prisma.crmCampaign.findUnique({ where: { id }, select: { status: true, audience: true } })
-  if (previa?.status === 'BORRADOR') await alDiaSiLlevaGratis(previa.audience)
+  const alDia = previa?.status === 'BORRADOR' && (await alDiaSiLlevaGratis(previa.audience))
 
   const total = await prisma.$transaction(
     async tx => {
@@ -513,7 +517,10 @@ export async function enqueueCampaign(actor: CrmAccess, id: string, token: strin
       }
       const audiencia = audienciaDe(fila.audience)
       const hash = contentHash(fila.subject, bloquesDe(fila))
-      if (confirmacion.contentHash !== hash || confirmacion.audienceHash !== audienceHash(audiencia)) {
+      // También cambió si lleva «Gratis» y la lectura de antes del candado no: su huella puede coincidir (la pasaron a otro plan y la
+      // regresaron), pero las fotos no se pusieron al día para esta confirmación (Codex P5 r4 #3).
+      const sinPonerAlDia = llevaGratis(fila.audience) && !alDia
+      if (confirmacion.contentHash !== hash || confirmacion.audienceHash !== audienceHash(audiencia) || sinPonerAlDia) {
         throw new ConflictError('La campaña cambió desde la vista previa: revísala y confirma otra vez', 'CRM_CAMPANA_CAMBIO')
       }
       if (fila.testSentHash !== hash) throw new ConflictError('Mándate la prueba de esta versión antes', 'CRM_CAMPANA_SIN_PRUEBA')
