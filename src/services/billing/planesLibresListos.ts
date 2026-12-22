@@ -66,6 +66,8 @@ export const CORREGIR_CAPTURAS_SPEI_LISTO: boolean = false
  * publicados ANTES que el SERVIDOR que trae esto en `true`; Codex b2-s3 r1 #1 y r2 #1): «Corregir captura» y la conciliación contra el
  * banco (B2-C, con {@link CORREGIR_CAPTURAS_SPEI_LISTO} en `true`), la transferencia y «Ya te pagué» del DASHBOARD (D3c) y el registro
  * y «Confirmar» de depósitos del SUPERADMIN (B2-SA2), con los pedidos de terminal por SPEI que el estreno pasa al registro nuevo.
+ * Y falta que confirmar un depósito (`confirmarIntento`) termine el alta a medias, como la cortesía (`terminarAltaPorPlanRegalado`):
+ * hoy, la dueña que se quedó en la pantalla de la tarjeta y pagó por SPEI seguiría en `ONBOARDING`.
  * Entonces esto en `true`, y la siguiente publicación de una v2 la estrena. Una vez estrenada, apagar esto no la apaga (la marca manda).
  */
 export const TRANSFERENCIA_DEL_PLAN_LISTA: boolean = false
