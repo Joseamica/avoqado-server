@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "054b82e6a214b6996e1cde043f93373a43319180",
+  "sourceRef": "2447660d84157586648c142cd04c0018ab27050f",
   "version": "main",
   "pasos": [
     {
@@ -277,9 +277,9 @@
       "linea": 254
     },
     {
-      "ruta": "Paso 4: Reanudar sale aunque el cobro esté pendiente (fuera del bloque de la fecha)",
+      "ruta": "Paso 4: Reanudar no sale mientras haya un cobro pendiente",
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 262
+      "linea": 260
     },
     {
       "ruta": "Paso 1: Cancelar plan sólo en un plan clásico sin cancelación pedida",
@@ -299,7 +299,7 @@
     {
       "ruta": "Paso 3: el plan clásico pide la vista previa antes de bajar",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 473
+      "linea": 507
     },
     {
       "ruta": "Paso 3: los dueños vienen marcados",
@@ -490,6 +490,16 @@
       "ruta": "Problema: si tenías más de 20, tocas otra vez",
       "archivo": "src/pages/Team/components/SeatCapSuspendedNotice.tsx",
       "linea": 217
+    },
+    {
+      "ruta": "Problema: con «Actualizar método de pago» apagado falta el permiso de métodos de pago",
+      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
+      "linea": 289
+    },
+    {
+      "ruta": "Problema: el panel dice qué permisos faltan para la tarjeta del plan",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 324
     }
   ],
   "aparato": {
