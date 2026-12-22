@@ -7,7 +7,7 @@ task: caja-cerrada-al-cobrar
 requiredPermissions:
   - payments:create
 money: true
-versionMin: 2.25.77
+versionMin: 2.25.84
 sourceRepo: avoqado-android
 sourceRef: 88ce27e99d5f0cf424487753b5ac3b4572f8590a
 deviceTested: 2026-12-09
@@ -24,7 +24,7 @@ keywords:
 
 ## Antes de empezar
 
-Con la app actualizada, cada aparato cobra su efectivo en la caja que tiene en el panel. Si esa caja está cerrada, el POS la pide antes de cobrar; si el aparato tiene la caja «Ninguna», cobra sin pedirla. Abrirla es para quien tiene «Usar «Caja» y «Cierre del día» en el punto de venta» (de fábrica: cajero, gerente, administrador y dueño). Pasa igual al vender una tarjeta de regalo y en un *Cambio*.
+Con la app en la versión 2.25.84 o más nueva, cada aparato cobra su efectivo en la caja que tiene en el panel. Si esa caja está cerrada, el POS la pide antes de cobrar; si el aparato tiene la caja «Ninguna», cobra sin pedirla. Abrirla es para quien tiene «Usar «Caja» y «Cierre del día» en el punto de venta» (de fábrica: cajero, gerente, administrador y dueño). Pasa igual al vender una tarjeta de regalo y en un *Cambio*.
 
 ## Pasos
 

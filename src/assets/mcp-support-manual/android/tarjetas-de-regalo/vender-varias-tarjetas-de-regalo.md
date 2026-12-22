@@ -9,8 +9,8 @@ requiredPermissions:
 money: true
 versionMin: 2.25.22
 sourceRepo: avoqado-android
-sourceRef: 78e5372f37ed7791d86fc1fe621d4a073e5a09ff
-deviceTested: 2026-11-25
+sourceRef: ce4ad5c0e4718de77c7d77a5036ee12f0c71150f
+deviceTested: 2026-12-22
 keywords:
   - vender varias tarjetas de regalo
   - agregar otra tarjeta
@@ -22,6 +22,8 @@ keywords:
 ## Antes de empezar
 
 Es la misma pantalla de *Vender tarjeta* (en *Cobrar* › *Atajos* › *Tarjeta de regalo*), con el carrito vacío: las tarjetas se venden en su propia cuenta. Vender pide el permiso de vender tarjetas de regalo.
+
+Con el PIN de gerente prendido, quien puede consultar tarjetas pero no venderlas también puede: un gerente pone su código una sola vez, por el total de todas.
 
 ## Pasos
 
@@ -38,6 +40,7 @@ Es la misma pantalla de *Vender tarjeta* (en *Cobrar* › *Atajos* › *Tarjeta 
 - Si sale «El total debe quedar debajo de …», la venta pasa del tope por compra: quita una tarjeta o baja un monto.
 - Si sale «Entre … y …» debajo de un monto, ese monto está fuera de los límites del negocio.
 - Si sale «Obligatorio con WhatsApp o correo», escribe *De parte de*.
+- Si después de poner el código cambias un monto o quitas una tarjeta, el total ya es otro y el POS pide el código otra vez.
 
 ## Sin internet
 
