@@ -1094,6 +1094,77 @@ describe('toPay · la señal de la caja (al llegar, 6a)', () => {
   })
 })
 
+/**
+ * Tarjeta con la caja apagada (hz:be9ff982:D1, Task 3): la caja CAPAZ de la fase 1 que además manda `x-online-orders-pagados-al-llegar: 1`
+ * anota, EN LA MISMA señal de caja de la fase 1, que sabe mostrar los pagados que esperan «Ya llegó» (`pagados: true`). Va por la misma
+ * escritura sin esperar (sin llamada nueva), y un fallo no le cuesta la lista a la caja. La TPV monta este mismo manejador.
+ */
+describe('toPay · la caja que muestra los pagados (Task 3)', () => {
+  const NUEVA = { 'x-online-orders-al-llegar': '1', 'x-online-orders-to-pay': '1' }
+  const CON_PAGADOS = { ...NUEVA, 'x-online-orders-pagados-al-llegar': '1' }
+  const anotada = () => (anotarSenalDeCaja as jest.Mock).mock.calls.map(c => c[0])
+
+  it('las dos cabeceras y una caja CAPAZ: la misma señal lleva pagados: true', async () => {
+    const { req, res, next } = mock({ headers: CON_PAGADOS })
+    await ctrl.toPay(req, res, next)
+    expect(anotarSenalDeCaja).toHaveBeenCalledTimes(1)
+    expect(anotada()).toEqual([expect.objectContaining({ venueId: 'v1', tipo: 'CAPAZ', pagados: true })])
+    expect(res.json).toHaveBeenCalledWith({ success: true, data: { ...FOLIOS, store: TIENDA_ABIERTA } })
+  })
+
+  it('la caja CAPAZ de la fase 1 (sin la cabecera nueva): la señal va igual que antes, SIN pagados', async () => {
+    const { req, res, next } = mock({ headers: NUEVA })
+    await ctrl.toPay(req, res, next)
+    expect(anotada()).toEqual([expect.objectContaining({ tipo: 'CAPAZ' })])
+    expect(anotada()[0]).not.toHaveProperty('pagados')
+  })
+
+  it('sólo la cabecera nueva (sin la de la fase 1): no hay señal de caja capaz ni pagados', async () => {
+    const { req, res, next } = mock({ headers: { 'x-online-orders-to-pay': '1', 'x-online-orders-pagados-al-llegar': '1' } })
+    await ctrl.toPay(req, res, next)
+    expect(anotada()).toEqual([expect.objectContaining({ tipo: 'VIEJA' })])
+    expect(anotada()[0]).not.toHaveProperty('pagados')
+  })
+
+  it('sin permiso para abrir pedidos (SIN_PERMISO) no es una caja capaz: no lleva pagados', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('VIEWER') as any)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: ['payments:create'], deniedPermissions: [] } as any)
+    const { req, res, next } = mock({ headers: CON_PAGADOS })
+    await ctrl.toPay(req, res, next)
+    expect(anotada()).toEqual([expect.objectContaining({ tipo: 'SIN_PERMISO' })])
+    expect(anotada()[0]).not.toHaveProperty('pagados')
+  })
+
+  it('el panel y una suplantación nunca anotan', async () => {
+    const panel = mock({ headers: CON_PAGADOS })
+    await ctrl.toPayPanel(panel.req, panel.res, panel.next)
+    const suplanta = mock({ headers: CON_PAGADOS })
+    suplanta.req.authContext.isImpersonating = true
+    await ctrl.toPay(suplanta.req, suplanta.res, suplanta.next)
+    expect(anotarSenalDeCaja).not.toHaveBeenCalled()
+  })
+
+  it('si la señal falla, la caja recibe su lista igual; y con la escritura colgada, la lista no la espera', async () => {
+    const sana = mock({ headers: NUEVA })
+    await ctrl.toPay(sana.req, sana.res, sana.next)
+    ;(anotarSenalDeCaja as jest.Mock).mockRejectedValue(new Error('db'))
+    const falla = mock({ headers: CON_PAGADOS })
+    await ctrl.toPay(falla.req, falla.res, falla.next)
+    expect(falla.next).not.toHaveBeenCalled()
+    expect(falla.res.json.mock.calls).toEqual(sana.res.json.mock.calls)
+    ;(anotarSenalDeCaja as jest.Mock).mockReturnValue(new Promise(() => {}))
+    const { req, res, next } = mock({ headers: CON_PAGADOS })
+    let reloj: NodeJS.Timeout | undefined
+    const contesto = await Promise.race([
+      ctrl.toPay(req, res, next).then(() => true),
+      new Promise(r => (reloj = setTimeout(() => r(false), 200))),
+    ])
+    clearTimeout(reloj)
+    expect(contesto).toBe(true)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }))
+  })
+})
+
 /** Pedir sin caja prendida (6b, spec §3.6): quién recibe la sección «al llegar» y con qué búsqueda. */
 describe('toPay · la sección al llegar (6b)', () => {
   const NUEVA = { 'x-online-orders-al-llegar': '1', 'x-online-orders-to-pay': '1' }

@@ -41,6 +41,7 @@ import { yaLlego as convertirGuardado } from '@/services/online-ordering/alLlega
 import { autorizacionDelRequest } from '@/middlewares/conAutorizacionAtada.middleware'
 import { cancelarGuardado as cancelarElGuardado, type PuertaDeCancelar } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { anotarSenalDeCaja, terminalDeLaCaja, type TipoDeSenal } from '@/services/online-ordering/alLlegar/cajaSignal.service'
+import { pideLosPagados } from '@/services/online-ordering/alLlegar/pagadosSenal'
 import { llegadaDeLaPeticion } from '@/services/shared/horaRealDelAparato'
 import logger from '@/config/logger'
 import type { BeneficioElegido } from '@/services/online-ordering/beneficios.service'
@@ -153,6 +154,8 @@ async function anotarLaCaja(req: Request, venueId: string, tipo: TipoDeSenal | n
       at,
       terminalId,
       appVersion: cabecera(req, 'x-app-version-name') ?? cabecera(req, 'x-app-version'),
+      // hz:be9ff982:D1 (Task 3): la caja CAPAZ que además manda la cabecera de pagados anota en la MISMA señal que sabe mostrarlos.
+      ...(tipo === 'CAPAZ' && pideLosPagados(req) ? { pagados: true } : {}),
     })
   } catch (error) {
     logger.warn('[al-llegar] no se pudo anotar la señal de la caja; la caja recibe su lista igual', { venueId, tipo, error })

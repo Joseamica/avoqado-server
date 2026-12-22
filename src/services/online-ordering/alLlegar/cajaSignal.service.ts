@@ -34,6 +34,9 @@ const COLUMNA: Record<TipoDeSenal, Prisma.Sql> = {
  * (`llegadaDeLaPeticion`), nunca la de esta escritura. Las marcas sólo avanzan (`GREATEST`, que ignora el NULL): un sondeo viejo que
  * se quedó esperando nunca vuelve a marcar vieja a una caja ya actualizada. La versión (y el aparato) sólo se guardan con la marca más
  * nueva de la pareja. Quien llama atrapa el error: la lista de la caja nunca depende de esto.
+ * hz:be9ff982:D1 (Task 3): `pagados: true` (sólo con `CAPAZ`) dice que esa caja además sabe mostrar los pedidos PAGADOS que esperan «Ya llegó»
+ * (cabecera `x-online-orders-pagados-al-llegar`): en el MISMO upsert avanza también `ultimaCapazPagadosAt`, con la misma hora y la misma regla.
+ * Un `CAPAZ` sin `pagados` no la toca: deja `ultimaCapazAt` por delante y `hayCajaCapazDePagados` deja de contar a esa pareja.
  */
 export async function anotarSenalDeCaja(
   p: {
@@ -44,16 +47,24 @@ export async function anotarSenalDeCaja(
     at: Date
     terminalId?: string | null
     appVersion?: string | null
+    pagados?: boolean
   },
   db: Prisma.TransactionClient = prisma,
 ): Promise<void> {
   const col = COLUMNA[p.tipo]
   const at = utcTs(p.at)
+  const conPagados = p.tipo === 'CAPAZ' && p.pagados === true
+  const colPagados = conPagados ? Prisma.raw(', "ultimaCapazPagadosAt"') : Prisma.empty
+  const valPagados = conPagados ? Prisma.sql`, ${at}` : Prisma.empty
+  const setPagados = conPagados
+    ? Prisma.raw('"ultimaCapazPagadosAt" = GREATEST(s."ultimaCapazPagadosAt", EXCLUDED."ultimaCapazPagadosAt"),')
+    : Prisma.empty
   await db.$executeRaw`
-    INSERT INTO "OnlineOrderingCajaSignal" AS s ("id", "venueId", "deviceKey", "staffId", ${col}, "lastSeenAt", "terminalId", "appVersion")
-    VALUES (${cuid()}, ${p.venueId}, ${p.deviceKey}, ${p.staffId}, ${at}, ${at}, ${p.terminalId ?? null}, ${p.appVersion ?? null})
+    INSERT INTO "OnlineOrderingCajaSignal" AS s ("id", "venueId", "deviceKey", "staffId", ${col}${colPagados}, "lastSeenAt", "terminalId", "appVersion")
+    VALUES (${cuid()}, ${p.venueId}, ${p.deviceKey}, ${p.staffId}, ${at}${valPagados}, ${at}, ${p.terminalId ?? null}, ${p.appVersion ?? null})
     ON CONFLICT ("venueId", "deviceKey", "staffId") DO UPDATE SET
       ${col} = GREATEST(s.${col}, EXCLUDED.${col}),
+      ${setPagados}
       "lastSeenAt" = GREATEST(s."lastSeenAt", EXCLUDED."lastSeenAt"),
       "appVersion" = CASE WHEN EXCLUDED."lastSeenAt" >= s."lastSeenAt" THEN EXCLUDED."appVersion" ELSE s."appVersion" END,
       "terminalId" = CASE WHEN EXCLUDED."lastSeenAt" >= s."lastSeenAt" THEN COALESCE(EXCLUDED."terminalId", s."terminalId") ELSE s."terminalId" END`
@@ -92,6 +103,37 @@ async function hayCajaCapaz(venueId: string, now: Date, db: Prisma.TransactionCl
         AND NOT EXISTS (
           SELECT 1 FROM "OnlineOrderingCajaSignal" v
           WHERE v."venueId" = s."venueId" AND v."deviceKey" = s."deviceKey" AND v."ultimaViejaAt" >= s."ultimaCapazAt"
+        )
+    ) AS "hay"`
+  return fila?.hay === true
+}
+
+/**
+ * hz:be9ff982:D1 (Task 3) «Caja capaz de pagados»: alguna pareja aparato-persona con `ultimaCapazPagadosAt` en 7 días (la misma ventana
+ * que la caja capaz), que sigue siendo su señal más nueva de capaz (`>= ultimaCapazAt`: si después consultó como `CAPAZ` SIN la cabecera
+ * de pagados, la app volvió a una versión que no los muestra), posterior a su `ultimaSinPermisoAt` y posterior a la última señal vieja de
+ * ESE aparato (de cualquier persona). Fix ronda 1: la versión de la app es del APARATO y el permiso es de la pareja, así que además el
+ * último CAPAZ de ese aparato, de cualquier persona, debe traer pagados: si otra persona del mismo aparato consultó después como `CAPAZ`
+ * sin la cabecera (su `ultimaCapazAt` va por delante de su propia marca de pagados), nadie de ese aparato cuenta hasta que vuelva a reportar
+ * con pagados. Todo en SQL (`EXISTS`, se detiene en la primera), igual que `hayCajaCapaz`. Lo leen el interruptor del dueño y lo que decide
+ * si la tienda cobra la tarjeta con la caja apagada.
+ */
+export async function hayCajaCapazDePagados(venueId: string, now: Date, db: Prisma.TransactionClient = prisma): Promise<boolean> {
+  const [fila] = await db.$queryRaw<{ hay: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1 FROM "OnlineOrderingCajaSignal" s
+      WHERE s."venueId" = ${venueId}
+        AND s."ultimaCapazPagadosAt" >= ${utcTs(new Date(now.getTime() - AL_LLEGAR_SENAL_VENTANA_MS))}
+        AND s."ultimaCapazPagadosAt" >= s."ultimaCapazAt"
+        AND (s."ultimaSinPermisoAt" IS NULL OR s."ultimaCapazPagadosAt" > s."ultimaSinPermisoAt")
+        AND NOT EXISTS (
+          SELECT 1 FROM "OnlineOrderingCajaSignal" v
+          WHERE v."venueId" = s."venueId" AND v."deviceKey" = s."deviceKey" AND v."ultimaViejaAt" >= s."ultimaCapazPagadosAt"
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM "OnlineOrderingCajaSignal" c
+          WHERE c."venueId" = s."venueId" AND c."deviceKey" = s."deviceKey" AND c."ultimaCapazAt" > s."ultimaCapazPagadosAt"
+            AND (c."ultimaCapazPagadosAt" IS NULL OR c."ultimaCapazPagadosAt" < c."ultimaCapazAt")
         )
     ) AS "hay"`
   return fila?.hay === true

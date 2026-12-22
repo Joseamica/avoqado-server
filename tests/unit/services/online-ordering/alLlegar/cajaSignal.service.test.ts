@@ -1,7 +1,14 @@
 // Pedir sin caja prendida (§3.9/§3.10, Task 6a): anotar la señal de la caja, ubicar su aparato y el aviso de cajas viejas.
 // El SQL real (GREATEST, la versión con la marca más nueva) se prueba contra Postgres en `alLlegar.cajas.integration.test.ts`.
 import { prismaMock } from '@tests/__helpers__/setup'
-import { anotarSenalDeCaja, estadoDeCajas, terminalDeLaCaja } from '@/services/online-ordering/alLlegar/cajaSignal.service'
+import { Prisma } from '@prisma/client'
+import {
+  anotarSenalDeCaja,
+  estadoDeCajas,
+  hayCajaCapazDePagados,
+  terminalDeLaCaja,
+} from '@/services/online-ordering/alLlegar/cajaSignal.service'
+import { AL_LLEGAR_SENAL_VENTANA_MS } from '@/services/online-ordering/constants'
 
 const AHORA = new Date('2026-12-04T18:00:00.000Z')
 const antes = (ms: number) => new Date(AHORA.getTime() - ms)
@@ -58,6 +65,92 @@ describe('anotarSenalDeCaja', () => {
       await anotarSenalDeCaja({ venueId: 'v1', deviceKey: 'd', staffId: 's1', tipo, at: AHORA })
       expect(JSON.stringify((prismaMock.$executeRaw as jest.Mock).mock.calls[0].slice(1))).toContain(col)
     }
+  })
+})
+
+/** El SQL completo (con los fragmentos de `Prisma.sql` ya metidos) y sus valores, de la primera llamada a `$executeRaw`. */
+const escritura = () => {
+  const [partes, ...valores] = (prismaMock.$executeRaw as jest.Mock).mock.calls[0]
+  return Prisma.sql(partes, ...valores)
+}
+/** El SQL en una línea, sin espacios junto a los paréntesis (los valores quedan como `?`). */
+const sinEspacios = (t: string) => t.replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')')
+
+describe('anotarSenalDeCaja · la caja que muestra los pagados (hz:be9ff982:D1, Task 3)', () => {
+  const base = { venueId: 'v1', deviceKey: 'AVQD-1', staffId: 's1', at: AHORA, terminalId: 't1', appVersion: '2.30.0' }
+  beforeEach(() => prismaMock.$executeRaw.mockResolvedValue(1 as any))
+
+  it('CAPAZ con pagados: en el MISMO upsert también avanza ultimaCapazPagadosAt, con GREATEST y la misma hora de entrada', async () => {
+    await anotarSenalDeCaja({ ...base, tipo: 'CAPAZ', pagados: true })
+    expect(prismaMock.$executeRaw).toHaveBeenCalledTimes(1)
+    const q = escritura()
+    const sql = sinEspacios(q.sql)
+    expect(sql).toContain('"ultimaCapazAt"')
+    expect(sql).toContain('"ultimaCapazPagadosAt"')
+    expect(sql).toContain('"ultimaCapazAt" = GREATEST(s."ultimaCapazAt", EXCLUDED."ultimaCapazAt")')
+    expect(sql).toContain('"ultimaCapazPagadosAt" = GREATEST(s."ultimaCapazPagadosAt", EXCLUDED."ultimaCapazPagadosAt")')
+    // La misma hora (la de ENTRADA de la petición) para las dos marcas y para lastSeenAt: tres veces, no una por columna aparte.
+    expect(q.values.filter(v => v === AHORA)).toHaveLength(3)
+  })
+
+  it('CAPAZ sin pagados (o pagados: false): NO toca ultimaCapazPagadosAt (así la caja que volvió a una app sin la cabecera la invalida)', async () => {
+    await anotarSenalDeCaja({ ...base, tipo: 'CAPAZ' })
+    await anotarSenalDeCaja({ ...base, tipo: 'CAPAZ', pagados: false })
+    for (const c of (prismaMock.$executeRaw as jest.Mock).mock.calls) {
+      const q = Prisma.sql(c[0], ...c.slice(1))
+      expect(q.sql).not.toContain('ultimaCapazPagadosAt')
+      expect(q.sql).toContain('"ultimaCapazAt"')
+    }
+  })
+
+  it('sólo CAPAZ anota pagados: SIN_PERMISO y VIEJA ignoran la bandera', async () => {
+    for (const tipo of ['SIN_PERMISO', 'VIEJA'] as const) {
+      ;(prismaMock.$executeRaw as jest.Mock).mockClear()
+      await anotarSenalDeCaja({ ...base, tipo, pagados: true })
+      expect(escritura().sql).not.toContain('ultimaCapazPagadosAt')
+    }
+  })
+})
+
+describe('hayCajaCapazDePagados (hz:be9ff982:D1, Task 3)', () => {
+  const consulta = () => {
+    const [partes, ...valores] = (prismaMock.$queryRaw as jest.Mock).mock.calls[0]
+    return Prisma.sql(partes, ...valores)
+  }
+
+  it('contesta lo que dice el EXISTS, de un solo viaje, y no lee filas sueltas (el filtro va en SQL)', async () => {
+    prismaMock.$queryRaw.mockResolvedValueOnce([{ hay: true }] as any)
+    await expect(hayCajaCapazDePagados('v1', AHORA, prismaMock as any)).resolves.toBe(true)
+    prismaMock.$queryRaw.mockResolvedValueOnce([{ hay: false }] as any)
+    await expect(hayCajaCapazDePagados('v1', AHORA, prismaMock as any)).resolves.toBe(false)
+    prismaMock.$queryRaw.mockResolvedValueOnce([] as any)
+    await expect(hayCajaCapazDePagados('v1', AHORA, prismaMock as any)).resolves.toBe(false)
+    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(3)
+    expect(prismaMock.onlineOrderingCajaSignal.findMany).not.toHaveBeenCalled()
+  })
+
+  it('el SQL: ventana de 7 días sobre ultimaCapazPagadosAt, no anulada por un SIN_PERMISO ni por una app vieja del aparato ni por un CAPAZ sin pagados', async () => {
+    prismaMock.$queryRaw.mockResolvedValueOnce([{ hay: false }] as any)
+    await hayCajaCapazDePagados('v1', AHORA, prismaMock as any)
+    const q = consulta()
+    const sql = sinEspacios(q.sql)
+    expect(sql).toContain('SELECT EXISTS')
+    expect(sql).toContain('s."venueId" = ?')
+    expect(sql).toContain('s."ultimaCapazPagadosAt" >=')
+    expect(sql).toContain('s."ultimaCapazPagadosAt" >= s."ultimaCapazAt"') // un CAPAZ posterior sin pagados la invalida
+    expect(sql).toContain('s."ultimaSinPermisoAt" IS NULL OR s."ultimaCapazPagadosAt" > s."ultimaSinPermisoAt"')
+    expect(sql).toMatch(
+      /NOT EXISTS \(SELECT 1 FROM "OnlineOrderingCajaSignal" v WHERE v\."venueId" = s\."venueId" AND v\."deviceKey" = s\."deviceKey" AND v\."ultimaViejaAt" >= s\."ultimaCapazPagadosAt"\)/,
+    )
+    // Fix ronda 1: la versión es del APARATO. El último CAPAZ de ese aparato, de CUALQUIER persona, debe traer pagados: otra persona que
+    // consultó después como CAPAZ sin la cabecera (su marca de pagados vacía o por detrás de su capaz) invalida a las demás del aparato.
+    expect(sql).toMatch(
+      /AND NOT EXISTS \(SELECT 1 FROM "OnlineOrderingCajaSignal" c WHERE c\."venueId" = s\."venueId" AND c\."deviceKey" = s\."deviceKey" AND c\."ultimaCapazAt" > s\."ultimaCapazPagadosAt" AND \(c\."ultimaCapazPagadosAt" IS NULL OR c\."ultimaCapazPagadosAt" < c\."ultimaCapazAt"\)\)/,
+    )
+    expect(sql).not.toMatch(/LIMIT/)
+    expect(q.values[0]).toBe('v1')
+    // La ventana es la misma de la caja capaz de la fase 1 (7 días): el límite es «ahora − 7 días».
+    expect(q.values).toContainEqual(new Date(AHORA.getTime() - AL_LLEGAR_SENAL_VENTANA_MS))
   })
 })
 

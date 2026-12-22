@@ -21,6 +21,12 @@ export interface OnlineOrderingConfig {
   prepareOnArrival: boolean
   /** Shake al salir de clase: piezas que la barra acepta, entre todas las clientas, para clases que terminan en los mismos 15 min (1–100). */
   bebidasPorSalida: number
+  /**
+   * Tarjeta con la caja apagada (hz:be9ff982:D1): en «Nadie» con «pedir con la caja apagada», la clienta paga con tarjeta al pedir. Su propio
+   * interruptor, apagado de fábrica. Sólo se PRENDE con las cuatro condiciones (`CARD_AL_LLEGAR_REQUIRES`); apagar «al llegar» después la deja
+   * guardada y sólo deja de ofrecerse.
+   */
+  cardAlLlegar: boolean
 }
 
 export type OnlineOrderingSettingsPatch = Partial<OnlineOrderingConfig>
