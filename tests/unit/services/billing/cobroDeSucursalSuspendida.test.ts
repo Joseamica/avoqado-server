@@ -11,7 +11,10 @@ const enStripe = new Map<string, any>()
 const mockUpdate = jest.fn(async (id: string, p: any) => {
   const s = enStripe.get(id)
   const metadata = { ...s.metadata }
-  for (const [k, v] of Object.entries(p.metadata ?? {})) v === '' ? delete metadata[k] : (metadata[k] = v)
+  for (const [k, v] of Object.entries(p.metadata ?? {})) {
+    if (v === '') delete metadata[k]
+    else metadata[k] = v
+  }
   enStripe.set(id, {
     ...s,
     ...p,
