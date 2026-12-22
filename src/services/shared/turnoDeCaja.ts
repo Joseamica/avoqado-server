@@ -14,7 +14,7 @@ import { adoptarAntesDeFirmar, adoptarLoDeAntesDeAbrir } from './cashDrawerPosti
 import { olvidarCajasAbiertas } from './cajasAbiertasEnMemoria'
 import { subirVersionDeCajas } from './versionDeCajas'
 import { DEL_CORTE, eventosDelCorte } from './eventosDelCorte'
-import { aparatoDeLaPeticion } from '../../utils/aparatoDelPos'
+import { TIPOS_POS } from './cajaPorDefecto'
 import { guardarFotoDelDesglose } from './desgloseAlFirmar'
 
 /** La caja de siempre (`cashRegisterId = null`). */
@@ -587,48 +587,52 @@ async function nombreDeQuienCierra(
 
 /**
  * Varias cajas (hz:de3ca3e4:D1, I1 de la revisión de la Task 10): la ficha «Ninguna» se decide al dar de alta el aparato, cuando la
- * sucursal quizá aún no abre caja. Si después ESE POS abre la principal, usa caja: su ficha pasa a la principal, en la misma
- * transacción de la apertura (si la apertura falla, no cambia nada). Sólo una app vieja llega aquí con ficha «Ninguna» (la nueva no
- * tiene «Abrir caja»). Pero desde la Task 11 el DUEÑO también puede ELEGIR «Ninguna» para una app vieja (`setCajaDelAparato`, aplica
- * cuando actualice): esa no se toca. Se distingue por el último `TERMINAL_CASH_REGISTER_CHANGED` del aparato: si lo escribió el
- * escritor único (`motivo: 'ELEGIDA'`) y lo dejó en «Ninguna», la ficha se queda (I1 de la revisión de la Task 11). El CAS lo vuelve
- * idempotente: un reintento o una apertura ligada ya no encuentra la ficha en «Ninguna» y no escribe otro renglón. La caché de cajas
- * abiertas se olvida tras el commit.
+ * sucursal quizá aún no abre caja. En cuanto la sucursal abre la principal, usa caja, y la regla es por SUCURSAL (D-M18): TODOS sus
+ * POS que nacieron en «Ninguna» pasan a la principal, no sólo el que la abrió (hz:fb02e3e1:D2: con la caja abierta desde uno, el
+ * efectivo de los demás quedaba «Sin caja» y al corte le sobraba). Va en la transacción de la apertura: si falla, no cambia nada.
+ * La «Ninguna» que ELIGIÓ el DUEÑO no se toca: es la del último `TERMINAL_CASH_REGISTER_CHANGED` con `motivo: 'ELEGIDA'` (I1 de la
+ * revisión de la Task 11). Las filas se bloquean ANTES de leer ese registro: una elección simultánea se ve o espera. Un reintento o
+ * una apertura ligada ya no encuentra fichas en «Ninguna» y no escribe nada. La caché de cajas abiertas se olvida tras el commit.
  */
-async function fichaALaPrincipalAlAbrir(tx: Prisma.TransactionClient, venueId: string, staffId: string): Promise<void> {
-  const deviceUid = aparatoDeLaPeticion()
-  if (!deviceUid) return
-  const ficha = await tx.terminal.findFirst({
-    where: { venueId, deviceUid, sinCaja: true, cashRegisterId: null },
-    select: { id: true, name: true },
-  })
-  if (!ficha) return
-  const ultimo = await tx.activityLog.findFirst({
-    where: { venueId, entity: 'Terminal', entityId: ficha.id, action: 'TERMINAL_CASH_REGISTER_CHANGED' },
+async function fichasALaPrincipalAlAbrir(tx: Prisma.TransactionClient, venueId: string, staffId: string): Promise<void> {
+  const fichas = await tx.$queryRaw<Array<{ id: string; name: string }>>(
+    Prisma.sql`SELECT id, name FROM "Terminal"
+                WHERE "venueId" = ${venueId} AND "sinCaja" AND "cashRegisterId" IS NULL
+                  AND type::text IN (${Prisma.join([...TIPOS_POS])})
+                ORDER BY id FOR UPDATE`,
+  )
+  if (!fichas?.length) return
+  const ultimos = await tx.activityLog.findMany({
+    where: { venueId, entity: 'Terminal', entityId: { in: fichas.map(f => f.id) }, action: 'TERMINAL_CASH_REGISTER_CHANGED' },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    select: { data: true },
+    distinct: ['entityId'],
+    select: { entityId: true, data: true },
   })
-  const dato = ultimo?.data as { motivo?: unknown; despues?: { sinCaja?: unknown } } | null | undefined
-  if (dato?.motivo === 'ELEGIDA' && dato.despues?.sinCaja === true) return // el DUEÑO la eligió: no se deshace
-  const { count } = await tx.terminal.updateMany({
-    where: { id: ficha.id, venueId, sinCaja: true, cashRegisterId: null },
-    data: { cashRegisterId: null, sinCaja: false },
-  })
-  if (count !== 1) return
-  await tx.activityLog.create({
-    data: {
+  const elegidas = new Set(
+    ultimos
+      .filter(u => {
+        const dato = u.data as { motivo?: unknown; despues?: { sinCaja?: unknown } } | null
+        return dato?.motivo === 'ELEGIDA' && dato.despues?.sinCaja === true
+      })
+      .map(u => u.entityId),
+  )
+  const pasan = fichas.filter(f => !elegidas.has(f.id))
+  if (pasan.length === 0) return
+  await tx.terminal.updateMany({ where: { id: { in: pasan.map(f => f.id) }, venueId }, data: { cashRegisterId: null, sinCaja: false } })
+  await tx.activityLog.createMany({
+    data: pasan.map(f => ({
       staffId,
       venueId,
       action: 'TERMINAL_CASH_REGISTER_CHANGED',
       entity: 'Terminal',
-      entityId: ficha.id,
+      entityId: f.id,
       data: {
         motivo: 'ABRIO_LA_CAJA_PRINCIPAL',
-        aparato: ficha.name,
+        aparato: f.name,
         antes: { cashRegisterId: null, sinCaja: true },
         despues: { cashRegisterId: null, sinCaja: false },
       },
-    },
+    })),
   })
 }
 
@@ -739,8 +743,8 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
     // Orden global: advisory del venue → fila Shift → gaveta. Quien cierra o recupera un Shift
     // usa la misma autoridad; nadie puede observar ausencia y crear mientras otro queda CLOSING.
     await lockShiftLifecycleForVenue(tx, venueId)
-    // La TPV siempre va en la principal: sólo el POS (por su `deviceUid`) puede tener ficha «Ninguna».
-    if (caja.tipo === 'PRINCIPAL' && !tpvOperation) await fichaALaPrincipalAlAbrir(tx, venueId, staffId)
+    // La sucursal ya usa caja, la abra quien la abra (POS, TPV o panel): sus POS que nacieron en «Ninguna» pasan a la principal.
+    if (caja.tipo === 'PRINCIPAL') await fichasALaPrincipalAlAbrir(tx, venueId, staffId)
 
     if (tpvOperation) {
       const previous = await tx.tpvShiftOperation.findFirst({ where: { id: tpvOperation.operationId, venueId } })
@@ -961,10 +965,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
         } else {
           // Prácticamente inalcanzable (el `where` del CAS sólo fija id, venue, estado y endTime),
           // pero si pasa el mensaje dice la verdad: no se pudo cerrar, vuelve a intentar.
-          throw new ConflictError(
-            'No se pudo cerrar la caja del día anterior; vuelve a intentar en unos segundos.',
-            'SHIFT_HANDOVER_RETRY',
-          )
+          throw new ConflictError('No se pudo cerrar la caja del día anterior; vuelve a intentar en unos segundos.', 'SHIFT_HANDOVER_RETRY')
         }
       }
     }

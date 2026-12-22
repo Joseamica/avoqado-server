@@ -415,6 +415,50 @@ describe('varias cajas · arranque: abrir caja con una app vieja pasa la ficha �
     expect(await fichaDe(delAlta.id)).toEqual({ cashRegisterId: null, sinCaja: false })
   })
 
+  it('abrir la principal desde UN aparato pasa también a los demás POS que nacieron en «Ninguna»; no toca al que eligió el DUEÑO, a Barra ni a otra sucursal (hz:fb02e3e1:D2)', async () => {
+    const s = await conEquipo(await sucursal([], { conBarra: true }))
+    const otra = await sucursal([])
+    const uid = () => `uid-${randomUUID().slice(0, 8)}`
+    const uAbre = uid()
+    const abre = await s.aparato('POS_ANDROID', { deviceUid: uAbre }) // ya en la principal: la regla no depende de SU ficha
+    const hermano = await s.aparato('POS_ANDROID', { sinCaja: true, deviceUid: uid() })
+    const escritorio = await s.aparato('POS_DESKTOP', { sinCaja: true, deviceUid: uid() })
+    const elegida = await s.aparato('POS_ANDROID', { deviceUid: uid() })
+    const enBarra = await s.aparato('POS_ANDROID', { cashRegisterId: s.barraId, deviceUid: uid() })
+    const ajeno = await otra.aparato('POS_ANDROID', { sinCaja: true, deviceUid: uid() })
+    await setCajaDelAparato({
+      venueId: s.venueId,
+      terminalId: elegida.id,
+      destino: 'NINGUNA',
+      actor: { staffId: s.staffId, source: 'DASHBOARD' },
+    })
+
+    await abrirDesde(s.venueId, s.staffId, uAbre, randomUUID())
+
+    for (const t of [abre, hermano, escritorio]) expect(await fichaDe(t.id)).toEqual({ cashRegisterId: null, sinCaja: false })
+    expect(await fichaDe(elegida.id)).toEqual({ cashRegisterId: null, sinCaja: true })
+    expect(await fichaDe(enBarra.id)).toEqual({ cashRegisterId: s.barraId, sinCaja: false })
+    expect(await fichaDe(ajeno.id)).toEqual({ cashRegisterId: null, sinCaja: true })
+    expect((await logsDe(hermano.id)).map(l => l.data)).toEqual([expect.objectContaining({ motivo: 'ABRIO_LA_CAJA_PRINCIPAL' })])
+
+    await abrirDesde(s.venueId, s.staffId, uAbre, randomUUID()) // ligada: no repite nada
+    expect(await logsDe(hermano.id)).toHaveLength(1)
+    expect(await logsDe(abre.id)).toHaveLength(0)
+  })
+
+  it('abrir sin aparato POS conocido (la terminal, el panel) también pasa a los POS que nacieron en «Ninguna»', async () => {
+    const s = await conEquipo(await sucursal([]))
+    const pos = await s.aparato('POS_ANDROID', { sinCaja: true, deviceUid: `uid-${randomUUID().slice(0, 8)}` })
+    await openSession({
+      venueId: s.venueId,
+      staffId: s.staffId,
+      staffName: 'Caja Arranque',
+      startingAmount: 300,
+      localId: randomUUID(),
+    } as any)
+    expect(await fichaDe(pos.id)).toEqual({ cashRegisterId: null, sinCaja: false })
+  })
+
   it('un aparato ya en la principal, o en «Barra» (abriendo la principal o Barra), no cambia su ficha', async () => {
     const s = await conEquipo(await sucursal([], { conBarra: true }))
     const [uP, uB] = [`uid-${randomUUID().slice(0, 8)}`, `uid-${randomUUID().slice(0, 8)}`]
