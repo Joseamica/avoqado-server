@@ -7,7 +7,7 @@ import { GRACIA_DIAS } from '@/services/planesLibres/planQueManda'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { casoDeDevolucionFallida } from '@/services/moneyCases/facturaPagadaSinEntregar'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO as options } from '@/services/stripe.service'
-import { operacionSinNadaEnStripe, recordedStripeWrite } from './hybridProvider'
+import { bajaAMedias, operacionSinNadaEnStripe, recordedStripeWrite } from './hybridProvider'
 import { cerrarCompraVencidaDeApunte, provisionHybridPurchase } from './hybridProvision.service'
 import { reconcileHybridInvoice } from './hybridDelivery.service'
 import { cicloDeLaFactura } from './cicloDeLaFactura'
@@ -198,15 +198,7 @@ export async function reconcileHybridPurchase(venueId: string, purchaseId: strin
   }
   let invoiceId = purchase.initialInvoiceId!
   if (purchase.status === 'COMPLETED' && purchase.stripeSubscriptionId) {
-    const unfinished = await prisma.hybridBillingOperation.findFirst({
-      where: {
-        purchaseId,
-        resultHash: null,
-        OR: [{ step: { startsWith: 'SCHEDULE_CONFIGURE:' } }, { step: { startsWith: 'SCHEDULE_CANCEL_CREATE:' } }],
-      },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      select: { step: true },
-    })
+    const unfinished = await bajaAMedias(prisma, purchaseId)
     if (unfinished) {
       const [, contractId, revision] = unfinished.step.split(':')
       const { cancelHybridContract } = await import('./hybridManagement.service')

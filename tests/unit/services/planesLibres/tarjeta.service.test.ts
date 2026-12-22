@@ -12,6 +12,7 @@ jest.mock('@/services/billing/planesLibresListos', () => ({
   },
 }))
 const mockFin = jest.fn()
+let mockFuente = 'LOCAL'
 const mockCubre = jest.fn()
 /** `loQueVence(...).fin`, el día en que el cobro al vencer cobra; sin otro valor, el mismo que `finDeCobertura`. */
 const mockVence = jest.fn()
@@ -25,7 +26,7 @@ jest.mock('@/services/planesLibres/planQueManda', () => ({
   finDeCobertura: (...a: unknown[]) => mockFin(...a),
   loQueVence: async (...a: unknown[]) => ({ alFin: await mockCubre(...a), fin: await mockVence(...a) }),
   estadoDelPlan: async (...a: unknown[]) => ({
-    manda: { finDeCobertura: await mockFin(...a) },
+    manda: { finDeCobertura: await mockFin(...a), fuente: mockFuente },
     alFin: await mockCubre(...a),
     fin: await mockVence(...a),
     obligacion: (await mockObligacion(...a)) ?? null,
@@ -156,6 +157,7 @@ beforeEach(() => {
     doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
   })
   mockListos = true
+  mockFuente = 'LOCAL'
   venue = { id: VENUE, revisionDeTarjeta: 4, timezone: 'America/Mexico_City' }
   apuntes = []
   let n = 0
@@ -429,6 +431,38 @@ describe('E4 · lo que se niega antes de abrir la ventana', () => {
     })
     expect(venue.revisionDeTarjeta).toBe(4)
     expect(s.crearSetupIntent).not.toHaveBeenCalled()
+  })
+
+  // B4 P6: quien trae un plan de hoy (cortesía o pagado) no lo tiene «sin cubrir»: sigue, y esta tarjeta no le sirve de nada.
+  it.each([
+    ['se le acabó un plan nuevo: el texto de siempre', 'LOCAL', null, 'Tu plan ya no está cubierto. Págalo desde Tu plan: se cobra hoy.'],
+    [
+      'trae un plan de hoy',
+      'CLASICO',
+      null,
+      'Tu plan de hoy sigue y esta tarjeta no le hace falta. Si quieres otro plan, escríbenos y hacemos el cambio contigo; no se cobró nada.',
+    ],
+    [
+      'trae un plan de hoy y se le acabó uno nuevo',
+      'CLASICO',
+      new Date(AHORA.getTime() - 60_000),
+      'Tu plan de hoy sigue y esta tarjeta no le hace falta. Si quieres otro plan, escríbenos y hacemos el cambio contigo; no se cobró nada.',
+    ],
+  ])('(B4 P6) %s', async (_caso, fuente, fin, message) => {
+    mockFuente = fuente
+    mockFin.mockResolvedValue(fin)
+    await expect(prepararTarjeta(VENUE, 'staff_1', { planId: 'PRO', intervalo: 'MONTHLY' })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'SIN_COBERTURA',
+      message,
+    })
+    expect(venue.revisionDeTarjeta).toBe(4)
+    expect(s.crearSetupIntent).not.toHaveBeenCalled()
+  })
+
+  it('(B4 P6) con un plan de hoy encima del suyo, que sigue cubierto: la tarjeta se guarda para el suyo, como siempre', async () => {
+    mockFuente = 'CLASICO'
+    await expect(prepararTarjeta(VENUE, 'staff_1', { planId: 'PRO', intervalo: 'MONTHLY' })).resolves.toMatchObject({ importeCents: 58000 })
   })
 
   it('el SetupIntent de otro negocio o de otro uso no se aplica por la ruta', async () => {

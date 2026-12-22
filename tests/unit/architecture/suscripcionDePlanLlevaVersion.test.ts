@@ -34,6 +34,8 @@ const NO_SON_DE_PLAN: Record<string, string> = {
   'src/services/launchCampaigns/hybridProvision.service.ts':
     'contrato híbrido: su entrada es la versión que regía al crear el contrato (Task 10), sin fila de plan ligada a Stripe',
   'src/services/launchCampaigns/hybridSchedule.ts': 'calendario de un contrato híbrido (misma razón)',
+  'src/services/launchCampaigns/hybridDelivery.service.ts#heredarTarjeta':
+    'sólo pone la tarjeta con que se cobra un contrato híbrido; no cambia el precio',
   'src/services/launchCampaigns/hybridManagement.service.ts': 'calendario y motivo de baja de un contrato híbrido (misma razón)',
 }
 

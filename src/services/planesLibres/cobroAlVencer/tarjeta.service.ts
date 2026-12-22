@@ -83,7 +83,14 @@ const cobrandoTuPlan = () => new ConflictError('Estamos cobrando tu plan: espera
 /** P2 (planes libres): el MCP lo compara para no registrar como programada una baja que no se hizo. */
 export const YA_SE_HABIA_COBRADO =
   'Tu tarjeta ya se había cobrado y tu plan sigue. Si no quieres que se renueve, toca «Quitar tarjeta» otra vez'
-const sinCobertura = () => new ConflictError('Tu plan ya no está cubierto. Págalo desde Tu plan: se cobra hoy.', 'SIN_COBERTURA')
+/** B4 P6: con un plan de hoy (`CLASICO`) no se le acabó nada: el suyo sigue, y esta tarjeta sólo sirve para un plan nuevo. */
+const sinCobertura = (fuente: PlanQueManda['fuente']) =>
+  new ConflictError(
+    fuente === 'CLASICO'
+      ? 'Tu plan de hoy sigue y esta tarjeta no le hace falta. Si quieres otro plan, escríbenos y hacemos el cambio contigo; no se cobró nada.'
+      : 'Tu plan ya no está cubierto. Págalo desde Tu plan: se cobra hoy.',
+    'SIN_COBERTURA',
+  )
 const cambioSeCobraHoy = (planId: string) =>
   new ConflictError('Cambiar a otro plan se cobra hoy. Cámbialo desde Tu plan: se cobra hoy.', 'CAMBIO_SE_COBRA_HOY', { planId })
 const otroIntervalo = () =>
@@ -156,7 +163,7 @@ export async function prepararTarjeta(
   const { manda, alFin, obligacion } = await estadoDelPlan(venueId, ahora)
   const fin = manda.finDeCobertura
   const cubre = fin && fin > ahora ? alFin : null
-  if (!cubre) throw sinCobertura()
+  if (!cubre) throw sinCobertura(manda.fuente)
   // Ola E r4 (b1e r2 #4): «Cambiar tarjeta» conserva lo que ella autorizó en su apunte (plan, publicación, versión, intervalo e
   // importe), aunque una cortesía de otro plan termine la cobertura; el SetupIntent lleva el apunte y su revisión para confirmarlo.
   const apunte = obligacion?.tipo === 'APUNTE' && obligacion.estado === 'AL_DIA' ? obligacion.apunte : undefined

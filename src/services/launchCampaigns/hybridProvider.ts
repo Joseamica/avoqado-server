@@ -113,6 +113,18 @@ export async function anotarObservada(
     logger.warn('Compra híbrida: la operación observada ya tiene otra solicitud guardada; no se toca', { purchaseId, step, providerId })
 }
 
+/** Una baja («Quitar tarjeta») que Avoqado empezó en Stripe y no terminó. Su paso dice su contrato y su revisión: con eso se retoma. */
+export const bajaAMedias = (db: Prisma.TransactionClient, purchaseId: string) =>
+  db.hybridBillingOperation.findFirst({
+    where: {
+      purchaseId,
+      resultHash: null,
+      OR: [{ step: { startsWith: 'SCHEDULE_CONFIGURE:' } }, { step: { startsWith: 'SCHEDULE_CANCEL_CREATE:' } }],
+    },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: { step: true },
+  })
+
 /**
  * Stripe guarda una llave de idempotencia al menos 24 h. `recordedStripeWrite` sólo escribe con ella las primeras 23 h, y quien
  * llama vuelve a mirar `limite` justo antes del POST (Codex r1 #1: la revisión previa puede tardar). La hora de más cubre la

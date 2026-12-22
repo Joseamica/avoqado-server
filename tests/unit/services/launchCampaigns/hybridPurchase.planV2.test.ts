@@ -66,6 +66,7 @@ import { Prisma } from '@prisma/client'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { acceptHybridQuote, createHybridQuote } from '@/services/launchCampaigns/hybridPurchase.service'
 import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
+import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
 import { cotizarPlan, quienSeQuedaAlComprar } from '@/services/planesLibres/compraDePlan.service'
 import { definicionV2DePrueba, punteroA } from '@tests/__helpers__/planOfferFixtures'
 
@@ -215,6 +216,7 @@ beforeEach(() => {
   prismaMock.cobroAlVencer.findFirst.mockReset().mockResolvedValue(null)
   prismaMock.hybridCampaign.count.mockResolvedValue(0)
   prismaMock.venueFeature.findMany.mockResolvedValue([])
+  prismaMock.venueFeature.findFirst.mockReset().mockResolvedValue(null)
   prismaMock.capabilityGrant.findMany.mockResolvedValue([])
   prismaMock.hybridContract.findMany.mockResolvedValue([])
   prismaMock.hybridContract.findFirst.mockResolvedValue(null)
@@ -249,6 +251,36 @@ function bajoLaRegla(entre: () => void = () => undefined) {
 const aceptar = (purchase: { quoteHash: string }, opciones?: Parameters<typeof acceptHybridQuote>[4], clientKey = 'clave-intento-1') =>
   acceptHybridQuote('venue', 'staff', 'quote', { quoteHash: purchase.quoteHash, clientKey }, opciones)
 const lineaCotizada = (quote: any) => quote.quote.lines[0].publicationId
+/** B4 P6: `sub_h`, una suscripción viva de Básico, con lo que la compra le acredita por lo que no usó. */
+function pagaBasico(credito = '200') {
+  mockManda.mockResolvedValue({
+    ...NINGUNO,
+    fuente: 'HIBRIDO',
+    tipo: 'SUSCRIPCION',
+    contratoId: 'hc_1',
+    planId: 'BASICO_2',
+    planName: 'Básico',
+    rango: 1,
+  })
+  prismaMock.hybridContract.findFirst.mockImplementation(async ({ where }: any) =>
+    where.id === 'hc_1' && where.venueId === 'venue' ? { stripeSubscriptionId: 'sub_h' } : null,
+  )
+  inventory.mockResolvedValue({
+    vivas: [{ subscriptionId: 'sub_h', proyecciones: [{ tipo: 'PLAN', tier: null, planId: 'BASICO_2', featureCodes: PORPLAN.BASICO_2 }] }],
+    detalle: {
+      sub_h: {
+        status: 'active',
+        customerId: 'cus_test',
+        variosItems: false,
+        pausaDeCobranza: false,
+        metodoDeCobro: 'charge_automatically',
+        terminaEn: null,
+      },
+    },
+    conCambiosProgramados: [],
+  })
+  creditSource.mockResolvedValue({ sourceSubscriptionId: 'sub_h', sourceInvoiceId: 'in_1', amount: new Prisma.Decimal(credito) })
+}
 
 describe('B2-S2 · quién se queda al comprar un plan v2 (Codex d3 plan r2 H8)', () => {
   it('la titular de BASICO_2 v3 ve el tope de SU publicación (3), no el de la vigente (5); un plan sin tope no pide elegir', async () => {
@@ -315,6 +347,12 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
     expect(quote.quote).toMatchObject({ replaces: [], credit: '0.00', dueNow: '1158.84' })
     expect(creditSource).not.toHaveBeenCalled()
     expect(quote.aviso).toBe('Pro empieza hoy y se cobra hoy: $1,158.84. Tu prueba de Básico termina')
+  })
+
+  it('en los 3 días de su prueba, el mismo plan: sin ese aviso (no lo deja, sigue con él)', async () => {
+    mandaLocal('PRUEBA', 'PRO', 'Pro', 5)
+    vivos([])
+    expect(await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })).not.toHaveProperty('aviso')
   })
 
   // E2 (fallo del revisor, nota para E9): con una cortesía de un plan mayor, la dueña paga hoy el menor y la cortesía sigue mandando.
@@ -666,6 +704,173 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
       code: 'PLAN_GRATIS',
     })
     expect(prismaMock.hybridPurchase.create).not.toHaveBeenCalled()
+  })
+})
+
+describe('B4 P6 · lo que Stripe no cobra hoy y el choque de dos planes', () => {
+  const aPro = () => cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })
+
+  // Medido en Stripe de prueba: una factura de menos de $10 nace pagada, sin cargo, y lo que faltó se suma al siguiente cobro.
+  it.each([
+    ['1158.83', '0.01'],
+    ['1148.85', '9.99'],
+  ])('Pro ($1,158.84) con $%s de crédito: faltan $%s; hoy no se cobra nada y se suma al siguiente', async (credito, falta) => {
+    pagaBasico(credito)
+    const quote = await aPro()
+    expect(quote.quote).toMatchObject({ credit: credito, dueNow: '0.00', creditBalanceAfter: '0.00', seSumaAlSiguiente: falta })
+    // Va en el hash, y la aceptación, que vuelve a calcular todo, lo encuentra igual.
+    const purchase = await laCotizada()
+    expect(purchase.quoteHash).toBe(hybridHash(purchase.quote))
+    bajoLaRegla()
+    await expect(aceptar(purchase)).resolves.toMatchObject({ status: 'ACCEPTED' })
+  })
+
+  it.each([
+    ['1148.84', '10.00', '0.00'],
+    ['1158.84', '0.00', '0.00'],
+    ['200', '958.84', '0.00'],
+    ['5000', '0.00', '3841.16'],
+  ])('con $%s de crédito se cobran $%s y quedan $%s a favor: ni un campo de más (el hash de siempre)', async (credito, hoy, aFavor) => {
+    pagaBasico(credito)
+    const quote = await aPro()
+    expect(quote.quote).toMatchObject({ dueNow: hoy, creditBalanceAfter: aFavor })
+    expect(quote.quote).not.toHaveProperty('seSumaAlSiguiente')
+  })
+
+  it('dos planes a la vez, comprando uno por su id: se explica en llano (el código no cambia)', async () => {
+    pagaBasico()
+    // Lo que manda ya no trae contrato, y su Básico sigue cobrándose en Stripe.
+    mockManda.mockResolvedValue(NINGUNO)
+    await expect(aPro()).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'OBLIGACIONES_INCOMPATIBLES',
+      message: 'Tu negocio ya tiene un cobro automático que choca con este plan. Escríbenos y hacemos el cambio contigo; no se cobró nada.',
+    })
+    expect(prismaMock.hybridPurchase.create).not.toHaveBeenCalled()
+  })
+})
+
+describe('B4 P6 · lo mismo que ya paga no se compra otra vez', () => {
+  /** Lo que paga con tarjeta: Pro cada mes (`sub_h`), salvo que la prueba diga otra cosa. */
+  const paga = (cambio: Record<string, unknown> = {}) => {
+    pagaBasico()
+    mockObligacion.mockResolvedValue({
+      tipo: 'SUSCRIPCION',
+      id: 'hc_1',
+      planId: 'PRO',
+      intervalo: 'MONTHLY',
+      estado: 'AL_DIA',
+      stripeSubscriptionId: 'sub_h',
+      ...cambio,
+    })
+  }
+  const premiumDeHoy = {
+    ...NINGUNO,
+    fuente: 'CLASICO',
+    planId: 'PREMIUM',
+    planName: 'Premium',
+    rango: 3,
+    baseTier: 'PREMIUM',
+  }
+
+  it.each([
+    ['es lo que manda', undefined],
+    ['tiene una cortesía Premium de hoy encima', premiumDeHoy],
+  ])('%s: 409 PLAN_YA_CONTRATADO con el nombre de su plan, sin cotizar', async (_caso, manda) => {
+    paga()
+    if (manda) mockManda.mockResolvedValue(manda)
+    inventory.mockClear()
+    await expect(cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PLAN_YA_CONTRATADO',
+      message: 'Ya pagas Pro con tu tarjeta y se renueva solo. Míralo en «Tu plan».',
+    })
+    expect(inventory).not.toHaveBeenCalled()
+    expect(prismaMock.hybridPurchase.create).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['en 12 meses', 'YEARLY' as const, {}],
+    ['otro plan', 'MONTHLY' as const, { planId: 'BASICO_2' }],
+    ['su renovación no pasó', 'MONTHLY' as const, { estado: 'FALLO' }],
+    ['lo que paga es otra suscripción', 'MONTHLY' as const, { stripeSubscriptionId: 'sub_otra' }],
+  ])('%s: se cotiza, reemplazando la suya', async (_caso, intervalo, cambio) => {
+    paga(cambio)
+    expect((await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo })).quote).toMatchObject({ replaces: ['sub_h'] })
+  })
+
+  it('Stripe ya la canceló: se cotiza sin reemplazar nada', async () => {
+    paga()
+    subsRetrieve.mockResolvedValue({ id: 'sub_h', status: 'canceled' })
+    inventory.mockResolvedValue(sinObligaciones)
+    expect((await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })).quote).toMatchObject({ replaces: [] })
+  })
+
+  // Con la tarjeta quitada ya no hay obligación, y con una cortesía encima tampoco manda ella: sigue viva en Stripe hasta su último día.
+  it('con la baja ya programada también compra: su contrato sin terminar se reemplaza, con crédito', async () => {
+    pagaBasico()
+    mockManda.mockResolvedValue(premiumDeHoy)
+    prismaMock.hybridContract.findFirst.mockImplementation(async ({ where, orderBy }: any) =>
+      where.venueId === 'venue' && where.planId?.not === null && where.endedAt === null && orderBy?.id === 'desc'
+        ? { stripeSubscriptionId: 'sub_h' }
+        : null,
+    )
+    expect((await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })).quote).toMatchObject({
+      replaces: ['sub_h'],
+      credit: '200.00',
+      dueNow: '958.84',
+    })
+  })
+})
+
+describe('B4 P6 · lo que se le dice antes de confirmar', () => {
+  const aPro = async () => (await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })).aviso
+  /** El plan de hoy (sin contrato nuevo) que manda encima, con el último día de su fila. */
+  const deHoy = (tier: 'PREMIUM' | 'PRO', endDate: Date | null = null) => {
+    mockManda.mockResolvedValue({
+      ...NINGUNO,
+      fuente: 'CLASICO',
+      planId: tier,
+      planName: tier === 'PREMIUM' ? 'Premium' : 'Pro',
+      rango: tier === 'PREMIUM' ? 3 : 2,
+      baseTier: tier,
+    })
+    prismaMock.venueFeature.findFirst.mockImplementation((async ({ where }: any) =>
+      where.venueId === 'venue' && where.feature.code === `PLAN_${tier}` && where.active && where.suspendedAt === null
+        ? { endDate }
+        : null) as never)
+  }
+  const SUYO = 'Tu Premium de hoy sigue hasta el 4-ene; Pro se cobra hoy'
+  const A_FAVOR = 'Te quedan $3,841.16 a favor: se descuentan de tus siguientes cobros'
+  const EL_CENTAVO = 'Los $0.01 que faltan se suman a tu siguiente cobro'
+  const cuatroDeEnero = new Date('2027-01-05T05:59:00.000Z')
+
+  it('una cortesía o una prueba de hoy de un plan mayor sigue: con su último día en la hora del negocio, o sin fecha si no lo tiene', async () => {
+    deHoy('PREMIUM', cuatroDeEnero)
+    expect(await aPro()).toBe(SUYO)
+    deHoy('PREMIUM')
+    expect(await aPro()).toBe('Tu Premium de hoy sigue; Pro se cobra hoy')
+    // Uno que no es mayor no lleva aviso: el plan nuevo manda desde hoy.
+    deHoy('PRO', cuatroDeEnero)
+    expect(await aPro()).toBeUndefined()
+  })
+
+  it('el saldo que le queda a favor, y lo que falta y se suma al siguiente cobro', async () => {
+    pagaBasico('5000')
+    expect(await aPro()).toBe(A_FAVOR)
+    pagaBasico('1158.83')
+    expect(await aPro()).toBe(EL_CENTAVO)
+  })
+
+  it('si tocan dos, van los dos', async () => {
+    pagaBasico('5000')
+    mockObligacion.mockResolvedValue({ tipo: 'SUSCRIPCION', id: 'hc_1', planId: 'BASICO_2', stripeSubscriptionId: 'sub_h' })
+    deHoy('PREMIUM', cuatroDeEnero)
+    expect(await aPro()).toBe(`${SUYO}. ${A_FAVOR}`)
+    // Con una prueba, el de siempre primero.
+    pagaBasico('1158.83')
+    mandaLocal('PRUEBA', 'BASICO_2', 'Básico', 5)
+    expect(await aPro()).toBe(`Pro empieza hoy y se cobra hoy: $0.00. Tu prueba de Básico termina. ${EL_CENTAVO}`)
   })
 })
 

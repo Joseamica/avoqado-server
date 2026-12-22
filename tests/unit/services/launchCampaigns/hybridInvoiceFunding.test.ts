@@ -48,6 +48,34 @@ describe('confirmed invoice funding in pesos', () => {
     ).toThrow()
     expect(() => invoiceFunding(invoice as any, [{ ...payment, amount_paid: 9000 } as any], [], '0')).toThrow()
   })
+  // B4 P6, medido en Stripe de prueba: lo que falta por menos de $10 no se cobra; la factura queda pagada y se suma al siguiente cobro.
+  describe('lo que Stripe pasó al siguiente cobro', () => {
+    const cobro = (amount: number) => ({ ...payment, amount_paid: amount, payment: { type: 'charge', charge: { ...charge, amount } } })
+    const renovacion = { ...invoice, total: 57884, starting_balance: -57500, ending_balance: 384 }
+
+    it('cuenta como cubierto: una renovación con $575.00 a favor y una compra a la que su crédito le deja $0.01', () => {
+      expect(invoiceFunding(renovacion as any, [], [], '0')).toEqual({ funded: '578.84', refunded: '0.00' })
+      expect(invoiceFunding({ ...invoice, total: 1, ending_balance: 1 } as any, [], [], '578.83')).toEqual({
+        funded: '578.84',
+        refunded: '0.00',
+      })
+    })
+
+    it('al mes siguiente se cobra junto (58268) y ese mes cubre lo suyo, no más', () => {
+      const siguiente = { ...invoice, total: 57884, starting_balance: 384, ending_balance: 0 }
+      expect(invoiceFunding(siguiente as any, [cobro(58268) as any], [], '0')).toMatchObject({ funded: '578.84' })
+      // Lo que ya debía no cuenta otra vez: aquí sólo se pasaron $0.01.
+      const otra = { ...invoice, total: 1, starting_balance: 384, ending_balance: 385 }
+      expect(invoiceFunding(otra as any, [], [], '578.83')).toMatchObject({ funded: '578.84' })
+      expect(invoiceFunding({ ...otra, total: 384, ending_balance: 385 } as any, [], [], '0')).toMatchObject({ funded: '0.01' })
+    })
+
+    it('con $10.00 o más de faltante sigue sin cubrirse', () => {
+      const conFaltante = (centavos: number) => ({ ...renovacion, starting_balance: centavos - 57884, ending_balance: centavos })
+      expect(invoiceFunding(conFaltante(999) as any, [], [], '0')).toMatchObject({ funded: '578.84' })
+      expect(invoiceFunding(conFaltante(1000) as any, [], [], '0')).toMatchObject({ funded: '568.84' })
+    })
+  })
   it('gives no credit for an unpaid invoice and rejects currency mismatch', () => {
     expect(invoiceFunding({ ...invoice, status: 'open' } as any, [payment as any], [], '0')).toMatchObject({ funded: '0.00' })
     expect(() => invoiceFunding({ ...invoice, currency: 'usd' } as any, [payment as any], [], '0')).toThrow()

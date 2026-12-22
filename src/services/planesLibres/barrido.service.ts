@@ -33,7 +33,7 @@ import { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
-import { recordedStripeWrite } from '@/services/launchCampaigns/hybridProvider'
+import { recordedStripeWrite, suscripcionesDelIntento } from '@/services/launchCampaigns/hybridProvider'
 import { cerrarCompraDeApunte, cerrarFacturasSinPagar } from '@/services/launchCampaigns/hybridProvision.service'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { casoDeFacturaSinEntregar, CATEGORIA_FACTURA_SIN_ENTREGAR, llaveDeLaFactura } from '@/services/moneyCases/facturaPagadaSinEntregar'
@@ -378,7 +378,14 @@ async function abrirCasoDeFacturaSinEntregar(venueId: string, h: SuscripcionDelC
 export async function abrirCasoDeCompraPagadaSinEntregar(venueId: string, purchaseId: string, problema: string): Promise<void> {
   const compra = await prisma.hybridPurchase.findUnique({
     where: { id: purchaseId, venueId },
-    select: { status: true, initialInvoiceId: true, stripeSubscriptionId: true, paymentExpiresAt: true, quote: true },
+    select: {
+      status: true,
+      initialInvoiceId: true,
+      stripeSubscriptionId: true,
+      stripeCustomerId: true,
+      paymentExpiresAt: true,
+      quote: true,
+    },
   })
   if (compra?.status === 'COMPLETED') {
     // Ola r9 (B, Codex r7 #2): lo decide su contrato v2 (sin uno, no lee Stripe), no el interruptor.
@@ -391,7 +398,8 @@ export async function abrirCasoDeCompraPagadaSinEntregar(venueId: string, purcha
   const lineas = (compra.quote as { lines?: Array<{ planId?: string | null }> } | null)?.lines ?? []
   if (!lineas.some(linea => linea.planId)) return
   // Ola r3 #2a: si la entrega nunca guardó su factura, se lee de la suscripción que anotó el paso de Stripe.
-  const invoiceId = compra.initialInvoiceId ?? (await primeraFacturaSinGuardar(purchaseId, compra.stripeSubscriptionId))
+  const invoiceId =
+    compra.initialInvoiceId ?? (await primeraFacturaSinGuardar(purchaseId, compra.stripeSubscriptionId, compra.stripeCustomerId))
   if (!invoiceId) return
   if (await tuvoPeriodo(invoiceId)) return
   const key = llaveDeLaFactura(invoiceId)
@@ -448,16 +456,18 @@ async function abrirCasoDeRenovacionSinEntregar(venueId: string, purchaseId: str
 const tuvoPeriodo = async (invoiceId: string) =>
   !!(await prisma.hybridPaymentPeriod.findUnique({ where: { stripeInvoiceId: invoiceId }, select: { id: true } }))
 
-/** Ola r3 #2a: la factura de una compra cuya entrega no la guardó: la última de la suscripción ligada o la que anotó su paso de Stripe. */
-async function primeraFacturaSinGuardar(purchaseId: string, ligada: string | null): Promise<string | null> {
-  const suscripcion =
-    ligada ??
-    (
-      await prisma.hybridBillingOperation.findUnique({
+/**
+ * Ola r3 #2a: la factura de una compra cuya entrega no la guardó: la última de la suscripción ligada o la que anotó su paso de Stripe. B4
+ * P6: si Stripe la creó y Avoqado no la reconoció, el paso quedó sin su id: se busca en Stripe la que trae el id de esta compra.
+ */
+async function primeraFacturaSinGuardar(purchaseId: string, ligada: string | null, cliente: string | null): Promise<string | null> {
+  const paso = ligada
+    ? null
+    : await prisma.hybridBillingOperation.findUnique({
         where: { purchaseId_step: { purchaseId, step: 'SUBSCRIPTION' } },
         select: { providerId: true },
       })
-    )?.providerId
+  const suscripcion = ligada ?? paso?.providerId ?? (paso && cliente ? (await suscripcionesDelIntento(cliente, purchaseId))[0] : null)
   if (!suscripcion) return null
   const leida = await stripe.subscriptions.retrieve(suscripcion, {}, STRIPE_DENTRO_DEL_CANDADO)
   if (leida.metadata?.hybridPurchaseId && leida.metadata.hybridPurchaseId !== purchaseId) return null

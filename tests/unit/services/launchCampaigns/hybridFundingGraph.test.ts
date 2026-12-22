@@ -112,6 +112,60 @@ it('tracks overflow credit into a later invoice while preserving service and unr
   expect(await hybridFundingReader('venue').invoice(renewal)).toMatchObject({ funded: '50.00', impaired: true })
   expect(await hybridFundingReader('venue').invoice(invoice('cash', 8000))).toMatchObject({ funded: '80.00', impaired: false })
 })
+// B4 P6, medido en Stripe de prueba: la renovación de $578.84 con $575.00 a favor. Stripe apunta los $3.84 que no cobra ANTES de aplicar
+// el saldo; no lo gastan.
+describe('una renovación que el saldo a favor no alcanza a cubrir por menos de $10', () => {
+  const mov = (type: string, amount: number, ending_balance: number, de?: string) => ({
+    customer: 'cus',
+    currency: 'mxn',
+    type,
+    amount,
+    ending_balance,
+    ...(de ? { invoice: de } : {}),
+  })
+  function renovacion() {
+    const r = invoice('renovacion', 57884, 0)
+    r.starting_balance = -57500
+    r.ending_balance = 384
+    return r
+  }
+
+  it('queda cubierta entera; la del mes siguiente cobra lo que faltó y cubre lo suyo', async () => {
+    balance = [
+      mov('adjustment', -57500, -57500),
+      mov('invoice_too_small', 384, -57116, 'renovacion'),
+      mov('applied_to_invoice', 57500, 384, 'renovacion'),
+    ]
+    expect(await hybridFundingReader('venue').invoice(renovacion())).toMatchObject({
+      funded: '578.84',
+      impaired: false,
+      creditLoss: '0.00',
+    })
+    const siguiente = invoice('siguiente', 57884, 58268)
+    siguiente.starting_balance = 384
+    balance.push(mov('applied_to_invoice', -384, 0, 'siguiente'))
+    expect(await hybridFundingReader('venue').invoice(siguiente)).toMatchObject({ funded: '578.84', impaired: false })
+  })
+
+  it('si la compra que dejó ese saldo se devolvió después, queda sin cubrir en lo que perdió', async () => {
+    invoice('origen', 135000)
+    const compra = invoice('compra', -57500)
+    compra.ending_balance = -57500
+    transfer('compra', 'origen', '675.00')
+    balance = [
+      mov('invoice_too_small', -57500, -57500, 'compra'),
+      mov('invoice_too_small', 384, -57116, 'renovacion'),
+      mov('applied_to_invoice', 57500, 384, 'renovacion'),
+    ]
+    expect(await hybridFundingReader('venue').invoice(renovacion())).toMatchObject({ funded: '578.84', impaired: false })
+    paid.get('origen')![0].payment.charge.amount_refunded = 20000
+    expect(await hybridFundingReader('venue').invoice(renovacion())).toMatchObject({
+      funded: '478.84',
+      impaired: true,
+      creditLoss: '100.00',
+    })
+  })
+})
 it('rejects cross-tenant, cyclic, and incomplete balance evidence rather than manufacturing funding', async () => {
   const target = invoice('target', 0)
   transfer('target', 'target', '100.00')

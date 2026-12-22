@@ -2,10 +2,11 @@ import { Prisma } from '@prisma/client'
 import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
 import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
-import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
+import logger from '@/config/logger'
+import { stripe, STRIPE_DENTRO_DEL_CANDADO, stripeAfirmaQueNoExiste } from '@/services/stripe.service'
 import { fromStripeAmount } from '@/services/payments/providers/money'
 import { subscriptionPeriod } from '@/utils/stripeSubscriptionPeriod'
-import { anotarObservada, hybridHash, recordedStripeWrite } from './hybridProvider'
+import { anotarObservada, bajaAMedias, hybridHash, recordedStripeWrite } from './hybridProvider'
 import { hybridFundingReader } from './hybridFundingGraph'
 import { readHybridCreditSource } from './hybridSources'
 import type { HybridQuoteSnapshot } from './hybridPurchase.service'
@@ -56,6 +57,28 @@ async function otroPlanPagadoManda(tx: Prisma.TransactionClient, venueId: string
   if ((await pagadoPorAdelantado(venueId, ahora, tx)).some(p => p.stripeSubscriptionId !== suscripcion)) return true
   const manda = await planQueManda(venueId, ahora, tx)
   return manda.fuente === 'LOCAL' && manda.tipo === 'PREPAGO'
+}
+
+/**
+ * B4 P6: Stripe sólo le guarda la tarjeta a una suscripción cuando le cobra. La que el crédito cubrió entera nace sin ninguna y, al acabarse
+ * ese saldo, no habría con qué cobrarle: se queda con la de la que reemplaza (la primera que traiga una).
+ */
+async function heredarTarjeta(suscripcion: string, origenes: HybridQuoteSnapshot['sources']) {
+  for (const { sourceSubscriptionId } of origenes) {
+    const origen = await stripe.subscriptions.retrieve(sourceSubscriptionId, {}, STRIPE_DENTRO_DEL_CANDADO)
+    const paymentMethodId = idOf(origen.default_payment_method)
+    if (!paymentMethodId) continue
+    try {
+      await stripe.subscriptions.update(suscripcion, { default_payment_method: paymentMethodId }, STRIPE_DENTRO_DEL_CANDADO)
+    } catch (error) {
+      if (!stripeAfirmaQueNoExiste(error)) throw error
+      logger.warn('Compra híbrida: la tarjeta de la suscripción que reemplaza ya no existe en Stripe; la nueva se queda sin tarjeta', {
+        suscripcion,
+        paymentMethodId,
+      })
+    }
+    return
+  }
 }
 
 /** Always reads live provider state; webhook order and browser success redirects are never payment authority. */
@@ -240,6 +263,7 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
   // Configure the agreed future price before activating a paid purchase; recovery repeats the same recorded operation.
   if (!invalid && invoiceId === purchase.initialInvoiceId && purchase.status !== 'COMPLETED') {
     await assertLive()
+    if (invoice.amount_paid === 0 && !sub.default_payment_method) await heredarTarjeta(sub.id, quote.sources)
     await ensureHybridSchedule(purchase, sub)
     for (const source of quote.sources) {
       await recordedStripeWrite(
@@ -340,22 +364,25 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
     // B4 P6: la baja que alguien programa (o quita) en el panel de Stripe. Dentro del periodo que corre ya no hay otro cobro, y lo pagado se
     // respeta: su fin. Sin baja, o con una fecha más adelante, todavía le va a cobrar. «Quitar tarjeta» deja ahí la misma fecha: no se
     // reescribe. No sube `revision`: abajo se compara con la que se leyó. Sólo al corriente (`active`): con la renovación rechazada, el
-    // periodo de Stripe no está pagado y todavía la reintenta; con esa fecha se irían «No pudimos cobrar» y sus botones.
+    // periodo de Stripe no está pagado y todavía la reintenta; con esa fecha se irían «No pudimos cobrar» y sus botones. Con un «Quitar
+    // tarjeta» suyo a medias tampoco: lo retoma el conciliador, y con la fecha ya puesta saldría sin terminarlo.
     const finDelPeriodo = esV2 && sub.status === 'active' ? subscriptionPeriod(sub).end : null
     if (finDelPeriodo) {
       const cancelAt = sub.cancel_at && sub.cancel_at * 1000 <= finDelPeriodo.getTime() ? finDelPeriodo : null
-      for (const contrato of contracts.filter(c => c.cancelAt?.getTime() !== cancelAt?.getTime())) {
-        await tx.hybridContract.update({ where: { id: contrato.id }, data: { cancelAt } })
-        await tx.activityLog.create({
-          data: {
-            venueId,
-            action: cancelAt ? 'HYBRID_RENEWAL_CANCELLED' : 'HYBRID_RENEWAL_RESUMED',
-            entity: 'HybridContract',
-            entityId: contrato.id,
-            data: { cancelAt, desde: 'STRIPE' },
-          },
-        })
-      }
+      const cambian = contracts.filter(c => !c.endedAt && c.cancelAt?.getTime() !== cancelAt?.getTime())
+      if (cambian.length && !(await bajaAMedias(tx, purchaseId)))
+        for (const contrato of cambian) {
+          await tx.hybridContract.update({ where: { id: contrato.id, venueId }, data: { cancelAt } })
+          await tx.activityLog.create({
+            data: {
+              venueId,
+              action: cancelAt ? 'HYBRID_RENEWAL_CANCELLED' : 'HYBRID_RENEWAL_RESUMED',
+              entity: 'HybridContract',
+              entityId: contrato.id,
+              data: { cancelAt, desde: 'STRIPE' },
+            },
+          })
+        }
     }
     if (invalid) {
       const revoked = await tx.capabilityGrant.updateMany({

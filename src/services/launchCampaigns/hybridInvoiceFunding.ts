@@ -2,6 +2,7 @@ import type Stripe from 'stripe'
 import { Decimal } from '@prisma/client/runtime/library'
 import { ConflictError } from '@/errors/AppError'
 import { fromStripeAmount } from '@/services/payments/providers/money'
+import { STRIPE_MIN_CHARGE_CENTS_MXN } from './launchOfferMath'
 
 /** A charge stays marked disputed after winning; consult the current disputes before revoking its coverage. */
 export async function resolveHybridPaymentDisputes(payments: Stripe.InvoicePayment[]) {
@@ -67,6 +68,9 @@ export function invoiceFunding(
   refunded = refunded.add(noteTotal.sub(linkedRefunds))
   if (invoice.starting_balance !== 0 && invoice.ending_balance === null) throw unverifiable()
   const appliedBalance = fromStripeAmount(Math.max(0, Math.max(0, -invoice.starting_balance) - Math.max(0, -(invoice.ending_balance ?? 0))))
+  // Lo que falta por menos de $10 Stripe no lo cobra: da la factura por pagada y lo suma al siguiente cobro.
+  const pasado = Math.max(0, invoice.ending_balance ?? 0) - Math.max(0, invoice.starting_balance)
+  const alSiguiente = fromStripeAmount(pasado > 0 && pasado < STRIPE_MIN_CHARGE_CENTS_MXN ? pasado : 0)
   const transferred = new Decimal(transferredCredit)
   const unavailable = new Decimal(unavailableCredit)
   if (!transferred.isFinite() || transferred.isNegative() || !unavailable.isFinite() || unavailable.isNegative()) throw unverifiable()
@@ -75,7 +79,7 @@ export function invoiceFunding(
     0,
     Decimal.min(
       fromStripeAmount(Math.abs(invoice.total)).mul(Math.sign(invoice.total)).add(transferred),
-      settled.add(appliedBalance).add(transferred).sub(unavailable),
+      settled.add(appliedBalance).add(alSiguiente).add(transferred).sub(unavailable),
     ),
   )
   return { funded: funded.toFixed(2), refunded: Decimal.min(funded, refunded).toFixed(2) }

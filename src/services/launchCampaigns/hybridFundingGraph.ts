@@ -118,7 +118,8 @@ export function hybridFundingReader(venueId: string) {
           if (source.disputed) loss = nominal
         }
         lots.push({ nominal, valid: Decimal.max(0, nominal.sub(loss)) })
-      } else {
+      } else if (row.type !== 'invoice_too_small') {
+        // En positivo es lo que Stripe pasa al siguiente cobro (menos de $10): lo apunta antes de aplicar el saldo y no lo gasta.
         let debit = fromStripeAmount(row.amount)
         while (debit.gt(0) && lots.length) {
           const lot = lots[0],
