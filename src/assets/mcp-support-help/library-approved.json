@@ -148,7 +148,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "4941e467100ed2565fda31e69868c94779dae503de0da9c9383c6c829956d2fd",
+      "sha256": "edf24d36bc53d5616b55d1b00d73aca8956a359361b4fecee4a0f1f6171823ba",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1857,7 +1857,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "e22534337e3d23c0a704be604279e592884d48798a036e75d9bb975706b667a3",
+      "sha256": "1709514d383c40016c559fffcd1360f1f1e20895186da44ec448684102989236",
       "requiredPermissions": [
         "discounts:apply"
       ]
