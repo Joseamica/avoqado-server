@@ -14,7 +14,6 @@ import { BatchStatus, InterVenueTransferVarianceReason, Prisma } from '@prisma/c
 
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
-import { venueStartOfDay } from '@/utils/datetime'
 import { tramosFIFO } from '@/services/dashboard/interVenueTransfer.domain'
 import {
   dispatchInterVenueTransfer,
@@ -69,7 +68,10 @@ beforeEach(() => {
   lotesBloqueados = []
   insumo = { id: RM, currentStock: D(0), costPerUnit: D(10), avgCostPerUnit: D(10), unit: 'KILOGRAM', producedInHouse: false }
   ;(prisma.interVenueTransfer.findFirst as jest.Mock).mockResolvedValue({ sourceVenueId: ORIGEN, destinationVenueId: DESTINO })
-  ;(prisma.interVenueTransfer.findUnique as jest.Mock).mockResolvedValue({ id: T })
+  ;(prisma.interVenueTransfer.findUnique as jest.Mock).mockResolvedValue({
+    id: T,
+    receipts: [{ id: 'recibo-1', idempotencyKey: 'k', receivedAt: new Date() }],
+  })
   ;(prisma.stockBatch.findMany as jest.Mock).mockResolvedValue([])
   tx.$queryRaw.mockImplementation(async (...call: unknown[]) => {
     const sql = sqlDe(call)
@@ -270,21 +272,32 @@ describe('E12 · lo que caducó en camino sale de la venta al recibirlo (hz:nube
   const buscarVencidos = prisma.stockBatch.findMany as jest.Mock
   beforeEach(() => tx.interVenueTransfer.findFirst.mockResolvedValue(traslado()))
 
-  it('corre esa baja sólo sobre los lotes de ESTE traslado y con lo vencido antes de hoy', async () => {
+  it('corre esa baja sólo sobre los lotes de ESTA recepción y con lo vencido antes del día en que se recibió', async () => {
+    ;(prisma.interVenueTransfer.findUnique as jest.Mock).mockResolvedValue({
+      id: T,
+      receipts: [
+        { id: 'recibo-de-otra', idempotencyKey: 'otra', receivedAt: new Date('2026-12-20T18:00:00Z') },
+        { id: 'recibo-1', idempotencyKey: 'k', receivedAt: new Date('2026-12-22T05:30:00Z') }, // 21-dic, 23:30 en México
+      ],
+    })
+
     await recibir(3)
 
     expect(buscarVencidos.mock.calls.map(([{ where }]) => where)).toEqual([
       {
         venueId: DESTINO,
-        transferAllocationsIn: { some: { item: { transferId: T } } },
+        transferAllocationsIn: { some: { receiptLines: { some: { receiptId: 'recibo-1' } } } },
         status: BatchStatus.ACTIVE,
-        expirationDate: { lte: venueStartOfDay() },
+        expirationDate: { lt: new Date('2026-12-21T06:00:00Z') },
       },
     ])
   })
 
-  it('si la baja falla, lo recibido vale: contesta igual y queda dicho en el log', async () => {
-    buscarVencidos.mockRejectedValue(new Error('se cayó la base'))
+  it('si la base se cae en la baja y sigue caída, lo recibido vale: contesta igual y queda dicho en el log', async () => {
+    buscarVencidos.mockImplementation(async () => {
+      ;(prisma.interVenueTransfer.findUnique as jest.Mock).mockRejectedValue(new Error('sigue caída'))
+      throw new Error('se cayó la base')
+    })
 
     await expect(recibir(3)).resolves.toMatchObject({ id: T })
     expect(logger.warn).toHaveBeenCalledWith(

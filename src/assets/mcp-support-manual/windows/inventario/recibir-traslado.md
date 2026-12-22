@@ -67,7 +67,7 @@ La sucursal en la que está la computadora tiene que ser la que recibe. *Inventa
 - Si sale «Esta recepción ya se había registrado con otras cantidades…», cambiaste las cantidades después de un envío que sí había entrado: no se registró lo nuevo. Revisa *Recibido* y captura sólo lo que falta.
 - Si sale «No puedes recibir más de lo que falta» (hasta la versión 2.25.79 decía «más de lo despachado»), baja la cantidad: sólo se puede recibir lo que todavía no ha entrado, que es lo que dice *Por recibir* bajo cada insumo.
 - Si sale «Captura al menos una cantidad recibida», pusiste todo en 0: no hay nada que registrar.
-- Si recibiste un insumo y su existencia no subió, su lote caducó ayer o antes, mientras venía en camino: al recibirlo sale solo de la existencia. Lo ves en el panel, en *Inventario* › *Historial*: la entrada del traslado y, enseguida, «Lote … caducado». Lo que caduca hoy sí queda a la venta el resto del día.
+- Si recibiste un insumo y su existencia no subió, su historial dice por qué, en el panel, en *Inventario* › *Historial*. «Lote … caducado», justo después de la entrada del traslado, quiere decir que ese lote caducó ayer o antes, mientras venía en camino: al recibirlo sale solo de la existencia. Lo que caduca hoy sí queda a la venta el resto del día.
 - Si ya recibiste de más, no captures otra vez: pide que lo revise una persona del equipo de Avoqado.
 
 ## Sin internet

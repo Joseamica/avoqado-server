@@ -172,12 +172,12 @@
     {
       "ruta": "Lo que caducó antes de hoy se da de baja al recibir el traslado; lo que caduca hoy sigue a la venta",
       "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
-      "linea": 1478
+      "linea": 1482
     },
     {
       "ruta": "«Lote … caducado» en el historial",
       "archivo": "avoqado-server/src/services/dashboard/fifoBatch.service.ts",
-      "linea": 1156
+      "linea": 1154
     }
   ],
   "aparato": {

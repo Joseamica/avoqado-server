@@ -1471,18 +1471,23 @@ export async function receiveInterVenueTransfer(
       data: { idempotencyKey: input.idempotencyKey },
     })
   }
-  // 🔴 Lo que caducó en camino no se queda a la venta hasta la madrugada (hz:nube0000:na8087e3): la MISMA pasada, ya, sobre los lotes de este
-  // traslado. Sólo lo vencido ANTES de hoy, con el reloj de la madrugada (hora de México): lo que caduca hoy se vende el resto del día,
-  // como lo del anaquel. Va después de confirmar y también en una repetición: si falla o el proceso muere, lo recibido vale y la
-  // baja la termina la repetición o la madrugada.
-  await markExpiredBatches(destinationVenueId, { transferId, hasta: venueStartOfDay() }).catch(error =>
-    logger.warn('Traslado recibido: no se pudo dar de baja lo que llegó caducado; lo hará la pasada de la madrugada', {
-      venueId: destinationVenueId,
-      transferId,
-      error: error instanceof Error ? error.message : String(error),
-    }),
-  )
-  return transferById(transferId)
+  // 🔴 Lo que caducó en camino no se queda a la venta hasta la madrugada (hz:nube0000:na8087e3): la MISMA pasada, ya, sobre los lotes de
+  // ESTA recepción. Sólo lo vencido ANTES del día en que se recibió, con el reloj de la madrugada (hora de México): lo que caduca hoy se
+  // vende el resto del día, como lo del anaquel. Va después de confirmar y con la respuesta ya leída: si falla, lo recibido vale y la
+  // baja la termina repetir la misma recepción o la madrugada.
+  const traslado = await transferById(transferId)
+  const recibo = traslado?.receipts.find(r => r.idempotencyKey === input.idempotencyKey)
+  if (recibo) {
+    const antesDe = venueStartOfDay(undefined, recibo.receivedAt)
+    await markExpiredBatches(destinationVenueId, { receiptId: recibo.id, antesDe }).catch(error =>
+      logger.warn('Traslado recibido: no se pudo dar de baja lo que llegó caducado; lo hará la pasada de la madrugada', {
+        venueId: destinationVenueId,
+        transferId,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    )
+  }
+  return traslado
 }
 
 export async function resolveInterVenueTransferVariance(

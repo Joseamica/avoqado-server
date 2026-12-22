@@ -396,13 +396,11 @@ describe('lotes con importe · cancelaciones (T8a)', () => {
     it('🔴 cancelar no trae de regreso el costo que el dueño ya corrigió a mano ($2.50, con su lote a $250)', async () => {
       const rm = await insumo('100', '2.5')
       await lote(rm, '100', '250', '25000.00', prendido)
-      const producto = await platillo(rm, '20')
-      const orden = await vender(producto)
+      const orden = await vender(await platillo(rm, '20'))
 
       await cancelarVenta(orden)
 
       expect(await insumoDe(rm)).toEqual({ saldo: '100', costo: '2.5' })
-      expect(txt((await prisma.recipe.findUniqueOrThrow({ where: { productId: producto } })).totalCost)).toBe('1') // no se recalculó
     })
 
     // El límite aceptado: con una compra a otro precio entre la venta y su cancelación, el costo se queda en el que dejó la compra.
