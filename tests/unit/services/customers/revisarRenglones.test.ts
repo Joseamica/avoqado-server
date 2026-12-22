@@ -135,7 +135,11 @@ describe('las clases que le quedan', () => {
   it('cuentas separadas por clase: error que dice qué hacer', () => {
     const dos = paquete('p2', 'Combo')
     dos.items.push({ ...dos.items[0], id: 'x', productId: 'masaje' })
-    expect(uno(ocho({ paquete: 'Combo' }), estado({ paquetes: [dos] as never })).error).toMatch(/desde la ficha/)
+    expect(uno(ocho({ paquete: 'Combo' }), estado({ paquetes: [dos] as never })).error).toMatch(
+      /todavía no se puede importar.*deja vacías las columnas del paquete/,
+    )
+    // Y ese consejo sirve: sin las columnas del paquete, la persona entra.
+    expect(uno(r({}), estado({ paquetes: [dos] as never })).estado).toBe('LISTA')
   })
   it('varios ilimitados en un paquete sí entran', () => {
     const dos = paquete('p2', 'Todo', { unlimited: true })

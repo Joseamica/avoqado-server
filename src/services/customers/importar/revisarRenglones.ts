@@ -292,7 +292,10 @@ function revisarClases(l: Limpio, pack: Paquete): number | null {
     if (l.quedan) mal('Es ilimitado: deja vacías las clases que le quedan')
     return null
   }
-  if (pack.items.length > 1) mal('Este paquete lleva cuentas separadas por clase: dalo de alta desde la ficha del cliente')
+  if (pack.items.length > 1)
+    mal(
+      'Este paquete lleva cuentas separadas por clase y todavía no se puede importar: deja vacías las columnas del paquete para traer sólo a la persona',
+    )
   const total = pack.items[0].quantity
   if (!l.quedan) mal(`Escribe cuántas clases le quedan (de 0 a ${total})`)
   const quedan = /^\d+$/.test(l.quedan) ? Number(l.quedan) : NaN
