@@ -17,6 +17,7 @@ import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
 import { assignTable, clearTable } from '@/services/tpv/table.tpv.service'
 import { addItemsToOrder, getOrder } from '@/services/tpv/order.tpv.service'
+import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
 import { getOrderById } from '@/services/dashboard/order.dashboard.service'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
@@ -393,5 +394,22 @@ describe('MESAS · lo que no cambia', () => {
     await enviar(orderId, primera.body.data.version, [visto(hoy, 2000, { externalId: 'sync:b:0' })])
 
     expect(await cuentaDe(orderId)).toMatchObject({ total: 70, renglones: [{ total: 30 }, { total: 40 }] })
+  })
+})
+
+describe('MESAS · un descuento dirigido a un extra', () => {
+  it('50 % en la leche: sobre los $15 que se cobraron por ella, no sobre los $20 de hoy', async () => {
+    const m = await menu(15)
+    const { orderId, version } = await cuentaAbierta()
+    await cambiarPrecios(m, 20)
+    await enviar(orderId, version, [visto(m)])
+    const { id } = await prisma.discount.create({
+      data: { venueId, name: '50 % en leches', type: 'PERCENTAGE', value: 50, scope: 'MODIFIER', targetModifierIds: [m.avena] },
+    })
+    const quien = await prisma.staffVenue.findFirstOrThrow({ where: { venueId, staffId: caja } })
+
+    const r = await applyPredefinedDiscount(venueId, orderId, id, quien.id)
+
+    expect(r).toMatchObject({ success: true, amount: 7.5, newOrderTotal: 22.5 })
   })
 })
