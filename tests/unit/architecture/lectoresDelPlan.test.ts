@@ -136,7 +136,8 @@ const FORMAS = {
   ],
   estado: ['getVenuePlanInfo', 'getPlanState', 'getPlanStateYSuscripcion'],
   planTier: ['planTier'],
-  codigos: ['PLAN_PRO', 'PLAN_PREMIUM', 'PLAN_\\$\\{', 'PAID_PLAN_TIER_CODES', 'codigoDelPlan'],
+  /** `PLAN_` es el prefijo: `PLAN_${plan}`, `startsWith: 'PLAN_'`, `LIKE 'PLAN_%'`. Los otros `PLAN_ALGO` (errores, avisos) no cuentan. */
+  codigos: ['PLAN_PRO', 'PLAN_PREMIUM', 'PLAN_', 'PAID_PLAN_TIER_CODES', 'codigoDelPlan'],
 }
 type Fuente = keyof typeof FORMAS
 type Uso = Partial<Record<Fuente, number>>
@@ -474,6 +475,10 @@ describe('🔴 todo lo que dice el plan lee el estado común (inventario fijo)',
       ['venue.planTier', { planTier: 1 }],
       ["feature: { code: 'PLAN_PRO' }", { codigos: 1 }], // el código
       ['feature: { code: `PLAN_${tier}` }', { codigos: 1 }],
+      ["feature: { code: { startsWith: 'PLAN_' } }", { codigos: 1 }], // su prefijo, como texto
+      ['feature: { code: { startsWith: "PLAN_" } }', { codigos: 1 }],
+      ['feature: { code: { startsWith: `PLAN_` } }', { codigos: 1 }],
+      [`Prisma.sql\`f."code" LIKE 'PLAN_%'\``, { codigos: 1 }],
       ['code: { in: [...PAID_PLAN_TIER_CODES] }', { codigos: 1 }], // su constante
       ["const CODIGOS = ['PLAN_PRO']\ncode: { in: CODIGOS }", { codigos: 3 }], // y una constante del mismo archivo
       ['// prisma.hybridContract\n/* planTier */', {}],
