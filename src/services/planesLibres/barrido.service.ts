@@ -253,7 +253,7 @@ async function cerrarLoDeLaTarjeta(venueId: string, reloj: Date): Promise<LoDeLa
     })
     let espera: Espera | null = cobro && cobro.status !== 'OBSERVED' ? 'COBRANDO' : null
     if (!espera) {
-      const cierre = await cerrarCompraDeApunte(venueId, compra.id, null)
+      const cierre = await cerrarCompraDeApunte(venueId, compra.id, null, { venceSiDevuelta: true })
       if (cierre === 'ENTREGADA') return { entregado: true }
       if (cierre === 'EN_PROCESO') espera = 'COBRO_EN_PROCESO'
     }

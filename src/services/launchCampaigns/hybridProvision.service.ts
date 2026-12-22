@@ -640,10 +640,16 @@ export async function cerrarFacturasSinPagar(
  * (`ENTREGADA`; `CERRADA` si ya se devolvió entera y su suscripción se canceló); si no, cancela la suscripción y la compra queda CANCELLED
  * (`CERRADA`). Con el cobro en proceso en Stripe, o un intento que aún podría crear algo, `EN_PROCESO` (se espera). 🔴 Una compra que YA
  * estaba cerrada (EXPIRED, CANCELLED) contesta `CERRADA` sin tocar Stripe: la ventana de gracia de E4 (`quitarTarjeta`) cuenta con eso. No
- * toca el apunte: eso es de quien llama.
+ * toca el apunte: eso es de quien llama. Con `venceSiDevuelta` (el barrido, que sin corte no lo vence), una compra que cierra por devuelta
+ * vence el suyo, como cuando la cierra el aviso de Stripe; una sin pagar, no.
  */
-export function cerrarCompraDeApunte(venueId: string, purchaseId: string, staffId: string | null): Promise<Cierre> {
-  return cerrarLaCompra(venueId, purchaseId, staffId)
+export function cerrarCompraDeApunte(
+  venueId: string,
+  purchaseId: string,
+  staffId: string | null,
+  { venceSiDevuelta = false } = {},
+): Promise<Cierre> {
+  return cerrarLaCompra(venueId, purchaseId, staffId, undefined, venceSiDevuelta)
 }
 
 /** La que se devolvió entera sin entregarse terminó al conciliarla; cualquier otra pagada es suya. */
@@ -656,13 +662,15 @@ async function cerrarLaCompra(
   // Sin uno, el cierre no toca el apunte (se dice, porque la entrega por su cuenta lo vence): `quitarTarjeta` lo deja QUITADO y «Pagar
   // ahora» lo sigue usando.
   alCerrar: (tx: Prisma.TransactionClient) => Promise<void> = async () => {},
+  venceSiDevuelta = false,
 ): Promise<Cierre> {
+  const alDevolver = venceSiDevuelta ? undefined : alCerrar
   const purchase = await prisma.hybridPurchase.findUnique({ where: { id: purchaseId, venueId } })
   if (!purchase) throw new NotFoundError('Compra no encontrada.')
   if (['CANCELLED', 'EXPIRED'].includes(purchase.status)) return 'CERRADA'
   if (purchase.status === 'COMPLETED') return 'ENTREGADA'
   if (['PAID', 'DELIVERING'].includes(purchase.status) && purchase.initialInvoiceId) {
-    return conciliada(await reconcileHybridInvoice(venueId, purchaseId, purchase.initialInvoiceId, alCerrar))
+    return conciliada(await reconcileHybridInvoice(venueId, purchaseId, purchase.initialInvoiceId, alDevolver))
   }
   const operation = await prisma.hybridBillingOperation.findUnique({ where: { purchaseId_step: { purchaseId, step: 'SUBSCRIPTION' } } })
   const subscriptionId =
@@ -696,7 +704,7 @@ async function cerrarLaCompra(
   if (typeof facturas === 'object') {
     // Pagada (también la que se cobró justo antes del corte): se entrega por el camino normal, sin escribir nada en Stripe.
     await provisionHybridPurchase(venueId, purchaseId, { soloLeer: true })
-    return conciliada(await reconcileHybridInvoice(venueId, purchaseId, facturas.pagada, alCerrar))
+    return conciliada(await reconcileHybridInvoice(venueId, purchaseId, facturas.pagada, alDevolver))
   }
   await recordedStripeWrite(
     purchaseId,

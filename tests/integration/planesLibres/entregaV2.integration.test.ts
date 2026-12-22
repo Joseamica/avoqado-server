@@ -2331,6 +2331,14 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       expect(vivas()).toEqual([otra.sub.id])
     }, 60_000)
 
+    /** Las facturas de su suscripción, como las lista y las anula Stripe. */
+    const conFacturas = ({ sub }: Compra) => {
+      stripe.invoices.list = jest.fn(async () => ({
+        data: [...invoices.values()].filter(f => f.parent.subscription_details.subscription === sub.id).reverse(),
+        has_more: false,
+      }))
+      stripe.invoices.voidInvoice = jest.fn(async (id: string) => Object.assign(invoices.get(id), { status: 'void' }))
+    }
     /** La compra de su tarjeta guardada, ya pagada; su apunte, en `estado`. */
     const deApunte = async (venueId: string, estado = 'COBRANDO') => {
       const compra = await comprar(venueId, BASICO_P6)
@@ -2388,6 +2396,34 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
           expect(await renglones(compra.apunteId)).toEqual(vencido('COMPRA_DEVUELTA', compra.id))
         }
         expect(await prisma.avisoDelPlan.count({ where: { venueId } })).toBe(0)
+      },
+      60_000,
+    )
+
+    // El barrido cierra la compra, pero sin corte (una cortesía ya la cubre) nadie más vence su apunte. Sin pagar no es una devuelta.
+    it.each([
+      ['devuelta', { estado: 'VENCIDO', revision: 2 }],
+      ['sin pagar', { estado: 'FALLO', revision: 1 }],
+    ])(
+      'la cierra el barrido con una cortesía que ya la cubre (%s)',
+      async (como, queda) => {
+        const { venueId } = await conCliente()
+        const compra = await deApunte(venueId, como === 'devuelta' ? 'COBRANDO' : 'FALLO')
+        const { number } = mockVigente as { number: number }
+        const fin = new Date(Date.now() - 4 * DIA)
+        await darLocal(local(venueId, number, { planId: BASICO_P6, startsAt: new Date(fin.getTime() - 14 * DIA), endsAt: fin }))
+        await darLocal(local(venueId, number, { tipo: 'CORTESIA' }))
+        if (como === 'devuelta') devolver(compra)
+        else {
+          await prisma.hybridPurchase.update({ where: { id: compra.id }, data: { status: 'PAYMENT_PENDING' } })
+          Object.assign(compra.factura, { status: 'open', amount_paid: 0, amount_remaining: 57884 })
+        }
+        cancelada(compra)
+        conFacturas(compra)
+        await expect(barrerNegocio(venueId, new Date())).resolves.toBe('SIGUE')
+        expect(await estadoDe(compra.id)).toBe('CANCELLED')
+        expect(await apunteDe(compra.apunteId)).toEqual({ ...queda, purchaseId: compra.id })
+        expect(await renglones(compra.apunteId)).toEqual(como === 'devuelta' ? vencido('COMPRA_DEVUELTA', compra.id) : [])
       },
       60_000,
     )
@@ -2521,6 +2557,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
         const renovacion = renovar(compra)
         devolver(compra)
         cancelada(compra)
+        conFacturas(compra)
         for (let vuelta = 0; vuelta < 2; vuelta++) {
           await expect(reconcileHybridPurchase(venueId, compra.id)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
           expect(await estadoDe(compra.id)).toBe('PAID')
@@ -2541,14 +2578,38 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
         expect(await casos(venueId)).toHaveLength(1)
       }, 60_000)
 
-      it('la renovación no se pagó: no queda dinero, y termina', async () => {
+      // Stripe no anula la factura abierta al cancelar la suscripción: pagada después, su aviso llega a una compra ya cerrada, que no
+      // entrega ni abre caso.
+      it('la renovación quedó abierta: se anula antes de terminar, y ya nadie la puede pagar', async () => {
         const { venueId } = await conCliente()
         const compra = await comprar(venueId, BASICO_P6)
-        renovar(compra, 'open')
+        const { factura } = renovar(compra, 'open')
         devolver(compra)
         cancelada(compra)
+        conFacturas(compra)
         await expect(reconcileHybridPurchase(venueId, compra.id)).resolves.toEqual({ status: 'CANCELLED' })
+        expect(factura.status).toBe('void')
+        expect(stripe.invoices.voidInvoice).toHaveBeenCalledTimes(1)
         expect(await casos(venueId)).toEqual([])
+      }, 60_000)
+
+      it('la paga justo mientras se anula: no termina, y ese dinero queda en su caso', async () => {
+        const { venueId } = await conCliente()
+        const compra = await comprar(venueId, BASICO_P6)
+        const { factura } = renovar(compra, 'open')
+        const [pago] = payments.get(compra.factura.id)!
+        devolver(compra)
+        cancelada(compra)
+        conFacturas(compra)
+        stripe.invoices.voidInvoice = jest.fn(async () => {
+          Object.assign(factura, { status: 'paid' })
+          const cargo = { ...pago.payment.charge, id: `${pago.payment.charge.id}r`, amount_refunded: 0 }
+          payments.set(factura.id, [{ ...pago, payment: { ...pago.payment, charge: cargo } }])
+          throw Object.assign(new Error('ya pagada'), { type: 'StripeInvalidRequestError' })
+        })
+        await expect(reconcileHybridPurchase(venueId, compra.id)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+        expect(await estadoDe(compra.id)).toBe('PAID')
+        expect(await casos(venueId)).toEqual([casoDe(`factura-pagada-sin-entregar:${factura.id}`)])
       }, 60_000)
 
       it('la renovación sí se entregó: no se cierra por aquí, conserva su plan y no hay caso', async () => {

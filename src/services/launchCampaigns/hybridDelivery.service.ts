@@ -222,19 +222,28 @@ async function reconcileInvoice(
     !disputed && new Prisma.Decimal(refunded).gte(funded)
   // Antes de cerrar: si Stripe también le cobró una renovación, ese dinero sigue en Avoqado y al cerrar nadie lo miraría. Queda abierta, con
   // un caso que nombra ESA factura; si una renovación sí se entregó, tampoco se cierra: su plan corre.
-  // ponytail: sólo se mira la última factura; otra renovación cobrada antes que ella serían dos meses con el caso de 3 días sin atender.
+  // Una abierta se anula antes: cancelar la suscripción no la anula, y pagada con la compra ya cerrada nadie la entrega ni abre su caso.
   const quedaOtroCobro = async () => {
     const ultima = idOf(sub.latest_invoice)
     if (!ultima || ultima === invoiceId) return false
     if (purchase.contracts.some(contract => contract.paidThrough)) return true
-    const factura = await stripe.invoices.retrieve(ultima, {}, STRIPE_DENTRO_DEL_CANDADO)
-    if (factura.status !== 'paid') return false
-    const dinero = await hybridFundingReader(venueId).invoice(factura)
-    if (devueltaEntera(dinero)) return false
-    await abrirCasos(prisma, [
-      casoDeFacturaSinEntregar({ venueId, compra: purchaseId, suscripcion: sub.id, factura: ultima }, new Prisma.Decimal(dinero.funded)),
-    ])
-    return true
+    const { cerrarFacturasSinPagar } = await import('./hybridProvision.service')
+    const devueltas = new Set([invoiceId])
+    for (;;) {
+      const facturas = await cerrarFacturasSinPagar(sub.id, devueltas)
+      if (facturas === 'CERRADAS') return false
+      // Se está pagando: la compra sigue abierta y la siguiente vuelta del conciliador la lee otra vez.
+      if (facturas === 'EN_PROCESO') return true
+      const factura = facturas.pagada
+      const dinero = await hybridFundingReader(venueId).invoice(await stripe.invoices.retrieve(factura, {}, STRIPE_DENTRO_DEL_CANDADO))
+      if (!devueltaEntera(dinero)) {
+        await abrirCasos(prisma, [
+          casoDeFacturaSinEntregar({ venueId, compra: purchaseId, suscripcion: sub.id, factura }, new Prisma.Decimal(dinero.funded)),
+        ])
+        return true
+      }
+      devueltas.add(factura)
+    }
   }
   if (leido && Number(leido.refunded) > 0 && devueltaEntera(leido) && !(await quedaOtroCobro())) {
     await assertLive()
