@@ -59,6 +59,15 @@ import { partirCargo, partirDescuento } from './separarCuenta/partirAplicacion'
 import { baseDelCargo } from '../shared/cargoPorRenglones'
 import { exigirQueLaSeparacionCuadre, TOPE_DE_FILAS_AL_SEPARAR } from './separarCuenta/separacionCuadra'
 import {
+  adoptarSeparacionSinLlave,
+  conRechazoEnSuReserva,
+  llaveConOtrosProductos,
+  respuestaGuardada,
+  resultadoDeSeparar,
+  tomarLlaveDeSeparar,
+  type CerrarRechazo,
+} from './separarCuenta/separarEnLaCola'
+import {
   exigirQueNadaCambioEnTx,
   fundirPartesEnTx,
   laParejaSeparadaEnTx,
@@ -5438,6 +5447,11 @@ export type OpcionesDeSeparar = {
   newLocalOrderId?: string
   /** La cola sin red deja su huella en la misma transacción. */
   dejarHuella?: DejarHuella
+  /**
+   * La cola sin red, con llave: todos los productos deben ser de la cuenta, su propia reserva no cuenta como «en curso» y un rechazo del
+   * negocio la cierra en la misma transacción (`conRechazoEnSuReserva`).
+   */
+  cola?: { reserva: string; cerrarRechazo: CerrarRechazo }
 }
 
 /** La respuesta original de una separación; se guarda en `SeparacionDeCuenta.respuesta` y se repite tal cual. */
@@ -5471,8 +5485,8 @@ export async function splitOrderItemsInTransaction(
   // que cambió después, y dos envíos de la misma llave nunca separan dos veces.
   const llave = opciones.newLocalOrderId
   if (llave) {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`separar:${venueId}:${llave}`}))::text`
-    const desenlace = await desenlaceDeLaLlave(tx, venueId, llave)
+    await tomarLlaveDeSeparar(tx, venueId, llave)
+    const desenlace = await desenlaceDeLaLlave(tx, venueId, llave, opciones.cola?.reserva)
     if (desenlace && 'aplicada' in desenlace) {
       const hecha = desenlace.aplicada
       let pedidos = [...new Set(itemIds)].sort()
@@ -5489,13 +5503,9 @@ export async function splitOrderItemsInTransaction(
         pedidos = pedidos.filter(id => hecha.movidos.includes(id) || siguen.has(id))
       }
       if (hecha.sourceOrderId !== orderId || pedidos.join('\u0000') !== hecha.movidos.join('\u0000')) {
-        throw new ConflictError(
-          'Esta separación ya se hizo con otros productos. Revisa la cuenta antes de volver a separarla.',
-          'SEPARAR_LLAVE_CON_OTROS_PRODUCTOS',
-          { newOrderId: hecha.newOrderId },
-        )
+        throw llaveConOtrosProductos(hecha.newOrderId)
       }
-      return { ...(hecha.respuesta as unknown as RespuestaDeSeparar), repetida: true }
+      return { ...respuestaGuardada(hecha), repetida: true }
     }
     if (desenlace && 'cerrada' in desenlace) {
       const { message, errorCode, origenOrderId } = desenlace.cerrada
@@ -5515,6 +5525,12 @@ export async function splitOrderItemsInTransaction(
   } catch (error) {
     if (error instanceof NotFoundError && error.message === 'Venue not found') throw new NotFoundError('Order not found')
     throw error
+  }
+  // Con la mesa tomada: ¿la llamada directa sin llave (las apps de hoy) ya separó esto y se perdió su respuesta?
+  const yaSeparada = llave && opciones.cola ? await adoptarSeparacionSinLlave(tx, { venueId, orderId, itemIds, llave }) : null
+  if (yaSeparada) {
+    await opciones.dejarHuella?.(tx, { orderId, separacionId: yaSeparada.id })
+    return { ...respuestaGuardada(yaSeparada), repetida: true }
   }
   await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId })
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
@@ -5873,10 +5889,18 @@ export async function splitOrderItems(
     throw new BadRequestError('itemIds es requerido')
   }
 
-  const { source, newOrder, movedCount, sourceTotals, newTotals, repetida } = await withDeadlockRetry(
-    tx => splitOrderItemsInTransaction(tx, venueId, orderId, itemIds, staffId, false, opciones),
+  const { cola, newLocalOrderId: llave } = opciones
+  const fin = await withDeadlockRetry(
+    async tx => {
+      const separar = () => splitOrderItemsInTransaction(tx, venueId, orderId, itemIds, staffId, cola !== undefined, opciones)
+      return cola && llave
+        ? conRechazoEnSuReserva(tx, { venueId, llave, cerrarRechazo: cola.cerrarRechazo }, separar)
+        : { hecha: await separar() }
+    },
     { etiqueta: 'splitOrderItems', ...ORDER_LOCK_WAIT_BUDGET },
   )
+  if ('rechazo' in fin) throw fin.rechazo // ya quedó guardado en su reserva
+  const { source, newOrder, movedCount, repetida } = fin.hecha
 
   // Una repetición devuelve lo que ya pasó: no se audita ni se avisa otra vez.
   if (!repetida) {
@@ -5891,10 +5915,7 @@ export async function splitOrderItems(
     avisarQueCambioLaCuenta(venueId, source.id) // hz:d9cc7052:D2: la mesa pasó a tener otra cuenta y ésta debe menos
   }
 
-  return {
-    source: { id: source.id, orderNumber: source.orderNumber, total: sourceTotals.total, version: sourceTotals.version },
-    created: { id: newOrder.id, orderNumber: newOrder.orderNumber, total: newTotals.total, version: newTotals.version },
-  }
+  return resultadoDeSeparar(fin.hecha)
 }
 
 /**

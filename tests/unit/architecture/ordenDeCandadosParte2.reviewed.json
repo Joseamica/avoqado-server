@@ -1142,6 +1142,11 @@
       "etiqueta": "splitOrderItems",
       "cantidad": 1
     },
+    "src/services/mobile/sync.mobile.service.ts#cerrarSeparacionInterrumpida": {
+      "etiqueta": "cerrarSeparacionInterrumpida",
+      "cantidad": 1,
+      "nota": "hz:cf2c4372:D4: cierra en REJECTED la reserva de una separación interrumpida que reenvía otra persona del mismo aparato. Sólo toma la llave de la separación (el primer candado de separar) y su reserva; el acuse se arma después del commit."
+    },
     "src/services/mobile/order.mobile.service.ts#terminarVentaDeMostrador": {
       "etiqueta": "terminarVentaDeMostrador",
       "cantidad": 2,

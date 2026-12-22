@@ -27,11 +27,12 @@ export function leerLlaveDeSeparar(valor: unknown): string | undefined {
  * - `null`: la llave no se ha usado.
  *
  * Dos lecturas, cada una por índice: `SeparacionDeCuenta` por `(venueId, newLocalOrderId)` (único) y la reserva SPLIT_ORDER por
- * `(venueId, localRefCreado)`. Quien decide con esto debe tener el candado de la llave (`pg_advisory_xact_lock`), o lo que lee ya cambió.
+ * `(venueId, localRefCreado)`. `reservaPropia`: la operación de la cola que pregunta, que no choca consigo misma. Quien decide con esto
+ * debe tener el candado de la llave (`tomarLlaveDeSeparar`), o lo que lee ya cambió (`aplicada` no: nunca se des-aplica).
  */
 export type DesenlaceDeLaLlave =
   | { aplicada: SeparacionDeCuenta }
-  | { cerrada: { origenOrderId: string | null; errorCode: string; message: string } }
+  | { cerrada: { origenOrderId: string | null; origenLocalRef: string | null; errorCode: string; message: string } }
   | { enCurso: true }
   | null
 
@@ -42,17 +43,29 @@ export async function desenlaceDeLaLlave(
   db: Pick<Prisma.TransactionClient, 'separacionDeCuenta' | 'posSyncIntent'>,
   venueId: string,
   llave: string,
+  reservaPropia?: string,
 ): Promise<DesenlaceDeLaLlave> {
   const aplicada = await db.separacionDeCuenta.findUnique({ where: { venueId_newLocalOrderId: { venueId, newLocalOrderId: llave } } })
   if (aplicada) return { aplicada }
   const reserva = await db.posSyncIntent.findFirst({
-    where: { venueId, localRefCreado: llave, type: 'SPLIT_ORDER', status: { in: ['REJECTED', 'PROCESSING'] } },
+    where: {
+      venueId,
+      localRefCreado: llave,
+      type: 'SPLIT_ORDER',
+      status: { in: ['REJECTED', 'PROCESSING'] },
+      ...(reservaPropia ? { idempotencyKey: { not: reservaPropia } } : {}),
+    },
     orderBy: { createdAt: 'desc' },
-    select: { status: true, errorCode: true, origenOrderId: true },
+    select: { status: true, errorCode: true, origenOrderId: true, localRef: true },
   })
   if (!reserva) return null
   if (reserva.status === 'PROCESSING') return { enCurso: true }
   return {
-    cerrada: { origenOrderId: reserva.origenOrderId, errorCode: reserva.errorCode ?? 'OUTCOME_UNKNOWN', message: SEPARACION_YA_RECHAZADA },
+    cerrada: {
+      origenOrderId: reserva.origenOrderId,
+      origenLocalRef: reserva.localRef,
+      errorCode: reserva.errorCode ?? 'OUTCOME_UNKNOWN',
+      message: SEPARACION_YA_RECHAZADA,
+    },
   }
 }
