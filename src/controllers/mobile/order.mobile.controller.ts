@@ -52,6 +52,7 @@ import { avisarBeneficiosCortesiaPendiente } from '@/services/mobile/cortesia-pe
 import { esTpvQueTruncaElDescuento } from '../../services/shared/descuentoDeTpvVieja'
 import { motivoDelDescuento } from '../../services/shared/motivoDelDescuento'
 import { llaveDeRondaEnLinea, llavesDeLaRonda } from '../../services/mobile/llaveDeRonda'
+import { llegadaDeLaPeticion } from '../../services/shared/horaRealDelAparato'
 
 /** La ruta ya validó shape/permiso; identidad y contexto siempre vienen de la sesión autenticada. */
 export async function reviewPendingCourtesy(req: Request, res: Response, next: NextFunction) {
@@ -1001,6 +1002,8 @@ export const addItemsToOrder = async (req: Request, res: Response, next: NextFun
     // (D3, Codex r8 #2): si el total final baja con la terminal cobrando, el rechazo llega a quien llamó, no se traga.
     const updatedOrder = await orderTpvService.addItemsToOrder(venueId, orderId, conLlave, version, true, undefined, undefined, {
       sincronizarCargosAutomaticos: true,
+      // «Se cobra el precio que vio el cliente»: con red, la venta es ahora (`priceChanges` dice lo que se cobró distinto).
+      precioMostrado: { horaDeLaVenta: llegadaDeLaPeticion(), staffId: (req as any).authContext?.userId ?? null },
     })
 
     return res.status(200).json({

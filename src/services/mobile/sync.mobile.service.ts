@@ -69,6 +69,7 @@ import { DESCUENTO_SIN_PENDIENTE, DESCUENTO_YA_APLICADO } from '../shared/llaveD
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { TIPO_CIERRE_DE_LLAVE } from '../giftCards/giftCardPayKey'
 import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
+import { cambiosDeOrdenExistente, horaDeLaVenta, renglonesPorLlave } from './precioQueVioElCliente'
 import { esLlaveDeRonda, llavesDeLaRonda, rondaDeLaLlave, rondaSegura } from './llaveDeRonda'
 import {
   CARGO_CON_ABONO_REPETIDO,
@@ -826,6 +827,8 @@ export async function processIntents(params: {
       continue
     }
 
+    ack = await conCambiosDePrecio(venueId, intent, ack)
+
     // 4. Cerrar la reserva con el ACK terminal. Si esta escritura cae después
     // del efecto, PROCESSING impide una segunda ejecución y fuerza revisión.
     try {
@@ -1075,6 +1078,32 @@ async function ackDesdeHuella(
     }
   }
   return { id: intent.id, status: 'ACKED', result: { orderId, version: orden?.version ?? undefined, total: Number(orden?.total ?? 0) } }
+}
+
+/**
+ * «Se cobra el precio que vio el cliente» (hz:nube0000:na04be1d): el acuse de una ronda dice lo que se cobró distinto de lo que mostró la
+ * tableta (`priceChanges`; ausente si nada). Va en UN punto, antes de guardar el acuse, para que lo digan todas las puertas que confirman
+ * una ronda (Codex código r1 #3). La que la acaba de escribir ya lo trae calculado, aunque sea vacío: no se vuelve a leer, así que una base
+ * que deja de contestar justo ahí no lo borra (Codex código r2 #2). Las que la RECONOCEN (con combo, en una cuenta cobrada, juntada o
+ * cancelada, por su huella) lo leen de lo GUARDADO, en la cuenta que esté. Es sólo un aviso: si esa lectura falla, el acuse sale sin él,
+ * porque detener la cola detendría también los cobros que vienen detrás; la cuenta que se relee trae el precio cobrado.
+ */
+async function conCambiosDePrecio(venueId: string, intent: SyncIntentInput, ack: SyncIntentAck): Promise<SyncIntentAck> {
+  if (intent.type !== 'ADD_ITEMS' || ack.status !== 'ACKED') return ack
+  const { priceChanges: deLaEscritura, ...result } = ack.result ?? {}
+  if (Array.isArray(deLaEscritura)) return deLaEscritura.length > 0 ? ack : { ...ack, result }
+  try {
+    const productos = (intent.payload.items as any[]).filter(it => !it.promotionRef)
+    const vistos = llavesDeLaRonda(productos, intent.id).filter(it => it.displayedUnitPrice != null)
+    if (vistos.length === 0) return ack
+    const llaves = vistos.map(it => it.externalId)
+    const guardados = await renglonesPorLlave(venueId, llaves)
+    const priceChanges = cambiosDeOrdenExistente(vistos, guardados)
+    return priceChanges.length > 0 ? { ...ack, result: { ...ack.result, priceChanges } } : ack
+  } catch (error) {
+    logger.warn(`[POS SYNC] La ronda ${intent.id} se confirma sin decir sus cambios de precio`, { venueId, error })
+    return ack
+  }
 }
 
 // ─── Reducers por tipo ───────────────────────────────────────────────────────
@@ -1726,7 +1755,11 @@ async function applyAddItems(
   const conPromocion = items.filter(it => it.promotionRef)
   const normales = items.filter(it => !it.promotionRef)
 
-  const soldAt = clampSoldAt(intent.createdAtLocal ?? (intent.payload.createdAtLocal as string | number | undefined), new Date())
+  const createdAtLocal = intent.createdAtLocal ?? (intent.payload.createdAtLocal as string | number | undefined)
+  const soldAt = clampSoldAt(createdAtLocal, new Date())
+  // «Se cobra el precio que vio el cliente» (hz:nube0000:na04be1d): con la hora en que se tomó la ronda, no la de su llegada.
+  const llegada = llegadaDeLaPeticion()
+  const precioMostrado = { horaDeLaVenta: horaDeLaVenta({ isOfflineReplay: true, createdAtLocal }, llegada), llegada, staffId }
   if (conPromocion.length > 0) {
     // Mismo candado que la ruta online del catálogo: el reducer gatea POR
     // INTENT, igual que el resto (regla offline-first del repo).
@@ -1785,6 +1818,7 @@ async function applyAddItems(
       itemsWithKey,
       combos,
       soldAt,
+      precioMostrado,
       dejarHuella,
     })
   }
@@ -1810,6 +1844,7 @@ async function applyAddItems(
       // productos; agregarlo al reproducir dejaba «Por pagar» en una mesa ya cobrada (como Square: lo cobrado sin red manda). El
       // cargo viejo que esto conserva en una ronda durante un cobro queda como en develop (deuda conocida del cargo automático).
       // La réplica que no trae nada nuevo la reconoce el escritor, con la cuenta bloqueada (Codex r13).
+      { precioMostrado },
     )
   } catch (error) {
     // La cuenta se canceló o se juntó en otra (también entre la lectura de arriba y la transacción): hz:ad478f92:D2.
@@ -1820,7 +1855,12 @@ async function applyAddItems(
   return {
     id: intent.id,
     status: 'ACKED',
-    result: { orderId, version: (updated as any).version ?? current.version + 1, total: Number((updated as any).total ?? 0) },
+    result: {
+      orderId,
+      version: (updated as any).version ?? current.version + 1,
+      total: Number((updated as any).total ?? 0),
+      priceChanges: updated.priceChanges ?? [],
+    },
   }
 }
 
@@ -2070,6 +2110,7 @@ async function aplicarRondaTardia(p: {
   itemsWithKey: any[]
   combos: any[]
   soldAt: Date
+  precioMostrado: { horaDeLaVenta: Date; llegada: Date; staffId: string }
   dejarHuella?: DejarHuella
 }): Promise<SyncIntentAck> {
   const { venueId, staffId, intent, original } = p
@@ -2130,6 +2171,7 @@ async function aplicarRondaTardia(p: {
     true,
     p.dejarHuella ? (tx, ronda) => p.dejarHuella!(tx, { ...ronda, cuentaOriginal: original.id }) : undefined,
     p.combos.length > 0 ? p.soldAt : undefined,
+    { precioMostrado: p.precioMostrado },
   )
   return {
     id: intent.id,
@@ -2142,6 +2184,7 @@ async function aplicarRondaTardia(p: {
         version: (updated as any).version ?? aparte.version + 1,
         total: Number((updated as any).total ?? 0),
       },
+      priceChanges: updated.priceChanges ?? [],
     },
   }
 }

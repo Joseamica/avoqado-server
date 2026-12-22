@@ -942,7 +942,7 @@ export const ORDER_EVALUATION_INCLUDE = {
   items: {
     include: {
       product: { select: { id: true, categoryId: true, taxRate: true } },
-      modifiers: { include: { modifier: { select: { id: true, groupId: true, price: true } } } },
+      modifiers: { include: { modifier: { select: { id: true, groupId: true } } } },
     },
   },
   orderDiscounts: true,
@@ -1032,7 +1032,8 @@ function contextoDeLaCuenta(order: EvaluationOrder): OrderContext {
           .map(m => ({
             id: m.modifier!.id,
             modifierGroupId: m.modifier!.groupId,
-            price: Number(m.modifier!.price),
+            // Lo COBRADO por ese extra (guardado en la línea), no su precio de hoy: pudo respetarse el que vio el cliente.
+            price: Number(m.price),
           })),
       })),
     // Tarjeta na24531d (Codex r6 #1): una fila marcada de un cobro de vales es sólo reporte; no cuenta como «ya aplicado».
