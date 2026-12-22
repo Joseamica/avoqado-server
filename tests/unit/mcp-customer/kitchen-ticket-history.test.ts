@@ -7,6 +7,7 @@ const mockLeer = jest.fn()
 const mockAcceso = jest.fn()
 const mockFrase = jest.fn()
 const mockVenue = jest.fn()
+let descripcion = ''
 jest.mock('@/services/dashboard/historialDeCocina.service', () => ({
   leerHistorialDeCocina: (...a: unknown[]) => mockLeer(...(a as [])),
 }))
@@ -33,7 +34,11 @@ const scope = { staffId: 's1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenu
 const call = async (args: Record<string, unknown>) => JSON.parse((await handlers.get('kitchen_ticket_history')!(args, {})).content[0].text)
 
 beforeAll(() => {
-  registerKitchenHistoryTools({ tool: (...a: unknown[]) => handlers.set(a[0] as string, a[a.length - 1] as never) } as never, scope)
+  const tool = (...a: unknown[]) => {
+    descripcion = a[1] as string
+    handlers.set(a[0] as string, a[a.length - 1] as never)
+  }
+  registerKitchenHistoryTools({ tool } as never, scope)
 })
 beforeEach(() => {
   jest.clearAllMocks()
@@ -163,6 +168,55 @@ describe('kitchen_ticket_history (read)', () => {
       productos: [{ nombre: 'Sopa', cantidad: 2, empezo: null, lista: '2026-12-10 14:00', duracion: 'menos de 1 min' }],
     })
     expect(out.comandas[3]).toMatchObject({ cuenta: 'F-9', estado: 'SIN_MARCAR', lista: null, duracion: null })
+  })
+
+  it('con algo retenido la comanda no se mide, y cada producto sale completo con lo suyo', async () => {
+    // 14:19 liberado, 14:31 listo.
+    const producto = {
+      id: 'i2',
+      nombre: 'Pasta',
+      cantidad: 2,
+      cancelados: 1,
+      modificadores: ['Sin queso'],
+      notas: 'Al final',
+      tiempo: 'Segundo tiempo',
+      empezo: despues(19 * 60),
+      lista: despues(31 * 60),
+      segundos: 720,
+    }
+    mockLeer.mockResolvedValueOnce(lectura({ rows: [comanda({ lista: despues(31 * 60), segundos: null, productos: [producto] })] }))
+    const out = await call({ venueId: 'v1' })
+    expect(out.timezone).toBe('America/Mexico_City')
+    expect(out.resumen.tiempoTipico).toBeNull()
+    expect(out.comandas[0]).toEqual({
+      cuenta: 'Mesa 5',
+      folio: 'F-1',
+      tipo: 'DINE_IN',
+      estacion: 'Cocina',
+      entro: '2026-12-10 14:00',
+      estado: 'LISTA',
+      lista: '2026-12-10 14:31',
+      duracion: null,
+      deGolpe: false,
+      productos: [
+        {
+          nombre: 'Pasta',
+          cantidad: 2,
+          cancelados: 1,
+          modificadores: ['Sin queso'],
+          notas: 'Al final',
+          tiempo: 'Segundo tiempo',
+          empezo: '2026-12-10 14:19',
+          lista: '2026-12-10 14:31',
+          duracion: '12 min',
+        },
+      ],
+    })
+  })
+
+  it('la descripción dice que no se resten las horas y que el típico es la mediana', () => {
+    expect(descripcion).toContain('do not subtract')
+    expect(descripcion).toContain('median')
   })
 
   it('sin pantalla de cocina lo dice, en vez de una lista vacía', async () => {

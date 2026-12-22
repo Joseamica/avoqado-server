@@ -4,6 +4,7 @@ import { formatInTimeZone } from 'date-fns-tz'
 import { z } from 'zod'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { leerHistorialDeCocina } from '@/services/dashboard/historialDeCocina.service'
+import { formatDuration } from '@/services/google-calendar/event-body.service'
 import prisma from '@/utils/prismaClient'
 import { createGuard } from '../guard'
 import { fraseDelCandado } from '../planGate'
@@ -13,10 +14,7 @@ import type { McpScope } from '../scope'
 /** `null` = no se sabe; nunca «0 min». */
 function duracion(segundos: number | null): string | null {
   if (segundos == null) return null
-  if (segundos < 60) return 'menos de 1 min'
-  const min = Math.round(segundos / 60)
-  if (min < 60) return `${min} min`
-  return min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`
+  return segundos < 60 ? 'menos de 1 min' : formatDuration(Math.round(segundos / 60))
 }
 
 export function registerKitchenHistoryTools(server: McpServer, scope: McpScope) {
@@ -24,7 +22,7 @@ export function registerKitchenHistoryTools(server: McpServer, scope: McpScope) 
 
   server.tool(
     'kitchen_ticket_history',
-    'Kitchen ticket history of a venue you can access: when each ticket entered the kitchen, when it and each of its items were ready, how long they took, totals for the period and the typical time, newest first. For what a kitchen screen shows right now use list_kitchen_tickets. Answers "¿a qué hora salió la comanda de la mesa 5?" / "¿cuánto se está tardando la cocina?". Status (estado): LISTA = marked ready; EN_COCINA = still pending, from today; SIN_MARCAR = nobody marked it on the kitchen screen (archived or from a previous day), so its time is unknown; CANCELADA = everything in it was cancelled. "De golpe" (deGolpe) = 5 or more tickets of the same station marked ready within seconds of each other, so those times are not real and do not count for the typical time. A "lista" time is when someone tapped it on the kitchen screen, not necessarily when the food left. A null duration means it is not known, not zero. Covers tickets since the venue turned on its first kitchen screen. Times are venue-local. Pass venueId.',
+    'Kitchen ticket history of a venue you can access: when each ticket entered the kitchen, when it and each of its items were ready, how long they took, totals for the period and tiempoTipico, newest first. For what a kitchen screen shows right now use list_kitchen_tickets. Answers "¿a qué hora salió la comanda de la mesa 5?" / "¿cuánto se está tardando la cocina?". Status (estado): LISTA = marked ready; EN_COCINA = still pending, from today; SIN_MARCAR = nobody marked it on the kitchen screen (archived or from a previous day), so its time is unknown; CANCELADA = everything in it was cancelled. "De golpe" (deGolpe) = 5 or more tickets of the same station marked ready within seconds of each other, so those times are not real and do not count for the typical time. A "lista" time is when someone tapped it on the kitchen screen, not necessarily when the food left. A null duration means it is not known, not zero. A LISTA ticket can have both times and a null duracion: something was held and released later, so the ticket as a whole is not measured; do not subtract its times, use each item\'s duracion. An item\'s empezo is when it was released; null = since the ticket entered. An item\'s tiempo is its service course (e.g. "Segundo tiempo"), not a duration. tiempoTipico is the median (not the average) of the measurable tickets: it leaves out "de golpe" ones and those that had something held, and is null with fewer than 5. Covers tickets since the venue turned on its first kitchen screen. Times are venue-local. Pass venueId.',
     {
       venueId: z.string().describe('Venue (must be in your scope)'),
       from: z
@@ -63,6 +61,7 @@ export function registerKitchenHistoryTools(server: McpServer, scope: McpScope) 
         const { tiempoTipico, ...conteos } = r.resumen
         return text({
           ok: true,
+          timezone,
           periodo: { from: hora(r.from), to: hora(r.to) },
           resumen: {
             ...conteos,
