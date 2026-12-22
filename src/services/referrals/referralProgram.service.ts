@@ -345,8 +345,9 @@ export async function reactivateReferralProgram(input: { venueId: string; staffI
  * updates drop out of the next batch automatically. Safe to call repeatedly.
  *
  * Exported so it can be tested in isolation and re-run as a recovery step.
+ * `soloIds`: sólo a estas fichas (las recién importadas), no a todas las del negocio.
  */
-export async function backfillLegacyReferralCodes(venueId: string, venuePrefix: string): Promise<number> {
+export async function backfillLegacyReferralCodes(venueId: string, venuePrefix: string, soloIds?: string[]): Promise<number> {
   const BATCH_SIZE = 200
   let processed = 0
 
@@ -356,7 +357,7 @@ export async function backfillLegacyReferralCodes(venueId: string, venuePrefix: 
   while (true) {
     const batch = await prisma.customer.findMany({
       // hz:575c6f3a:D1: una ficha eliminada soltó su código a propósito; no se le da otro.
-      where: { venueId, referralCode: null, active: true },
+      where: { venueId, referralCode: null, active: true, ...(soloIds ? { id: { in: soloIds } } : {}) },
       select: { id: true, firstName: true, lastName: true },
       take: BATCH_SIZE,
     })

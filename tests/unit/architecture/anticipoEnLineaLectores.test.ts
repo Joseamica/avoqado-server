@@ -63,8 +63,6 @@ const LECTORES: Record<string, Decision> = {
   'services/organization/organization.service.ts': APARTE,
   'services/reservation/checkIn.service.ts': APARTE,
   'services/reservation/reservationPrepaymentMarks.ts': APARTE,
-  // Codex c4 #2: el filtro de «¿ya hubo cuenta?» deja fuera la cuenta que anuló el reverso del deshacer.
-  'services/reservation/reservationPrepaymentPredicates.ts': APARTE,
   'services/shared/destinoDelReembolso.ts': APARTE,
   'services/shared/reasignarCobro.ts': APARTE,
   'services/superadmin/creditAssessment.service.ts': APARTE,
