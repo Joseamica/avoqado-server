@@ -301,7 +301,12 @@ describe('hz:nube0000:na59c6c6 — agregar a la cuenta que abrió la llegada (in
       return res.json.mock.calls[0][0].data
     }
     const cuenta = await cuentaDeUnaLlegada()
+    const conPlan = (si: boolean) => prisma.venue.update({ where: { id: venueId! }, data: { seatCapExempt: si } })
     try {
+      // Sin el plan de la pantalla de cocina nadie la puede abrir: va en papel aunque la casilla siga puesta.
+      await conPlan(false)
+      expect((await porLaRuta(cuenta)).estacionesConPantalla).toEqual([])
+      await conPlan(true)
       expect((await porLaRuta(cuenta)).estacionesConPantalla).toEqual([barra.id])
       await prisma.printStation.update({ where: { id: barra.id }, data: { hasKitchenDisplay: false } })
       expect((await porLaRuta(cuenta)).estacionesConPantalla).toEqual([])
@@ -316,6 +321,7 @@ describe('hz:nube0000:na59c6c6 — agregar a la cuenta que abrió la llegada (in
         where: { id: barra.id },
         data: { hasKitchenDisplay: true, kitchenDisplaySince: barra.kitchenDisplaySince },
       })
+      await conPlan(false)
     }
     expect(await porLaRuta(await ventaEnLaCaja({ payLater: true }))).not.toHaveProperty('estacionesConPantalla')
   })

@@ -161,7 +161,9 @@ export async function estacionesDelNegocio(venueId: string, db: Db = prisma): Pr
 /** Las estaciones cuya pantalla enseñará lo agregado desde [momento]. Nunca lanza (lo agregado ya entró): undefined = no se sabe. */
 export async function pantallasDesde(venueId: string, momento: Date): Promise<string[] | undefined> {
   try {
-    return (await estacionesDelNegocio(venueId)).screens.filter(s => s.since <= momento).map(s => s.id)
+    const pantallas = (await estacionesDelNegocio(venueId)).screens.filter(s => s.since <= momento).map(s => s.id)
+    // Como `buildPrintConfig`: sin el plan nadie puede abrir la pantalla, así que eso va en papel.
+    return pantallas.length > 0 && (await venueHasFeatureAccess(venueId, 'KITCHEN_DISPLAY')) ? pantallas : []
   } catch (error) {
     logger.warn('[KDS] no se pudo decir qué estaciones tienen pantalla; la caja usa lo que sabía', {
       venueId,
