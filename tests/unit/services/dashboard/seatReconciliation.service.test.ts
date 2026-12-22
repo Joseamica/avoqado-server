@@ -1152,7 +1152,9 @@ describe('seatReconciliation.service', () => {
     const nadieEspera = { suspendedByCap: { total: 0, people: [] }, readAt: expect.any(String) }
 
     it('🔴 dice a qué hora EMPEZÓ a leer, antes de la primera consulta: el panel se queda con la lectura más nueva (Codex c12)', async () => {
+      let primeraConsulta = 0
       prismaMock.venue.findUnique.mockImplementation((async () => {
+        primeraConsulta ||= Date.now()
         await new Promise(r => setTimeout(r, 30))
         return { seatCapExempt: false }
       }) as never)
@@ -1162,7 +1164,7 @@ describe('seatReconciliation.service', () => {
       const status = await getVenueSeatStatus('venue_1')
       const leida = Date.parse(status.readAt)
       expect(leida).toBeGreaterThanOrEqual(antes)
-      expect(leida).toBeLessThan(antes + 25) // antes de esperar a la primera consulta, no al terminar
+      expect(leida).toBeLessThanOrEqual(primeraConsulta) // sin un margen en milisegundos: con la máquina cargada fallaba sola
     })
 
     it('Free venue: current = active + pending; blocked when current === cap', async () => {
