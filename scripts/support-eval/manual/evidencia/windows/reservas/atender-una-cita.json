@@ -81,7 +81,7 @@
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 203
+      "linea": 206
     },
     {
       "permiso": "orders:cancel-unpaid",
@@ -108,7 +108,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4737
+      "linea": 4821
     },
     {
       "featureCode": "TABLE_SERVICE",
@@ -262,17 +262,17 @@
     {
       "ruta": "Problema (D14): el pago «Pagado en línea» nace sin turno ni quien lo cobró (no lo cobró la caja)",
       "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
-      "linea": 377
+      "linea": 507
     },
     {
       "ruta": "Problema (D14): su medio es de sistema, fuera de la caja (EXTERNAL_RECORDED) y oculto en el POS",
       "archivo": "avoqado-server/src/services/reservation/reservationPrepaymentTender.ts",
-      "linea": 103
+      "linea": 118
     },
     {
       "ruta": "Problema (D14): texto exacto del rechazo al reembolsar el anticipo desde la caja",
       "archivo": "avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts",
-      "linea": 13
+      "linea": 22
     },
     {
       "ruta": "Problema (D14): ninguna entrada de la caja lo devuelve (panel, POS, terminal)",
@@ -287,17 +287,17 @@
     {
       "ruta": "Problema (D14): un cobro real sin devolver frena el deshacer; uno ya devuelto completo no",
       "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
-      "linea": 812
+      "linea": 941
     },
     {
       "ruta": "Problema (D14): texto exacto al cobrar como venta nueva una reserva con anticipo",
       "archivo": "avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts",
-      "linea": 32
+      "linea": 76
     },
     {
       "ruta": "Problema (D14): el POS lo recibe como 409 al crear la venta ligada a la reserva",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 2197
+      "linea": 2392
     },
     {
       "ruta": "Problema (D14): en Ventas el método OTHER se pinta «Otro»",
@@ -312,17 +312,17 @@
     {
       "ruta": "Problema (hz:bdaccc8f:D2, ANDROID rama fix/hzbdaccc8f-d2-pagado-en-linea): en Ventas el POS nuevo lo llama «Pagado en línea» con esta marca; uno viejo la ignora y dice «Otro»",
       "archivo": "avoqado-server/src/services/mobile/transaction.mobile.service.ts",
-      "linea": 186
+      "linea": 187
     },
     {
       "ruta": "Problema (hz:bdaccc8f:D2): el motivo con que el POS nuevo apaga «Emitir reembolso» y «Cambio»",
       "archivo": "avoqado-server/src/services/mobile/transaction.mobile.service.ts",
-      "linea": 394
+      "linea": 424
     },
     {
       "ruta": "Problema (hz:bdaccc8f:D2): lo que Cuentas pinta como «Pagado en línea»; lo que falta lo dice el botón «Cobrar»",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 3779
+      "linea": 956
     },
     {
       "ruta": "Problema (hz:62375354:D2): al tocar «Cobrar», la caja pregunta si la cita todavía se puede cobrar y, si no, sale «No se cobró» antes de elegir cómo pagar",
@@ -347,7 +347,7 @@
     {
       "ruta": "Problema (hz:62375354:D2): la revisión usa las mismas reglas y textos que el alta de la venta",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 2485
+      "linea": 2400
     },
     {
       "ruta": "Problema (hz:539f3754:D1): la caja manda con cuántas personas se armó el carrito de la clase",
@@ -362,12 +362,12 @@
     {
       "ruta": "Problema (hz:539f3754:D1): texto exacto «… ahora es de N personas y el carrito trae M…»",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 2429
+      "linea": 2344
     },
     {
       "ruta": "Problema (hz:539f3754:D1): sin internet la venta entra y abre un caso para que lo revise Avoqado",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 2600
+      "linea": 2515
     },
     {
       "ruta": "Problema (hz:0fd37c8c:D1): «Pagar después» manda la reserva de la clase (si el carrito sabe cuál es), con el mismo pedido que el cobro",

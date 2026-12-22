@@ -165,7 +165,7 @@
     {
       "permiso": "payments:refund",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4131
+      "linea": 4181
     }
   ],
   "plan": [],
@@ -174,22 +174,22 @@
     {
       "ruta": "Antes: el pago se abre con payments:read; el reembolso lo autoriza el SERVIDOR con payments:refund",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4042
+      "linea": 4092
     },
     {
       "ruta": "Antes: el reembolso del panel no pasa por la terminal ni por el procesador",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4131
+      "linea": 4181
     },
     {
       "ruta": "Antes: la fila REFUND nace COMPLETED del procesador «dashboard», sin llamar a nadie",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 1172
+      "linea": 1179
     },
     {
       "ruta": "Antes: issueRefund del panel escribe con writeRefundInTx",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 1871
+      "linea": 1887
     },
     {
       "ruta": "Problema: Emitir reembolso apagado sin saldo por reembolsar",
@@ -254,7 +254,7 @@
     {
       "ruta": "Problema: el SERVIDOR revisa ese caso en el reembolso del panel",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 1503
+      "linea": 1510
     },
     {
       "ruta": "Problema: el texto del SERVIDOR con código se muestra tal cual",
@@ -294,7 +294,7 @@
     {
       "ruta": "Problema: el 403 de permisos del SERVIDOR no trae code",
       "archivo": "avoqado-server/src/middlewares/checkPermission.middleware.ts",
-      "linea": 667
+      "linea": 683
     },
     {
       "ruta": "Problema: sin code no se usa el texto del SERVIDOR",
@@ -369,12 +369,12 @@
     {
       "ruta": "Problema (D14): un cobro real sin devolver frena el deshacer; uno ya devuelto completo no",
       "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
-      "linea": 832
+      "linea": 941
     },
     {
       "ruta": "Problema (D14): al deshacer, la reservación vuelve al estado de antes de la llegada",
       "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
-      "linea": 716
+      "linea": 736
     },
     {
       "ruta": "Problema (D14): el método OTHER se pinta «Otro» (sólo saldo a favor tiene nombre propio)",
@@ -409,7 +409,7 @@
     {
       "ruta": "Problema (hz:433063d4:D18): el SERVIDOR rechaza lo que tocaría el dinero del paquete (PACK_MONEY_RESERVED)",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 990
+      "linea": 997
     },
     {
       "ruta": "Problema (hz:433063d4:D18): «Ver pedidos» es el nombre de orders:read en «Roles y permisos»",
@@ -424,12 +424,12 @@
     {
       "ruta": "Problema (hz:433063d4:D18): lo da quien puede cambiar los permisos de un puesto (settings:manage)",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 10356
+      "linea": 10350
     },
     {
       "ruta": "Problema (hz:433063d4:D18): de fábrica, settings:manage lo traen administrador y dueño",
       "archivo": "avoqado-server/src/lib/permissions.ts",
-      "linea": 1333
+      "linea": 1337
     },
     {
       "ruta": "Problema (hz:433063d4:D18): sin orders:read, la hoja de reembolso no trae «Ir a la venta»",

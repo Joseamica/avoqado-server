@@ -147,18 +147,6 @@
       "archivo": "src/locales/es/reservations.json",
       "linea": 834,
       "cita": "\"cancelSuccess\": \"Reservación cancelada\","
-    },
-    {
-      "paso": 3,
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 847,
-      "cita": "\"button\": \"Deshacer llegada\","
-    },
-    {
-      "paso": 3,
-      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 472,
-      "cita": "{t('undoCheckIn.button')}"
     }
   ],
   "permisos": [
@@ -170,12 +158,7 @@
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 196
-    },
-    {
-      "permiso": "reservations:update",
-      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 199
+      "linea": 203
     },
     {
       "permiso": "reservations:update",
@@ -185,17 +168,17 @@
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 203
+      "linea": 230
+    },
+    {
+      "permiso": "reservations:update",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 231
     },
     {
       "permiso": "reservations:cancel",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 194
-    },
-    {
-      "permiso": "orders:cancel-unpaid",
-      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 213
+      "linea": 199
     }
   ],
   "plan": [
@@ -207,7 +190,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4737
+      "linea": 4821
     }
   ],
   "sinInternet": [
@@ -234,17 +217,12 @@
     {
       "afirmacion": "Volver a cancelarla no devuelve ni descuenta nada dos veces: el SERVIDOR contesta «ya estaba cancelada»",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1402
+      "linea": 1561
     },
     {
       "afirmacion": "Otro error: la ventana sigue abierta y sale su mensaje",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
       "linea": 134
-    },
-    {
-      "afirmacion": "«Deshacer llegada» sin respuesta: la reservación se vuelve a cargar; si ya es otra llegada, lo dice",
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 855
     }
   ],
   "rutas": [
@@ -256,17 +234,17 @@
     {
       "ruta": "Problema: cancelar aplica la política de créditos",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1367
+      "linea": 1521
     },
     {
       "ruta": "Problema: y la del depósito",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1384
+      "linea": 1541
     },
     {
       "ruta": "Problema: el depósito puede perderse según la regla",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1433
+      "linea": 1605
     },
     {
       "ruta": "Problema: reglas de Cancelación del negocio",
@@ -276,12 +254,12 @@
     {
       "ruta": "Problema: o la devolución puede fallar",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1415
+      "linea": 1574
     },
     {
       "ruta": "Problema: el SERVIDOR cancela primero y después créditos y depósito",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1355
+      "linea": 1507
     },
     {
       "ruta": "Problema: sin respuesta, la ventana se cierra, la reservación se relee desde cero y sale el aviso de duda",
@@ -296,12 +274,12 @@
     {
       "ruta": "Problema (D7, rama fix/d7-cita-nace-pagada @87d374b78): la cita con pago obligatorio nace ya CONFIRMED y con el depósito PAID, no PENDING",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 669
+      "linea": 717
     },
     {
       "ruta": "Problema (D7): la liga de pago dura el mínimo de 35 min si el negocio no configuró otra ventana",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 152
+      "linea": 163
     },
     {
       "ruta": "Problema (D7): la liga vence con esa ventana, mientras no hay cita sólo existe la cita por pagar",
@@ -316,7 +294,7 @@
     {
       "ruta": "Problema (D7): si abandona o cancela desde su liga, la cita por pagar se cancela y no se agenda nada",
       "archivo": "avoqado-server/src/services/reservation/citaPorPagar.service.ts",
-      "linea": 506
+      "linea": 507
     },
     {
       "ruta": "Problema (D7): la cita se crea al llegar el pago",
@@ -326,12 +304,12 @@
     {
       "ruta": "Problema (D7): si el horario ya no está, la cita nace CANCELLED con el pago guardado",
       "archivo": "avoqado-server/src/services/reservation/citaPagada.service.ts",
-      "linea": 296
+      "linea": 301
     },
     {
       "ruta": "Problema (D7): y su depósito se devuelve solo",
       "archivo": "avoqado-server/src/services/reservation/citaPagada.service.ts",
-      "linea": 373
+      "linea": 378
     },
     {
       "ruta": "Problema (D7): el barrido que rescata pagos perdidos y suelta lo abandonado corre cada 5 min",
@@ -339,49 +317,9 @@
       "linea": 38
     },
     {
-      "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): «Llegada deshecha»",
+      "ruta": "Problema (hz:nube0000:na59c6c6): «Deshacer llegada» está en el detalle de la reservación",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 853
-    },
-    {
-      "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): «Se canceló su cuenta RES-….»",
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 857
-    },
-    {
-      "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): la pregunta dice que el anticipo se conserva",
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 852
-    },
-    {
-      "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): «No se deshizo la llegada»",
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 856
-    },
-    {
-      "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): con un cobro no se deshace",
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 858
-    },
-    {
-      "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): con algo más en la cuenta tampoco",
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 859
-    },
-    {
-      "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): ni si su cuenta se separó o se juntó con otra (texto del SERVIDOR)",
-      "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
-      "linea": 669
-    },
-    {
-      "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): la que marcó otra persona pide el permiso «Cancelar cuentas sin cobrar»",
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 860
-    },
-    {
-      "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): «Ver cuenta» abre la cuenta",
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 861
+      "linea": 847
     }
   ],
   "aparato": {
