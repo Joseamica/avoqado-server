@@ -797,6 +797,8 @@ export interface EstadoDelPlan extends LoQueVence {
    * siga viva en Stripe, guardar o pagar con tarjeta se rechaza (`TARJETA_VIVA`): «Tu plan» no ofrece esos botones. Null sin ninguna.
    */
   porCortar: string | null
+  /** (B4 P5) Corre hoy un periodo pagado, de tarjeta o prepago, aunque otro plan mande encima (ver {@link correAlgoPagado}). */
+  yaPago: boolean
 }
 
 /**
@@ -923,6 +925,15 @@ function decidirApunte(vence: LoQueVence, ahora: Date, d: DatosDelCobro): Obliga
   if (!falloDesde(apunte, d.compraAceptadaEn, cobertura)) return null
   return { ...base, seCobraEl: cobertura, hasta: masGracia(cobertura), estado: apunte.estado === 'FALLO' ? 'FALLO' : 'REVISAR' }
 }
+
+/**
+ * (B4 P5 T0, Codex r4 H5) Lo que ya se pagó y corre en `ahora`: un prepago o el periodo de una tarjeta, mande o no, y aunque ya no se
+ * renueve. No cuentan el que no empieza, el que sólo está en sus 3 días ni el devuelto (`leerLote` no lo trae).
+ */
+const correAlgoPagado = (l: Leido, ahora: Date) =>
+  [...l.locales.filter(c => c.tipo === 'PREPAGO'), ...l.hibridos.flatMap(c => c.periodos)].some(
+    t => t.startsAt <= ahora && ahora < t.endsAt,
+  )
 
 /** Las suscripciones que pueden cobrar: una con la baja programada ya no se renueva, y su detalle ni se pide (Codex código r3 H4). */
 const puedenCobrar = (l: Leido) => l.hibridos.filter(c => !c.cancelAt)
@@ -1085,7 +1096,7 @@ async function leerEstados(
       const cobro = decide(id)
       // Inalcanzable (cada etapa le contesta a todos los que piden): nunca se decide con algo sin leer.
       if ('pide' in cobro) throw new LecturaIncompletaError([id])
-      return [id, { ...(vences.get(id) as LoQueVence), ...cobro }]
+      return [id, { ...(vences.get(id) as LoQueVence), ...cobro, yaPago: correAlgoPagado(leidos.get(id) as Leido, ahora) }]
     }),
   )
   return { estados, leidos }
@@ -1221,7 +1232,7 @@ export async function hayObligacionLocal(venueId: string, ahora: Date, db: Db = 
 
 /** E10 (B4): el código del 409 cuando un camino clásico quiere vender o dar un plan encima de una obligación local. */
 export const PLAN_LOCAL_VIGENTE = 'PLAN_LOCAL_VIGENTE'
-/** E10 (B4): el mismo 409, con el texto para el dueño (Checkout, cambio clásico y, C14, reactivar la renovación clásica). */
+/** E10 (B4): el mismo 409, con el texto para el dueño (Checkout y cambio clásico). */
 export const MENSAJE_PLAN_LOCAL_PARA_EL_DUENO = 'Este negocio ya tiene un plan vigente. Para cambiarlo, espera a que termine o escríbenos.'
 export const MENSAJE_PLAN_LOCAL_EN_EL_SUPERADMIN =
   'Este negocio tiene un plan nuevo vigente. Termínalo o espera a que venza antes de activar un plan clásico.'

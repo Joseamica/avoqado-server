@@ -1,6 +1,7 @@
 import { StaffRole, PlanTier, VenueType, Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { venueTypeToCategory } from '../../utils/venueTypeCategory'
+import { sinPlanNuevoWhere } from '../crm/clientFacts'
 
 export interface AudienceFilters {
   audienceRoles: StaffRole[]
@@ -40,6 +41,11 @@ function buildWhere(f: AudienceFilters): Prisma.StaffVenueWhereInput {
     if (f.targetPlanTiers.includes(PlanTier.GRATIS)) {
       delete venue.planTier
       venue.OR = [{ planTier: { in: f.targetPlanTiers } }, { planTier: null }]
+      // Planes libres B4: quien paga Básico tiene `planTier` GRATIS, y no es a quien se le ofrece un plan. A los de otro nivel pedido
+      // no se les agrega nada.
+      const otros = f.targetPlanTiers.filter(tier => tier !== PlanTier.GRATIS)
+      const sinPlanNuevo = sinPlanNuevoWhere(new Date())
+      venue.AND = [otros.length ? { OR: [{ planTier: { in: otros } }, sinPlanNuevo] } : sinPlanNuevo]
     }
   }
   if (f.targetCategories.length > 0) {
@@ -81,20 +87,4 @@ export async function countAudience(f: AudienceFilters): Promise<{ venues: numbe
     prisma.staffVenue.groupBy({ by: ['staffId'], where }),
   ])
   return { venues: venues.length, people: people.length }
-}
-
-/**
- * ¿Esta persona pertenece de verdad a la audiencia de estos filtros?
- *
- * 🔴 Es la autoridad de lectura de un anuncio, y existe porque la fila de entrega SÍ es
- * fabricable: `POST /dashboard/notifications` (permiso `notifications:send`) acepta
- * `entityType` y `entityId` libres, así que alguien podría crearse una entrega falsa
- * apuntando a un anuncio ajeno. Pertenecer a la audiencia no se puede fabricar.
- */
-export async function staffMatchesAudience(staffId: string, f: AudienceFilters): Promise<boolean> {
-  const fila = await prisma.staffVenue.findFirst({
-    where: { ...buildWhere(f), staffId },
-    select: { id: true },
-  })
-  return Boolean(fila)
 }

@@ -91,15 +91,21 @@ export interface FrasesDelCandado {
 /**
  * Ola r6 (seguimiento): los candados que decían «plan Pro» escrito a mano (tarjetas de regalo, pases, ligas por prenda, pantalla de
  * cocina, reportes avanzados, pago al personal). Con planes libres (el interruptor y una v2 vigente), el plan que la compra le
- * vendería a ESE negocio (`nombreDelPlanParaTexto`); sin negocio, sin nombre. Apagado o con la v1, «Pro»: develop byte por byte.
+ * vendería a ESE negocio (`nombreDelPlanParaTexto`); sin negocio, sin nombre. Apagado o con la v1, `deHoy`: develop byte por byte
+ * (B4 P5: el candado que hoy dice «PRO», «PREMIUM» o «Premium» lo pasa).
  */
-export async function fraseDelCandado(code: string, venueId: string | undefined, f: FrasesDelCandado): Promise<string> {
-  if (!PLANES_LIBRES_LISTOS) return f.conPlan('Pro')
+export async function fraseDelCandado(
+  code: string,
+  venueId: string | undefined,
+  f: FrasesDelCandado,
+  deHoy: string = 'Pro',
+): Promise<string> {
+  if (!PLANES_LIBRES_LISTOS) return f.conPlan(deHoy)
   if (!venueId) {
     const conV2 = await vigenteV2ParaMostrar().catch(() => null)
-    return conV2 && f.sinNombre ? f.sinNombre : f.conPlan('Pro')
+    return conV2 && f.sinNombre ? f.sinNombre : f.conPlan(deHoy)
   }
-  const plan = await nombreDelPlanParaTexto(code, 'Pro', venueId)
+  const plan = await nombreDelPlanParaTexto(code, deHoy, venueId)
   return plan === null ? f.retirada : plan === 'ESCRIBENOS' ? f.escribenos : f.conPlan(plan)
 }
 

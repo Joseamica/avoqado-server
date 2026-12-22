@@ -2,7 +2,7 @@
 // concesiones que se mueven o se revocan, la auditoría en la misma transacción (si falla, no queda nada) y que una cortesía con
 // AUTO_REORDER sí corre el autorreorden (la concesión local es real), mientras que un negocio sólo exento sigue en `not_premium`.
 // La vigente y el interruptor se simulan (no se toca el puntero compartido); la versión existe de verdad con su número.
-import { StaffRole } from '@prisma/client'
+import { StaffRole, type VerificationStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { topeDeUsuarios } from '@/services/access/seatCap.service'
 import * as auditoria from '@/services/activityAudit.service'
@@ -89,11 +89,27 @@ afterAll(async () => {
   await prisma.$disconnect()
 })
 
-async function negocio(o: { seatCapExempt?: boolean } = {}) {
+/** `altaSinTerminar`: aceptó los términos y se quedó en la pantalla de la tarjeta, con sus documentos en ese estado. */
+async function negocio(o: { seatCapExempt?: boolean; altaSinTerminar?: VerificationStatus } = {}) {
   const id = unico('neg')
-  const org = await prisma.organization.create({ data: { name: `Org ${id}`, email: `${id}@example.test`, phone: '5550000000' } })
+  const org = await prisma.organization.create({
+    data: {
+      name: `Org ${id}`,
+      email: `${id}@example.test`,
+      phone: '5550000000',
+      ...(o.altaSinTerminar && {
+        onboardingProgress: { create: { wizardVersion: 2, completedSteps: [], termsAcceptedAt: new Date() } },
+      }),
+    },
+  })
   const venue = await prisma.venue.create({
-    data: { organizationId: org.id, name: `Negocio ${id}`, slug: id, seatCapExempt: o.seatCapExempt ?? false },
+    data: {
+      organizationId: org.id,
+      name: `Negocio ${id}`,
+      slug: id,
+      seatCapExempt: o.seatCapExempt ?? false,
+      ...(o.altaSinTerminar && { status: 'ONBOARDING', kycStatus: o.altaSinTerminar }),
+    },
   })
   ids.orgs.push(org.id)
   ids.venues.push(venue.id)
@@ -259,6 +275,38 @@ describe('darCortesia', () => {
       code: 'PLANES_LIBRES_APAGADO',
     })
     expect(await prisma.contratoLocal.count({ where: { venueId } })).toBe(0)
+  })
+
+  // Como los regalos clásicos (D1, 5-nov): si no, con el plan ya dado el panel lo regresaría a `/setup` y el POS le diría «Termina de
+  // crear tu cuenta».
+  describe('a quien se quedó en la pantalla de la tarjeta', () => {
+    const alta = async (venueId: string) => {
+      const v = await prisma.venue.findUniqueOrThrow({
+        where: { id: venueId },
+        select: { status: true, organization: { select: { onboardingCompletedAt: true, onboardingProgress: true } } },
+      })
+      const { onboardingCompletedAt, onboardingProgress } = v.organization
+      return { negocio: v.status, organizacion: !!onboardingCompletedAt, progreso: !!onboardingProgress?.completedAt }
+    }
+
+    it('🔴 la cortesía le termina el alta: negocio ACTIVE y organización con su fecha', async () => {
+      const venueId = await negocio({ altaSinTerminar: 'NOT_SUBMITTED' })
+      expect(await alta(venueId)).toEqual({ negocio: 'ONBOARDING', organizacion: false, progreso: false })
+
+      const c = await darCortesia(venueId, ids.duena, { planId: 'PRO', hasta: new Date(Date.now() + 30 * DIA) })
+
+      expect(await alta(venueId)).toEqual({ negocio: 'ACTIVE', organizacion: true, progreso: true })
+      expect(await planQueManda(venueId, new Date())).toMatchObject({ tipo: 'CORTESIA', planId: 'PRO', contratoId: c.id })
+    })
+
+    it('🔴 con sus documentos en revisión sigue en ONBOARDING (lo activa el SUPERADMIN al revisarlos) y la cortesía queda dada', async () => {
+      const venueId = await negocio({ altaSinTerminar: 'PENDING_REVIEW' })
+
+      const c = await darCortesia(venueId, ids.duena, { planId: 'PRO', hasta: new Date(Date.now() + 30 * DIA) })
+
+      expect(await alta(venueId)).toEqual({ negocio: 'ONBOARDING', organizacion: false, progreso: false })
+      expect(await planQueManda(venueId, new Date())).toMatchObject({ tipo: 'CORTESIA', planId: 'PRO', contratoId: c.id })
+    })
   })
 })
 

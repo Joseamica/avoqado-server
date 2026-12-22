@@ -170,3 +170,26 @@ describe('reactivate_seat_cap_suspended_users con el catálogo real', () => {
     expect(preview.message).not.toMatch(/puesto mayor/)
   })
 })
+
+// B4 P5: el tope de un plan nuevo va con su nombre y con el plan que da más lugares, tal cual lo manda el servicio.
+describe('get_venue_seat_status con el catálogo real', () => {
+  const leer = async () => {
+    const r = await client.callTool({ name: 'get_venue_seat_status', arguments: { venueId } })
+    return JSON.parse((r.content as Array<{ text: string }>)[0].text)
+  }
+  const cupo = { cap: 2, active: 2, pending: 0, current: 2, allowed: false, exempt: false, suspendedByCap: { total: 0, people: [] } }
+
+  it('pasa `limite` tal cual si viene; si no, la respuesta es la de antes', async () => {
+    mockStatus.mockResolvedValue({ ...cupo, readAt: 'x' })
+    expect(await leer()).toEqual({ venueId, ...cupo })
+    for (const sube of [{ plan: 'Pro', usuarios: null }, null]) {
+      mockStatus.mockResolvedValue({ ...cupo, readAt: 'x', limite: { plan: 'Esencial', sube } })
+      expect(await leer()).toEqual({ venueId, ...cupo, limite: { plan: 'Esencial', sube } })
+    }
+  })
+
+  it('su descripción habla también de los planes con su propio tope, no sólo del gratis', async () => {
+    const { tools } = await client.listTools()
+    expect(tools.find(t => t.name === 'get_venue_seat_status')!.description).toMatch(/plans? with (its|their) own user (cap|limit)/i)
+  })
+})
