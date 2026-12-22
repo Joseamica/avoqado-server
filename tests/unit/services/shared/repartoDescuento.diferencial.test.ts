@@ -456,8 +456,10 @@ describe('W7 A1 · diferencial contra develop (61125d8e0)', () => {
 
   // hz:39c8d06e:D4, la regla del founder dicha como propiedad: un premio de sellos del P % y un Q % de toda la cuenta cobran lo mismo en
   // cualquier orden (salvo centavos de redondeo), con combos y con un producto ya rebajado. El importe del premio lo pone el canje: P % de
-  // lo que la cuenta debe en ese momento. No vale con un FIJO de cuenta anterior ni con un % con tope: el canje va sobre lo que se debe y
-  // el % de cuenta ignora el fijo (founder, 9-dic), así que ahí el orden sí cuenta, como contaba ya.
+  // lo que la cuenta debe en ese momento, y ahí se queda. La igualdad es de poner los dos una vez sobre la misma cuenta: con un FIJO de
+  // cuenta anterior, un % con tope, o una cuenta que cambia después (un producto más, una cortesía, quitar el % y volver a ponerlo), el
+  // orden sí cuenta, porque el premio no se recalcula y el % de cuenta ignora un fijo (founder, 9-dic). Lo que siempre vale es la regla: el
+  // % va sobre lo que dejó el premio que se puso antes.
   // El redondeo: el reparto le da los centavos que sobran a los renglones con más fracción. Si todos caen del lado de los productos (o del
   // de los combos) se corren hasta un cuarto de los renglones, más el centavo del propio %. El caso 0 es el de Codex r1 #3 (4 centavos).
   it('premio del P % y Q % de toda la cuenta: en los dos órdenes se cobra lo mismo, y el segundo descuento nunca sube la cuenta', () => {
@@ -516,8 +518,16 @@ describe('W7 A1 · diferencial contra develop (61125d8e0)', () => {
       const b = debe([...cuentaPrimero, premio(debe(cuentaPrimero), 2)])
       expect({ caso: i, p, q, cerca: Math.abs(a - b) <= Math.ceil(cuantos / 4) + 1 }).toEqual({ caso: i, p, q, cerca: true })
       if (parejo) expect([a, b]).toEqual([47_400, 47_396])
-      expect(a).toBeLessThanOrEqual(debe(premioPrimero))
-      expect(a).toBeGreaterThanOrEqual(0)
+      // Codex r2: contra una cuenta aparte, en centavos y sin tolerancia. Con el % primero, siempre; con el premio primero, si no hay combos.
+      const pct = (base: number, cuanto: number) => Math.round((base * cuanto) / 100)
+      const normales = renglones.filter(r => !r.orderPromotionId).reduce((t, r) => t + aCentavos(r.total) - aCentavos(r.discountAmount), 0)
+      const trasElPorciento = sinNada - pct(normales, q)
+      expect({ caso: i, b }).toEqual({ caso: i, b: trasElPorciento - pct(trasElPorciento, p) })
+      const trasElPremio = sinNada - pct(sinNada, p)
+      if (normales === sinNada) expect({ caso: i, a }).toEqual({ caso: i, a: trasElPremio - pct(trasElPremio, q) })
+      expect([debe(cuentaPrimero), debe(premioPrimero)]).toEqual([trasElPorciento, trasElPremio])
+      expect(a).toBeLessThanOrEqual(trasElPremio)
+      expect(Math.min(a, b)).toBeGreaterThanOrEqual(0)
     }
   })
 })
