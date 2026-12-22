@@ -94,7 +94,7 @@ import {
   ventaYaCobradaBajoCandado,
 } from '../shared/ligaDeClienteEnVenta'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
-import { debeMarcarCocina, assertPreparationAuthoringAccess } from '../kds/kitchenDisplayStations'
+import { debeMarcarCocina, assertPreparationAuthoringAccess, esperaAlCobroEnLaCita } from '../kds/kitchenDisplayStations'
 import { notasDeLasPartes } from '../kds/kdsModifierLabels'
 import {
   CODIGO_EXTRAS_FUERA_DE_REGLA,
@@ -766,6 +766,9 @@ function normalizeNotes(notes?: string | null): string | null {
   return trimmed.length > 0 ? trimmed : null
 }
 
+/** Lo lee la CAJERA (o el MESERO): el menú de su aparato iba atrás. Cuáles faltan va al log. */
+const PRODUCTO_FUERA_DEL_MENU = 'Uno de los productos ya no está en el menú. Quítalo y vuelve a intentar.'
+
 function normalizeExternalId(externalId?: string | null): string | null {
   if (!externalId) return null
   const trimmed = externalId.trim()
@@ -820,7 +823,7 @@ export async function llavesAnuladasEnElNegocio(
  */
 export function consultaDeLapidasDelNegocio(venueId: string, pedidas: string[]): Prisma.Sql {
   return Prisma.sql`
-    SELECT anulada.llaves
+    SELECT anulada.llaves, anulada."orderId"
     FROM (
       SELECT oa."orderId", oa."metadata" -> 'externalIds' AS llaves
       FROM "OrderAction" oa
@@ -1378,7 +1381,8 @@ export async function createOrderWithItems(
   if (products.length !== productIds.length) {
     const foundIds = products.map(product => product.id)
     const missingIds = productIds.filter(id => !foundIds.includes(id))
-    throw new BadRequestError(`Products not found or do not belong to this venue: ${missingIds.join(', ')}`)
+    logger.warn('🛒 [ORDER SERVICE] Piden productos que ya no están en el menú', { venueId, missingIds })
+    throw new BadRequestError(PRODUCTO_FUERA_DEL_MENU)
   }
 
   const allModifierIds = [...new Set(input.items.flatMap(item => item.modifierIds || []))]
@@ -2125,6 +2129,9 @@ export async function addItemsToOrder(
       promotionItems.some(item => item.promotionRef!.selections.some(selection => selection.serviceCourse?.preparationVersion === 1)),
   })
 
+  // hz:nube0000:na59c6c6: en la cuenta de una cita, lo de pantalla queda sin sello y sale al cobrar; lo demás va sellado y en papel.
+  const esperaAlCobro = roundSentAt && negocioConPantalla ? await esperaAlCobroEnLaCita(venueId, orderId, roundSentAt) : null
+
   /** El MISMO 409 que las apps ya manejan cuando otra escritura movió la orden (reducer offline ⇒ RETRY). */
   const conflictoDeVersion = () =>
     Object.assign(new Error('La orden cambió en otro dispositivo — vuelve a intentar'), { code: 'VERSION_CONFLICT', statusCode: 409 })
@@ -2182,7 +2189,6 @@ export async function addItemsToOrder(
         order.items.length > 0 &&
         ((await abonoDeLaCuentaEnTx(tx, venueId, { id: order.id })) !== null || cobradoDeLaCabecera(order).greaterThan(0))
       const reabrePorRonda = order.status === OrderStatus.COMPLETED
-
       // Etapa 3 del KDS: sólo una ronda de MESA manda su comanda a la pantalla (en mostrador nace al pagar). La marca viaja
       // en el CAS de versión de abajo.
       const marcarCocina = negocioConPantalla && Boolean(order.tableId)
@@ -2247,7 +2253,7 @@ export async function addItemsToOrder(
         },
         include: {
           category: {
-            select: { name: true },
+            select: { name: true, printStationId: true },
           },
         },
       })
@@ -2255,7 +2261,8 @@ export async function addItemsToOrder(
       if (products.length !== uniqueProductIds.length) {
         const foundIds = products.map(p => p.id)
         const missingIds = uniqueProductIds.filter(id => !foundIds.includes(id))
-        throw new BadRequestError(`Products not found or do not belong to this venue: ${missingIds.join(', ')}`)
+        logger.warn('🛒 [ORDER SERVICE] Piden productos que ya no están en el menú', { venueId, missingIds })
+        throw new BadRequestError(PRODUCTO_FUERA_DEL_MENU)
       }
 
       // Un producto en 0 NO se rechaza (hz:bddf63f4:D2): vender sin existencia se puede, la caja avisa y queda en negativo, como
@@ -2673,7 +2680,7 @@ export async function addItemsToOrder(
                 seat: item.seat ?? null,
                 externalId: normalizedExternalId,
                 // Sin esto las rondas offline (ADD_ITEMS inyecta llaves) nunca quedaban «enviadas a cocina».
-                sentToKitchenAt: roundSentAt,
+                sentToKitchenAt: esperaAlCobro?.(product) ? null : roundSentAt,
                 modifiers: {
                   create: itemModifiers.map(modifierId => {
                     const modifier = modifiers.find(m => m.id === modifierId)!
@@ -2811,7 +2818,7 @@ export async function addItemsToOrder(
             course: item.course ?? null,
             ...(item.serviceCourse ? { serviceCourse: item.serviceCourse as Prisma.InputJsonValue } : {}),
             seat: item.seat ?? null,
-            sentToKitchenAt: roundSentAt,
+            sentToKitchenAt: esperaAlCobro?.(product) ? null : roundSentAt,
             modifiers: {
               create: itemModifiers.map(modifierId => {
                 const modifier = modifiers.find(m => m.id === modifierId)!

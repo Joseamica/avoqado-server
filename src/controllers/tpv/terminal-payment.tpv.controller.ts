@@ -61,7 +61,7 @@ export const getAttemptStatus = async (req: Request, res: Response) => {
  *
  *  · 403 `TERMINAL_IDENTITY_REQUIRED` si el token no es de una terminal.
  *  · 404 `REQUEST_NOT_FOUND` si la solicitud no es de esta terminal y este venue. 🔴 No acredita nada del cobro.
- *  · 200 con `request` (la proyección de siempre) y `resuelta` — si el servidor ya no la cuenta como pendiente.
+ *  · 200 con `request` (la proyección de siempre) y `resuelta` — si el servidor ya no la cuenta como pendiente — y `ejecutable`.
  */
 export const getRequestStatus = async (req: Request, res: Response) => {
   const { venueId, requestId } = req.params

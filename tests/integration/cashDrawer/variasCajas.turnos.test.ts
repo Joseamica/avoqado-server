@@ -3,7 +3,7 @@
  * PC de la máquina de efectivo y la pareja turno ↔ gaveta usan el turno de LA caja que toca, nunca «el del negocio».
  *
  * Corre dentro de un contexto de petición (`runWithContext`), como lo abre `requestLogger`. El aparato se reconoce por su serial; para
- * que su caja cuente, la prueba sube `VERSION_MINIMA_VARIAS_CAJAS` de su tipo (hoy todas en null = todo a la principal).
+ * que su caja cuente, la prueba sube `VERSION_MINIMA_VARIAS_CAJAS` de su tipo (sin mínima, todo va a la principal).
  * Correr (base desechable, nunca av-db-25): por avq-verify, en la nube, con el comando de integración del CI.
  */
 import { randomUUID } from 'crypto'

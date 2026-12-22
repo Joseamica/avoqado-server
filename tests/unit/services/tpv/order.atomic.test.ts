@@ -82,6 +82,7 @@ function db() {
       q?.raw?.join('').includes('"OrderDiscount"') || q?.raw?.join('').includes('"KdsOrderItem"') ? [] : [{ id: 'order' }],
     ),
     order: {
+      findFirst: jest.fn(async () => null), // ninguna nació al llegar a una cita (`esperaAlCobroEnLaCita`)
       findUnique: jest.fn(async () => order()),
       findUniqueOrThrow: jest.fn(async () => order()),
       update: jest.fn(async () => order()),
