@@ -12,6 +12,7 @@
  */
 import { BatchStatus, MovementType, Prisma, RawMaterialMovementType, Unit, UnitType } from '@prisma/client'
 
+import { venueStartOfDay } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
 
@@ -381,9 +382,12 @@ describe('reverseSalePosting — lote retenido o caducado (hz:a66e7173:D2)', () 
     expect(await sumaDeLotesActivos()).toBe('0')
   })
 
-  it('regresión: un lote AGOTADO sí vuelve a ACTIVE y suma al disponible', async () => {
+  it.each([
+    ['sin fecha', null],
+    ['que caduca HOY, aunque ya pasó su hora (hz:nube0000:na8087e3)', venueStartOfDay()],
+  ])('regresión: un lote AGOTADO %s sí vuelve a ACTIVE y suma al disponible', async (_caso, expirationDate) => {
     const { orderId, loteId } = await ventaSobreLote(BatchStatus.DEPLETED)
-    await prisma.stockBatch.update({ where: { id: loteId }, data: { remainingQuantity: N(0), depletedAt: new Date() } })
+    await prisma.stockBatch.update({ where: { id: loteId }, data: { remainingQuantity: N(0), depletedAt: new Date(), expirationDate } })
 
     await reverseSalePosting({ venueId, orderId, reason: 'venta cancelada' })
 

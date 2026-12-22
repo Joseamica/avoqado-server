@@ -1099,9 +1099,9 @@ export async function receiveInterVenueTransfer(
   await assertTransferContextFeatureAccess(destinationVenueId, transferId, 'destination')
   const hash = requestHash({ items: input.items, notes: input.notes ?? null })
   // El cuerpo se puede repetir (40001, 55P03, 40P01): lo que se usa afuera sale de su RETORNO, nunca de una variable de afuera.
-  // `null` = una repetición de la misma recepción; si no, los insumos del destino cuyo costo se movió.
-  const insumosRecibidos = await withSerializableRetry(
-    async (tx): Promise<string[] | null> => {
+  // `insumosRecibidos` null = una repetición de la misma recepción; si no, los insumos del destino cuyo costo se movió.
+  const { recibo, insumosRecibidos } = await withSerializableRetry(
+    async tx => {
       // Lotes con importe (hz:77bc0e80:D41): una sola lectura para toda la recepción. Apagado, la consulta, el `data` y los números
       // de hoy.
       const { prendido } = await modoDeLotesEnTx(tx)
@@ -1114,7 +1114,7 @@ export async function receiveInterVenueTransfer(
           throw llaveYaUsada(
             'Esta recepción ya se había registrado con otras cantidades. Revisa cómo quedó el traslado antes de registrar otra.',
           )
-        return null
+        return { recibo: prior, insumosRecibidos: null }
       }
       // Sin versión (apps viejas, iOS, MCP) no hay aviso de «cambió» que anteponer: los decimales se rechazan antes de leer el
       // traslado, como en develop (hz:77bc0e80:D41). Con versión van después de ella (Codex r3 #5).
@@ -1453,7 +1453,7 @@ export async function receiveInterVenueTransfer(
           version: { increment: 1 },
         },
       })
-      return [...insumosConCostoNuevo]
+      return { recibo: receipt, insumosRecibidos: [...insumosConCostoNuevo] }
     },
     { reintentarInterbloqueo: true, etiqueta: 'receiveInterVenueTransfer' },
   )
@@ -1473,11 +1473,11 @@ export async function receiveInterVenueTransfer(
   }
   // 🔴 Lo que caducó en camino no se queda a la venta hasta la madrugada (hz:nube0000:na8087e3): la MISMA pasada, ya, sobre los lotes de
   // ESTA recepción. Sólo lo vencido ANTES del día en que se recibió, con el reloj de la madrugada (hora de México): lo que caduca hoy se
-  // vende el resto del día, como lo del anaquel. Va después de confirmar y con la respuesta ya leída: si falla, lo recibido vale y la
-  // baja la termina repetir la misma recepción o la madrugada.
-  const traslado = await transferById(transferId)
-  const recibo = traslado?.receipts.find(r => r.idempotencyKey === input.idempotencyKey)
-  if (recibo) {
+  // vende el resto del día, como lo del anaquel. Va ya confirmada y después de leer la respuesta, se haya podido leer o no: si la baja
+  // falla, lo recibido vale y la termina repetir la misma recepción o la madrugada.
+  try {
+    return await transferById(transferId)
+  } finally {
     const antesDe = venueStartOfDay(undefined, recibo.receivedAt)
     await markExpiredBatches(destinationVenueId, { receiptId: recibo.id, antesDe }).catch(error =>
       logger.warn('Traslado recibido: no se pudo dar de baja lo que llegó caducado; lo hará la pasada de la madrugada', {
@@ -1487,7 +1487,6 @@ export async function receiveInterVenueTransfer(
       }),
     )
   }
-  return traslado
 }
 
 export async function resolveInterVenueTransferVariance(

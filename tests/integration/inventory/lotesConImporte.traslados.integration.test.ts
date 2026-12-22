@@ -385,29 +385,8 @@ describe('lotes con importe · traslados (T7)', () => {
       expect(await costosDe(destino, RawMaterialMovementType.SPOILAGE)).toEqual([`-${todo}`])
     })
 
-    it('🔴 si la baja falla, lo recibido vale, y repetir la misma recepción la termina, una sola vez', async () => {
-      const { destino, t } = await quesoEnCamino()
-      await caducarEnCamino(t.itemId)
-      const llave = randomUUID()
-      const enviar = () =>
-        receiveInterVenueTransfer(destinoVenue, t.id, { idempotencyKey: llave, items: [{ itemId: t.itemId, quantity: '3' }] }, staffId)
-      const seCae = jest.spyOn(prisma.stockBatch, 'findMany').mockRejectedValueOnce(new Error('se cayó la base'))
-      try {
-        await expect(enviar()).resolves.toMatchObject({ id: t.id })
-      } finally {
-        seCae.mockRestore()
-      }
-      expect((await insumoDe(destino)).saldo).toBe('8') // recibido y todavía a la venta
-
-      await enviar()
-      await enviar()
-
-      expect((await insumoDe(destino)).saldo).toBe('5')
-      expect(await costosDe(destino, RawMaterialMovementType.SPOILAGE)).toEqual([`-${todo}`])
-    })
-
-    // Un negocio abierto de noche: lo que llegó ayer venció a las 22:00 y la pasada de las 2:17 todavía no corre.
-    it('cada recepción mira sólo lo que llegó en ELLA: ni otra parte del traslado ni repetir la de ayer dan de baja lo que venció anoche', async () => {
+    /** Dos insumos en el mismo traslado, 3 kg de cada uno; `recibir` manda uno solo, siempre con la llave de ese insumo. */
+    async function dosInsumosEnCamino() {
       const filas = []
       for (let i = 0; i < 2; i++) {
         const origen = await insumo(origenVenue, Unit.KILOGRAM, '3', '3.3333')
@@ -420,26 +399,74 @@ describe('lotes con importe · traslados (T7)', () => {
         { mode: InterVenueTransferMode.PUSH, sourceVenueId: origenVenue, destinationVenueId: destinoVenue, items: filas },
         staffId,
       )
-      const [deAyer, deHoy] = filas.map(f => t.items.find(i => i.destinationRawMaterialId === f.destinationRawMaterialId)!.id)
+      const items = filas.map(({ destinationRawMaterialId: destino }) => {
+        const itemId = t.items.find(i => i.destinationRawMaterialId === destino)!.id
+        const entrega = { idempotencyKey: itemId, items: [{ itemId, quantity: '3' }] }
+        return { itemId, destino, recibir: () => receiveInterVenueTransfer(destinoVenue, t.id, entrega, staffId) }
+      })
       await dispatchInterVenueTransfer(
         origenVenue,
         t.id,
-        { idempotencyKey: randomUUID(), items: [deAyer, deHoy].map(itemId => ({ itemId, quantity: '3' })) },
+        { idempotencyKey: randomUUID(), items: items.map(({ itemId }) => ({ itemId, quantity: '3' })) },
         staffId,
       )
-      const recibirAyer = () =>
-        receiveInterVenueTransfer(destinoVenue, t.id, { idempotencyKey: 'ayer', items: [{ itemId: deAyer, quantity: '3' }] }, staffId)
-      await recibirAyer()
-      await prisma.interVenueTransferReceipt.updateMany({ where: { transferId: t.id }, data: { receivedAt: AYER() } })
-      await caducarEnCamino(deAyer, new Date(venueStartOfDay().getTime() - 2 * 3_600_000))
+      return { id: t.id, items }
+    }
 
-      await recibir({ id: t.id, itemId: deHoy }, '3')
-      await recibirAyer()
+    it('🔴 si la baja falla, lo recibido vale, y repetir ESA recepción la termina una sola vez, aunque en medio haya entrado otra', async () => {
+      const { id, items } = await dosInsumosEnCamino()
+      const [caduco, otro] = items
+      await caducarEnCamino(caduco.itemId)
+      const seCae = jest.spyOn(prisma.stockBatch, 'findMany').mockRejectedValueOnce(new Error('se cayó la base'))
+      try {
+        await expect(caduco.recibir()).resolves.toMatchObject({ id })
+      } finally {
+        seCae.mockRestore()
+      }
+      await otro.recibir()
+      expect((await insumoDe(caduco.destino)).saldo).toBe('3') // recibido y todavía a la venta: el otro no es suyo
 
-      const elDeAyer = filas[0].destinationRawMaterialId
-      expect((await lotes(elDeAyer)).map(l => [l.q, l.status])).toEqual([['3', BatchStatus.ACTIVE]])
+      await caduco.recibir()
+      await caduco.recibir()
+
+      expect((await insumoDe(caduco.destino)).saldo).toBe('0')
+      expect(await costosDe(caduco.destino, RawMaterialMovementType.SPOILAGE)).toEqual([`-${todo}`])
+      expect((await insumoDe(otro.destino)).saldo).toBe('3')
+    })
+
+    // Un negocio abierto de noche: lo que llegó ayer venció a las 22:00 y la pasada de las 2:17 todavía no corre.
+    it('cada recepción mira sólo lo que llegó en ELLA: ni otra parte del traslado ni repetir la de ayer dan de baja lo que venció anoche', async () => {
+      const { id, items } = await dosInsumosEnCamino()
+      const [deAyer, deHoy] = items
+      await deAyer.recibir()
+      await prisma.interVenueTransferReceipt.updateMany({ where: { transferId: id }, data: { receivedAt: AYER() } })
+      await caducarEnCamino(deAyer.itemId, new Date(venueStartOfDay().getTime() - 2 * 3_600_000))
+
+      await deHoy.recibir()
+      await deAyer.recibir()
+
+      expect((await lotes(deAyer.destino)).map(l => [l.q, l.status])).toEqual([['3', BatchStatus.ACTIVE]])
       await markExpiredBatches(destinoVenue) // a ése le toca la madrugada
-      expect((await insumoDe(elDeAyer)).saldo).toBe('0')
+      expect((await insumoDe(deAyer.destino)).saldo).toBe('0')
+    })
+
+    // La primera parte se fue entera a lo ya vendido: su lote quedó AGOTADO, no dado de baja.
+    it.each([
+      ['caduca HOY (ya pasó su hora): se vende el resto del día, igual que si llegara junta', 0, '2', BatchStatus.ACTIVE],
+      ['caducó AYER: se queda fuera, con su lote', -1, '0', BatchStatus.EXPIRED],
+    ])('🔴 la segunda parte de un lote que la primera dejó agotado · %s', async (_caso, ms, saldo, estado) => {
+      const origen = await insumo(origenVenue, Unit.KILOGRAM, '3', '3.3333')
+      const destino = await insumo(destinoVenue, Unit.KILOGRAM, '-1', '5')
+      await loteDeOrigen(origen, Unit.KILOGRAM, '3', '3.3333', prendido ? '10.00' : null, 2)
+      const t = await despachar(origen, destino, '3')
+      await caducarEnCamino(t.itemId, new Date(venueStartOfDay().getTime() + ms))
+
+      await recibir(t, '1')
+      expect((await lotes(destino)).map(l => [l.q, l.status])).toEqual([['0', BatchStatus.DEPLETED]])
+      await recibir(t, '2')
+
+      expect((await insumoDe(destino)).saldo).toBe(saldo)
+      expect((await lotes(destino)).map(l => [l.q, l.status])).toEqual([['2', estado]])
     })
 
     it('3,000,000 mg de un lote de $0.01 entran al promedio como cantidad con su centavo, no como gratis', async () => {
