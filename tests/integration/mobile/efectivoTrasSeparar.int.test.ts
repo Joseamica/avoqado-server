@@ -56,6 +56,9 @@ const cobros = async (m: Mesa) =>
   (await prisma.payment.findMany({ where: { venueId: m.venueId, status: 'COMPLETED' }, orderBy: { createdAt: 'asc' }, take: 10 })).map(
     p => [p.orderId, Number(p.amount)],
   )
+/** Las cuentas donde quedó un Café. */
+const cafes = async (m: Mesa) =>
+  (await prisma.orderItem.findMany({ where: { order: { venueId: m.venueId }, productName: 'Café' }, take: 10 })).map(r => r.orderId)
 const cuenta = (id: string) =>
   prisma.order.findUniqueOrThrow({ where: { id }, select: { status: true, paymentStatus: true, paidAmount: true, remainingBalance: true } })
 const reserva = (m: Mesa, id: string) =>
@@ -74,7 +77,10 @@ async function vigilar(...mesas: Mesa[]) {
 }
 
 describe('La cuenta del efectivo de una separación', () => {
-  it('efectivo de una separación todavía en curso contesta RETRY SEPARACION_EN_CURSO y no escribe nada', async () => {
+  it.each([
+    ['el efectivo', (llave: string) => cobrar(llave)],
+    ['la ronda', (llave: string) => agregarCafe(llave)],
+  ])('%s de una separación todavía en curso contesta RETRY SEPARACION_EN_CURSO y no escribe nada', async (_que, toque) => {
     const m = await mesa()
     const separacion = separar(m)
     const abierta = await prisma.posSyncIntent.create({
@@ -90,25 +96,26 @@ describe('La cuenta del efectivo de una separación', () => {
         resultJson: { protocolo: 'huella-v1', retomable: true },
       },
     })
-    const cobro = cobrar(m.llave)
+    const suyo = toque(m.llave)
     // Lo que sigue en su carril tampoco corre: la cola conserva su orden.
-    expect(await subir(m, [cobro, cobrar(m.llave, 100)])).toEqual([
+    expect(await subir(m, [suyo, cobrar(m.llave, 100)])).toEqual([
       {
-        id: cobro.id,
+        id: suyo.id,
         status: 'RETRY',
         errorCode: 'SEPARACION_EN_CURSO',
         message: 'La cuenta todavía se está separando. Se registra en unos segundos.',
       },
     ])
     expect(await cobros(m)).toEqual([])
-    expect(await reserva(m, cobro.id)).toBeNull()
+    expect(await cafes(m)).toEqual([])
+    expect(await reserva(m, suyo.id)).toBeNull()
     expect(await reserva(m, separacion.id)).toEqual(abierta)
 
-    // La tableta retoma la separación que se interrumpió y vuelve a mandar el cobro: cae en la nueva.
+    // La tableta retoma la separación que se interrumpió y vuelve a mandar lo suyo: cae en la nueva.
     await prisma.posSyncIntent.update({ where: { id: abierta.id }, data: { createdAt: new Date(Date.now() - 120_000) } })
-    const [separada, cobrada] = await subir(m, [separacion, cobro])
+    const [separada, registrado] = await subir(m, [separacion, suyo])
     expect(separada.status).toBe('ACKED')
-    expect(cobrada).toMatchObject({ status: 'ACKED', result: { orderId: separada.result!.createdOrderId } })
+    expect(registrado).toMatchObject({ status: 'ACKED', result: { orderId: separada.result!.createdOrderId } })
   })
 
   it('efectivo de una separación cerrada sin efecto cae en la original: $128.70 de abono en «Mesa 4»', async () => {
@@ -142,12 +149,12 @@ describe('La cuenta del efectivo de una separación', () => {
     ])
   })
 
-  // Hoy ninguna app lo manda (sin red no enseñan la cuenta nueva); reusar `cuentaDeLaLlave` en ADD_ITEMS volvería la llave un alias de la original (fase 2).
-  it('una ronda de la cuenta cuya separación se rechazó sigue rechazada, y cancelarla no cancela «Mesa 4»', async () => {
+  it('una ronda de la cuenta cuya separación se rechazó se queda en «Mesa 4», y cancelarla no cancela «Mesa 4» (9-j.1, 9-k)', async () => {
     const m = await mesa()
     await rechazar(m, separar(m))
-    expect(await subirUno(m, agregarCafe(m.llave))).toMatchObject({ status: 'REJECTED', errorCode: 'INVALID_PAYLOAD' })
-    expect(await prisma.orderItem.count({ where: { order: { venueId: m.venueId }, productName: 'Café' } })).toBe(0)
+    expect(await subirUno(m, agregarCafe(m.llave))).toMatchObject({ status: 'ACKED', result: { orderId: m.orderId } })
+    expect(await cafes(m)).toEqual([m.orderId])
+    // Todavía sin un cobro encima, que es lo único más que frenaría la cancelación.
     expect(await subirUno(m, intento('CANCEL_ORDER', { localOrderId: m.llave }))).toMatchObject({
       status: 'REJECTED',
       errorCode: 'INVALID_PAYLOAD',
@@ -155,10 +162,10 @@ describe('La cuenta del efectivo de una separación', () => {
     expect((await cuenta(m.orderId)).status).not.toBe('CANCELLED')
     expect(await subirUno(m, cobrar(m.llave))).toMatchObject({ status: 'ACKED', result: { orderId: m.orderId } })
     expect(await cobros(m)).toEqual([[m.orderId, 128.7]])
-    expect(await prisma.orderItem.count({ where: { orderId: m.orderId } })).toBe(3)
+    expect(await prisma.orderItem.count({ where: { orderId: m.orderId } })).toBe(4)
   })
 
-  it('después de eso, un ADD_ITEMS de esa llave cae en la original, donde están esos productos', async () => {
+  it('después de su efectivo, un ADD_ITEMS de esa llave también cae en la original, donde están esos productos', async () => {
     const m = await mesa()
     await rechazar(m, separar(m))
     const [cobro, ronda] = await subir(m, [cobrar(m.llave), agregarCafe(m.llave)])
@@ -166,7 +173,7 @@ describe('La cuenta del efectivo de una separación', () => {
     expect(ronda).toMatchObject({ status: 'ACKED', result: { orderId: m.orderId } })
     // Y en otro envío, igual.
     expect(await subirUno(m, agregarCafe(m.llave))).toMatchObject({ status: 'ACKED', result: { orderId: m.orderId } })
-    expect(await prisma.orderItem.count({ where: { orderId: m.orderId, productName: 'Café' } })).toBe(2)
+    expect(await cafes(m)).toEqual([m.orderId, m.orderId])
   })
 
   it.each([2, 6])('%i separaciones seguidas, todas rechazadas: el efectivo de la última cae en «Mesa 4» (9-b)', async cuantas => {

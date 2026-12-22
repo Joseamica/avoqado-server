@@ -1783,9 +1783,10 @@ async function resolveFromSplitResult(venueId: string, localRef: string): Promis
 const SEPARACIONES_SEGUIDAS_MAX = 50
 
 /**
- * hz:cf2c4372:D4 (R6-8): de qué cuenta es el efectivo que sólo sabe la llave de una separación. Ya separada ⇒ la nueva; separándose ⇒ se
- * espera; rechazada ⇒ la original: el dinero que ya está en el cajón nunca se descarta. Sus productos pueden ya no estar ahí (otro
- * aparato los separó con otra llave): el total de la mesa cuadra aunque el reparto entre sus cuentas no, y el de más lo abre el vigilante.
+ * hz:cf2c4372:D4 (R6-8): de qué cuenta es el efectivo (o la ronda) que sólo sabe la llave de una separación. Ya separada ⇒ la nueva;
+ * separándose ⇒ se espera; rechazada ⇒ la original: el dinero que ya está en el cajón nunca se descarta. Sus productos pueden ya no
+ * estar ahí (otro aparato los separó con otra llave): el total de la mesa cuadra aunque el reparto entre sus cuentas no, y el de más lo
+ * abre el vigilante.
  * Si la original también iba a nacer de una separación rechazada, se sigue con la suya, hasta `SEPARACIONES_SEGUIDAS_MAX`. null = no
  * viene de separar, o la cadena no llega a una cuenta: el rechazo visible de siempre.
  *
@@ -1814,6 +1815,31 @@ async function cuentaDeLaLlave(
     llave = origenLocalRef
   }
   return null
+}
+
+/**
+ * La cuenta de un efectivo o de una ronda: la que nombra o, si sólo trae la llave de una separación, la de `cuentaDeLaLlave`. Sólo esos
+ * dos caen en la original de una separación rechazada (9-j.1); las demás operaciones se rechazan (9-k).
+ */
+async function cuentaDelCobroODeLaRonda(
+  venueId: string,
+  intent: SyncIntentInput,
+  localRefMap: Map<string, string>,
+): Promise<{ orderId: string | null } | { espera: SyncIntentAck }> {
+  const orderId = await resolveOrderId(venueId, intent.payload, localRefMap)
+  if (orderId || typeof intent.payload.localOrderId !== 'string') return { orderId }
+  const deLaLlave = await cuentaDeLaLlave(venueId, intent.payload.localOrderId, localRefMap)
+  if (deLaLlave && 'enCurso' in deLaLlave) {
+    return {
+      espera: {
+        id: intent.id,
+        status: 'RETRY',
+        errorCode: 'SEPARACION_EN_CURSO',
+        message: 'La cuenta todavía se está separando. Se registra en unos segundos.',
+      },
+    }
+  }
+  return { orderId: deLaLlave?.orderId ?? null }
 }
 
 const OFFLINE_GRACE_MS = 24 * 60 * 60 * 1000
@@ -1858,7 +1884,9 @@ async function applyAddItems(
   deviceId?: string,
 ): Promise<SyncIntentAck> {
   await assertTableService(venueId)
-  const orderId = await resolveOrderId(venueId, intent.payload, localRefMap)
+  const cuenta = await cuentaDelCobroODeLaRonda(venueId, intent, localRefMap)
+  if ('espera' in cuenta) return cuenta.espera
+  const { orderId } = cuenta
   const items = Array.isArray(intent.payload.items) ? (intent.payload.items as any[]) : []
   if (!orderId || items.length === 0) {
     return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: 'ADD_ITEMS requiere orderId/localOrderId e items' }
@@ -2465,19 +2493,9 @@ async function applyPayCash(
       }
     shiftIdDeLaVenta = shift.id
   }
-  let cuentaPedida = await resolveOrderId(venueId, intent.payload, localRefMap)
-  if (!cuentaPedida && typeof intent.payload.localOrderId === 'string') {
-    const deLaLlave = await cuentaDeLaLlave(venueId, intent.payload.localOrderId, localRefMap)
-    if (deLaLlave && 'enCurso' in deLaLlave) {
-      return {
-        id: intent.id,
-        status: 'RETRY',
-        errorCode: 'SEPARACION_EN_CURSO',
-        message: 'La cuenta todavía se está separando. Se registra en unos segundos.',
-      }
-    }
-    cuentaPedida = deLaLlave?.orderId ?? null
-  }
+  const cuenta = await cuentaDelCobroODeLaRonda(venueId, intent, localRefMap)
+  if ('espera' in cuenta) return cuenta.espera
+  const cuentaPedida = cuenta.orderId
   // D7: si una ronda tardía de este aparato ya cayó en una cuenta aparte de esta cuenta cobrada, su cobro va con ella.
   const cuentaAparte = cuentaPedida
     ? await cuentaAparteDelCobroTardio(venueId, cuentaPedida, aparatoDeLaRonda(deviceId, staffId), intent.id)
