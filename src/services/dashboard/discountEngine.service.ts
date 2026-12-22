@@ -17,6 +17,7 @@ import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetr
 import { DEFAULT_TIMEZONE, isWithinVenueSchedule } from '@/utils/datetime'
 import { DiscountScope, DiscountType, Prisma } from '@prisma/client'
 import { logAction, type LogActionParams } from './activity-log.service'
+import { piezasDelExtra } from './lineRevenue'
 import { computeStoredOrderTotal } from '../shared/orderBalance'
 import { esOrdenImportada, esPedidoDePlataforma, rechazarSiEsImportada } from '../shared/ordenImportada'
 import { rechazarSiEsCuentaDeTarjetas, tieneRenglonDeTarjeta } from '../giftCards/cuentaDeTarjetas'
@@ -109,6 +110,7 @@ interface OrderItemContext {
   modifiers: Array<{
     id: string
     modifierGroupId: string
+    /** Lo que se cobró por el extra en TODO el renglón, no por pieza. */
     price: number
   }>
 }
@@ -1033,7 +1035,8 @@ function contextoDeLaCuenta(order: EvaluationOrder): OrderContext {
             id: m.modifier!.id,
             modifierGroupId: m.modifier!.groupId,
             // Lo COBRADO por ese extra (guardado en la línea), no su precio de hoy: pudo respetarse el que vio el cliente.
-            price: Number(m.price),
+            // hz:a9657299:D2: en todo el renglón, con sus veces y sus piezas (2 cafés con leche = 2 leches).
+            price: Number(m.price) * (m.quantity ?? 1) * piezasDelExtra(item),
           })),
       })),
     // Tarjeta na24531d (Codex r6 #1): una fila marcada de un cobro de vales es sólo reporte; no cuenta como «ya aplicado».
