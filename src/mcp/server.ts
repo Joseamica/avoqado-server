@@ -52,6 +52,7 @@ import { registerShiftOperationTools } from './tools/shiftOperations'
 import { registerCryptoOperationTools } from './tools/cryptoOperations'
 import { registerDiscountTools } from './tools/discounts'
 import { registerExchangeTools } from './tools/exchanges'
+import { registerKitchenHistoryTools } from './tools/kitchenHistory'
 import { registerStoreCreditTools } from './tools/storeCredit'
 import { registerCorteQueCuadraTools } from './tools/corteQueCuadra'
 import { registerUpsellTools } from './tools/upsell'
@@ -176,6 +177,7 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerShiftOperationTools(server, scope)
   registerCryptoOperationTools(server, scope)
   registerDiscountTools(server, scope)
+  registerKitchenHistoryTools(server, scope) // hz:nube0000:na45839e historial de comandas. Sólo modo libre.
   registerExchangeTools(server, scope) // Exchange reads, review and settings: free mode only, outside the certified catalog.
   registerStoreCreditTools(server, scope) // Saldo a favor: ajuste, saldo del cliente y teléfono. Sólo modo libre; no entra al catálogo certificado.
   registerCorteQueCuadraTools(server, scope) // hz:80ad6cb1:D1 corte que cuadra con el banco. Sólo modo libre.
