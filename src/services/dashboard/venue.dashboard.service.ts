@@ -2921,6 +2921,7 @@ export async function setVenueDefaultPaymentMethod(
     ? await prisma.hybridContract.findMany({
         where: { venueId, planId: { not: null }, endedAt: null },
         select: { stripeSubscriptionId: true },
+        orderBy: { id: 'desc' },
         take: 20,
       })
     : []

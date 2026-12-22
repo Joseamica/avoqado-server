@@ -136,7 +136,7 @@ describe('downgrade_venue_to_free — confirm-gated (plan/billing)', () => {
       planName: 'Básico',
       finDeCobertura: new Date('2026-12-31T06:00:00Z'),
     }
-    const cobroDelBasico = { tipo: 'SUSCRIPCION', id: 'c_basico', planId: 'BASICO_2', estado: 'AL_DIA' }
+    const cobroDelBasico = { tipo: 'SUSCRIPCION', id: 'c_basico', revision: 3, planId: 'BASICO_2', estado: 'AL_DIA' }
     beforeEach(() => {
       mockVenueFindUnique.mockResolvedValue({ conContratosNuevos: true })
       mockEstado.mockResolvedValue({ manda: basico, obligacion: cobroDelBasico })
@@ -184,7 +184,8 @@ describe('downgrade_venue_to_free — confirm-gated (plan/billing)', () => {
       const out = parse(
         await call('downgrade_venue_to_free', { venueId: 'v1', keepStaffVenueIds: [], reason: 'TOO_EXPENSIVE', confirm: true }),
       )
-      expect(mockQuitarTarjeta).toHaveBeenCalledWith('v1', 's1')
+      // B4 P6: la que anunció, y sólo ésa. Si cambió mientras tanto, `quitarTarjeta` la rechaza (`CONFIRMACION_VIEJA`) sin quitar nada.
+      expect(mockQuitarTarjeta).toHaveBeenCalledWith('v1', 's1', { obligacionId: 'c_basico', revision: 3 })
       expect(mockSchedule).not.toHaveBeenCalled()
       expect(mockAudit).toHaveBeenCalledWith(
         expect.anything(),

@@ -1167,20 +1167,58 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       expect(e.planDeLaTarjeta).toBeNull()
     })
 
-    it('regresión: una cortesía de hoy (sin contrato nuevo) que le gana a un plan nuevo, sin nada que cobrarle: los botones de hoy', async () => {
-      prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature({ stripeSubscriptionId: null, endDate: future })])
-      mockVence.mockResolvedValue({ fin: FIN, alFin: ganador() })
-      const e = await estado()
-      expect(e.origin?.kind).toBe('COMP')
-      expect(e.botones).toEqual(['PAGAR_CON_TARJETA', 'TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR', 'SUBE_A'])
-      expect(e).toMatchObject({ obligacion: null, planDeLaTarjeta: null, pagaDoce: null })
-    })
-
     it('una tarjeta guardada sin plan que la cubra no se enseña (ni se cobra ni se puede cambiar): el Gratis de hoy', async () => {
       conApunte(apunte())
       const e = await estado()
       expect(e.botones).toEqual(['PAGAR_CON_TARJETA', 'TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR', 'SUBE_A'])
       expect(e).toMatchObject({ obligacion: null, cobroAlVencer: null, mensajeDelCobro: null, planDeLaTarjeta: null, pagaDoce: null })
+    })
+  })
+
+  // B4 P6 (c19): con una cortesía de hoy encima no manda ningún contrato nuevo, pero lo que ella pagó sigue debajo: es el plan que TERMINA
+  // su cobertura, y se maneja igual que sin la cortesía.
+  describe('(B4 P6) con una cortesía de hoy encima de su plan nuevo', () => {
+    const SUYO = { fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: 'chibrido0000000000000001' }
+    beforeEach(() => {
+      manda(null)
+      prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature({ stripeSubscriptionId: null, endDate: future })])
+      mockVence.mockResolvedValue({ fin: FIN, alFin: ganador(SUYO) })
+    })
+
+    it('su suscripción al día: Quitar, Cambiar y «Paga 12 meses»; la transferencia, con el texto de siempre', async () => {
+      conSuscripcion({ intervalo: 'MONTHLY' })
+      const e = await estado()
+      expect(e.origin?.kind).toBe('COMP')
+      expect(e.botones).toEqual(['TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR', 'PAGA_12_MESES', 'QUITAR_TARJETA', 'CAMBIAR_TARJETA'])
+      expect(e.pagaDoce).toEqual({ via: 'COMPRA', planId: 'PRO', planName: 'Pro', importeCents: null })
+      expect(e.pagoManual?.conTarjetaAutomatica).toBe(CON_TARJETA)
+    })
+
+    it.each([
+      ['quitó su tarjeta', SUYO, 'Pagado hasta el 4-ene · sin cobro automático. Pon tu tarjeta para que se renueve sola'],
+      ['es una prueba, sin nada que cobrarle', {}, null],
+    ])('%s: «Guardar tarjeta» para el fin de lo suyo', async (_, suyo, mensajeDelCobro) => {
+      mockVence.mockResolvedValue({ fin: FIN, alFin: ganador(suyo) })
+      const e = await estado()
+      expect(e.botones).toEqual(['GUARDAR_TARJETA', 'TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR', 'PAGA_12_MESES'])
+      expect(e).toMatchObject({ obligacion: null, mensajeDelCobro, pagaDoce: { via: 'GUARDAR', planId: 'PRO' } })
+    })
+
+    it('sin nada suyo debajo (nunca tuvo, o se le acabó hace más de 3 días): los botones de hoy', async () => {
+      mockVence.mockResolvedValue({ fin: null, alFin: null })
+      const e = await estado()
+      expect(e.botones).toEqual(['PAGAR_CON_TARJETA', 'TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR'])
+      expect(e).toMatchObject({ obligacion: null, mensajeDelCobro: null, planDeLaTarjeta: null, pagaDoce: null })
+    })
+
+    it('con un plan clásico que cobra Stripe encima, sólo «Hablar», como hoy', async () => {
+      prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature()])
+      mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary())
+      conSuscripcion({ intervalo: 'MONTHLY' })
+      const e = await estado()
+      expect(e.origin?.kind).toBe('CLASSIC')
+      expect(e.botones).toEqual(['HABLAR'])
+      expect(e.obligacion).toBeNull()
     })
   })
 

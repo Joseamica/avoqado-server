@@ -1,7 +1,7 @@
 /**
  * Planes libres E9 (§3.2): lo que «Tu plan» (y el MCP) dice de la tarjeta guardada y qué botones ofrece. Sólo se MUESTRA: cada botón
  * lo vuelve a decidir su ruta (guardar, quitar o cambiar la tarjeta, pagar ahora, cotizar). Con el ganador que `getPlanState` ya leyó
- * (`nuevo`) decide la gracia; con UNA lectura más, degradando (`estadoDelPlan`, ola E r4), saca el plan que TERMINA la cobertura (el
+ * (`manda`) decide la gracia; con UNA lectura más, degradando (`estadoDelPlan`, ola E r4), saca el plan que TERMINA la cobertura (el
  * que aceptan `/preparar` y cotizar) y lo que ella autorizó pagar (la obligación: su suscripción, por su periodo, o su tarjeta guardada,
  * que E12 cobra al fin de la cobertura). Todo se calcula al mostrarlo (R39: un prepago confirmado después del apunte mueve la fecha sin
  * tocar el apunte).
@@ -150,7 +150,7 @@ async function renovacionViva(venueId: string, subscriptionId: string, stripeHas
 
 export async function loDeLaTarjeta(
   venueId: string,
-  nuevo: PlanQueManda | undefined,
+  manda: PlanQueManda | undefined,
   origin: PlanOrigin | null,
   ahora: Date,
   o: { stripeHasta?: number; conContratosNuevos?: boolean } = {},
@@ -162,7 +162,7 @@ export async function loDeLaTarjeta(
   const clabe = conTransferencia ? cuentaParaTransferir() : null
   // §3.3 (E2 menor #8): con una suscripción clásica o un contrato de campaña v1 (sola, o bajo un plan local que termina antes que ella)
   // no se paga con tarjeta aquí: la compra del apunte chocaría con ese plan vivo (OBLIGACIONES_INCOMPATIBLES) y nunca cobraría (menor #11).
-  const clasico = (origin?.kind === 'CLASSIC' || origin?.kind === 'CONTRACT') && (!nuevo || nuevo.fuente === 'LOCAL')
+  const clasico = (origin?.kind === 'CLASSIC' || origin?.kind === 'CONTRACT') && (!manda || manda.fuente === 'LOCAL')
   if (clasico)
     return {
       cobroAlVencer: null,
@@ -177,12 +177,14 @@ export async function loDeLaTarjeta(
       obligacion: null,
     }
 
-  const fin = nuevo?.finDeCobertura ?? null
-  const enGracia = !!fin && fin <= ahora
   // Ola E r4: UNA lectura del estado común, degradando (sólo se muestra): el plan que TERMINA la cobertura (`alFin`) y lo que ella
   // autorizó pagar (`obligacion`: su suscripción o su tarjeta guardada, con la fecha y el estado de su cobro). Una cortesía nunca es
   // obligación: sólo mueve la fecha del apunte. Sin la marca, nada que leer (D8).
-  const estado = nuevo || o.conContratosNuevos ? await estadoDelPlan(venueId, ahora, prisma, { degradar: true }) : null
+  const estado = manda || o.conContratosNuevos ? await estadoDelPlan(venueId, ahora, prisma, { degradar: true }) : null
+  // B4 P6: con una cortesía de hoy encima no manda ningún contrato nuevo, pero lo que ella pagó sigue debajo: se maneja igual que sin ella.
+  const nuevo = manda ?? estado?.alFin
+  const fin = nuevo?.finDeCobertura ?? null
+  const enGracia = !!fin && fin <= ahora
   // B4 P6: su suscripción se enseña aunque hoy no mande ningún plan (se le devolvió el último cobro y Stripe le va a cobrar el siguiente).
   // Una tarjeta guardada sin plan que la cubra, no: ni se cobra ni se puede cambiar, y el barrido la vence en minutos.
   const ob = nuevo || estado?.obligacion?.tipo === 'SUSCRIPCION' ? (estado?.obligacion ?? null) : null

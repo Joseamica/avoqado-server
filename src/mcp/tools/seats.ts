@@ -117,7 +117,7 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
           })
         }
         try {
-          const { mensaje, quitada } = await quitarTarjeta(venueId, scope.staffId)
+          const { mensaje, quitada } = await quitarTarjeta(venueId, scope.staffId, { obligacionId: ob.id, revision: ob.revision })
           // La renovación se cobró justo antes: no se programó nada (se le pide repetir), y no se registra como baja.
           if (mensaje === YA_SE_HABIA_COBRADO) return text({ ok: false, error: mensaje })
           // Codex b2-s1 r2 #3: otra petición ya la había quitado: nada cambió y no se audita una baja que no hizo.

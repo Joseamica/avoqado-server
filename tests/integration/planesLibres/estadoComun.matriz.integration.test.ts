@@ -258,6 +258,7 @@ afterAll(async () => {
     await tx.hybridOfferPublication.deleteMany({ where: { campaignId: ids.campaign } })
     if (ids.campaign) await tx.hybridCampaign.deleteMany({ where: { id: ids.campaign } })
   })
+  await prisma.feature.deleteMany({ where: { id: { in: funcionesCreadas } } })
   await prisma.venue.deleteMany({ where: { id: { in: ids.venues } } })
   await prisma.organization.deleteMany({ where: { id: { in: ids.orgs } } })
   await prisma.planOfferVersion.deleteMany({ where: { id: { in: ids.ofertas } } })
@@ -270,6 +271,21 @@ afterAll(async () => {
 // ---------------------------------------------------------------------------------------------------------------------------------
 
 const enDias = (d: number) => new Date(Date.now() + d * DIA)
+
+/** La función de un plan de hoy. Si la base no la traía, se borra al final con sus filas. */
+const funcionesCreadas: string[] = []
+async function planDeHoy(code: 'PLAN_PRO' | 'PLAN_PREMIUM') {
+  const hay = await prisma.feature.findUnique({ where: { code }, select: { id: true } })
+  if (hay) return hay.id
+  const { id } = await prisma.feature.create({ data: { code, name: code, category: 'OPERATIONS', monthlyPrice: 999 } })
+  funcionesCreadas.push(id)
+  return id
+}
+/** Una cortesía Premium de las de hoy: su fila de función, sin Stripe. */
+const cortesiaDeHoy = async (venueId: string) =>
+  prisma.venueFeature.create({
+    data: { venueId, featureId: await planDeHoy('PLAN_PREMIUM'), active: true, monthlyPrice: 0, endDate: enDias(40) },
+  })
 
 async function negocio() {
   const id = unico('neg')
@@ -1373,22 +1389,10 @@ describe('ola r6 · C: «Paga 12 meses» con una confirmación vieja', () => {
 })
 
 describe('ola r8 · D: «Tu Pro terminó» decide con el estado común', () => {
-  // El Pro clásico de este bloque, si la base no lo traía: se borra con sus filas al terminar.
-  let proCreado: string | null = null
-  afterAll(async () => {
-    if (!proCreado) return
-    await prisma.venueFeature.deleteMany({ where: { featureId: proCreado, venueId: { in: ids.venues } } })
-    await prisma.feature.delete({ where: { id: proCreado } })
-  })
   // Codex coherencia r6 #2: el Pro clásico (Stripe) termina al fin de su periodo y el FOUNDER ya le regaló un plan nuevo (contrato
   // local): el correo decía «Tu negocio sigue funcionando con el plan Gratis». Con el lector común de verdad (Postgres).
   it('D-r8 · con un plan nuevo regalado que manda no sale; sin él (control), sí, con «el plan Gratis»', async () => {
-    let pro = (await prisma.feature.findUnique({ where: { code: 'PLAN_PRO' }, select: { id: true } }))?.id
-    if (!pro) {
-      pro = (await prisma.feature.create({ data: { code: 'PLAN_PRO', name: 'PLAN_PRO', category: 'OPERATIONS', monthlyPrice: 999 } })).id
-      proCreado = pro
-    }
-    const featureId = pro
+    const featureId = await planDeHoy('PLAN_PRO')
     const fin = Math.floor(Date.now() / 1000) - 3600
     const proQueTermino = async () => {
       const venueId = await negocio()
@@ -1523,6 +1527,20 @@ describe('P6 · lo que se le cobra se ve, y se puede quitar', () => {
     const el = enDias(20)
     const sub = await suscripcionDelBasico(venueId, enDias(-10))
     await renovacionDevuelta(sub, el)
+    // Para Stripe está al corriente: una devolución no despaga la factura.
+    const periodos = await prisma.hybridPaymentPeriod.findMany({
+      where: { stripeSubscriptionId: sub },
+      orderBy: { endsAt: 'desc' },
+      take: 5,
+    })
+    const pagadas = periodos.map(p => ({ id: p.stripeInvoiceId, status: 'paid' }))
+    jest.spyOn(stripe.subscriptions, 'retrieve').mockImplementation((async (id: string) => ({
+      id,
+      status: mockCanceladas.has(id) ? 'canceled' : 'active',
+      latest_invoice: pagadas[0],
+    })) as never)
+    const facturas = jest.spyOn(stripe.invoices, 'list').mockResolvedValue({ data: pagadas, has_more: false } as never)
+    const anular = jest.spyOn(stripe.invoices, 'voidInvoice')
 
     const v = await ver(venueId)
     expect(v).toMatchObject({
@@ -1547,9 +1565,10 @@ describe('P6 · lo que se le cobra se ve, y se puede quitar', () => {
     })
 
     const { confirmacion } = await laQueVe(venueId)
-    const [cancelar, facturas] = [jest.spyOn(stripe.subscriptions, 'cancel'), jest.spyOn(stripe.invoices, 'list')]
+    const cancelar = jest.spyOn(stripe.subscriptions, 'cancel')
     expect((await quitarTarjeta(venueId, ids.staff, confirmacion)).quitada).toBe(true)
     expect(cancelar.mock.calls.map(([id]) => id)).toEqual([sub])
+    expect(anular).not.toHaveBeenCalled()
     // Se cerró en el momento: nada quedó programado para el fin del periodo.
     expect(
       await prisma.hybridContract.findFirstOrThrow({
@@ -1694,6 +1713,14 @@ describe('P6 · lo que se le cobra se ve, y se puede quitar', () => {
     )
   }, 60_000)
 
+  it('9a · «Predeterminado» con dos suscripciones de plan nuevo: mueve las dos, la más nueva primero (la lectura tiene tope)', async () => {
+    const venueId = await negocio()
+    await prisma.venue.update({ where: { id: venueId }, data: { stripeCustomerId: unico('cus') } })
+    const subs = [await suscripcionDelBasico(venueId, enDias(20)), await suscripcionDelBasico(venueId, enDias(20))]
+    await setVenueDefaultPaymentMethod('', venueId, unico('pm'), { skipOrgCheck: true, staffId: ids.staff })
+    expect(mockCobrarConLaPredeterminada.mock.calls).toEqual([[subs[1]], [subs[0]]])
+  }, 60_000)
+
   it.each([
     ['al día', 10, false, ['HABLAR', 'PAGA_12_MESES', 'QUITAR_TARJETA', 'CAMBIAR_TARJETA']],
     ['cobrándose', -1, false, ['HABLAR', 'QUITAR_TARJETA']],
@@ -1708,4 +1735,107 @@ describe('P6 · lo que se le cobra se ve, y se puede quitar', () => {
     },
     60_000,
   )
+
+  // Medido en Stripe de prueba (c19): pagó su Básico con una cortesía Premium de las de hoy encima, «Tu plan» no se lo enseñaba y lo volvió
+  // a comprar.
+  const en20 = enDias(20)
+  it.each([
+    [
+      'su Básico al día',
+      (v: string) => suscripcionDelBasico(v, en20),
+      {
+        botones: ['HABLAR', 'PAGA_12_MESES', 'QUITAR_TARJETA', 'CAMBIAR_TARJETA'],
+        obligacion: { tipo: 'SUSCRIPCION', planId: 'BASICO_2', planName: 'Básico', importeCents: 57_884, estado: 'AL_DIA' },
+        planDeLaTarjeta: { planId: 'BASICO_2', planName: 'Básico' },
+        pagaDoce: { via: 'COMPRA', planId: 'BASICO_2', planName: 'Básico', importeCents: null },
+      },
+    ],
+    [
+      'su Básico pagado, con la tarjeta quitada',
+      (v: string) => suscripcionDelBasico(v, en20, en20),
+      {
+        botones: ['GUARDAR_TARJETA', 'HABLAR', 'PAGA_12_MESES'],
+        obligacion: null,
+        mensajeDelCobro: `Pagado hasta el ${fechaCorta(en20, ZONA)} · sin cobro automático. Pon tu tarjeta para que se renueve sola`,
+      },
+    ],
+    [
+      'su renovación devuelta',
+      async (v: string) => renovacionDevuelta(await suscripcionDelBasico(v, enDias(-10)), en20),
+      {
+        botones: ['HABLAR', 'QUITAR_TARJETA'],
+        obligacion: { tipo: 'SUSCRIPCION', estado: 'AL_DIA' },
+        planDeLaTarjeta: null,
+        pagaDoce: null,
+      },
+    ],
+    [
+      'su renovación rechazada',
+      async (v: string) => renovacionRechazada(await suscripcionDelBasico(v, enDias(-1))),
+      { botones: ['PAGAR_AHORA', 'HABLAR', 'QUITAR_TARJETA'], obligacion: { tipo: 'SUSCRIPCION', estado: 'FALLO' } },
+    ],
+    [
+      'su prepago, con la tarjeta que lo va a renovar',
+      async (v: string) => {
+        await local(v, 'PREPAGO', 'BASICO_2', -10, 20)
+        await tarjetaDelBasico(v)
+      },
+      {
+        botones: ['HABLAR', 'PAGA_12_MESES', 'QUITAR_TARJETA', 'CAMBIAR_TARJETA'],
+        obligacion: { tipo: 'APUNTE', planId: 'BASICO_2', importeCents: IMPORTE_VIEJO, estado: 'AL_DIA' },
+        pagaDoce: { via: 'APUNTE', planId: 'BASICO_2', planName: 'Básico', importeCents: IMPORTE_VIEJO_ANUAL },
+      },
+    ],
+  ])(
+    '10 · %s, con una cortesía Premium de las de hoy encima: se ve y se maneja igual que sin ella',
+    async (_, sembrar, esperado) => {
+      const venueId = await negocio()
+      await sembrar(venueId)
+      const loSuyo = async () => {
+        const plan = await getPlanState(venueId, { degradar: true, conBotones: true })
+        const { botones, obligacion, cobroAlVencer, planDeLaTarjeta, pagaDoce, mensajeDelCobro, cobroFallido } = plan
+        return { botones, obligacion, cobroAlVencer, planDeLaTarjeta, pagaDoce, mensajeDelCobro, cobroFallido }
+      }
+      const sinCortesia = await loSuyo()
+      expect(sinCortesia).toMatchObject(esperado)
+      await cortesiaDeHoy(venueId)
+      expect(await loSuyo()).toEqual(sinCortesia)
+      expect(await ver(venueId)).toMatchObject({
+        acceso: 'PREMIUM',
+        mcp: esperado.obligacion && { tipo: esperado.obligacion.tipo, estado: esperado.obligacion.estado },
+      })
+    },
+    60_000,
+  )
+
+  // Su suscripción sigue viva hasta su fin aunque ya no mande ni sea obligación: sin reemplazarla, la compra contestaba 409 hasta entonces. De
+  // la cotización a la entrega, en `entregaV2`.
+  it.each([
+    ['y una cortesía de hoy encima', cortesiaDeHoy],
+    [
+      'y todo devuelto',
+      (venueId: string) => prisma.hybridPaymentPeriod.updateMany({ where: { venueId }, data: { revertidoAt: new Date() } }),
+    ],
+  ])(
+    '11 · con la baja programada %s: lo que compra reemplaza esa suscripción',
+    async (_, ademas) => {
+      const venueId = await negocio()
+      const sub = await suscripcionDelBasico(venueId, enDias(20), enDias(20))
+      await ademas(venueId)
+      const compra = jest.spyOn(compraHibrida, 'createHybridQuote').mockRejectedValueOnce(new Error('alto: sólo la cotización'))
+      await expect(cotizarPlan(venueId, ids.staff, { planId: 'BASICO_2', intervalo: 'MONTHLY' })).rejects.toThrow(
+        'alto: sólo la cotización',
+      )
+      expect(compra.mock.calls[0][2]).toEqual({ lines: [{ publicationId: expect.any(String) }], replaceSubscriptionIds: [sub] })
+    },
+    60_000,
+  )
+
+  it('11b · la que empezó a comprar y no ha pagado no se reemplaza: la compra la rechaza como hoy, sin mandarla a «resolver la factura»', async () => {
+    const venueId = await negocio()
+    await compraSinPagar(venueId, null, enDias(-0.1))
+    const compra = jest.spyOn(compraHibrida, 'createHybridQuote').mockRejectedValueOnce(new Error('alto: sólo la cotización'))
+    await expect(cotizarPlan(venueId, ids.staff, { planId: 'BASICO_2', intervalo: 'MONTHLY' })).rejects.toThrow('alto: sólo la cotización')
+    expect(compra.mock.calls[0][2]).toEqual({ lines: [{ publicationId: expect.any(String) }] })
+  }, 60_000)
 })
