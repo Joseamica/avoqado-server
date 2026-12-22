@@ -8,6 +8,7 @@ import { MAX_SOBRES_POR_CUENTA } from '@/services/giftCards/giftCardLimits'
 import { PAGE_TOKEN_RE } from '@/services/giftCards/giftCardProof'
 import type { GiftCardErrorCode } from '@/services/giftCards/giftCardErrors'
 import {
+  autorizacionOpcional,
   idempotencyKey,
   montoPositivo,
   operationKey,
@@ -18,6 +19,8 @@ import {
 } from '../common/giftCard.common.schema'
 // Permisos 4e-2 (hz:1c2e2347:D7): «Regresar el saldo y cancelar» con el PIN del gerente (sólo lo usa el POS).
 export { operationKeyOnOrderConPinSchema } from '../common/giftCard.common.schema'
+// Permisos 4e-3 (hz:1c2e2347:D7): cancelar, liberar y mostrar los códigos de la venta de tarjetas con el PIN del gerente.
+export { liberarCancelacionConAutorizacionSchema, operationKeyOnOrderConAutorizacionSchema } from '../common/giftCard.common.schema'
 
 /** El mismo que valida A5 (`createGiftCardOrder`): 10 a 15 dígitos, con `+` opcional, sin espacios. */
 const TELEFONO = /^\+?\d{10,15}$/
@@ -119,6 +122,8 @@ export const createGiftCardOrderSchema = z.object({
   params: venueParams,
   body: z.object({
     idempotencyKey,
+    // Permisos 4e-3 (hz:1c2e2347:D7): el PIN del gerente atado a esta venta y a su total (`llavesDeTarjetas.ts`).
+    autorizacion: autorizacionOpcional,
     // 1b Q110: informativos; el controller los anota en la bitácora y nunca entran en la huella de la venta (Q37).
     ...segunElAparato,
     source: z.enum(FUENTES, { errorMap: () => ({ message: 'Origen de la venta no reconocido' }) }).optional(),
