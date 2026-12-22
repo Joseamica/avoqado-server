@@ -37,7 +37,7 @@ No es al instante: puede tardar unos 2 minutos en salir o en quitarse. Puede sal
 1. En la caja, lee en la franja de qué estación es la pantalla. Mientras se arregla, avisa a cocina de palabra lo que mandes a esa estación.
 2. En el aparato de esa pantalla, abre el POS y en *Más* toca *Pantalla de cocina* (esa entrada pide el permiso de actualizar pedidos).
 3. Si sale «¿Qué estación es esta pantalla?», elige la estación de esa pantalla, la que nombra la franja.
-4. Déjala abierta y a la vista. Cerrada, con el aparato apagado o, en una tablet, con el POS en segundo plano, esa pantalla no pide sus comandas.
+4. Déjala abierta y a la vista. Cerrada, con el aparato apagado, con el POS en segundo plano (en una tablet) o con su ventana minimizada (en una computadora), esa pantalla no pide sus comandas.
 5. Si en esa pantalla sale un aviso que empieza con «Sin conexión» o «Sin internet», ese aparato no tiene internet: revisa su red.
 6. Regresa a la caja: la franja se quita sola cuando la pantalla vuelve a pedir sus comandas.
 

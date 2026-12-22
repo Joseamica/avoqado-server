@@ -299,12 +299,12 @@
     {
       "ruta": "Problema: Cuentas pide orders:read (lista)",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 931
+      "linea": 953
     },
     {
       "ruta": "Problema: Cuentas pide orders:read (detalle)",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 959
+      "linea": 981
     },
     {
       "ruta": "Problema WINDOWS (D14): la ventana minimizada cuenta como oculta: apaga el receptor de la pantalla de cocina (sin acuse, la caja imprime papel) y al restaurar vuelve a leer",

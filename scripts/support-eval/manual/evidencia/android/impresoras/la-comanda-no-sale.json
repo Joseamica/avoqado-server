@@ -306,12 +306,12 @@
     {
       "ruta": "Problema: Cuentas pide orders:read (lista)",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 931
+      "linea": 953
     },
     {
       "ruta": "Problema: Cuentas pide orders:read (detalle)",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 959
+      "linea": 981
     },
     {
       "ruta": "Problema: «Reimprimir comanda» sólo si el negocio tiene cocina (config descargada en este proceso)",
