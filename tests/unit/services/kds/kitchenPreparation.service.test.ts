@@ -23,7 +23,7 @@ const line = {
   kdsOrder: { id: 'ticket-a', venueId: 'venue-a', orderId: 'order-a', printStationId: 'station-a', preparationVersion: 1 },
 }
 const input = { action: 'RELEASE', items: [{ id: 'line-a', expectedRevision: 0, quantity: 1 }] }
-const preparationIntent = { updateMany: jest.fn() }
+const preparationIntent = { updateMany: jest.fn(), findMany: jest.fn() }
 
 describe('persisted kitchen preparation', () => {
   beforeEach(() => {
@@ -40,6 +40,9 @@ describe('persisted kitchen preparation', () => {
     prismaMock.activityLog.create.mockResolvedValue({ id: 'audit-a' })
     prismaMock.kdsOrderItem.groupBy.mockResolvedValue([{ orderItemId: 'item-a', _count: { _all: 2 } }])
     prismaMock.kdsOrderItem.count.mockResolvedValue(0)
+    // hz:f9598584:D1: su ronda ni está rechazada ni se guardó todavía.
+    preparationIntent.findMany.mockResolvedValue([])
+    prismaMock.orderItem.findFirst.mockResolvedValue(null)
     prismaMock.activityLog.findFirst.mockResolvedValue(null) // el fallo de la base de «Codex r5 #5» no se queda para las demás
   })
   it('updates selected quantities using a revision CAS and audits the actor in the same transaction', async () => {
