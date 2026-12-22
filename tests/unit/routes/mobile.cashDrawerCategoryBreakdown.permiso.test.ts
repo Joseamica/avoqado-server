@@ -4,7 +4,8 @@
  */
 const mockStaffVenueFindUnique = jest.fn()
 const mockSesion = jest.fn()
-const mockGroupBy = jest.fn()
+const mockCobros = jest.fn()
+const mockSql = jest.fn()
 
 jest.mock('@/utils/prismaClient', () => {
   const db: Record<string, unknown> = {
@@ -15,10 +16,10 @@ jest.mock('@/utils/prismaClient', () => {
     venueRolePermission: { findUnique: async () => null },
     cashDrawerSession: { findFirst: (...a: unknown[]) => mockSesion(...a) },
     cashDrawerEvent: { findMany: async () => [] },
-    payment: { groupBy: (...a: unknown[]) => mockGroupBy(...a) },
+    payment: { findMany: (...a: unknown[]) => mockCobros(...a) },
     $executeRaw: async () => 0,
     $executeRawUnsafe: async () => 0,
-    $queryRaw: async () => [],
+    $queryRaw: (...a: unknown[]) => mockSql(...a),
   }
   db.$transaction = async (fn: (tx: unknown) => unknown) => fn(db)
   return { __esModule: true, default: db }
@@ -67,11 +68,12 @@ const sesion = (status: 'OPEN' | 'CLOSED') =>
     openedAt: new Date(0),
     closedAt: status === 'OPEN' ? null : new Date(),
   })
-const cobro = (amount: number, orderId = 'o1', type = 'REGULAR') => ({ orderId, type, _sum: { amount }, _min: { createdAt: new Date() } })
+const cobro = (amount: number, id = 'p1', type = 'REGULAR') => ({ id, orderId: 'o1', type, amount, createdAt: new Date() })
 
 beforeEach(() => {
   jest.clearAllMocks()
-  mockGroupBy.mockResolvedValue([cobro(100), cobro(-20, 'o1', 'REFUND')])
+  mockCobros.mockResolvedValue([cobro(100), cobro(-20, 'p2', 'REFUND')])
+  mockSql.mockResolvedValue([])
 })
 
 describe('GET /cash-drawer/category-breakdown', () => {
@@ -96,7 +98,8 @@ describe('GET /cash-drawer/category-breakdown', () => {
   it('con la caja abierta y conteo a ciegas no viaja ni se lee ningún importe', async () => {
     sesion('OPEN')
     expect((await pedir(StaffRole.CASHIER)).json).toEqual({ success: true, data: { oculto: true } })
-    expect(mockGroupBy).not.toHaveBeenCalled()
+    expect(mockCobros).not.toHaveBeenCalled()
+    expect(mockSql).not.toHaveBeenCalled()
   })
 
   it('el gerente, que sí ve el esperado, las recibe con la caja abierta', async () => {
@@ -123,9 +126,9 @@ describe('GET /cash-drawer/category-breakdown', () => {
     expect((await pedir(StaffRole.MANAGER)).error).toMatchObject({ statusCode: 404, code: 'SESION_NO_EXISTE' })
   })
 
-  it('más cuentas que el tope: 409, nunca un total a medias', async () => {
+  it('más cobros que el tope: 409, nunca un total a medias', async () => {
     sesion('CLOSED')
-    mockGroupBy.mockResolvedValue(Array.from({ length: 20_001 }, (_, i) => cobro(1, `o${i}`)))
+    mockCobros.mockResolvedValue(Array.from({ length: 20_001 }, (_, i) => cobro(1, `p${i}`)))
     expect((await pedir(StaffRole.MANAGER)).error).toMatchObject({ statusCode: 409, code: 'CORTE_DEMASIADO_GRANDE' })
   })
 })
