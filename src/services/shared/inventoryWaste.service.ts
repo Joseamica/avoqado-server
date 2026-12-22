@@ -11,6 +11,7 @@ import { getUserAccess, hasPermission, UserAccess } from '../access/access.servi
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
 import { SELECT_FILA_DE_ROL } from '../../lib/permisosDelRol'
 import { resolveUserRoleForVenue } from '../../middlewares/checkPermission.middleware'
+import { exigirPinDeOperacionEnTx, type AutorizacionAtada } from '../mobile/permission-override.mobile.service'
 import { isWasteReasonCode, WasteReasonCode, WASTE_REASONS } from './wasteReasons'
 import { WASTE_KEY_PATTERN } from './wasteKey'
 import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
@@ -36,6 +37,8 @@ export interface WasteInput {
   unitCost?: string | number | Prisma.Decimal | null
   supplier?: string
   clientOccurredAt?: Date
+  /** Permisos 4e-4 (hz:1c2e2347:D7): el PIN del gerente atado a este folio. Sólo lo llena el POS y no entra a la huella. */
+  autorizacion?: AutorizacionAtada
 }
 
 export interface WasteSummary {
@@ -335,8 +338,8 @@ export function hasWastePermission(access: UserAccess, permission: string): bool
  * se monta ANTES de `checkPermission` para que estos rechazos de ACCESO no consuman el token de un
  * solo uso del PIN de gerente, y para que el permiso lo decida UNA sola autoridad que respeta ese
  * PIN. Un rechazo de negocio posterior (artículo que no existe, unidad que cambió) sí llega con el
- * PIN ya gastado: el PIN autoriza UN intento. Quien llama sin middleware (el MCP) usa
- * `requireWastePermission`, que evalúa las dos cosas.
+ * PIN suelto ya gastado: autoriza UN intento (el atado al folio lo gasta `logWaste` en su transacción).
+ * Quien llama sin middleware (el MCP) usa `requireWastePermission`, que evalúa las dos cosas.
  */
 export async function requireWasteActivation(staffId: string, venueId: string): Promise<UserAccess> {
   const access = await getWasteAccess(staffId, venueId)
@@ -604,6 +607,9 @@ export async function logWaste<T>(
           createdAt,
         },
       })
+      // Permisos 4e-4 (hz:1c2e2347:D7): el PIN se gasta aquí, con el folio ya ganado (quien pierde la carrera no lo gasta) y en la misma
+      // transacción: si algo de lo que sigue falla, vuelve a quedar libre.
+      const autorizadoPor = payload.autorizacion?.requerido ? await exigirPinDeOperacionEnTx(tx, venueId, payload.autorizacion) : undefined
 
       const reason = `${WASTE_REASONS[payload.reasonCode].label}${payload.note ? `: ${payload.note}` : ''}`
 
@@ -673,7 +679,10 @@ export async function logWaste<T>(
       }
 
       // El nombre sale de la fila ya bloqueada: es el que tenía el artículo al mermarlo.
-      await audit(tx, report, 'INVENTORY_WASTE_LOGGED', { itemName: raw?.name ?? product?.name ?? null })
+      await audit(tx, report, 'INVENTORY_WASTE_LOGGED', {
+        itemName: raw?.name ?? product?.name ?? null,
+        ...(autorizadoPor && { autorizadoPor }),
+      })
       const summary = wasteSummary(report)
       return { summary, result: await respond(tx, summary), applied: true }
     }, WASTE_LOCK_RETRY)

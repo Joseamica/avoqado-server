@@ -123,6 +123,7 @@ import {
   llaveDeVenderTarjetas,
 } from '../lib/llavesDeTarjetas'
 import { llaveDeLaVentaDeTarjetas } from '../services/giftCards/giftCardCuenta.service'
+import { llaveDeRegistrarMerma } from '../services/shared/wasteKey'
 import { BadRequestError } from '../errors/AppError'
 import { z } from 'zod'
 import { marcarPermiso, PERMISO_VER_ESPERADO } from '../middlewares/permissionFlag.middleware'
@@ -3582,6 +3583,8 @@ router.get(
  * el permiso o venciera el plan, pero nunca por quien ya no pertenece al venue.
  * 🔴 PIN de gerente (Ruling 18): el permiso lo decide SÓLO `checkPermission` (respeta
  * `X-Permission-Override`); la activación va ANTES para que su 403 no queme el token.
+ * Permisos 4e-4 (hz:1c2e2347:D7): con `autorizacion` en el cuerpo, el PIN va atado a este folio (`merma:<folio>`) y lo gasta `logWaste`
+ * en su transacción; sin ella, la misma cadena de hoy.
  */
 router.post(
   '/venues/:venueId/inventory/waste',
@@ -3590,7 +3593,7 @@ router.post(
   wasteController.recover,
   checkFeatureAccess('INVENTORY_TRACKING'),
   wasteController.requireActivation,
-  checkPermission('inventory:log-waste'),
+  conAutorizacionAtada(['inventory:log-waste'], req => llaveDeRegistrarMerma(req.body.idempotencyKey)),
   wasteController.create,
 )
 
