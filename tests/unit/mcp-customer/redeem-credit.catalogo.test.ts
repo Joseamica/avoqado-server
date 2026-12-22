@@ -81,7 +81,10 @@ jest.mock('@/utils/prismaClient', () => ({
       findMany: (a: unknown) => mockBuscar(a),
       findUniqueOrThrow: async ({ where }: any) => ({ remainingQuantity: saldos.find(s => s.id === where.id)!.quedan }),
     },
-    creditTransaction: { findUnique: (a: unknown) => mockGuardado(a), findMany: () => mockUltimo() },
+    creditTransaction: {
+      findUnique: (a: unknown) => mockGuardado(a),
+      findMany: async ({ where }: any) => (where.reservation ? [] : mockUltimo()),
+    },
     staffVenue: { findFirst: jest.fn().mockResolvedValue({ id: 'sv1' }) },
     venue: {
       findUnique: jest.fn().mockResolvedValue({ timezone: 'America/Mexico_City' }),

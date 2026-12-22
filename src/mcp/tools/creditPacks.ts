@@ -379,13 +379,16 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           : null
 
       const aviso = previo ? `${previo.texto} ¿Es otro? Pregúntaselo a la persona antes de confirmar. ` : ''
+      // Lo que enseñó ESTA vista previa. Si la pidieron con los argumentos de otra que sí enseñó algo, `''` lo borra: sin nada, el catálogo conserva lo
+      // de aquélla y el «Sí» valdría para algo que hoy no se dijo (Codex D4 r2 #2).
+      const seVio = previo?.lastTransactionId ?? (lastSeenTransactionId && '')
 
       if (!confirm && ilimitado) {
         return text({
           ok: false,
           requiresConfirmation: true,
           resolvedBalanceId: target.id,
-          lastSeenTransactionId: previo?.lastTransactionId,
+          lastSeenTransactionId: seVio,
           idempotencyKey: `mcp-${randomUUID()}`,
           preview: {
             customer: name,
@@ -405,7 +408,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           ok: false,
           requiresConfirmation: true,
           resolvedBalanceId: target.id,
-          lastSeenTransactionId: previo?.lastTransactionId,
+          lastSeenTransactionId: seVio,
           idempotencyKey: `mcp-${randomUUID()}`,
           preview: {
             customer: name,

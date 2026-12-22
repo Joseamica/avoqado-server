@@ -180,12 +180,12 @@ const apartar = async (
       classSessionId,
     },
   })
-  const descontar = (tx: Prisma.TransactionClient, conEl = saldo) =>
+  const descontar = (tx: Prisma.TransactionClient, conEl: string | string[] = saldo) =>
     redeemCreditsForReservation(tx, {
       venueId,
       reservationId: reserva.id,
       confirmationCode,
-      balanceIds: [conEl],
+      balanceIds: [conEl].flat(),
       creditsPerBalance: lugares,
       customerId,
     })
@@ -685,6 +685,38 @@ describe('«¿Es otro?»', () => {
       }
     })
 
+    // Codex D4 r2 #1: mover la clase no mueve la hora de sus «No llegó», y corregirlos con «Sí llegó» tampoco.
+    it('cuenta la hora de la clase, no la que guardó la reserva', async () => {
+      for (const [guardada, deLaClase, status] of [
+        [-14, 10, 409], // era de ayer y el estudio la pasó a hoy
+        [10, 34, 200],
+      ]) {
+        const id = await saldoNuevo(5, await otraClienta())
+        const clase = await prisma.classSession.create({
+          data: { venueId, productId: yogaId, startsAt: hoyA(deLaClase), endsAt: hoyA(deLaClase + 1), duration: 60, capacity: 10 },
+        })
+        await reservar(id, { startsAt: hoyA(guardada), classSessionId: clase.id })
+        const r = await redimir(id, null)
+        expect([guardada, r.status]).toEqual([guardada, status])
+        if (status === 200) continue
+        expect(r.body.message).toMatch(/^Su reserva de Yoga de hoy a las 10:00\sa\.\s?m\. ya descontó 1\. Quedan 4\.$/)
+        expect(r.body.details.reservations.startsAt).toBe(clase.startsAt.toISOString())
+      }
+    })
+
+    // Codex D4 r2 #3: iban en una sola lista con tope, y lo hecho a mano la sacaba.
+    it('por más que haya a mano, la reserva no se calla', async () => {
+      const customerId = await otraClienta()
+      const id = await saldoNuevo(5, customerId)
+      await reservar(id)
+      const { creditPackPurchaseId } = await prisma.creditItemBalance.findUniqueOrThrow({ where: { id } })
+      const uno = { venueId, customerId, creditPackPurchaseId, creditItemBalanceId: id, type: 'REDEEM' as const, quantity: -1 }
+      await prisma.creditTransaction.createMany({ data: Array.from({ length: 200 }, () => uno) })
+      expect((await redimir(id, null)).body.message).toMatch(
+        / Su reserva de Yoga de hoy a las 10:00\sa\.\s?m\. ya descontó 1\. Quedan 4\.$/,
+      )
+    })
+
     it('cancelada no cuenta aunque su crédito se haya perdido; llegó, completada y «No llegó» cobrada, sí', async () => {
       for (const [status, contesta] of [
         ['CANCELLED', 200],
@@ -1127,6 +1159,20 @@ describe('El asistente (`redeem_credit`, con el catálogo real)', () => {
     expect((await llamar('Sara', {})).error).toMatch(
       / ya descontó 1 de Remo a las .+ Sara no tiene créditos activos disponibles para canjear\.$/,
     )
+
+    // Codex D4 r2 #4: una cita de los dos, con sólo Remo devuelto (y gastado en otra cosa). Lo último es esa devolución, y Remo ya no explica nada.
+    const deGreta = await clienta('Greta')
+    const [suYoga, suRemo] = [await saldoNuevo(2, deGreta), await saldoNuevo(1, deGreta)]
+    await prisma.creditItemBalance.update({ where: { id: suRemo }, data: { productId: remo.id } })
+    const cita = await apartar(suYoga)
+    await prisma.$transaction(tx => cita.descontar(tx, [suYoga, suRemo]))
+    expect((await mandar(enElPos(suYoga), {})).status).toBe(200)
+    const { creditPackPurchaseId } = await prisma.creditItemBalance.findUniqueOrThrow({ where: { id: suRemo } })
+    const deRemo1 = { creditPackPurchaseId, creditItemBalanceId: suRemo, reservationId: cita.id }
+    await prisma.creditTransaction.create({ data: { venueId, customerId: deGreta, ...deRemo1, type: 'REFUND', quantity: 1 } })
+    expect((await llamar('Greta', {})).error).toMatch(
+      / ya descontó 1 de Yoga a las .+ Su reserva de Yoga de hoy .+ Greta no tiene créditos/,
+    )
   })
 
   // Codex código r10 #5 y r11 #1: «Yoga» también encuentra «Yoga prenatal». Si la clienta tiene o tuvo uno que se llama justo así, es ése.
@@ -1199,6 +1245,21 @@ describe('El asistente (`redeem_credit`, con el catálogo real)', () => {
     expect((await llamar('Dora', {})).error).toMatch(
       /^Su reserva de Yoga de hoy a las 10:00\sa\.\s?m\. ya descontó 1\. Dora no tiene créditos activos disponibles para canjear\.$/,
     )
+  })
+
+  // Codex D4 r2 #2: vuelve a pedir la vista previa con los argumentos de la anterior, y el catálogo conservaba lo que aquélla enseñó.
+  it('una vista previa nueva no hereda lo que enseñó la anterior', async () => {
+    const id = await saldoNuevo(5, await clienta('Fanny'))
+    const reserva = await reservar(id)
+    const pasarA = (startsAt: Date) => prisma.reservation.update({ where: { id: reserva.id }, data: { startsAt } })
+    const una = await llamar('Fanny', {})
+    expect(una.message).toMatch(/^Su reserva de Yoga de hoy /)
+    await pasarA(hoyA(34))
+    const otra = await llamar('Fanny', una.confirmationArguments)
+    expect(otra.message).toMatch(/^Esto CANJEARÁ 1 crédito /)
+    await pasarA(hoyA(10))
+    expect((await confirmar('Fanny', otra)).question).toMatch(/^Su reserva de Yoga de hoy .+ ¿Es otro\? /)
+    expect(await quedan(id)).toBe(4)
   })
 
   it('si no lo usó nadie (hace más de 12 h, o se agotó por otro lado), dice que ya no alcanza y no toca otro paquete', async () => {

@@ -101,11 +101,17 @@ const servicioDe = ({ productId, creditPackPurchase: { venueId, customerId } }: 
   creditItemBalance: { productId },
 })
 
-/** Sus reservas de HOY (por la hora de la clase, en la zona del negocio): lo descontado y lo devuelto. */
-const deSusReservasDeHoy = (zona: string): Prisma.CreditTransactionWhereInput => ({
-  type: { in: ['REDEEM', 'REFUND'] },
-  reservation: { status: { not: 'CANCELLED' }, startsAt: { gte: venueStartOfDay(zona), lte: venueEndOfDay(zona) } },
-})
+/**
+ * Sus reservas de HOY, en la zona del negocio: lo descontado y lo devuelto. Manda la hora de la CLASE: si el estudio la mueve, sus «No llegó» se quedan
+ * con la vieja, aunque luego se corrijan con «Sí llegó» (Codex D4 r2 #1).
+ */
+const deSusReservasDeHoy = (zona: string): Prisma.CreditTransactionWhereInput => {
+  const hoy = { startsAt: { gte: venueStartOfDay(zona), lte: venueEndOfDay(zona) } }
+  return {
+    type: { in: ['REDEEM', 'REFUND'] },
+    reservation: { status: { not: 'CANCELLED' }, OR: [{ classSession: hoy }, { classSessionId: null, ...hoy }] },
+  }
+}
 
 const suma = (movimientos: { quantity: number }[]) => movimientos.reduce((n, m) => n + m.quantity, 0)
 
@@ -116,28 +122,29 @@ const suma = (movimientos: { quantity: number }[]) => movimientos.reduce((n, m) 
 export async function yaMovido(db: Prisma.TransactionClient, servicio: Servicio, quantity: number) {
   const { timezone } = await db.venue.findUniqueOrThrow({ where: { id: servicio.venueId }, select: { timezone: true } })
   const zona = zonaValida(timezone)
-  const movimientos = await db.creditTransaction.findMany({
-    where: { ...servicio, OR: [aManoHaceRato(quantity), ...(quantity < 0 ? [deSusReservasDeHoy(zona)] : [])] },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: 200, // de UNA clienta, en un servicio y un día: sólo para que nunca quede sin tope
-    select: {
-      id: true,
-      type: true,
-      quantity: true,
-      createdAt: true,
-      reservationId: true,
-      creditItemBalance: { select: { id: true, productId: true, unlimited: true, product: { select: { name: true } } } },
-      createdBy: { select: { staff: { select: { firstName: true, lastName: true } } } },
-      reservation: { select: { startsAt: true, classSession: { select: { product: { select: { name: true } } } } } },
-    },
-  })
-  const aMano = movimientos.filter(m => !m.reservationId)
-  const deReservas = movimientos.filter(m => m.reservationId)
-  // Por reserva, lo descontado menos lo devuelto: un «No llegó» con su crédito devuelto queda en 0 y no cuenta.
-  const reservas = [...new Set(deReservas.map(m => m.reservationId))]
-    .map(id => deReservas.filter(m => m.reservationId === id))
-    .filter(suyos => suma(suyos) < 0)
-  const cuentan = movimientos.filter(m => !m.reservationId || reservas.some(suyos => suyos.includes(m)))
+  const buscar = (cuales: Prisma.CreditTransactionWhereInput) =>
+    db.creditTransaction.findMany({
+      where: { ...servicio, ...cuales },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 200, // de UNA clienta en un día: sólo para que nunca quede sin tope
+      select: {
+        id: true,
+        type: true,
+        quantity: true,
+        createdAt: true,
+        reservationId: true,
+        creditItemBalance: { select: { id: true, productId: true, unlimited: true, product: { select: { name: true } } } },
+        createdBy: { select: { staff: { select: { firstName: true, lastName: true } } } },
+        reservation: { select: { startsAt: true, classSession: { select: { startsAt: true, product: { select: { name: true } } } } } },
+      },
+    })
+  // Aparte: con un solo tope, lo hecho a mano podía sacar de la lista a una reserva (Codex D4 r2 #3).
+  const aMano = await buscar(aManoHaceRato(quantity))
+  const deReservas = quantity < 0 ? await buscar(deSusReservasDeHoy(zona)) : []
+  // Por reserva y servicio, lo descontado menos lo devuelto: un «No llegó» con su crédito devuelto queda en 0 y no cuenta.
+  const cual = (m: (typeof deReservas)[number]) => `${m.reservationId} ${m.creditItemBalance.productId}`
+  const reservas = [...new Set(deReservas.map(cual))].map(una => deReservas.filter(m => cual(m) === una)).filter(suyos => suma(suyos) < 0)
+  const cuentan = [...aMano, ...reservas.flat()].sort((a, b) => +b.createdAt - +a.createdAt)
   return cuentan.length ? { zona, cuentan, aMano, reservas } : null
 }
 
@@ -160,7 +167,11 @@ export async function ultimoMovimiento(db: Prisma.TransactionClient, saldo: Sald
   const servicio = saldo.product.name
   const deAntes = Math.abs(suma(antes))
   const deReservas = -suma(reservas.flat())
-  const laUltima = reservas[0]?.[0].reservation
+  const reservada = reservas[0]?.[0].reservation
+  const laUltima = reservada && {
+    clase: reservada.classSession?.product.name ?? servicio,
+    empieza: (reservada.classSession ?? reservada).startsAt,
+  }
   // Lo que se quedó descontado en cada paquete: el que pagó una reserva que luego se pasó a otro ya no cuenta.
   const otherPack = suma(cuentan.filter(m => m.creditItemBalance.id === saldo.id)) === 0
   const frases = [
@@ -170,7 +181,7 @@ export async function ultimoMovimiento(db: Prisma.TransactionClient, saldo: Sald
     laUltima &&
       (reservas.length > 1
         ? `Sus ${reservas.length} reservas de ${servicio} de hoy ya descontaron ${deReservas}.`
-        : `Su reserva de ${laUltima.classSession?.product.name ?? servicio} de hoy a las ${hora(laUltima.startsAt)} ya descontó ${deReservas}.`),
+        : `Su reserva de ${laUltima.clase} de hoy a las ${hora(laUltima.empieza)} ya descontó ${deReservas}.`),
     otherPack && 'Fue en otro de sus paquetes.',
   ]
   return {
@@ -193,7 +204,7 @@ export async function ultimoMovimiento(db: Prisma.TransactionClient, saldo: Sald
     reservations: laUltima && {
       count: reservas.length,
       quantity: -deReservas,
-      startsAt: laUltima.startsAt.toISOString(),
+      startsAt: laUltima.empieza.toISOString(),
       only: !ultimo,
     },
   }
