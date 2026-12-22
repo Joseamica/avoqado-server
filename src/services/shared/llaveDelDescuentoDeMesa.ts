@@ -26,6 +26,8 @@ export const DESCUENTO_YA_APLICADO = 'DESCUENTO_YA_APLICADO'
 /** hz:a3cf9914:D23: lo que lee quien revisa una cortesía sin red que chocó con otra igual y dejó algo de lo que veía sin regalar. */
 export const CORTESIA_NO_CUBRE_LO_VISTO =
   'Esa cortesía ya estaba en la cuenta y no cubre todo lo que veías. Revisa la cuenta antes de cobrar.'
+/** hz:a3cf9914:D23: ese descuento no se puso (al tocarlo no había nada que rebajar, o ya lo quitaron) y hoy sí rebajaría algo. */
+export const DESCUENTO_NO_QUEDO = 'Ese descuento no quedó en la cuenta. Si todavía va, ponlo otra vez antes de cobrar.'
 /** hz:a3cf9914:D23: otra caja separó la cuenta mientras tanto: no se regala una parte en silencio. */
 export const CORTESIA_EN_OTRA_CUENTA = 'Una parte de los productos de la cortesía pasó a otra cuenta. Revisa las dos antes de cobrar.'
 

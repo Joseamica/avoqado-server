@@ -43,7 +43,7 @@ import * as featureAccess from '@/middlewares/checkFeatureAccess.middleware'
 import * as basePlan from '@/services/access/basePlan.service'
 import * as tableOwnership from '@/middlewares/checkTableOwnership.middleware'
 import * as guardiaDeCortesia from '@/middlewares/cortesiaPidePermiso.middleware'
-import { CORTESIA_EN_OTRA_CUENTA, CORTESIA_NO_CUBRE_LO_VISTO } from '@/services/shared/llaveDelDescuentoDeMesa'
+import { CORTESIA_EN_OTRA_CUENTA, CORTESIA_NO_CUBRE_LO_VISTO, DESCUENTO_NO_QUEDO } from '@/services/shared/llaveDelDescuentoDeMesa'
 import { buildItemDiscountRow } from '@/services/shared/discount.service'
 import * as activityLog from '@/services/dashboard/activity-log.service'
 import * as receiptService from '@/services/dashboard/receipt.dashboard.service'
@@ -1324,7 +1324,7 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
         await removeOrderDiscount(venueId, o.id, (await fila(o.id, cien)).id, staffId)
         const antes = await snapshot(o.id)
         expect(antes.total).toBe(240)
-        expect(await cola(o.id, toque, topadaId, o.items)).toMatchObject({ status: 'REJECTED', message: CORTESIA_NO_CUBRE_LO_VISTO })
+        expect(await cola(o.id, toque, topadaId, o.items)).toMatchObject({ status: 'REJECTED', message: DESCUENTO_NO_QUEDO })
         expect(await snapshot(o.id)).toEqual(antes)
       })
     })
@@ -1443,6 +1443,55 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
         })
       },
     )
+
+    // Lo encontró `cortesiaSinRed.azar`: un % o un fijo que al tocarlo no rebajaba nada no se puso. Si hoy sí rebajaría, el mesero lo sabe.
+    it.each([
+      ['un 10 % y otra caja agregó una ronda', () => discountId, 'plain', 'ronda', true],
+      ['un 10 % y sigue sin haber nada que rebajar', () => discountId, 'plain', null, false],
+      ['un 10 % y lo nuevo es un combo, que un % no toca', () => discountId, 'plain', 'combo', false],
+      ['un fijo y lo nuevo es un combo, que un fijo sí toca', () => fixedDiscountId, 'plain', 'combo', true],
+    ] as const)(
+      '🔴 el POST contestó «nada por descontar» y se perdió: %s ⇒ a la vista sólo si hoy sí rebajaría algo',
+      async (_, cual, kind, despues, aLaVista) => {
+        const o = await newOrder(kind)
+        await applyOrderDiscount(venueId, o.id, compId, staffId, true)
+        const toque = await post(o.id, cual(), randomUUID(), 'REJECTED')
+        if (despues === 'ronda') await ronda(o.id)
+        if (despues === 'combo')
+          await processIntents({
+            venueId,
+            staffId,
+            deviceId: aparato,
+            authorizeIntent: () => true,
+            intents: [
+              {
+                id: randomUUID(),
+                type: 'ADD_ITEMS',
+                payload: {
+                  orderId: o.id,
+                  items: [{ quantity: 1, promotionRef: { promotionId, promotionInstanceId: randomUUID(), selections } }],
+                },
+              },
+            ],
+          })
+        const antes = await snapshot(o.id)
+        expect(antes.total).toBe(despues === 'ronda' ? 70 : despues === 'combo' ? 90 : 0)
+        expect(await cola(o.id, toque, cual(), o.items)).toMatchObject(
+          aLaVista ? { status: 'REJECTED', message: DESCUENTO_NO_QUEDO } : { status: 'ACKED' },
+        )
+        expect(await snapshot(o.id)).toEqual(antes)
+      },
+    )
+
+    it('el 10 % ya estaba cuando lo tocó (respuesta perdida) y el GERENTE lo quitó después ⇒ hecho: no revive ni avisa', async () => {
+      const o = await newOrder()
+      await applyOrderDiscount(venueId, o.id, discountId, staffId)
+      const toque = await post(o.id, discountId, randomUUID(), 'REJECTED')
+      await removeOrderDiscount(venueId, o.id, (await fila(o.id, discountId)).id, staffId)
+      const antes = await snapshot(o.id)
+      expect(await cola(o.id, toque, discountId, o.items)).toMatchObject({ status: 'ACKED' })
+      expect(await snapshot(o.id)).toEqual(antes)
+    })
 
     it('🔴 sin permiso para dar cortesías se dice siempre, también si otro descuento ya dejó todo en $0', async () => {
       await conDescuento({ ...todoGratis, venueId }, async cien => {

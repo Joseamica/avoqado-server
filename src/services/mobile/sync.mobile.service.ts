@@ -65,12 +65,8 @@ import { FOLIO_VALIDO } from '../kds/kitchenTicketPlanning'
 import { applyKitchenPreparation, preparationActionSchema, preparationCommandSchema } from '../kds/kitchenPreparation.service'
 import { preparationPermissions } from '../kds/kitchenPreparation'
 import { motivoDelDescuento } from '../shared/motivoDelDescuento'
-import {
-  avisoDeLaCobertura,
-  coberturaDeLaCortesiaEnTx,
-  CORTESIA_NO_CUBRE_LO_VISTO,
-  DESCUENTO_YA_APLICADO,
-} from '../shared/llaveDelDescuentoDeMesa'
+import { avisoDeLaCobertura, coberturaDeLaCortesiaEnTx, DESCUENTO_NO_QUEDO, DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
+import { hoyRebajariaAlgo } from '../shared/repartoDescuentoTx'
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { TIPO_CIERRE_DE_LLAVE } from '../giftCards/giftCardPayKey'
 import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
@@ -2607,7 +2603,8 @@ async function applyOrderMutation(
       // después. Un descuento que ya no existe no puede probar su recibo (RETRY para siempre): se rechaza antes de apartar nada, salvo
       // que ese toque ya haya entrado.
       if (base) {
-        if (!(await prisma.discount.findFirst({ where: { id: discountId, venueId }, select: { id: true } })))
+        const descuento = await prisma.discount.findFirst({ where: { id: discountId, venueId }, select: { type: true } })
+        if (!descuento)
           return (
             (await ackDelToqueYaHecho(venueId, deviceId, intent)) ?? {
               id: intent.id,
@@ -2641,11 +2638,15 @@ async function applyOrderMutation(
         const cobertura = await coberturaDeLaCortesiaEnTx(prisma, { venueId, orderId, discountId, vistos: base })
         // No se debe nada ⇒ hecho, diga lo que diga el «no» (p. ej. otra caja la dio y luego cobró un abono).
         if (cobertura === 'YA_ESTA' || cobertura === 'NADA_SE_DEBE') break
-        // Un % o un fijo no se mide por renglones: basta con que ya rebaje la cuenta, como sin lista.
-        if (!cobertura && (dijoYaEsta || (await orderMobileService.descuentoYaRebaja(prisma, orderId, discountId)))) break
         if (dijoYaEsta && cobertura === 'YA_NO_ESTAN') break
+        // Un % o un fijo no se mide por lo que veía: está hecho si rebaja la cuenta, si ya estaba al tocarlo (quitarlo después es decisión de
+        // otro), o si al tocarlo no rebajaba nada y hoy tampoco rebajaría.
+        if (!cobertura) {
+          if (codigo === DESCUENTO_YA_APLICADO || (await orderMobileService.descuentoYaRebaja(prisma, orderId, discountId))) break
+          if (dijoYaEsta && !(await hoyRebajariaAlgo(prisma, orderId, descuento.type))) break
+        }
         // «Ya está» o «cuenta cancelada» no le dicen al mesero qué falta; los demás (un abono, la compra mínima…), sí.
-        const aviso = cobertura === 'FALTA' ? CORTESIA_NO_CUBRE_LO_VISTO : avisoDeLaCobertura(cobertura)
+        const aviso = avisoDeLaCobertura(cobertura) ?? (dijoYaEsta ? DESCUENTO_NO_QUEDO : null)
         if (aviso && (dijoYaEsta || codigo === 'ORDER_CANCELLED_NO_EDIT'))
           return { id: intent.id, status: 'REJECTED', errorCode: 'BUSINESS_RULE', message: aviso }
         return noAplicado

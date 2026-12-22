@@ -1,7 +1,7 @@
 /**
  * hz:a3cf9914:D15 y D23 · la cortesía dada sin red, AL AZAR (semilla fija). Dos meseros tocan cortesías y un 10 % con la lista de lo que
- * veían; mientras, la caja agrega, anula, regala, pone y quita descuentos, cobra, separa, junta y cancela; y se pierden respuestas (el
- * POST sí entró) y acuses (el SERVIDOR se reinició). Después de CADA subida, un oráculo mira sólo la base:
+ * veían; mientras, la caja agrega, anula, regala, pone y quita descuentos (también a mano), cobra, separa, junta y cancela; y se pierden
+ * respuestas (el POST sí llegó) y acuses (el SERVIDOR se reinició). Después de CADA subida, un oráculo mira sólo la base:
  *  - ACKED: de lo que veía esa caja no se debe nada, su cortesía ya llegó a su tope, o ese mismo toque ya había entrado.
  *  - REJECTED: no cambió nada, y sí hay algo que revisar.
  *  - Nunca RETRY; la cola nunca rebaja un renglón fuera de la lista; la cuenta guardada es la del recálculo; repetir no cambia nada.
@@ -18,7 +18,7 @@ import {
   removeOrderDiscount,
   splitOrderItems,
 } from '@/services/mobile/order.mobile.service'
-import { compOrderItem, recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
+import { compOrderItem, compWholeOrder, recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
 import { voidOrderItem } from '@/services/mobile/void-item.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { applyOrderDiscount as descuentoPorLaRuta } from '@/controllers/mobile/order.mobile.controller'
@@ -196,7 +196,8 @@ async function caso(n: number) {
       where: { venueId_idempotencyKey: { venueId, idempotencyKey: `http:v1:${id}` } },
       select: { resultJson: true },
     })
-    return (recibo?.resultJson as { outcome?: string } | null)?.outcome === 'APPLIED'
+    const { outcome, rejection } = (recibo?.resultJson ?? {}) as { outcome?: string; rejection?: { code: string } }
+    return { entro: outcome === 'APPLIED', yaEstaba: rejection?.code === 'DESCUENTO_YA_APLICADO' }
   }
   const rebajasDe = (fila: { reparto: unknown }) =>
     ((fila.reparto as { renglones?: Record<string, number>; espejo?: boolean; deValeV7?: boolean } | null) ?? {}).renglones ?? {}
@@ -271,7 +272,7 @@ async function caso(n: number) {
 
   const juzgar = async (t: Toque, status: string, antes: string, yaHabiaEntrado: boolean) => {
     const despues = await foto()
-    const entro = await aplicado(t.id)
+    const { entro, yaEstaba } = await aplicado(t.id)
     const v = await loQueVeia(t)
     const { cortesia, id } = catalogo[t.cual!]
     if (status === 'REJECTED') {
@@ -286,7 +287,8 @@ async function caso(n: number) {
     if (!entro || yaHabiaEntrado) expect(despues).toBe(antes)
     if (!entro) {
       if (cortesia) expect({ nadaPendiente: v.seDebe === 0 || v.topeDado, v }).toMatchObject({ nadaPendiente: true })
-      else expect({ nadaPendiente: v.yaRebaja || v.nadaQueDescontar, v }).toMatchObject({ nadaPendiente: true })
+      // Un % que ya estaba al tocarlo está hecho aunque alguien lo haya quitado después.
+      else expect({ nadaPendiente: v.yaRebaja || v.nadaQueDescontar || yaEstaba, v }).toMatchObject({ nadaPendiente: true })
     }
     if (!entro || yaHabiaEntrado || !cortesia) return
     // La aplicó la cola AHORA: sólo toca lo que esa caja veía, y nunca más que su tope.
@@ -361,7 +363,7 @@ async function caso(n: number) {
       return
     }
     const antes = await foto()
-    const yaHabiaEntrado = await aplicado(t.id)
+    const { entro: yaHabiaEntrado } = await aplicado(t.id)
     const ack = await mandar(quien, t.id, 'APPLY_DISCOUNT', t.payload)
     pasos.push(`${quien} sube «${t.cual}»: ${ack.status} ${ack.message ?? ''}`)
     await juzgar(t, ack.status, antes, yaHabiaEntrado)
@@ -403,6 +405,19 @@ async function caso(n: number) {
     }
     for (const clave of Object.keys(catalogo))
       if (azar() < 0.4) acciones.push([`pone «${clave}»`, () => applyOrderDiscount(venueId, c.id, catalogo[clave].id, staffId, true, {})])
+    if (azar() < 0.2)
+      acciones.push(['da «Cortesía en la cuenta»', () => compWholeOrder({ venueId, orderId: c.id, reason: 'Cortesía', staffId })])
+    if (azar() < 0.3) {
+      const manual = uno([
+        { type: 'PERCENTAGE' as const, value: 15 },
+        { type: 'PERCENTAGE' as const, value: 100 },
+        { type: 'FIXED_AMOUNT' as const, value: 60.01 },
+      ])
+      acciones.push([
+        `pone a mano ${manual.value} ${manual.type === 'PERCENTAGE' ? '%' : 'pesos'}`,
+        () => applyOrderDiscount(venueId, c.id, { ...manual, name: 'A mano', llave: randomUUID() }, staffId, true, {}),
+      ])
+    }
     for (const f of c.orderDiscounts) acciones.push(['quita un descuento', () => removeOrderDiscount(venueId, c.id, f.id, staffId)])
     if (debe > 0 && azar() < 0.35) {
       const monto = azar() < 0.4 ? debe : Math.max(1, Math.floor(debe * azar()))
@@ -441,5 +456,5 @@ async function caso(n: number) {
 }
 
 describe('hz:a3cf9914 · la cortesía dada sin red, al azar', () => {
-  it.each(Array.from({ length: CASOS }, (_, n) => n))('caso %i', n => caso(n), 30_000)
+  it.each(Array.from({ length: CASOS }, (_, n) => n))('caso %i', n => caso(n), 60_000)
 })
