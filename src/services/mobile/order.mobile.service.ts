@@ -5850,13 +5850,15 @@ export async function splitOrderItemsInTransaction(
  * importe. Lo demás se sigue rechazando: premio, cortesía de cuenta, canje de puntos, vales, espejo de un producto o dirigido.
  */
 function sePuedePartir(f: {
+  type: unknown
   amount: unknown
   reparto: unknown
   isComp: boolean
   loyaltyTransactionId: string | null
   aplicacionId: string | null
 }) {
-  if (f.isComp || f.loyaltyTransactionId != null) return false
+  // La cortesía de cuenta del catálogo se guarda con `type: 'COMP'` y sin `isComp` (Mesas y el cupón de la terminal).
+  if (f.isComp || f.type === 'COMP' || f.loyaltyTransactionId != null) return false
   const reparto = leerReparto(f.reparto)
   if (!reparto) return false
   if (Object.values(reparto.renglones).reduce((s, c) => s + c, 0) !== aCentavos(f.amount)) return false

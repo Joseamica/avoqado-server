@@ -9,9 +9,11 @@
  */
 import { randomUUID } from 'crypto'
 import cuid from 'cuid'
+import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { removeOrderDiscount, splitOrderBySeat, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { applyOrderDiscount, removeOrderDiscount, splitOrderBySeat, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
+import { applyCouponCode } from '@/services/tpv/discount.tpv.service'
 import { compItems, voidItems } from '@/services/tpv/order.tpv.service'
 import { baseDeCargos, recalcularCargosPorServicio } from '@/services/shared/serviceCharges'
 import { buildItemDiscountRow } from '@/services/shared/discount.service'
@@ -37,6 +39,15 @@ const QUITA_LOS_DESCUENTOS =
 
 const cuentasDeLaMesa = (venueId: string, tableId: string) =>
   prisma.order.findMany({ where: { venueId, tableId }, select: { id: true }, orderBy: { createdAt: 'asc' }, take: 10 })
+
+/** Todas las cuentas del negocio, con lo suyo: si es igual que antes, no se escribió nada. */
+const laMesa = (venueId: string) =>
+  prisma.order.findMany({
+    where: { venueId },
+    include: { items: { orderBy: { id: 'asc' } }, orderDiscounts: { orderBy: { id: 'asc' } }, serviceCharges: { orderBy: { id: 'asc' } } },
+    orderBy: { createdAt: 'asc' },
+    take: 10,
+  })
 
 afterAll(borrarLasMesas)
 
@@ -307,6 +318,46 @@ describe('Separar: lo que quedó de la revisión de la Task 3', () => {
     expect(await cuentasDeLaMesa(m.venueId, m.tableId)).toHaveLength(1)
     expect(await prisma.orderItem.count({ where: { orderId: m.orderId } })).toBe(3)
     expect(await prisma.orderDiscount.count({ where: { orderId: m.orderId } })).toBe(0)
+  })
+
+  it('una cabecera que descuenta más que sus filas (cupón de $25 y cabecera de $35): el mismo rechazo y cero escrituras', async () => {
+    const m = await mesa4()
+    await prisma.order.update({ where: { id: m.orderId }, data: { discountAmount: 35, total: 237.5, remainingBalance: 237.5 } })
+    const antes = await laMesa(m.venueId)
+    await expect(splitOrderItems(m.venueId, m.orderId, [m.refresco, m.pozole], m.staffId)).rejects.toMatchObject({
+      statusCode: 400,
+      message: QUITA_LOS_DESCUENTOS,
+    })
+    expect(await laMesa(m.venueId)).toEqual(antes)
+  })
+
+  // Con los servicios reales, no con la fila a mano: las dos la guardan con `type: 'COMP'` y sin `isComp`.
+  it.each(['Mesas', 'la terminal'])('una «Cortesía» de hasta $40 que puso %s: el mismo rechazo y cero escrituras', async quien => {
+    const m = await mesa4({ conCupon: false })
+    const code = `CORTESIA-${randomUUID()}`.toUpperCase()
+    const cortesia = await prisma.discount.create({
+      data: {
+        venueId: m.venueId,
+        name: 'Cortesía',
+        type: 'COMP',
+        value: 100,
+        scope: 'ORDER',
+        maxDiscountAmount: 40,
+        ...(quien === 'la terminal' && { couponCodes: { create: { code } } }), // con código activo, Mesas sólo la da con su código
+      },
+      select: { id: true },
+    })
+    if (quien === 'Mesas') await applyOrderDiscount(m.venueId, m.orderId, cortesia.id, m.staffId, true)
+    else await applyCouponCode(m.venueId, m.orderId, code, undefined, true)
+    const antes = await laMesa(m.venueId)
+    expect(antes[0].orderDiscounts).toEqual([expect.objectContaining({ type: 'COMP', isComp: false, amount: new Prisma.Decimal(40) })])
+    expect(Number(antes[0].total)).toBe(231) // 250 − 40 + su 10 %
+
+    await expect(splitOrderItems(m.venueId, m.orderId, [m.refresco, m.pozole], m.staffId)).rejects.toMatchObject({
+      statusCode: 400,
+      message: QUITA_LOS_DESCUENTOS,
+    })
+    expect(await laMesa(m.venueId)).toEqual(antes)
   })
 
   it('todo en cortesía y un servicio automático de monto fijo: 400 «Quita los cobros por servicio…» y no mueve nada (8-m)', async () => {
