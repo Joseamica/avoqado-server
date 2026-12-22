@@ -174,11 +174,11 @@
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
-      "sha256": "20592282b8d54d149d8137c117240109baa5c1b6e33c519aa19366f4b5bfea62",
+      "sha256": "5f7ac202ed35eaa87bcbd1108df5cc359dd63ca26298cebbe8ec2d724a299504",
       "requiredPermissions": []
     },
     "android/impresoras/pantalla-de-cocina-sin-internet": {
-      "sha256": "341afd1cb500198364eebb15d024693db88c87147f0b5818ac9f44a03fc6902b",
+      "sha256": "c6603af4022f83187605e637e6b2be3acb7226a047401edc06238da9f9e08b25",
       "requiredPermissions": [],
       "featureCode": "KITCHEN_DISPLAY",
       "gateKind": "FEATURE"
@@ -393,7 +393,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "1dbd7a47df601c16bf15a0863b10b6eb678dcaf815e2f21283f62430c59c0976",
+      "sha256": "cc1ebbcd244109c828c5a7e953f17ee9d413de95d83a7374129bb422b77fa7b2",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -1883,11 +1883,11 @@
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {
-      "sha256": "36030a8cd8e84ac8d475077b1a07b632b32e23c618668bc4ba687c3b5faf79ad",
+      "sha256": "415584346bc804368dce3b0cb4f451c3cb9327d244f4a4bbe6007ab37c61a041",
       "requiredPermissions": []
     },
     "windows/impresoras/pantalla-de-cocina-sin-internet": {
-      "sha256": "f9da196b1f29fd094b6839f6b627b3a161732015fd50f87ffeb4608b950cbc3c",
+      "sha256": "264bdf65aaf2e65eff44ef85c8a77edebba0d4a800302f67aed7a9bdaacef08e",
       "requiredPermissions": [],
       "featureCode": "KITCHEN_DISPLAY",
       "gateKind": "FEATURE"
@@ -2099,7 +2099,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "b9f86cb7c1913e70f2f3afb6c1efacdda85feee5fe6b04e16c797283d8548946",
+      "sha256": "465759338696be3d55855183aa12914cac01a5233f3ece2d2f770ed70ec6b226",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
