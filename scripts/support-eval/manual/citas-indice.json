@@ -246,7 +246,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -262,7 +262,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -280,11 +280,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CierreConFondo.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/ComprobantesDeRetiroPorImprimir.kt": [
@@ -296,29 +296,29 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -326,11 +326,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -361,8 +361,16 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt": [
       {
+        "pagina": "android/caja/abrir-y-cerrar-caja",
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
+      },
+      {
         "pagina": "android/cobro/caja-cerrada-al-cobrar",
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
+      },
+      {
+        "pagina": "windows/caja/abrir-y-cerrar-caja",
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/cobro/caja-cerrada-al-cobrar",
@@ -372,11 +380,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
@@ -388,11 +396,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -410,11 +418,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -430,11 +438,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -462,29 +470,29 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -496,11 +504,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -550,7 +558,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/cobro/caja-cerrada-al-cobrar",
@@ -558,7 +566,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/cobro/caja-cerrada-al-cobrar",
@@ -960,11 +968,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -1092,11 +1100,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -3082,7 +3090,7 @@
       },
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
@@ -3218,7 +3226,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -3794,7 +3802,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
@@ -3814,7 +3822,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -6070,11 +6078,11 @@
       },
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -6206,11 +6214,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -7688,11 +7696,11 @@
     "avoqado-android:avoqado-server/src/routes/mobile.routes.ts": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -7888,11 +7896,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
-        "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -8830,7 +8838,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/core/di/DatabaseModule.kt": [
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -8886,7 +8894,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -8952,7 +8960,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+        "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
