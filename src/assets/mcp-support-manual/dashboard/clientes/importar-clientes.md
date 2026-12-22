@@ -1,0 +1,61 @@
+---
+title: Importar clientes con su paquete desde Excel en el panel
+description: Trae de tu sistema anterior a tus clientes con el paquete que ya tenían, su fecha de compra y las clases que les quedan, subiendo un Excel desde Clientes.
+product: dashboard
+category: clientes
+task: importar-clientes
+requiredPermissions:
+  - customers:read
+  - customers:create
+sourceRepo: avoqado-web-dashboard
+sourceRef: a607c63668eef2c590487b022f36cd19508000cf
+browserTested: 2026-12-22
+keywords:
+  - importar clientes
+  - importar alumnas
+  - subir clientes en excel
+  - pasar mis clientes de otro sistema
+  - cambiarme a avoqado con mis alumnas
+  - cargar paquetes activos
+  - subir muchos clientes de una vez
+  - traído de otro sistema
+  - no existe el paquete
+  - formato de excel
+---
+
+## Antes de empezar
+
+Necesitas permiso para ver y crear clientes. Si tu archivo trae paquetes, también necesitas permiso para vender y para editar paquetes. Funciona en todos los planes.
+
+Primero crea en Avoqado los paquetes que vas a asignar, en *Paquetes de Créditos*: el Excel sólo usa los que ya existen.
+
+## Pasos
+
+1. En *Clientes* › *Todos los Clientes*, toca *Importar* y luego *Descargar formato*.
+2. Llena un renglón por paquete: nombre, apellidos, teléfono, paquete (elige de la lista), fecha de compra y clases que le quedan. Sin paquete, deja vacías esas columnas: entra sólo el cliente.
+3. Toca *Elegir archivo* y sube tu Excel. Todavía no se guarda nada: ves cada renglón en *Con error*, *Por revisar*, *Sin su paquete* o *Listos*.
+4. En *Por revisar*, lee el aviso de cada persona y pon la palomita sólo si es correcto. Sin palomita, ese renglón no entra.
+5. Toca *Importar*. Al terminar dice cuántos se importaron; toca *Listo*.
+6. Si algunos no entraron, toca *Descargar los que faltan*: baja un Excel sólo con esos y su motivo. Corrígelo ahí y súbelo con *Subir otro archivo*.
+
+## Cómo funciona
+
+- El vencimiento se cuenta desde la fecha de compra que escribiste, con los días de ese paquete. Si le diste otra fecha, escríbela en *Vence el*.
+- No se cobra nada, no cuenta como venta y a tus clientes no les llega ningún correo ni WhatsApp.
+- Si el cliente ya existe con ese teléfono, se le agrega el paquete a su ficha; no se crea otra ni se cambian sus datos.
+- Si alguien tiene dos paquetes, va en dos renglones.
+- Un paquete que ya venció o sin clases no se agrega: el cliente sí entra y sale en *Sin su paquete*. Si le diste más días, escribe la fecha en *Vence el* y vuelve a subirlo.
+- En la ficha del cliente y en *Compras*, el paquete dice «Traído de otro sistema».
+- Caben hasta 1,000 renglones por archivo. Si tienes más, súbelo en partes.
+
+## Problemas frecuentes
+
+- «No existe el paquete «…»»: escríbelo igual que en *Paquetes de Créditos*, o créalo primero y toca *Revisar otra vez*.
+- «Este paquete lleva cuentas separadas por clase»: por ahora esos paquetes no se importan; agrégalo desde la ficha del cliente.
+- «No encontramos las columnas Nombre y Teléfono»: usa el formato que se descarga ahí, sin cambiar los títulos.
+- «Se cortó la conexión»: toca *Seguir donde se quedó*. Lo que ya había entrado no se repite.
+- «Ya hay otra «…», con el teléfono …. ¿Es otra persona?»: hay otra ficha con ese nombre. Si es la misma persona, no pongas la palomita: revisa cuál es su teléfono correcto. Si de verdad es otra, pon la palomita.
+- «Ese teléfono ya es de «…»»: ese número está en la ficha de otra persona; corrige el teléfono en tu Excel o en esa ficha.
+- «¿Salir sin importar?»: cerraste con palomitas puestas. Lo ya importado se queda; lo demás no se guarda.
+- Subiste el mismo archivo dos veces: lo que ya estaba sale en *Ya estaban* y no se duplica.
+- «Para importar paquetes necesitas permiso para venderlos y para editarlos»: pídeselo al dueño, o sube el archivo sin la columna de paquete.

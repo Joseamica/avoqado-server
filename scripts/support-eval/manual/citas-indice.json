@@ -11199,6 +11199,10 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/clientes/importar-clientes",
+        "sourceRef": "a607c63668eef2c590487b022f36cd19508000cf"
+      },
+      {
         "pagina": "dashboard/clientes/ver-o-ajustar-puntos-de-un-cliente",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -11559,6 +11563,12 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
         "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/customers/importar/revisarRenglones.ts": [
+      {
+        "pagina": "dashboard/clientes/importar-clientes",
+        "sourceRef": "a607c63668eef2c590487b022f36cd19508000cf"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts": [
@@ -12807,6 +12817,10 @@
     ],
     "avoqado-web-dashboard:src/locales/es/creditPacks.json": [
       {
+        "pagina": "dashboard/clientes/importar-clientes",
+        "sourceRef": "a607c63668eef2c590487b022f36cd19508000cf"
+      },
+      {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
         "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
       },
@@ -12831,6 +12845,10 @@
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/clientes/importar-clientes",
+        "sourceRef": "a607c63668eef2c590487b022f36cd19508000cf"
       },
       {
         "pagina": "dashboard/clientes/ver-o-ajustar-puntos-de-un-cliente",
@@ -13643,6 +13661,10 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/clientes/importar-clientes",
+        "sourceRef": "a607c63668eef2c590487b022f36cd19508000cf"
+      },
+      {
         "pagina": "dashboard/clientes/ver-o-ajustar-puntos-de-un-cliente",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -13659,6 +13681,12 @@
       {
         "pagina": "dashboard/reservaciones/crear-cita",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Customers/components/ImportCustomersDialog.tsx": [
+      {
+        "pagina": "dashboard/clientes/importar-clientes",
+        "sourceRef": "a607c63668eef2c590487b022f36cd19508000cf"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/components/customerSchema.ts": [
@@ -14737,6 +14765,10 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/clientes/importar-clientes",
+        "sourceRef": "a607c63668eef2c590487b022f36cd19508000cf"
+      },
+      {
         "pagina": "dashboard/clientes/ver-o-ajustar-puntos-de-un-cliente",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -14929,6 +14961,12 @@
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      }
+    ],
+    "avoqado-web-dashboard:src/services/customerImport.service.ts": [
+      {
+        "pagina": "dashboard/clientes/importar-clientes",
+        "sourceRef": "a607c63668eef2c590487b022f36cd19508000cf"
       }
     ],
     "avoqado-web-dashboard:src/services/dashboard.progressive.service.ts": [

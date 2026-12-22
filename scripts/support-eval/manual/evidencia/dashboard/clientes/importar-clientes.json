@@ -1,0 +1,251 @@
+{
+  "pagina": "dashboard/clientes/importar-clientes",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "a607c63668eef2c590487b022f36cd19508000cf",
+  "version": "develop",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/pages/Customers/Customers.tsx",
+      "linea": 372,
+      "cita": "{t('actions.import')}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/customers.json",
+      "linea": 292,
+      "cita": "\"import\": \"Importar\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/customers.json",
+      "linea": 496,
+      "cita": "\"downloadTemplate\": \"Descargar formato\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Customers/components/ImportCustomersDialog.tsx",
+      "linea": 333,
+      "cita": "<Button variant=\"outline\" onClick={descargarFormato} data-tour=\"customers-import-template\">"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/services/customerImport.service.ts",
+      "linea": 42,
+      "cita": "sinPaquete?: 'VENCIDO' | 'SIN_CLASES'"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/customers.json",
+      "linea": 495,
+      "cita": "\"step1Help\": \"Trae las columnas y la lista de tus paquetes. Un renglón por paquete; si alguien tiene dos, va en dos renglones.\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/customers.json",
+      "linea": 532,
+      "cita": "\"onlyCustomer\": \"Sólo el cliente, sin paquete\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/customers.json",
+      "linea": 501,
+      "cita": "\"chooseFile\": \"Elegir archivo\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/customers.json",
+      "linea": 514,
+      "cita": "\"ERROR\": \"Con error\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/customers.json",
+      "linea": 515,
+      "cita": "\"POR_REVISAR\": \"Por revisar\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/customers.json",
+      "linea": 516,
+      "cita": "\"SIN_PAQUETE\": \"Sin su paquete\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/customers.json",
+      "linea": 517,
+      "cita": "\"LISTA\": \"Listos\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Customers/components/ImportCustomersDialog.tsx",
+      "linea": 51,
+      "cita": "const seManda = (f: Fila) => !f.importada && (f.revisado.estado === 'LISTA' || (f.revisado.estado === 'POR_REVISAR' && f.aceptada))"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Customers/components/ImportCustomersDialog.tsx",
+      "linea": 430,
+      "cita": "<Checkbox"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/customers.json",
+      "linea": 209,
+      "cita": "\"submit\": \"Ajustar Puntos\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/customers.json",
+      "linea": 509,
+      "cita": "\"done_other\": \"{{count}} importados\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/customers.json",
+      "linea": 546,
+      "cita": "\"finish\": \"Listo\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/customers.json",
+      "linea": 543,
+      "cita": "\"downloadMissing_other\": \"Descargar los {{count}} que faltan\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/customers.json",
+      "linea": 548,
+      "cita": "\"otherFile\": \"Subir otro archivo\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "customers:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 624
+    },
+    {
+      "permiso": "customers:create",
+      "archivo": "src/pages/Customers/Customers.tsx",
+      "linea": 369
+    },
+    {
+      "permiso": "creditPacks:sell",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 10924
+    },
+    {
+      "permiso": "creditPacks:update",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 10924
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Cómo: no se cobra ni avisa",
+      "archivo": "src/locales/es/customers.json",
+      "linea": 503
+    },
+    {
+      "ruta": "Cómo: vence contando desde la compra",
+      "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
+      "linea": 300
+    },
+    {
+      "ruta": "Cómo: venció o sin clases, queda sin paquete",
+      "archivo": "src/locales/es/customers.json",
+      "linea": 539
+    },
+    {
+      "ruta": "Cómo: «Traído de otro sistema»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 240
+    },
+    {
+      "ruta": "Cómo: 1,000 renglones",
+      "archivo": "src/services/customerImport.service.ts",
+      "linea": 57
+    },
+    {
+      "ruta": "Problema: no existe el paquete",
+      "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
+      "linea": 269
+    },
+    {
+      "ruta": "Problema: cuentas separadas",
+      "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
+      "linea": 292
+    },
+    {
+      "ruta": "Problema: sin encabezados",
+      "archivo": "src/locales/es/customers.json",
+      "linea": 555
+    },
+    {
+      "ruta": "Problema: se cortó",
+      "archivo": "src/locales/es/customers.json",
+      "linea": 507
+    },
+    {
+      "ruta": "Problema: seguir",
+      "archivo": "src/locales/es/customers.json",
+      "linea": 505
+    },
+    {
+      "ruta": "Problema: ya estaban",
+      "archivo": "src/locales/es/customers.json",
+      "linea": 519
+    },
+    {
+      "ruta": "Problema: ya hay otra ficha con ese nombre",
+      "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
+      "linea": 349
+    },
+    {
+      "ruta": "Problema: ese teléfono ya es de",
+      "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
+      "linea": 258
+    },
+    {
+      "ruta": "Problema: salir sin importar",
+      "archivo": "src/locales/es/customers.json",
+      "linea": 559
+    },
+    {
+      "ruta": "Problema: permiso para paquetes",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 10925
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "local, base desechable",
+    "fecha": "2026-12-22",
+    "fotos": [
+      "docs/audit/2026-12-22-importar-clientas-con-paquete/fotos/con-error.png",
+      "docs/audit/2026-12-22-importar-clientas-con-paquete/fotos/corte.png",
+      "docs/audit/2026-12-22-importar-clientas-con-paquete/fotos/tras-el-corte.png",
+      "docs/audit/2026-12-22-importar-clientas-con-paquete/fotos/ficha-creditos.png",
+      "docs/audit/2026-12-22-importar-clientas-con-paquete/fotos/compras.png",
+      "docs/audit/2026-12-22-importar-clientas-con-paquete/fotos/sin-su-paquete.png",
+      "docs/audit/2026-12-22-importar-clientas-con-paquete/fotos/salir.png",
+      "docs/audit/2026-12-22-importar-clientas-con-paquete/fotos/sin-permiso.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrido real con el panel, el SERVIDOR y Postgres (recorrido-temprano.md): pasos 1 a 6, dueño y recepción sin permiso de paquetes, archivo repetido, dos pestañas y corte con red lenta. No se probaron en el navegador: más de 1,000 renglones ni el archivo sin encabezados (los cubren sus pruebas)."
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
