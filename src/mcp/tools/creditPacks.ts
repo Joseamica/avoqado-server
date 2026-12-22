@@ -11,7 +11,7 @@ import { sellPackInPerson } from '@/services/mobile/creditPack.mobile.service'
 import { auditMcpWrite } from '../audit'
 import { CreditPurchaseStatus, type Prisma } from '@prisma/client'
 import AppError from '@/errors/AppError'
-import { ultimoMovimiento, ultimoQueCuenta } from '@/services/credits/llaveDelMovimiento'
+import { ultimoMovimiento, yaMovido } from '@/services/credits/llaveDelMovimiento'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es } from 'date-fns/locale'
 import { clasesQueNoAceptanPaquetes } from '@/services/credits/paqueteVendible'
@@ -309,9 +309,10 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       if (balances.length === 0) {
         if (elVisto) return text({ ok: false, error: 'No encontré el paquete que se vio. Pide otra vista previa.' })
         // El último pudo usarse hace rato, con la respuesta perdida: quién y a qué hora se dice antes de «no tiene» (Codex código r9 #4).
-        const usado = await ultimoQueCuenta(prisma, { venueId, customerId: c.id, creditItemBalance: delServicio }, -1)
+        const usado = await yaMovido(prisma, { venueId, customerId: c.id, creditItemBalance: delServicio }, -1)
         const yaUsado =
-          usado && (await ultimoMovimiento(prisma, { ...usado.creditItemBalance, creditPackPurchase: { venueId, customerId: c.id } }, -1))
+          usado &&
+          (await ultimoMovimiento(prisma, { ...usado.ultimo.creditItemBalance, creditPackPurchase: { venueId, customerId: c.id } }, -1))
         return text({
           ok: false,
           error:

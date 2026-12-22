@@ -102,12 +102,28 @@ const servicioDe = ({ productId, creditPackPurchase: { venueId, customerId } }: 
 })
 
 /**
- * Lo último que cuenta: movido a mano hace rato o, al descontar, la reserva de HOY (por la hora de la clase, en la zona del negocio) que ya descontó
- * y sigue cobrada (hz:b32ef103:D4). `neto` = cuántos siguen descontados por esa reserva: un «No llegó» devuelto queda en 0 y no cuenta.
+ * Lo que ya se le movió en ese sentido: lo último hecho A MANO hace rato y, al descontar, sus reservas de HOY (por la hora de la clase, en la zona del
+ * negocio) que ya descontaron y siguen cobradas (hz:b32ef103:D4). Van las dos: con una sola, quien toma dos clases el mismo día parecería deber la otra.
+ * `ultimo` es el más reciente de los dos: el «Sí» vale para él y para todo lo de antes.
  */
-export async function ultimoQueCuenta(db: Prisma.TransactionClient, servicio: Servicio, quantity: number) {
+export async function yaMovido(db: Prisma.TransactionClient, servicio: Servicio, quantity: number) {
   const { timezone } = await db.venue.findUniqueOrThrow({ where: { id: servicio.venueId }, select: { timezone: true } })
   const zona = zonaValida(timezone)
+  const ultimoDe = (where: Prisma.CreditTransactionWhereInput) =>
+    db.creditTransaction.findFirst({
+      where: { ...servicio, ...where },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        creditItemBalance: { select: { id: true, productId: true, unlimited: true, product: { select: { name: true } } } },
+        quantity: true,
+        createdAt: true,
+        createdBy: { select: { staff: { select: { firstName: true, lastName: true } } } },
+        reservation: { select: { startsAt: true, classSession: { select: { product: { select: { name: true } } } } } },
+      },
+    })
+  const aMano = await ultimoDe(aManoHaceRato(quantity))
+  // Por reserva, lo descontado menos lo devuelto: un «No llegó» con su crédito devuelto queda en 0 y no cuenta.
   const deHoy =
     quantity < 0
       ? await db.creditTransaction.groupBy({
@@ -121,50 +137,53 @@ export async function ultimoQueCuenta(db: Prisma.TransactionClient, servicio: Se
           having: { quantity: { _sum: { lt: 0 } } },
         })
       : []
-  const ultimo = await db.creditTransaction.findFirst({
-    where: { ...servicio, OR: [aManoHaceRato(quantity), { type: 'REDEEM', reservationId: { in: deHoy.map(r => r.reservationId!) } }] },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    select: {
-      id: true,
-      creditItemBalance: { select: { id: true, productId: true, unlimited: true, product: { select: { name: true } } } },
-      quantity: true,
-      createdAt: true,
-      createdBy: { select: { staff: { select: { firstName: true, lastName: true } } } },
-      reservation: { select: { id: true, startsAt: true, classSession: { select: { product: { select: { name: true } } } } } },
-    },
-  })
-  return ultimo && { ...ultimo, zona, neto: deHoy.find(r => r.reservationId === ultimo.reservation?.id)?._sum.quantity ?? ultimo.quantity }
+  const deReserva = deHoy.length ? await ultimoDe({ type: 'REDEEM', reservationId: { in: deHoy.map(r => r.reservationId!) } }) : null
+  const ultimo = aMano && deReserva && aMano.createdAt < deReserva.createdAt ? deReserva : (aMano ?? deReserva)
+  const reservas = deReserva && { ...deReserva, cuantas: deHoy.length, neto: deHoy.reduce((suma, r) => suma + r._sum.quantity!, 0) }
+  return ultimo && { zona, ultimo, aMano, reservas }
 }
 
 /**
- * Lo último que cuenta de esa clienta en ese servicio, en el mismo sentido (usar o sumar) y en cualquiera de sus paquetes, con el texto que lo
- * cuenta: quién o qué reserva, cuántos, a qué hora y si fue en otro paquete.
+ * Lo mismo, con el texto que lo cuenta: quién lo hizo a mano, cuántos y a qué hora; cuántos descontaron sus reservas de hoy, y si fue en otro de sus
+ * paquetes.
  */
 export async function ultimoMovimiento(db: Prisma.TransactionClient, saldo: Saldo, quantity: number) {
-  const ultimo = await ultimoQueCuenta(db, servicioDe(saldo), quantity)
-  if (!ultimo) return null
+  const ya = await yaMovido(db, servicioDe(saldo), quantity)
+  if (!ya) return null
   const { remainingQuantity } = await db.creditItemBalance.findUniqueOrThrow({
     where: { id: saldo.id },
     select: { remainingQuantity: true },
   })
-  const createdByName = [ultimo.createdBy?.staff.firstName, ultimo.createdBy?.staff.lastName].filter(Boolean).join(' ') || null
-  const { reservation, neto } = ultimo
-  const hora = (reservation?.startsAt ?? ultimo.createdAt).toLocaleTimeString('es-MX', { timeStyle: 'short', timeZone: ultimo.zona })
-  const otherPack = ultimo.creditItemBalance.id !== saldo.id
-  const texto = reservation
-    ? `Su reserva de ${reservation.classSession?.product.name ?? saldo.product.name} de hoy a las ${hora} ya descontó ${-neto}.`
-    : `${createdByName ?? 'Alguien'} ya ${quantity < 0 ? 'descontó' : 'agregó'} ${Math.abs(neto)} de ${saldo.product.name} a las ${hora}`
+  const { ultimo, aMano, reservas } = ya
+  const { createdAt, createdBy } = aMano ?? ultimo
+  const createdByName = [createdBy?.staff.firstName, createdBy?.staff.lastName].filter(Boolean).join(' ') || null
+  const hora = (cuando: Date) => cuando.toLocaleTimeString('es-MX', { timeStyle: 'short', timeZone: ya.zona })
+  const servicio = saldo.product.name
+  const otherPack = ![aMano, reservas].some(m => m?.creditItemBalance.id === saldo.id)
+  const frases = [
+    aMano &&
+      `${createdByName ?? 'Alguien'} ya ${quantity < 0 ? 'descontó' : 'agregó'} ${Math.abs(aMano.quantity)} de ${servicio} a las ${hora(createdAt)}`,
+    reservas &&
+      (reservas.cuantas > 1
+        ? `Sus ${reservas.cuantas} reservas de ${servicio} de hoy ya descontaron ${-reservas.neto}.`
+        : `Su reserva de ${reservas.reservation!.classSession?.product.name ?? servicio} de hoy a las ${hora(reservas.reservation!.startsAt)} ya descontó ${-reservas.neto}.`),
+    otherPack && 'Fue en otro de sus paquetes.',
+  ]
   return {
-    texto: texto + (otherPack ? ' Fue en otro de sus paquetes.' : ''),
+    texto: frases.filter(Boolean).join(' '),
+    ultimoEn: ultimo.createdAt,
     lastTransactionId: ultimo.id,
-    quantity: neto,
-    createdAt: ultimo.createdAt.toISOString(),
+    // Quién, cuántos y cuándo: lo hecho a mano; sin eso, lo de su reserva, para un panel anterior que no la conoce.
+    quantity: aMano?.quantity ?? reservas!.neto,
+    createdAt: createdAt.toISOString(),
     createdByName,
     // Los de ESTE paquete. No se dicen en un Ilimitado (por dentro es 99,999; D679) ni si el movimiento fue en otro: no explicarían nada.
     remaining: saldo.unlimited || otherPack ? null : remainingQuantity,
     otherPack,
-    /** Sólo si lo descontó una reserva: la hora de la clase. */
-    reservationStartsAt: reservation?.startsAt.toISOString(),
+    /** Sus reservas de hoy que ya descontaron (`startsAt`: la hora de la última que se reservó). `only`: a mano no hay nada; lo de arriba es de ellas. */
+    reservations: reservas
+      ? { count: reservas.cuantas, quantity: reservas.neto, startsAt: reservas.reservation!.startsAt.toISOString(), only: !aMano }
+      : undefined,
   }
 }
 
@@ -190,7 +209,7 @@ export async function preguntarSiEsOtro(tx: Prisma.TransactionClient, saldo: Sal
   if (!ultimo || ultimo.lastTransactionId === visto) return
   // Lo que enseñó pudo dejar de contar (se canceló la reserva, pasaron las 12 h): tampoco se pregunta por algo de antes.
   const marca = visto && (await tx.creditTransaction.findFirst({ where: { ...servicioDe(saldo), id: visto }, select: { createdAt: true } }))
-  if (marca && ultimo.createdAt < marca.createdAt.toISOString()) return
-  const { texto, ...details } = ultimo
+  const { texto, ultimoEn, ...details } = ultimo
+  if (marca && ultimoEn < marca.createdAt) return
   throw new ConflictError(texto + cuantosQuedan(details.remaining), 'CREDIT_LOOKS_REPEATED', details)
 }

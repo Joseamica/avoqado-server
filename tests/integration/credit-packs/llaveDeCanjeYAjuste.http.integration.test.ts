@@ -618,7 +618,7 @@ describe('«¿Es otro?»', () => {
         createdByName: null,
         remaining: 4,
         otherPack: false,
-        reservationStartsAt: startsAt.toISOString(),
+        reservations: { count: 1, quantity: -1, startsAt: startsAt.toISOString(), only: true },
       })
       expect(await quedan(id)).toBe(4)
       expect((await tocar(id, movimiento)).status).toBe(200)
@@ -689,6 +689,11 @@ describe('«¿Es otro?»', () => {
       const enElOtro = await redimir(dos, null)
       expect(enElOtro.body.message).toMatch(/ ya descontó 1\. Fue en otro de sus paquetes\.$/)
       expect(enElOtro.body.details).toMatchObject({ remaining: null, otherPack: true })
+      // Si además algo salió de éste, sí dice cuántos le quedan.
+      expect((await redimir(dos, enElOtro.body.details.lastTransactionId)).status).toBe(200)
+      const enLosDos = await redimir(dos, null)
+      expect(enLosDos.body.message).toMatch(/ ya descontó 1 de Yoga .+ Su reserva de Yoga .+ ya descontó 1\. Quedan 2\.$/)
+      expect(enLosDos.body.details).toMatchObject({ remaining: 2, otherPack: false })
       expect((await redimir(await saldoNuevo(5, await otraClienta()), null)).status).toBe(200)
       const barre = await prisma.product.create({
         data: { venueId, sku: `CJ-barre-${RUN}`, name: 'Barre', type: 'CLASS', categoryId: categoriaId, price: 200 },
@@ -705,6 +710,16 @@ describe('«¿Es otro?»', () => {
       expect(enElPase.body.details.remaining).toBeNull()
     })
 
+    it('con dos clases reservadas hoy las dice juntas: nombrar una haría pensar que la otra no se descontó', async () => {
+      const id = await saldoNuevo(5, await otraClienta())
+      await reservar(id, { startsAt: hoyA(10) })
+      await reservar(id, { startsAt: hoyA(18), lugares: 2 })
+      const pregunta = await canjear(id, null)
+      expect(pregunta.body.message).toBe('Sus 2 reservas de Yoga de hoy ya descontaron 3. Quedan 2.')
+      expect(pregunta.body.details).toMatchObject({ quantity: -3, reservations: { count: 2, quantity: -3, only: true } })
+      expect((await canjear(id, pregunta.body.details.lastTransactionId)).status).toBe(200)
+    })
+
     it('el nombre es el de la clase reservada', async () => {
       const id = await saldoNuevo(5, await otraClienta())
       const { id: productId } = await prisma.product.create({
@@ -719,16 +734,24 @@ describe('«¿Es otro?»', () => {
 
     describe('«Sí» es una marca de agua: ni lo mismo ni algo más viejo', () => {
       it.each([
-        ['el canje a mano es lo último', 60_000, /^MANAGER D3 ya/],
-        ['la reserva es lo último', 11 * 3_600_000, /^Su reserva/],
-      ])('con las dos cosas (%s) pregunta una vez', async (_n, hace, primero) => {
+        ['el canje a mano es lo último', 60_000],
+        ['la reserva es lo último', 11 * 3_600_000],
+      ])('con las dos cosas (%s) dice las dos y pregunta una vez', async (_n, hace) => {
         const id = await saldoNuevo(5, await otraClienta())
         const { id: aMano } = (await redimir(id, null)).body
-        const reserva = await reservar(id)
+        const reserva = await reservar(id, { lugares: 2 })
         await moverHora(aMano, hace)
         await moverHora(reserva.movimiento, 3_600_000)
         const pregunta = await redimir(id, null)
-        expect(pregunta.body.message).toMatch(primero)
+        expect(pregunta.body.message).toMatch(
+          /^MANAGER D3 ya descontó 1 de Yoga a las \S+\s[ap]\.\s?m\. Su reserva de Yoga de hoy a las 10:00\sa\.\s?m\. ya descontó 2\. Quedan 2\.$/,
+        )
+        expect(pregunta.body.details).toMatchObject({
+          lastTransactionId: hace < 3_600_000 ? aMano : reserva.movimiento,
+          quantity: -1,
+          createdByName: 'MANAGER D3',
+          reservations: { count: 1, quantity: -2, only: false },
+        })
         expect((await redimir(id, pregunta.body.details.lastTransactionId)).status).toBe(200)
       })
 
@@ -742,6 +765,12 @@ describe('«¿Es otro?»', () => {
         const visto = (await redimir(una, null)).body.details.lastTransactionId
         expect(visto).toBe(reserva.movimiento)
         await pasarA(reserva.id, 'CANCELLED')
+        // …pero si entretanto reservó otra, por ésa sí.
+        const nueva = await reservar(una, { startsAt: hoyA(18) })
+        await moverHora(nueva.movimiento, 60_000)
+        const porLaNueva = await redimir(una, visto)
+        expect(porLaNueva.body.details).toMatchObject({ lastTransactionId: nueva.movimiento, reservations: { count: 1, quantity: -1 } })
+        await pasarA(nueva.id, 'CANCELLED')
         expect((await redimir(una, visto)).status).toBe(200)
 
         // El canje a mano cumple 12 h, y queda la reserva, descontada hace 3 días.
