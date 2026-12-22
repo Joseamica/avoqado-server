@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reportes/historial-de-cocina",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "840f5c766655b2859b3cd322ec2fdfe23e3f99e9",
+  "sourceRef": "6067e6bdc41eb2e0b0c6f18f8b4ecd8d8db45e41",
   "version": "rama feat/historial-de-cocina, sin publicar",
   "pasos": [
     {
@@ -166,6 +166,11 @@
       "ruta": "Problema: Sin marcar es la que ya no es de hoy (o se archivó al cerrar el día) y sigue debiendo",
       "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
       "linea": 255
+    },
+    {
+      "ruta": "Problema: Sin marcar habla de la cocina, no de «Listo» en el pedido en línea",
+      "archivo": "src/locales/es/reports.json",
+      "linea": 1728
     },
     {
       "ruta": "Problema: En cocina es la de hoy pendiente",

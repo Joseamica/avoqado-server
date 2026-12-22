@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: KITCHEN_DISPLAY
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 840f5c766655b2859b3cd322ec2fdfe23e3f99e9
+sourceRef: 6067e6bdc41eb2e0b0c6f18f8b4ecd8d8db45e41
 keywords:
   - a qué hora salió la comanda
   - a qué hora entró la comanda
@@ -41,7 +41,7 @@ Necesitas permiso para ver reportes. Viene con la pantalla de cocina, en el plan
 
 ## Problemas frecuentes
 
-- *Sin marcar*: cuando terminó el día no estaba marcada como lista. La de hoy dice *En cocina*.
+- *Sin marcar*: cuando terminó el día no estaba marcada como lista en la cocina. La de hoy dice *En cocina*.
 - Una estación que sólo imprime sale aquí si la pantalla de cocina enseña sus comandas; si nadie las marca ahí, quedan *Sin marcar*.
 - *Cancelada*: se cancelaron todos sus productos o la cuenta entera. Ábrela: lo ya marcado conserva su hora.
 - *De golpe*: 5 o más de la misma estación marcadas casi a la vez; su hora no dice cuánto tardó la cocina.
