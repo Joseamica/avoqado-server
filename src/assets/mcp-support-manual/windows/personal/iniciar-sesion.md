@@ -33,7 +33,9 @@ keywords:
 3. Si no la recuerdas, toca *¿Olvidaste tu contraseña?*: te llega un enlace al correo, si la cuenta existe.
 4. O toca *Continuar con Google*, debajo de *Siguiente*.
 5. Se abre Microsoft Edge en una ventana de *Invitado*, aparte: escribe tu correo y contraseña de Google. Al terminar, la ventana se cierra y el POS entra solo.
-6. Si tienes varias sucursales y es la primera vez que entras en esa computadora, sale *¿A qué sucursal vas a entrar?*: toca la tuya. Con 10 sucursales o más hay un buscador. La próxima vez entra directo a la última que se usó ahí; para cambiarla, *Más* › *Sucursal*.
+6. Si tienes varias sucursales y es la primera vez que entras en esa computadora, sale *¿A qué sucursal vas a entrar?*: toca la tuya. La próxima vez entra directo; para cambiarla, *Más* › *Sucursal*.
+
+En esa pregunta, con 10 sucursales o más hay un buscador. Después, esa computadora entra directo a la última de tus sucursales que se usó ahí.
 
 Esa ventana se borra sola y no queda nada guardado en la PC. Mientras espera dice «Termina en tu navegador…» y puedes tocar *Cancelar*.
 

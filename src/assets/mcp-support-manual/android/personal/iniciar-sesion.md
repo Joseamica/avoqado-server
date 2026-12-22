@@ -35,7 +35,9 @@ keywords:
 3. Si no la recuerdas, toca *¿Olvidaste tu contraseña?*: te llega un enlace al correo, si la cuenta existe.
 4. O toca *Continuar con Google*, debajo de *Siguiente*.
 5. Se abre Google en una pestaña de Chrome: escribe tu correo y contraseña de Google. Al terminar, el POS entra solo.
-6. Si tienes varias sucursales y es la primera vez que entras en ese aparato, sale *¿A qué sucursal vas a entrar?*: toca la tuya. Con 10 sucursales o más hay un buscador. La próxima vez entra directo a la última que se usó ahí; para cambiarla, *Más* › *Sucursal*.
+6. Si tienes varias sucursales y es la primera vez que entras en ese aparato, sale *¿A qué sucursal vas a entrar?*: toca la tuya. La próxima vez entra directo; para cambiarla, *Más* › *Sucursal*.
+
+En esa pregunta, con 10 sucursales o más hay un buscador. Después, ese aparato entra directo a la última de tus sucursales que se usó ahí.
 
 Entrar con Google no deja nada guardado en la tableta: ni la cuenta de Google en Ajustes ni la sesión en Chrome. Si cancelas (Atrás o cerrando la pestaña), no pasa nada.
 
