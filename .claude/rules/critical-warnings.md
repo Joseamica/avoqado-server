@@ -20,6 +20,12 @@ Fields: `{ userId: string, orgId: string, venueId: string, role: StaffRole }` So
 
 EVERY database query MUST filter by `venueId` or `orgId`. No exceptions.
 
+## 🔴 Campos que una fila completa NO trae (`serverOnlyOmit` en `src/utils/prismaClient.ts`)
+
+`StaffVenue.pin`, las llaves de Google, las ligas del KYC y otros llegan `undefined` si nadie los pide, y TypeScript no avisa. Pídelos por su
+nombre: `select: { pin: true }` u `omit: { pin: false }`. Sin pedirlos fallan callados: en un `where`, `undefined` quita la condición; en un
+`if`, dice «no tiene PIN» de quien sí tiene.
+
 ## Money = Decimal, Never Float — and PESOS 1:1 (NOT cents)
 
 ```typescript
