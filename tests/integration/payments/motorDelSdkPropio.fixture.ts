@@ -1,5 +1,5 @@
 /**
- * Negocio de prueba del motor del SDK propio (S-motor-1 y S-motor-2). NO es una suite: jest sólo corre `*.test.ts`.
+ * Negocio de prueba del motor del SDK propio (S-motor-1 y la conciliación de sus avisos). NO es una suite: jest sólo corre `*.test.ts`.
  *
  * La forma de producción de Blumon TPV: una terminal PAX (`AVQD-<serial>`) con su afiliación (el serial crudo en la cuenta y en la
  * configuración de pagos de la sucursal), un dueño, un gerente y un cajero (la sesión de la terminal y

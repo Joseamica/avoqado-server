@@ -17,11 +17,12 @@
  * El segundo aviso de un folio (Blumon aprobó dos veces) siempre abre caso y sólo lo cierra una persona: un pago o un reverso no
  * dice cuál de las dos operaciones explica (r3-6).
  *
- * Del folio, al log sólo sus 4 últimos. Sin tool del MCP: es plomería; la bandeja vive en SUPERADMIN.
+ * Del folio, en las líneas `[Motor]` del log sólo sus 4 últimos. Sin tool del MCP: es plomería; la bandeja vive en SUPERADMIN.
  */
 import { EventStatus, Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
+import { getVenueName } from '../../observability/venueNames'
 import { utcTs } from '../../utils/sqlDates'
 import { PATRON_SQL_TRIM_COMO_JS } from '../../utils/terminalSerial'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
@@ -58,10 +59,10 @@ const ESPERA_DEL_CASO_MS = 30 * MIN
  *  regla de `montoDelAviso`, y si no lo es no cuadra (un «1,234.50» sin ese `CASE` tumbaría la consulta entera, en cada vuelta).
  *  Adentro lee un día más, para reconocer al segundo aviso de un folio al abrir su caso; desde ahí lo recuerda el caso
  *  (`observedState.repetido`). */
-export const avisosDelMotorSql = (ahora: Date): Prisma.Sql => Prisma.sql`avisos AS (
+const avisosDelMotorSql = (ahora: Date): Prisma.Sql => Prisma.sql`avisos AS (
   SELECT a0.*, CASE WHEN p.n = 1 THEN p.id END AS "pagoId", COALESCE(p.n, 0) AS pagos, CASE WHEN p.n = 1 THEN p.total END AS registrado,
     COALESCE(CASE WHEN p.n = 1 AND a0.importe ~ '^[0-9]{1,10}([.][0-9]{1,2})?$' THEN a0.importe::numeric = p.total END, false) AS cuadra,
-    r."venueId" AS "reporteVenueId",
+    r."venueId" AS "reporteVenueId", COALESCE(NULLIF(btrim(r."payload"->>'codigo'), ''), r."payload"->>'descripcion') AS reporte,
     (COALESCE(r."payload"->>'estado' = 'reversed', false)
       OR ${reversoDeBlumon(Prisma.sql`a0."eventId"`, Prisma.sql`a0.folio`, Prisma.sql`a0.operacion`)}) AS reversado
   FROM (
@@ -164,11 +165,14 @@ export type AvisoSinCaso = {
   pagos: number
   registrado: Prisma.Decimal | null
   reporteVenueId: string | null
+  /** Lo que la terminal reportó de su reverso: el código o, si no trae, la descripción. */
+  reporte: string | null
   posibles: string | null
 }
 
-/** El caso de un aviso que nada explica. Su negocio es SÓLO el que reportó la terminal; las sucursales `posibles` son una pista y van
- *  en `detalle`. Nunca lleva datos de la tarjeta, ni una llave `venueId`: la base la copiaría como negocio del caso. */
+/** El caso de un aviso que nada explica. Su negocio es SÓLO el que reportó la terminal. En `detalle`, la mejor pista: lo que ella dijo
+ *  de su reverso o, sin reporte, las sucursales `posibles`. Nunca lleva datos de la tarjeta, ni una llave `venueId`: la base la copiaría
+ *  como negocio del caso. */
 export function casoDelAviso(a: AvisoSinCaso): CasoNuevo {
   const p = (a.payload ?? {}) as Record<string, unknown>
   const texto = (campo: string) => (typeof p[campo] === 'string' || typeof p[campo] === 'number' ? p[campo] : null)
@@ -176,7 +180,7 @@ export function casoDelAviso(a: AvisoSinCaso): CasoNuevo {
   if (a.repetido) {
     const operaciones = `${a.operacionAnterior ?? 'sin número'} y ${a.operacion ?? 'sin número'}`
     motivo = `Blumon aprobó dos veces el mismo folio: revisa las dos (operaciones ${operaciones})`
-  } else if (a.pagos >= 2) motivo = `Hay ${a.pagos} pagos registrados con este folio y no se ligó ninguno`
+  } else if (a.pagos >= 2) motivo = `Hay ${a.pagos} pagos registrados con este folio`
   else if (a.codigo === '10') motivo = `Blumon aprobó sólo una parte (Blumon dijo $${texto('amount') ?? '?'}) y no consta su reverso`
   else if (a.registrado) motivo = porOtroImporte(texto('amount'), a.registrado)
   return {
@@ -198,7 +202,7 @@ export function casoDelAviso(a: AvisoSinCaso): CasoNuevo {
       codeResponse: texto('codeResponse'),
       // El segundo aviso de un folio es de una persona: con esta marca el sistema nunca cierra su caso.
       ...(a.repetido ? { repetido: true } : {}),
-      ...(a.reporteVenueId ? {} : { detalle: `Sucursales posibles: ${a.posibles ?? 'ninguna conocida'}` }),
+      detalle: a.reporte ? `Reverso de la terminal: ${a.reporte}` : `Sucursales posibles: ${a.posibles ?? 'ninguna conocida'}`,
     } as Prisma.InputJsonValue,
   }
 }
@@ -220,7 +224,7 @@ async function abrirCasosDelMotor(ahora: Date): Promise<number> {
           ORDER BY a."createdAt", a."id" LIMIT 50
         )
         SELECT x."id", x."createdAt", x."payload", x.folio, x.operacion, x.codigo, x.repetido, x."operacionAnterior", x.pagos,
-          x.registrado, x."reporteVenueId",
+          x.registrado, x."reporteVenueId", x.reporte,
           (SELECT string_agg(s."name" || ' (' || s."id" || ')', ', ' ORDER BY s."name", s."id") FROM "Venue" s
            WHERE s."id" IN (
              SELECT x.estampada
@@ -246,6 +250,7 @@ async function abrirCasosDelMotor(ahora: Date): Promise<number> {
         codeResponse: a.codigo,
         amount: (a.payload as { amount?: unknown }).amount,
         venueId: a.reporteVenueId,
+        venueName: getVenueName(a.reporteVenueId),
         repetido: a.repetido,
       })
     } catch (err) {

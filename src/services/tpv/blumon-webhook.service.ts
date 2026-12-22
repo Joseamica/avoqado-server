@@ -758,7 +758,7 @@ async function updateEventLogFromMatchResult(eventLogId: string, result: Webhook
   })
 }
 
-export type PagoParaLigar = {
+type PagoParaLigar = {
   id: string
   amount: { toString(): string }
   tipAmount: { toString(): string } | null

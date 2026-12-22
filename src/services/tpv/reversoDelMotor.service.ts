@@ -13,7 +13,7 @@
  *  · 🔴 Lo ajeno contesta 404, nunca 403: la terminal toma el 403 como final y el 404 como «sigue pendiente».
  *  · Las respuestas van en la raíz del JSON y con las llaves EXACTAS que lee la terminal: 200 `{estado, eventLogId, attemptId}` y
  *    409 `{code: 'REVERSAL_RESULT_CONFLICT', estado}`.
- *  · Sin tool del MCP: es plomería interna de la terminal (se ve en su caso de dinero, en SUPERADMIN).
+ *  · Sin tool del MCP: es plomería interna de la terminal (con él se decide si su caso de dinero nace o se cierra).
  */
 import { EventStatus, Prisma, ProviderType } from '@prisma/client'
 import prisma from '@/utils/prismaClient'

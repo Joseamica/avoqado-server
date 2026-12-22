@@ -35,13 +35,14 @@ const aviso = ({ importe = '20.00', ...cambios }: Partial<AvisoSinCaso> & { impo
   pagos: 0,
   registrado: null,
   reporteVenueId: 'sucursal1',
+  reporte: 'TX_008',
   posibles: 'Una (s1), Otra (s2)',
   ...cambios,
 })
 const motivo = (cambios: Parameters<typeof aviso>[0]) => (casoDelAviso(aviso(cambios)).expectedState as { motivo: string }).motivo
 
 describe('casoDelAviso', () => {
-  it('un aprobado sin pago ni reverso: el caso completo, sin nada de la tarjeta ni pistas de sucursal si la terminal reportó', () => {
+  it('un aprobado sin pago ni reverso: el caso completo, con lo que reportó la terminal y sin nada de la tarjeta', () => {
     expect(casoDelAviso(aviso())).toEqual({
       category: 'BLUMON_CHARGE_WITHOUT_PAYMENT',
       key: 'blumon-huerfano:aviso1',
@@ -59,6 +60,7 @@ describe('casoDelAviso', () => {
         dateTransaction: '21/12/2026 12:00:00',
         business: 'COMERCIO',
         codeResponse: '00',
+        detalle: 'Reverso de la terminal: TX_008',
       },
     })
   })
@@ -76,7 +78,7 @@ describe('casoDelAviso', () => {
   })
 
   it('dos pagos con el mismo folio: lo dice, y gana sobre el aprobado parcial', () => {
-    expect(motivo({ pagos: 2, codigo: '10' })).toBe(`Hay 2 pagos registrados con este folio y no se ligó ninguno${PIDE}`)
+    expect(motivo({ pagos: 2, codigo: '10' })).toBe(`Hay 2 pagos registrados con este folio${PIDE}`)
   })
 
   it.each([
@@ -106,7 +108,7 @@ describe('casoDelAviso', () => {
     ['Una (s1), Otra (s2)', 'Una (s1), Otra (s2)'],
     [null, 'ninguna conocida'],
   ])('sin reporte de la terminal queda sin negocio, y las posibles (%s) son sólo una pista', (posibles, pista) => {
-    const caso = casoDelAviso(aviso({ reporteVenueId: null, posibles }))
+    const caso = casoDelAviso(aviso({ reporteVenueId: null, reporte: null, posibles }))
 
     expect(caso.venueId).toBeNull()
     expect(caso.observedState).toMatchObject({ detalle: `Sucursales posibles: ${pista}` })

@@ -27,6 +27,7 @@ import { Prisma } from '@prisma/client'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
+import { primeVenueNames } from '@/observability/venueNames'
 import * as blumon from '@/services/tpv/blumon-webhook.service'
 import { conciliarAvisosDelMotor } from '@/services/tpv/avisoDelMotor'
 import {
@@ -547,6 +548,7 @@ describe('a los 30 min, el aprobado que nada explica abre UN caso de dinero', ()
   })
 
   it('la sucursal sale sólo del reporte de la terminal; sin él, las que tienen la afiliación son una pista', async () => {
+    await primeVenueNames()
     // `v` la configuran dos sucursales, cada una en otra ranura, y además la tiene la terminal de `f`.
     await f.enLaConfiguracion(v.merchantId, 'secondaryAccountId')
     await otro.enLaConfiguracion(v.merchantId, 'tertiaryAccountId')
@@ -558,9 +560,13 @@ describe('a los 30 min, el aprobado que nada explica abre UN caso de dinero', ()
 
     await vuelta()
 
-    const a = await caso(conReporte.id)
-    expect(a).toMatchObject({ venueId: f.venueId })
-    expect(a!.observedState).not.toHaveProperty('detalle')
+    // Con reporte, en vez de la pista va lo que la terminal dijo de su reverso.
+    expect(await caso(conReporte.id)).toMatchObject({
+      venueId: f.venueId,
+      observedState: { detalle: 'Reverso de la terminal: TX_013' },
+    })
+    const { name: venueName } = await prisma.venue.findUniqueOrThrow({ where: { id: f.venueId }, select: { name: true } })
+    expect(alarmas(conReporte.id)).toEqual([[expect.any(String), expect.objectContaining({ venueId: f.venueId, venueName })]])
     expect(await caso(sinReporte.id)).toMatchObject({
       venueId: null,
       observedState: { detalle: await pista(f.venueId, otro.venueId) },
@@ -621,7 +627,11 @@ describe('a los 30 min, el aprobado que nada explica abre UN caso de dinero', ()
     await vuelta()
 
     expect(await caso(parcial.id)).toBeNull()
-    expect(await caso(completo.id)).toMatchObject({ venueId: f.venueId, observedState: { repetido: true } })
+    // Un reverso confirmado llega sin código: el caso dice su descripción.
+    expect(await caso(completo.id)).toMatchObject({
+      venueId: f.venueId,
+      observedState: { repetido: true, detalle: 'Reverso de la terminal: REVERSADA' },
+    })
   })
 
   it('dos pagos con el mismo folio: ninguno se liga y el caso lo dice', async () => {
@@ -636,7 +646,7 @@ describe('a los 30 min, el aprobado que nada explica abre UN caso de dinero', ()
     expect((await enlace(aviso.id)).paymentId).toBeNull()
     expect(await caso(aviso.id)).toMatchObject({
       resolvedAt: null,
-      expectedState: { motivo: expect.stringContaining('Hay 2 pagos registrados con este folio y no se ligó ninguno') },
+      expectedState: { motivo: expect.stringContaining('Hay 2 pagos registrados con este folio;') },
     })
   })
 
@@ -661,12 +671,12 @@ describe('a los 30 min, el aprobado que nada explica abre UN caso de dinero', ()
     expect(await casos(...ids)).toBe(51)
   })
 
-  it('50 más viejos con su pago o su reverso no tapan al que sí vence', async () => {
-    for (let i = 0; i < 50; i++) {
+  it('50 más viejos con su pago y 50 con su reverso no tapan al que sí vence ni al que falta ligar', async () => {
+    for (let i = 0; i < 100; i++) {
       const folio = f.folio()
       await f.avisoDeVenta({ reference: folio, haceMs: 29 * DIA, operationNumber: 7001 })
-      if (i % 3 === 0) await f.pago(folio)
-      else if (i % 3 === 1) await f.reporte(folio, { descripcion: 'REVERSADA' })
+      if (i < 50) await f.pago(folio)
+      else if (i < 75) await f.reporte(folio, { descripcion: 'REVERSADA' })
       else await f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7001 })
     }
     const siguiente = await f.avisoDeVenta({ reference: f.folio(), haceMs: 31 * MIN })
@@ -674,6 +684,15 @@ describe('a los 30 min, el aprobado que nada explica abre UN caso de dinero', ()
     await vuelta()
 
     expect(await caso(siguiente.id)).not.toBeNull()
+
+    // Los 50 con su pago ya quedaron ligados; los 50 con su reverso no se ligan nunca.
+    const folio = f.folio()
+    const porLigar = await f.avisoDeVenta({ reference: folio, haceMs: MIN })
+    const pago = await f.pago(folio)
+
+    await vuelta()
+
+    expect(await enlace(porLigar.id)).toEqual(ligadoA(pago.id))
   })
 
   it('un aviso que truena al abrir no tapa al siguiente, y la vuelta que sigue abre el suyo', async () => {
