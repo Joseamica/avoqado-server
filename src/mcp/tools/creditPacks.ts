@@ -145,6 +145,8 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         venueId,
         customer: name,
         count: result.purchases.length,
+        // Con más de 50 compras sólo vienen las más nuevas: se dice cuántas hay.
+        ...(result.total > result.purchases.length ? { total: result.total } : {}),
         purchases: result.purchases.map(p => {
           const faltas = (p as { faltas?: { noLlego: number; cancelTarde: number } }).faltas
           return {

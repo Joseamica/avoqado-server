@@ -317,6 +317,21 @@ describe('customer_credit_balance (read, creditPacks:read)', () => {
     expect(out.purchases[2].items[0].display).toBe('Ilimitado · empieza en su primera clase · 1 día')
   })
 
+  // hz:c417f868:D1: con más de 50 compras se cortaba sin decirlo.
+  it('dice el total sólo cuando hay más compras de las que vienen', async () => {
+    const compra = { creditPack: { name: '5 clases' }, displayStatus: 'ACTIVE', purchasedAt: new Date(), amountPaid: 1, itemBalances: [] }
+    for (const [total, esperado] of [
+      [60, 60],
+      [1, undefined],
+    ]) {
+      mockCustomerFindMany.mockResolvedValueOnce([{ id: 'cust1', firstName: 'Juan', lastName: 'Pérez' }])
+      mockGetPurchases.mockResolvedValueOnce({ purchases: [compra], total })
+      const out = parse(await call('customer_credit_balance', { venueId: 'v1', search: 'juan' }))
+      expect(out).toMatchObject({ count: 1 })
+      expect(out.total).toBe(esperado)
+    }
+  })
+
   it('includeInactive asks for all statuses', async () => {
     mockCustomerFindMany.mockResolvedValueOnce([{ id: 'cust1', firstName: 'Juan', lastName: 'Pérez' }])
     mockGetPurchases.mockResolvedValueOnce({ purchases: [], total: 0 })
