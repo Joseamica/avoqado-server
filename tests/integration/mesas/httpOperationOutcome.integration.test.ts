@@ -6183,7 +6183,10 @@ test('Task8 real PIN override preserves auth actor in merge receipt; resolve con
   const f = await task8Route('mergeOrders'),
     access = await staffAccess(readerId),
     prior = await prisma.venueSettings.findUnique({ where: { venueId } }),
-    manager = await prisma.staffVenue.findUniqueOrThrow({ where: { staffId_venueId: { staffId: managerId, venueId } } })
+    manager = await prisma.staffVenue.findUniqueOrThrow({
+      where: { staffId_venueId: { staffId: managerId, venueId } },
+      select: { pin: true },
+    })
   const set = await prisma.permissionSet.create({ data: { venueId, name: randomUUID(), permissions: ['orders:read', 'tables:read'] } })
   const { createPermissionOverride } = await import('@/services/mobile/permission-override.mobile.service')
   try {
