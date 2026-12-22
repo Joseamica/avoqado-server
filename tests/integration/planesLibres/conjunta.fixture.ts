@@ -13,9 +13,9 @@ import { ofertaVigente } from '@/services/billing/planOffer'
 import { datosDeLaLista, idsQueYaExistieron, listasDe } from '@/services/billing/planOfferPreview'
 import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import { definicionDesdeEntradaV2, problemasDeLaOfertaV2, type PlanOfferInputV2 } from '@/services/billing/problemasDeLaOfertaV2'
-import { finalizarListaDelPlanEn, prepararListaDelPlan } from '@/services/launchCampaigns/hybridListPrice.service'
+import { finalizarListaDelPlanEn, prepararListaDelPlan, saveListPrice } from '@/services/launchCampaigns/hybridListPrice.service'
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
-import { acceptHybridQuote } from '@/services/launchCampaigns/hybridPurchase.service'
+import { acceptHybridQuote, createHybridQuote } from '@/services/launchCampaigns/hybridPurchase.service'
 import { cotizarPlan } from '@/services/planesLibres/compraDePlan.service'
 import { handleStripeWebhookEvent } from '@/services/stripe.webhook.service'
 import { cobrar, suscripciones } from './conjunta.stripe'
@@ -66,6 +66,7 @@ export async function limpiar() {
   await prisma.avisoDelPlan.deleteMany({ where: { venueId } })
   await prisma.notification.deleteMany({ where: { venueId } })
   await prisma.moneyAnomaly.deleteMany({ where: { venueId } })
+  await prisma.billingObligationConflict.deleteMany({ where: { venueId } })
   await prisma.cobroAlVencer.deleteMany({ where: { venueId } })
   await prisma.contratoLocal.deleteMany({ where: { venueId } })
   await prisma.venueFeature.deleteMany({ where: { venueId } })
@@ -198,16 +199,32 @@ type Cotizacion = Awaited<ReturnType<typeof cotizarPlan>>
 export const aceptar = ({ venueId, duena }: Negocio, { id, quoteHash }: Pick<Cotizacion, 'id' | 'quoteHash'>) =>
   acceptHybridQuote(venueId, duena, id, { quoteHash, clientKey: id })
 
-/** Compra un plan con tarjeta de principio a fin. Devuelve su suscripción de Stripe. */
-export async function comprar(quienCompra: Negocio, plan: Parameters<typeof cotizarPlan>[2]): Promise<string> {
-  const { venueId, duena } = quienCompra
-  const cotizacion = await cotizarPlan(venueId, duena, plan)
+/** La dueña acepta su cotización, la paga con tarjeta y Stripe avisa. Devuelve su suscripción de Stripe. */
+async function pagar(quienCompra: Negocio, cotizacion: Pick<Cotizacion, 'id' | 'quoteHash'>): Promise<string> {
+  const { venueId } = quienCompra
   await aceptar(quienCompra, cotizacion)
   expect(await provisionHybridPurchase(venueId, cotizacion.id)).toMatchObject({ status: 'PAYMENT_PENDING' })
   const { stripeSubscriptionId } = await prisma.hybridPurchase.findUniqueOrThrow({ where: { id: cotizacion.id } })
   await avisar('invoice.paid', cobrar(suscripciones.get(stripeSubscriptionId!).latest_invoice, TARJETA))
   return stripeSubscriptionId!
 }
+
+/** Compra un plan con tarjeta, de principio a fin. */
+export const comprar = async (quienCompra: Negocio, plan: Parameters<typeof cotizarPlan>[2]) =>
+  pagar(quienCompra, await cotizarPlan(quienCompra.venueId, quienCompra.duena, plan))
+
+/** Pone a la venta una función suelta con su precio de lista (con IVA), como el SUPERADMIN. Devuelve su publicación. */
+export async function ponerEnLista(code: string, precio: number): Promise<string> {
+  const { campaignId } = await saveListPrice({ productKey: `FEATURE:${code}`, price: precio, expectedRevision: null }, quien)
+  return (await prisma.hybridCampaign.findUniqueOrThrow({ where: { id: campaignId! } })).currentPublicationId!
+}
+
+/** Compra una función suelta con tarjeta, por su precio de lista. */
+export const comprarSuelta = async (quienCompra: Negocio, publicationId: string) =>
+  pagar(
+    quienCompra,
+    await createHybridQuote(quienCompra.venueId, quienCompra.duena, { lines: [{ publicationId, selectedFeatureCodes: [] }] }),
+  )
 
 /** El fin del periodo que corre en Stripe. */
 export const finDe = (suscripcion: string) => new Date(suscripciones.get(suscripcion).items.data[0].current_period_end * 1000)
