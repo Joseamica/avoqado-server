@@ -187,7 +187,7 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
     await step(() => prisma.orderItem.deleteMany({ where: { order: { venueId } } }))
     await step(() => prisma.order.deleteMany({ where: { venueId } }))
     await step(() => prisma.creditTransaction.deleteMany({ where: { venueId } }))
-    await step(() => prisma.creditItemBalance.deleteMany({ where: { purchase: { venueId } } }))
+    await step(() => prisma.creditItemBalance.deleteMany({ where: { creditPackPurchase: { venueId } } }))
     await step(() => prisma.creditPackPurchase.deleteMany({ where: { venueId } }))
     await step(() => prisma.creditPack.deleteMany({ where: { venueId } }))
     await step(() => prisma.activityLog.deleteMany({ where: { venueId } }))
@@ -305,7 +305,7 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
     const pago = await prisma.payment.create({
       data: {
         venueId: venueId!,
-        orderId,
+        orderId: orderId!,
         amount: 50,
         tipAmount: 0,
         method: 'CASH',
@@ -319,7 +319,7 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
     await prisma.payment.create({
       data: {
         venueId: venueId!,
-        orderId,
+        orderId: orderId!,
         amount: -50,
         tipAmount: 0,
         method: 'CASH',
@@ -454,7 +454,7 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
         const { orderId } = await llegada(r.id)
         const [cobro, deshecho] = await Promise.allSettled([cobrarEnEfectivo(orderId!, 200), deshacer(r.id)])
         const cuenta = await cuentaDe(orderId!)
-        const cobrado = await prisma.payment.count({ where: { orderId, status: 'COMPLETED' } })
+        const cobrado = await prisma.payment.count({ where: { orderId: orderId!, status: 'COMPLETED' } })
         expect(cobrado).toBe(cobro.status === 'fulfilled' ? 1 : 0)
         if (cobrado) expect(cuenta).toMatchObject({ paymentStatus: 'PAID', status: 'COMPLETED' })
         else expect({ deshecho: deshecho.status, cuenta: cuenta.status }).toEqual({ deshecho: 'fulfilled', cuenta: 'CANCELLED' })
