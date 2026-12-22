@@ -242,8 +242,8 @@ export async function leerHistorialDeCocina(venueId: string, filtros: FiltrosDeH
       FROM pasos GROUP BY renglon
     ), renglones AS (
       -- Lo anulado en la caja (\`removedAt\`) no está vivo ni se debe, aunque ya se hubiera entregado; su hora sólo sale en el detalle.
-      -- En una comanda sin tiempos (la de una plataforma) la cocina marca todo junto: ésa es la hora de cada producto, si no es de antes de que entrara (un reloj atrasado).
-      SELECT i.id, i.envio AS comanda, i."productName", i.quantity, i.modifiers, i.notes, i."serviceCourse", h.empezo, CASE WHEN i.v > 0 THEN h.lista WHEN i."completedAt" >= i.entro - INTERVAL '1 minute' THEN GREATEST(i."completedAt", i.entro) END AS lista,
+      -- En una comanda sin tiempos (la de una plataforma) la cocina marca todo junto: ésa es la hora de cada producto, si no es de antes de que entrara (un reloj atrasado). Lo quitado antes no se preparó.
+      SELECT i.id, i.envio AS comanda, i."productName", i.quantity, i.modifiers, i.notes, i."serviceCourse", h.empezo, CASE WHEN i.v > 0 THEN h.lista WHEN i."removedAt" < i."completedAt" THEN NULL WHEN i."completedAt" >= i.entro - INTERVAL '1 minute' THEN GREATEST(i."completedAt", i.entro) END AS lista,
              CASE WHEN i.anulado THEN i.quantity ELSE COALESCE((i.preparation->>'CANCELLED')::int, 0) END AS cancelados,
              NOT i.anulado AND COALESCE((i.preparation->>'CANCELLED')::int < i.quantity, true) AS viva,
              NOT i.anulado AND COALESCE((i.preparation->>'HELD')::int + (i.preparation->>'PENDING')::int + (i.preparation->>'PREPARING')::int > 0,

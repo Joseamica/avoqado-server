@@ -921,6 +921,27 @@ describe('qué hora es cuál', () => {
     expect((await leer({ q: 'rapido' })).rows).toHaveLength(3) // sin cuenta, sólo por su propio folio
   })
 
+  it('sin tiempos, lo que se quitó en la caja antes de marcar la comanda no lleva su hora; lo que se quitó después, sí', async () => {
+    const c = await comanda([{ nombre: 'Sopa' }, { nombre: 'Taco' }, { nombre: 'Flan' }], { sinTiempos: true })
+    const quitar = async (i: number, hora: Date) => {
+      await anularEnLaCaja(c.deLaCuenta[i])
+      await prisma.kdsOrderItem.update({ where: { id: c.renglones[i] }, data: { removedAt: hora } })
+    }
+    await quitar(0, a('14:05'))
+    await updateKdsOrderStatus(venueId, c.id, 'COMPLETED')
+    await prisma.kdsOrder.update({ where: { id: c.id }, data: { completedAt: a('14:12') } })
+    await quitar(1, a('14:20'))
+
+    const fila = await laUnica()
+    expect(fila).toMatchObject({ estado: 'LISTA', lista: a('14:12'), segundos: 720 })
+    const deCada = c.renglones.map(id => fila.productos.find(p => p.id === id))
+    expect(deCada).toMatchObject([
+      { cancelados: 1, lista: null, segundos: null },
+      { cancelados: 1, lista: a('14:12'), segundos: 720 },
+      { cancelados: 0, lista: a('14:12'), segundos: 720 },
+    ])
+  })
+
   it('del flujo anterior marcada «Listo»: lista, sin hora y fuera del tiempo típico', async () => {
     const { id } = await prisma.kdsOrder.create({
       data: {
