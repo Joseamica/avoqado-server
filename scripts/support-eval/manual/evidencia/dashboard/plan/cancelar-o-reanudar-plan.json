@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "2447660d84157586648c142cd04c0018ab27050f",
+  "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252",
   "version": "main",
   "pasos": [
     {
@@ -183,6 +183,12 @@
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
       "linea": 263,
       "cita": "{basic?.kind === 'TRIAL_ENDS_FREE' ? t('plan.basic.stayPro', { pro }) : t('plan.row.resume')}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/billing.json",
+      "linea": 98,
+      "cita": "\"stayPro\": \"Quedarme en {{pro}}\","
     },
     {
       "paso": 4,
@@ -492,7 +498,7 @@
       "linea": 217
     },
     {
-      "ruta": "Problema: con «Actualizar método de pago» apagado falta el permiso de métodos de pago",
+      "ruta": "Problema: el aviso de permisos sale debajo cuando falta alguno de los dos para la tarjeta del plan",
       "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
       "linea": 289
     },
