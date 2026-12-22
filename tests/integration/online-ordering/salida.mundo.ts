@@ -180,6 +180,8 @@ export function mundoDeSalida(o: { clave: string }) {
       customerId?: string
       /** El teléfono probado: con el de su ficha, «Ya llegó» la reconoce. */
       telefono?: string
+      /** Un premio suyo que la deja en $0. */
+      premioId?: string
       valeHasta?: Date
       db?: Prisma.TransactionClient
     } = {},
@@ -199,14 +201,14 @@ export function mundoDeSalida(o: { clave: string }) {
           { productId: m.yogaId, quantity: Math.max(piezas - 1, 1) },
           ...(piezas > 1 ? [{ productId: m.yogaId, quantity: 1, modifiers: [{ modifierId: 'x', quantity: 9 }] }] : []),
         ],
-        expectedTotal: '100.00',
+        expectedTotal: g.premioId ? '0.00' : '100.00',
         customer: { name: 'Clienta ITEST', phone: telefono, email: null },
         note: g.nota ?? null,
         channel: null,
         whatsappConsent: false,
-        beneficios: null,
+        beneficios: g.premioId ? { premioId: g.premioId } : null,
       },
-      total: new Prisma.Decimal(100),
+      total: new Prisma.Decimal(g.premioId ? 0 : 100),
       verifiedPhone: telefono,
       customerId: g.customerId ?? m.clientaId,
       valeHasta: g.valeHasta ?? a('09:00', 60),
@@ -310,6 +312,8 @@ export function mundoDeSalida(o: { clave: string }) {
       await paso(() => prisma.venueTransaction.deleteMany(v))
       await paso(() => prisma.payment.deleteMany(v))
       await paso(() => prisma.terminalPaymentRequest.deleteMany(v))
+      await paso(() => prisma.terminal.deleteMany(v))
+      await paso(() => prisma.posSyncIntent.deleteMany(v))
       await paso(() => prisma.shift.deleteMany(v))
       await paso(() => prisma.onlineOrder.deleteMany(v))
       await paso(() => prisma.order.deleteMany(v))

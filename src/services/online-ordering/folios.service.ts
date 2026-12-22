@@ -40,6 +40,7 @@ import { notifyOrderEvent } from './notifications.service'
 import { claimOnlineOrderPrint, comandasPorImprimirWhere } from './printClaim.service'
 import {
   announceAccepted,
+  bitacoraDeAceptar,
   casTransitionInTx,
   pinYBitacoraEnTx,
   prepMinutes,
@@ -69,10 +70,11 @@ const PAGINAS_DE_CERRADOS = 10
  * La marca de cocina va en la escritura de la cuenta; si la cuenta ya estaba cerrada por el cobro (la TPV la deja COMPLETED), va
  * aparte, mientras no esté cancelada. Nunca duplica: el armado sólo toma renglones sin comanda (`kitchenTicketAuthoring`).
  * `requiresAcceptance` se lee antes del candado a propósito: nunca cambia (P1).
+ * Shake al salir (hz:a5bfc2b4:D1): uno de salida puede quedar esperando su hora; repetir este paso lo suelta (`yaMismo`, sin esperarla).
  */
 export async function prepararFolioPagadoEnTx(
   tx: TxConReintento,
-  a: { venueId: string; orderId: string; marcarCocina: boolean; minutes: number; now?: Date; reloj?: Reloj },
+  a: { venueId: string; orderId: string; marcarCocina: boolean; minutes: number; now?: Date; reloj?: Reloj; yaMismo?: true },
 ): Promise<CasResult | { r: 'NOT_FOLIO' }> {
   const pedido = await tx.onlineOrder.findFirst({
     where: { orderId: a.orderId, venueId: a.venueId },
@@ -89,8 +91,9 @@ export async function prepararFolioPagadoEnTx(
     reloj: a.reloj, // R52: se lee bajo el candado
     onlineData: now => ({ acceptedAt: now, estimatedReadyAt: new Date(now.getTime() + a.minutes * 60_000) }),
     orderExtra: now => (a.marcarCocina ? { kitchenPendingAt: now } : {}),
+    yaMismo: a.yaMismo,
   })
-  const sinPreparar = r.r === 'OK' && r.onlineStatus === OnlineOrderStatus.COMPLETED
+  const sinPreparar = r.r === 'OK' && r.onlineStatus !== OnlineOrderStatus.ACCEPTED
   if (r.r === 'OK' && a.marcarCocina && !r.orderWritten && !sinPreparar) {
     await tx.order.updateMany({
       where: { id: a.orderId, venueId: a.venueId, status: { notIn: [OrderStatus.CANCELLED, OrderStatus.DELETED] } },
@@ -98,7 +101,8 @@ export async function prepararFolioPagadoEnTx(
     })
   }
   // hz:433063d4:D18: un folio sólo de paquetes queda «Entregado» y sin marca de cocina (no hay comanda que armar ni que el barrido
-  // retome): se quita la que la escritura de arriba pudo poner.
+  // retome): se quita la que la escritura de arriba pudo poner. Uno de salida que espera su hora o que se devolvió, igual: la suya la
+  // puso el cobro.
   if (sinPreparar) {
     await tx.order.updateMany({
       where: { id: a.orderId, venueId: a.venueId, kitchenPendingAt: { not: null } },
@@ -215,7 +219,7 @@ export function trasCerrarFolioEnCero(
   }
   if (c.cas.r !== 'OK') return
   announceAccepted({ venueId: i.venueId, orderId: i.orderId, staffId: i.staffId, minutes: i.minutes, marcarCocina: false }, c.cas)
-  if (i.marcarCocina && c.cas.onlineStatus !== OnlineOrderStatus.COMPLETED) void armarComandasTrasCommit(i.venueId, i.orderId, 'ROUND')
+  if (i.marcarCocina && c.cas.onlineStatus === OnlineOrderStatus.ACCEPTED) void armarComandasTrasCommit(i.venueId, i.orderId, 'ROUND')
 }
 
 /** `prepararFolioPagadoEnTx` en su transacción y, tras el commit, los avisos de una aceptación y el armado de la comanda. */
@@ -229,6 +233,8 @@ export async function prepararFolioPagado(i: {
   reloj?: Reloj
   /** Permisos 4e-1 (hz:1c2e2347:D7): el PIN de un gerente atado a «aceptar» ESTE folio (sólo el «Aceptar» del POS; nunca las pasadas). */
   autorizacion?: AutorizacionAtada
+  /** Shake al salir (hz:a5bfc2b4:D1): «prepararlo ya», sin esperar su hora. */
+  yaMismo?: true
 }): Promise<TransitionResult> {
   const minutes = await prepMinutes(i.venueId, i.estimatedMinutes)
   const marcarCocina = await debeMarcarCocina(i.venueId, { orderId: i.orderId }) // nunca lanza
@@ -241,9 +247,13 @@ export async function prepararFolioPagado(i: {
         minutes,
         now: i.now,
         reloj: i.reloj,
+        yaMismo: i.yaMismo,
       })
       // Permisos 4e-1 (hz:1c2e2347:D7): sólo si ESTA transacción lo pasó a «Por entregar»; si el PIN no sirve, lanza y no queda nada.
-      if (cas.r === 'OK') await pinYBitacoraEnTx(tx, i, 'ONLINE_ORDER_ACCEPTED', cas, { estimatedMinutes: minutes })
+      if (cas.r === 'OK') {
+        const { action, data } = bitacoraDeAceptar(cas, minutes)
+        await pinYBitacoraEnTx(tx, i, action, cas, data)
+      }
       return cas
     },
     { etiqueta: 'prepararFolioPagado', ...ORDER_LOCK_WAIT_BUDGET },
@@ -262,7 +272,7 @@ export async function prepararFolioPagado(i: {
     { venueId: i.venueId, orderId: i.orderId, staffId: i.staffId, minutes, marcarCocina: false, bitacoraEnTx: i.autorizacion?.requerido },
     r,
   )
-  if (marcarCocina && r.onlineStatus !== OnlineOrderStatus.COMPLETED) void armarComandasTrasCommit(i.venueId, i.orderId, 'ROUND')
+  if (marcarCocina && r.onlineStatus === OnlineOrderStatus.ACCEPTED) void armarComandasTrasCommit(i.venueId, i.orderId, 'ROUND')
   return result
 }
 

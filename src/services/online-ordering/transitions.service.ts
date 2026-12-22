@@ -23,6 +23,7 @@ import { despertarPasesTrasCommit } from './cortesiaDeFolio'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
 import { MAX_CART_LINES, OPEN_ORDER_STATUSES, PREPAID_MODES, estadoDeFolioPagado } from './constants'
 import { notifyOrderEvent } from './notifications.service'
+import { esperasDeSalida, tocaAlPagar, tocaPreparar } from './salida/tocaPreparar'
 import { getSettings } from './settings.service'
 import { emitOnlineOrderUpdated } from './traySocket'
 import type { Reloj } from './types'
@@ -43,7 +44,8 @@ const MARCAS_SELECT = { notPickedUpAt: true, refundRequestedAt: true, refundedAt
 export type TransitionResult =
   /** `unchanged`: ya estaba en ese estado y no se escribió nada (A12: entregar lo ya entregado). */
   /** `aplicadoAqui` (permisos 4d-2): el reenvío del MISMO PIN tras una respuesta perdida; ese PIN ya lo había hecho. */
-  | { outcome: 'OK'; status: OnlineOrderStatus; estimatedReadyAt?: string | null; unchanged?: true; aplicadoAqui?: true }
+  /** `sale` (hz:a5bfc2b4:D1): ya pagado, espera a esa hora para prepararse; por eso no trae `estimatedReadyAt`. */
+  | { outcome: 'OK'; status: OnlineOrderStatus; estimatedReadyAt?: string | null; sale?: string; unchanged?: true; aplicadoAqui?: true }
   /** D661 (Task 4): al entregar, las marcas ISO del estado real (opcionales: una app vieja sólo lee `status`). */
   | ({ outcome: 'STALE'; status: OnlineOrderStatus | null } & MarcasDeCierre<string>)
   | { outcome: 'NOT_FOUND' }
@@ -118,9 +120,12 @@ export type CasResult =
       orderStatus: OrderStatus | null
       /**
        * hz:433063d4:D18: el estado del pedido en línea que dejó la transición. Casi siempre es el de su regla; sólo la aceptación de un
-       * folio sin nada que preparar (sólo paquetes) lo deja «Entregado» en vez de «Por entregar».
+       * folio sin nada que preparar (sólo paquetes) lo deja «Entregado» en vez de «Por entregar». Uno de salida (hz:a5bfc2b4:D1) puede
+       * quedar esperando su hora (`AWAITING_ARRIVAL`, con `sale`) o «Devuelto» (`COMPLETED`, con `devueltoDesde`).
        */
       onlineStatus: OnlineOrderStatus
+      sale?: Date
+      devueltoDesde?: OnlineOrderStatus
       /**
        * Fase 2: esta transición canceló (o, D661, aceptó una cuenta ya pagada por otro camino) y pasó el cargo AUTHORIZED → RELEASING;
        * el llamador libera la tarjeta tras el commit (si no, el conciliador libera todo cargo RELEASING).
@@ -181,6 +186,8 @@ export interface CasArgs {
    * ya se pagó no mueve la hora del primero).
    */
   toquePersona?: true
+  /** Shake al salir (hz:a5bfc2b4:D1): «prepararlo ya»: un pagado de salida se suelta sin esperar su hora. */
+  yaMismo?: true
 }
 
 /**
@@ -203,6 +210,7 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
       paymentMode: true,
       requiresAcceptance: true,
       acceptDeadlineAt: true,
+      salidaDeReservaId: true,
       ...MARCAS_SELECT,
       order: { select: { orderNumber: true, status: true, paymentStatus: true, paidAmount: true } },
     },
@@ -233,7 +241,11 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
     const after = await tx.onlineOrder.findFirst({ where: { id: row.id }, select: { status: true } })
     return { ...stale(after?.status ?? null), cancelledElsewhere }
   }
-  if (!rule.from.includes(row.status)) return stale(row.status)
+  // Shake al salir (hz:a5bfc2b4:D1): aceptar es también lo único que saca de la espera a uno de salida. Uno con tarjeta en línea que
+  // espera a que ella llegue tiene el mismo estado y no es de aquí.
+  const deSalida = a.kind === 'ACCEPT' && row.salidaDeReservaId != null
+  const esperaba = deSalida && row.status === OnlineOrderStatus.AWAITING_ARRIVAL
+  if (!rule.from.includes(row.status) && !esperaba) return stale(row.status)
   // R46: un folio no se rechaza: se quita con «Cancelar folio» (§12, `orders:cancel-unpaid`). Un REJECTED de folio queda sólo por
   // datos que lo traigan. D661: la única excepción es el cobro fallido de un apartado de tarjeta, que lo pide el escritor del cargo.
   const rechazoPorCobro = a.porFalloDeCobro === true && row.paymentMode === OnlineOrderPaymentMode.CARD_ONLINE
@@ -283,20 +295,35 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
           })
         )?.items ?? [])
       : null
-  const to = items ? estadoDeFolioPagado(items) : rule.to
-  const entregadoSinPreparar = to !== rule.to
+  const pagado = items ? estadoDeFolioPagado(items) : rule.to
+  const entregadoSinPreparar = pagado !== rule.to
+  // Shake al salir (hz:a5bfc2b4:D1): el pagado espera su hora sin tocar la cuenta ni la cocina, y el devuelto completo se cierra sin
+  // prepararse. La reserva sólo se lee: quien tiene la cuenta nunca espera por ella.
+  const espera =
+    deSalida && !entregadoSinPreparar
+      ? (await esperasDeSalida(tx, [{ id: row.id, venueId: a.venueId, orderId: a.orderId, salidaDeReservaId: row.salidaDeReservaId }])).get(
+          row.id,
+        )
+      : undefined
+  const devuelto = espera?.devuelta === true
+  const sigueEsperando = !!espera && !devuelto && a.yaMismo !== true && !(esperaba ? tocaPreparar(espera, now) : tocaAlPagar(espera, now))
+  if (esperaba && sigueEsperando) return stale(row.status)
+  const seAcepta = !devuelto && !sigueEsperando
+  const to = devuelto ? OnlineOrderStatus.COMPLETED : sigueEsperando ? OnlineOrderStatus.AWAITING_ARRIVAL : pagado
   const plazo = await a.plazoDeHoy?.(tx)
   if (plazo && plazo > now) return stale(row.status)
   const cas = await tx.onlineOrder.updateMany({
     where: {
       id: row.id,
-      status: { in: rule.from },
+      status: esperaba ? row.status : { in: rule.from },
       ...(a.extraWhere?.(now, hasMoney) ?? {}),
       ...(venceSinCancelar ? { requiresAcceptance: false } : {}),
     },
     data: {
       status: to,
-      ...a.onlineData(now),
+      ...(seAcepta ? a.onlineData(now) : {}),
+      ...(espera && seAcepta ? { arrivedAt: now } : {}),
+      ...(devuelto ? { completedAt: now, refundedAt: now } : {}),
       ...(entregadoSinPreparar ? { completedAt: now } : {}),
       ...(plazo ? { acceptDeadlineAt: plazo } : {}),
     },
@@ -325,13 +352,14 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
     status: rule.order.to,
     ...(a.orderExtra?.(now) ?? {}),
   }
-  // R44: vencer sin cancelar no escribe la cuenta (queda como la dejó el reembolso).
-  const written = venceSinCancelar
-    ? { count: 0 }
-    : await tx.order.updateMany({
-        where: { id: a.orderId, venueId: a.venueId, status: { in: rule.order.when } },
-        data: orderData,
-      })
+  // R44: vencer sin cancelar no escribe la cuenta (queda como la dejó el reembolso). Uno de salida que espera o que se devolvió, tampoco.
+  const written =
+    venceSinCancelar || !seAcepta
+      ? { count: 0 }
+      : await tx.order.updateMany({
+          where: { id: a.orderId, venueId: a.venueId, status: { in: rule.order.when } },
+          data: orderData,
+        })
   // M-1: rechazar, vencer o cancelar sin cancelar la cuenta le diría al comensal «rechazado» o «vencido» con la venta viva
   // (p. ej. una cortesía ya cerrada sin dinero). Se revierte todo y se responde el estado vigente.
   if (cancela && written.count !== 1) throw new OrderNotWritten(now)
@@ -358,6 +386,8 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
     orderWritten,
     orderStatus: orderWritten ? rule.order.to : null,
     onlineStatus: to,
+    ...(sigueEsperando && espera?.sale ? { sale: espera.sale } : {}),
+    ...(devuelto ? { devueltoDesde: row.status } : {}),
     ...(releaseChargeId ? { releaseChargeId } : {}),
     ...(canjes?.clientasConPremio.length ? { clientasConPremio: canjes.clientasConPremio } : {}),
   }
@@ -414,12 +444,27 @@ async function casTransition(a: CasArgs, afterCas?: AfterCasInTx, alConfirmar?: 
   return result
 }
 
+/**
+ * El estado que sale a las cajas, al panel y a los eventos: uno que ya se pagó y espera (`AWAITING_ARRIVAL`) es «Por entregar» para
+ * ellos. Las apps instaladas no conocen la espera; la hora viaja aparte (`sale`).
+ */
+const haciaAfuera = (s: OnlineOrderStatus): OnlineOrderStatus => (s === OnlineOrderStatus.AWAITING_ARRIVAL ? OnlineOrderStatus.ACCEPTED : s)
+
+/** Lo que anota una aceptación: la que queda esperando dice a qué hora sale, y la que encontró la venta devuelta, desde dónde se cerró. */
+export const bitacoraDeAceptar = (r: Extract<CasResult, { r: 'OK' }>, minutes: number) =>
+  r.devueltoDesde
+    ? { action: 'ONLINE_ORDER_CLOSED_AS_REFUNDED', data: { orderNumber: r.orderNumber, desde: r.devueltoDesde } }
+    : {
+        action: 'ONLINE_ORDER_ACCEPTED',
+        data: { orderNumber: r.orderNumber, estimatedMinutes: minutes, ...(r.sale ? { sale: r.sale.toISOString() } : {}) },
+      }
+
 export function settled(r: Exclude<CasResult, { r: 'OK' }>): TransitionResult {
   switch (r.r) {
     case 'STALE':
       return r.confirmingPayment
         ? { outcome: 'CONFIRMING_PAYMENT' }
-        : { outcome: 'STALE', status: r.status, ...marcasDeCierre(r, d => d.toISOString()) }
+        : { outcome: 'STALE', status: r.status && haciaAfuera(r.status), ...marcasDeCierre(r, d => d.toISOString()) }
     case 'NOT_FOUND':
       return { outcome: 'NOT_FOUND' }
     case 'HAS_PAYMENTS':
@@ -568,15 +613,16 @@ export function announceAccepted(
   r: Extract<CasResult, { r: 'OK' }>,
 ): TransitionResult {
   // hz:433063d4:D18: un folio sólo de paquetes ya quedó «Entregado» (`r.onlineStatus`): sin comanda y sin el aviso de «Aceptado, lo
-  // estamos preparando» (mentiría; y su plantilla de WhatsApp necesitaría la aprobación de Meta).
+  // estamos preparando» (mentiría; y su plantilla de WhatsApp necesitaría la aprobación de Meta). Igual el que espera su hora: sólo el
+  // evento, para que las cajas relean.
   const estado = r.onlineStatus ?? OnlineOrderStatus.ACCEPTED
-  const sinPreparar = estado === OnlineOrderStatus.COMPLETED
+  const sinPreparar = estado !== OnlineOrderStatus.ACCEPTED
   if (i.marcarCocina && r.orderWritten && !sinPreparar) void armarComandasTrasCommit(i.venueId, i.orderId, 'ROUND')
   emitOnlineOrderUpdated({
     venueId: i.venueId,
     orderId: i.orderId,
     orderNumber: r.orderNumber,
-    onlineStatus: estado,
+    onlineStatus: haciaAfuera(estado),
     orderStatus: r.orderStatus,
     now: r.now,
   })
@@ -585,11 +631,12 @@ export function announceAccepted(
     void logAction({
       staffId: i.staffId,
       venueId: i.venueId,
-      action: 'ONLINE_ORDER_ACCEPTED',
       entity: 'OnlineOrder',
       entityId: r.onlineOrderId,
-      data: { orderNumber: r.orderNumber, estimatedMinutes: i.minutes },
+      ...bitacoraDeAceptar(r, i.minutes),
     })
+  if (r.sale) return { outcome: 'OK', status: haciaAfuera(estado), sale: r.sale.toISOString() }
+  if (r.devueltoDesde) return { outcome: 'OK', status: estado }
   return {
     outcome: 'OK',
     status: estado,

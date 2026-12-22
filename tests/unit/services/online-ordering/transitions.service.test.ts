@@ -258,7 +258,7 @@ describe('acceptOnlineOrder', () => {
     const sync = prismaMock.onlineOrder.findMany.mock.calls[0][0] as any
     expect(sync.where).toMatchObject({ venueId: 'v1', orderId: 'ord1', order: { status: { in: ['CANCELLED', 'DELETED'] } } })
     const cas = prismaMock.onlineOrder.updateMany.mock.calls[0][0] as any
-    expect(cas.where).toEqual({ id: 'oo1', status: { in: ['PENDING_ACCEPTANCE', 'ACCEPTED', 'READY'] } })
+    expect(cas.where).toEqual({ id: 'oo1', status: { in: ['PENDING_ACCEPTANCE', 'AWAITING_ARRIVAL', 'ACCEPTED', 'READY'] } })
     expect(cas.data).toMatchObject({ status: 'CANCELLED_BY_STAFF', cancelledBy: 'ORDER_CANCELLED_ELSEWHERE' })
     expect(prismaMock.order.updateMany).not.toHaveBeenCalled()
     // I-1: el comensal y la bandeja se enteran UNA vez, con el texto neutro de «cancelado», y sólo después del commit.

@@ -102,6 +102,8 @@ export async function authorKitchenTickets(params: {
         loyaltySaleAt: true,
         onlineOrder: {
           select: {
+            status: true,
+            salidaDeReservaId: true,
             requiresAcceptance: true,
             createdAt: true,
             expiredAt: true,
@@ -117,7 +119,10 @@ export async function authorKitchenTickets(params: {
     if (!vigente || vigente.status === 'CANCELLED' || vigente.status === 'DELETED') return [] as string[]
     // D661 (Task 5): con la devolución reservada («Devolviendo…») o hecha («Devuelto») no se arma comanda NUEVA; la marca se limpia con
     // la guarda de siempre. Si la devolución falla, la transacción que retira la reserva vuelve a dejar la marca y la cocina retoma.
-    if (vigente.onlineOrder?.refundRequestedAt || vigente.onlineOrder?.refundedAt) {
+    // Shake al salir (hz:a5bfc2b4:D1): uno de salida todavía sin soltar tampoco, aunque ya se haya pagado: lo suelta «aceptar», a su hora.
+    const oo = vigente.onlineOrder
+    const sinSoltar = !!oo?.salidaDeReservaId && (oo.status === 'PENDING_ACCEPTANCE' || oo.status === 'AWAITING_ARRIVAL')
+    if (oo?.refundRequestedAt || oo?.refundedAt || sinSoltar) {
       await tx.order.updateMany({
         where: { id: orderId, venueId, kitchenPendingAt: { lte: startedAt } },
         data: { kitchenPendingAt: null },
@@ -130,7 +135,6 @@ export async function authorKitchenTickets(params: {
     // Una edición después de T espera el candado de la orden que soltó la anulación; `@updatedAt` y T leen el mismo reloj (una instancia).
     // Regla C (founder, 10-nov): si la caja lo cobró ANTES de la fecha exacta de su cierre (`cobradoATiempoEnTx`), no es dinero tardío:
     // se arma como un folio pagado a tiempo, sin preguntar por renglones.
-    const oo = vigente.onlineOrder
     const fechas = oo?.requiresAcceptance === false ? [oo.expiredAt, oo.cancelledAt, oo.rejectedAt].filter((d): d is Date => d != null) : []
     const aTiempo =
       oo != null &&

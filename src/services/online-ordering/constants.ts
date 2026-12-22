@@ -12,6 +12,7 @@ import type { ProviderRequestLimits } from '@/services/payments/providers/provid
 /** Estados del pedido en línea que todavía esperan algo del restaurante. */
 export const OPEN_ONLINE_STATUSES: OnlineOrderStatus[] = [
   OnlineOrderStatus.PENDING_ACCEPTANCE,
+  OnlineOrderStatus.AWAITING_ARRIVAL,
   OnlineOrderStatus.ACCEPTED,
   OnlineOrderStatus.READY,
 ]

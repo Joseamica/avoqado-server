@@ -194,6 +194,9 @@ describe('authorKitchenTickets · folio sellado (S9 v5, U7)', () => {
       loyaltySaleAt: true,
       onlineOrder: {
         select: {
+          // hz:a5bfc2b4:D1: uno de salida que «aceptar» todavía no suelta no se arma.
+          status: true,
+          salidaDeReservaId: true,
           requiresAcceptance: true,
           createdAt: true,
           expiredAt: true,
