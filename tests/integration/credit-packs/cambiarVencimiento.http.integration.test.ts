@@ -5,6 +5,9 @@
  * persona cambió, y cada cambio deja su renglón en la bitácora con la fecha de antes y la de después.
  */
 import type { Server } from 'http'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { CreditPurchaseStatus, Prisma } from '@prisma/client'
 import jwt from 'jsonwebtoken'
 import request from 'supertest'
@@ -12,6 +15,9 @@ import request from 'supertest'
 jest.setTimeout(60000)
 
 import app from '@/app'
+import { configureToolCatalog } from '@/mcp/catalog'
+import type { McpScope } from '@/mcp/scope'
+import { registerCreditPackTools } from '@/mcp/tools/creditPacks'
 import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
 import { redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
@@ -401,6 +407,104 @@ describe('hz:c222f6db:D2 · cambiar el vencimiento de un paquete ya comprado', (
   it('la cajera no puede: es el permiso de «Ajustar»', async () => {
     const c = await compra()
     expect((await cambiar(c, {}, cajera, 'CASHIER')).status).toBe(403)
+    expect((await leer(c.id)).expiresAt).toEqual(c.expiresAt)
+  })
+})
+
+describe('El asistente (`change_credit_pack_expiration`, con el catálogo real)', () => {
+  let conector: McpServer
+  let asistente: Client
+  const llamar = async (search: string, args: object = {}) => {
+    const r = await asistente.callTool({
+      name: 'change_credit_pack_expiration',
+      arguments: { venueId, search, expiresOn: dia(30), reason: 'Lo compró antes', ...args },
+    })
+    return JSON.parse((r.content as Array<{ text: string }>)[0].text)
+  }
+  const confirmar = (previa: { confirmationArguments: any; confirmationToken: string }) =>
+    llamar(previa.confirmationArguments.search, {
+      ...previa.confirmationArguments,
+      confirm: true,
+      confirmationToken: previa.confirmationToken,
+    })
+  const deNueva = async (firstName: string, o: Parameters<typeof compra>[0] = {}) => {
+    const { id } = await prisma.customer.create({ data: { venueId, firstName } })
+    const c = await compra(o)
+    await prisma.creditPackPurchase.update({ where: { id: c.id }, data: { customerId: id } })
+    return { ...c, customerId: id }
+  }
+  const conPermisos = async (corePermissions: string[]) => {
+    const scope = {
+      staffId: gerente.id,
+      activeOrg: orgId,
+      scopes: ['mcp:read', 'mcp:write'],
+      allowedVenueIds: [venueId],
+      perVenueAccess: new Map([[venueId, { corePermissions }]]),
+    } as unknown as McpScope
+    const servidor = new McpServer({ name: 'vence', version: '1' })
+    configureToolCatalog(servidor, scope)
+    registerCreditPackTools(servidor, scope)
+    const cliente = new Client({ name: 'vence', version: '1' })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    await Promise.all([servidor.connect(a), cliente.connect(b)])
+    return { servidor, cliente }
+  }
+  beforeAll(async () => {
+    ;({ servidor: conector, cliente: asistente } = await conPermisos(['creditPacks:read', 'creditPacks:update']))
+  })
+  afterAll(async () => {
+    await asistente?.close()
+    await conector?.close()
+  })
+
+  it('enseña antes, cambia al confirmar, y repetir la confirmación no deja otro renglón', async () => {
+    const c = await deNueva('Lucía')
+    const previa = await llamar('Lucía')
+    expect(previa).toMatchObject({ requiresConfirmation: true, purchaseId: c.id, preview: { customer: 'Lucía', pack: 'Paquete' } })
+    expect((await leer(c.id)).expiresAt).toEqual(c.expiresAt)
+    for (const r of [await confirmar(previa), await confirmar(previa)])
+      expect(r).toMatchObject({ ok: true, changed: { purchaseId: c.id, expiresAt: finDe(dia(30)).toISOString() }, reservationsAfter: 0 })
+    const renglones = await bitacora(c.id)
+    expect(renglones).toHaveLength(1)
+    expect(renglones[0]).toMatchObject({ staffId: gerente.id, data: { source: 'customer-mcp', reason: 'Lo compró antes' } })
+  })
+
+  it('si el paquete cambió después de la vista previa, no se pisa', async () => {
+    const c = await deNueva('Marcela')
+    const previa = await llamar('Marcela')
+    await cambiar(await leer(c.id), { expiresOn: dia(50) })
+    expect(await confirmar(previa)).toMatchObject({ ok: false, error: expect.stringContaining('cambió mientras lo editabas') })
+    expect((await leer(c.id)).expiresAt).toEqual(finDe(dia(50)))
+  })
+
+  it('con varios paquetes pregunta cuál; el devuelto no cuenta', async () => {
+    const a = await deNueva('Renata', { expiresAt: enDias(-5) })
+    const b = await compra({ expiresAt: null, dias: 30 })
+    const devuelto = await compra({ status: 'REFUNDED' })
+    await prisma.creditPackPurchase.updateMany({ where: { id: { in: [b.id, devuelto.id] } }, data: { customerId: a.customerId } })
+    const pregunta = await llamar('Renata')
+    expect(pregunta.purchases.map((p: any) => p.purchaseId).sort()).toEqual([a.id, b.id].sort())
+    expect(await llamar('Renata', { purchaseId: b.id })).toMatchObject({ requiresConfirmation: true, purchaseId: b.id })
+    expect(await llamar('Renata', { purchaseId: devuelto.id })).toMatchObject({ ok: false })
+  })
+
+  it('una fecha pasada o que no existe se rechaza al confirmar; sin permiso no se ve ni se cambia', async () => {
+    const c = await deNueva('Tamara')
+    for (const expiresOn of [dia(-1), '2027-02-30'])
+      expect(await confirmar(await llamar('Tamara', { expiresOn }))).toMatchObject({ ok: false, error: expect.any(String) })
+    const { servidor, cliente } = await conPermisos(['creditPacks:read', 'creditPacks:redeem'])
+    const r = await cliente
+      .callTool({
+        name: 'change_credit_pack_expiration',
+        arguments: { venueId, search: 'Tamara', expiresOn: dia(30), reason: 'x' },
+      })
+      .then(
+        x => x.isError === true || /permis/i.test(JSON.stringify(x)),
+        () => true,
+      )
+    expect(r).toBe(true)
+    await cliente.close()
+    await servidor.close()
     expect((await leer(c.id)).expiresAt).toEqual(c.expiresAt)
   })
 })

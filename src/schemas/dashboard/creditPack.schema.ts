@@ -230,12 +230,7 @@ export const changeExpirationBodySchema = z.object({
   body: z.object({
     expiresOn: z
       .string({ required_error: 'Elige la fecha de vencimiento', invalid_type_error: 'Elige la fecha de vencimiento' })
-      .regex(/^\d{4}-\d{2}-\d{2}$/, 'La fecha debe tener formato AAAA-MM-DD')
-      // 2027-02-30 pasa el formato y JavaScript la corre al 2 de marzo: se compara de ida y vuelta.
-      .refine(d => {
-        const t = new Date(`${d}T00:00:00.000Z`)
-        return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d
-      }, 'Esa fecha no existe'),
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'La fecha debe tener formato AAAA-MM-DD'),
     reason: z
       .string({ required_error: 'Escribe la razón' })
       .trim()

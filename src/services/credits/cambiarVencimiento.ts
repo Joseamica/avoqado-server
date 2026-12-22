@@ -36,6 +36,8 @@ export async function cambiarVencimiento(
   staffId: string,
   procedencia: Record<string, string> = {},
 ) {
+  // «2027-02-30» pasa el formato y la aritmética la correría al 2 de marzo.
+  if (addCivilDays(expiresOn, 0) !== expiresOn) throw new BadRequestError('Esa fecha no existe')
   return withDeadlockRetry(
     async tx => {
       const saldos = await tx.creditItemBalance.findMany({
