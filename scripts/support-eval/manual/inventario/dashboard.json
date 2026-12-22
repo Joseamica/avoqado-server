@@ -6718,7 +6718,7 @@
       "id": "ruta:venue/reports/kitchen-history",
       "tipo": "pantalla",
       "nombre": "Historial de cocina",
-      "origen": "src/pages/Reports/KitchenHistory.tsx:120",
+      "origen": "src/pages/Reports/KitchenHistory.tsx:122",
       "quienLaVe": "Ruta con candado reports:read (src/routes/venueRoutes.tsx:346) y en el menú el mismo permiso (src/components/Sidebar/app-sidebar.tsx:967). Plan Pro: <FeatureGate feature=\"KITCHEN_DISPLAY\"> (src/pages/Reports/KitchenHistory.tsx:52).",
       "paginas": ["dashboard/reportes/historial-de-cocina"]
     },
