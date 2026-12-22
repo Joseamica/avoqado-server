@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import * as creditPackService from '../../services/dashboard/creditPack.dashboard.service'
 import { firmarFotoDelPaquete } from '../../services/shared/creditPacksOnPaidOrder'
+import { cambiarVencimiento } from '../../services/credits/cambiarVencimiento'
 import { llaveDeLaPeticion } from '../../services/credits/llaveDelMovimiento'
 import { clasesQueNoAceptanPaquetes } from '../../services/credits/paqueteVendible'
 import { BadRequestError, ForbiddenError } from '../../errors/AppError'
@@ -184,6 +185,16 @@ export async function refundPurchase(req: Request, res: Response, next: NextFunc
 
     const result = await creditPackService.refundPurchase(venueId, purchaseId, staffVenueId, reason)
     res.json(result)
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function changeExpiration(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { userId } = (req as any).authContext
+    // Su único rastro es la bitácora, que firma con la persona: el dueño sin ficha en esta sucursal también puede.
+    res.json(await cambiarVencimiento(resolveVenueId(req), req.params.purchaseId, req.body, userId))
   } catch (error) {
     next(error)
   }

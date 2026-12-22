@@ -10904,7 +10904,7 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/onlineorders/data/VigilanteDePedidosEnLinea.kt": [
@@ -10946,7 +10946,7 @@
     "avoqado-web-dashboard:avoqado-booking-widget/src/components/ui/PaqueteExtras.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/order/components/TrackingScreen.tsx": [
@@ -10984,7 +10984,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/creditPack.dashboard.controller.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/financialConnection.controller.ts": [
@@ -11200,7 +11200,7 @@
       },
       {
         "pagina": "dashboard/clientes/importar-clientes",
-        "sourceRef": "a607c63668eef2c590487b022f36cd19508000cf"
+        "sourceRef": "88c85a0cacbf5c47cafd47bac6f62b5bc46bea70"
       },
       {
         "pagina": "dashboard/clientes/ver-o-ajustar-puntos-de-un-cliente",
@@ -11346,7 +11346,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/creditPack.routes.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/financialConnection.routes.ts": [
@@ -11486,7 +11486,7 @@
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/creditPack.schema.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/inventory.schema.ts": [
@@ -11540,19 +11540,19 @@
     "avoqado-web-dashboard:avoqado-server/src/services/credits/ilimitado.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/llaveDelMovimiento.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/paqueteVendible.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -11562,13 +11562,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/credits/vigenciaDesdePrimeraClase.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/customers/importar/revisarRenglones.ts": [
       {
         "pagina": "dashboard/clientes/importar-clientes",
-        "sourceRef": "a607c63668eef2c590487b022f36cd19508000cf"
+        "sourceRef": "88c85a0cacbf5c47cafd47bac6f62b5bc46bea70"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts": [
@@ -11586,13 +11586,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/creditPack.public.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -11824,7 +11824,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/financial-connections/financialConnection.service.ts": [
@@ -12204,7 +12204,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12410,7 +12410,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12584,7 +12584,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12780,7 +12780,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12818,11 +12818,11 @@
     "avoqado-web-dashboard:src/locales/es/creditPacks.json": [
       {
         "pagina": "dashboard/clientes/importar-clientes",
-        "sourceRef": "a607c63668eef2c590487b022f36cd19508000cf"
+        "sourceRef": "88c85a0cacbf5c47cafd47bac6f62b5bc46bea70"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12848,7 +12848,7 @@
       },
       {
         "pagina": "dashboard/clientes/importar-clientes",
-        "sourceRef": "a607c63668eef2c590487b022f36cd19508000cf"
+        "sourceRef": "88c85a0cacbf5c47cafd47bac6f62b5bc46bea70"
       },
       {
         "pagina": "dashboard/clientes/ver-o-ajustar-puntos-de-un-cliente",
@@ -12966,7 +12966,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -13306,7 +13306,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -13591,16 +13591,22 @@
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
       }
     ],
+    "avoqado-web-dashboard:src/pages/CreditPacks/CambiarVencimiento.tsx": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackForm.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackPurchases.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
@@ -13610,13 +13616,13 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackTransactions.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPacks.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -13646,7 +13652,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/CustomerGroups.tsx": [
@@ -13662,7 +13668,7 @@
       },
       {
         "pagina": "dashboard/clientes/importar-clientes",
-        "sourceRef": "a607c63668eef2c590487b022f36cd19508000cf"
+        "sourceRef": "88c85a0cacbf5c47cafd47bac6f62b5bc46bea70"
       },
       {
         "pagina": "dashboard/clientes/ver-o-ajustar-puntos-de-un-cliente",
@@ -13686,7 +13692,7 @@
     "avoqado-web-dashboard:src/pages/Customers/components/ImportCustomersDialog.tsx": [
       {
         "pagina": "dashboard/clientes/importar-clientes",
-        "sourceRef": "a607c63668eef2c590487b022f36cd19508000cf"
+        "sourceRef": "88c85a0cacbf5c47cafd47bac6f62b5bc46bea70"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/components/customerSchema.ts": [
@@ -14766,7 +14772,7 @@
       },
       {
         "pagina": "dashboard/clientes/importar-clientes",
-        "sourceRef": "a607c63668eef2c590487b022f36cd19508000cf"
+        "sourceRef": "88c85a0cacbf5c47cafd47bac6f62b5bc46bea70"
       },
       {
         "pagina": "dashboard/clientes/ver-o-ajustar-puntos-de-un-cliente",
@@ -14866,7 +14872,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -14966,7 +14972,7 @@
     "avoqado-web-dashboard:src/services/customerImport.service.ts": [
       {
         "pagina": "dashboard/clientes/importar-clientes",
-        "sourceRef": "a607c63668eef2c590487b022f36cd19508000cf"
+        "sourceRef": "88c85a0cacbf5c47cafd47bac6f62b5bc46bea70"
       }
     ],
     "avoqado-web-dashboard:src/services/dashboard.progressive.service.ts": [
@@ -15036,7 +15042,7 @@
     "avoqado-web-dashboard:src/types/creditPack.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:src/utils/dashboard-comparison.ts": [

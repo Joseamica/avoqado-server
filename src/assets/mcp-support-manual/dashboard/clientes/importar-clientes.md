@@ -8,7 +8,7 @@ requiredPermissions:
   - customers:read
   - customers:create
 sourceRepo: avoqado-web-dashboard
-sourceRef: a607c63668eef2c590487b022f36cd19508000cf
+sourceRef: 88c85a0cacbf5c47cafd47bac6f62b5bc46bea70
 browserTested: 2026-12-22
 keywords:
   - importar clientes
@@ -54,7 +54,8 @@ Primero crea en Avoqado los paquetes que vas a asignar, en *Paquetes de Crédito
 - «Este paquete lleva cuentas separadas por clase»: por ahora esos paquetes no se importan; agrégalo desde la ficha del cliente.
 - «No encontramos las columnas Nombre y Teléfono»: usa el formato que se descarga ahí, sin cambiar los títulos.
 - «Se cortó la conexión»: toca *Seguir donde se quedó*. Lo que ya había entrado no se repite.
-- «Ya hay otra «…», con el teléfono …. ¿Es otra persona?»: hay otra ficha con ese nombre. Si es la misma persona, no pongas la palomita: revisa cuál es su teléfono correcto. Si de verdad es otra, pon la palomita.
+- «Ya hay otra «…», con el teléfono …. ¿Es otra persona?»: si es la misma persona, no pongas la palomita: corrige el teléfono en tu Excel. Si de verdad es otra, ponla.
+- «Hay otra ficha de «…»… Acéptalo sólo si este paquete no está ya en ésa»: esa persona aparece dos veces en *Clientes*, o hay dos con el mismo nombre. Abre la otra ficha; si no tiene este paquete, pon la palomita.
 - «Ese teléfono ya es de «…»»: ese número está en la ficha de otra persona; corrige el teléfono en tu Excel o en esa ficha.
 - «¿Salir sin importar?»: cerraste con palomitas puestas. Lo ya importado se queda; lo demás no se guarda.
 - Subiste el mismo archivo dos veces: lo que ya estaba sale en *Ya estaban* y no se duplica.

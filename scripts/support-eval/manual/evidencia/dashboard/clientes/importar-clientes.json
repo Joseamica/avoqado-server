@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/clientes/importar-clientes",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "a607c63668eef2c590487b022f36cd19508000cf",
+  "sourceRef": "88c85a0cacbf5c47cafd47bac6f62b5bc46bea70",
   "version": "develop",
   "pasos": [
     {
@@ -25,7 +25,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Customers/components/ImportCustomersDialog.tsx",
-      "linea": 333,
+      "linea": 338,
       "cita": "<Button variant=\"outline\" onClick={descargarFormato} data-tour=\"customers-import-template\">"
     },
     {
@@ -79,13 +79,13 @@
     {
       "paso": 4,
       "archivo": "src/pages/Customers/components/ImportCustomersDialog.tsx",
-      "linea": 51,
+      "linea": 54,
       "cita": "const seManda = (f: Fila) => !f.importada && (f.revisado.estado === 'LISTA' || (f.revisado.estado === 'POR_REVISAR' && f.aceptada))"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Customers/components/ImportCustomersDialog.tsx",
-      "linea": 430,
+      "linea": 435,
       "cita": "<Checkbox"
     },
     {
@@ -103,19 +103,19 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/customers.json",
-      "linea": 546,
+      "linea": 548,
       "cita": "\"finish\": \"Listo\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/customers.json",
-      "linea": 543,
+      "linea": 545,
       "cita": "\"downloadMissing_other\": \"Descargar los {{count}} que faltan\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/customers.json",
-      "linea": 548,
+      "linea": 550,
       "cita": "\"otherFile\": \"Subir otro archivo\","
     }
   ],
@@ -162,7 +162,7 @@
     {
       "ruta": "Cómo: «Traído de otro sistema»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 240
+      "linea": 256
     },
     {
       "ruta": "Cómo: 1,000 renglones",
@@ -182,7 +182,7 @@
     {
       "ruta": "Problema: sin encabezados",
       "archivo": "src/locales/es/customers.json",
-      "linea": 555
+      "linea": 557
     },
     {
       "ruta": "Problema: se cortó",
@@ -202,7 +202,7 @@
     {
       "ruta": "Problema: ya hay otra ficha con ese nombre",
       "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
-      "linea": 349
+      "linea": 351
     },
     {
       "ruta": "Problema: ese teléfono ya es de",
@@ -212,7 +212,7 @@
     {
       "ruta": "Problema: salir sin importar",
       "archivo": "src/locales/es/customers.json",
-      "linea": 559
+      "linea": 561
     },
     {
       "ruta": "Problema: permiso para paquetes",
