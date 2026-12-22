@@ -121,13 +121,20 @@ describe('corregir el costo de un ingrediente con existencia', () => {
     expect(await costoDeVentas()).toBe(250)
   })
 
-  it('la salida de hoy, a mano: «Ajustar Stock» a 0 y otra vez a 9 deja el lote al costo corregido y no toca el costo de ventas', async () => {
+  it('la salida de hoy, a mano: «Ajustar Stock» +9 y luego −9 cambia el lote mal capturado por uno al costo corregido, sin tocar el costo de ventas', async () => {
     const harina = await alta(250, 10)
     await vender1Kg(harina)
     await corregirCosto(harina, 2.5)
-    await adjustStock(venueId, harina, { quantity: -9, type: RawMaterialMovementType.ADJUSTMENT, reason: 'costo mal' } as any, staffId)
-    await adjustStock(venueId, harina, { quantity: 9, type: RawMaterialMovementType.ADJUSTMENT, reason: 'costo mal' } as any, staffId)
+    // Primero sube y luego baja: la baja se lleva lo más viejo (lo mal capturado) y la existencia nunca pasa por 0.
+    for (const quantity of [9, -9])
+      await adjustStock(
+        venueId,
+        harina,
+        { quantity, type: RawMaterialMovementType.ADJUSTMENT, reason: 'Corrección de costo' } as any,
+        staffId,
+      )
 
+    expect(Number((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: harina } })).currentStock)).toBe(9)
     expect(await valorDeLosLotes(harina)).toBe(22.5)
     expect(await costoDeVentas()).toBe(250)
     await vender1Kg(harina)
