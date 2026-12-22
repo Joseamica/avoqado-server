@@ -71,25 +71,41 @@ export function productIdsDeLaReserva(r: { productIds: string[] | null; productI
 }
 
 /**
+ * hz:nube0000:na59c6c6 · ¿Alguno de estos renglones nació con la llegada de OTRA reserva? Si a ésta la cambiaron de clase, su cuenta se fue
+ * con ella y sus renglones dicen la de antes: es la misma.
+ */
+export async function traeLoDeOtraReserva(
+  tx: Pick<Prisma.TransactionClient, 'reservation'>,
+  a: { venueId: string; reservationId: string },
+  renglones: { externalId: string | null }[],
+): Promise<boolean> {
+  const { leerReservaDeHoy } = await import('./createOrderFromReservation')
+  for (const origen of new Set(renglones.map(r => reservaDeSuMarca(r.externalId)))) {
+    if (!origen || origen === a.reservationId) continue
+    if ((await leerReservaDeHoy(tx, { venueId: a.venueId, reservationId: origen })) !== a.reservationId) return true
+  }
+  return false
+}
+
+/**
  * hz:nube0000:na59c6c6 · ¿La cuenta trae EXACTAMENTE lo que hoy reserva su cita (cada servicio, por sus lugares), en los renglones con que
  * nació? Ni de más (un producto agregado, otra pieza del mismo) ni de menos (se separó o se quitó algo, o la reserva ya es para más
  * personas). La de un folio que se cambió de clase, no.
  */
 export async function traeSoloLoReservado(
-  tx: Pick<Prisma.TransactionClient, 'order'>,
+  tx: Pick<Prisma.TransactionClient, 'order' | 'reservation'>,
   a: { venueId: string; orderId: string },
 ): Promise<boolean> {
   const cuenta = await tx.order.findFirst({
     where: { id: a.orderId, venueId: a.venueId },
     select: {
-      reservation: { select: { productId: true, productIds: true, partySize: true, changedToReservationId: true } },
+      reservation: { select: { id: true, productId: true, productIds: true, partySize: true, changedToReservationId: true } },
       items: { where: { removedAt: null }, select: { productId: true, quantity: true, externalId: true } },
     },
   })
   if (!cuenta?.reservation || cuenta.reservation.changedToReservationId) return false
-  // Todos de UNA reserva, que no se compara con la de hoy: si la cambiaron de clase, la cuenta se fue con ella y sus renglones dicen la de antes.
-  const origenes = new Set(cuenta.items.map(r => reservaDeSuMarca(r.externalId)))
-  if (origenes.size !== 1 || origenes.has(null)) return false
+  if (cuenta.items.some(r => !reservaDeSuMarca(r.externalId))) return false
+  if (await traeLoDeOtraReserva(tx, { venueId: a.venueId, reservationId: cuenta.reservation.id }, cuenta.items)) return false
   const diferencia = new Map<string | null, number>()
   const suma = (id: string | null, n: number) => diferencia.set(id, (diferencia.get(id) ?? 0) + n)
   for (const id of productIdsDeLaReserva(cuenta.reservation)) suma(id, cuenta.reservation.partySize ?? 1)

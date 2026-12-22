@@ -74,11 +74,13 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
     processorData: { originalPaymentId: 'pay-card' },
     tenderType: null,
   }
-  const cuenta = (payments: unknown[], status = 'COMPLETED') => [{ id: 'ord-1', orderNumber: 'RES-1', status, payments }]
+  const cuenta = (payments: unknown[], status = 'COMPLETED') => [
+    { id: 'ord-1', orderNumber: 'RES-1', status, paymentStatus: 'PAID', items: [{ externalId: 'reserva:res-1:0' }], payments },
+  ]
 
-  const loReservado = { productId: 'corte', productIds: [], partySize: 1, changedToReservationId: null }
+  const loReservado = { id: 'res-1', productId: 'corte', productIds: [], partySize: 1, changedToReservationId: null }
   const cuentaConLoReservado = { reservation: loReservado, items: [{ productId: 'corte', quantity: 1, externalId: 'reserva:res-1:0' }] }
-  /** Nadie separó nada: la segunda consulta (otras cuentas con algo de la llegada) no encuentra ninguna. */
+  /** Nadie separó nada: la consulta de otras cuentas con algo de la llegada no encuentra ninguna. */
   const soloSuyas =
     (filas: unknown[]) =>
     async ({ where }: any) =>
@@ -111,7 +113,7 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
       cfdiGlobalOrden: { count: jest.fn().mockResolvedValue(0) },
       venue: { findUniqueOrThrow: jest.fn().mockResolvedValue({ organizationId: 'org-1' }) },
       activityLog: { create: jest.fn().mockResolvedValue({}) },
-      idempotencyRequest: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      idempotencyRequest: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       reservationNoShowCorrection: { findUnique: jest.fn().mockResolvedValue(null) },
     }
     ;(cuentasDeSusComandas as jest.Mock).mockResolvedValue(['ord-1'])

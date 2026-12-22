@@ -57,7 +57,7 @@ it('🔴 llegada sin cuenta (`orderError`): contesta igual, pero no se guarda co
   expect(r.status).toBe(200)
   expect(r.body).toMatchObject({ orderError: 'ORDER_CREATION_FAILED' })
   expect(recibo.update).not.toHaveBeenCalled()
-  expect(recibo.delete).toHaveBeenCalledWith({ where: { id: 'idem-1' } })
+  expect(recibo.delete).toHaveBeenCalledWith({ where: { id: 'idem-1', responseStatus: 0 } })
 
   // El reintento con la misma llave no encuentra recibo: corre otra vez y ahora sí abre la cuenta (y ESE sí se guarda).
   llegada.mockResolvedValueOnce({ outcome: 'already', orderId: 'ord-1', orderCreated: true })
@@ -66,7 +66,7 @@ it('🔴 llegada sin cuenta (`orderError`): contesta igual, pero no se guarda co
   expect(llegada).toHaveBeenCalledTimes(2)
   expect(otra.body).toMatchObject({ orderId: 'ord-1' })
   expect(recibo.update).toHaveBeenCalledWith({
-    where: { id: 'idem-1' },
+    where: { id: 'idem-1', responseStatus: 0 },
     data: { responseStatus: 200, responseBody: { outcome: 'already', orderId: 'ord-1', orderCreated: true } },
   })
 })

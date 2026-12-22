@@ -43,7 +43,7 @@ function mkTx(row: Partial<any> = {}) {
       findUniqueOrThrow: jest.fn(async () => ({ ...reservation, status: 'CHECKED_IN' })),
     },
     activityLog: { create: jest.fn(async () => ({})) },
-    idempotencyRequest: { deleteMany: jest.fn(async () => ({ count: 0 })) },
+    idempotencyRequest: { updateMany: jest.fn(async () => ({ count: 0 })) },
     venue: { findUniqueOrThrow: jest.fn(async () => ({ organizationId: 'org-1' })) },
     product: { findMany: jest.fn(async () => []) },
     aggregatorVisit: { findMany: jest.fn(async () => []) },

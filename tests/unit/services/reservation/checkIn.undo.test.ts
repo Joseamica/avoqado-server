@@ -44,7 +44,7 @@ describe('Fase 5 · deshacer el check-in', () => {
       order: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
       venue: { findUniqueOrThrow: jest.fn().mockResolvedValue({ organizationId: 'org-1' }) },
       activityLog: { create: jest.fn().mockResolvedValue({}) },
-      idempotencyRequest: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      idempotencyRequest: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       reservationNoShowCorrection: { findUnique: jest.fn().mockResolvedValue(null) },
     }
   })
@@ -69,7 +69,8 @@ describe('Fase 5 · deshacer el check-in', () => {
   })
 
   it('🔴 NO deshace si la orden del check-in ya se cobró', async () => {
-    tx.order.findMany.mockResolvedValue([{ id: 'ord-1', payments: [{ id: 'pay-1', status: 'COMPLETED' }] }])
+    const suya = { id: 'ord-1', items: [], payments: [{ id: 'pay-1', status: 'COMPLETED' }] }
+    tx.order.findMany.mockImplementation(async ({ where }: any) => (where.items ? [] : [suya]))
     const { undoCheckIn } = await import('@/services/reservation/checkIn.service')
 
     await expect(undoCheckIn(tx, cmd())).rejects.toThrow(/cobr/i)

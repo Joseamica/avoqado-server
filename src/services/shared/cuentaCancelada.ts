@@ -249,7 +249,7 @@ export const CATEGORIA_DINERO_DE_CITA_CON_OTRAS_PERSONAS = 'MONEY_ON_APPOINTMENT
  * se cobró: otras personas, otro servicio u otra clase. Ligada, la llegada siguiente la daría por pagada sin cobrar la diferencia.
  */
 async function citaQueYaTieneOtraCuenta(
-  tx: Pick<Prisma.TransactionClient, 'order'>,
+  tx: Pick<Prisma.TransactionClient, 'order' | 'reservation'>,
   a: { venueId: string; orderId: string },
 ): Promise<{ reservaSoltada: string; cuentaDeLaReserva: string | null } | null> {
   const mia = await tx.order.findFirst({ where: { id: a.orderId, venueId: a.venueId }, select: { reservationId: true, tags: true } })
@@ -278,7 +278,7 @@ async function citaQueYaTieneOtraCuenta(
 export async function reabrirSiRecibeDinero(
   tx: Pick<
     Prisma.TransactionClient,
-    'order' | 'orderItem' | 'activityLog' | 'onlineOrder' | 'staffVenue' | 'notification' | 'moneyAnomaly'
+    'order' | 'orderItem' | 'activityLog' | 'onlineOrder' | 'staffVenue' | 'notification' | 'moneyAnomaly' | 'reservation'
   >,
   a: {
     venueId: string

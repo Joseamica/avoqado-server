@@ -5,12 +5,7 @@ import { turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
 import { cajaDeLaPeticion } from '@/services/shared/cajaDelAparato'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { creditosDeLaReserva, NOTA_PAGADA_CON_PAQUETE, productIdsDeLaReserva, tramosPorCreditos } from './loYaPagadoDeLaReserva'
-import {
-  FOLIO_DE_LA_LLEGADA,
-  marcaDeLoReservado,
-  reservaTraeAnticipoPorAplicar,
-  whereCuentaNoAnuladaPorElDeshacer,
-} from './reservationPrepaymentPredicates'
+import { marcaDeLoReservado, reservaTraeAnticipoPorAplicar, whereCuentaNoAnuladaPorElDeshacer } from './reservationPrepaymentPredicates'
 import { resolveReservationPrepaymentTenderInTx } from './reservationPrepaymentTender'
 
 /** Statuses that do NOT count as "the reservation already has an order". Mirrors the partial unique index. */
@@ -71,7 +66,7 @@ export async function tomarReservaDeHoy(
 
 /** hz:ca62cbc2:D1 · La misma reserva de hoy, sólo leída: para decir en qué cuenta está cuando la venta ya falló. */
 export async function leerReservaDeHoy(
-  tx: Prisma.TransactionClient,
+  tx: Pick<Prisma.TransactionClient, 'reservation'>,
   { reservationId, venueId }: { reservationId: string; venueId: string },
 ): Promise<string> {
   let id = reservationId
@@ -406,7 +401,7 @@ export async function createOrderFromReservation(
   const medioDelAnticipo = anticipo ? await resolveReservationPrepaymentTenderInTx(tx, venueId) : null
   // Reservation-originated orders default to DINE_IN — they're seat-anchored
   // at the booked table (when present). The cashier can change in TPV.
-  const orderNumber = `${FOLIO_DE_LA_LLEGADA}${Date.now().toString().slice(-8)}`
+  const orderNumber = `RES-${Date.now().toString().slice(-8)}`
 
   // 🔴 SÍ se estampa el turno, y el porqué importa porque la intuición dice lo contrario.
   //
