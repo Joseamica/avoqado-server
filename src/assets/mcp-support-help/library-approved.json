@@ -1,9 +1,6 @@
 {
   "version": 1,
-  "retired": {
-    "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
-    "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
-  },
+  "retired": {},
   "guides": {
     "android/ayuda/actualizar-la-app": {
       "sha256": "2a3a9c9a5c4f37ff022b519cc73f62d24208b86dc15d7ce64ecb7e305c36eba8",
@@ -78,7 +75,7 @@
       ]
     },
     "android/clientes/canjear-credito": {
-      "sha256": "149b61d14a28b3c81613aa379d04dcb4412cdce4517cd182f784fc7d769860cf",
+      "sha256": "f4f7ab9be190f2d0b6b55ac16fdcb00e93fd83a57d66485bb8901db2be7fb355",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
@@ -121,6 +118,12 @@
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
+      ]
+    },
+    "android/cobro/caja-cerrada-al-cobrar": {
+      "sha256": "517c36684e0af8c7ec82dca5a2a385d3c8ceb18d4b142529c6544710bcede919",
+      "requiredPermissions": [
+        "payments:create"
       ]
     },
     "android/cobro/cancelar-cobro-en-la-terminal": {
@@ -469,7 +472,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "5a59d5f3adedc86a56b74525bd5b7368d4c90e6878b2b2d4349c3d12e86071f0",
+      "sha256": "0b886373ee6f218a62f0443e9647b2c8f34fd1d4336d2ac3768c0c94d5842b3f",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -519,7 +522,7 @@
       ]
     },
     "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo": {
-      "sha256": "65ec60940630ffaa161682ae55523d609b1b347f52e690050e8b64ca7510e9f5",
+      "sha256": "e8535c5d69d5fff9b2f6b6376c6d0558f7345233b580d6159e3bc747a5da2b18",
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
@@ -540,7 +543,7 @@
       "gateKind": "FEATURE"
     },
     "android/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo": {
-      "sha256": "3c8a48877f46e59eaee0737b97cc8317a5e5a65df9ef343f08b931ffde979a2f",
+      "sha256": "d77900750f6a3513faf207a2516841ffc2dab5e6ca21d126de57e759b33d6e79",
       "requiredPermissions": [
         "giftCards:sell"
       ]
@@ -708,6 +711,13 @@
       "sha256": "428dde5404e05e21c2718959739b9008d89f0df63e4e81ee088fa9552249fc07",
       "requiredPermissions": [
         "customers:read"
+      ]
+    },
+    "dashboard/clientes/importar-clientes": {
+      "sha256": "1afcc087dd715bd120a785716e592cfd28bc41bcd0f54306ffbea1f2a37241d3",
+      "requiredPermissions": [
+        "customers:read",
+        "customers:create"
       ]
     },
     "dashboard/clientes/prender-y-configurar-tarjetas-de-regalo": {
@@ -1085,7 +1095,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "1662a6c27e3aec7ad6abf55efc1df7337e0ab4a57c0a311909454ed6e5848bd2",
+      "sha256": "21c62014f7ee44f251e8647e7410d024090015d63cfbaa285dd8af1e098ec230",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
@@ -1187,7 +1197,7 @@
       ]
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "34c0917ac412aeaf1192df57e8f2372c72d9a3acf2346c84b3167bd1533d193d",
+      "sha256": "ffea8943751cf2baf3690b2a55b285cbe042c908f05994d54e5f7df7ff6b2f04",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1318,7 +1328,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "5dce1b747a275200083b2d0f86d054aaaefa05480b0d3a1e67e1e24b277a8b4b",
+      "sha256": "560b0338703c3ac1bbd164d7240622a0e43eafe0825b72c30cd9c820219c629b",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1330,6 +1340,14 @@
       "requiredPermissions": [
         "reservations:read",
         "reservations:create"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
+    "dashboard/reservaciones/deshacer-llegada": {
+      "sha256": "edee3f71d246501039cc6cf32257fb20bfaadc09f5ef7ded228a4b9aa89afd2d",
+      "requiredPermissions": [
+        "reservations:update"
       ],
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
@@ -1370,6 +1388,10 @@
         "giftCards:read",
         "giftCards:manage"
       ]
+    },
+    "dashboard/terminales/elegir-caja-de-un-aparato": {
+      "sha256": "335cb5221b1aef5b5a73eb467d7e14502fae9e86921f06b4d1f4a2b8abb3ff1f",
+      "requiredPermissions": []
     },
     "dashboard/terminales/gestionar-terminales": {
       "sha256": "7f5e66858e1c6a4eaa65867f24cec29fbf71144df4c4da2c9bff15bb2989508f",
@@ -1560,7 +1582,7 @@
       ]
     },
     "tpv/cobro/cobrar-sin-internet": {
-      "sha256": "52f1a44638a1405ea2cea7dab4a6f79b0ffa7c1a80d34ccf1ff6d76664719d05",
+      "sha256": "e1b28cb875e9143a8144faa34f0dc4088aa3e735617d3bece4c423598a6eb759",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1787,7 +1809,7 @@
       ]
     },
     "windows/clientes/canjear-credito": {
-      "sha256": "8d9398e1edad5d23acad958c4bf98eccfc0a5926fac244004c7a1295d01c6cbe",
+      "sha256": "6c3c9c4ab73e7e4f58856931578e3678513bd4a0aea82506f2f387177b5d64ce",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
@@ -2178,7 +2200,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "722408be88a76bdb80e7cdfe47396bdcb6c4078ba312d20c934f888460dc90cd",
+      "sha256": "708942e64cf91c3bdf6a04a3d07f9c6fdcc2d4a653a3717bcc192300b3bf600c",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -2226,7 +2248,7 @@
       ]
     },
     "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo": {
-      "sha256": "529d4cc8646e2597f5f53bb2b12628b2a58bc0ce879911dccfd9e3b8c2621fd2",
+      "sha256": "79082289a1c6dcde55d32b2e5012bad1953902eaa67f09da498435c2b97e7c13",
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
@@ -2247,7 +2269,7 @@
       "gateKind": "FEATURE"
     },
     "windows/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo": {
-      "sha256": "ba0fce6ceed8c49a193c584cfd9cd94fb2a8a246cf42ce36b48753a6255dfc91",
+      "sha256": "d43573ad54c4f81371331d98f7456b09e558b1cf7760c378590636983f7d6118",
       "requiredPermissions": [
         "giftCards:sell"
       ]

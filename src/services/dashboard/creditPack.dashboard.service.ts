@@ -17,6 +17,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { devueltoPorRenglon } from '@/services/creditPacks/paqueteEnElFolio'
 import type { DecisionDelPaquete } from '@/services/creditPacks/puertaDelPaquete'
+import { esImportada, NO_IMPORTADA } from '@/services/customers/importar/marcaDeImportada'
 import { omitirPorDemo } from '@/services/demo/candadoDemo'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
 import { preguntarSiEsOtro, unaSolaVez } from '@/services/credits/llaveDelMovimiento'
@@ -90,7 +91,7 @@ export async function getCreditPacks(venueId: string) {
               },
             },
           },
-          _count: { select: { purchases: true } },
+          _count: { select: { purchases: { where: NO_IMPORTADA } } },
         },
         orderBy: { displayOrder: 'asc' },
       }),
@@ -109,7 +110,7 @@ export async function getCreditPackById(venueId: string, id: string) {
           },
         },
       },
-      _count: { select: { purchases: true } },
+      _count: { select: { purchases: { where: NO_IMPORTADA } } },
     },
   })
 
@@ -406,6 +407,21 @@ export async function deactivateCreditPack(venueId: string, id: string) {
 // PURCHASE & BALANCE MANAGEMENT
 // ==========================================
 
+/**
+ * hz:c222f6db:D4: una compra vencida se queda ACTIVE en la base (nadie escribe EXPIRED: así, cambiarle el vencimiento la revive), así que
+ * «Activo» y «Expirado» se deciden con su fecha. `displayStatus` es lo que se enseña, con el MISMO instante del filtro: el panel y el MCP no
+ * lo vuelven a calcular con su reloj. `status` no cambia: de él dependen los botones y las versiones viejas.
+ */
+const estadoVisible = (p: { status: CreditPurchaseStatus; expiresAt: Date | null }, ahora: Date): CreditPurchaseStatus =>
+  p.status === CreditPurchaseStatus.ACTIVE && p.expiresAt && p.expiresAt <= ahora ? CreditPurchaseStatus.EXPIRED : p.status
+
+function dondeElEstado(status: CreditPurchaseStatus, ahora: Date): Prisma.CreditPackPurchaseWhereInput {
+  if (status === CreditPurchaseStatus.ACTIVE) return { status, OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }] }
+  if (status === CreditPurchaseStatus.EXPIRED)
+    return { OR: [{ status }, { status: CreditPurchaseStatus.ACTIVE, expiresAt: { lte: ahora } }] }
+  return { status }
+}
+
 export async function getCustomerPurchases(
   venueId: string,
   filters: {
@@ -421,14 +437,15 @@ export async function getCustomerPurchases(
   const page = filters.page || 1
   const limit = filters.limit || 20
   const skip = (page - 1) * limit
+  const ahora = new Date()
 
   const where: Prisma.CreditPackPurchaseWhereInput = {
     venueId,
     ...(filters.customerId && { customerId: filters.customerId }),
-    ...(filters.status && { status: filters.status }),
+    ...(filters.status && dondeElEstado(filters.status, ahora)),
   }
 
-  const [purchases, total] = await Promise.all([
+  const [filas, total] = await Promise.all([
     prisma.creditPackPurchase.findMany({
       where,
       include: {
@@ -453,6 +470,7 @@ export async function getCustomerPurchases(
     }),
     prisma.creditPackPurchase.count({ where }),
   ])
+  const purchases = filas.map(p => ({ ...p, displayStatus: estadoVisible(p, ahora) }))
 
   // D679 (regla 8): las compras con un Ilimitado traen sus faltas, contadas por RESERVA (una cita de dos servicios es una falta).
   // Sólo se cuentan: no castigan. Dos agregados sobre las compras de ESTA página.
@@ -514,7 +532,7 @@ export async function getCustomerPurchases(
 type OrigenDeLaCompra = { id: string; order: { id: string; orderNumber: string; onlineOrder: { id: string } | null } } | null
 
 async function conOrigenYDevolucion<
-  P extends { status: CreditPurchaseStatus; refundDecision: Prisma.JsonValue; orderItem: OrigenDeLaCompra },
+  P extends { status: CreditPurchaseStatus; deliveryKey: string | null; refundDecision: Prisma.JsonValue; orderItem: OrigenDeLaCompra },
 >(venueId: string, purchases: P[], conImportes: boolean) {
   const decisiones = new Map<string, DecisionDelPaquete>()
   for (const p of purchases)
@@ -543,6 +561,8 @@ async function conOrigenYDevolucion<
     const decision = orderItem ? decisiones.get(orderItem.id) : undefined
     return {
       ...resto,
+      // hz:c222f6db:D1: la trajeron de otro sistema; aquí no se vendió.
+      ...(esImportada(p) && { importada: true }),
       ...(orderItem?.order.onlineOrder && { origen: { folio: orderItem.order.orderNumber, orderId: orderItem.order.id } }),
       ...(orderItem &&
         decision && {
