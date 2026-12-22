@@ -61,7 +61,7 @@ describe('corregir el costo de un ingrediente con existencia', () => {
           avgCostPerUnit: costo,
           perishable: false,
         } as any,
-        staffId,
+        { staffId },
       )
     ).id
 
