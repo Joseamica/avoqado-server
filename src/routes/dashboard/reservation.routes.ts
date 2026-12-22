@@ -149,7 +149,7 @@ router.post(
 
 // ---- CRUD ----
 
-// hz:ea4f509b:D6 (B): las escrituras de una reserva aceptan `Idempotency-Key` (opcional). El POS reintenta una respuesta
+// hz:ea4f509b:D6 (B): las 8 escrituras de una reserva aceptan `Idempotency-Key` (opcional). El POS reintenta una respuesta
 // perdida con la MISMA llave y el SERVIDOR devuelve la del primer intento: un solo efecto. Sin llave, como siempre.
 router.post(
   '/',
@@ -203,7 +203,8 @@ router.delete('/:id', checkPermission('reservations:cancel'), conClave, controll
 router.post('/:id/confirm', checkPermission('reservations:update'), conClave, controller.confirmReservation)
 router.post('/:id/check-in', checkPermission('reservations:update'), conClave, controller.checkInReservation)
 // D16 — deshacer un check-in marcado por error (mismo permiso: es la operación inversa). Si la marcó otra persona y su cuenta está por
-// cobrar, pide además el de cancelar cuentas (hz:nube0000:na59c6c6).
+// cobrar, pide además el de cancelar cuentas (hz:nube0000:na59c6c6). Sin llave: la hora de la llegada que se vio (`expectedCheckedInAt`)
+// ya impide deshacer dos veces, y una respuesta guardada podía ser de otra llegada.
 router.post(
   '/:id/check-in/undo',
   checkPermission('reservations:update'),
@@ -222,7 +223,6 @@ router.post(
     },
   }),
   validateRequest(z.object({ body: undoCheckInBodySchema })),
-  conClave,
   controller.undoReservationCheckIn,
 )
 router.post('/:id/complete', checkPermission('reservations:update'), conClave, controller.completeReservation)

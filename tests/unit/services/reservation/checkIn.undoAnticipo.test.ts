@@ -77,8 +77,12 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
   const cuenta = (payments: unknown[], status = 'COMPLETED') => [{ id: 'ord-1', orderNumber: 'RES-1', status, payments }]
 
   const loReservado = { productId: 'corte', productIds: [], partySize: 1, changedToReservationId: null }
-  const createdAt = new Date('2026-12-14T16:00:00.000Z') // la cuenta y su renglón nacen juntos
-  const cuentaConLoReservado = { createdAt, reservation: loReservado, items: [{ productId: 'corte', quantity: 1, createdAt }] }
+  const cuentaConLoReservado = { reservation: loReservado, items: [{ productId: 'corte', quantity: 1, externalId: 'reserva:res-1:0' }] }
+  /** Nadie separó nada: la segunda consulta (otras cuentas con algo de la llegada) no encuentra ninguna. */
+  const soloSuyas =
+    (filas: unknown[]) =>
+    async ({ where }: any) =>
+      where.items ? [] : filas
   /** `viva`: la cuenta que abrió la llegada. Las otras lecturas (¿la unieron?) no encuentran ninguna. */
   const lecturas = (viva: object | null, contenido = cuentaConLoReservado) =>
     jest.fn().mockImplementation(async ({ select }: any) => (select?.items ? contenido : select?.total ? viva : null))
@@ -96,7 +100,7 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
         findUniqueOrThrow: jest.fn().mockResolvedValue({ ...reserva, status: 'CONFIRMED' }),
       },
       order: {
-        findMany: jest.fn().mockResolvedValue(cuenta([anticipo])),
+        findMany: jest.fn().mockImplementation(soloSuyas(cuenta([anticipo]))),
         findFirst: lecturas(viva),
         count: jest.fn().mockResolvedValue(0),
         update: jest.fn().mockResolvedValue({ tableId: 'mesa-1' }),
@@ -107,6 +111,7 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
       cfdiGlobalOrden: { count: jest.fn().mockResolvedValue(0) },
       venue: { findUniqueOrThrow: jest.fn().mockResolvedValue({ organizationId: 'org-1' }) },
       activityLog: { create: jest.fn().mockResolvedValue({}) },
+      idempotencyRequest: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       reservationNoShowCorrection: { findUnique: jest.fn().mockResolvedValue(null) },
     }
     ;(cuentasDeSusComandas as jest.Mock).mockResolvedValue(['ord-1'])
@@ -214,7 +219,7 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
   })
 
   it('🔴 un cobro real vivo junto al anticipo: el rechazo de siempre, sin tocar nada', async () => {
-    tx.order.findMany.mockResolvedValue(cuenta([anticipo, tarjeta]))
+    tx.order.findMany.mockImplementation(soloSuyas(cuenta([anticipo, tarjeta])))
     const { undoCheckIn, CHECK_IN_UNDO_HAS_PAYMENT } = await import('@/services/reservation/checkIn.service')
 
     const err = await undoCheckIn(tx, cmd(), tx).catch(e => e)
@@ -226,7 +231,7 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
   })
 
   it('🔴 un cobro real ya devuelto completo no frena: se anula el anticipo', async () => {
-    tx.order.findMany.mockResolvedValue(cuenta([anticipo, tarjeta, devolucionDeTarjeta]))
+    tx.order.findMany.mockImplementation(soloSuyas(cuenta([anticipo, tarjeta, devolucionDeTarjeta])))
     const { undoCheckIn } = await import('@/services/reservation/checkIn.service')
 
     const res = await undoCheckIn(tx, cmd(), tx)
@@ -237,7 +242,7 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
 
   it('🔴 un cobro real devuelto a medias sigue frenando', async () => {
     const aMedias = { ...devolucionDeTarjeta, amount: '-100.00', tipAmount: '0.00' }
-    tx.order.findMany.mockResolvedValue(cuenta([anticipo, tarjeta, aMedias]))
+    tx.order.findMany.mockImplementation(soloSuyas(cuenta([anticipo, tarjeta, aMedias])))
     const { undoCheckIn, CHECK_IN_UNDO_HAS_PAYMENT } = await import('@/services/reservation/checkIn.service')
 
     await expect(undoCheckIn(tx, cmd(), tx)).rejects.toMatchObject({ code: CHECK_IN_UNDO_HAS_PAYMENT })
@@ -245,7 +250,7 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
   })
 
   it('🔴 sin anticipo y con su cuenta cobrada y reembolsada (ya no se debe): se suelta de la reserva y queda como historia', async () => {
-    tx.order.findMany.mockResolvedValue(cuenta([tarjeta, devolucionDeTarjeta]))
+    tx.order.findMany.mockImplementation(soloSuyas(cuenta([tarjeta, devolucionDeTarjeta])))
     const { undoCheckIn } = await import('@/services/reservation/checkIn.service')
 
     const res = await undoCheckIn(tx, cmd(), tx)
@@ -267,7 +272,7 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
       tipAmount: '0.00',
       processorData: { originalPaymentId: 'pay-ant' },
     }
-    tx.order.findMany.mockResolvedValue(cuenta([anticipo, yaAnulado], 'CANCELLED'))
+    tx.order.findMany.mockImplementation(soloSuyas(cuenta([anticipo, yaAnulado], 'CANCELLED')))
     tx.order.findFirst = lecturas(null)
     const { undoCheckIn } = await import('@/services/reservation/checkIn.service')
 
@@ -338,7 +343,7 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
   it('🔴 otro producto en la cuenta frena antes de escribir nada (hz:nube0000:na59c6c6)', async () => {
     tx.order.findFirst = lecturas(viva, {
       ...cuentaConLoReservado,
-      items: [...cuentaConLoReservado.items, { productId: 'shampoo', quantity: 1, createdAt }],
+      items: [...cuentaConLoReservado.items, { productId: 'shampoo', quantity: 1, externalId: null }],
     })
     const { undoCheckIn, CHECK_IN_UNDO_ORDER_HAS_ITEMS } = await import('@/services/reservation/checkIn.service')
 

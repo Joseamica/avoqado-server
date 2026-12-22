@@ -8,6 +8,8 @@ jest.mock('@/services/venueSalesGuard', () => ({
 
 import { Prisma } from '@prisma/client'
 import { createOrderFromReservation, textoDeCuentaUnida } from '@/services/reservation/createOrderFromReservation'
+import { MAX_BOOKED_PRODUCTS } from '@/services/reservation/resolveAppointmentWindow'
+import { whereTraeLoReservado } from '@/services/reservation/reservationPrepaymentPredicates'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 function reservation(assignedStaffId: string | null) {
@@ -62,6 +64,25 @@ describe('createOrderFromReservation staff prefill', () => {
         data: expect.objectContaining({ createdById: 'staff-checkin', servedById: 'staff-professional' }),
       }),
     )
+  })
+
+  it('🔴 cada renglón nace diciendo de qué reserva es, y se encuentran todos hasta en la reserva más grande (hz:nube0000:na59c6c6)', async () => {
+    const productIds = Array.from({ length: MAX_BOOKED_PRODUCTS }, (_, i) => `product-${i}`)
+    prismaMock.reservation.findFirst.mockResolvedValue({ ...reservation(null), productIds, partySize: 2 } as any)
+    prismaMock.product.findMany.mockResolvedValue(
+      productIds.map(id => ({ id, name: id, sku: id, price: new Prisma.Decimal(100), category: null })) as any,
+    )
+    // De cada servicio, un lugar pagado con paquete y otro por cobrar: dos renglones.
+    prismaMock.creditTransaction.findMany.mockResolvedValue(
+      productIds.map(productId => ({ type: 'REDEEM', quantity: -1, creditItemBalance: { productId } })) as any,
+    )
+
+    await createOrderFromReservation(prismaMock, { reservationId: 'reservation-1', venueId: 'venue-1' })
+
+    const marcas = prismaMock.orderItem.create.mock.calls.map(([{ data }]) => data.externalId)
+    expect(new Set(marcas).size).toBe(2 * MAX_BOOKED_PRODUCTS)
+    expect(whereTraeLoReservado('reservation-1').items.some.externalId.in).toEqual(expect.arrayContaining(marcas))
+    expect(whereTraeLoReservado('reservation-10').items.some.externalId.in).not.toContain(marcas[0])
   })
 
   it('omits servedById when the reservation has no assigned professional', async () => {

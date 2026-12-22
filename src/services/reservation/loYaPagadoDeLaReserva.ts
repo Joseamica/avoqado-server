@@ -20,6 +20,7 @@
  * no como precio rebajado (perdería extras y comisiones a precio de lista; Codex 0-r1 #1, #7, #14). Va a la deuda.
  */
 import { Prisma } from '@prisma/client'
+import { reservaDeSuMarca } from './reservationPrepaymentPredicates'
 
 export const NOTA_PAGADA_CON_PAQUETE = 'Pagada con paquete'
 
@@ -71,34 +72,29 @@ export function productIdsDeLaReserva(r: { productIds: string[] | null; productI
 
 /**
  * hz:nube0000:na59c6c6 · ¿La cuenta trae EXACTAMENTE lo que hoy reserva su cita (cada servicio, por sus lugares), en los renglones con que
- * nació? Ni de más (un producto agregado) ni de menos (se separó o se quitó algo, o la reserva ya es para más personas). Un renglón que
- * llegó después no es de la reserva aunque sea el mismo servicio: puede tapar uno que se separó (Codex código r1 #3, r2 #2 y r3 #1). La de
- * un folio que se cambió de clase, no.
- *
- * `yaCerrada`: la cuenta se cerró y no le queda dinero; lo de más ya no importa, sólo que no le hayan separado nada (lo anulado sigue
- * siendo suyo).
+ * nació? Ni de más (un producto agregado, otra pieza del mismo) ni de menos (se separó o se quitó algo, o la reserva ya es para más
+ * personas). La de un folio que se cambió de clase, no.
  */
 export async function traeSoloLoReservado(
   tx: Pick<Prisma.TransactionClient, 'order'>,
-  a: { venueId: string; orderId: string; yaCerrada?: boolean },
+  a: { venueId: string; orderId: string },
 ): Promise<boolean> {
   const cuenta = await tx.order.findFirst({
     where: { id: a.orderId, venueId: a.venueId },
     select: {
-      createdAt: true,
       reservation: { select: { productId: true, productIds: true, partySize: true, changedToReservationId: true } },
-      items: { where: a.yaCerrada ? {} : { removedAt: null }, select: { productId: true, quantity: true, createdAt: true } },
+      items: { where: { removedAt: null }, select: { productId: true, quantity: true, externalId: true } },
     },
   })
   if (!cuenta?.reservation || cuenta.reservation.changedToReservationId) return false
-  // Nació con la cuenta = trae su misma hora: se la pone `createOrderFromReservation`, y separar o juntar mueve el renglón con la suya.
-  const suyos = cuenta.items.filter(r => r.createdAt.getTime() === cuenta.createdAt.getTime())
-  if (!a.yaCerrada && suyos.length < cuenta.items.length) return false
+  // Todos de UNA reserva, que no se compara con la de hoy: si la cambiaron de clase, la cuenta se fue con ella y sus renglones dicen la de antes.
+  const origenes = new Set(cuenta.items.map(r => reservaDeSuMarca(r.externalId)))
+  if (origenes.size !== 1 || origenes.has(null)) return false
   const diferencia = new Map<string | null, number>()
   const suma = (id: string | null, n: number) => diferencia.set(id, (diferencia.get(id) ?? 0) + n)
   for (const id of productIdsDeLaReserva(cuenta.reservation)) suma(id, cuenta.reservation.partySize ?? 1)
-  for (const renglon of suyos) suma(renglon.productId, -renglon.quantity)
-  return [...diferencia.values()].every(n => (a.yaCerrada ? n <= 0 : n === 0))
+  for (const renglon of cuenta.items) suma(renglon.productId, -renglon.quantity)
+  return [...diferencia.values()].every(n => n === 0)
 }
 
 /**

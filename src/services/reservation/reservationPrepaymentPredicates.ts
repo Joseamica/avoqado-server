@@ -48,6 +48,29 @@ export const ETIQUETA_LLEGADA_DESHECHA = 'llegada-deshecha'
  */
 export const whereCuentaNoAnuladaPorElDeshacer = { NOT: { tags: { has: ETIQUETA_LLEGADA_DESHECHA } } }
 
+/** hz:nube0000:na59c6c6 · Así empieza el folio de la cuenta que abre la llegada. Una venta de la caja ligada a la cita lleva el suyo. */
+export const FOLIO_DE_LA_LLEGADA = 'RES-'
+
+/**
+ * hz:nube0000:na59c6c6 · Cada renglón con que nace esa cuenta lleva escrito (en `externalId`) de qué reserva es: la suya. Se va con él al
+ * separar, juntar o cambiar de clase, y no se edita; el folio y la fecha de una cuenta sí (SUPERADMIN). Lo agregado después no la trae.
+ */
+export const marcaDeLoReservado = (reservationId: string, renglon: number) => `reserva:${reservationId}:${renglon}`
+/** De qué reserva nació un renglón (`null` = no nació con una llegada). */
+export const reservaDeSuMarca = (externalId: string | null) => /^reserva:([^:]+):\d+$/.exec(externalId ?? '')?.[1] ?? null
+
+/** Hasta 20 servicios por reserva (`resolveAppointmentWindow`) y dos renglones por servicio: lo pagado con paquete y lo demás. */
+const RENGLONES_DE_UNA_LLEGADA = 40
+/** Filtro de `Order`: trae algo que nació con la llegada de esa reserva, esté en la cuenta que esté. */
+export const whereTraeLoReservado = (reservationId: string) => ({
+  items: { some: { externalId: { in: Array.from({ length: RENGLONES_DE_UNA_LLEGADA }, (_, i) => marcaDeLoReservado(reservationId, i)) } } },
+})
+/** Filtro de `Order`: la cuenta que abrió la llegada de esa reserva. El folio, para las que se abrieron antes de la marca. */
+export const whereCuentaDeLaLlegada = (reservationId: string) => ({
+  reservationId,
+  OR: [{ orderNumber: { startsWith: FOLIO_DE_LA_LLEGADA } }, whereTraeLoReservado(reservationId)],
+})
+
 export const MENSAJE_LA_RESERVA_TRAE_ANTICIPO =
   'Esta reservación ya trae un anticipo pagado en línea. Marca su llegada («Llegó») y cobra su cuenta: ahí ya viene descontado.'
 export const RESERVATION_PREPAYMENT_NEEDS_CHECK_IN = 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN'

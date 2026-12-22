@@ -5,15 +5,16 @@ import { turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
 import { cajaDeLaPeticion } from '@/services/shared/cajaDelAparato'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { creditosDeLaReserva, NOTA_PAGADA_CON_PAQUETE, productIdsDeLaReserva, tramosPorCreditos } from './loYaPagadoDeLaReserva'
-import { reservaTraeAnticipoPorAplicar, whereCuentaNoAnuladaPorElDeshacer } from './reservationPrepaymentPredicates'
+import {
+  FOLIO_DE_LA_LLEGADA,
+  marcaDeLoReservado,
+  reservaTraeAnticipoPorAplicar,
+  whereCuentaNoAnuladaPorElDeshacer,
+} from './reservationPrepaymentPredicates'
 import { resolveReservationPrepaymentTenderInTx } from './reservationPrepaymentTender'
 
 /** Statuses that do NOT count as "the reservation already has an order". Mirrors the partial unique index. */
 export const ALIVE_ORDER_EXCLUDED_STATUSES: OrderStatus[] = ['CANCELLED', 'DELETED']
-
-/** hz:nube0000:na59c6c6: así empieza el folio de la cuenta que abre la llegada, y sólo el de ésa (`createOrderFromReservation`): una venta
- *  de la caja ligada a la cita lleva el suyo. «Deshacer llegada» sólo cancela la que ella abrió. */
-export const FOLIO_DE_LA_LLEGADA = 'RES-'
 
 interface CreateOrderFromReservationInput {
   reservationId: string
@@ -419,12 +420,8 @@ export async function createOrderFromReservation(
   // Con el cliente de la transacción; opcional, sin turno abierto el check-in ocurre igual.
   const currentShift = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDeLaPeticion(tx, venueId))
 
-  // hz:nube0000:na59c6c6: la cuenta y sus renglones nacen con la MISMA hora, que nada agregado después tiene: así se sabe cuáles son los de
-  // la reserva (`traeSoloLoReservado`).
-  const createdAt = new Date()
   const created = await tx.order.create({
     data: {
-      createdAt,
       venueId,
       shiftId: currentShift?.id ?? null,
       orderNumber,
@@ -455,8 +452,8 @@ export async function createOrderFromReservation(
     const line = lines[i]
     const item = await tx.orderItem.create({
       data: {
-        createdAt,
         orderId: created.id,
+        externalId: marcaDeLoReservado(reservationId, i),
         productId: line.productId,
         productName: line.productName,
         productSku: line.productSku,
