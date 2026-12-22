@@ -5,7 +5,7 @@
  * aunque el servidor hubiera concedido días de gracia (D6), y una gracia vencida sobre un plan pagado seguía dando acceso
  * hasta que llegara el 4.º intento de Stripe.
  */
-import { daAcceso, ventanaDeAccesoWhere } from '@/services/access/ventanaDeAcceso'
+import { daAcceso, fechaDeCancelacion, ventanaDeAccesoWhere } from '@/services/access/ventanaDeAcceso'
 
 const AHORA = new Date('2026-11-20T12:00:00Z')
 const antes = new Date('2026-11-19T12:00:00Z')
@@ -85,5 +85,17 @@ describe('ventanaDeAccesoWhere — el mismo resultado que daAcceso, fila por fil
             const f = fila({ active, suspendedAt, endDate, gracePeriodEndsAt })
             expect([JSON.stringify(f), cumple(where, f)]).toEqual([JSON.stringify(f), daAcceso(f, AHORA)])
           }
+  })
+})
+
+describe('fechaDeCancelacion: 7 días después de la gracia y nunca antes de 7 días suspendido', () => {
+  const d = (dia: number) => new Date(Date.UTC(2026, 11, dia))
+  it.each([
+    ['suspendida al vencer la gracia', d(8), d(8), d(15)],
+    ['suspendida semanas después, en un 4.º intento tardío', d(8), d(23), d(30)],
+    ['suspendida con días de gracia por delante', d(12), d(8), d(19)],
+    ['sin gracia registrada', null, d(8), d(15)],
+  ])('%s', (_caso, gracia, suspendida, esperada) => {
+    expect(fechaDeCancelacion(gracia, suspendida)).toEqual(esperada)
   })
 })

@@ -1,0 +1,109 @@
+{
+  "pagina": "windows/ayuda/ajustes-de-este-aparato",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d",
+  "version": "2.25.80",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 57,
+      "cita": "label = \"Más\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 834,
+      "cita": "label = \"Ajustes\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDeAjustes.kt",
+      "linea": 20,
+      "cita": "ESTE_APARATO(\"Este aparato\"),"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDeAjustes.kt",
+      "linea": 18,
+      "cita": "HARDWARE(GrupoDelPanel.OPERACION.titulo),"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 280,
+      "cita": "titulo = \"Aspecto\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/domain/PreferenciasDelAparato.kt",
+      "linea": 17,
+      "cita": "SISTEMA(\"Como el sistema\"), CLARO(\"Claro\"), OSCURO(\"Oscuro\")"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 290,
+      "cita": "titulo = \"Lado del carrito\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/LadoDelCarrito.kt",
+      "linea": 23,
+      "cita": "carritoALaIzquierda) LayoutDirection.Rtl else LayoutDirection.Ltr"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 300,
+      "cita": "titulo = \"Sonidos\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/PaginasDelAparato.kt",
+      "linea": 36,
+      "cita": "const val SONAR = \"Sonar si no se cobra la tarjeta\""
+    },
+    {
+      "paso": 2,
+      "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/payment/presentation/SonidoDeNoCobro.kt",
+      "linea": 19,
+      "cita": "Ringtone.deWindows(\"Windows Critical Stop.wav\")"
+    },
+    {
+      "paso": 2,
+      "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/AvisoDeFallaDeGuardado.kt",
+      "linea": 39,
+      "cita": "text = \"Archivo: ${falla.archivo}"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 316,
+      "cita": ".takeIf { !ctx.esEscritorio }, // la PC no tiene cámara"
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "Escritorio de Windows del Alien",
+    "version": "2.25.79-escritorio, compilado en el Alien desde 55278caea (rama feat/ajustes-rapidos-aparato), contra el SERVIDOR local del 3000",
+    "apkSha256": "7c88215a965e34ab40b8747b9ca7b34b50bc8210fbab2152b617ba2a21beb2c6",
+    "fecha": "2026-12-14",
+    "fotos": [
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato/68-windows-a-este-aparato.png",
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato/69-windows-a-carrito-izquierda.png",
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato/70-windows-a-reabierto-claro-e-izquierda.png",
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato/56-windows-hardware-sonidos.png"
+    ],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

@@ -1,8 +1,8 @@
 {
   "pagina": "windows/caja/registrar-ingreso-de-efectivo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb",
-  "version": "2.25.41-escritorio",
+  "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace",
+  "version": "rama fix/hzda5edf63-d1-entrada-no-registrada en 1a387141, al día con develop (sale en 2.25.81 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -13,49 +13,49 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 699,
+      "linea": 768,
       "cita": "label = \"Caja\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1005,
+      "linea": 1085,
       "cita": "val isTablet = maxWidth >= 600.dp"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
-      "linea": 31,
-      "cita": "CURRENT(\"Turno en curso\"),"
+      "linea": 76,
+      "cita": "CURRENT(\"Caja actual\"),"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1007,
-      "cita": "text = \"Ingreso\","
+      "linea": 1077,
+      "cita": "text = \"Entrada\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PayInOutSheet.kt",
-      "linea": 42,
-      "cita": "\"Registrar ingreso\""
+      "linea": 52,
+      "cita": "\"Registrar entrada de efectivo\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PayInOutSheet.kt",
-      "linea": 88,
+      "linea": 105,
       "cita": "Text(\"Monto ($)\")"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PayInOutSheet.kt",
-      "linea": 100,
+      "linea": 119,
       "cita": "\"Nota (opcional)\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PayInOutSheet.kt",
-      "linea": 126,
+      "linea": 157,
       "cita": "\"Confirmar\""
     }
   ],
@@ -64,6 +64,21 @@
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
       "linea": 3295
+    },
+    {
+      "permiso": "cash-drawer:pos-section",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 423
+    },
+    {
+      "permiso": "payments:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 423
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 423
     }
   ],
   "plan": [],
@@ -74,51 +89,71 @@
       "linea": 46
     },
     {
-      "afirmacion": "El ingreso se guarda en Room y en la cola del cajón antes de la red",
+      "afirmacion": "La entrada se guarda en la cola del cajón y en Room antes de la red",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 1910
+      "linea": 2871
     },
     {
       "afirmacion": "Sólo se quita de la cola cuando el servidor lo confirma",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 1913
+      "linea": 2819
     },
     {
       "afirmacion": "Al volver la red, el sincronizador manda primero la cola del cajón",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt",
-      "linea": 424
+      "linea": 594
     },
     {
       "afirmacion": "El sincronizador empieza por el cajón (sincronizarCajonPrimero)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt",
-      "linea": 643
+      "linea": 913
+    },
+    {
+      "afirmacion": "Sale en Movimientos sin esperar al servidor",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
+      "linea": 560
+    },
+    {
+      "afirmacion": "Aviso «No se pudo guardar la entrada en el aparato»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
+      "linea": 2870
+    },
+    {
+      "afirmacion": "Aviso «La entrada quedó guardada para subir…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
+      "linea": 2880
+    },
+    {
+      "afirmacion": "Aviso «No se registró la entrada: no hay una caja abierta»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
+      "linea": 2792
     }
   ],
   "rutas": [
     {
       "ruta": "WINDOWS: la ventana abre maximizada",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/Main.kt",
-      "linea": 98
+      "linea": 127
     },
     {
       "ruta": "WINDOWS: el tamaño de la ventana decide el diseño (WindowSizeClass del ancho real)",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/AppEscritorio.kt",
-      "linea": 49
+      "linea": 87
     },
     {
       "ruta": "Antes: «Caja» sale en Más con canManageCashDrawer",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 695
+      "linea": 764
     },
     {
-      "ruta": "Antes: canManageCashDrawer = cajero, gerente, administrador, dueño (y superadmin)",
+      "ruta": "«Caja» y «Cierre del día» en Más: puedeOperarCajon = casilla cash-drawer:pos-section con ver y procesar pagos (sin lista guardada con secciones, por puesto: cajero, gerente, administrador, dueño)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 329
+      "linea": 423
     },
     {
       "ruta": "Antes: «Ingreso» sólo con la caja abierta (OpenDrawerContent)",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 793
+      "linea": 840
     }
   ],
   "aparato": {

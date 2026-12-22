@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express'
 import AppError from '@/errors/AppError'
+import { getUserAccess, hasPermission } from '@/services/access/access.service'
 import * as transferService from '@/services/dashboard/interVenueTransfer.service'
 
 function staffId(req: Request): string {
@@ -27,6 +28,41 @@ export async function getTransfer(req: Request, res: Response, next: NextFunctio
   try {
     const data = await transferService.getInterVenueTransfer(req.params.venueId, req.params.transferId)
     res.json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function getRemission(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { number, pdf } = await transferService.getTransferRemission(req.params.venueId, req.params.transferId)
+    res.setHeader('Content-Type', 'application/pdf')
+    res.setHeader('Content-Disposition', `attachment; filename="remision-${number}.pdf"`)
+    res.send(pdf)
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function listDestinationAreas(req: Request, res: Response, next: NextFunction) {
+  try {
+    const destino = String(req.query.destinationVenueId)
+    // El permiso de la ruta es de la sucursal que pregunta; las áreas de la tienda piden poder ver los traslados de la tienda.
+    const veLaTienda = await getUserAccess(staffId(req), destino).then(
+      acceso => hasPermission(acceso, 'inventory-transfers:read'),
+      () => false,
+    )
+    const data = await transferService.listTransferDestinationAreas(req.params.venueId, destino, veLaTienda)
+    res.json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function suppliedByArea(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { from, to } = req.query as { from?: string; to?: string }
+    res.json({ success: true, data: await transferService.getSuppliedByArea(req.params.venueId, { from, to }) })
   } catch (error) {
     next(error)
   }

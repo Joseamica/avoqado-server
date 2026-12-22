@@ -1,6 +1,7 @@
 // La reserva global congela el periodo completo; sólo su entrada llega al PAC.
 import { textoDeTimbreEnDuda, timbreEnDuda } from './timbreEnDuda'
 import { WHERE_PAYMENT_IS_EXCHANGE_CREDIT, WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT } from '../exchanges/exchangeMarks'
+import { isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import { CsdStatus, Prisma } from '@prisma/client'
 import type { GlobalPeriodicity } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
@@ -50,7 +51,7 @@ import {
   MX_TZ,
 } from './globalPeriod'
 import { validateBeforeStamp } from './cfdiValidation'
-import { formaGanadoraDeCobros } from './formaDePagoGanadora'
+import { type CobroConForma, formaGanadoraDeCobros, SELECT_CLAVE_SAT } from './formaDePagoGanadora'
 import { WHERE_COBRO_ES_SALDO_DE_REGALO } from '../giftCards/giftCardMarks'
 import type { CfdiItemInput, GlobalInvoiceParams } from './providers/fiscal-provider.interface'
 import { bloquearOrdenesParaFacturar } from './admisionIva'
@@ -74,7 +75,7 @@ import {
   MOTIVOS_DE_IVA,
   TEXTO_EXCLUSION_GLOBAL,
   TEXTO_FORMA_DE_PAGO_SIN_CATALOGO,
-  TRATAMIENTOS_GLOBAL,
+  esTratamientoGlobal,
   type ConceptoReal,
   type ExcluidasPorMotivo,
   type FormaDelMezclado,
@@ -84,6 +85,7 @@ import {
   type PorTratamientoGlobal,
   type TratamientoGlobal,
 } from './globalPorTratamiento'
+import { clavesDelPaquete } from './assembleSaleInput'
 import { clasificarOrden, hayBloqueados, resolverTratamiento } from './ivaDeRenglon'
 import { leerReparto, MOTIVO_SIN_REPARTO_IVA_MEZCLADO } from '../shared/repartoDescuento'
 import type { IvaTratamiento } from './ivaTratamiento'
@@ -315,7 +317,6 @@ export function leerGlobal(cfdi: any, modo: ModoDeLectura = 'PARA_ENVIAR'): Entr
 const REVISION_DE_SOPORTE = 'La entrada fiscal de esta factura requiere revisión de soporte.'
 const esCentavos = (v: unknown): v is number => Number.isSafeInteger(v) && Number(v) >= 0
 const esObjeto = (v: unknown): v is Record<string, any> => v !== null && typeof v === 'object' && !Array.isArray(v)
-const esTratamientoGlobal = (t: unknown): t is TratamientoGlobal => TRATAMIENTOS_GLOBAL.includes(t as TratamientoGlobal)
 /** Lo cobrado de cada tratamiento de la global: la suma de lo de sus tickets (Codex C1-35: cada tasa se cuadra contra lo suyo). */
 function cobradoPorTasaDe(ordenes: Array<Pick<OrdenGlobalV2, 'porTratamiento'>>): PorTratamientoGlobal {
   const m: PorTratamientoGlobal = {}
@@ -367,7 +368,9 @@ export function realValido(r: unknown): boolean {
     r.cantidad > 0 &&
     esCentavos(r.descuentoCents) &&
     typeof r.ivaIncluido === 'boolean' &&
-    esTratamientoGlobal(r.tratamiento)
+    esTratamientoGlobal(r.tratamiento) &&
+    (r.satProductKey === undefined || typeof r.satProductKey === 'string') &&
+    (r.satUnitKey === undefined || typeof r.satUnitKey === 'string')
   )
 }
 
@@ -2430,7 +2433,7 @@ export function dondePertenece(
   const compatible = deConfig(configQueEntraALaGlobal(emisor.id))
   const ajeno = deConfig({ fiscalEmisorId: { not: emisor.id } })
   const incompatible: Prisma.PaymentWhereInput = { AND: [conComercio, { NOT: compatible }] }
-  const efectivo = porOrigen({ method: 'CASH' })
+  const efectivo = porOrigen({ OR: [{ method: 'CASH' }, { tenderCountsAsCash: true }] })
   const conEfectivo = emisor.invoiceCashSales ? NUNCA : algun(efectivo)
   const sinEfectivo = emisor.invoiceCashSales ? {} : ninguno(efectivo)
   // Ajuste del founder (7-oct): lo cobrado SÓLO fuera de la terminal (ningún cobro con comercio), con un solo RFC, se revisa como efectivo o
@@ -2532,15 +2535,34 @@ export const ORDER_SELECT = {
   total: true,
   discountAmount: true,
   serviceChargeAmount: true,
+  // hz:9509ef76:D1: los cargos del comercio de un pedido de una app de reparto, como la individual (`reconstruirConceptos`).
+  deliveryFeeAmount: true,
   // C1: el contrato decide si un ticket con IVA mezclado entra (IVA incluido) o sale con su motivo.
   contratoDePrecio: true,
+  // hz:e1c9f36f:D1: cómo se guardó el precio de los extras (`reconstruirConceptos`), como la individual.
+  reservationId: true,
+  originSystem: true,
   // B3a: las filas de descuento con su reparto, como la individual (una página y una de más; ver filasDeDescuentoCompletas).
   orderDiscounts: DESCUENTOS_PARA_CONCEPTOS,
   payments: {
     where: { status: 'COMPLETED' as const, ...COBRO_ELEGIBLE },
     orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
     // C1: `id`/`createdAt` (plan T6). Ronda 1: `tenderTypeId` dice si la forma SAT de un cobro se puede corregir en Tipos de pago (I2).
-    select: { id: true, createdAt: true, method: true, tenderSatFormaPago: true, tenderTypeId: true, amount: true, type: true },
+    // hz:fa9494ad:D14: `systemKind` dice si un cobro es «Pagado en línea» (`ticketParaGlobal` lo deja fuera). hz:e1c9f36f:D4: con
+    // `SELECT_CLAVE_SAT` se lee la forma de hoy del tipo de pago, para el cobro que nació sin ella (`formaDeclarada`).
+    select: {
+      id: true,
+      createdAt: true,
+      method: true,
+      processor: true,
+      tenderSatFormaPago: true,
+      tenderTypeId: true,
+      amount: true,
+      type: true,
+      tenderCountsAsCash: true,
+      tenderType: { select: { systemKind: true, ...SELECT_CLAVE_SAT } },
+      formaPagoComprobada: true, // hz:9509ef76:D2: la forma que el dueño comprobó (`formaDeclarada`)
+    },
   },
   items: {
     orderBy: { id: 'asc' as const },
@@ -2559,6 +2581,8 @@ export const ORDER_SELECT = {
       isCortesia: true,
       // Tarjetas de regalo (1a): una cuenta de VENTA de tarjetas sale entera con su motivo (`ticketParaGlobal`).
       giftCardId: true,
+      // Paquete en el folio: sus claves SAT van en el detalle del ticket (`conceptosReales`); el XML sigue con las genéricas.
+      creditPackSnapshot: true,
       modifiers: { select: { name: true, price: true, quantity: true } },
       // Ronda 1 (I1): `name`, como la individual: un renglón sin `productName` toma el nombre del producto (`examinarRenglon`), no «Producto».
       product: {
@@ -2949,7 +2973,7 @@ export function filtrosDeExclusion(): Prisma.OrderWhereInput[] {
 }
 
 /** Fila de orden tal como la carga `loadGlobalCandidates` (PURA para poder probarla sin Prisma). */
-export interface GlobalCandidateOrder {
+export interface GlobalCandidateOrder extends Pick<OrdenParaConceptos, 'reservationId' | 'originSystem'> {
   id: string
   orderNumber: string | null
   subtotal: any
@@ -2957,6 +2981,8 @@ export interface GlobalCandidateOrder {
   total: any
   discountAmount?: any
   serviceChargeAmount?: any
+  /** hz:9509ef76:D1: cargos del comercio de un pedido de una app de reparto (`reconstruirConceptos`). */
+  deliveryFeeAmount?: any
   /** C1: el contrato con que se cobró (IVA incluido / aparte / sin constancia). Opcional sólo para las pruebas de antes de C1. */
   contratoDePrecio?: string | null
   /** B3a: filas `OrderDiscount` con su reparto (B2). Ausente = ninguna. */
@@ -2966,10 +2992,14 @@ export interface GlobalCandidateOrder {
     id?: string
     createdAt?: Date | string | null
     method: any
+    processor?: string | null
     tenderSatFormaPago: string | null
     tenderTypeId?: string | null
     amount?: any
     type?: string | null
+    tenderCountsAsCash?: boolean | null
+    /** hz:fa9494ad:D14: el medio de sistema del cobro. Ausente = ninguno. Lo demás dice la forma del SAT de hoy (`claveSatDelTipo`). */
+    tenderType?: ({ systemKind: string | null } & NonNullable<CobroConForma['tenderType']>) | null
   }>
   items: Array<{
     id?: string
@@ -2987,6 +3017,8 @@ export interface GlobalCandidateOrder {
     isCortesia?: boolean | null
     /** Tarjetas de regalo (1a): el sobre que vende este renglón. Ausente = renglón de mercancía. */
     giftCardId?: string | null
+    /** Paquete en el folio (hz:433063d4:D18): la foto de lo vendido. Ausente o nula = no es un paquete. */
+    creditPackSnapshot?: unknown
     modifiers?: Array<{ name?: string | null; price: any; quantity?: number }> | null
     product: { name?: string | null; taxRate: any; objetoImp: string | null; ivaTratamiento?: IvaTratamiento | null } | null
   }>
@@ -3145,6 +3177,7 @@ function conceptosRealesDelTicket(
     descuentoCents: aCentavos(c.discountAmount),
     ivaIncluido,
     tratamiento: renglon(c).tratamiento,
+    ...clavesDelPaquete(c),
   }))
   // C1-30/C1-35: barrera y lo cobrado de cada tasa. C1-39/C1-43 (v7): con las filas D16 del ticket, por tasa.
   const cuadre = cuadrarPorTasa(reales.map(conceptoDeReal), paidCents, {
@@ -3187,6 +3220,13 @@ export function ticketParaGlobal(o: GlobalCandidateOrder): TicketGlobal {
   // B3 r1 (fix 3): `some` (falla cerrada): una cuenta mezclada (A5 no la deja nacer) sale entera, sin un concepto objeto 01 de tarjeta.
   if (o.items.some(it => !!it.giftCardId)) return fuera('TARJETA_DE_REGALO')
   const pagos = o.payments.filter(p => esCobroElegible(p))
+  // hz:fa9494ad:D14 (#11): el anticipo en línea todavía no tiene tratamiento fiscal; la cuenta sale entera (si no, una mixta entraría
+  // con todo lo cobrado, anticipo incluido).
+  if (pagos.some(p => isReservationPrepaymentTenderKind(p.tenderType?.systemKind)))
+    return fuera(
+      'OTRO',
+      'Se pagó, toda o en parte, con el anticipo de una reservación en línea («Pagado en línea»), y todavía no entra a la factura global.',
+    )
   if (!pagos.length) return fuera('SIN_PAGAR')
   const paidCents = pagos.reduce((s, p) => s + aCentavos(p.amount), 0)
   if (paidCents <= 0) return fuera('SIN_IMPORTE')

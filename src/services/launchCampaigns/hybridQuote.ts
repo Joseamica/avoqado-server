@@ -64,7 +64,7 @@ export function sueltaYaIncluida(lines: LineaQueTrae[], yaTiene: readonly string
   return null
 }
 
-const esLineaDePlan = (line: LineaQueTrae) => Boolean(line.planTier || line.planId)
+export const esLineaDePlan = (line: LineaQueTrae) => Boolean(line.planTier || line.planId)
 
 /** Provider-free: callers supply published terms and server-observed coverage, never browser prices. */
 export function buildHybridQuote(input: {
@@ -140,6 +140,8 @@ export function buildHybridQuote(input: {
     throw new BadRequestError(
       `El paquete se reemplaza completo. Conserva estas funciones en otra oferta o confirma que las dejas: ${missing.map(featureName).join(', ')}.`,
       'HYBRID_PARTIAL_ABSORPTION',
+      // Planes libres B2-S2 (Codex d3 plan r1 #11): los códigos, para que «Tu plan» confirme «Dejarás: …» y recotice con ellos.
+      { featureCodes: [...missing].sort() },
     )
   return {
     schemaVersion: 1 as const,

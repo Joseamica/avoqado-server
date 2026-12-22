@@ -9,6 +9,9 @@ import {
 import { accionYaCumplida, initialPreparation } from '@/services/kds/kitchenPreparation'
 
 jest.mock('@/services/access/basePlan.service', () => ({ venueHasFeatureAccess: jest.fn() }))
+// Planes libres B2-S2 (Codex b3 r2 #3): el texto del candado nombra el plan que trae la función (por defecto, «Pro» como hoy).
+const mockFrase = jest.fn(async (_code: string, _venueId: string | undefined, f: { conPlan: (p: string) => string }) => f.conPlan('Pro'))
+jest.mock('@/mcp/planGate', () => ({ fraseDelCandado: (...a: unknown[]) => (mockFrase as any)(...a) }))
 const line = {
   id: 'line-a',
   kdsOrderId: 'ticket-a',
@@ -121,6 +124,20 @@ describe('persisted kitchen preparation', () => {
       ),
     ).rejects.toMatchObject({ statusCode: 403, code: 'FEATURE_ACCESS_REQUIRED' })
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
+  })
+  it('Codex b3 r2 #3: sin la pantalla de cocina, el 403 nombra el plan que la trae', async () => {
+    ;(venueHasFeatureAccess as jest.Mock).mockResolvedValue(false)
+    mockFrase.mockImplementationOnce(async (_c, _v, f) => f.conPlan('Básico'))
+    const pide = {
+      action: 'START' as const,
+      items: [{ externalId: 'sync:round-a:0', sourceKey: 'round:round-a:station-a', expectedRevision: 0, quantity: 1 }],
+    }
+    await expect(applyKitchenPreparation('venue-a', '', pide as any, 'staff-a', 'intent-a')).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'FEATURE_ACCESS_REQUIRED',
+      message: 'El seguimiento de preparación requiere Básico y Pantalla de cocina.',
+    })
+    expect(mockFrase).toHaveBeenLastCalledWith('KITCHEN_DISPLAY', 'venue-a', expect.any(Object))
   })
   it('advertises independent replay explicitly while retaining the Pro capability gate', async () => {
     await expect(preparationCapabilities('venue-a')).resolves.toMatchObject({

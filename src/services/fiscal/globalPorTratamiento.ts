@@ -27,13 +27,16 @@ import type { IvaTratamiento } from './ivaTratamiento'
 
 export type TratamientoGlobal = 'IVA_16' | 'IVA_0' | 'EXENTO' | 'NO_OBJETO'
 export const TRATAMIENTOS_GLOBAL: readonly TratamientoGlobal[] = ['IVA_16', 'IVA_0', 'EXENTO', 'NO_OBJETO']
+/** ¿La factura global admite este IVA? (sin bloqueados ni el 8 %). Lo usan la global y la tienda en línea (paquete en el folio). */
+export const esTratamientoGlobal = (t: unknown): t is TratamientoGlobal => TRATAMIENTOS_GLOBAL.includes(t as TratamientoGlobal)
 /** Lo cobrado (con IVA) por tratamiento, en centavos. */
 export type PorTratamientoGlobal = Partial<Record<TratamientoGlobal, number>>
 
 /**
  * C1 → C3: un concepto REAL del ticket (el de la factura individual, B3a), congelado al capturar la global, ya cuadrado con lo cobrado
  * del ticket. C3 factura aparte con esto: productos, cantidades, precios y descuentos que se cobraron. Las claves SAT se resuelven al
- * facturar (son clasificación del catálogo, no dinero).
+ * facturar (son clasificación del catálogo, no dinero). Las de un paquete se anotan aquí sólo como registro: ni el XML de la global las
+ * usa (va con `01010101`/`ACT`) ni la factura aparte, que las vuelve a leer de la foto de su renglón (`clavesDelPaquete`).
  */
 export interface ConceptoReal {
   orderItemId: string | null
@@ -45,6 +48,9 @@ export interface ConceptoReal {
   descuentoCents: number
   ivaIncluido: boolean
   tratamiento: IvaTratamiento
+  /** Sólo en el renglón de un paquete (hz:433063d4:D18, `clavesDelPaquete`); ausentes en todo lo demás. */
+  satProductKey?: string
+  satUnitKey?: string
 }
 
 /** La foto de UN ticket dentro de la entrada v2 de la global. */
@@ -437,7 +443,14 @@ export type Pertenencia = 'CANDIDATA' | 'AJENA' | 'EFECTIVO' | 'COMERCIO_FUERA' 
 /** La configuración fiscal del comercio de un cobro (`MerchantFiscalConfig`). */
 export type ConfigFiscal = { fiscalEmisorId: string; facturacionEnabled: boolean; includeInGlobal: boolean }
 
-type CobroParaPertenencia = { method: string; conComercio: boolean; config: ConfigFiscal | null; saldoDeRegalo?: boolean }
+/** `alCajon` = `Payment.tenderCountsAsCash`: un tipo de pago propio que entra al cajón llega con método OTHER y también es efectivo. */
+type CobroParaPertenencia = {
+  method: string
+  alCajon?: boolean | null
+  conComercio: boolean
+  config: ConfigFiscal | null
+  saldoDeRegalo?: boolean
+}
 /**
  * C1 (Codex C1-8): de quién es una venta y si entra a la global de este emisor. La MISMA regla que `dondePertenece` (SQL).
  * Precondición: `pagos` son SÓLO los cobros elegibles (`COBRO` de `cfdiGlobal.service.ts`: completados, tipo `REGULAR`/`FAST`/nulo; nunca `TEST` ni reembolsos).
@@ -459,7 +472,7 @@ export function pertenenciaAlEmisor(
       : p,
   )
   const conComercio = pagos.filter(p => p.conComercio)
-  const efectivoFuera = !emisor.invoiceCashSales && pagos.some(p => p.method === 'CASH')
+  const efectivoFuera = !emisor.invoiceCashSales && pagos.some(p => p.method === 'CASH' || p.alCajon)
   // Sin cobros con comercio (efectivo, transferencia, vales, tipos propios): con varios RFC, nadie sabe de quién es. Con uno solo es de él
   // (P3), pero 🔴 ajuste del founder (7-oct): la configuración del dueño manda; sólo entra a su global si pidió esas ventas
   // (`includeOffTerminalSalesInGlobal`, apagado de fábrica), y el efectivo además con «Facturar efectivo».
@@ -526,7 +539,7 @@ export const TEXTO_EXCLUSION_GLOBAL: Readonly<Record<MotivoExclusionGlobal, stri
     'Se cobró fuera de la terminal y tu configuración no incluye esas ventas en la factura global. Puedes activarlo en Facturación → tu RFC.',
   SIN_PAGAR: 'No tiene cobros que cuenten como venta (sólo pruebas, ajustes o devoluciones, o ninguno): no hay nada que facturar.',
   FORMA_DE_PAGO_SIN_DEFINIR:
-    'La mayor parte de esta venta se cobró con un tipo de pago sin forma del SAT: asígnala en Configuración → Tipos de pago para las próximas ventas; para ésta, escríbenos a soporte.',
+    'La mayor parte de esta venta se cobró con una forma de pago que todavía no tiene su clave del SAT: elígela en Configuración › Formas de pago y la venta entrará a la factura global de su periodo; si esa global ya se emitió, emite una global complementaria del periodo.',
   PRODUCTO_POR_REVISAR:
     'Tiene un producto con el IVA por revisar (objeto de impuesto 03 o 04); corrígelo en el catálogo y la venta entrará a la siguiente factura global.',
   DESCUENTO_SIN_REPARTO:
@@ -538,7 +551,7 @@ export const TEXTO_EXCLUSION_GLOBAL: Readonly<Record<MotivoExclusionGlobal, stri
   OCHO_SIN_REGLA:
     'Lleva productos al 8 % (frontera) y todavía no está comprobado cómo redondea el SAT esa tasa, así que no se puede asegurar que la factura dé exactamente lo cobrado. Factúrala con tu contador.',
   CARGO_POR_SERVICIO: 'La cuenta lleva cargo por servicio; la facturación de cargos por servicio llega en una versión siguiente.',
-  SIN_IMPORTE: 'No tiene importe que facturar: todos sus artículos son cortesía o tienen descuento completo, o se cobró $0.',
+  SIN_IMPORTE: 'No tiene importe que facturar: todos sus productos son cortesía o tienen descuento completo, o se cobró $0.',
   NO_CUADRA:
     'Lo cobrado no coincide con sus productos, o no hay forma de que la factura dé exactamente lo cobrado con el redondeo del SAT. No se declara con centavos inventados; revísala o repórtala a soporte.',
   // T11: ahora tiene camino (la complementaria del periodo, que pide una persona).
@@ -556,7 +569,7 @@ export const TEXTO_EXCLUSION_GLOBAL: Readonly<Record<MotivoExclusionGlobal, stri
 
 /**
  * Ronda 1 (I2): el texto de `FORMA_DE_PAGO_SIN_DEFINIR` cuando la parte sin forma SAT NO es un tipo de pago propio (monedero, cripto, un `OTHER`
- * sin tipo del catálogo): esos no aparecen en Configuración → Tipos de pago, así que mandar ahí sería un callejón sin salida.
+ * sin tipo del catálogo): esos no aparecen en Configuración › Formas de pago, así que mandar ahí sería un callejón sin salida.
  */
 export const TEXTO_FORMA_DE_PAGO_SIN_CATALOGO =
   'Este tipo de cobro no tiene una forma de pago del SAT, así que no puede ir en la factura global. Escríbenos a soporte para facturarla.'

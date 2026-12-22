@@ -48,7 +48,7 @@ it('the template of the plan, exactly, and it passes the check', () => {
   expect(rendered.text).toBe(
     [
       'Ventas de hoy, jue 12-nov, en Flautas Coyoacán (corte 14:32):',
-      'Ventas brutas $12,900.00 · Descuentos −$200.00 · Devoluciones −$354.40',
+      'Ventas brutas $12,900.00 · Descuentos −$200.00 · Reembolsos −$354.40',
       '*Ventas netas $12,345.60*',
       'Propinas (aparte) $1,020.00 · 58 transacciones',
       'Es lo mismo que Reportes › Resumen de ventas.',
@@ -60,7 +60,7 @@ it('the template of the plan, exactly, and it passes the check', () => {
 it('«1 transacción» in singular, a negative net with its minus, and zero as «$0.00»', () => {
   const rendered = render(summary({ grossSales: 0, discounts: 0, refunds: 150, netSales: -150, tips: 0, transactionCount: 1 }))
   expect(rendered.text.split('\n').slice(1, 4)).toEqual([
-    'Ventas brutas $0.00 · Descuentos $0.00 · Devoluciones −$150.00',
+    'Ventas brutas $0.00 · Descuentos $0.00 · Reembolsos −$150.00',
     '*Ventas netas −$150.00*',
     'Propinas (aparte) $0.00 · 1 transacción',
   ])

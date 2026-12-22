@@ -20,7 +20,7 @@ import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { activarSobresDeCuentaPagadaEnTx } from '@/services/giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '@/services/creditPacks/entregaDelFolio'
 import { applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
 import { debeMarcarCocina } from '@/services/kds/kitchenDisplayStations'
 import { getProvider } from '@/services/payments/provider-registry'
@@ -35,6 +35,7 @@ import {
   avanzarCorteTrasCommit,
   casTransitionInTx,
   expireOnlineOrder,
+  pinYBitacoraEnTx,
   prepMinutes,
   rejectOnlineOrder,
   type AcceptInput,
@@ -53,7 +54,9 @@ type Plan =
   | { do: 'CAPTURE'; charge: OnlineOrderCharge }
 
 const rejectedForPayment = async (i: AcceptInput): Promise<TransitionResult> => {
-  const r = await rejectOnlineOrder({ ...i, reason: OnlineOrderRejectReason.PAYMENT_FAILED })
+  // Permisos 4e-1 (hz:1c2e2347:D7): este rechazo lo decide el cobro, no la persona: el PIN de «aceptar» no se gasta aquí (queda libre).
+  const { autorizacion: _pin, ...sinPin } = i
+  const r = await rejectOnlineOrder({ ...sinPin, reason: OnlineOrderRejectReason.PAYMENT_FAILED })
   return r.outcome === 'OK' ? { outcome: 'STALE', status: OnlineOrderStatus.REJECTED } : r
 }
 
@@ -68,10 +71,11 @@ export async function acceptCardOnlineOrder(i: AcceptInput): Promise<TransitionR
     const row = await tx.onlineOrder.findFirst({
       where: { orderId: i.orderId, venueId: i.venueId },
       select: {
+        id: true,
         status: true,
         acceptDeadlineAt: true,
         charge: true,
-        order: { select: { status: true, total: true, paymentStatus: true, paidAmount: true } },
+        order: { select: { status: true, total: true, paymentStatus: true, paidAmount: true, orderNumber: true } },
       },
     })
     if (!row) return { do: 'ANSWER', result: { outcome: 'NOT_FOUND' } }
@@ -135,6 +139,15 @@ export async function acceptCardOnlineOrder(i: AcceptInput): Promise<TransitionR
         data: { staffAnsweredAt: now },
       })
     }
+    // Permisos 4e-1 (hz:1c2e2347:D7): con el PIN de un gerente, se gasta AQUÍ, en la transacción que pasa el cargo a cobrando (si no sirve,
+    // lanza y el cargo vuelve a quedar apartado). La aceptación se sigue anunciando al terminar la captura, como hoy.
+    await pinYBitacoraEnTx(
+      tx,
+      i,
+      'ONLINE_ORDER_CAPTURE_AUTHORIZED',
+      { onlineOrderId: row.id, orderNumber: row.order.orderNumber },
+      { estimatedMinutes: minutes },
+    )
     return { do: 'CAPTURE', charge }
   }, ORDER_LOCK_WAIT_BUDGET)
 
@@ -345,7 +358,7 @@ export async function finishCapture(
         })
         const posting = await createSalePostingInTx(tx, { venueId, orderId, items: order.items as any, staffId: meta.staffId })
         // R8: como cada vale de una venta saldada (la tienda en línea hoy no vende tarjetas de regalo: no encuentra sobres).
-        await activarSobresDeCuentaPagadaEnTx(tx, { venueId, orderId, staffId: meta.staffId, items: order.items })
+        await alQuedarPagadaEnTx(tx, { venueId, orderId, staffId: meta.staffId, items: order.items })
 
         // La cuenta ya está pagada, así que la aceptación no mira la hora límite: el cobro empezó a tiempo.
         const r = await casTransitionInTx(tx, {

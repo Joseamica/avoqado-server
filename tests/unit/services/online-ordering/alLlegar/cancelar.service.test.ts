@@ -16,10 +16,20 @@ jest.mock('@/services/online-ordering/order.service', () => ({
   lockAdmission: jest.fn(),
 }))
 jest.mock('@/services/online-ordering/transitions.service', () => ({ __esModule: true, cancelOnlineOrderByCustomer: jest.fn() }))
+jest.mock('@/services/mobile/permission-override.mobile.service', () => ({
+  ...jest.requireActual('@/services/mobile/permission-override.mobile.service'),
+  exigirPinDeOperacionEnTx: jest.fn(),
+  pinGastadoEnSuLlave: jest.fn(),
+}))
 
 import { getTrackingByToken, lockAdmission, lockKey } from '@/services/online-ordering/order.service'
 import { cancelOnlineOrderByCustomer } from '@/services/online-ordering/transitions.service'
 import { cancelarDesdeSeguimiento, cancelarGuardado, seguimientoPorToken } from '@/services/online-ordering/alLlegar/cancelar.service'
+import {
+  AutorizacionNoSirveError,
+  exigirPinDeOperacionEnTx,
+  pinGastadoEnSuLlave,
+} from '@/services/mobile/permission-override.mobile.service'
 
 const VENUE = 'cmicancelar0venue00000001'
 const GUARDADO = 'cmicancelar0guard00000001'
@@ -345,6 +355,54 @@ describe('cancelarDesdeSeguimiento (POST /orders/:trackingToken/cancel)', () => 
     ;(cancelOnlineOrderByCustomer as jest.Mock).mockResolvedValue({ outcome: 'NOT_FOUND' })
     prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(null as never)
     expect(await cancelarDesdeSeguimiento(VENUE, TOKEN, AHORA)).toEqual({ hoy: { outcome: 'NOT_FOUND' } })
+    sinEscribir()
+  })
+})
+
+describe('Permisos 4d-2 (hz:a3cf9914:D28): cancelar un guardado con el PIN de un gerente', () => {
+  const a = {
+    token: 'tok',
+    llave: `pedido-guardado:cancelar:${GUARDADO}`,
+    permisos: ['orders:cancel-unpaid'],
+    pidio: 'sv',
+    requerido: true,
+  }
+  const exigir = exigirPinDeOperacionEnTx as jest.Mock
+  const gastado = pinGastadoEnSuLlave as jest.Mock
+  beforeEach(() => {
+    exigir.mockReset().mockResolvedValue('sv-gerente')
+    gastado.mockReset().mockResolvedValue(false)
+    prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado() as any)
+  })
+
+  it('el PIN se gasta en la transacción que cancela y la bitácora dice quién autorizó', async () => {
+    gastado.mockResolvedValue(true) // recién gastado por esta misma petición: no es un reenvío
+    await expect(cancelar({ autorizacion: a })).resolves.toEqual({ outcome: 'CANCELADO' })
+    expect(exigir).toHaveBeenCalledWith(prismaMock, VENUE, a)
+    expect(prismaMock.activityLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'ONLINE_ORDER_CANCELLED_BY_STAFF',
+        data: { folio: FOLIO, por: 'CAJA', autorizadoPor: 'sv-gerente' },
+      }),
+    })
+  })
+
+  it('si el PIN ya no sirve: sale su 403 sin cancelar', async () => {
+    exigir.mockRejectedValue(new AutorizacionNoSirveError('NO_SIRVE'))
+    await expect(cancelar({ autorizacion: a })).rejects.toBeInstanceOf(AutorizacionNoSirveError)
+    expect(prismaMock.onlineOrderGuardado.update).not.toHaveBeenCalled()
+  })
+
+  it('con el permiso propio no se toca el PIN', async () => {
+    await cancelar({ autorizacion: { ...a, requerido: false } })
+    expect(exigir).not.toHaveBeenCalled()
+  })
+
+  it('el reenvío del mismo PIN sobre lo que ese PIN ya canceló: CANCELADO con aplicadoAqui, sin escribir', async () => {
+    prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado({ status: 'CANCELADO', cerradoAt: AHORA }) as any)
+    gastado.mockResolvedValue(true)
+    await expect(cancelar({ autorizacion: a })).resolves.toEqual({ outcome: 'CANCELADO', aplicadoAqui: true })
+    expect(exigir).not.toHaveBeenCalled()
     sinEscribir()
   })
 })

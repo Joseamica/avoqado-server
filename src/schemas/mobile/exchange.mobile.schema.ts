@@ -40,10 +40,10 @@ export const createExchangeSchema = z.object({
               },
               objectOptions,
             ),
-            { required_error: 'Incluye los artículos que se devuelven.', invalid_type_error: 'Debe ser una lista de artículos.' },
+            { required_error: 'Incluye los productos que se devuelven.', invalid_type_error: 'Debe ser una lista de productos.' },
           )
-          .min(1, 'Incluye al menos un artículo que se devuelve.')
-          .max(100, 'Sólo se permiten hasta 100 artículos por cambio.'),
+          .min(1, 'Incluye al menos un producto que se devuelve.')
+          .max(100, 'Sólo se permiten hasta 100 productos por cambio.'),
         taken: z
           .array(
             z.object(
@@ -56,10 +56,10 @@ export const createExchangeSchema = z.object({
               },
               objectOptions,
             ),
-            { required_error: 'Incluye los artículos que se lleva.', invalid_type_error: 'Debe ser una lista de artículos.' },
+            { required_error: 'Incluye los productos que se lleva.', invalid_type_error: 'Debe ser una lista de productos.' },
           )
-          .min(1, 'Incluye al menos un artículo que se lleva.')
-          .max(100, 'Sólo se permiten hasta 100 artículos por cambio.'),
+          .min(1, 'Incluye al menos un producto que se lleva.')
+          .max(100, 'Sólo se permiten hasta 100 productos por cambio.'),
         staffId: id,
         deviceId: textSchema.min(1, 'El aparato es requerido.').max(128, 'El identificador del aparato no puede exceder 128 caracteres.'),
         createdAtLocal: dateTimeSchema,
@@ -80,7 +80,7 @@ export const createExchangeSchema = z.object({
               .max(128, 'El identificador de la terminal no puede exceder 128 caracteres.')
               .nullish(),
             tenderTypeId: id.nullish(),
-            tenderRevision: integerSchema.nonnegative('La versión del tipo de pago no puede ser negativa.').nullish(),
+            tenderRevision: integerSchema.nonnegative('La versión de la forma de pago no puede ser negativa.').nullish(),
             cashFromNonCash: booleanSchema.optional(),
             // Saldo a favor (spec 2026-10-30 §5.4): a quién se le abona. Si falta con STORE_CREDIT, el servicio responde
             // STORE_CREDIT_CUSTOMER_REQUIRED (las apps toman el prefijo como rechazo definitivo).
@@ -98,7 +98,7 @@ export const createExchangeSchema = z.object({
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
             path: ['returned', index, 'orderItemId'],
-            message: 'Un artículo está repetido en la devolución; junta su cantidad en un solo renglón.',
+            message: 'Un producto está repetido en la devolución; junta su cantidad en un solo renglón.',
             params: { code: 'EXCHANGE_DUPLICATE_LINE' },
           })
         }
@@ -130,7 +130,7 @@ export const createExchangeSchema = z.object({
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['settlement'],
-          message: 'El tipo de pago personalizado requiere su identificador y versión, y sólo se usa con TENDER.',
+          message: 'La forma de pago personalizada requiere su identificador y versión, y sólo se usa con TENDER.',
         })
       }
       if (customerId != null && method !== 'STORE_CREDIT') {
@@ -144,7 +144,7 @@ export const createExchangeSchema = z.object({
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['settlement', 'cashFromNonCash'],
-          message: 'Devolver efectivo de otro medio sólo se permite en una devolución en efectivo.',
+          message: 'Devolver efectivo de otro medio sólo se permite en un reembolso en efectivo.',
         })
       }
     }),

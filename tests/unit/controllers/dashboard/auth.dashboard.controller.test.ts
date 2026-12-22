@@ -141,7 +141,7 @@ describe('Dashboard Auth Controller', () => {
 
       await authController.getAuthStatus(req as Request, res as Response)
       expect(prisma.staff.findUnique).toHaveBeenCalledWith({
-        where: { id: 'user-id-not-found' },
+        where: { id: 'user-id-not-found', active: true },
         select: expect.any(Object), // Check controller for exact select fields
       })
       expect(res.clearCookie).toHaveBeenCalledWith('accessToken')
@@ -229,7 +229,7 @@ describe('Dashboard Auth Controller', () => {
 
       expect(jwt.verify).toHaveBeenCalledWith('valid-token', process.env.ACCESS_TOKEN_SECRET!, { algorithms: ['HS256'] })
       expect(prisma.staff.findUnique).toHaveBeenCalledWith({
-        where: { id: mockStaffId },
+        where: { id: mockStaffId, active: true },
         select: expect.any(Object), // Verify exact select in actual test
       })
       expect(res.status).toHaveBeenCalledWith(200)
@@ -508,7 +508,7 @@ describe('Dashboard Auth Controller', () => {
         path: '/',
       })
       expect(res.status).toHaveBeenCalledWith(200)
-      expect(res.json).toHaveBeenCalledWith({ success: true, message: 'Contexto de venue actualizado correctamente.' })
+      expect(res.json).toHaveBeenCalledWith({ success: true, message: 'Contexto de sucursal actualizado correctamente.' })
       expect(next).not.toHaveBeenCalled()
     })
 

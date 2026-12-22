@@ -92,7 +92,7 @@ export function motivoDeUnidadQueNoCuadra(
   if (cuadra) return null
   // El asistente recorta el error a 200 caracteres: las unidades van primero y el nombre se acorta (Codex D2 r4 #1).
   const nombre = articulo.name.length > 80 ? `${articulo.name.slice(0, 79)}…` : articulo.name
-  return `Unidad ${unidadDelRenglon} no cuadra: el artículo se lleva en ${articulo.unit} (${nombre})`
+  return `Unidad ${unidadDelRenglon} no cuadra: el insumo o producto se lleva en ${articulo.unit} (${nombre})`
 }
 
 /**

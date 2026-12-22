@@ -3,6 +3,7 @@ import { extensionResultadoGigante } from './queryResultGuard'
 import { extensionCancellableReads, extensionCancellableTransactions } from './requestCancellation'
 import { buildDatasourceUrl } from './datasourceUrl'
 import { extensionAparatoDelPos } from './aparatoDelPos'
+import { extensionBaseReiniciada, limpiarCon } from './baseReiniciada'
 import { extensionVentasApagadas } from './ventasApagadas'
 import { SIN_DOCUMENTOS_KYC } from './documentosKyc'
 
@@ -48,6 +49,10 @@ const serverOnlyOmit = {
     googleAccessToken: true,
     googleRefreshToken: true,
     posConfig: true,
+    // Planes libres C6b (r20 #4): los perfiles de Stripe retirados; sólo la conciliación de prepagos los pide con select.
+    stripeCustomerIdsAnteriores: true,
+    // Planes libres E (Codex b1e r2 #6): la revisión de la tarjeta guardada; sólo la tarjeta guardada la pide con select.
+    revisionDeTarjeta: true,
     ...SIN_DOCUMENTOS_KYC,
   },
   terminal: { deviceDiagnostics: true },
@@ -57,6 +62,9 @@ const serverOnlyOmit = {
   interVenueTransferAllocation: { valueDispatched: true },
   rawMaterialMovement: { cogsCredit: true, cogsCreditQuantity: true, cogsCreditAfterReversal: true },
   purchaseOrderItem: { valuedAtLineRate: true },
+  // Planes libres C2: la forma de aprobar un pedido SPEI no sale en ninguna respuesta de hoy; sólo la piden por nombre la subida y la
+  // aprobación con depósito (`omit: { aprobacionSpei: false }`).
+  terminalOrder: { aprobacionSpei: true },
 } as const
 
 // Prisma encodes global omit in the client's generic type, which otherwise
@@ -93,7 +101,11 @@ const prisma = prismaBase
   .$extends(extensionAparatoDelPos)
   // hz:ddfcd1d0:D5: traduce el rechazo del disparador de ventas apagadas al 403 de siempre; también dentro de un `tx`.
   .$extends(extensionVentasApagadas)
+  // hz:17c2d399:D1: al ver una conexión muerta (P1017) limpia el juego por fuera; no cambia ni repite la operación.
+  .$extends(extensionBaseReiniciada)
   .$extends(extensionCancellableTransactions) as unknown as PrismaClient
+
+limpiarCon(prismaBase, datasourceUrl)
 
 // Graceful shutdown to close database connections
 process.on('beforeExit', async () => {

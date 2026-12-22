@@ -215,7 +215,7 @@ function planesEnPesos(definition: CualquierDefinicion) {
 }
 
 const COMO_SE_CUENTA =
-  'Cuenta a quienes se registraron mientras regía cada versión y dónde están HOY, con las reglas del CRM. Pagan = cobra mensualidad Pro o Premium hoy en alguna sucursal; una pausa de retención o un cobro rechazado que no se ha pagado van aparte. No dice por qué se fue quien ya no tiene plan. Una versión pasada que no se pudo leer sale con su oferta vacía (null) y sus conteos.'
+  'Cuenta a quienes se registraron mientras regía cada versión y dónde están HOY, con las reglas del CRM. Pagan = cobra mensualidad de un plan hoy en alguna sucursal (pagan.porPlan dice cuántos por plan, también los planes nuevos; un prepago por transferencia cuenta, una cortesía no; con varios planes pagados en sus sucursales cuenta el de rango más alto); una pausa de retención o un cobro rechazado que no se ha pagado van aparte. No dice por qué se fue quien ya no tiene plan. Una versión pasada que no se pudo leer sale con su oferta vacía (null) y sus conteos.'
 
 const planVistoEnPesos = (p: PlanVisto) => ({
   nombre: p.displayName,
@@ -233,6 +233,16 @@ function versionEnPesos({ oferta, ...resto }: VersionConResultados) {
       FREE: { nombre: oferta.FREE.displayName },
       PRO: planVistoEnPesos(oferta.PRO),
       PREMIUM: planVistoEnPesos(oferta.PREMIUM),
+      // P4 (planes libres): todos los planes de la versión, en su orden (Gratis sin precio).
+      planes: oferta.planes.map(p => ({
+        id: p.id,
+        nombre: p.displayName,
+        estado: p.estado,
+        usuarios: p.usuarios,
+        pideTarjeta: p.requiresCard,
+        diasDePrueba: p.trialDays,
+        mensual: p.monthlyNetCents === null ? null : dinero(p.monthlyNetCents, brutoDeNeto(p.monthlyNetCents)),
+      })),
     },
   }
 }
@@ -322,7 +332,7 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
 
   server.tool(
     'plan_offer_paid_apart',
-    'Los negocios que ya pagan APARTE (una suscripción suelta en Stripe, aunque esté suspendida o vencida, o un contrato híbrido sin plan que la trae en su lista; si es de varias funciones, paquete fijo o «elige N», sale marcado enPaquete) una función que una versión publicada de la oferta metió a su plan actual (Gratis incluido). Cada cobro se confirma en Stripe al momento: una suscripción cancelada o vencida sin pagar no cuenta; una con el pago atrasado sí; si Stripe no contesta, sale con sinConfirmar. Por default la versión vigente, comparada con la publicada antes de ella; con version, esa. Trae, por función y plan, cuántos son, y la lista de negocios, 50 por página. Nada se cancela ni se devuelve solo: soporte quita ese cobro a mano. Sólo lectura. Sólo para Avoqado.',
+    'Los negocios que ya pagan APARTE (una suscripción suelta en Stripe, aunque esté suspendida o vencida, o un contrato híbrido sin plan que la trae en su lista; si es de varias funciones, paquete fijo o «elige N», sale marcado enPaquete) una función que una versión publicada de la oferta metió a su plan actual (Gratis incluido). Cada cobro se confirma en Stripe al momento: una suscripción cancelada o vencida sin pagar no cuenta; una con el pago atrasado sí; si Stripe no contesta, sale con sinConfirmar. Por default la versión vigente, comparada con la publicada antes de ella; con version, esa. Trae, por función y plan, cuántos son, y la lista de negocios, 50 por página. Nada se cancela ni se devuelve solo: soporte quita ese cobro a mano. Quien tiene un plan de planes libres por contrato (p. ej. Básico) conserva la lista de su contrato: lo que entró a otro plan no lo recibe y no sale aquí; lo que entró a Gratis sí lo recibe, como todos, y sale en Gratis si lo paga aparte. Sólo lectura. Sólo para Avoqado.',
     {
       version: z.number().int().min(1).max(100_000).optional().describe('Número de la versión publicada; por default la vigente'),
       page: z.number().int().min(1).max(100_000).optional().describe('Página de 50 negocios; la 1 por default'),
@@ -364,7 +374,7 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
 
   server.tool(
     'publish_plan_offer',
-    'Publica una versión nueva de la oferta de los planes (nombres, en venta, tarjeta, prueba y precios de Pro y Premium; o, con planes libres, la lista completa de planes con su estado, rango y tope de usuarios, tal como la entradaV2 de get_plan_offer). Quien ya paga conserva su precio; el nuevo se crea en Stripe y sólo se vende cuando está listo. Sin confirm devuelve, por plan, el precio actual y el nuevo en pesos (sin y con IVA) y lo que se bloquea, sin escribir; con confirm:true publica exactamente esa entrada sobre la revisión que dio get_plan_offer. Si la oferta cambió, hay otra versión pendiente, el interruptor está apagado o una campaña o promoción lo impide, regresa el motivo como dato. En la entrada todo precio va en centavos SIN IVA (79900 = $799.00); cada plan puede traer features (códigos de funciones; si falta, conserva las de la vigente). La vista previa dice qué negocios conservan y cuáles pierden cada función; al publicar, trae quiénes ya pagan aparte lo que entró a su plan. Sólo para Avoqado.',
+    'Publica una versión nueva de la oferta de los planes (nombres, en venta, tarjeta, prueba y precios de Pro y Premium; o, con planes libres, la lista completa de planes con su estado, rango y tope de usuarios, tal como la entradaV2 de get_plan_offer). Quien ya paga conserva su precio; el nuevo se crea en Stripe y sólo se vende cuando está listo. Sin confirm devuelve, por plan, el precio actual y el nuevo en pesos (sin y con IVA) y lo que se bloquea, sin escribir; con confirm:true publica exactamente esa entrada sobre la revisión que dio get_plan_offer. Si la oferta cambió, hay otra versión pendiente, el interruptor está apagado o una campaña o promoción lo impide, regresa el motivo como dato. En la entrada todo precio va en centavos SIN IVA (79900 = $799.00); cada plan puede traer features (códigos de funciones; si falta, conserva las de la vigente). La vista previa dice qué negocios conservan y cuáles pierden cada función; con planes libres, por cada plan cuyas funciones cambian (por su id, sin Gratis), qué gana y cuántos negocios ya lo tienen por contrato (planesConTitulares): ésos conservan la lista de su contrato y lo nuevo de ese plan es para quien contrate después (lo que entra a Gratis sí les llega, como a todos). Al publicar, trae quiénes ya pagan aparte lo que entró a su plan. Sólo para Avoqado.',
     {
       // Anuncia las dos formas (R2 #6) y valida sólo con la que toca: una clásica se rechaza como antes de planes libres (Codex r5).
       entrada: segunLaEntrada(z.union([entrada, entradaV2]), oferta => (esV2(oferta) ? entradaV2 : entrada)).describe(

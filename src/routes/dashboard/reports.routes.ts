@@ -20,7 +20,7 @@ import { promotionSalesReport } from '@/controllers/dashboard/promotion-sales.da
 import { refundsReport } from '@/controllers/dashboard/refunds.dashboard.controller'
 import { checkPermission, resolveRequestVenueId } from '@/middlewares/checkPermission.middleware'
 import { checkFeatureAccess } from '@/middlewares/checkFeatureAccess.middleware'
-import { RESPUESTA_RANGO_FUERA_DEL_PLAN, rangoBloqueadoPorPlan } from '@/services/dashboard/salesSummaryPlanRange'
+import { rangoBloqueadoPorPlan, respuestaRangoFueraDelPlan } from '@/services/dashboard/salesSummaryPlanRange'
 
 const router = express.Router()
 
@@ -39,8 +39,8 @@ export function rejectForeignVenueInQuery(req: Request, res: Response, next: Nex
   return res.status(400).json({
     error: 'Bad Request',
     message:
-      'Este reporte no acepta ?venueId=: indica el venue en la ruta (/venues/:venueId/…) o en el header x-venue-id. ' +
-      'Sin eso se usa el venue de tu sesión.',
+      'Este reporte no acepta ?venueId=: indica la sucursal en la ruta (/venues/:venueId/…) o en el header x-venue-id. ' +
+      'Sin eso se usa la sucursal de tu sesión.',
   })
 }
 router.use(rejectForeignVenueInQuery)
@@ -68,7 +68,7 @@ export async function clampSalesSummaryRangeToToday(req: Request, res: Response,
     const { startDate, endDate } = req.query
     if (typeof startDate !== 'string' || typeof endDate !== 'string') return next() // controller 400s
     if (await rangoBloqueadoPorPlan(venueId, startDate, endDate)) {
-      res.status(403).json(RESPUESTA_RANGO_FUERA_DEL_PLAN)
+      res.status(403).json(await respuestaRangoFueraDelPlan(venueId))
       return
     }
     next()

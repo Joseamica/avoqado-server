@@ -24,6 +24,7 @@ import {
   kioskCheckInReservation,
 } from '@/services/reservation/kioskCheckIn.service'
 import { BadRequestError, NotFoundError, UnauthorizedError } from '@/errors/AppError'
+import { paqueteMostradoSchema } from '@/schemas/dashboard/creditPack.schema'
 import { kioscoConCodigo } from '@/services/reservation/kioskCapacidad'
 import { consumeKioskQr, issueKioskQrKey } from '@/services/reservation/kioskQr.service'
 import { codigoRequerido, confirmKioskCode, estadoDelCodigo, requestKioskCode } from '@/services/reservation/kioskCheckInCode.service'
@@ -46,10 +47,10 @@ function resolveVenueId(req: Request): string {
   const fromToken = req.authContext?.venueId
   const fromRoute = req.params.venueId
   if (fromRoute && fromToken && fromRoute !== fromToken) {
-    throw new UnauthorizedError('Tu sesión es de otro local', 'CUSTOMER_TOKEN_VENUE_MISMATCH')
+    throw new UnauthorizedError('Tu sesión es de otra sucursal', 'CUSTOMER_TOKEN_VENUE_MISMATCH')
   }
   const venueId = fromRoute || fromToken
-  if (!venueId) throw new UnauthorizedError('Sesión sin local')
+  if (!venueId) throw new UnauthorizedError('Sesión sin sucursal')
   return venueId
 }
 
@@ -317,7 +318,7 @@ export async function consumeChallenge(req: Request, res: Response, next: NextFu
 
     // El middleware ya compara token ↔ venue; esto es el cinturón del cinturón.
     if (auth.venueId !== venue.id) {
-      throw new UnauthorizedError('Tu sesión es de otro local', 'CUSTOMER_TOKEN_VENUE_MISMATCH')
+      throw new UnauthorizedError('Tu sesión es de otra sucursal', 'CUSTOMER_TOKEN_VENUE_MISMATCH')
     }
 
     const secret = String(req.body?.secret ?? '')
@@ -376,7 +377,8 @@ const packCheckoutBody = z.object({
   // en la ficha de «+52 4920123456» (Codex r2, D3). El kiosco ya no deja mandar uno así.
   phone: z.string().regex(/^\+\d{11,15}$/, 'Escribe tu teléfono completo'),
   // Lo que el kiosco enseñó; opcional (apps viejas). Si cambió en el catálogo, el servicio contesta «El paquete cambió».
-  shown: z.object({ priceCents: z.number().int().min(0), validityDays: z.number().int().nullable() }).optional(),
+  // hz:79185340:D6: el mismo esquema que la página de reservas, con `startsOnFirstClass` opcional.
+  shown: paqueteMostradoSchema.optional(),
 })
 
 /**
@@ -510,7 +512,7 @@ export async function consumeQr(req: Request, res: Response, next: NextFunction)
     const venue = (req as any).publicVenue as { id: string } | undefined
     if (!auth) throw new UnauthorizedError('Inicia sesión para hacer tu check-in', 'CUSTOMER_AUTH_REQUIRED')
     if (!venue) throw new BadRequestError('Local no resuelto')
-    if (auth.venueId !== venue.id) throw new UnauthorizedError('Tu sesión es de otro local', 'CUSTOMER_TOKEN_VENUE_MISMATCH')
+    if (auth.venueId !== venue.id) throw new UnauthorizedError('Tu sesión es de otra sucursal', 'CUSTOMER_TOKEN_VENUE_MISMATCH')
 
     const parsed = qrCheckInBody.safeParse(req.body ?? {})
     if (!parsed.success) throw new BadRequestError(parsed.error.issues[0]?.message ?? 'Código inválido')

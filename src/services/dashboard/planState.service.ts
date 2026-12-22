@@ -22,7 +22,8 @@ import {
   setSubscriptionCancelAtPeriodEnd,
   applySubscriptionCoupon,
   pauseSubscriptionCollection,
-  createWinbackPromotionCode,
+  asegurarElCorteDeLaDeuda,
+  reintentarLaDeudaSola,
 } from '../stripe.service'
 import { logAction } from './activity-log.service'
 import emailService from '../email.service'
@@ -36,25 +37,27 @@ import { isLastDiscountedPeriod } from '../billing/ultimoPeriodoConDescuento'
 import { BASIC_PLAN_DEFINITION_WHERE, isBasicPlanDefinition } from '@/services/launchCampaigns/basicPlanAccess'
 import { activeGrantWhere } from '@/services/access/capabilityGrants.service'
 import { numeroDeLaVigente } from '../billing/planOffer'
-import { nombresDeLosPlanes, type NombresDeLosPlanes } from '../billing/nombresDeLosPlanes'
+import {
+  modoDeLaOferta,
+  nombresDeLosPlanes,
+  vigenteV2ParaMostrar,
+  type ModoDelPlan,
+  type NombresDeLosPlanes,
+} from '../billing/nombresDeLosPlanes'
 import { exigirCompraNuevaPermitida } from '../billing/cotizacionDeLaOferta'
-
-/** Win-back coupon offered in the cancellation confirmation email (see scripts/seed-retention-coupon.ts). */
-const CANCELLATION_WINBACK_COUPON = 'WINBACK_30_1M'
-const CANCELLATION_WINBACK_PERCENT_OFF = 30
-/** Days the cancellation-email win-back offer stays redeemable. */
-const CANCELLATION_WINBACK_VALID_DAYS = 7
+import { contratosNuevosQueMandan, finDeGraciaDe, type PlanQueManda } from '@/services/planesLibres/planQueManda'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { tierParaAppsViejas } from '@/services/billing/planOfferV2'
+import type { LoDeLaTarjeta } from '@/services/planesLibres/tuPlan.service'
 
 /**
- * Best-effort cancellation confirmation email with a time-limited win-back offer.
+ * Best-effort cancellation confirmation email.
  * NEVER throws — a failure here must not block the cancellation (wrapped in try/catch,
- * matching the other plan-email sends). Mints a single-use Stripe promotion code for the
- * WINBACK_30_1M coupon with `expires_at = redeemBy`; if code creation fails, the email still
- * goes out with a deadline-only message.
+ * matching the other plan-email sends).
  *
  * @param accessUntil - end of the already-paid period (currentPeriodEnd) the venue keeps access to
  */
-async function sendCancellationEmail(venueId: string, subscriptionId: string, accessUntil: Date | null): Promise<void> {
+async function sendCancellationEmail(venueId: string, subscriptionId: string, accessUntil: Date | null, owes: boolean): Promise<void> {
   try {
     const target = await resolvePlanNotificationTarget(venueId)
     if (!target.email) {
@@ -62,32 +65,14 @@ async function sendCancellationEmail(venueId: string, subscriptionId: string, ac
       return
     }
 
-    const now = new Date()
-    const redeemBy = new Date(now.getTime() + CANCELLATION_WINBACK_VALID_DAYS * 86400000)
-
-    // Mint a single-use promo code with an expiry; tolerate failure (fall back to deadline-only copy).
-    let winbackCode: string | undefined
-    try {
-      const { code } = await createWinbackPromotionCode(CANCELLATION_WINBACK_COUPON, redeemBy)
-      winbackCode = code
-    } catch (codeErr) {
-      logger.warn('cancellation-email: failed to mint win-back promotion code; sending deadline-only offer', {
-        venueId,
-        subscriptionId,
-        error: codeErr instanceof Error ? codeErr.message : 'Unknown error',
-      })
-    }
-
     const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true } })
-    const reactivateUrl = billingPageUrl(venue?.slug, '?winback=1')
+    const reactivateUrl = billingPageUrl(venue?.slug)
 
     await emailService.sendPlanCancellationEmail(target.email, {
       locale: target.locale,
       venueName: target.venueName,
-      accessUntil, // unknown stays unknown: the win-back deadline is NOT when access ends
-      redeemBy,
-      winbackCode,
-      winbackPercentOff: CANCELLATION_WINBACK_PERCENT_OFF,
+      accessUntil, // unknown stays unknown: never a made-up date
+      owes,
       reactivateUrl,
     })
   } catch (emailErr) {
@@ -161,8 +146,37 @@ export interface PlanState {
    * `origin.kind: 'NONE'`, Codex código r3 #3). Con una v2,
    * `planName` es además el nombre de ese plan en la vigente. Con la v1 el campo no existe y `planName` es el de hoy. Lo pone quien
    * ya leyó la oferta (`conElPlanDeLaV2`: «Tu plan» y el MCP), nunca `getPlanState`.
+   * B4: con un contrato nuevo que manda (local o híbrido v2), lo pone `getPlanState` (el plan del contrato) y `conElPlanDeLaV2` lo
+   * respeta. Sin contrato nuevo la llave sigue AUSENTE.
    */
   planId?: string | null
+  /** B4, sólo con un contrato nuevo que manda: «pagado hasta» (fin de la cobertura continua, sin la gracia), ISO. */
+  pagadoHasta?: string | null
+  /** B4, sólo con un contrato nuevo que manda: `pagadoHasta` + 3 días de gracia, ISO. */
+  finDeGracia?: string | null
+  /** B4, sólo con un contrato nuevo que manda: el contrato LOCAL que gana (prueba, prepago, cortesía o prórroga); `null` con uno híbrido. */
+  planLocal?: { tipo: string; planId: string; planName: string; hasta: string; finDeGracia?: string } | null
+  /**
+   * Planes libres E9, sólo si quien llama lo pide (`conBotones`: «Tu plan» y el MCP) y el negocio tiene contratos nuevos: la tarjeta
+   * guardada para cobrarse al terminar (`seCobraEl` = el fin de la cobertura de hoy, ISO), los avisos de pago, los botones que se
+   * ofrecen, «Sube a…» y el mensaje del cobro. Sólo se muestra: cada botón lo vuelve a decidir su ruta.
+   */
+  cobroAlVencer?: LoDeLaTarjeta['cobroAlVencer']
+  pagoManual?: LoDeLaTarjeta['pagoManual']
+  botones?: LoDeLaTarjeta['botones']
+  /**
+   * B2-S2 (Codex d3 plan r2 H5): sólo para quien pinta «Tu plan» (`conBotones`) y con el interruptor prendido. LIBRES = la página nueva;
+   * CLASICO = la de hoy (también el negocio grandfathered); DESCONOCIDO = la oferta no se pudo leer. Sin el campo, la de hoy.
+   */
+  modoDelPlan?: ModoDelPlan
+  planDeLaTarjeta?: LoDeLaTarjeta['planDeLaTarjeta']
+  pagaDoce?: LoDeLaTarjeta['pagaDoce']
+  subeA?: LoDeLaTarjeta['subeA']
+  mensajeDelCobro?: LoDeLaTarjeta['mensajeDelCobro']
+  cobroFallido?: LoDeLaTarjeta['cobroFallido']
+  pasaAGratisEl?: LoDeLaTarjeta['pasaAGratisEl']
+  /** Ola E r4: lo que autorizó pagar (su suscripción o su tarjeta guardada), del estado común; con los botones. */
+  obligacion?: LoDeLaTarjeta['obligacion']
 }
 
 /** Where "Tu plan" comes from: ONE obligation, with its own tier, price and dates (spec §4.2). */
@@ -203,6 +217,11 @@ export interface PlanOrigin {
    * terminar). Sólo viaja entonces: «Tu plan» dice «pon tu tarjeta para seguir» en vez de «se renueva».
    */
   faltaTarjeta?: true
+  /**
+   * Planes libres (coherencia B1 r1 #4): un `CONTRACT` que es un plan v2 pagado con tarjeta (`planTier` null): el id de su plan. Sólo
+   * con el interruptor prendido; `tier` es entonces su nivel para las apps viejas (null si sus funciones no llegan a Pro).
+   */
+  planId?: string
 }
 
 const NO_ORIGIN: PlanOrigin = {
@@ -263,6 +282,24 @@ async function planContractOrigin(venueId: string): Promise<PlanOrigin> {
     orderBy: [{ planTier: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
   })
   if (!contract) return NO_ORIGIN
+  return origenDelContrato(venueId, contract, contract.planTier === 'PREMIUM' ? 'PREMIUM' : 'PRO', 'month')
+}
+
+/** El contrato que manda: su tier, su precio (lo que cobró su último periodo; si no, el de su oferta) y sus fechas. */
+async function origenDelContrato(
+  venueId: string,
+  contract: {
+    id: string
+    stripeSubscriptionId: string
+    revision: number
+    paidThrough: Date | null
+    cancelAt: Date | null
+    publication: { definition: unknown }
+    purchase: { lastIssue: string | null } | null
+  },
+  tier: 'PRO' | 'PREMIUM' | null,
+  interval: 'month' | 'year',
+): Promise<PlanOrigin> {
   const lastPeriod = await prisma.hybridPaymentPeriod.findFirst({
     where: { venueId, stripeSubscriptionId: contract.stripeSubscriptionId },
     orderBy: [{ endsAt: 'desc' }, { id: 'desc' }],
@@ -279,9 +316,9 @@ async function planContractOrigin(venueId: string): Promise<PlanOrigin> {
   }
   return {
     kind: 'CONTRACT',
-    tier: contract.planTier === 'PREMIUM' ? 'PREMIUM' : 'PRO',
+    tier,
     price: gross === null ? null : { base: round2(gross / (1 + IVA_RATE)), gross, currency: 'MXN' },
-    interval: 'month',
+    interval,
     currentPeriodEnd: contract.paidThrough?.toISOString() ?? null,
     cancelAt: contract.cancelAt?.toISOString() ?? null,
     contractId: contract.id,
@@ -447,6 +484,14 @@ export function nombresDeLosPlanesDeTuPlan(): Promise<NombresDeLosPlanes> {
 }
 
 /**
+ * Coherencia B1 r1 #4 y ola r6 (F): si se muestra lo de planes libres, con la MISMA puerta que los botones de «Tu plan»: el interruptor
+ * Y una v2 vigente (con la v1 o el respaldo, lo de hoy). Para el bot (`plan_status`), que sólo lee por los servicios del panel.
+ */
+export async function planesLibresPrendidos(): Promise<boolean> {
+  return PLANES_LIBRES_LISTOS && (await vigenteV2ParaMostrar()) !== null
+}
+
+/**
  * Assemble the full PlanState for a venue. Tolerant: a Stripe outage degrades to
  * nulls for the Stripe-derived fields but never throws (the card still renders).
  *
@@ -454,16 +499,27 @@ export function nombresDeLosPlanesDeTuPlan(): Promise<NombresDeLosPlanes> {
  * - `skipPauseOffer`: pauseOfferEligible = false SIN llamar a getVenueBaseTier ni a pauseBlocker (no lee ActivityLog).
  * - `stripeTimeoutMs`: Stripe se consulta UNA vez, con ese tiempo máximo y sin reintentos. Si no contesta o falla, se degrada como
  *   siempre (sin las fechas de Stripe) y el aviso del registro lleva sólo el nombre del error, nunca su mensaje.
+ * - `degradar` (planes libres, ola 12): el contrato nuevo se lee con el lector del plan, que es ESTRICTO por omisión (con una lectura
+ *   incompleta lanza `LECTURA_INCOMPLETA`). Lo pide quien sólo MUESTRA el estado (el panel, el MCP, el CRM, el bot, la respuesta de una
+ *   acción ya hecha); quien decide con él (los correos del plan clásico, la aceptación de la demo) no lo pide.
  */
 export async function getPlanState(
   venueId: string,
-  options: { skipPauseOffer?: boolean; stripeTimeoutMs?: number; conVersionDelEditor?: boolean } = {},
+  options: {
+    skipPauseOffer?: boolean
+    stripeTimeoutMs?: number
+    conVersionDelEditor?: boolean
+    degradar?: boolean
+    conBotones?: boolean
+  } = {},
 ): Promise<PlanState> {
   return (
     await getPlanStateYSuscripcion(venueId, {
       skipPauseOffer: options.skipPauseOffer,
       stripeTimeoutMs: options.stripeTimeoutMs,
       conVersionDelEditor: options.conVersionDelEditor,
+      degradar: options.degradar,
+      conBotones: options.conBotones,
     })
   ).planState
 }
@@ -475,6 +531,98 @@ export async function getPlanState(
  */
 export async function getPlanStateYSuscripcion(
   venueId: string,
+  options: {
+    skipPauseOffer?: boolean
+    stripeTimeoutMs?: number
+    conTarjeta?: boolean
+    conVersionDelEditor?: boolean
+    /** Ola 12: ver {@link getPlanState}. */
+    degradar?: boolean
+    /** E9: la tarjeta guardada, los avisos de pago y los botones de «Tu plan» (sólo GET /plan y el MCP). */
+    conBotones?: boolean
+  } = {},
+): Promise<{ planState: PlanState; suscripcion: ResumenDeLaSuscripcionDelPlan | null }> {
+  // Ola r3 (revisión, #3): con `stripeTimeoutMs` (el bot), TODO Stripe de esta lectura cabe en ese tiempo, contado desde aquí.
+  const stripeHasta = options.stripeTimeoutMs ? Date.now() + options.stripeTimeoutMs : undefined
+  const { conContratosNuevos, ...conMarca } = await estadoClasico(venueId, options)
+  const pideModo = options.conBotones === true && PLANES_LIBRES_LISTOS
+  // B4: un negocio grandfathered se queda como hoy (la exención va antes de leer contratos nuevos).
+  if (conMarca.planState.grandfathered)
+    return pideModo ? { ...conMarca, planState: { ...conMarca.planState, modoDelPlan: 'CLASICO' } } : conMarca
+  // E9 (Important #3): los botones de «Tu plan» sólo con el interruptor prendido; apagado, «Tu plan» y el MCP quedan como hoy. Ola r3 #6:
+  // y con una v2 vigente (lo mismo que pide la compra, `planesLibresAbiertos`): con la v1 o el respaldo, también como hoy. B2-S2: lo dice
+  // `modoDelPlan`, que no confunde una lectura fallida con la v1.
+  const modoDelPlan = pideModo ? await modoDeLaOferta() : undefined
+  const deHoy = modoDelPlan ? { ...conMarca, planState: { ...conMarca.planState, modoDelPlan } } : conMarca
+  const conBotones = modoDelPlan === 'LIBRES'
+  const ahora = new Date()
+  // D8 parada 10 (a): sin la marca del negocio, ni una consulta del plan nuevo: si fallara, «Tu plan» no cargaría con el plan clásico ya
+  // calculado (Codex b1b r31 #1). Con botones, Gratis (que compra su primer plan v2) y el clásico también los reciben.
+  let nuevo: PlanQueManda | undefined
+  let planState = deHoy.planState
+  if (conContratosNuevos) {
+    // Planes libres, ola 12: estricto salvo que quien llama sólo lo muestre («Tu plan», el MCP, el CRM, el bot).
+    nuevo = (await contratosNuevosQueMandan([venueId], ahora, prisma, { degradar: options.degradar })).get(venueId)
+    if (nuevo) planState = { ...planState, ...(await delContratoNuevo(nuevo)) }
+    // Coherencia B1 r1 #4: un plan v2 pagado con tarjeta es el origen de «Tu plan» (antes NONE, sin precio ni intervalo). Del MISMO
+    // ganador; con el interruptor apagado, el origen de hoy. Los botones de E9 siguen leyendo el origen clásico (`deHoy`).
+    const v2 = nuevo && PLANES_LIBRES_LISTOS ? await origenDelPlanV2ConTarjeta(venueId, nuevo) : null
+    if (v2) planState = { ...planState, origin: v2 }
+  }
+  if (!conBotones) return conContratosNuevos ? { ...deHoy, planState } : deHoy
+  // E9: con el MISMO ganador. Import diferido: sólo «Tu plan» y el MCP lo cargan.
+  const { loDeLaTarjeta } = await import('@/services/planesLibres/tuPlan.service')
+  const tarjeta = await loDeLaTarjeta(venueId, nuevo, deHoy.planState.origin ?? null, ahora, {
+    ...(stripeHasta ? { stripeHasta } : {}),
+    ...(conContratosNuevos ? { conContratosNuevos } : {}),
+  })
+  return { ...deHoy, planState: { ...planState, ...tarjeta } }
+}
+
+/** Coherencia #4: el origen de un contrato híbrido v2 que manda (su `planId`), o null si el ganador es otro o el contrato ya no está. */
+async function origenDelPlanV2ConTarjeta(venueId: string, p: PlanQueManda): Promise<PlanOrigin | null> {
+  if (p.fuente !== 'HIBRIDO' || !p.contratoId) return null
+  const contract = await prisma.hybridContract.findFirst({
+    where: { id: p.contratoId, venueId },
+    include: { publication: { select: { definition: true } }, purchase: { select: { lastIssue: true } } },
+  })
+  if (!contract) return null
+  const terms = (contract.publication.definition as { terms?: { interval?: unknown } } | null)?.terms
+  const tier = tierParaAppsViejas(p.featureCodes ?? [])
+  const origen = await origenDelContrato(venueId, contract, tier === 'FREE' ? null : tier, terms?.interval === 'YEARLY' ? 'year' : 'month')
+  return { ...origen, planId: p.planId }
+}
+
+/** B4: lo que «Tu plan» dice de un contrato nuevo que manda: su plan (el nombre de SU versión si se retiró) y hasta cuándo. */
+async function delContratoNuevo(
+  p: PlanQueManda,
+): Promise<Pick<PlanState, 'planId' | 'planName' | 'pagadoHasta' | 'finDeGracia' | 'planLocal'>> {
+  const local =
+    p.fuente === 'LOCAL' && p.contratoId
+      ? await prisma.contratoLocal.findUnique({ where: { id: p.contratoId }, select: { endsAt: true } })
+      : null
+  return {
+    planId: p.planId,
+    planName: p.planName,
+    pagadoHasta: p.finDeCobertura?.toISOString() ?? null,
+    finDeGracia: p.finDeGracia?.toISOString() ?? null,
+    planLocal:
+      local && p.tipo
+        ? {
+            tipo: p.tipo,
+            planId: p.planId,
+            planName: p.planName,
+            hasta: local.endsAt.toISOString(),
+            // R7: la de ESE contrato (la de `finDeGracia` de arriba es la de toda la cadena de cobertura).
+            finDeGracia: finDeGraciaDe(p.tipo, local.endsAt).toISOString(),
+          }
+        : null,
+  }
+}
+
+/** El estado de hoy (sin contratos nuevos): lo que `getPlanStateYSuscripcion` devolvía antes de B4, y la marca del negocio. */
+async function estadoClasico(
+  venueId: string,
   /**
    * `conTarjeta` (fix round 1): con una prueba SIN tarjeta, leer también qué tarjeta cobraría Stripe (`origin.faltaTarjeta`). Sólo
    * `GET /plan`; `getPlanState` nunca lo pide.
@@ -483,12 +631,13 @@ export async function getPlanStateYSuscripcion(
    * `conVersionDelEditor` (B4): `true` → sin oferta del Básico, sin leer nada; `false` → la de hoy; sin ella, la calcula el servicio.
    */
   options: { skipPauseOffer?: boolean; stripeTimeoutMs?: number; conTarjeta?: boolean; conVersionDelEditor?: boolean } = {},
-): Promise<{ planState: PlanState; suscripcion: ResumenDeLaSuscripcionDelPlan | null }> {
+): Promise<{ planState: PlanState; suscripcion: ResumenDeLaSuscripcionDelPlan | null; conContratosNuevos: boolean }> {
   const venue = await prisma.venue.findUnique({
     where: { id: venueId },
-    select: { id: true, stripeCustomerId: true, ...GRANDFATHER_SELECT },
+    select: { id: true, stripeCustomerId: true, conContratosNuevos: true, ...GRANDFATHER_SELECT },
   })
   if (!venue) throw new NotFoundError(`Venue ${venueId} no encontrado`)
+  const conContratosNuevos = venue.conContratosNuevos === true
 
   // Grandfather flag — exempt from BOTH the seat cap AND feature paywalls (see schema.prisma).
   // Resolved from the venue's own flag OR its organization's, so a venue under a grandfathered
@@ -522,11 +671,12 @@ export async function getPlanStateYSuscripcion(
       basicPlan,
       basicOffer: await basicOfferOf(basicPlan, grandfathered, origin, null, new Date(), options.conVersionDelEditor),
     }
-    return { planState, suscripcion: null }
+    return { planState, suscripcion: null, conContratosNuevos }
   }
 
   // Read Stripe only when a subscription exists; tolerate failures.
   let stripeSub: ResumenDeLaSuscripcionDelPlan | null = null
+  let yaNoExiste = false
   if (vf.stripeSubscriptionId) {
     try {
       // Sin `conTarjeta`, las llamadas de siempre (los mismos argumentos).
@@ -538,6 +688,7 @@ export async function getPlanStateYSuscripcion(
         ? await retrievePlanSubscription(vf.stripeSubscriptionId, lectura)
         : await retrievePlanSubscription(vf.stripeSubscriptionId)
     } catch (error) {
+      yaNoExiste = (error as { code?: unknown })?.code === 'resource_missing'
       logger.warn('getPlanState: failed to retrieve Stripe subscription; degrading to nulls', {
         venueId,
         subscriptionId: vf.stripeSubscriptionId,
@@ -573,17 +724,26 @@ export async function getPlanStateYSuscripcion(
   // Retention DISCOUNT eligibility (mirrors the server-side gate in applyRetentionOffer):
   // requires a live Stripe sub, tenure ≥ 30d, and no discount already active. Without a
   // reachable Stripe sub (DB-only/comped plan, or Stripe degraded) → not eligible.
-  const retentionOfferEligible = Boolean(stripeSub && meetsRetentionTenure(stripeSub.createdAt) && !stripeSub.hasActiveDiscount)
-
-  const tier = vf.feature.code === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO'
+  // Sin acceso (suspendido, o vencida la gracia de su prueba) tampoco: `applyRetentionOffer` pide un plan que lo dé y la rechazaría.
   const now = new Date()
   const inWindow = daAcceso(vf, now)
+  const retentionOfferEligible = Boolean(
+    stripeSub && inWindow && !debeUnCobro(stripeSub) && meetsRetentionTenure(stripeSub.createdAt) && !stripeSub.hasActiveDiscount,
+  )
+
+  const tier = vf.feature.code === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO'
   // Paid obligations first (CLASSIC → CONTRACT → COMP → NONE): "Tu plan" is what the owner pays for. A retired classic
   // row never wins, and a courtesy/trial row is not an obligation, so it only shows when nothing is paid.
   let origin: PlanOrigin =
     vf.active && vf.stripeSubscriptionId
       ? classicOrigin(tier, stripeSub, price, vf.stripeSubscriptionId)
       : await planContractOrigin(venueId)
+  // Suspender por falta de pago apaga la fila, pero la deuda sigue viva hasta que Stripe la cancele: sin esto «Tu plan» decía «Gratis»
+  // y escondía el aviso de pago y «Actualizar método de pago» (hz:nube0000:nafc2676). Un contrato vigente gana.
+  const suspendidaPorPagar = !!vf.suspendedAt && !yaNoExiste && !['canceled', 'incomplete_expired'].includes(stripeSub?.status ?? '')
+  if (origin.kind === 'NONE' && suspendidaPorPagar && vf.stripeSubscriptionId) {
+    origin = classicOrigin(tier, stripeSub, price, vf.stripeSubscriptionId)
+  }
   if (origin.kind === 'NONE' && inWindow) {
     origin = {
       ...NO_ORIGIN,
@@ -602,7 +762,11 @@ export async function getPlanStateYSuscripcion(
         (await pauseBlocker(venueId, stripeSub)) === null,
     )
   const basicPlan = await basicPlanOf(venueId, now)
-  const basicOffer = await basicOfferOf(basicPlan, grandfathered, origin, stripeSub, now, options.conVersionDelEditor)
+  // Al suspendido que todavía debe no se le ofrece el Básico: su texto da por vivo el Pro. Ya cancelado (sin origen), sí.
+  const basicOffer =
+    state === 'suspended' && origin.kind === 'CLASSIC'
+      ? null
+      : await basicOfferOf(basicPlan, grandfathered, origin, stripeSub, now, options.conVersionDelEditor)
 
   const planState: PlanState = {
     hasPlan,
@@ -627,7 +791,7 @@ export async function getPlanStateYSuscripcion(
     basicPlan,
     basicOffer,
   }
-  return { planState, suscripcion: stripeSub }
+  return { planState, suscripcion: stripeSub, conContratosNuevos }
 }
 
 /** What cancelling carries: the owner's reason (optional) and who asked. */
@@ -668,48 +832,42 @@ async function assertProCanEndForBasic(venueId: string): Promise<void> {
 /** Shared cancel/reactivate core: validate plan + Stripe sub, flip the flag, return fresh state. */
 async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPlanInput = {}): Promise<PlanState> {
   const vf = await findPlanProFeature(venueId)
-  if (!vf) throw new BadRequestError('Este venue no tiene un plan base activo.')
+  if (!vf) throw new BadRequestError('Esta sucursal no tiene un plan base activo.')
   if (!vf.stripeSubscriptionId) {
     throw new BadRequestError('No hay suscripción de Stripe que cancelar. Contacta a soporte.')
   }
   const subscriptionId = vf.stripeSubscriptionId
 
   // 🔴 Read-then-flip under ONE lock per venue (full-testing 17-nov): a double click on «Terminar mi Pro» sent two
-  // `/plan/downgrade` at once; both read "not canceling" before either flipped it, so there were 2 PLAN_CANCEL_SCHEDULED,
-  // 2 emails and 2 promotion codes. The second request now waits and reads what the first one left.
-  // Tolerant read: if Stripe is unreachable we proceed and treat it as "was not canceling" so the flow never blocks.
+  // `/plan/downgrade` at once; both read "not canceling" before either flipped it, so there were 2 PLAN_CANCEL_SCHEDULED
+  // and 2 emails. The second request now waits and reads what the first one left.
   const step = await prisma.$transaction(
     async tx => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`plan-cancel-intent:${venueId}`}, 0))::text`
-      let wasCanceling = false
-      let currentPeriodEnd: Date | null = null
-      try {
-        const prior = await retrievePlanSubscription(subscriptionId)
-        wasCanceling = prior.cancelAtPeriodEnd
-        currentPeriodEnd = prior.currentPeriodEnd
-      } catch (error) {
-        logger.warn('setCancelIntent: failed to read prior Stripe state; proceeding', {
-          venueId,
-          subscriptionId,
-          error: error instanceof Error ? error.message : 'Unknown error',
-        })
-      }
+      // Si Stripe no contesta, no se cancela a medias: sin saber si debe, se le diría «ya no intentaremos cobrar» sin haberlo detenido.
+      const prior = await retrievePlanSubscription(subscriptionId)
+      const { cancelAtPeriodEnd: wasCanceling, currentPeriodEnd } = prior
+      const debe = debeUnCobro(prior)
       // Already ending at period end: a repeated cancel/downgrade is a no-op (no Stripe write, no ActivityLog, no email).
       if (cancel && wasCanceling) return { changed: false as const }
+      // Cancelar debiendo: Stripe ya no intenta cobrar lo pendiente (y al arrepentirse, vuelve a intentarlo). Va antes: si falla, no
+      // cambió nada y se puede repetir.
+      const corte = debe && cancel ? await asegurarElCorteDeLaDeuda(vf.id) : null
+      if (debe) await reintentarLaDeudaSola(subscriptionId, !cancel)
       // The owner's reason rides in the SAME Stripe update as cancel_at_period_end (never on a reactivation).
       const details = cancel ? toStripeCancellationDetails(input) : undefined
       if (details) await setSubscriptionCancelAtPeriodEnd(subscriptionId, cancel, details)
       else await setSubscriptionCancelAtPeriodEnd(subscriptionId, cancel)
-      return { changed: true as const, wasCanceling, currentPeriodEnd }
+      return { changed: true as const, wasCanceling, debe, corte, currentPeriodEnd }
     },
     // Two Stripe calls run inside: Prisma's 5 s default is too tight. The waiter gives up after 15 s, never hangs.
     { maxWait: 15_000, timeout: 30_000 },
   )
   if (!step.changed) {
     logger.info('setCancelIntent: plan already ends at period end; returning current state', { venueId, purpose: input.purpose ?? null })
-    return getPlanState(venueId)
+    return getPlanState(venueId, { degradar: true })
   }
-  const { wasCanceling, currentPeriodEnd } = step
+  const { wasCanceling, debe, corte, currentPeriodEnd } = step
 
   logAction({
     venueId,
@@ -725,14 +883,17 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
     },
   })
 
-  // Cancellation confirmation + win-back email — ONLY on a fresh cancel transition
+  // Cancellation confirmation email — ONLY on a fresh cancel transition
   // (idempotent: a re-cancel where the sub was already canceling does not re-send).
   // Non-blocking by contract (sendCancellationEmail never throws).
-  if (cancel && !wasCanceling) {
-    await sendCancellationEmail(venueId, vf.stripeSubscriptionId, currentPeriodEnd)
+  // A quien ya no tiene acceso (suspendido o vencida su gracia) no: el correo dice «Conservarás el acceso completo».
+  if (cancel && !wasCanceling && daAcceso(corte ? { ...vf, endDate: corte } : vf, new Date())) {
+    // Debiendo, el periodo de Stripe no está pagado: conserva el plan hasta el fin de su gracia.
+    await sendCancellationEmail(venueId, vf.stripeSubscriptionId, debe ? corte : currentPeriodEnd, debe)
   }
 
-  return getPlanState(venueId)
+  // La acción ya se hizo: el estado sólo se muestra (ola 12).
+  return getPlanState(venueId, { degradar: true })
 }
 
 /** Schedule cancellation at period end (venue stays entitled until currentPeriodEnd), with the owner's reason if given. */
@@ -787,8 +948,16 @@ const RETENTION_PAUSE_MONTHS = 2
  */
 const RETENTION_PAUSE_COOLDOWN_MONTHS = 12
 
+/** Con un cobro fallido no hay oferta para quedarse (founder, 21-dic: «que no puedan bypass el pago»): ni descuento ni meses sin cobro. */
+const debeUnCobro = (sub: { status: string }) => sub.status !== 'active' && sub.status !== 'trialing'
+const MENSAJE_PRIMERO_PAGA = 'Tienes un pago pendiente. Págalo en «Actualizar método de pago» y vuelve a intentarlo.'
+
 /** Why a PAUSE can't be applied now (the rules applyRetentionOffer enforces), or null when it can. Spanish, for the owner. */
-async function pauseBlocker(venueId: string, sub: { hasActiveDiscount: boolean; pausedUntil: Date | null }): Promise<string | null> {
+async function pauseBlocker(
+  venueId: string,
+  sub: { status: string; hasActiveDiscount: boolean; pausedUntil: Date | null },
+): Promise<string | null> {
+  if (debeUnCobro(sub)) return MENSAJE_PRIMERO_PAGA
   if (sub.hasActiveDiscount) return 'Ya tienes una oferta activa.'
   // 🔴 Codex N3: a running pause is never extended; asking again used to push it two more months, without limit.
   if (sub.pausedUntil) return `Tu cobranza ya está pausada hasta el ${sub.pausedUntil.toLocaleDateString('es-MX')}.`
@@ -839,7 +1008,7 @@ export type RetentionOffer = 'discount' | 'pause'
 export async function applyRetentionOffer(venueId: string, offer: RetentionOffer = 'discount', actorId?: string): Promise<PlanState> {
   // Active base plan required (any paid tier).
   const tier = await getVenueBaseTier(venueId)
-  if (tier === null) throw new BadRequestError('Este venue no tiene un plan base activo.')
+  if (tier === null) throw new BadRequestError('Esta sucursal no tiene un plan base activo.')
 
   const vf = await findPlanProFeature(venueId)
   if (!vf?.stripeSubscriptionId) {
@@ -850,6 +1019,8 @@ export async function applyRetentionOffer(venueId: string, offer: RetentionOffer
   // Read the live subscription once to re-check eligibility server-side (tenure + active discount).
   // This is the authoritative gate — never trust the client's view of eligibility.
   const sub = await retrievePlanSubscription(subscriptionId)
+
+  if (debeUnCobro(sub)) throw new BadRequestError(MENSAJE_PRIMERO_PAGA)
 
   // Anti-abuse (both offers): refuse if the subscription already carries an active discount.
   if (sub.hasActiveDiscount) throw new BadRequestError('Ya tienes una oferta activa.')
@@ -890,7 +1061,7 @@ export async function applyRetentionOffer(venueId: string, offer: RetentionOffer
     })
   }
 
-  return getPlanState(venueId)
+  return getPlanState(venueId, { degradar: true })
 }
 
 export default { getPlanState, cancelPlan, reactivatePlan, applyRetentionOffer }

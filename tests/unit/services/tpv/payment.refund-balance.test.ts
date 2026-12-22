@@ -16,6 +16,14 @@
  * CFDI de ingreso original NO se modifica ni se cancela.
  */
 
+// D18 (hz:433063d4:D18): estas cuentas no traen renglón de paquete; el gancho de «quedó pagada» sólo activa los sobres, como hoy (la
+// entrega de paquetes se prueba con la base real en `paqueteEnElFolio.entrega.integration.test.ts`).
+jest.mock('@/services/creditPacks/entregaDelFolio', () => ({
+  alQuedarPagadaEnTx: async (tx: unknown, p: unknown) => ({
+    ...(await require('@/services/giftCards/giftCardLedger').activarSobresDeCuentaPagadaEnTx(tx, p)),
+    paquetes: null,
+  }),
+}))
 jest.mock('@/services/venueSalesGuard', () => ({
   __esModule: true,
   assertVenueSalesEnabled: jest.fn(),
@@ -648,6 +656,7 @@ describe('Founder 3-oct (Codex r8 #2, r9 #1-#3, r12 #5): el cierre transaccional
         tipAmount: new Decimal(0),
         ...orden,
       }),
+      findFirst: jest.fn().mockResolvedValue(null), // hz:e1c9f36f:D3: la liga a su cita (aquí, sin cita)
       update: jest.fn().mockResolvedValue({}),
     },
     payment: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: new Decimal(cobrado), tipAmount: new Decimal(0) }, _count: 1 }) },

@@ -15,6 +15,13 @@ import {
 } from '../shared/avisoDeTarjetaTardia'
 import { abrirCasosDeDepositosRechazados } from './depositosRechazados'
 import { abrirCasosDeCobrosEnSucursalSinVentas } from './cobrosEnSucursalSinVentas'
+import { CREDIT_PACK_UNBACKED, recalcularCasoDelPaqueteEnTx } from '../creditPacks/paqueteEnElFolio'
+import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '../shared/paymentShiftClaim'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
+import { abrirCasosDeAnticiposSinAplicar } from './anticiposSinAplicar'
+import { abrirCasosDeAbonosSinAplicar } from './abonosSinAplicar'
+import { abrirCasosDeClientesEliminadosConDinero } from './clientesEliminadosConDinero'
+import { baseQueDebeCubrirseSql } from '../shared/pagadaPeroAbierta'
 
 /**
  * Bandeja de casos de dinero (hz:38974bf4:D2): lo que el vigilante de dinero encuentra, además de gritar, queda como UN caso por
@@ -78,8 +85,8 @@ export interface CandidatoDelVigilante {
 /** La única regla cuyo monto es acumulado: el caso que sigue a uno cerrado lleva sólo lo que falta atender. */
 const CATEGORIA_SOBREPAGO = 'WATCHDOG_OVERPAYMENT'
 
-/** Las reglas que el vigilante apaga cuando la orden tiene una devolución (REFUND): SOBREPAGO y PROPINA NO CUADRA. */
-const EXCLUYEN_DEVOLUCIONES = new Set([CATEGORIA_SOBREPAGO, 'WATCHDOG_TIP_MISMATCH'])
+/** La única regla que el vigilante apaga si la orden tiene una devolución (REFUND): la propina de un reembolso descuadra por diseño. */
+const CATEGORIA_PROPINA = 'WATCHDOG_TIP_MISMATCH'
 
 const literal = (s: string) => `'${s.replace(/'/g, "''")}'`
 
@@ -92,6 +99,39 @@ const ultimoCobroSql = (orden: string) =>
   `COALESCE((SELECT p.id FROM "Payment" p
              WHERE p."orderId" = ${orden} AND p.status = 'COMPLETED' AND p.type <> 'REFUND'
              ORDER BY p."createdAt" DESC, p.id DESC LIMIT 1), 'sin-cobro')`
+
+/**
+ * Lo que una devolución (REFUND, alias `p`) le resta a lo cobrado de su cuenta en la regla SOBREPAGO (hz:80ad6cb1:D2):
+ * - el ajuste de una app de reparto (`processorData.provenance = 'PROVIDER_ADJUSTMENT'`): la plataforma bajó el total de la cuenta
+ *   (`reprecio`) y regresó esa parte, así que resta su importe completo (como el libro de la cuenta, `libroDeLaOrden.ts`; Codex c-r12 #1);
+ * - la devolución de un abono que volvió a deberse (`reopenedAmount`, D19): resta lo reabierto, como `summarizeRefunds`;
+ * - cualquier otra no baja la cuenta (18-ago) y no resta nada.
+ */
+export const restaDeUnaDevolucionSql = (p: string) =>
+  `CASE WHEN ${p}."processorData"->>'provenance' = 'PROVIDER_ADJUSTMENT' THEN ABS(${p}.amount)
+        ELSE ABS(COALESCE(${p}."reopenedAmount", 0)) END`
+
+/**
+ * La cuenta que compara SOBREPAGO en una orden (alias `o`): lo cobrado sin propina, cuántos cobros, lo que restan sus devoluciones,
+ * todo lo devuelto y lo que debe. Hay exceso si cobrado − resta > cuenta; `devuelto` no decide, sólo se le dice a quien revisa.
+ * Vive una sola vez porque la leen la regla del vigilante y la relectura bajo el candado: si contaran distinto, la relectura dejaría
+ * pasar una foto vieja o frenaría una vigente (Codex c-r12 #3 y c-r13 #3).
+ */
+export const cuentaDelSobrepagoSql = (o: string) =>
+  `(SELECT SUM(p.amount) FILTER (WHERE p.type <> 'REFUND') AS cobrado,
+           COUNT(*) FILTER (WHERE p.type <> 'REFUND') AS n,
+           COALESCE(SUM(${restaDeUnaDevolucionSql('p')}) FILTER (WHERE p.type = 'REFUND'), 0) AS resta,
+           COALESCE(SUM(ABS(p.amount)) FILTER (WHERE p.type = 'REFUND'), 0) AS devuelto,
+           (${baseQueDebeCubrirseSql(o)}) AS cuenta
+    FROM "Payment" p WHERE p."orderId" = ${o}.id AND p.status = 'COMPLETED')`
+
+/** El detalle de un SOBREPAGO (alias `pg` = `cuentaDelSobrepagoSql`): todos sus números, para quien lo revisa y para la relectura. */
+export const detalleDelSobrepagoSql = (pg: string) =>
+  `'cobrado=' || ROUND(${pg}.cobrado::numeric, 2) ||
+   CASE WHEN ${pg}.resta > 0 THEN ' menos_devuelto=' || ROUND(${pg}.resta::numeric, 2) ELSE '' END ||
+   ' cuenta=' || ROUND(${pg}.cuenta::numeric, 2) ||
+   ' exceso=' || ROUND((${pg}.cobrado - ${pg}.resta - ${pg}.cuenta)::numeric, 2) || ' cobros=' || ${pg}.n ||
+   CASE WHEN ${pg}.devuelto > ${pg}.resta THEN ' otras_devoluciones=' || ROUND((${pg}.devuelto - ${pg}.resta)::numeric, 2) ELSE '' END`
 
 /**
  * La consulta de casos sobre el CTE del vigilante (`v` + `w`, de `buildWatchdogSql`). Las órdenes triadas se pasan desde el
@@ -173,6 +213,37 @@ const PONER_AL_DIA_SQL = `
 
 type Db = Pick<Prisma.TransactionClient, '$executeRawUnsafe' | '$queryRawUnsafe' | 'moneyAnomaly'>
 
+/** Lo de AHORA de una orden, releído bajo el candado para saber si la foto de la corrida todavía vale. */
+type Vigente = { order_id: string; ultimo_cobro: string; reembolsada: boolean; sobrepago: string | null }
+
+async function leerVigentes(db: Db, candidatos: CandidatoDelVigilante[]): Promise<Map<string, Vigente>> {
+  if (candidatos.length === 0) return new Map()
+  const vigentes = await db.$queryRawUnsafe<Vigente[]>(
+    `SELECT o.id AS order_id, ${ultimoCobroSql('o.id')} AS ultimo_cobro,
+            EXISTS (SELECT 1 FROM "Payment" r WHERE r."orderId" = o.id AND r.type = 'REFUND') AS reembolsada,
+            (SELECT ${detalleDelSobrepagoSql('pg')} FROM "Order" ord, LATERAL ${cuentaDelSobrepagoSql('ord')} pg
+             WHERE ord.id = o.id) AS sobrepago
+     FROM unnest($1::text[]) AS o(id)`,
+    [...new Set(candidatos.map(c => c.order_id))],
+  )
+  return new Map(vigentes.map(v => [v.order_id, v]))
+}
+
+/**
+ * ¿La evidencia de la foto sigue siendo la vigente? Si no, se salta y la corrida siguiente decide.
+ * - Codex r4 R4-1: si entró un cobro después (y otra corrida ya pudo abrir y cerrar su caso), la foto vieja presentaría otra vez
+ *   dinero ya atendido.
+ * - SOBREPAGO vuelve a sacar su cuenta: si un cobro se movió a otra orden, una devolución reabrió saldo o la app de reparto ajustó el
+ *   total, su detalle ya es otro y el monto de la foto no es el de hoy (hz:80ad6cb1:D2).
+ * - Codex r5 #3 / r6: PROPINA tampoco vale si la orden ya tiene una devolución (REFUND): el vigilante la deja fuera en esa regla. Las
+ *   demás siguen valiendo con una devolución parcial.
+ */
+function laFotoSigue(c: CandidatoDelVigilante, v: Vigente | undefined): boolean {
+  if (!v || v.ultimo_cobro !== c.ultimo_cobro) return false
+  if (c.category === CATEGORIA_SOBREPAGO) return v.sobrepago === c.detalle
+  return !(v.reembolsada && c.category === CATEGORIA_PROPINA)
+}
+
 /**
  * Escribe lo que encontró el vigilante. Lanza si la base falla (lo atrapa `abrirCasosPorDetectores`).
  * Antes de insertar vuelve a mirar, con la base de ahora, si la orden ya tiene un caso abierto de la regla y si su último cobro
@@ -184,7 +255,13 @@ export async function abrirCasosDelVigilante(
   candidatos: CandidatoDelVigilante[],
   db: Db = prisma,
 ): Promise<{ abiertos: number; actualizados: number }> {
-  const alDia = candidatos.filter(c => c.caso_abierto)
+  // Un «Cobro de más» abierto tampoco se pone al día con una foto vieja: si su cuenta ya cuadrara, ninguna corrida lo volvería a ver y
+  // se quedaría con un monto que no es (Codex c-r14 #2). Las demás reglas, como siempre.
+  const abiertosDeSobrepago = candidatos.filter(c => c.caso_abierto && c.category === CATEGORIA_SOBREPAGO)
+  const vigentesDeAbiertos = await leerVigentes(db, abiertosDeSobrepago)
+  const alDia = candidatos.filter(
+    c => c.caso_abierto && (c.category !== CATEGORIA_SOBREPAGO || laFotoSigue(c, vigentesDeAbiertos.get(c.order_id))),
+  )
   const actualizados =
     alDia.length === 0
       ? 0
@@ -217,21 +294,8 @@ export async function abrirCasosDelVigilante(
     nuevos = nuevos.filter(c => !abierto.has(`${c.category}|${c.order_id}`))
   }
   if (nuevos.length > 0) {
-    // Codex r4 R4-1: la evidencia de la foto debe seguir siendo la vigente. Si entró un cobro después (y otra corrida ya pudo abrir
-    // y cerrar su caso), insertar la foto vieja presentaría otra vez dinero ya atendido: se salta y la siguiente corrida decide.
-    // Codex r5 #3 / r6: en SOBREPAGO y PROPINA, también si la orden ya tiene una devolución (REFUND): el vigilante las deja fuera
-    // en esas dos reglas. Las demás reglas siguen valiendo con una devolución parcial.
-    const vigentes = await db.$queryRawUnsafe<Array<{ order_id: string; ultimo_cobro: string; reembolsada: boolean }>>(
-      `SELECT o.id AS order_id, ${ultimoCobroSql('o.id')} AS ultimo_cobro,
-              EXISTS (SELECT 1 FROM "Payment" r WHERE r."orderId" = o.id AND r.type = 'REFUND') AS reembolsada
-       FROM unnest($1::text[]) AS o(id)`,
-      [...new Set(nuevos.map(c => c.order_id))],
-    )
-    const vigente = new Map(vigentes.map(v => [v.order_id, v]))
-    nuevos = nuevos.filter(c => {
-      const v = vigente.get(c.order_id)
-      return !!v && v.ultimo_cobro === c.ultimo_cobro && !(v.reembolsada && EXCLUYEN_DEVOLUCIONES.has(c.category))
-    })
+    const vigentes = await leerVigentes(db, nuevos)
+    nuevos = nuevos.filter(c => laFotoSigue(c, vigentes.get(c.order_id)))
   }
 
   const abiertos = await abrirCasos(
@@ -263,6 +327,8 @@ export async function escalarCasosVencidos(tx?: Prisma.TransactionClient): Promi
     `SELECT m.id, m.category, m."venueId", v.name AS "venueName", m.amount, m."dueAt"
      FROM "MoneyAnomaly" m LEFT JOIN "Venue" v ON v.id = m."venueId"
      WHERE m."resolvedAt" IS NULL AND m."escalatedAt" IS NULL AND m."dueAt" < (now() AT TIME ZONE 'utc')
+       -- hz:433063d4:D18: «Paquete sin respaldo» se toma con su cuenta primero (revisarCasosVencidosDelPaquete), nunca en este lote.
+       AND m.category <> ${literal(CREDIT_PACK_UNBACKED)}
      ORDER BY m."dueAt", m.id
      LIMIT ${VENCIDOS_POR_CORRIDA}
      FOR UPDATE OF m SKIP LOCKED`,
@@ -277,6 +343,59 @@ export async function escalarCasosVencidos(tx?: Prisma.TransactionClient): Promi
     casos.map(c => c.id),
   )
   return casos.length
+}
+
+/**
+ * hz:433063d4:D18: los «Paquete sin respaldo» vencidos. Sus candidatos se leen SIN bloquear el caso; después, cada uno en su
+ * transacción y en el orden de `recordRefund` (la cuenta → la fila del caso): se recalcula con los números de ahora y, si ya no
+ * corresponde (un cobro tardío, el negocio absorbió), se cierra en vez de escalar. Si sigue roto, o la cuenta ya no existe (ahí no hay
+ * números que recalcular), se marca y se grita la misma línea 🚨 que en `escalarCasosVencidos`, pero una por caso y DENTRO de su
+ * transacción: si el proceso muere antes de confirmar, la siguiente corrida vuelve a avisar (en dinero la duda alerta).
+ */
+export async function revisarCasosVencidosDelPaquete(): Promise<{ cerrados: number; escalados: number }> {
+  const vencidos = await prisma.$queryRawUnsafe<Array<{ id: string; venue_id: string | null; order_id: string | null }>>(
+    `SELECT m.id, m."venueId" AS venue_id, m."expectedState"->>'orderId' AS order_id
+     FROM "MoneyAnomaly" m
+     WHERE m.category = $1 AND m."resolvedAt" IS NULL AND m."escalatedAt" IS NULL AND m."dueAt" < (now() AT TIME ZONE 'utc')
+     ORDER BY m."dueAt", m.id
+     LIMIT ${VENCIDOS_POR_CORRIDA}`,
+    CREDIT_PACK_UNBACKED,
+  )
+  let cerrados = 0
+  let escalados = 0
+  for (const c of vencidos) {
+    try {
+      const r = await withDeadlockRetry(
+        async tx => {
+          const cuenta = c.venue_id && c.order_id ? { venueId: c.venue_id, orderId: c.order_id } : null
+          if (cuenta && (await lockExistingOrderForPayment(tx, cuenta))) {
+            const caso = await recalcularCasoDelPaqueteEnTx(tx, { ...cuenta, motivo: 'El vigilante revisó el caso vencido' })
+            if (caso === 'CERRADO') return 'CERRADO' as const
+          }
+          const [fila] = await tx.$queryRawUnsafe<Array<{ id: string; amount: Prisma.Decimal | null }>>(
+            `UPDATE "MoneyAnomaly" m SET "escalatedAt" = (now() AT TIME ZONE 'utc')
+             WHERE m.id = $1 AND m."resolvedAt" IS NULL AND m."escalatedAt" IS NULL AND m."dueAt" < (now() AT TIME ZONE 'utc')
+             RETURNING m.id, m.category, m."venueId", (SELECT v.name FROM "Venue" v WHERE v.id = m."venueId") AS "venueName",
+                       m.amount, m."dueAt"`,
+            c.id,
+          )
+          if (!fila) return null
+          // BetterStack alerta sobre '🚨 [Money watchdog]'. Antes de confirmar, a propósito.
+          logger.error('🚨 [Money watchdog] Casos de dinero vencidos', {
+            casos: [{ ...fila, amount: fila.amount === null ? null : fila.amount.toFixed(2) }],
+          })
+          return 'ESCALADO' as const
+        },
+        { etiqueta: 'revisarCasosVencidosDelPaquete', ...ORDER_LOCK_WAIT_BUDGET },
+      )
+      if (r === 'CERRADO') cerrados += 1
+      else if (r === 'ESCALADO') escalados += 1
+    } catch (err) {
+      logger.error('❌ [Casos de dinero] paquete sin respaldo vencido', { caso: c.id, error: mensaje(err) })
+    }
+  }
+  if (cerrados > 0) logger.info(`💰 [Casos de dinero] ${cerrados} «Paquete sin respaldo» ya no correspondía(n): cerrado(s) sin escalar`)
+  return { cerrados, escalados }
 }
 
 /**
@@ -588,6 +707,12 @@ const DETECTORES_DE_FUENTES: Array<[clave: string, nombre: string, abrir: () => 
   ['depositosRechazados', 'depósitos rechazados', () => abrirCasosDeDepositosRechazados()],
   // hz:cf0cb7d8:D4 (dirección «B»): el cobro en una sucursal con las ventas apagadas, desde su aviso de la bitácora.
   ['cobrosEnSucursalSinVentas', 'cobros en sucursal sin ventas', () => abrirCasosDeCobrosEnSucursalSinVentas()],
+  // hz:fa9494ad:D14: la cuenta viva de una reserva con anticipo pagado en línea que no lo trae aplicado (línea 2 de la regla).
+  ['anticiposSinAplicar', 'anticipos sin aplicar', () => abrirCasosDeAnticiposSinAplicar()],
+  // Planes libres C2: el abono SPEI comprobado que lleva más de 24 h sin destino (su transacción corta, en abonosSinAplicar.ts).
+  ['abonosSinAplicar', 'abonos SPEI sin aplicar', () => abrirCasosDeAbonosSinAplicar()],
+  // hz:575c6f3a:D1: dinero, clases o una cuenta por cobrar que llegó a una ficha ya eliminada (clientesEliminadosConDinero.ts).
+  ['clientesEliminadosConDinero', 'clientes eliminados con dinero', () => abrirCasosDeClientesEliminadosConDinero()],
 ]
 
 const mensaje = (err: unknown) => (err instanceof Error ? err.message : String(err))
@@ -608,9 +733,11 @@ async function aislado(tx: Prisma.TransactionClient, detector: string, paso: () 
 }
 
 /**
- * Los detectores de la corrida de 6 h y el escalado de vencidos, en UNA transacción con el candado de los casos. Si otra
- * corrida lo tiene, ésta no abre ni escala nada (lo está haciendo la otra) y lo dice en una línea; las alertas no dependen de
- * esto. Cada detector va aislado: uno que falla no frena a los demás.
+ * El paso de casos de la corrida de 6 h: lo que encontró el vigilante y el lote general de vencidos van en UNA transacción con el
+ * candado de los casos. Si otra corrida lo tiene, ésta no abre ni escala nada (lo está haciendo la otra) y lo dice en una línea; las
+ * alertas no dependen de esto. Después de confirmarla, y sólo si tuvo el candado, siguen los «Paquete sin respaldo» vencidos (una
+ * transacción por caso, con su cuenta primero) y los detectores de fuentes (una transacción corta cada uno). Cada paso va aislado:
+ * uno que falla no frena a los demás.
  * Recibe lo que ya leyó el vigilante (o su error; `undefined` si la revisión entera falló y ya se reportó). Devuelve cuántos
  * casos abrió cada detector.
  */
@@ -639,8 +766,14 @@ export async function abrirCasosPorDetectores(vigilante: CandidatoDelVigilante[]
     },
     { timeout: 60_000, maxWait: 10_000 },
   )
-  // Las fuentes van DESPUÉS y cada una en su transacción corta: nunca retrasan ni revierten lo de arriba (Codex r5 #3).
   if (conCandado) {
+    // hz:433063d4:D18: fuera de la transacción de arriba, porque cada caso toma antes su cuenta.
+    try {
+      await revisarCasosVencidosDelPaquete()
+    } catch (err) {
+      logger.error('❌ [Casos de dinero] paquetes sin respaldo vencidos', { error: mensaje(err) })
+    }
+    // Las fuentes van DESPUÉS y cada una en su transacción corta: nunca retrasan ni revierten lo de arriba (Codex r5 #3).
     for (const [clave, nombre, abrir] of DETECTORES_DE_FUENTES) {
       try {
         porDetector[clave] = await abrir()

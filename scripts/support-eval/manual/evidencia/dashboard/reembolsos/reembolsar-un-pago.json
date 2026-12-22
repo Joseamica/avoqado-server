@@ -1,163 +1,163 @@
 {
   "pagina": "dashboard/reembolsos/reembolsar-un-pago",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a",
+  "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 46,
+      "linea": 47,
       "cita": "\"title\": \"Ventas\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 48,
+      "linea": 49,
       "cita": "\"transactions\": \"Transacciones\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/Payment/Payments.tsx",
-      "linea": 1163,
+      "linea": 1220,
       "cita": "to: row.id,"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 283,
+      "linea": 341,
       "cita": "<MoreHorizontal className=\"h-4 w-4\" />"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 297,
+      "linea": 355,
       "cita": "{t('detail.actions.issueRefund', { defaultValue: 'Emitir reembolso' })}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/payment.json",
-      "linea": 799,
-      "cita": "\"items\": \"Reembolsar artículos\","
+      "linea": 823,
+      "cita": "\"items\": \"Reembolsar productos\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/payment.json",
-      "linea": 800,
+      "linea": 824,
       "cita": "\"amount\": \"Reembolsos por importe\""
     },
     {
       "paso": 2,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 483,
+      "linea": 592,
       "cita": "const rawQty = refundQty[i.id] ?? remainingQty"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 544,
+      "linea": 653,
       "cita": "aria-label=\"-\""
     },
     {
       "paso": 2,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 556,
+      "linea": 665,
       "cita": "aria-label=\"+\""
     },
     {
       "paso": 2,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 782,
+      "linea": 901,
       "cita": "inputMode=\"decimal\""
     },
     {
       "paso": 3,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 406,
-      "cita": "{t('refund.tabs.items', { defaultValue: 'Reembolsar artículos' })}"
+      "linea": 515,
+      "cita": "{t('refund.tabs.items', { defaultValue: 'Reembolsar productos' })}"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 241,
+      "linea": 319,
       "cita": "if (restockableItems.length > 0) {"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 243,
+      "linea": 321,
       "cita": "setRestockItemIds(new Set(restockableItems.map(i => i.id)))"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 151,
+      "linea": 179,
       "cita": "() => selectedItems.filter(i => !!i.trackInventory && !!i.productId),"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/payment.json",
-      "linea": 792,
+      "linea": 816,
       "cita": "\"confirm\": \"Reabastecer existencias\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/payment.json",
-      "linea": 791,
+      "linea": 815,
       "cita": "\"skip\": \"Omitir\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/payment.json",
-      "linea": 825,
+      "linea": 851,
       "cita": "\"reason\": \"Motivo del reembolso\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/payment.json",
-      "linea": 815,
+      "linea": 839,
       "cita": "\"includeTip\": \"Incluir propina en el reembolso\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 109,
+      "linea": 128,
       "cita": "const [includeTip, setIncludeTip] = useState(true)"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 156,
+      "linea": 184,
       "cita": "const itemsTipChecked = itemsTipManual ?? propinaMarcadaPorDefecto(itemsRefundAmount, remainingSaleAmount)"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 815,
+      "linea": 936,
       "cita": "{paymentTipAmount > 0 && ("
     },
     {
       "paso": 4,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 708,
+      "linea": 790,
       "cita": "{tipAmount > 0 && ("
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 803,
+      "linea": 827,
       "cita": "\"confirm\": \"Reembolsar\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 775,
+      "linea": 793,
       "cita": "\"success\": \"Reembolso emitido\","
     },
     {
       "paso": 5,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 190,
+      "linea": 232,
       "cita": "toast({ title: t('refund.success', { defaultValue: 'Reembolso emitido' }) })"
     }
   ],
@@ -165,7 +165,7 @@
     {
       "permiso": "payments:refund",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4055
+      "linea": 4131
     }
   ],
   "plan": [],
@@ -174,127 +174,127 @@
     {
       "ruta": "Antes: el pago se abre con payments:read; el reembolso lo autoriza el SERVIDOR con payments:refund",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 3967
+      "linea": 4042
     },
     {
       "ruta": "Antes: el reembolso del panel no pasa por la terminal ni por el procesador",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4029
+      "linea": 4131
     },
     {
       "ruta": "Antes: la fila REFUND nace COMPLETED del procesador «dashboard», sin llamar a nadie",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 957
+      "linea": 1172
     },
     {
       "ruta": "Antes: issueRefund del panel escribe con writeRefundInTx",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 1526
+      "linea": 1871
     },
     {
       "ruta": "Problema: Emitir reembolso apagado sin saldo por reembolsar",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 288
+      "linea": 346
     },
     {
       "ruta": "Problema: Reembolsar se prende con motivo e importe que cabe",
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 234
+      "linea": 312
     },
     {
       "ruta": "Problema: aviso de importe de más",
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 844
+      "linea": 967
     },
     {
       "ruta": "Problema: texto de importe de más",
       "archivo": "src/locales/es/payment.json",
-      "linea": 833
+      "linea": 859
     },
     {
       "ruta": "Problema: tope «como máximo» junto al importe",
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 790
+      "linea": 910
     },
     {
       "ruta": "Problema: 403 sin permiso",
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 208
+      "linea": 272
     },
     {
       "ruta": "Problema: texto del 403",
       "archivo": "src/locales/es/payment.json",
-      "linea": 780
+      "linea": 798
     },
     {
       "ruta": "Problema: sin respuesta o 5xx = sin confirmar",
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 198
+      "linea": 258
     },
     {
       "ruta": "Problema: título «Reembolso sin confirmar»",
       "archivo": "src/locales/es/payment.json",
-      "linea": 776
+      "linea": 794
     },
     {
       "ruta": "Problema: texto de sin confirmar",
       "archivo": "src/locales/es/payment.json",
-      "linea": 779
+      "linea": 797
     },
     {
-      "ruta": "Problema: el panel no manda llave de idempotencia (repetir puede duplicar)",
+      "ruta": "Problema: el panel manda una llave por ventana abierta: repetir en la misma no duplica; cerrarla y repetir, o que lo haga otra persona, sí puede",
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 165
+      "linea": 297
     },
     {
       "ruta": "Problema: pedido en línea con tarjeta, rechazo del SERVIDOR",
       "archivo": "avoqado-server/src/services/online-ordering/card/guards.ts",
-      "linea": 76
+      "linea": 138
     },
     {
       "ruta": "Problema: el SERVIDOR revisa ese caso en el reembolso del panel",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 1208
+      "linea": 1503
     },
     {
       "ruta": "Problema: el texto del SERVIDOR con código se muestra tal cual",
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 197
+      "linea": 257
     },
     {
       "ruta": "Problema: botón «Ver la cuenta» con ese código",
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 199
+      "linea": 260
     },
     {
       "ruta": "Problema: texto «Ver la cuenta»",
       "archivo": "src/locales/es/payment.json",
-      "linea": 836
+      "linea": 862
     },
     {
       "ruta": "Problema: la liga lleva a la cuenta del pago",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 540
+      "linea": 599
     },
     {
       "ruta": "Problema: sin leer los reembolsos, Emitir reembolso queda apagado",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 90
+      "linea": 346
     },
     {
       "ruta": "Problema: el aviso de carga de los reembolsos",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 335
+      "linea": 388
     },
     {
       "ruta": "Problema: texto del aviso sin datos",
       "archivo": "src/locales/es/common.json",
-      "linea": 66
+      "linea": 100
     },
     {
       "ruta": "Problema: el 403 de permisos del SERVIDOR no trae code",
       "archivo": "avoqado-server/src/middlewares/checkPermission.middleware.ts",
-      "linea": 543
+      "linea": 667
     },
     {
       "ruta": "Problema: sin code no se usa el texto del SERVIDOR",
@@ -304,7 +304,7 @@
     {
       "ruta": "Problema: el detalle sólo existe mientras está abierto",
       "archivo": "src/pages/Payment/Payments.tsx",
-      "linea": 1643
+      "linea": 1726
     },
     {
       "ruta": "Problema: al volver a abrirlo, las consultas se leen de nuevo (QueryClient por omisión)",
@@ -314,37 +314,127 @@
     {
       "ruta": "Problema: cada reembolso sale como tarjeta arriba del pago",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 337
+      "linea": 390
     },
     {
-      "ruta": "T11-10: el panel reintenta una vez cualquier petición tras un error de red, sin llave",
+      "ruta": "T11-10: tras un error de red el panel repite una vez, sólo lo que se puede repetir sin duplicar",
       "archivo": "src/api.ts",
-      "linea": 98
+      "linea": 188
     },
     {
       "ruta": "T11-10: el reintento",
       "archivo": "src/api.ts",
-      "linea": 101
+      "linea": 190
     },
     {
-      "ruta": "T11-10: cualquier error tras Reembolsar puede seguir a un primer intento que sí quedó; el panel no manda llave",
+      "ruta": "T11-10: cualquier error tras Reembolsar puede seguir a un primer intento que sí quedó; otra ventana u otra persona lleva otra llave",
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 198
+      "linea": 258
     },
     {
       "ruta": "T11-10: al reabrir el pago se vuelven a leer sus reembolsos",
       "archivo": "src/pages/Payment/Payments.tsx",
-      "linea": 1643
+      "linea": 1726
     },
     {
       "ruta": "T11-12: el permiso se revisa en cada petición; el reintento puede recibir 403 aunque el primer intento sí quedó",
-      "archivo": "avoqado-server/src/middlewares/checkPermission.middleware.ts",
-      "linea": 433
+      "archivo": "avoqado-server/src/middlewares/permisoDeReembolso.middleware.ts",
+      "linea": 37
     },
     {
       "ruta": "T11-12: la tarjeta del reembolso muestra la hora sólo al minuto; dos reembolsos iguales no se distinguen",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 591
+      "linea": 688
+    },
+    {
+      "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): con el depósito pagado, la llegada abre la cuenta con el anticipo como pago; toma a lo más el total de la cuenta",
+      "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
+      "linea": 40
+    },
+    {
+      "ruta": "Problema (D14): texto exacto del rechazo al reembolsar el anticipo desde la caja",
+      "archivo": "avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts",
+      "linea": 22
+    },
+    {
+      "ruta": "Problema (D14): ninguna entrada de la caja lo devuelve (panel, POS, terminal)",
+      "archivo": "avoqado-server/src/services/shared/destinoDelReembolso.ts",
+      "linea": 117
+    },
+    {
+      "ruta": "Problema (D14): deshacer la llegada sólo existe por la API (sin botón en el panel ni en el POS)",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 204
+    },
+    {
+      "ruta": "Problema (D14): un cobro real sin devolver frena el deshacer; uno ya devuelto completo no",
+      "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
+      "linea": 716
+    },
+    {
+      "ruta": "Problema (D14): al deshacer, la reservación vuelve al estado de antes de la llegada",
+      "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
+      "linea": 622
+    },
+    {
+      "ruta": "Problema (D14): el método OTHER se pinta «Otro» (sólo saldo a favor tiene nombre propio)",
+      "archivo": "src/pages/Payment/etiquetaDeMetodo.ts",
+      "linea": 26
+    },
+    {
+      "ruta": "Problema (D14): el origen OTHER sin externalSource se pinta «Otro»",
+      "archivo": "src/components/PaymentSourceBadge.tsx",
+      "linea": 85
+    },
+    {
+      "ruta": "Problema (D14): el panel sólo ofrece Cancelar con la reservación pendiente o confirmada (a788542b)",
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 331
+    },
+    {
+      "ruta": "Problema (hz:433063d4:D18): en el pago de una venta con paquete, el aviso «Lo del paquete se devuelve en la venta, con «Devolver paquete»»",
+      "archivo": "src/locales/es/payment.json",
+      "linea": 844
+    },
+    {
+      "ruta": "Problema (hz:433063d4:D18): su liga «Ir a la venta»",
+      "archivo": "src/locales/es/payment.json",
+      "linea": 845
+    },
+    {
+      "ruta": "Problema (hz:433063d4:D18): «Reembolsos por importe» topa en lo que no es del paquete",
+      "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
+      "linea": 136
+    },
+    {
+      "ruta": "Problema (hz:433063d4:D18): el SERVIDOR rechaza lo que tocaría el dinero del paquete (PACK_MONEY_RESERVED)",
+      "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
+      "linea": 990
+    },
+    {
+      "ruta": "Problema (hz:433063d4:D18): «Ver pedidos» es el nombre de orders:read en «Roles y permisos»",
+      "archivo": "src/locales/es/settings.json",
+      "linea": 468
+    },
+    {
+      "ruta": "Problema (hz:433063d4:D18): sin orders:read, «Historial de ventas» no sale en el menú",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 487
+    },
+    {
+      "ruta": "Problema (hz:433063d4:D18): lo da quien puede cambiar los permisos de un puesto (settings:manage)",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 10356
+    },
+    {
+      "ruta": "Problema (hz:433063d4:D18): de fábrica, settings:manage lo traen administrador y dueño",
+      "archivo": "avoqado-server/src/lib/permissions.ts",
+      "linea": 1333
+    },
+    {
+      "ruta": "Problema (hz:433063d4:D18): sin orders:read, la hoja de reembolso no trae «Ir a la venta»",
+      "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
+      "linea": 599
     }
   ],
   "aparato": {
@@ -368,7 +458,9 @@
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3/fotos/reembolsar-un-pago/8.png",
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3/fotos/reembolsar-un-pago/9.png",
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3/fotos/reembolsar-un-pago/10.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3/fotos/reembolsar-un-pago/11.png"
+      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3/fotos/reembolsar-un-pago/11.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft4-importe-con-propina.png",
+      "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft8-sin-ver-pedidos.png"
     ],
     "filasCreadas": [
       "Payment cmwe4ce6t01b5wald4biqoe5a — REFUND −$273.00 en efectivo del pago cmuyd9sku003ac97ageie0n84 (1 Alitas Buffalo + 1 de 3 Aros de Cebolla, sin propina, sin reabastecer)",
@@ -378,7 +470,7 @@
       "ActivityLog cmwe4cf7d01b7waldqyvl5vou — PAYMENT_WITHOUT_SHIFT",
       "ActivityLog cmwe4cjfk01bfwald8m513hla — REFUND_CREATED"
     ],
-    "nota": "Avoqado Full, OWNER del seed, pago en efectivo (el reembolso del panel no llama a ningún procesador). El detalle se abrió por su dirección /payments/:paymentId, la misma pantalla de Transacciones. Por importe sólo se comprobó el tope («El importe excede el máximo reembolsable», *Reembolsar* apagado), sin reembolsar. Un solo POST (201)."
+    "nota": "Avoqado Full, OWNER del seed, pago en efectivo (el reembolso del panel no llama a ningún procesador). El detalle se abrió por su dirección /payments/:paymentId, la misma pantalla de Transacciones. Por importe sólo se comprobó el tope («El importe excede el máximo reembolsable», *Reembolsar* apagado), sin reembolsar. Un solo POST (201). 15-dic-2026, sólo el párrafo de la venta con paquete (hz:433063d4:D18, docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/report.md, http://localhost, SERVIDOR 8b6753285 (base av-db-25-d18-qa); DASHBOARD 5622b279; WIDGET 9a94eb1): en *Reembolsos por importe* sale «Lo del paquete se devuelve en la venta, con «Devolver paquete»» con *Ir a la venta* y «$185.00 como máximo» ($85 del otro producto + $100 de propina); un gerente sin «Ver pedidos» ve el aviso sin la liga. Ahí no se reembolsó: la fecha de prueba de la página sigue siendo la de sus pasos."
   },
   "codex": {
     "lote": 3,

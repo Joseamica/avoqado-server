@@ -17,11 +17,14 @@ import { sincronizarRepartos } from '../shared/repartoDescuentoTx'
 import { assertRefundableLines, assertPromotionLineFullQuantity, bloquearCobroParaReembolso } from '../dashboard/refund.dashboard.service'
 import type { AbonarSaldoAFavor, RefundMoneySemantics } from '../dashboard/refund.dashboard.service'
 import { writeRefundInTx } from '../shared/writeRefundInTx'
-import { anotarRegresoEnTx, faltaPorReponerEnTx, quedaTodaDevueltaEnTx } from '../inventory/reponerLoQueFalta'
+import { anotarRegresoEnTx, enElAlmacen, faltaPorReponerEnTx, quedaTodaDevueltaEnTx } from '../inventory/reponerLoQueFalta'
 import type { AbonoEnTx, AbonoEnTxContexto, AbonoEnTxEntrada } from '../mobile/order.mobile.service'
 import type { TenderSemanticsPayment } from '../shared/tenderSemantics'
 import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
+import { errorDePaquete } from '../creditPacks/erroresDelPaquete'
+import { pasaDelTopeDelPaqueteEnTx, recalcularCasoDelPaqueteEnTx } from '../creditPacks/paqueteEnElFolio'
+import { esRenglonDePaquete } from '../shared/baseSinPaquete'
 import { bloquearSobresDelReembolsoEnTx, alRegistrarReembolsoEnTx } from '../giftCards/giftCardCancel.service'
 import { abonarSaldoAFavorEnTx, prepararSobreDeSaldoAFavorEnTx } from '../giftCards/giftCardLedger'
 import { tomarCandadoPrimerSobreSiHaceFaltaEnTx } from '../storeCredit/primerSobreLock'
@@ -107,6 +110,9 @@ export interface ExchangeTxOutcome {
   postCommit: {
     salePostingId: string | null
     returnPostingId: string | null
+    /** Los platillos de receta que regresan porque el Cambio dejó la venta toda devuelta: sus insumos se reponen después del commit
+     *  con la devolución del Cambio, igual que en el reembolso del panel y el de la terminal (hz:79185340:D2). */
+    returnRecipes: { refundPaymentId: string; items: Array<{ orderItemId: string; quantity: number }> } | null
     cashSale: { paymentId: string; sessionId: string | null; amountPesos: number; money: DineroConCaja } | null
     receiptPaymentId: string
     newOrderId: string
@@ -161,7 +167,7 @@ async function puertasTrasLaLlaveEnTx(
   if (!effectiveExchangesEnabled(venue.settings?.exchangesEnabled, venue.type))
     throw new ExchangeError(
       'EXCHANGES_DISABLED',
-      'Los cambios de producto están apagados en esta sucursal. Actívalos en el panel: Configuración › Devoluciones y cambios.',
+      'Los cambios de producto están apagados en esta sucursal. Actívalos en el panel: Configuración › Cambios de producto.',
       422,
     )
   await assertVenueSalesEnabled(p.venueId, tx)
@@ -207,6 +213,8 @@ export async function prepareExchangeInTx(
     const l = byId.get(r.orderItemId)
     if (!l) notReturnable('NOT_MERCHANDISE', r.orderItemId)
     const line = l!
+    // hz:433063d4:D18: el paquete no se cambia, se devuelve por su puerta (el detalle de la venta lo sigue pintando como no cambiable).
+    if (esRenglonDePaquete(line)) throw errorDePaquete('PACK_NO_EXCHANGE')
     const prior = sale.returnedByLine.get(line.id)
     const soFar = used.get(line.id) ?? { quantity: 0, cents: 0 }
     const left = line.quantity - (prior?.quantity ?? 0) - soFar.quantity
@@ -363,7 +371,7 @@ export async function prepareExchangeInTx(
   if (aSaldo && calc.kind !== 'PAYOUT')
     throw new ExchangeError('EXCHANGE_SETTLEMENT_UNAVAILABLE', 'El saldo a favor sólo se da cuando el cambio le deja dinero a favor.', 422)
   if (settlement.method === 'TENDER' && (calc.kind !== 'COLLECT' || !settlement.tenderTypeId || settlement.tenderRevision == null))
-    throw new BadRequestError('Selecciona un tipo de pago vigente para cobrar la diferencia.')
+    throw new BadRequestError('Selecciona una forma de pago vigente para cobrar la diferencia.')
   const orderedPayments = [...sale.payments].sort(
     (a, b) =>
       Number(b.id === body.originalPaymentId) - Number(a.id === body.originalPaymentId) ||
@@ -502,6 +510,10 @@ export async function prepareExchangeInTx(
       if (pedido > respaldo) throw raizYaDevuelta(respaldo)
     }
   }
+  // hz:433063d4:D18: con la diferencia en la terminal, los asientos se escriben hasta que ella cobre: el tope del paquete se mide ANTES
+  // de mandarla a cobrar. En los demás medios lo mide `writeRefundInTx` en esta misma transacción.
+  if (reserveCard && (await pasaDelTopeDelPaqueteEnTx(tx, { venueId, orderId: originalOrderId, ventaCents: calc.returnedCents })))
+    throw errorDePaquete('PACK_MONEY_RESERVED')
   // Todos los sobres se toman antes del primer reclamo de turno (también si otro cobro aporta crédito).
   const giftPayoutIds = slices
     .filter(s => s.role === 'PAYOUT' && isGiftCardTenderKind(paymentById.get(s.paymentId)!.money.tenderSystemKind))
@@ -728,6 +740,7 @@ export async function prepareExchangeCreditsInTx(
       shift: 'CLAIM_LIVE',
       bloqueado: snapshots.get(slice.paymentId),
       createdAt: accountingAt,
+      sinRecalcularPaquete: true,
       ...(credit
         ? { moneyAs: money, skipNegativeCostObligation: true }
         : aSaldo
@@ -790,6 +803,13 @@ export async function prepareExchangeCreditsInTx(
       sessionId: drawerId,
     })
   }
+  // hz:433063d4:D18: el caso del paquete, UNA vez por Cambio y con todos sus asientos ya escritos (la cuenta original va bloqueada).
+  await recalcularCasoDelPaqueteEnTx(tx, {
+    venueId,
+    orderId: originalOrderId,
+    motivo: `Cambio ${newOrder.orderNumber}`,
+    staffId: prepared.actorStaffId,
+  })
   const ctx: AbonoEnTxContexto = {
     venueId,
     orderId: newOrder.id,
@@ -893,7 +913,7 @@ async function createExchangeSaleInTx(
     items.filter(i => (i.discountAmount as Prisma.Decimal).gt(0)).length > TOPES_POR_ORDEN.descuentos
   )
     throw new ConflictError(
-      'El cambio genera demasiados renglones o rebajas para poder devolverlo por artículos y calcular sus reportes. Haz cambios más pequeños.',
+      'El cambio genera demasiados renglones o rebajas para poder devolverlo por productos y calcular sus reportes. Haz cambios más pequeños.',
       'EXCHANGE_SALE_TOO_LARGE',
     )
   const subtotal = items.reduce((sum, item) => sum.plus(new Prisma.Decimal(item.unitPrice as Prisma.Decimal).mul(item.quantity)), pesos(0))
@@ -998,10 +1018,10 @@ export async function finishExchangeInTx(tx: TxConReintento, prepared: PreparedE
   for (const [orderItemId, cantidad] of devueltas) {
     const f = falta.get(orderItemId)
     if (!f) continue
-    const resueltas = Math.min(cantidad, f.falta)
+    const resueltas = enElAlmacen(cantidad, f)
     resueltasAqui.set(orderItemId, resueltas)
     const congelada = congeladas.get(orderItemId)
-    const vuelve = Math.min(congelada?.quantity ?? 0, resueltas)
+    const vuelve = Math.min(enElAlmacen(congelada?.quantity ?? 0, f), resueltas)
     if (congelada && vuelve > 0)
       reponer.set(orderItemId, { orderItemId, productId: congelada.productId, cantidad: vuelve, eligibility: congelada.eligibility })
     if (resueltas - vuelve > 0) noReponer.push({ orderItemId, productId: f.productId, cantidad: resueltas - vuelve })
@@ -1126,6 +1146,7 @@ export async function finishExchangeInTx(tx: TxConReintento, prepared: PreparedE
     postCommit: {
       salePostingId: salePosting?.id ?? settled.at(-1)?.postingId ?? null,
       returnPostingId: returnPosting?.id ?? null,
+      returnRecipes: regreso.recetas.length ? { refundPaymentId: p.refundRows[0].id, items: regreso.recetas } : null,
       cashSale: cashSale
         ? {
             paymentId: settled.at(-1)!.newPayment.id,

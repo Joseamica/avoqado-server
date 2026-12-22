@@ -26,7 +26,7 @@ import {
 } from '../../services/shared/purchaseOrderAmounts'
 import { WASTE_KEY_PATTERN } from '../../services/shared/wasteKey'
 import { loQueVioEsValido, MENSAJE_LO_QUE_VIO } from '../../services/shared/llaveDeLaRecepcion'
-import { ClassLayoutConfigSchema, ProductBodyBase } from './menu.schema'
+import { CANTIDAD_NO_CABE, ClassLayoutConfigSchema, ProductBodyBase, cantidadCabeEnLaColumna, noSeGuardaComoCero } from './menu.schema'
 
 // D8 (S5): el IVA de compra de un insumo o de un renglón, con el mensaje en español que el panel enseña tal cual.
 const ivaCompraSchema = z.enum(IVAS_DE_COMPRA as [IvaCompra, ...IvaCompra[]], {
@@ -64,12 +64,14 @@ const dashboardWasteFields = {
 // permanently uneditable the moment it is created (Testarudo Cafe, 2026-09-04:
 // POST /recipe 201, then six POST /recipe/lines 422 in a row). Reject at the
 // boundary using the same rounding the database applies.
-const RECIPE_QUANTITY_SCALE = 3
-const storesAsNonzeroQuantity = (value: number) => new Decimal(value).toDecimalPlaces(RECIPE_QUANTITY_SCALE, Decimal.ROUND_HALF_UP).gt(0)
 const recipeLineQuantity = () =>
-  z.number().positive().refine(storesAsNonzeroQuantity, {
-    message: 'La cantidad se guarda con 3 decimales: usa al menos 0.001 (o cambia la unidad del renglón, por ejemplo de kg a g)',
-  })
+  z
+    .number()
+    .positive()
+    .refine(noSeGuardaComoCero, {
+      message: 'La cantidad se guarda con 3 decimales: usa al menos 0.001 (o cambia la unidad del renglón, por ejemplo de kg a g)',
+    })
+    .refine(cantidadCabeEnLaColumna, { message: CANTIDAD_NO_CABE })
 
 // ==========================================
 // RAW MATERIAL SCHEMAS
@@ -85,19 +87,38 @@ const COSTO_NO_CABE = 'El costo es tan chico que se guardaría en $0 (admite has
 const cabeEnLaColumna = (v: number) => new Decimal(v).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD).lt(1_000_000)
 const COSTO_MUY_GRANDE = 'El costo por unidad debe ser menor a $1,000,000'
 /** Un costo o precio por unidad que se guarda tal cual en una columna de 8 decimales (los seis de hz:ca369b5a:D1). */
-const costoQueSeGuarda = (mayorACero: string) =>
+export const costoQueSeGuarda = (mayorACero: string) =>
   z.number().positive(mayorACero).refine(seGuardaMayorACero, COSTO_NO_CABE).refine(cabeEnLaColumna, COSTO_MUY_GRANDE)
 /** Como `costoQueSeGuarda`, pero admite $0: un insumo «Lo hacemos aquí» (hz:ddfcd1d0:D4). El $0 sin la casilla lo rechazan el refine
  *  del alta y `updateRawMaterial`, que ven lo guardado. */
 const costoQueSeGuardaOCero = (negativo: string) =>
   z.number().min(0, negativo).refine(seGuardaMayorACero, COSTO_NO_CABE).refine(cabeEnLaColumna, COSTO_MUY_GRANDE)
 
+/** «Precio de surtido» de una presentación (CEDIS fase 2, hz:5e629f81:D4), en pesos con IVA. null lo quita. Lo usan el panel y el MCP. */
+export const precioDeSurtido = () =>
+  z
+    .number({ invalid_type_error: 'El precio de surtido debe ser un número' })
+    .finite('El precio de surtido debe ser un número finito')
+    .min(0, 'El precio de surtido debe ser 0 o más')
+    .max(9_999_999.99, 'El precio de surtido excede el máximo permitido')
+    .refine(n => Number(n.toFixed(2)) === n, 'El precio de surtido lleva hasta 2 decimales')
+    .nullable()
+
+/** «Ubicación en almacén» (CEDIS fase 2, hz:5e629f81:D4): texto libre («A1-P2»). Vacío = sin ubicación; sin el campo se conserva. */
+const ubicacionEnAlmacen = z
+  .string()
+  .trim()
+  .max(40, 'La ubicación lleva hasta 40 letras')
+  .nullable()
+  .transform(v => v || null)
+  .optional()
+
 export const CreateRawMaterialSchema = z.object({
   body: z
     .object({
-      name: z.string().min(1, 'El nombre de la materia prima es obligatorio'),
+      name: z.string().min(1, 'El nombre del insumo es obligatorio'),
       description: z.string().optional(),
-      sku: z.string().min(1, 'El SKU de la materia prima es obligatorio'),
+      sku: z.string().min(1, 'El SKU del insumo es obligatorio'),
       gtin: z.string().optional(),
       category: z.nativeEnum(RawMaterialCategory),
       currentStock: z.number().min(0, 'El stock actual no puede ser negativo'),
@@ -117,6 +138,7 @@ export const CreateRawMaterialSchema = z.object({
       // D8: el IVA con que se compra este insumo. Sin él, la columna pone IVA_16; uno fuera del vocabulario es 400 (nada se
       // vuelve IVA_16 en silencio).
       ivaCompra: ivaCompraSchema.optional(),
+      storageLocation: ubicacionEnAlmacen,
     })
     // Costo $0 sólo para lo que se hace aquí: su costo ya va en la receta del producto que lo vende (la pieza horneada dentro de
     // la receta de la concha). Un insumo comprado sigue pidiendo su costo.
@@ -163,7 +185,7 @@ export const CreateRawMaterialSchema = z.object({
         return true
       },
       {
-        message: 'Las materias primas perecederas necesitan los días de vida útil',
+        message: 'Los insumos perecederos necesitan los días de vida útil',
         path: ['shelfLifeDays'],
       },
     ),
@@ -196,6 +218,7 @@ export const UpdateRawMaterialSchema = z.object({
       notifyOnLowStock: z.boolean().optional(),
       producedInHouse: z.boolean().optional(),
       ivaCompra: ivaCompraSchema.optional(), // D8, como en el alta
+      storageLocation: ubicacionEnAlmacen,
     })
     .refine(
       data => {
@@ -245,7 +268,7 @@ export const UpdateRawMaterialSchema = z.object({
         return true
       },
       {
-        message: 'Las materias primas perecederas necesitan los días de vida útil',
+        message: 'Los insumos perecederos necesitan los días de vida útil',
         path: ['shelfLifeDays'],
       },
     ),
@@ -430,6 +453,19 @@ export const CreateSupplierPricingSchema = z.object({
       bulkDiscount: z.number().min(0).lt(1, 'El descuento por volumen debe ser menor al 100 %').optional(),
       effectiveFrom: z.string().datetime(),
       effectiveTo: z.string().datetime().optional(),
+      // D3 (hz:e0204fcf:D3): el panel liga proveedores al guardar un insumo sin pisar el precio de los que ya tenían.
+      onlyIfMissing: z.boolean().optional(),
+      // D2 (hz:b3f543f2:D2): el DUEÑO escribió el precio de un proveedor; es la tarifa que vio en el editor, o `null` si no tenía.
+      replacesPricingId: cuidLikeId().nullable().optional(),
+    })
+    .refine(data => !(data.onlyIfMissing && data.replacesPricingId !== undefined), {
+      message: 'Elige agregar el proveedor o cambiar su precio, no las dos cosas',
+      path: ['replacesPricingId'],
+    })
+    // Codex r1 #9: cambiar el precio vale desde ahora y sin fecha final (con una ya pasada cerraba la vigente y dejaba una vencida).
+    .refine(data => !(data.replacesPricingId !== undefined && data.effectiveTo), {
+      message: 'Cambiar el precio vale desde ahora y sin fecha final',
+      path: ['effectiveTo'],
     })
     .refine(
       data => {
@@ -668,8 +704,8 @@ export const GetPurchaseOrdersQuerySchema = z.object({
 const LISTA_DE_IDS = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}(,[A-Za-z0-9][A-Za-z0-9_-]{0,63}){0,99}$/
 const listaDeIds = () =>
   z
-    .string({ message: 'La lista de artículos no es válida' })
-    .regex(LISTA_DE_IDS, { message: 'La lista de artículos no es válida (hasta 100, separados por coma)' })
+    .string({ message: 'La lista de productos o insumos no es válida' })
+    .regex(LISTA_DE_IDS, { message: 'La lista de productos o insumos no es válida (hasta 100, separados por coma)' })
     .optional()
 
 export const YaPedidoQuerySchema = z.object({
@@ -735,6 +771,29 @@ export const UpdatePurchaseOrderFeesSchema = z.object({
     // D51: el `updatedAt` con que se abrió la orden. Si cambió desde entonces, 409 sin escribir nada.
     version: z.string().datetime({ message: 'La versión de la orden no es válida' }).optional(),
   }),
+})
+
+// «Cerrar lo que falta» (hz:5e629f81:D1): los renglones pendientes que se cierran y la versión de la orden que se vio. Con `dryRun`
+// sólo se calcula la vista previa; sin él, el número de operación es obligatorio (un reintento no cierra dos veces).
+export const CerrarLoQueFaltaSchema = z.object({
+  params: z.object({
+    venueId: z.string().cuid(),
+    purchaseOrderId: z.string().cuid(),
+  }),
+  body: z
+    .object({
+      itemIds: z
+        .array(existingId('El renglón no es válido'), { invalid_type_error: 'Indica los renglones que se cierran' })
+        .min(1, 'Elige al menos un renglón para cerrar')
+        .max(1000, 'Puedes cerrar hasta 1,000 renglones a la vez'),
+      version: z.string().datetime({ message: 'La versión de la orden no es válida' }),
+      dryRun: z.boolean().optional(),
+      operationId: purchaseOrderOperationId,
+    })
+    .refine(b => b.dryRun === true || Boolean(b.operationId), {
+      message: 'Falta el número de la operación del cierre',
+      path: ['operationId'],
+    }),
 })
 
 export const UpdatePurchaseOrderItemStatusSchema = z.object({
@@ -938,11 +997,34 @@ export const SetRawMaterialPresentationsSchema = z.object({
             .finite('El factor debe ser un número finito')
             .positive('El factor debe ser mayor que cero')
             .max(999_999.999999, 'El factor excede el máximo permitido'),
+          // «Empaque vacío» (CEDIS, hz:8c61d087:D1), en la unidad base. Sin el campo se conserva el guardado; null lo quita.
+          tareWeight: z
+            .number()
+            .finite('El empaque vacío debe ser un número finito')
+            .min(0, 'El empaque vacío debe ser 0 o más')
+            .max(999_999.999999, 'El empaque vacío excede el máximo permitido')
+            .nullable()
+            .optional(),
+          transferPrice: precioDeSurtido().optional(),
           isPurchase: z.boolean().optional(),
           isDefaultOut: z.boolean().optional(),
         }),
       )
       .max(20, 'Máximo 20 presentaciones por insumo'),
+    // Las que el panel tenía a la vista al editar (hz:5e629f81:D4): si ya cambiaron, 409 y no se guarda nada.
+    expectedPresentations: z
+      .array(
+        z.object({
+          name: z.string(),
+          factorToBase: z.number(),
+          tareWeight: z.number().nullable(),
+          transferPrice: z.number().nullable(),
+          isPurchase: z.boolean(),
+          isDefaultOut: z.boolean(),
+        }),
+      )
+      .max(100, 'Máximo 100 presentaciones')
+      .optional(),
   }),
 })
 
@@ -1297,7 +1379,7 @@ export const GenerateLabelsSchema = z.object({
           quantity: z.number().int().min(1, 'La cantidad debe ser al menos 1'),
         }),
       )
-      .min(1, 'Agrega al menos un artículo'),
+      .min(1, 'Agrega al menos un producto'),
   }),
 })
 
@@ -1325,7 +1407,7 @@ export const GenerateProductLabelsSchema = z.object({
           quantity: z.number().int().min(1, 'La cantidad debe ser al menos 1'),
         }),
       )
-      .min(1, 'Se requiere al menos un artículo'),
+      .min(1, 'Se requiere al menos un producto'),
   }),
 })
 

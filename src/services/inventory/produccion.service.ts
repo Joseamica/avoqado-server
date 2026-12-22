@@ -15,7 +15,8 @@ import AppError, { ConflictError, NotFoundError } from '@/errors/AppError'
 import { crearLoteEnTx, deductStockFIFOInTx } from '@/services/dashboard/fifoBatch.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
-import { centavos, interruptorDeLotes } from '@/services/inventory/importeDelLote'
+import { centavos } from '@/services/inventory/importeDelLote'
+import { modoDeLotesEnTx } from '@/services/inventory/modoDeLotes'
 
 export interface RenglonDeProduccion {
   rawMaterialId: string
@@ -170,12 +171,12 @@ export async function registrarProduccion(
   const renglones = [...items].sort((a, b) => (a.rawMaterialId < b.rawMaterialId ? -1 : 1))
   const ids = renglones.map(r => r.rawMaterialId)
 
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
-  const { prendido } = interruptorDeLotes()
   let guardado: Guardado
   try {
     guardado = await withDeadlockRetry(
       async tx => {
+        // Lotes con importe (hz:77bc0e80:D41): UNA lectura del modo por intento.
+        const { prendido } = await modoDeLotesEnTx(tx)
         const run = await tx.inventoryProductionRun.create({
           data: { venueId, idempotencyKey, requestHash, result: {}, createdById: staffId ?? null },
           select: { id: true },

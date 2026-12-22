@@ -497,7 +497,24 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
       return id
     }
 
+    // hz:e1c9f36f:D3: su venta se juntó con otra cuenta, y ahí se pagó.
+    const unida = await claseConVenta('CANCELLED')
+    const destino = await prisma.order.create({
+      data: {
+        venueId: venueId!,
+        orderNumber: `UNS-${RUN}-destino`,
+        status: 'COMPLETED',
+        paymentStatus: 'PAID',
+        subtotal: new Prisma.Decimal(250),
+        taxAmount: new Prisma.Decimal(0),
+        total: new Prisma.Decimal(250),
+      },
+      select: { id: true },
+    })
+    await prisma.order.updateMany({ where: { venueId: venueId!, reservationId: unida }, data: { mergedIntoOrderId: destino.id } })
+
     const pagada = await deshacer(await claseConVenta('COMPLETED'))
+    expect(await deshacer(unida)).toMatchObject({ outcome: 'UNDONE', plan: { pending: [] } })
     const cancelada = await deshacer(await claseConVenta('CANCELLED'))
 
     expect(pagada).toMatchObject({ outcome: 'UNDONE', plan: { pending: [] }, correction: { pending: [] } })

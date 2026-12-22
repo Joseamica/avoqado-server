@@ -1,6 +1,12 @@
 // El guard de ventas por sucursal (venueSalesGuard) NO es el objeto de esta suite:
 // se prueba en tests/unit/services/venueSalesGuard.test.ts. Sin este mock, cada
 // servicio de venta consulta venue.salesEnabled contra un prismaMock que no lo define.
+// hz:79185340:D6: la vigencia desde la primera clase se prueba contra la base real; aquí sólo importa quién la recalcula.
+jest.mock('@/services/customers/clienteVivo', () => ({ exigirClienteVivo: jest.fn().mockResolvedValue(undefined) }))
+jest.mock('@/services/credits/vigenciaDesdePrimeraClase', () => ({
+  ...jest.requireActual('@/services/credits/vigenciaDesdePrimeraClase'),
+  recalcularVigenciaDeReservas: jest.fn(async () => undefined),
+}))
 jest.mock('@/services/venueSalesGuard', () => ({
   __esModule: true,
   assertVenueSalesEnabled: jest.fn(),
@@ -44,6 +50,7 @@ import {
   removeAttendee,
 } from '@/services/dashboard/classSession.dashboard.service'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
+import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { publishPushNotification } from '@/communication/rabbitmq/gcal-push-consumer'
 import { cancelReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { assertOrganizationStaffAvailability, lockAppointmentVenue } from '@/services/dashboard/appointmentStaffAssignment.service'
@@ -909,6 +916,8 @@ describe('ClassSession Dashboard Service', () => {
         const marca = prismaMock.reservation.updateManyAndReturn.mock.calls[0][0].data.classTimeChangedAt
         expect(marca).toBeInstanceOf(Date)
         expect(movidaMock).toHaveBeenCalledWith({ venueId: VENUE_ID, reservationIds: ['res-a', 'res-b'], antes, nueva, marca })
+        // hz:79185340:D6: la vigencia desde la primera clase sigue a la clase, con todas sus reservas.
+        expect(recalcularVigenciaDeReservas).toHaveBeenCalledWith(prismaMock, { venueId: VENUE_ID, classSessionId: SESSION_ID })
       })
 
       it('cambiar sólo el fin, la capacidad o corregir una clase que ya pasó no avisa', async () => {
@@ -918,12 +927,15 @@ describe('ClassSession Dashboard Service', () => {
           makeSession({ startsAt: inicio, endsAt: new Date(inicio.getTime() + 2 * 3_600_000) }),
         )
         prismaMock.reservation.updateManyAndReturn.mockResolvedValue([{ id: 'res-a' }] as any)
+        jest.mocked(recalcularVigenciaDeReservas).mockClear()
         await updateClassSession(VENUE_ID, SESSION_ID, { endsAt: new Date(inicio.getTime() + 2 * 3_600_000).toISOString() } as any)
+        expect(recalcularVigenciaDeReservas).not.toHaveBeenCalled() // el fin no cuenta para la vigencia (hz:79185340:D6)
 
-        // La clase de marzo ya pasó: corregir su hora no le avisa a nadie.
+        // La clase de marzo ya pasó: corregir su hora no le avisa a nadie, pero la vigencia sí la sigue (también «No llegó»).
         prismaMock.$queryRaw.mockResolvedValue([makeLockedSession()])
         prismaMock.classSession.update.mockResolvedValue(makeSession({ startsAt: new Date('2026-03-01T10:30:00Z') }))
         await updateClassSession(VENUE_ID, SESSION_ID, { startsAt: '2026-03-01T10:30:00Z' } as any)
+        expect(recalcularVigenciaDeReservas).toHaveBeenCalledTimes(1)
 
         expect(movidaMock).not.toHaveBeenCalled()
         // Ninguna marca las reservas: cancelar después sigue con la política del negocio (Codex r1 #4). Pasar el inicio a una hora
@@ -1373,11 +1385,7 @@ describe('ClassSession Dashboard Service', () => {
       const [textosH, ...valoresH] = historial!
       expect((textosH as string[]).join('?')).toMatch(/UPDATE "Reservation"[\s\S]*"statusLog"/)
       expect(valoresH).toEqual(
-        expect.arrayContaining([
-          STAFF_ID,
-          'Sesión cancelada por el establecimiento',
-          expect.objectContaining({ values: ['res-a', 'res-b'] }),
-        ]),
+        expect.arrayContaining([STAFF_ID, 'Sesión cancelada por el negocio', expect.objectContaining({ values: ['res-a', 'res-b'] })]),
       )
       // Codex r14 #3: el panel espera 35 s. La transacción, con su espera por conexión, termina (o se deshace) antes: nunca se guarda
       // después de que RECEPCIÓN ya releyó la clase.

@@ -48,7 +48,13 @@ jest.mock(
       },
     ),
 )
-import passIntegrationsRouter from '@/routes/dashboard/passIntegrations.routes'
+// Ola r7 (H): el texto del plan, por omisión el real; una prueba lo hace fallar.
+const mockFrase = jest.fn()
+jest.mock('@/mcp/planGate', () => ({
+  ...jest.requireActual('@/mcp/planGate'),
+  fraseDelCandado: (...a: unknown[]) => mockFrase(...a),
+}))
+import passIntegrationsRouter, { MENSAJE_PLAN_DE_PASES } from '@/routes/dashboard/passIntegrations.routes'
 
 const app = express()
 app.use(express.json())
@@ -59,6 +65,17 @@ describe('rutas de pases: permiso exacto por acción', () => {
   beforeEach(() => {
     mockCheckPermission.mockClear()
     order.length = 0
+    mockFrase.mockReset().mockImplementation((...a: unknown[]) => jest.requireActual('@/mcp/planGate').fraseDelCandado(...a))
+  })
+  it('ola r7 (H): si el texto del plan no se puede armar, el 403 sale igual con el de develop (la petición no se queda colgada)', async () => {
+    mockFrase.mockRejectedValue(new Error('oferta rota'))
+    const r = await request(app)
+      .get('/venues/v1/pass-integrations/capacity')
+      .set('x-test-allow-permission', 'reservations:read')
+      .set('x-test-feature-denied', 'plan')
+      .timeout(2000)
+    expect(r.status).toBe(403)
+    expect(r.body).toMatchObject({ code: 'PLAN_REQUIRED', message: MENSAJE_PLAN_DE_PASES })
   })
   it.each([
     ['get', '/venues/v1/pass-integrations', undefined, 'reservations:read', 'getOverview', false],

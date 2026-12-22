@@ -52,8 +52,9 @@ describe('casos dorados — el intérprete de referencia', () => {
       hash.update(file)
       hash.update(readFileSync(resolve(ROOT, 'golden', file)))
     }
-    // D3 (hz:41d22374:D3): cambia a propósito, por el renglón «Régimen:» debajo del RFC.
-    expect(hash.digest('hex')).toBe('dc1dfe81b5127c6d2385f734c3c0020cc1c1f775593531f70bcbd254ccf267cc')
+    // D2 (hz:abdd85a0:D2): cambia a propósito, por el glosario (Folio, Reembolso, Ticket, «Gracias por tu compra»).
+    // D7 (hz:a08efaeb:D7): la columna «Artículo» pasa a «Producto» (misma anchura: el papel no se mueve).
+    expect(hash.digest('hex')).toBe('8897ab448447daaab1f122a50559e8ac27c660d424f9db90ba711afd3ef49bad')
   })
 
   it.each(PAPER_WIDTHS)('EXCHANGE golden renders signed groups and the difference at width %i', width => {
@@ -62,11 +63,11 @@ describe('casos dorados — el intérprete de referencia', () => {
     const lines = interpret(TEMPLATES.canonical.blocks, { sale, venue }, width)
     const text = lines.flatMap(l => (l.kind === 'text' ? [l.text] : [])).join('\n')
     expect(text).toMatch(/CAMBIO/)
-    expect(text).toMatch(/Orden:\s+ORD-new/)
+    expect(text).toMatch(/Folio:\s+ORD-new/)
     expect(text).toMatch(/De la venta:\s+ORD-orig/)
     expect(text).toMatch(/Regresa[\s\S]*-\$500\.00[\s\S]*Motivo: Talla[\s\S]*Se lleva[\s\S]*\$450\.00/)
     expect(text).toMatch(/DIFERENCIA:\s+-\$50\.00/)
-    expect(text).toMatch(/Devuelto:\s+Efectivo/)
+    expect(text).toMatch(/Reembolsado:\s+Efectivo/)
     expect(lines).toContainEqual({ kind: 'qr', data: sale.receiptUrl })
   })
 

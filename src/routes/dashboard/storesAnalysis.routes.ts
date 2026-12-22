@@ -30,6 +30,9 @@ import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { soloElDuenoDeLaOrgCambia } from '../../middlewares/soloElDuenoDeLaOrgCambiaAjustesDeLaOrg.middleware'
 import { esSupervisorOMasDeLaOrganizacion, MENSAJE_SE_REQUIERE_SUPERVISOR } from '../../services/access/supervisorDeLaOrganizacion'
 import { revisarCambioDeSucursales } from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
+import { assertCanAddSeatsBulk, lockSeatCap } from '../../services/access/seatCap.service'
+import { StaffRole } from '@prisma/client'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ROLE_HIERARCHY } from '../../lib/permissions'
 
 // mergeParams: true allows access to :venueId from parent route
@@ -103,7 +106,7 @@ router.get('/overview', whiteLabelAccess, async (req: Request, res: Response, ne
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
 
@@ -135,7 +138,7 @@ router.get('/venues', whiteLabelAccess, async (req: Request, res: Response, next
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
 
@@ -166,7 +169,7 @@ router.get('/stock-summary', whiteLabelAccess, async (req: Request, res: Respons
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
 
@@ -194,7 +197,7 @@ router.get('/anomalies', whiteLabelAccess, async (req: Request, res: Response, n
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
 
@@ -224,7 +227,7 @@ router.get('/charts/revenue-vs-target', whiteLabelAccess, async (req: Request, r
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
 
@@ -253,7 +256,7 @@ router.get('/charts/volume-vs-target', whiteLabelAccess, async (req: Request, re
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
 
@@ -282,7 +285,7 @@ router.get('/insights/top-promoter', whiteLabelAccess, async (req: Request, res:
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
 
@@ -310,7 +313,7 @@ router.get('/insights/worst-attendance', whiteLabelAccess, async (req: Request, 
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
 
@@ -338,7 +341,7 @@ router.get('/staff/online', whiteLabelAccess, async (req: Request, res: Response
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
 
@@ -367,7 +370,7 @@ router.get('/activity-feed', whiteLabelAccess, async (req: Request, res: Respons
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
 
@@ -416,7 +419,7 @@ router.get('/sales-export-rows', whiteLabelAccess, async (req: Request, res: Res
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
     const { organizationId: orgId, timezone } = orgContext
@@ -472,7 +475,7 @@ router.post('/sales-export-audit', whiteLabelAccess, async (req: Request, res: R
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
     const { organizationId: orgId, timezone } = orgContext
@@ -544,7 +547,7 @@ router.get('/store-performance', whiteLabelAccess, async (req: Request, res: Res
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
 
@@ -584,7 +587,7 @@ router.get('/staff-attendance', whiteLabelAccess, async (req: Request, res: Resp
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
 
@@ -632,7 +635,7 @@ router.post(
         return res.status(404).json({
           success: false,
           error: 'not_found',
-          message: 'No se encontró la organización de este negocio',
+          message: 'No se encontró el negocio de esta sucursal',
         })
       }
 
@@ -685,7 +688,7 @@ router.post(
         return res.status(404).json({
           success: false,
           error: 'not_found',
-          message: 'No se encontró la organización de este negocio',
+          message: 'No se encontró el negocio de esta sucursal',
         })
       }
 
@@ -715,7 +718,7 @@ router.get('/closing-report', whiteLabelAccess, async (req: Request, res: Respon
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
 
@@ -749,7 +752,7 @@ router.get('/closing-report/download', whiteLabelAccess, async (req: Request, re
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
 
@@ -781,7 +784,7 @@ router.get('/zones', whiteLabelAccess, async (req: Request, res: Response, next:
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
 
@@ -814,7 +817,7 @@ router.get('/team', whiteLabelAccess, async (req: Request, res: Response, next: 
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
 
@@ -950,7 +953,7 @@ router.post('/admin/reset-password/:userId', whiteLabelAccess, async (req: Reque
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
 
@@ -1006,7 +1009,7 @@ router.patch(
 
       const orgId = await getOrgIdFromVenue(venueId)
       if (!orgId) {
-        return res.status(404).json({ success: false, error: 'Organización no encontrada' })
+        return res.status(404).json({ success: false, error: 'Negocio no encontrado' })
       }
 
       // Get all org venues (to validate the requested venueIds belong to this org)
@@ -1046,17 +1049,38 @@ router.patch(
         nivelDelActorEnSucursal: ROLE_HIERARCHY[(req as any).resolvedRole as keyof typeof ROLE_HIERARCHY] ?? 0,
         filasDelObjetivo: currentAssignments,
         sucursalesPedidas: validVenueIds,
+        rolQueSeDa: defaultRole,
       })
       if (rechazo) return res.status(rechazo.status).json(rechazo.body)
 
-      // Add new venue assignments
+      // Add new venue assignments. Cada sucursal que se le da ocupa un lugar de su plan: se cuenta y se escribe bajo el candado
+      // del tope, como invitar (hz:6aeee04e:D1). Si una está llena, 403 SEAT_CAP_REACHED y no se le da ninguna.
+      // Sin sucursales que dar no se abre transacción (Codex r1 #7). ponytail: 15 s para ~40 sucursales en serie.
+      if (toAdd.length)
+        await withDeadlockRetry(
+          async tx => {
+            await lockSeatCap(tx, toAdd)
+            // Con el candado: la que mientras tanto ya quedó activa (otra pestaña guardó lo mismo) ya tiene su lugar y no se cuenta
+            // otra vez (Codex r1 #4).
+            const yaActivas = await tx.staffVenue.findMany({
+              where: { staffId, venueId: { in: toAdd }, active: true },
+              select: { venueId: true },
+              take: toAdd.length,
+            })
+            const ganan = toAdd.filter(id => !yaActivas.some(f => f.venueId === id))
+            if (defaultRole !== StaffRole.SUPERADMIN) await assertCanAddSeatsBulk(ganan, { db: tx })
+            for (const addVenueId of toAdd) {
+              await tx.staffVenue.upsert({
+                where: { staffId_venueId: { staffId, venueId: addVenueId } },
+                update: { active: true, role: defaultRole },
+                create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
+              })
+            }
+          },
+          // Un bloqueo mutuo con «Desactivar»/«Activar» (apartan las fichas en otro orden) se repite (Codex r2 #2 y #3).
+          { etiqueta: 'store-team-venues', timeout: 15_000 },
+        )
       for (const addVenueId of toAdd) {
-        await prisma.staffVenue.upsert({
-          where: { staffId_venueId: { staffId, venueId: addVenueId } },
-          update: { active: true, role: defaultRole },
-          create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
-        })
-
         const venueName = orgVenues.find(v => v.id === addVenueId)?.name || addVenueId
         logAction({
           staffId: authContext?.userId || null,
@@ -1070,12 +1094,15 @@ router.patch(
       }
 
       // Remove (deactivate) venue assignments. pin: null frees the PIN for reuse —
-      // the @@unique([venueId, pin]) counts inactive rows too.
+      // the @@unique([venueId, pin]) counts inactive rows too. Una baja a mano quita la marca de «suspendida por cupo»: si no,
+      // volver a un plan de pago le devolvía esta tienda (hz:4f44541a:D13).
       for (const removeVenueId of toRemove) {
-        await prisma.staffVenue.update({
-          where: { staffId_venueId: { staffId, venueId: removeVenueId } },
-          data: { active: false, pin: null },
+        // updateMany: si mientras tanto borraron esa ficha no queda nada que quitar; `update` daba 500 con las altas ya hechas (hz:fcd47470:D2).
+        const { count } = await prisma.staffVenue.updateMany({
+          where: { staffId, venueId: removeVenueId },
+          data: { active: false, pin: null, deactivatedBySeatCap: false },
         })
+        if (count === 0) continue
 
         const venueName = orgVenues.find(v => v.id === removeVenueId)?.name || removeVenueId
         logAction({
@@ -1158,7 +1185,7 @@ router.get('/store/:storeId/summary', whiteLabelAccess, async (req: Request, res
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
 
@@ -1172,7 +1199,7 @@ router.get('/store/:storeId/summary', whiteLabelAccess, async (req: Request, res
       return res.status(403).json({
         success: false,
         error: 'forbidden',
-        message: 'Esta sucursal no pertenece a la organización',
+        message: 'Esta sucursal no pertenece al negocio',
       })
     }
 
@@ -1205,7 +1232,7 @@ router.get('/store/:storeId/sales-trend', whiteLabelAccess, async (req: Request,
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
 
@@ -1219,7 +1246,7 @@ router.get('/store/:storeId/sales-trend', whiteLabelAccess, async (req: Request,
       return res.status(403).json({
         success: false,
         error: 'forbidden',
-        message: 'Esta sucursal no pertenece a la organización',
+        message: 'Esta sucursal no pertenece al negocio',
       })
     }
 
@@ -1254,7 +1281,7 @@ router.get('/store/:storeId/inventory-summary', whiteLabelAccess, async (req: Re
       return res.status(404).json({
         success: false,
         error: 'not_found',
-        message: 'No se encontró la organización de este negocio',
+        message: 'No se encontró el negocio de esta sucursal',
       })
     }
 
@@ -1268,7 +1295,7 @@ router.get('/store/:storeId/inventory-summary', whiteLabelAccess, async (req: Re
       return res.status(403).json({
         success: false,
         error: 'forbidden',
-        message: 'Esta sucursal no pertenece a la organización',
+        message: 'Esta sucursal no pertenece al negocio',
       })
     }
 
@@ -1375,12 +1402,12 @@ router.get('/store/:storeId/goals', whiteLabelAccess, async (req: Request, res: 
     const orgId = await getOrgIdFromVenue(venueId)
 
     if (!orgId) {
-      return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró la organización de este negocio' })
+      return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró el negocio de esta sucursal' })
     }
 
     const storeVenue = await prisma.venue.findUnique({ where: { id: storeId }, select: { organizationId: true } })
     if (!storeVenue || storeVenue.organizationId !== orgId) {
-      return res.status(403).json({ success: false, error: 'forbidden', message: 'Esta sucursal no pertenece a la organización' })
+      return res.status(403).json({ success: false, error: 'forbidden', message: 'Esta sucursal no pertenece al negocio' })
     }
 
     const resolvedGoals = await goalResolutionService.getEffectiveGoals(storeId)
@@ -1401,12 +1428,12 @@ router.post('/store/:storeId/goals', whiteLabelAccess, soloSupervisorOMas, async
     const orgId = await getOrgIdFromVenue(venueId)
 
     if (!orgId) {
-      return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró la organización de este negocio' })
+      return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró el negocio de esta sucursal' })
     }
 
     const storeVenue = await prisma.venue.findUnique({ where: { id: storeId }, select: { organizationId: true } })
     if (!storeVenue || storeVenue.organizationId !== orgId) {
-      return res.status(403).json({ success: false, error: 'forbidden', message: 'Esta sucursal no pertenece a la organización' })
+      return res.status(403).json({ success: false, error: 'forbidden', message: 'Esta sucursal no pertenece al negocio' })
     }
 
     const { staffId, goal, goalType, period } = req.body
@@ -1441,12 +1468,12 @@ router.patch(
       const orgId = await getOrgIdFromVenue(venueId)
 
       if (!orgId) {
-        return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró la organización de este negocio' })
+        return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró el negocio de esta sucursal' })
       }
 
       const storeVenue = await prisma.venue.findUnique({ where: { id: storeId }, select: { organizationId: true } })
       if (!storeVenue || storeVenue.organizationId !== orgId) {
-        return res.status(403).json({ success: false, error: 'forbidden', message: 'Esta sucursal no pertenece a la organización' })
+        return res.status(403).json({ success: false, error: 'forbidden', message: 'Esta sucursal no pertenece al negocio' })
       }
 
       const { goal, goalType, period, active } = req.body
@@ -1483,12 +1510,12 @@ router.delete(
       const orgId = await getOrgIdFromVenue(venueId)
 
       if (!orgId) {
-        return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró la organización de este negocio' })
+        return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró el negocio de esta sucursal' })
       }
 
       const storeVenue = await prisma.venue.findUnique({ where: { id: storeId }, select: { organizationId: true } })
       if (!storeVenue || storeVenue.organizationId !== orgId) {
-        return res.status(403).json({ success: false, error: 'forbidden', message: 'Esta sucursal no pertenece a la organización' })
+        return res.status(403).json({ success: false, error: 'forbidden', message: 'Esta sucursal no pertenece al negocio' })
       }
 
       await salesGoalService.deleteSalesGoal(storeId, goalId, { staffId: (req as any).authContext?.userId ?? null, organizationId: orgId })
@@ -1506,6 +1533,9 @@ router.delete(
 // =============================================================================
 
 const orgGoalAccess = [authenticateTokenMiddleware, verifyAccess({ requireWhiteLabel: true, permission: 'goals:org-manage' })]
+// Escribirlas, además, sólo la dueña de la organización: la dueña de UNA sucursal tiene `goals:org-manage` de fábrica
+// y cambiaba las metas de todas (hz:f65dda20:D1).
+const orgGoalWriteAccess = [...orgGoalAccess, soloElDuenoDeLaOrgCambia('ORG_GOALS')]
 
 /**
  * GET /dashboard/venues/:venueId/stores-analysis/org-goals
@@ -1525,7 +1555,7 @@ router.get('/org-goals', orgGoalAccess, async (req: Request, res: Response, next
  * POST /dashboard/venues/:venueId/stores-analysis/org-goals
  * Creates a new org-level sales goal
  */
-router.post('/org-goals', orgGoalAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/org-goals', orgGoalWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const { goal, goalType, period } = req.body
@@ -1544,7 +1574,7 @@ router.post('/org-goals', orgGoalAccess, async (req: Request, res: Response, nex
  * PATCH /dashboard/venues/:venueId/stores-analysis/org-goals/:goalId
  * Updates an existing org-level sales goal
  */
-router.patch('/org-goals/:goalId', orgGoalAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.patch('/org-goals/:goalId', orgGoalWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const { goalId } = req.params
@@ -1565,12 +1595,12 @@ router.patch('/org-goals/:goalId', orgGoalAccess, async (req: Request, res: Resp
  * DELETE /dashboard/venues/:venueId/stores-analysis/org-goals/:goalId
  * Deletes an org-level sales goal
  */
-router.delete('/org-goals/:goalId', orgGoalAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.delete('/org-goals/:goalId', orgGoalWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const { goalId } = req.params
     await goalResolutionService.deleteOrgGoal(venueId, goalId)
-    res.json({ success: true, data: { message: 'Meta de la organización eliminada' } })
+    res.json({ success: true, data: { message: 'Meta del negocio eliminada' } })
   } catch (error) {
     next(error)
   }
@@ -1604,7 +1634,7 @@ router.get('/org-attendance-config', orgAttendanceAccess, async (req: Request, r
     const orgId = await getOrgIdFromVenue(venueId)
 
     if (!orgId) {
-      return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró la organización de este negocio' })
+      return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró el negocio de esta sucursal' })
     }
 
     const config = await organizationDashboardService.getOrgAttendanceConfig(orgId)
@@ -1624,7 +1654,7 @@ router.put('/org-attendance-config', orgAttendanceWriteAccess, async (req: Reque
     const orgId = await getOrgIdFromVenue(venueId)
 
     if (!orgId) {
-      return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró la organización de este negocio' })
+      return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró el negocio de esta sucursal' })
     }
 
     const {
@@ -1672,11 +1702,11 @@ router.delete('/org-attendance-config', orgAttendanceWriteAccess, async (req: Re
     const orgId = await getOrgIdFromVenue(venueId)
 
     if (!orgId) {
-      return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró la organización de este negocio' })
+      return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró el negocio de esta sucursal' })
     }
 
     await organizationDashboardService.deleteOrgAttendanceConfig(orgId, (req as any).authContext?.userId, venueId)
-    res.json({ success: true, data: { message: 'Configuración de asistencia de la organización eliminada' } })
+    res.json({ success: true, data: { message: 'Configuración de asistencia del negocio eliminada' } })
   } catch (error) {
     next(error)
   }
@@ -1698,7 +1728,7 @@ router.get('/org-tpv-defaults', orgAttendanceAccess, async (req: Request, res: R
     const orgId = await getOrgIdFromVenue(venueId)
 
     if (!orgId) {
-      return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró la organización de este negocio' })
+      return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró el negocio de esta sucursal' })
     }
 
     const settings = await organizationDashboardService.getOrgTpvDefaults(orgId)
@@ -1726,7 +1756,7 @@ router.put(
       const orgId = await getOrgIdFromVenue(venueId)
 
       if (!orgId) {
-        return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró la organización de este negocio' })
+        return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró el negocio de esta sucursal' })
       }
 
       const { settings } = req.body
@@ -1752,7 +1782,7 @@ router.get('/org-tpv-defaults/stats', orgAttendanceAccess, async (req: Request, 
     const orgId = await getOrgIdFromVenue(venueId)
 
     if (!orgId) {
-      return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró la organización de este negocio' })
+      return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró el negocio de esta sucursal' })
     }
 
     const stats = await organizationDashboardService.getOrgTpvStats(orgId)
@@ -1778,7 +1808,7 @@ router.get('/attendance-heatmap', whiteLabelAccess, async (req: Request, res: Re
     const orgId = await getOrgIdFromVenue(venueId)
 
     if (!orgId) {
-      return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró la organización de este negocio' })
+      return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró el negocio de esta sucursal' })
     }
 
     const { startDate, endDate, filterVenueId } = req.query
@@ -1816,7 +1846,7 @@ router.get('/sales-heatmap', whiteLabelAccess, async (req: Request, res: Respons
     const orgId = await getOrgIdFromVenue(venueId)
 
     if (!orgId) {
-      return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró la organización de este negocio' })
+      return res.status(404).json({ success: false, error: 'not_found', message: 'No se encontró el negocio de esta sucursal' })
     }
 
     const { startDate, endDate, filterVenueId } = req.query

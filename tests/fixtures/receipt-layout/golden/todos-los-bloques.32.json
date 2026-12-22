@@ -268,7 +268,7 @@
     },
     {
       "kind": "text",
-      "text": "Orden #:                    2077",
+      "text": "Folio:                      2077",
       "align": "left",
       "bold": false,
       "double": false
@@ -310,7 +310,7 @@
     },
     {
       "kind": "text",
-      "text": "Cant Artículo             Precio",
+      "text": "Cant Producto             Precio",
       "align": "left",
       "bold": true,
       "double": false
@@ -444,14 +444,7 @@
     },
     {
       "kind": "text",
-      "text": "Presenta este comprobante en el",
-      "align": "center",
-      "bold": false,
-      "double": false
-    },
-    {
-      "kind": "text",
-      "text": "área",
+      "text": "Presenta este ticket en el área",
       "align": "center",
       "bold": false,
       "double": false
@@ -507,7 +500,7 @@
     },
     {
       "kind": "text",
-      "text": "Este comprobante no es un CFDI",
+      "text": "Este ticket no es una factura",
       "align": "center",
       "bold": false,
       "double": false

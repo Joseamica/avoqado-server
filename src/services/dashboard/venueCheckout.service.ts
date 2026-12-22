@@ -151,7 +151,7 @@ export async function createStripePaymentIntentForVenue(venueSlug: string, input
   const { venue, merchant } = await resolveVenueAndMerchant(venueSlug)
   await assertVenueSalesEnabled(venue.id)
   if (!merchant || merchant.provider?.code !== 'STRIPE_CONNECT') {
-    throw new BadRequestError('Este venue no tiene Stripe Connect activo para cobrar en línea')
+    throw new BadRequestError('Esta sucursal no tiene Stripe Connect activo para cobrar en línea')
   }
   if (!merchant.chargesEnabled) {
     throw new BadRequestError('La cuenta de Stripe del comercio aún no está activa')
@@ -259,7 +259,7 @@ export async function createMercadoPagoPaymentIntentForVenue(venueSlug: string, 
   const { venue, merchant } = await resolveVenueAndMerchant(venueSlug)
   await assertVenueSalesEnabled(venue.id)
   if (!merchant || merchant.provider?.code !== 'MERCADO_PAGO') {
-    throw new BadRequestError('Este venue no tiene Mercado Pago activo para cobrar en línea')
+    throw new BadRequestError('Esta sucursal no tiene Mercado Pago activo para cobrar en línea')
   }
 
   const creds = await loadCredentials(merchant.id)
@@ -357,7 +357,7 @@ export async function executeMercadoPagoPaymentForVenue(
   if (!session) throw new NotFoundError('Sesión de pago no encontrada')
   if (session.status !== 'PENDING') throw new BadRequestError(`Esta sesión ya fue procesada (status=${session.status})`)
   if (session.ecommerceMerchant.venueId !== venue.id) {
-    throw new BadRequestError('La sesión no pertenece a este venue')
+    throw new BadRequestError('La sesión no pertenece a esta sucursal')
   }
   if (session.ecommerceMerchant.provider?.code !== 'MERCADO_PAGO') {
     throw new BadRequestError('Esta sesión no usa Mercado Pago')

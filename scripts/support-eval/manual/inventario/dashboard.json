@@ -3553,6 +3553,22 @@
       "paginas": []
     },
     {
+      "id": "accion:ruta:venue/cfdi/aviso-productos-con-clave-generica",
+      "tipo": "accion",
+      "nombre": "Aviso de productos con la clave genérica del SAT",
+      "origen": "src/pages/Cfdi/CfdiList.tsx:488",
+      "quienLaVe": "Permiso cfdi:view con plan CFDI (src/pages/Cfdi/CfdiList.tsx:227); las ligas a la categoría y al producto, con menu:read y menu:update (src/pages/Cfdi/CfdiList.tsx:490).",
+      "paginas": ["dashboard/facturas/productos-con-clave-generica-del-sat"]
+    },
+    {
+      "id": "accion:ruta:venue/cfdi/forma-de-pago-de-un-pedido-de-app",
+      "tipo": "accion",
+      "nombre": "Cambiar forma de pago (pedido de app)",
+      "origen": "src/pages/Cfdi/components/FormaDePagoDeApp.tsx:90",
+      "quienLaVe": "Al facturar o sustituir una venta cobrada en Rappi, Uber Eats o DiDi Food; el botón, con permiso cfdi:configure (src/pages/Cfdi/components/FormaDePagoDeApp.tsx:79), por omisión ADMIN y OWNER. Plan CFDI.",
+      "paginas": ["dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app"]
+    },
+    {
       "id": "ruta:venue/cfdi/configuracion",
       "superficie": "ruta:venue/cfdi/configuracion",
       "tipo": "pantalla",
@@ -4714,7 +4730,8 @@
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx:47",
       "quienLaVe": "Permisos inventory:read e inventory-transfers:read (src/routes/venueRoutes.tsx:990, src/routes/venueRoutes.tsx:1011); por omisión MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"INVENTORY_TRACKING\"> (src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx:123).",
       "paginas": [
-        "dashboard/inventario/pedir-traslado"
+        "dashboard/inventario/pedir-traslado",
+        "dashboard/inventario/ver-surtido-por-area"
       ]
     },
     {
@@ -4725,6 +4742,16 @@
       "quienLaVe": "Permiso inventory-transfers:request (src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx:130); por omisión MANAGER, ADMIN y OWNER.",
       "paginas": [
         "dashboard/inventario/pedir-traslado"
+      ]
+    },
+    {
+      "id": "accion:ruta:venue/inventory/inter-venue-transfers/surtido-por-area",
+      "tipo": "accion",
+      "nombre": "Surtido por área",
+      "origen": "src/pages/Inventory/InterVenueTransfers/SurtidoPorArea.tsx:23",
+      "quienLaVe": "Permisos inventory:read e inventory-transfers:read (src/routes/venueRoutes.tsx:1030); por omisión MANAGER, ADMIN y OWNER.",
+      "paginas": [
+        "dashboard/inventario/ver-surtido-por-area"
       ]
     },
     {
@@ -4776,6 +4803,16 @@
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:407",
       "quienLaVe": "Permiso inventory-transfers:receive (src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:406); por omisión MANAGER, ADMIN y OWNER.",
       "paginas": ["dashboard/inventario/recibir-traslado"]
+    },
+    {
+      "id": "accion:ruta:venue/inventory/inter-venue-transfers/:transferId/descargar-remision",
+      "tipo": "accion",
+      "nombre": "Descargar remisión",
+      "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:529",
+      "quienLaVe": "Permiso inventory-transfers:read (src/routes/venueRoutes.tsx:1030), cuando el traslado ya salió; por omisión MANAGER, ADMIN y OWNER.",
+      "paginas": [
+        "dashboard/inventario/despachar-traslado"
+      ]
     },
     {
       "id": "ruta:venue/inventory/modifier-analytics",
@@ -5358,7 +5395,7 @@
       "nombre": "Editar",
       "origen": "src/pages/CreditPacks/CreditPacks.tsx:275",
       "quienLaVe": "Permiso creditPacks:update (src/pages/CreditPacks/CreditPacks.tsx:272); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": ["dashboard/menu/crear-o-editar-paquete-de-creditos"]
+      "paginas": ["dashboard/menu/crear-o-editar-paquete-de-creditos", "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea"]
     },
     {
       "id": "ruta:venue/menumaker/menus",
@@ -6180,7 +6217,12 @@
       "nombre": "Emitir reembolso",
       "origen": "src/pages/Payment/PaymentDrawerContent.tsx:297",
       "quienLaVe": "Todos los que abren el pago (payments:read): el botón no tiene candado de permiso en la pantalla; sale deshabilitado si ya no queda nada por devolver (src/pages/Payment/PaymentDrawerContent.tsx:288).",
-      "paginas": ["dashboard/reembolsos/reembolsar-un-pago"]
+      "paginas": [
+        "dashboard/reembolsos/reembolsar-un-pago",
+        "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
+        "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera"
+      ]
     },
     {
       "id": "accion:ruta:venue/payments/:paymentId/cambiar-cantidad-a-reembolsar",
@@ -7085,7 +7127,7 @@
       "tipo": "pantalla",
       "nombre": "Plan y Facturación",
       "origen": "src/pages/Settings/Billing/BillingLayout.tsx:7",
-      "quienLaVe": "Rol ADMIN, OWNER o SUPERADMIN (src/routes/venueRoutes.tsx:884) y permiso billing:read (src/routes/venueRoutes.tsx:887); por omisión ADMIN y OWNER. El índice manda a la pestaña Plan (src/routes/venueRoutes.tsx:892).",
+      "quienLaVe": "Permiso billing:read y al menos una pestaña que pueda abrir (src/routes/venueRoutes.tsx:913-919, src/pages/Settings/SettingsLayout.tsx:92); por omisión ADMIN y OWNER, y el dueño puede dárselo a otro puesto. El índice manda a la primera pestaña que puede abrir (src/pages/Settings/Billing/pestanasDeFacturacion.tsx:29).",
       "paginas": ["dashboard/configuracion/comprar-addons-suscripciones"]
     },
     {
@@ -7094,7 +7136,7 @@
       "tipo": "pantalla",
       "nombre": "Facturas",
       "origen": "src/pages/Settings/Billing/History.tsx:40",
-      "quienLaVe": "Rol ADMIN o más, billing:read y billing:history:read (src/routes/venueRoutes.tsx:884-900); por omisión ADMIN y OWNER.",
+      "quienLaVe": "Permisos billing:read y billing:history:read (src/routes/venueRoutes.tsx:913-930, src/pages/Settings/Billing/pestanasDeFacturacion.tsx:10); por omisión ADMIN y OWNER, y el dueño puede dárselo a otro puesto.",
       "paginas": ["dashboard/configuracion/revisar-billing-detallado"]
     },
     {
@@ -7110,7 +7152,7 @@
       "tipo": "accion",
       "nombre": "Reintentar Pago",
       "origen": "src/pages/Settings/Billing/History.tsx:454",
-      "quienLaVe": "Los que entran, en una factura con pago fallido (src/pages/Settings/Billing/History.tsx:174, src/pages/Settings/Billing/History.tsx:197).",
+      "quienLaVe": "Permiso billing:subscriptions:manage, en una factura con pago fallido (src/pages/Settings/Billing/History.tsx:56, src/pages/Settings/Billing/History.tsx:451); por omisión ADMIN y OWNER. El SERVIDOR también lo pide.",
       "paginas": ["dashboard/configuracion/revisar-billing-detallado"]
     },
     {
@@ -7119,7 +7161,7 @@
       "tipo": "pantalla",
       "nombre": "Métodos de pago",
       "origen": "src/pages/Settings/Billing/PaymentMethods.tsx:4",
-      "quienLaVe": "Rol ADMIN o más, billing:read y billing:payment-methods:read (src/routes/venueRoutes.tsx:884-905); por omisión ADMIN y OWNER.",
+      "quienLaVe": "Permisos billing:read y billing:payment-methods:read (src/routes/venueRoutes.tsx:913-935, src/pages/Settings/Billing/pestanasDeFacturacion.tsx:11); por omisión ADMIN y OWNER, y el dueño puede dárselo a otro puesto.",
       "paginas": ["dashboard/configuracion/revisar-billing-detallado"]
     },
     {
@@ -7152,7 +7194,7 @@
       "tipo": "pantalla",
       "nombre": "Plan",
       "origen": "src/pages/Settings/Billing/Subscriptions.tsx:51",
-      "quienLaVe": "Rol ADMIN o más, billing:read y billing:subscriptions:read (src/routes/venueRoutes.tsx:884-895); por omisión ADMIN y OWNER.",
+      "quienLaVe": "Permisos billing:read y billing:subscriptions:read (src/routes/venueRoutes.tsx:913-925, src/pages/Settings/Billing/pestanasDeFacturacion.tsx:9); por omisión ADMIN y OWNER, y el dueño puede dárselo a otro puesto.",
       "paginas": [
         "dashboard/configuracion/comprar-addons-suscripciones",
         "dashboard/plan/contratar-un-plan",
@@ -7217,7 +7259,7 @@
       "tipo": "pantalla",
       "nombre": "Tokens IA",
       "origen": "src/pages/Settings/Billing/Tokens.tsx:4",
-      "quienLaVe": "Rol ADMIN o más, billing:read y billing:tokens:read (src/routes/venueRoutes.tsx:884-910). Ojo: billing:tokens:read no lo trae ningún rol por omisión (sólo existe como permiso suelto, avoqado-server src/lib/permissions.ts:2140): hay que darlo en Roles y permisos; el superadmin siempre entra (src/routes/PermissionProtectedRoute.tsx:43).",
+      "quienLaVe": "Rol ADMIN o más (sigue sólo Administrador y Dueño), billing:read y billing:tokens:read (src/routes/venueRoutes.tsx:884-910). Ojo: billing:tokens:read no lo trae ningún rol por omisión (sólo existe como permiso suelto, avoqado-server src/lib/permissions.ts:2140): hay que darlo en Roles y permisos; el superadmin siempre entra (src/routes/PermissionProtectedRoute.tsx:43).",
       "paginas": [],
       "sinPagina": {
         "razon": "legacy",
@@ -7527,6 +7569,14 @@
       "origen": "src/pages/Venue/Edit/BasicInfo.tsx:1231",
       "quienLaVe": "Permiso venues:update (src/pages/Venue/Edit/BasicInfo.tsx:1232); por omisión ADMIN y OWNER.",
       "paginas": []
+    },
+    {
+      "id": "accion:ruta:venue/settings/local/basic-info/corte-que-cuadra-con-el-banco",
+      "tipo": "accion",
+      "nombre": "Corte que cuadra con el banco",
+      "origen": "src/pages/Venue/Edit/components/CorteQueCuadraSetting.tsx:26",
+      "quienLaVe": "Información Básica es de ADMIN, DUEÑO o quien tiene «Editar datos de la sucursal» (src/routes/venueRoutes.tsx:839); moverlo, con permiso venues:update (src/pages/Venue/Edit/components/CorteQueCuadraSetting.tsx:38); sin él, sólo lectura. Rama fix/d1-corte-que-cuadra (c1496d15).",
+      "paginas": ["dashboard/caja/corte-que-cuadra-con-el-banco"]
     },
     {
       "id": "accion:ruta:venue/settings/local/basic-info/redondeo-de-efectivo",

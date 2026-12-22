@@ -7,7 +7,8 @@
  * venta devuelta completa (Codex D30 r4).
  *
  * La regla: lo que costó SALIR por ESE renglón de la venta y ESE artículo (sin lo que una cancelación ya devolvió), menos lo que ya
- * regresó de él. Nunca más que eso: un producto por peso que repone «1» o una receta que cambió entran con su excedente sin costo.
+ * regresó de él. Nunca más que eso: una pesada que repuso «1» (antes de hz:7bbc2870:D2) o una receta que cambió entran con su excedente
+ * sin costo.
  */
 import { Prisma } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'

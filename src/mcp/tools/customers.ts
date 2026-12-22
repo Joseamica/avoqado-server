@@ -56,6 +56,7 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('customers:read', venueId) // read gate — mirror the dashboard's checkPermission
       const customers = await prisma.customer.findMany({
         where: {
+          active: true,
           ...where,
           ...(search
             ? {
@@ -107,6 +108,7 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('customers:read', venueId) // read gate — mirror the dashboard's checkPermission
       const matches = await prisma.customer.findMany({
         where: {
+          active: true,
           ...base,
           ...personSearchWhere(search, { contact: true }),
         },
@@ -185,6 +187,7 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
 
       const matches = await prisma.customer.findMany({
         where: {
+          active: true,
           ...base,
           ...personSearchWhere(search, { contact: true }),
         },
@@ -248,6 +251,7 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
 
       const matches = await prisma.customer.findMany({
         where: {
+          active: true,
           ...base,
           ...personSearchWhere(search, { contact: true }),
         },
@@ -317,7 +321,11 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
       try {
         // `performedBy: scope.staffId` — sin esto, createCustomer no puede atribuir el
         // ConsentEvent a nadie (mismo patrón que decideCustomerApprovalFromDashboard abajo).
-        const created = await createCustomer(venueId, { firstName, lastName, email, phone, notes, tags, marketingConsent }, scope.staffId)
+        // hz:a3cf9914:D28: el servicio ya escribe la bitácora del alta con quién la hizo; aquí el renglón es el del MCP (abajo,
+        // esperado y con su procedencia), así que se le pide que no escriba el suyo: saldrían dos altas al filtrar por empleado.
+        const created = await createCustomer(venueId, { firstName, lastName, email, phone, notes, tags, marketingConsent }, scope.staffId, {
+          sinBitacora: true,
+        })
         // 🔴 `consentWarning` viaja cuando marketingConsent:true se pidió pero el venue no
         // tiene aviso de privacidad registrado (Task 5) — el customer SÍ se crea, pero el
         // consentimiento no se pudo capturar. Descartarlo aquí (como hacía antes de esta
@@ -389,7 +397,9 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
       }
       if (!expectedCustomerId && !search?.trim()) return text({ ok: false, error: 'Pasa una búsqueda (nombre, correo o teléfono).' })
       const matches = await prisma.customer.findMany({
-        where: expectedCustomerId ? { ...base, id: expectedCustomerId } : { ...base, ...personSearchWhere(search!, { contact: true }) },
+        where: expectedCustomerId
+          ? { ...base, active: true, id: expectedCustomerId }
+          : { ...base, active: true, ...personSearchWhere(search!, { contact: true }) },
         select: { id: true, firstName: true, lastName: true, phone: true, email: true },
         orderBy: { totalSpent: 'desc' },
         take: 5,
@@ -493,7 +503,7 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
       const take = limit ?? 20
       const [customers, total] = await Promise.all([
         prisma.customer.findMany({
-          where: { ...where, approvalStatus: 'PENDING' },
+          where: { ...where, active: true, approvalStatus: 'PENDING' },
           // `id` de desempate: `approvalRequestedAt` no es único, y sin él la paginación
           // puede perder filas.
           orderBy: [{ approvalRequestedAt: 'asc' }, { id: 'asc' }],
@@ -508,7 +518,7 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
             approvalRequestedAt: true,
           },
         }),
-        prisma.customer.count({ where: { ...where, approvalStatus: 'PENDING' } }),
+        prisma.customer.count({ where: { ...where, active: true, approvalStatus: 'PENDING' } }),
       ])
 
       return text({ ok: true, total, customers })
@@ -534,7 +544,7 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
       // El cliente se resuelve DENTRO del venue: un id de otro negocio simplemente no existe
       // aquí, y decidir a ciegas sobre un id que el LLM inventó es justo lo que no puede pasar.
       const [customer] = await prisma.customer.findMany({
-        where: { ...where, id: customerId },
+        where: { ...where, active: true, id: customerId },
         take: 1,
         select: { id: true, firstName: true, lastName: true, email: true, approvalStatus: true, approvalVersion: true },
       })

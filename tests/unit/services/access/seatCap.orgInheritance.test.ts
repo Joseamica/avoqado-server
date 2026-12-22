@@ -8,6 +8,11 @@
  *
  * Mocking mirrors seatCap.service.test.ts.
  */
+// Planes libres (B4): sin contratos nuevos, el lector de hoy (el mock de prisma de este archivo no trae sus tablas).
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  contratosNuevosQueMandan: jest.fn(async () => new Map()),
+}))
 jest.mock('../../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {
@@ -67,7 +72,7 @@ describe('Seat cap with organization-level exemption', () => {
 
     expect(result.allowed).toBe(true)
     expect(result.cap).toBeNull()
-    await expect(assertCanAddSeat('v')).resolves.not.toThrow()
+    await expect(assertCanAddSeat('v', { db: prisma })).resolves.not.toThrow()
   })
 
   // ─── REGRESSION ───
@@ -84,7 +89,7 @@ describe('Seat cap with organization-level exemption', () => {
     seatCount.mockResolvedValue(2)
     const result = await canAddSeat('v')
     expect(result.allowed).toBe(false)
-    await expect(assertCanAddSeat('v')).rejects.toBeInstanceOf(ForbiddenError)
+    await expect(assertCanAddSeat('v', { db: prisma })).rejects.toBeInstanceOf(ForbiddenError)
   })
 
   it('still fails open (null) for a venue that does not exist', async () => {

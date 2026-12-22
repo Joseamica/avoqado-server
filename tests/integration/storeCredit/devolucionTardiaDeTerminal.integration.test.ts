@@ -153,7 +153,7 @@ describe('la devolución de la terminal después del saldo a favor · Postgres r
     expect(congelado.balance.toFixed(2)).toBe('150.00')
     const [bloqueo] = await bloqueos(sobre.id)
     expect(bloqueo).toMatchObject({ reason: 'SUSPICIOUS_ACTIVITY', staffId: s.staffId })
-    expect(bloqueo.note).toBe(`Doble devolución: la terminal devolvió el cobro ${s.order.orderNumber}, que ya tenía saldo a favor`)
+    expect(bloqueo.note).toBe(`Doble reembolso: la terminal reembolsó el cobro ${s.order.orderNumber}, que ya tenía saldo a favor`)
 
     const llave = `${s.venueId.slice(-10)}-terminal-segunda`
     const segunda = await terminal(s, 10000, llave)
@@ -171,7 +171,7 @@ describe('la devolución de la terminal después del saldo a favor · Postgres r
     expect(await anomalias(s)).toHaveLength(2)
 
     // El banco tenía $500 y ya devolvió $500: un centavo más no se anota.
-    await expect(terminal(s, 1)).rejects.toThrow(/sólo quedan \$[\d.]+ por devolver/)
+    await expect(terminal(s, 1)).rejects.toThrow(/sólo quedan \$[\d.]+ por (devolver|reembolsar)/)
     filas = await reembolsosDeTerminal(s)
     expect(filas.map(f => f.amount.toNumber())).toEqual([-400, -100])
   })

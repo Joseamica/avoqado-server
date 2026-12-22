@@ -3,6 +3,10 @@ import type { RefundMoneySemantics } from '../dashboard/refund.dashboard.service
 import { paymentCountsAsDrawerCash, paymentIsAvoqadoSettled } from '../shared/tenderSemantics'
 import { seDevuelveEnTerminal } from '../tpv/terminalRefundTarget'
 import { isGiftCardTenderKind } from '../giftCards/giftCardPredicados'
+import {
+  MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA,
+  isReservationPrepaymentTenderKind,
+} from '../reservation/reservationPrepaymentPredicates'
 import { isExchangeCreditTenderKind } from './exchangePredicates'
 import { ExchangeError } from './exchangeErrors'
 
@@ -33,6 +37,15 @@ export function resolveChainRefund(
         'Esto se pagó con un crédito que salió de una tarjeta de regalo; regresarlo al saldo todavía no está disponible.',
         422,
       ),
+    }
+  // hz:fa9494ad:D14: la raíz es el anticipo de una reserva pagado en línea. Heredarlo cerraría una devolución «por el mismo medio»
+  // (o un saldo a favor) sin que el procesador en línea regrese nada: ese dinero sólo vuelve por la reservación.
+  if (isReservationPrepaymentTenderKind(root.tenderType?.systemKind))
+    return {
+      kind: 'BLOCKED',
+      error: new ExchangeError('EXCHANGE_SETTLEMENT_UNAVAILABLE', MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA, 422, {
+        reason: 'RESERVATION_PREPAYMENT_ROOT',
+      }),
     }
   const processorRoot = !!root.merchantAccountId || !!root.ecommerceMerchantId || paymentIsAvoqadoSettled(root)
   if (destino !== 'STORE_CREDIT' && (seDevuelveEnTerminal(root) || processorRoot))

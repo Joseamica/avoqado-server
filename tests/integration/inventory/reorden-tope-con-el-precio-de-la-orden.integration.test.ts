@@ -26,7 +26,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import type { McpScope } from '@/mcp/scope'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { listaExacta } from '../../__helpers__/listaExacta'
-import { aTiempo, aparcarLaSiguienteTransaccion, esperarBloqueado } from '../../__helpers__/candadosDePostgres'
+import { aTiempo, aparcarLaSiguienteTransaccion, esperarBloqueado, enEspera } from '../../__helpers__/candadosDePostgres'
 import type { StaffRole } from '@prisma/client'
 import type { Request, Response } from 'express'
 import {
@@ -44,6 +44,7 @@ import {
   getPurchaseOrders as listPurchaseOrders,
   apartarFolio,
   cancelPurchaseOrder,
+  cerrarLoQueFalta,
   crearConNumeroDeOrden,
   createPurchaseOrder,
   receiveAllItems,
@@ -204,9 +205,9 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
   }
 
   /** Guarda el ajuste en la sucursal (la corrida lo relee bajo el candado) y corre el reorden. */
-  async function correr(venueId: string, config: AutoReorderConfig, deps: Partial<AutoReorderDeps>) {
+  async function correr(venueId: string, config: AutoReorderConfig, deps: Partial<AutoReorderDeps>, source?: 'manual') {
     await prisma.venue.update({ where: { id: venueId }, data: { autoReorderConfig: config as any } })
-    return runAutoReorderForVenue(venueId, config, deps)
+    return runAutoReorderForVenue(venueId, config, deps, source)
   }
 
   const sendThroughResend = emailService.sendEmailWithResult.bind(emailService)
@@ -368,19 +369,21 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     await prisma.rawMaterial.update({ where, data: { currentStock: 12 } })
     const { id, reviewKey } = await ficha(n.venueId)
     let edited = false
-    const send = duranteLectura(
-      db => {
-        const read = db.purchaseOrder.findFirst.bind(db.purchaseOrder)
-        return jest.spyOn(db.purchaseOrder, 'findFirst').mockImplementation((async (args: Prisma.PurchaseOrderFindFirstArgs) => {
-          const order = await read(args)
-          if (!edited && args.where?.id === id && args.include?.dispatch) {
-            await prisma.rawMaterial.update({ where, data: { name: 'Insumo renombrado', reorderPoint: 15 } })
-            edited = true
-          }
-          return order
-        }) as never)
-      },
-      () => confirmAutoReorder(n.venueId, id, staffId, reviewKey),
+    const send = enEspera(
+      duranteLectura(
+        db => {
+          const read = db.purchaseOrder.findFirst.bind(db.purchaseOrder)
+          return jest.spyOn(db.purchaseOrder, 'findFirst').mockImplementation((async (args: Prisma.PurchaseOrderFindFirstArgs) => {
+            const order = await read(args)
+            if (!edited && args.where?.id === id && args.include?.dispatch) {
+              await prisma.rawMaterial.update({ where, data: { name: 'Insumo renombrado', reorderPoint: 15 } })
+              edited = true
+            }
+            return order
+          }) as never)
+        },
+        () => confirmAutoReorder(n.venueId, id, staffId, reviewKey),
+      ),
     )
     await expect(send).rejects.toThrow(/nombre|punto de reorden/i)
     expect(edited).toBe(true)
@@ -397,21 +400,23 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     const where = { id: n.rawMaterialId, venueId: n.venueId }
     await prisma.rawMaterial.update({ where, data: { currentStock: 12 } })
     let readPrice = false
-    const send = duranteLectura(
-      db => {
-        const read = db.$queryRaw.bind(db)
-        return jest.spyOn(db, '$queryRaw').mockImplementation((async (query: TemplateStringsArray | Prisma.Sql, ...values: unknown[]) => {
-          const rows = await read(query, ...values)
-          const sql = Array.isArray(query) ? query.join(' ') : (query as Prisma.Sql).sql
-          if (!readPrice && sql.includes('JOIN LATERAL') && sql.includes('"SupplierPricing"')) {
-            readPrice = true
-            await prisma.supplierPricing.updateMany({ where: { supplierId: n.supplierId }, data: { pricePerUnit: 102 } })
-            await prisma.rawMaterial.update({ where, data: { currentStock: 0 } })
-          }
-          return rows
-        }) as never)
-      },
-      () => confirmAutoReorder(n.venueId, id, staffId, reviewKey),
+    const send = enEspera(
+      duranteLectura(
+        db => {
+          const read = db.$queryRaw.bind(db)
+          return jest.spyOn(db, '$queryRaw').mockImplementation((async (query: TemplateStringsArray | Prisma.Sql, ...values: unknown[]) => {
+            const rows = await read(query, ...values)
+            const sql = Array.isArray(query) ? query.join(' ') : (query as Prisma.Sql).sql
+            if (!readPrice && sql.includes('JOIN LATERAL') && sql.includes('"SupplierPricing"')) {
+              readPrice = true
+              await prisma.supplierPricing.updateMany({ where: { supplierId: n.supplierId }, data: { pricePerUnit: 102 } })
+              await prisma.rawMaterial.update({ where, data: { currentStock: 0 } })
+            }
+            return rows
+          }) as never)
+        },
+        () => confirmAutoReorder(n.venueId, id, staffId, reviewKey),
+      ),
     )
     await expect(send).rejects.toThrow('Cambió la existencia')
     expect(readPrice).toBe(false)
@@ -777,7 +782,8 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     }
   })
 
-  it('r27-1: after editing, receiving and cancelling, the cap still counts the exact confirmed amount', async () => {
+  // hz:5e629f81:D1: con mercancía ya dentro la orden ya no se cancela; se cierra lo que falta, y el tope sigue contando lo confirmado.
+  it('r27-1: after editing, receiving and closing what is missing, the cap still counts the exact confirmed amount', async () => {
     const n = await negocioConDescuentoPorVolumen({ precio: '25', descuento: '0', insumos: 2, consumo: 4 })
     await correr(n.venueId, { ...configR20, dailyCapMxn: 116 }, reordenPremium)
     const { id, reviewKey } = await ficha(n.venueId)
@@ -791,7 +797,17 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     const item = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: id } })
     await updatePurchaseOrderItemStatus(n.venueId, id, item.id, { receiveStatus: 'RECEIVED', quantityReceived: 2 }, staffId)
     const partial = await spent()
-    await cancelPurchaseOrder(n.venueId, id, 'Cancel the rest', staffId)
+    await expect(cancelPurchaseOrder(n.venueId, id, 'Cancel the rest', staffId)).rejects.toMatchObject({
+      code: 'PURCHASE_ORDER_HAS_RECEIPTS',
+    })
+    const orden = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id }, include: { items: true } })
+    const pendientes = orden.items.filter(i => i.quantityReceived.lessThan(i.quantityOrdered)).map(i => i.id)
+    await cerrarLoQueFalta(
+      n.venueId,
+      id,
+      { itemIds: pendientes, version: orden.updatedAt.toISOString(), operationId: randomUUID() },
+      staffId,
+    )
     expect([sent, partial, await spent()]).toEqual(['116.00', '116.00', '116.00'])
   })
 
@@ -2806,7 +2822,9 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
       return po
     })
     await conFolio
-    const corrida = correr(n.venueId, { enabled: true, dailyCapMxn: null, minUrgency: 'LOW' }, reordenPremium)
+    // Como «Ejecutar ahora»: espera hasta 3 s a que se suelte el folio. Sin eso sólo esperaba ~550 ms, y en un CI lento la orden manual
+    // soltada a los 400 ms no alcanzaba a confirmar: AUTO_REORDER_BUSY.
+    const corrida = correr(n.venueId, { enabled: true, dailyCapMxn: null, minUrgency: 'LOW' }, reordenPremium, 'manual')
     await new Promise(r => setTimeout(r, 400))
     soltarManual()
     await manual

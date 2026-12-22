@@ -8,6 +8,7 @@
 import cuid from 'cuid'
 import prisma from '../../utils/prismaClient'
 import { BadRequestError } from '../../errors/AppError'
+import { errorDePaquete } from '../creditPacks/erroresDelPaquete'
 import { GiftCardError } from '../giftCards/giftCardErrors'
 import { logAction } from '../dashboard/activity-log.service'
 import { marcaDeLaCajaAlGuardar, postCashRefundToDrawer } from '../shared/cashDrawerPosting'
@@ -78,6 +79,8 @@ export async function createRefund(params: CreateRefundParams) {
   // 🔴 Esta comprobación de afuera es sólo una salida rápida: NO decide. Mientras corre, otra caja puede estar dando el PRIMER saldo
   // a favor de la sucursal (saldo a favor, spec 2026-10-30 §5.5), que activa un sobre. La que decide se repite adentro, con el candado.
   if (await hayUnSobreActivadoEn(prisma, venueId)) throw devolucionSinVentaBloqueada()
+  // hz:433063d4:D18: lo mismo en un negocio que ya vendió un paquete en la tienda: sin venta, nadie ve que ese dinero está apartado.
+  if (await hayPaqueteVendidoEnTienda(prisma, venueId)) throw errorDePaquete('PACK_REFUND_WITHOUT_SALE')
 
   const amountDecimal = centsToDecimal(amount) // positive (e.g., 50.00)
   const negativeAmount = new Decimal((-Number(amountDecimal)).toFixed(2)) // negative (e.g., -50.00)
@@ -93,6 +96,7 @@ export async function createRefund(params: CreateRefundParams) {
     // cruzan. Va también cuando NO hay turno (NO_SHIFT / SHIFT_NOT_OPEN): esas ramas no las frena el turno.
     await tomarCandadoPrimerSobreEnTx(tx, venueId)
     if (await hayUnSobreActivadoEn(tx, venueId)) throw devolucionSinVentaBloqueada()
+    if (await hayPaqueteVendidoEnTienda(tx, venueId)) throw errorDePaquete('PACK_REFUND_WITHOUT_SALE')
 
     // 🔴 `claimedAt`/CLOSING es el corte. Se observa el candidato más reciente del
     // NEGOCIO dentro de esta transacción, aunque ya esté CLOSING. Sólo OPEN puede ganar
@@ -275,10 +279,18 @@ async function hayUnSobreActivadoEn(db: Pick<typeof prisma, 'giftCard'>, venueId
   return !!(await db.giftCard.findFirst({ where: { venueId, activatedAt: { not: null } }, select: { id: true } }))
 }
 
+/**
+ * ¿Este negocio ALGUNA VEZ vendió un paquete en la tienda? `soldInStoreAt` lo pone la entrega al entregar o retener (nunca al crear el
+ * folio) y no se quita, aunque el paquete ya no se ofrezca: un folio abandonado sin cobrar no bloquea nada.
+ */
+export async function hayPaqueteVendidoEnTienda(db: Pick<typeof prisma, 'creditPack'>, venueId: string): Promise<boolean> {
+  return !!(await db.creditPack.findFirst({ where: { venueId, soldInStoreAt: { not: null } }, select: { id: true } }))
+}
+
 function devolucionSinVentaBloqueada(): GiftCardError {
   return new GiftCardError(
     'GIFT_CARD_UNLINKED_REFUND_BLOCKED',
-    'En un negocio con tarjetas de regalo o saldo a favor, la devolución se hace desde su venta, para que ese saldo nunca se devuelva en efectivo.',
+    'En un negocio con tarjetas de regalo o saldo a favor, el reembolso se hace desde su venta, para que ese saldo nunca se devuelva en efectivo.',
     409,
   )
 }

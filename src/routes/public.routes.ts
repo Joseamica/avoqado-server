@@ -132,8 +132,11 @@ import { getFeatureCatalog } from '../controllers/public/featureCatalog.public.c
 import { getPriceList, postPriceSelection } from '../controllers/public/priceList.public.controller'
 import onlineOrderingPublicRoutes from './public/onlineOrdering.public.routes'
 import { negocioPorLigaDePago, negocioPorReciboDigital, negocioPorSlug } from '../middlewares/negocioDeRutaPublica.middleware'
+import { fichaJuntadaEnRuta } from '../middlewares/fichaJuntada.middleware'
 
 const router = Router()
+// hz:95925cb6:D13: leer una ficha juntada lleva a la que quedó; cambiarla a mano responde «Ábrela de nuevo» (409).
+router.param('customerId', fichaJuntadaEnRuta)
 
 // El negocio de cada ruta pública entra al contexto en cuanto la URL lo identifica (logs y candado de negocios demo).
 router.param('venueSlug', negocioPorSlug)

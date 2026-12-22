@@ -6,6 +6,9 @@ jest.mock('@/config/logger', () => ({
   __esModule: true,
   default: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() },
 }))
+// hz:79185340:D6: la regla de la vigencia vive en su módulo (probada contra la base real); aquí sólo se ve que se llama tras re-cobrar.
+jest.mock('@/services/credits/vigenciaDesdePrimeraClase', () => ({ recalcularVigencia: jest.fn(async () => new Map()) }))
+import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
 
 /**
  * D4 · deshacer un «No asistió» (Task 1).
@@ -605,6 +608,7 @@ describe('D4 · undoNoShow', () => {
       where: { id: 'pur-1', status: 'ACTIVE' },
       data: { status: 'EXHAUSTED' },
     })
+    expect(recalcularVigencia).toHaveBeenCalledWith(tx, ['pur-1'])
   })
 
   it('🔴 el nombre del paquete sale de la MISMA lectura de saldos (sin consulta extra) y el ActivityLog guarda los montos', async () => {
@@ -811,7 +815,8 @@ describe('D4 · previewUndoNoShow', () => {
     await previewUndoNoShow(client, 'venue-1', 'res-1', NOW)
 
     expect(client.reservation.findFirst.mock.calls[0][0].select).toMatchObject({ product: { select: { price: true } } })
-    expect(client.order.findFirst).toHaveBeenCalledTimes(1)
+    // Sólo «¿se cobró la clase?»: la marca de la unión (hz:e1c9f36f:D3) y la cuenta viva; ninguna lectura más por el precio.
+    expect(client.order.findFirst).toHaveBeenCalledTimes(2)
   })
 
   it.each(['CONFIRMED', 'CHECKED_IN', 'CANCELLED'])(

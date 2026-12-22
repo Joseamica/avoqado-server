@@ -201,7 +201,7 @@ describe('exchangeCreditTender — the «Crédito de cambio» system tender', ()
       await expect(updateTenderType(VENUE, 'tt-ec', 1, cambio as any, STAFF)).rejects.toMatchObject({
         code: 'EXCHANGE_CREDIT_TENDER_NOT_ALLOWED',
         statusCode: 400,
-        message: 'El tipo de pago «Crédito de cambio» lo administra Avoqado: no se puede editar ni apagar.',
+        message: 'La forma de pago «Crédito de cambio» la administra Avoqado: no se puede editar ni apagar.',
       })
       expect(prismaMock.venueTenderType.updateMany).not.toHaveBeenCalled()
       expect(logAction).not.toHaveBeenCalled()

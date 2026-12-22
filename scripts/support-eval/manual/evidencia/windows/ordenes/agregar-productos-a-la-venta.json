@@ -1,8 +1,8 @@
 {
   "pagina": "windows/ordenes/agregar-productos-a-la-venta",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "213a69c21bac6cddb6fd64338567ddc203442939",
-  "version": "2.25.41-escritorio",
+  "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6",
+  "version": "rama fix/hzbddf63f4-d1-pistola-con-aviso-y-buscador (sin publicar, PR #627): la pistola agrega con el aviso de la pistola encima y con el cursor en «Buscar», que conserva lo escrito (hz:bddf63f4:D1)",
   "pasos": [
     {
       "paso": 1,
@@ -13,49 +13,49 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 120,
+      "linea": 123,
       "cita": "PRODUCTS(\"Todos los productos\"),"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2850,
+      "linea": 3111,
       "cita": "else -> cartViewModel.addProduct(product)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3342,
+      "linea": 3617,
       "cita": "text = \"Buscar\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/search/SearchOverlayView.kt",
-      "linea": 139,
+      "linea": 150,
       "cita": "placeholder = \"Buscar productos...\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/search/SearchOverlayView.kt",
-      "linea": 87,
+      "linea": 95,
       "cita": "is ResultadoDeBusqueda.DeProducto -> onProductTap(resultado.producto)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3384,
+      "linea": 3659,
       "cita": "contentDescription = \"Escanear código de barras\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 825,
+      "linea": 914,
       "cita": "onBarcodeScan = { showBarcodeScanner = true },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1751,
+      "linea": 1928,
       "cita": "onBarcodeScanned = manejarCodigo,"
     },
     {
@@ -73,8 +73,8 @@
     {
       "paso": 3,
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/pos/presentation/scanner/BarcodeScannerView.kt",
-      "linea": 132,
-      "cita": "val isSubmitKey = event.key == Key.Enter || event.key == Key.Tab"
+      "linea": 131,
+      "cita": ".mandaAlSoltarEnter { submitCode(manualCode) },"
     },
     {
       "paso": 3,
@@ -85,13 +85,13 @@
     {
       "paso": 3,
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/pos/presentation/scanner/BarcodeScannerView.kt",
-      "linea": 147,
+      "linea": 139,
       "cita": "enabled = manualCode.isNotBlank() && !hasScanned,"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2849,
+      "linea": 3110,
       "cita": "product.hasModifiers -> onSelectForDetail(product)"
     },
     {
@@ -103,13 +103,13 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 725,
+      "linea": 744,
       "cita": "text = \"Agregar al carrito\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 727,
+      "linea": 746,
       "cita": "enabled = canAddToCart,"
     },
     {
@@ -121,19 +121,19 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 396,
+      "linea": 415,
       "cita": "title = \"Nota de ${opcion.name}\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 985,
+      "linea": 1004,
       "cita": "text = \"Guardar nota\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 899,
+      "linea": 918,
       "cita": "actionLabel = if (text.isNotEmpty()) \"Eliminar\" else null,"
     },
     {
@@ -157,7 +157,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2848,
+      "linea": 3109,
       "cita": "product.soldByWeight -> onSelectForWeight(product)"
     },
     {
@@ -214,7 +214,7 @@
     {
       "ruta": "Problema: «Falta elegir: …» al tocar Agregar al carrito con un grupo obligatorio vacío",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 352
+      "linea": 371
     },
     {
       "ruta": "Problema: en una variante, «Elige una opción de cada grupo para agregar.»",
@@ -224,42 +224,42 @@
     {
       "ruta": "Problema: código que no está en los productos cargados en esta computadora",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1589
+      "linea": 1687
     },
     {
       "ruta": "Problema: el código se busca sólo en los productos cargados (sin consultar el catálogo del SERVIDOR)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 2109
+      "linea": 2308
     },
     {
       "ruta": "Problema: si no está en lo cargado (ni es vale, tarjeta o peso), sale «Producto no encontrado»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 2155
+      "linea": 2354
     },
     {
       "ruta": "Problema: el botón «Actualizar productos» junto a «Buscar»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2957
+      "linea": 3118
     },
     {
       "ruta": "Problema: el botón llama a refreshProducts (en los dos diseños)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 730
+      "linea": 788
     },
     {
       "ruta": "Problema: refreshProducts vuelve a pedir el catálogo al SERVIDOR",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 1181
+      "linea": 1357
     },
     {
       "ruta": "Antes: si la carga falla (sin el permiso), sigue lo cacheado y sale el error",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/data/ProductsRepository.kt",
-      "linea": 140
+      "linea": 143
     },
     {
       "ruta": "Antes: sin red, sigue el catálogo cacheado",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/data/ProductsRepository.kt",
-      "linea": 144
+      "linea": 147
     },
     {
       "ruta": "Antes WINDOWS: el caché del catálogo vive en la base de esta computadora",
@@ -274,12 +274,12 @@
     {
       "ruta": "Problema: búsqueda sin resultados",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/search/SearchOverlayView.kt",
-      "linea": 122
+      "linea": 130
     },
     {
       "ruta": "Problema: tras dar de alta o cambiar en el panel, «Actualizar productos» vuelve a pedir el catálogo",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 1181
+      "linea": 1357
     },
     {
       "ruta": "Si aparece «Todo ▸»: texto de la tarjeta",
@@ -294,7 +294,7 @@
     {
       "ruta": "Si aparece «Todo ▸»: tocarla quita el filtro del aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 795
+      "linea": 862
     },
     {
       "ruta": "Si aparece «Todo ▸»: con verTodo no hay filtro",
@@ -304,12 +304,12 @@
     {
       "ruta": "Problema: con modificadores obligatorios vacíos, tocar «Agregar al carrito» enciende «Falta elegir: …»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 593
+      "linea": 612
     },
     {
       "ruta": "Problema: «Falta elegir: …» sale arriba sólo si faltan grupos obligatorios",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 350
+      "linea": 369
     },
     {
       "ruta": "Problema: en variantes, el aviso va debajo del botón",

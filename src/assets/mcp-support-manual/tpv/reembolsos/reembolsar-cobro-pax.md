@@ -10,23 +10,25 @@ requiredPermissions:
 money: true
 versionMin: 2.9.1
 sourceRepo: avoqado-tpv
-sourceRef: 031f14db2969606125a4a04c9f8f30bdd402a660
+sourceRef: c293c69c9979a3965b2c62d650a8cd28e9ef8936
 keywords:
   - reembolso
   - devolver un cobro
   - devolución con tarjeta
   - reembolso parcial
   - cancelar un cobro
+  - procesar reembolso
+  - devolución
 ---
 
 ## Pasos
 
 1. En el inicio, toca *Pagos* y, en *Historial de Pagos*, toca el cobro que vas a devolver.
-2. En *Detalle del Pago*, toca *Procesar Reembolso*.
+2. En *Detalle del pago*, toca *Reembolsar* (en versiones anteriores, *Procesar Reembolso*).
 3. Para devolver sólo una parte, activa *Reembolso parcial* y escribe el *Monto*. Si sale *Incluir propina en el reembolso*, déjala o quítala.
-4. Elige el *Motivo del Reembolso* y toca *Procesar Reembolso* con el monto.
+4. Elige el *Motivo del reembolso* y toca *Reembolsar* con el monto.
 5. Cuando diga *Acerca o inserta la tarjeta para reembolso*, el cliente acerca o inserta la tarjeta con la que pagó.
-6. Al salir *Reembolso Aprobado*, toca *Listo* para volver al historial de pagos.
+6. Al salir *Reembolso aprobado*, toca *Listo* para volver al historial de pagos.
 
 ## Problemas frecuentes
 
@@ -36,4 +38,4 @@ keywords:
 
 ## Sin internet
 
-El reembolso necesita conexión: si se cae a media devolución, puede salir «Sin conexión a internet.» con «Verifique su conexión e intente nuevamente.». Si sale un aviso que empieza con «La devolución SÍ se hizo», el dinero ya se devolvió: nunca vuelvas a reembolsar. Si dice que «se completará sola en cuanto haya conexión», no hace falta más. Si dice que «el servidor la rechazó» o que no pudo registrarla «ni en el servidor ni en este equipo», avisa al supervisor con la referencia.
+El reembolso necesita conexión: si se cae a media operación, puede salir «Sin conexión a internet.» con «Verifica tu conexión e intenta nuevamente.». Si sale un aviso que empieza con «El reembolso SÍ se hizo» (en versiones anteriores, «La devolución SÍ se hizo»), el dinero ya se devolvió: nunca vuelvas a reembolsar. Si dice que «se completará solo en cuanto haya conexión», no hace falta más. Si dice que «no se pudo registrar» con su «Motivo: …» (en versiones anteriores, que «el servidor lo rechazó») o que no pudo registrarlo «ni en el servidor ni en este equipo», avisa al supervisor con la referencia; si el motivo dice que «Avoqado ya abrió un caso», Avoqado ya lo está revisando. Si al volver a reembolsar ese pago sale «Este pago ya tiene un reembolso de $… hecho en la terminal que no se pudo registrar», no se hizo otro: avisa al supervisor.

@@ -30,11 +30,12 @@ import { isEcommerceMerchantChargeable } from '@/services/payments/ecommerceCapa
 import { calculateApplicationFeeWithVAT, getStripeChargeBoundsCents, toStripeAmount } from '@/services/payments/providers/money'
 import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
 import emailService from '@/services/email.service'
+import { comprobanteDelPago } from '@/services/shared/ticketTotals'
 import { generateDigitalReceipt } from '@/services/tpv/digitalReceipt.tpv.service'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es as esLocale } from 'date-fns/locale'
 import { enqueuePaymentCommissionInTx } from '@/services/tpv/paymentEffects.service'
-import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { OPCIONES_DE_TRANSACCION_DEL_INTENTO } from '@/services/tpv/candadoDeIntento'
 import { sendReceiptWhatsApp, sendPaymentLinkShareWhatsApp } from '@/services/whatsapp.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
@@ -59,6 +60,8 @@ import {
 } from '@/services/dashboard/paymentLinkDiscount'
 import { filaDeDescuentoDeLiga } from '@/services/shared/discount.service'
 import { sincronizarRepartos } from '@/services/shared/repartoDescuentoTx'
+import { mismoCorreo } from '@/utils/mismoNombre'
+import { fraseDelCandado } from '@/mcp/planGate'
 import {
   attachIntent,
   consumeHoldInTx,
@@ -106,7 +109,7 @@ async function validateBundleItems(
   }>
 > {
   if (rawItems.length === 0) {
-    throw new BadRequestError('La liga de pago de artículo requiere al menos un producto')
+    throw new BadRequestError('La liga de pago de producto requiere al menos un producto')
   }
   if (rawItems.length > 20) {
     throw new BadRequestError('Máximo 20 productos por liga de pago')
@@ -164,7 +167,7 @@ async function validateBundleItems(
   const invalidProducts = distinctProductIds.filter(id => !validProductIds.has(id))
   if (invalidProducts.length > 0) {
     throw new BadRequestError(
-      `Uno o más productos no existen o no pertenecen a este venue (${invalidProducts.length} inválido${invalidProducts.length === 1 ? '' : 's'}).`,
+      `Uno o más productos no existen o no pertenecen a esta sucursal (${invalidProducts.length} inválido${invalidProducts.length === 1 ? '' : 's'}).`,
     )
   }
 
@@ -577,6 +580,28 @@ const WHERE_DE_LA_VISTA: Record<VistaDeLigas, Prisma.PaymentLinkWhereInput | nul
  */
 const PRODUCT_GROUP_SELECT = { select: { id: true, name: true } } as const
 
+/**
+ * Una liga de importe fijo no puede pasar del tope por cobro: el pago la rechazaría con «El monto excede el máximo
+ * permitido por transacción» cuando el cliente ya la abrió (hz:a9c7eb49:D1). Mismo tope que el cobro.
+ */
+export function exigirImporteDentroDelTope(amountType: string | null | undefined, amount: number | null | undefined) {
+  if (amountType !== 'FIXED' || amount == null) return
+  const maximo = getStripeChargeBoundsCents().max / 100
+  if (amount > maximo) {
+    const tope = maximo.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })
+    throw new BadRequestError(`El máximo por liga de pago es ${tope}. Divide el cobro en dos ligas.`)
+  }
+}
+
+/** Ola r6 (seguimiento): con planes libres, el plan que la compra le vendería a ese negocio; apagado o con la v1, el de develop. */
+export function mensajeLigasPorPrenda(venueId: string): Promise<string> {
+  return fraseDelCandado('PRODUCT_VARIANTS', venueId, {
+    conPlan: plan => `Las ligas por prenda son del plan ${plan}`,
+    retirada: 'Las ligas por prenda ya no se incluyen en los planes',
+    escribenos: 'Las ligas por prenda no vienen en tu plan. Escríbenos para agregarlas.',
+  })
+}
+
 export async function createPaymentLink(
   venueId: string,
   data: CreatePaymentLinkData,
@@ -604,9 +629,14 @@ export async function createPaymentLink(
   }
   const previous = await previousCreation()
   if (previous) return previous
+  exigirImporteDentroDelTope(data.amountType, data.amount)
   await assertVenueSalesEnabled(venueId)
   if (data.customerId) {
-    const customer = await prisma.customer.findFirst({ where: { id: data.customerId, venueId, active: true }, select: { id: true } })
+    // hz:95925cb6:D13 (Codex r8): una ficha que se juntó con otra vale por la que quedó (la base guarda la liga en ella), en una sola lectura.
+    const customer = await prisma.customer.findFirst({
+      where: { venueId, active: true, OR: [{ id: data.customerId }, { juntadas: { some: { id: data.customerId, venueId } } }] },
+      select: { id: true },
+    })
     if (!customer) throw new BadRequestError('El cliente no existe, está inactivo o no pertenece a este negocio')
   }
   // 1. Resolve the ecommerce merchant (channel) to attach the link to.
@@ -625,11 +655,11 @@ export async function createPaymentLink(
   // Liga por prenda: reglas de negocio antes de tocar nada (la forma de la liga, el plan y la familia).
   const porPrenda = !!data.productGroupId
   if (porPrenda) {
-    if (data.purpose !== 'ITEM') throw new BadRequestError('Una liga por prenda debe ser de tipo artículo')
+    if (data.purpose !== 'ITEM') throw new BadRequestError('Una liga por prenda debe ser de tipo producto')
     if (data.items && data.items.length > 0) throw new BadRequestError('Una liga por prenda no lleva productos sueltos: lleva una familia')
     if (data.discount) throw new BadRequestError('Las ligas por prenda no admiten descuento')
     if (!(await venueHasFeatureAccess(venueId, 'PRODUCT_VARIANTS'))) {
-      throw new ForbiddenError('Las ligas por prenda son del plan Pro', 'PLAN_REQUIRED')
+      throw new ForbiddenError(await mensajeLigasPorPrenda(venueId), 'PLAN_REQUIRED')
     }
     const familia = await prisma.productGroup.findFirst({
       where: { id: data.productGroupId!, venueId, deletedAt: null },
@@ -645,7 +675,7 @@ export async function createPaymentLink(
       select: { id: true, provider: { select: { code: true } } },
     })
     if (!ecommerceMerchant) {
-      throw new BadRequestError('El canal de e-commerce seleccionado no existe, no está activo, o no pertenece a este venue.')
+      throw new BadRequestError('El canal de e-commerce seleccionado no existe, no está activo, o no pertenece a esta sucursal.')
     }
     if (porPrenda && (ecommerceMerchant as { provider?: { code?: string } | null }).provider?.code !== 'STRIPE_CONNECT') throw sinStripe()
   } else {
@@ -668,7 +698,7 @@ export async function createPaymentLink(
 
   if (!ecommerceMerchant) {
     throw new BadRequestError(
-      'Este venue no tiene un canal de e-commerce listo para cobrar. Completa la activación del canal (Stripe, Mercado Pago o Blumon) o contacta a soporte.',
+      'Esta sucursal no tiene un canal de e-commerce listo para cobrar. Completa la activación del canal (Stripe, Mercado Pago o Blumon) o contacta a soporte.',
     )
   }
 
@@ -712,7 +742,7 @@ export async function createPaymentLink(
     const invalid = attributedStaffIds.filter(id => !validIds.has(id))
     if (invalid.length > 0) {
       throw new BadRequestError(
-        `Uno o más miembros del equipo seleccionados no pertenecen a este venue o están inactivos (${invalid.length} inválido${invalid.length === 1 ? '' : 's'}).`,
+        `Uno o más miembros del equipo seleccionados no pertenecen a esta sucursal o están inactivos (${invalid.length} inválido${invalid.length === 1 ? '' : 's'}).`,
       )
     }
   }
@@ -1163,6 +1193,7 @@ export async function updatePaymentLink(
   const effectiveAmountType = data.amountType ?? existing.amountType
   const effectiveAmount = data.amount !== undefined ? data.amount : existing.amount != null ? Number(existing.amount) : null
   const touchesBase = data.amount !== undefined || data.amountType !== undefined || data.items !== undefined
+  if (data.amount !== undefined || data.amountType !== undefined) exigirImporteDentroDelTope(effectiveAmountType, effectiveAmount)
   rechazarDescuentoEnDonacion(existing.purpose, data.discount)
   if (data.discount !== undefined || touchesBase) {
     const keptFoto = data.discount === undefined ? ((existing.discount as unknown as DescuentoDeLiga | null) ?? null) : null
@@ -2682,7 +2713,7 @@ async function resolvePaymentLinkCustomerId(
   try {
     if (normalizedEmail) {
       const byEmail = await prisma.customer.findFirst({
-        where: { venueId, active: true, email: { equals: normalizedEmail, mode: 'insensitive' as const } },
+        where: { venueId, active: true, email: mismoCorreo(normalizedEmail) },
         select: { id: true },
       })
       if (byEmail) return byEmail.id
@@ -3114,7 +3145,7 @@ export async function finalizePaymentLinkCheckout(args: {
       // D7: la sesión apunta a su pago, como en Mercado Pago (la página alojada de Stripe es `cs_…` y el pago `pi_…`).
       await tx.checkoutSession.update({ where: { id: session.id }, data: { paymentId: createdPayment.id } })
       // R8: activar sobres va DESPUÉS del Payment (compara lo cobrado). Las ligas venden catálogo: hoy no encuentra sobres.
-      await activarSobresDeCuentaPagadaEnTx(tx, {
+      await alQuedarPagadaEnTx(tx, {
         venueId,
         orderId: order.id,
         staffId: primaryStaffId ?? session.paymentLink!.createdById,
@@ -3986,7 +4017,7 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
         // D7: la sesión apunta a su pago, como en Mercado Pago (Blumon guarda el pago con su transactionId, no la sesión).
         await tx.checkoutSession.update({ where: { id: session.id }, data: { paymentId: createdPayment.id } })
         // R8: activar sobres va DESPUÉS del Payment (compara lo cobrado). Las ligas venden catálogo: hoy no encuentra sobres.
-        await activarSobresDeCuentaPagadaEnTx(tx, {
+        await alQuedarPagadaEnTx(tx, {
           venueId,
           orderId: order.id,
           staffId: primaryStaffId ?? session.paymentLink!.createdById,
@@ -4362,6 +4393,18 @@ export async function sendPaymentLinkReceiptEmail(shortCode: string, sessionId: 
       : undefined,
   }))
 
+  // hz:a029cb6b:D28: los mismos nombres de descuento que el recibo web; sólo si son de ESTA cuenta (Soporte pudo mover el cobro) y del
+  // mismo importe. Es un adorno: si su lectura falla, el correo sale con «Descuento» (Codex r3).
+  const discountAmount = payment.order && Number(payment.order.discountAmount) > 0 ? Number(payment.order.discountAmount) : undefined
+  const comprobante = discountAmount
+    ? await comprobanteDelPago(prisma, payment.id).catch(error => {
+        logger.warn('Correo de la liga: sin los nombres del descuento', { paymentId: payment.id, error })
+        return null
+      })
+    : null
+  const nombres =
+    comprobante && (comprobante.ordenDelRecibo === undefined || comprobante.ordenDelRecibo === payment.orderId) ? comprobante.totales : null
+
   await emailService.sendReceiptEmail(email, {
     venueName: payment.venue.name,
     receiptUrl,
@@ -4376,7 +4419,8 @@ export async function sendPaymentLinkReceiptEmail(shortCode: string, sessionId: 
     items,
     // La venta antes del descuento y el descuento, de la orden (sin descuento, el subtotal es lo cobrado, como antes).
     subtotal: payment.order ? Number(payment.order.subtotal) : Number(payment.amount),
-    discountAmount: payment.order && Number(payment.order.discountAmount) > 0 ? Number(payment.order.discountAmount) : undefined,
+    discountAmount,
+    discounts: nombres?.discount === discountAmount ? nombres?.discounts : undefined,
     tipAmount: payment.tipAmount ? Number(payment.tipAmount) : undefined,
     totalAmount: total,
     paymentMethod,
@@ -4998,7 +5042,7 @@ export async function finalizeMercadoPagoCheckout(args: {
         })
         if (attributedStaffIds.length > 0) await enqueuePaymentCommissionInTx(tx, createdPayment.id, attributedStaffIds)
         // R8: activar sobres va DESPUÉS del Payment (compara lo cobrado). Las ligas venden catálogo: hoy no encuentra sobres.
-        await activarSobresDeCuentaPagadaEnTx(tx, {
+        await alQuedarPagadaEnTx(tx, {
           venueId,
           orderId: order.id,
           staffId: session.paymentLink?.createdById ?? null,

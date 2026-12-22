@@ -96,8 +96,10 @@ interface FeatureAccessDeniedBody {
   suspended?: boolean
 }
 
-function withDeliveryPremiumMessage(_req: Request, res: Response, next: NextFunction) {
+function withDeliveryPremiumMessage(req: Request, res: Response, next: NextFunction) {
   const originalJson = res.json.bind(res)
+  // Ola r5 (E, coherencia r3 #4): el plan que la compra le vendería a ESTE negocio (va después del permiso: ya es miembro).
+  const venueId = typeof req.params.venueId === 'string' ? req.params.venueId : undefined
   res.json = (body: unknown) => {
     const b = body as FeatureAccessDeniedBody
     if (res.statusCode === 403 && b?.featureCode === 'DELIVERY_CHANNELS') {
@@ -112,14 +114,16 @@ function withDeliveryPremiumMessage(_req: Request, res: Response, next: NextFunc
       }
       // A8: el plan se nombra como lo llama la vigente v2 (con la v1, «PREMIUM» como hoy). `requiredPlan` y `code` no cambian.
       // `null` (Codex código r1 #10): con una v2 ningún plan en venta la trae; no se nombra ni se recomienda un plan retirado.
-      void nombreDelPlanParaTexto('DELIVERY_CHANNELS', 'PREMIUM')
+      void (
+        venueId ? nombreDelPlanParaTexto('DELIVERY_CHANNELS', 'PREMIUM', venueId) : nombreDelPlanParaTexto('DELIVERY_CHANNELS', 'PREMIUM')
+      )
         .then(plan =>
           originalJson(
             b.suspended
               ? {
                   error: 'SUBSCRIPTION_SUSPENDED',
                   code: 'SUBSCRIPTION_SUSPENDED',
-                  message: `El envío a domicilio está suspendido por un pago fallido ${plan === null ? 'de tu plan' : `del plan ${plan}`}. Actualiza el método de pago en el dashboard (Configuración → Plan) para reactivarlo.`,
+                  message: `El envío a domicilio está suspendido por un pago fallido ${plan === null || plan === 'ESCRIBENOS' ? 'de tu plan' : `del plan ${plan}`}. Actualiza el método de pago en el dashboard (Configuración → Plan) para reactivarlo.`,
                   featureCode: 'DELIVERY_CHANNELS',
                   requiredPlan: 'PREMIUM',
                 }
@@ -129,7 +133,9 @@ function withDeliveryPremiumMessage(_req: Request, res: Response, next: NextFunc
                   message:
                     plan === null
                       ? 'El envío a domicilio con Uber Eats, Rappi o DiDi Food ya no se incluye en los planes.'
-                      : `El envío a domicilio con Uber Eats, Rappi o DiDi Food requiere el plan ${plan}. ${ACTIVAR_EN_DASHBOARD}`,
+                      : plan === 'ESCRIBENOS'
+                        ? 'El envío a domicilio con Uber Eats, Rappi o DiDi Food no está en tu plan. Escríbenos para agregarlo.'
+                        : `El envío a domicilio con Uber Eats, Rappi o DiDi Food requiere el plan ${plan}. ${ACTIVAR_EN_DASHBOARD}`,
                   featureCode: 'DELIVERY_CHANNELS',
                   requiredPlan: 'PREMIUM',
                 },

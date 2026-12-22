@@ -142,6 +142,7 @@ it('lee renglones con su id, su descuento propio, su impuesto y su ámbito (prod
       taxAmount: true,
       productId: true,
       product: { select: { categoryId: true } },
+      creditPackId: true,
     },
   })
 })

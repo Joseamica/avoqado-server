@@ -404,7 +404,7 @@ export async function simulateFastPayment(sessionId: string, amountCents: number
   const isDemo = await isLiveDemoVenue(session.venueId)
   if (!isDemo) {
     logger.error(`🚨 simulateFastPayment refused: venue ${session.venueId} is NOT a LIVE_DEMO venue (session ${sessionId})`)
-    throw new ForbiddenError('Esta operación solo está disponible en venues de demo.')
+    throw new ForbiddenError('Esta operación solo está disponible en sucursales de demo.')
   }
 
   // 3. Per-session cap — count only sim-marked payments (the seeded demo data
@@ -515,7 +515,7 @@ export async function simulateReservation(sessionId: string): Promise<SimReserva
   const isDemo = await isLiveDemoVenue(session.venueId)
   if (!isDemo) {
     logger.error(`🚨 simulateReservation refused: venue ${session.venueId} is NOT a LIVE_DEMO venue (session ${sessionId})`)
-    throw new ForbiddenError('Esta operación solo está disponible en venues de demo.')
+    throw new ForbiddenError('Esta operación solo está disponible en sucursales de demo.')
   }
 
   const simCount = await prisma.reservation.count({
@@ -611,7 +611,7 @@ export async function simulatePaymentLink(sessionId: string): Promise<SimPayment
   const isDemo = await isLiveDemoVenue(session.venueId)
   if (!isDemo) {
     logger.error(`🚨 simulatePaymentLink refused: venue ${session.venueId} is NOT a LIVE_DEMO venue (session ${sessionId})`)
-    throw new ForbiddenError('Esta operación solo está disponible en venues de demo.')
+    throw new ForbiddenError('Esta operación solo está disponible en sucursales de demo.')
   }
 
   const linkCount = await prisma.paymentLink.count({ where: { venueId: session.venueId } })

@@ -346,7 +346,10 @@ describe('payGiftCardBalanceOnOrder', () => {
       guardia.mockRejectedValue(Object.assign(new Error('Esta sucursal no vende'), { statusCode: 403, code: 'VENUE_SALES_DISABLED' }))
       try {
         prismaMock.payment.findUnique.mockResolvedValueOnce({ id: 'payment-1' }).mockResolvedValueOnce(pagoGuardado())
-        await expect(payGiftCardBalanceOnOrder('venue-1', 'order-1', cobro())).resolves.toMatchObject({ paymentId: 'payment-1', replay: true })
+        await expect(payGiftCardBalanceOnOrder('venue-1', 'order-1', cobro())).resolves.toMatchObject({
+          paymentId: 'payment-1',
+          replay: true,
+        })
         expect(guardia).not.toHaveBeenCalled()
       } finally {
         guardia.mockReset()

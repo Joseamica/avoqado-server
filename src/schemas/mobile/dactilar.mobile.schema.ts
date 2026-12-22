@@ -3,7 +3,7 @@ import { PIN_REGEX } from '../common/pin.schema'
 import { esVersionDelPermiso } from '../../services/mobile/dactilar/textosDelPermiso'
 
 /** Huella en lugar del PIN (hz:45c542ef:D1): sólo la forma. Las reglas (caja, persona, PIN, llave) viven en el servicio. */
-const params = z.object({ venueId: z.string().min(1, { message: 'El ID del establecimiento es requerido.' }) })
+const params = z.object({ venueId: z.string().min(1, { message: 'El ID de la sucursal es requerido.' }) })
 const idDePersona = z.string().cuid({ message: 'La persona no es válida.' })
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/
 

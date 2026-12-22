@@ -14,7 +14,13 @@ jest.mock('@/services/access/access.service', () => ({
 import { StaffRole } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { deleteRolePermissions, guardarCambiosDelPuesto, updateRolePermissions } from '@/services/dashboard/rolePermission.service'
+import {
+  deleteRolePermissions,
+  guardarCambiosDelPuesto,
+  updateRolePermissions,
+  versionDeFabrica,
+  versionDelPuesto,
+} from '@/services/dashboard/rolePermission.service'
 import { CRITICAL_PERMISSIONS, getEffectiveRolePermissions, permissionListGrants } from '@/lib/permissions'
 import {
   esListaExacta,
@@ -46,7 +52,7 @@ const exacta = (lista: string[]): Fila => ({
   exactSince: new Date(reloj),
   updatedAt: new Date(reloj),
 })
-const version = (role: StaffRole) => filas[role]?.updatedAt.toISOString() ?? 'fabrica'
+const version = (role: StaffRole) => versionDelPuesto(filas[role] ?? null, role)
 const persona = (corePermissions: string[], role: StaffRole = StaffRole.OWNER) => getUserAccess.mockResolvedValue({ role, corePermissions })
 
 const restablecer = (role: StaffRole, v?: string, modifierRole: StaffRole = StaffRole.OWNER) =>
@@ -153,7 +159,7 @@ describe('PUT viejo (lista completa)', () => {
         venueId: VENUE_ID,
         role: StaffRole.WAITER,
         cambios: { marcar: ['menu:read'], desmarcar: [] },
-        version: 'fabrica',
+        version: versionDeFabrica(StaffRole.WAITER),
         modifiedById: 'quien-edita',
         modifierRole: StaffRole.OWNER,
       }),
@@ -200,14 +206,14 @@ describe('«Restablecer» (DELETE)', () => {
   })
 
   it('🔴 guardado viejo tras Restablecer recibe 409 (puesto que empezó sin fila)', async () => {
-    await restablecer(StaffRole.VIEWER, 'fabrica')
+    await restablecer(StaffRole.VIEWER, versionDeFabrica(StaffRole.VIEWER))
     expect(filas.VIEWER!.exactSince).toBeInstanceOf(Date)
     await expect(
       guardarCambiosDelPuesto({
         venueId: VENUE_ID,
         role: StaffRole.VIEWER,
         cambios: { marcar: [], desmarcar: ['menu:read'] },
-        version: 'fabrica',
+        version: versionDeFabrica(StaffRole.VIEWER),
         modifiedById: 'quien-edita',
         modifierRole: StaffRole.OWNER,
       }),
@@ -223,6 +229,18 @@ describe('«Restablecer» (DELETE)', () => {
       message: expect.stringContaining('orders:delete'),
     })
     expect(escrituras()).toBe(0)
+  })
+
+  // hz:30cef9bc:D1 (Codex r1): «Programar comandos» y «Gestionar geovallas» dejaron de ser casilla (nada ejecuta sus reglas). Antes,
+  // como casillas, «Restablecer» las devolvía sin pedirlas a quien edita; fuera del editor no se ven, así que tampoco pueden frenarlo.
+  it('🔴 Restablecer que devuelve programar comandos y geovallas (por tpv:*) no pide que quien edita los tenga', async () => {
+    const sinLasDos = permisosConocidos().filter(
+      p => filaConcede(StaffRole.ADMIN, null, p) && !['tpv:command:schedule', 'tpv:command:geofence'].includes(p),
+    )
+    filas.ADMIN = exacta(sinLasDos)
+    persona(sinLasDos)
+    await expect(restablecer(StaffRole.ADMIN, version(StaffRole.ADMIN))).resolves.toMatchObject({ listaExacta: true })
+    expect(filaConcede(StaffRole.ADMIN, filas.ADMIN, 'tpv:command:schedule')).toBe(true)
   })
 
   it('Restablecer de GERENTE concede lo mismo que la fábrica de hoy: regla general, cortesía del POS (orders:comp), PIN y catálogo', async () => {
@@ -293,7 +311,7 @@ describe('«Restablecer» (DELETE)', () => {
   })
 
   it('SUPERADMIN no se restablece como lista exacta: 400 PUESTO_NO_EDITABLE', async () => {
-    await expect(restablecer(StaffRole.SUPERADMIN, 'fabrica', StaffRole.SUPERADMIN)).rejects.toMatchObject({
+    await expect(restablecer(StaffRole.SUPERADMIN, versionDeFabrica(StaffRole.SUPERADMIN), StaffRole.SUPERADMIN)).rejects.toMatchObject({
       statusCode: 400,
       code: 'PUESTO_NO_EDITABLE',
     })
@@ -315,7 +333,7 @@ describe('«Restablecer» (DELETE)', () => {
   it('updatedAt explícito: max(ahora, el anterior + 1 ms), en Restablecer y en el guardado del editor', async () => {
     const futuro = new Date(Date.now() + 3_600_000)
     filas.WAITER = { ...exacta(['menu:read']), updatedAt: futuro }
-    await restablecer(StaffRole.WAITER, futuro.toISOString())
+    await restablecer(StaffRole.WAITER, version(StaffRole.WAITER))
     const reset = prismaMock.venueRolePermission.upsert.mock.calls[0][0] as any
     expect(reset.update.updatedAt).toEqual(new Date(futuro.getTime() + 1))
     expect(reset.create.updatedAt).toEqual(new Date(futuro.getTime() + 1))
@@ -329,7 +347,7 @@ describe('«Restablecer» (DELETE)', () => {
       venueId: VENUE_ID,
       role: StaffRole.HOST,
       cambios: { marcar: [nuevoPermiso], desmarcar: [] },
-      version: 'fabrica',
+      version: versionDeFabrica(StaffRole.HOST),
       modifiedById: 'quien-edita',
       modifierRole: StaffRole.OWNER,
     })
@@ -343,7 +361,7 @@ describe('«Restablecer» (DELETE)', () => {
       venueId: VENUE_ID,
       role: StaffRole.CASHIER,
       cambios: { marcar: ['orders:read'], desmarcar: [] },
-      version: pasado.toISOString(),
+      version: version(StaffRole.CASHIER),
       modifiedById: 'quien-edita',
       modifierRole: StaffRole.OWNER,
     })
@@ -351,7 +369,7 @@ describe('«Restablecer» (DELETE)', () => {
   })
 
   it('toma el candado del puesto (aparta la tabla) antes de leer la marca y la fila', async () => {
-    await restablecer(StaffRole.WAITER, 'fabrica')
+    await restablecer(StaffRole.WAITER, versionDeFabrica(StaffRole.WAITER))
     const sql = prismaMock.$executeRaw.mock.calls.map((c: any[]) => c[0].join('?'))
     expect(sql[0]).toContain('LOCK TABLE "VenueRolePermission" IN ROW EXCLUSIVE MODE')
     const orden = (m: jest.Mock) => m.mock.invocationCallOrder[0]

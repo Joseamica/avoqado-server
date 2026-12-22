@@ -76,7 +76,7 @@ describe('createRefund (móvil) — el candado «primer-sobre» de la devolució
       statusCode: 409,
       // S10 (minor 3): también explica bien la causa en un negocio que sólo dio saldo a favor (no vende tarjetas).
       message:
-        'En un negocio con tarjetas de regalo o saldo a favor, la devolución se hace desde su venta, para que ese saldo nunca se devuelva en efectivo.',
+        'En un negocio con tarjetas de regalo o saldo a favor, el reembolso se hace desde su venta, para que ese saldo nunca se devuelva en efectivo.',
     })
 
     expect(prismaMock.order.create).not.toHaveBeenCalled()

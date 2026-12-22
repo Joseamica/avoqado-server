@@ -5,11 +5,12 @@ product: windows
 category: maquina-de-efectivo
 task: pagar-te-debemos-de-la-maquina
 requiredPermissions:
+  - cash-drawer:pos-section
   - cash-drawer:pay-out
 money: true
 versionMin: 2.25.58
 sourceRepo: avoqado-android
-sourceRef: e7d51ad0634df24ba3522a7364884567fd82009d
+sourceRef: b0243e9a0b15204991e59d5b6e55528a9628e128
 deviceTested: 2026-11-22
 keywords:
   - me deben cambio
@@ -20,6 +21,7 @@ keywords:
   - comprobante de diferencia
   - folio de la máquina
   - pagar cambio pendiente
+  - egreso
 ---
 
 ## Antes de empezar
@@ -31,7 +33,7 @@ Se paga con un retiro desde la caja que tiene el cajón, con la caja abierta.
 ## Pasos
 
 1. Pide el ticket o el comprobante y revisa el monto y el folio. En la PC de la máquina también salen en *Ajustes* › *Máquina de efectivo*, en «Lo que la máquina les debe a clientes».
-2. En la caja con el cajón, en *Más*, toca *Caja* y luego *Egreso*.
+2. En la caja con el cajón, en *Más*, toca *Caja* y luego *Retiro*.
 3. En *Registrar egreso*, escribe en *Monto ($)* lo que se debe y en *Concepto* «Te debemos folio» con el folio. Toca *Confirmar*.
 4. Si sale *Autorizar retiro*, un gerente teclea su PIN.
 5. Entrega el dinero al cliente.

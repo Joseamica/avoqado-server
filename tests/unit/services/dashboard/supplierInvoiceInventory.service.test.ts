@@ -360,7 +360,7 @@ describe('unidades y dinero inválidos', () => {
     const inv: any = invoice()
     inv.lines[0].rawMaterial.venueId = 'other'
     prismaMock.purchaseOrderInvoice.findFirst.mockResolvedValue(inv)
-    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/negocio/i)
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/sucursal/i)
   })
 })
 
@@ -552,7 +552,32 @@ describe('XML cuya conversión da más de 3 decimales (hz:b269897f:D1)', () => {
   it('🔴 con presentación no se redondea: una caja de 0.0005 kg se sigue rechazando en la revisión (Codex r1 #3)', async () => {
     conRenglon({ cantidad: dec(1), presentationName: 'caja', rawMaterial: enKilos }, 60000)
     prismaMock.rawMaterialPresentation.findMany.mockResolvedValue([{ rawMaterialId: 'raw', name: 'caja', factorToBase: dec(0.0005) }])
-    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/excede la precisión del inventario/)
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/da más de 3 decimales/)
+  })
+
+  // hz:2f62da98:D1 y D2: el aviso dice qué hacer; antes pedía configurar una presentación que ya no existe.
+  it('la presentación que ya no existe pide volver a identificar el renglón', async () => {
+    conRenglon({ cantidad: dec(3), presentationName: 'Caja', rawMaterial: enKilos }, 150000)
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(
+      'La presentación "Caja" de "Harina" ya no existe. Vuelve a identificar el renglón.',
+    )
+  })
+
+  // Codex r3 #2: corregir una orden rechazada rehace sus renglones y la factura pierde la liga. La presentación sigue ahí, y una factura
+  // preparada ya no se identifica: la salida es la orden.
+  it('en una orden preparada que se corrigió, manda a recibir desde la orden', async () => {
+    conRenglon({ cantidad: dec(3), presentationName: 'Caja', rawMaterial: enKilos }, 150000)
+    const inv = ligarAOrden(await prismaMock.purchaseOrderInvoice.findFirst())
+    inv.lines[0].purchaseOrderItemId = null
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/La orden fue modificada.*recibe desde la orden/)
+  })
+
+  it('la que da más de 3 decimales dice cuál es y cómo seguir', async () => {
+    conRenglon({ cantidad: dec(3), presentationName: 'Caja', rawMaterial: enKilos }, 150000)
+    prismaMock.rawMaterialPresentation.findMany.mockResolvedValue([{ rawMaterialId: 'raw', name: 'Caja', factorToBase: dec(21.9044) }])
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(
+      /Con la presentación "Caja", la cantidad de "Harina" da más de 3 decimales/,
+    )
   })
 
   it('una conversión que redondea a 0 se sigue rechazando con «excede la precisión del inventario»', async () => {

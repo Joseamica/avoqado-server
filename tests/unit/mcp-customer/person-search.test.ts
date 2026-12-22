@@ -7,9 +7,12 @@ function matches(where: Where, row: Record<string, string | null>): boolean {
     if (key === 'AND') return (value as Where[]).every(w => matches(w, row))
     if (key === 'OR') return (value as Where[]).some(w => matches(w, row))
     if (key === 'id') return ((value as { in: string[] }).in ?? []).includes(row.id ?? '')
-    const { contains, mode } = value as { contains: string; mode?: string }
-    const field = row[key] ?? ''
-    return mode === 'insensitive' ? field.toLowerCase().includes(contains.toLowerCase()) : field.includes(contains)
+    // Como Postgres con LIKE/ILIKE: «\\» vuelve literal al siguiente carácter (el filtro escapa «_», «%» y «\\»).
+    const { contains, equals, mode } = value as { contains?: string; equals?: string; mode?: string }
+    const sinEscape = (s: string) => s.replace(/\\([\\%_])/g, '$1')
+    const pliega = (s: string) => (mode === 'insensitive' ? s.toLowerCase() : s)
+    const field = pliega(row[key] ?? '')
+    return equals !== undefined ? field === pliega(sinEscape(equals)) : field.includes(pliega(sinEscape(contains ?? '')))
   })
 }
 
@@ -38,6 +41,19 @@ describe('búsqueda de personas por nombre', () => {
     expect(matches(personSearchWhere('5512345678', { contact: true }), juan)).toBe(true)
     expect(matches(personSearchWhere('Juan Pérez', { contact: true }), juan)).toBe(true)
     expect(matches(personSearchWhere('juan@correo.mx'), juan)).toBe(false)
+  })
+
+  it('«_» y «%» cuentan como letras, no como comodines: «j_doe@…» no cae sobre «jxdoe@…» (hz:4f44541a:D14)', () => {
+    const where = personSearchWhere('j_doe%1@empresa.com', { contact: true }) as { OR: Where[] }
+    expect(where.OR).toContainEqual({ email: { contains: 'j\\_doe\\%1@empresa.com', mode: 'insensitive' } })
+    expect(JSON.stringify(where)).not.toMatch(/[^\\][_%]/)
+    expect(matches(where, { ...ana, email: 'jxdoe%1@empresa.com' })).toBe(false)
+    expect(matches(where, { ...ana, email: 'J_DOE%1@Empresa.com' })).toBe(true)
+  })
+
+  it('un pedazo de correo sigue buscando por pedazo', () => {
+    expect(matches(personSearchWhere('perez@example', { contact: true }), { ...ana, email: 'mariana_perez@example.test' })).toBe(true)
+    expect(matches(personSearchWhere('@correo.mx', { contact: true }), juan)).toBe(true)
   })
 
   it('un término en blanco no encuentra a nadie: una acción nunca cae sobre alguien que no se nombró', () => {

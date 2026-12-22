@@ -45,6 +45,10 @@ que arreglarlo otra vez, todo permiso nuevo (o cambio a uno) cumple esto:
 7. **Las apps deciden por PERMISO, no por puesto.** Un candado nuevo del POS o de la TPV usa la lista del servidor; si además exige
    un puesto (un piso a propósito), el editor debe decir qué puestos pueden usar esa casilla.
 
+Un **Conjunto de Permisos** también es lista exacta desde hz:58b9ff48:D2: `evaluatePermissionList` y `resolveStaffVenuePermissions` no
+le suman dependencias, y un renombre (regla 5) migra también `PermissionSet.permissions`. El cálculo viejo con dependencias sólo se
+pide por nombre (`concedeConDependencias`): filas heredadas y la fábrica de quien otorga.
+
 ## Adding a new permission (`resource:action`)
 
 Run through this checklist in order. Don't ship without it.

@@ -5,6 +5,9 @@ const mockAgg = jest.fn()
 const mockVenues = jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map(id => ({ id, currency: 'MXN' })))
 
 jest.mock('@/services/access/basePlan.service', () => ({ venuesWithFeatureAccess: jest.fn(async (ids: string[]) => ids) }))
+// Ola r6 (H): el texto del plan lleva las sucursales que se leyeron.
+const mockTexto = jest.fn(async (..._a: unknown[]) => 'sin el plan')
+jest.mock('@/mcp/planGate', () => ({ textoDePlanRequerido: (...a: unknown[]) => mockTexto(...a) }))
 jest.mock('@/services/access/access.service', () => ({ hasPermission: () => true })) // caller holds analytics:read at every venue
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
@@ -43,6 +46,19 @@ beforeAll(() => {
 beforeEach(() => jest.clearAllMocks())
 
 describe('sales_comparison', () => {
+  it('(ola r6, H) ninguna sucursal con reportes avanzados: el texto del plan lleva la sucursal (o las que leyó)', async () => {
+    const { venuesWithFeatureAccess } = jest.requireMock('@/services/access/basePlan.service')
+    ;(venuesWithFeatureAccess as jest.Mock).mockResolvedValue([])
+    try {
+      expect(parse(await call({ venueId: 'v1', days: 7 }))).toMatchObject({ ok: false, planRequired: true, error: 'sin el plan' })
+      expect(mockTexto).toHaveBeenLastCalledWith('ADVANCED_REPORTS', 'Los reportes avanzados', 'v1')
+      expect(parse(await call({ days: 7 }))).toMatchObject({ ok: false, planRequired: true, error: 'sin el plan' })
+      expect(mockTexto).toHaveBeenLastCalledWith('ADVANCED_REPORTS', 'Los reportes avanzados', ['v1', 'v2'])
+    } finally {
+      ;(venuesWithFeatureAccess as jest.Mock).mockImplementation(async (ids: string[]) => ids)
+    }
+  })
+
   it('rejects a venue outside the caller scope — no DB read (cross-tenant guard)', async () => {
     await expect(call({ venueId: 'foreign' })).rejects.toThrow('out of scope')
     expect(mockAgg).not.toHaveBeenCalled()

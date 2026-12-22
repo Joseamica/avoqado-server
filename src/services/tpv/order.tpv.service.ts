@@ -5,6 +5,7 @@ import { cobradoQueCubreEnTx } from '@/services/shared/saldoReabiertoAlReembolsa
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { esLlaveDeRonda } from '../mobile/llaveDeRonda'
 import prisma from '../../utils/prismaClient'
+import { findCustomerIdByPhone } from '../public/customerPhoneLookup'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { AreaTicketInventoryReservationStatus, Order, OrderStatus, PaymentStatus, Prisma } from '@prisma/client'
 import {
@@ -22,12 +23,7 @@ import { SocketEventType } from '../../communication/sockets/types'
 import { serializedInventoryService } from '../serialized-inventory/serializedInventory.service'
 import { simRegistrationService } from '../serialized-inventory/simRegistration.service'
 import { moduleService, MODULE_CODES } from '../modules/module.service'
-import {
-  deductInventoryForProduct,
-  getProductInventoryMethod,
-  getProductInventoryStatus,
-} from '../dashboard/productInventoryIntegration.service'
-import type { OrderModifierForInventory } from '../dashboard/rawMaterial.service'
+import { applySalePosting, createSalePostingInTx } from '../inventory/inventoryPosting.service'
 import type { ValesSoltados } from '../mobile/areaTicketV7.mobile.service'
 import { logAction } from '../dashboard/activity-log.service'
 import { membresiaDeQuienLlama } from './discount.tpv.service'
@@ -46,15 +42,20 @@ import {
   validateDiscountScopeForItem,
 } from '../shared/discount.service'
 import { descuentosDeLosClientes } from '../shared/descuentoDelCliente.service'
-import { autorizadorDelDescuentoDelCliente } from '../mobile/permission-override.mobile.service'
+import { autorizadorDelDescuentoDelCliente, cubreElImporte, reclamarPinDeCuentaEnTx } from '../mobile/permission-override.mobile.service'
 import { CUPON_CAMBIO_DE_VALOR, apartarCupon, canjearCuponEnTx, cuponDeLaVenta, ligarCupon, montoDelCupon } from '../shared/cuponDeLaVenta'
 import { computeStoredOrderTotal, impuestoQueSeCobraAparte } from '../shared/orderBalance'
+import { chargedTotalDe, leerCobradoDeLaOrden, type CobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { restanteDeLaMesa } from './restanteDeLaMesa'
-import { esRenglonDeVale, esValeRevendido } from '../shared/renglonDeVale'
+import { esRenglonDeVale } from '../shared/renglonDeVale'
 import { assertNoLiveTerminalCharge, devolverCanjesDeVentaAnuladaEnTx, rechazarCancelacionLocalDeRappi } from '../shared/orderCancelGuard'
 import { rechazarSiEsImportada } from '../shared/ordenImportada'
 import { rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
+import { esRenglonDePaquete } from '../shared/baseSinPaquete'
+import { baseSinPaqueteDeLaCuentaEnTx, libreSinPaquete } from '../shared/baseSinPaqueteTx'
+import { errorDePaquete } from '../creditPacks/erroresDelPaquete'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import {
   aCentavos,
   comoJson,
@@ -64,6 +65,8 @@ import {
   porcentajeEnCentavos,
 } from '../shared/repartoDescuento'
 import { conMarcaDeVales } from '../shared/cuentaConVales'
+import { tarjetaDeLaCuenta, type TarjetaDeLaCuenta } from './tarjetaDeLaCuenta'
+import { origenesDeRondaTardia } from './table.tpv.service'
 import {
   conservarDescuentoHistorico,
   filasDeLaOrden,
@@ -381,7 +384,7 @@ export async function getOrder(
       // relation names, same field selection) — additive only, no existing
       // field removed or renamed.
       // D15: también el reparto, sólo para decir qué fila quedó fija al cobrar vales (`congeladoPorVales`); no viaja.
-      orderDiscounts: { select: { ...SELECT_DESCUENTO_DE_LA_CUENTA, reparto: true } },
+      orderDiscounts: { select: { ...SELECT_DESCUENTO_DE_LA_CUENTA, reparto: true, createdAt: true } },
       serviceCharges: true,
     },
   })
@@ -439,14 +442,78 @@ export async function getOrder(
 
   logger.info(`🔍 [GET ORDER] paidItemIds: ${paidItemIds.length > 0 ? paidItemIds.join(', ') : 'none'}`)
 
+  const [tarjeta, cobrado] = await Promise.all([conOrigenes(tarjetaParaLaTerminal(order), venueId, order), cobradoParaLaTerminal(order)])
+
   return {
     ...flattenedOrder,
+    items: flattenedOrder.items.map((item: { id: string }) => {
+      const chargedTotal = chargedTotalDe(cobrado, item.id)
+      return chargedTotal === undefined ? item : { ...item, chargedTotal }
+    }),
     // D15: cada descuento dice si quedó fijo al cobrar vales (Mesas pinta su «Quitar» en gris); el reparto no viaja.
     orderDiscounts: (order.orderDiscounts ?? []).map(conMarcaDeVales),
     amount_left,
     tableName, // 🆕 Add computed tableName for Android MenuScreen title
     lastSplitType, // 🆕 For split type restriction in Android UI
     paidItemIds, // 🆕 For SplitByProduct screen to show paid items as disabled
+    tarjeta,
+  }
+}
+
+/**
+ * hz:80ad6cb1:D2 (Codex c-plan-b #1, c-r4 #5 y #6): la tarjeta dice de qué cuentas nació esta cuenta aparte y qué aparato la abrió,
+ * aunque a la TPV todavía no le llegue el acuse de la ronda. Si buscarlas falla, la cuenta se lee igual (las apps que no usan el campo
+ * no se enteran) con `origenesIncompletos: true`: la TPV no cobra con tarjeta lo que no pudo confirmar (un campo aparte, para que
+ * una TPV nueva contra un SERVIDOR viejo, que no manda ninguno de los dos, siga cobrando). Sin tarjeta (no se pudo armar), nada.
+ */
+async function conOrigenes(
+  tarjeta: TarjetaDeLaCuenta | null,
+  venueId: string,
+  cuenta: { id: string; rondaTardiaDeId?: string | null; rondaTardiaAparato?: string | null },
+): Promise<TarjetaDeLaCuenta | null> {
+  if (!tarjeta) return null
+  try {
+    const { origenes, aparato } = await origenesDeRondaTardia(prisma, venueId, cuenta)
+    return { ...tarjeta, origenes, aparatoDeOrigen: aparato }
+  } catch (error) {
+    logger.warn(`⚠️ [GET ORDER] No se pudieron leer las cuentas de origen de ${cuenta.id}; la tarjeta va sin ellas`, { error })
+    return { ...tarjeta, origenes: null, aparatoDeOrigen: null, origenesIncompletos: true }
+  }
+}
+
+/**
+ * hz:80ad6cb1:D2 (paso B): la tarjeta de la cuenta para Mesas de la TPV (campo nuevo y opcional: las versiones viejas lo ignoran).
+ * Es sólo para pintar: si algo falla, `null` y la TPV enseña la de antes; nunca tumba la lectura con la que se cobra.
+ */
+function tarjetaParaLaTerminal(
+  order: Parameters<typeof tarjetaDeLaCuenta>[0] & {
+    id: string
+    orderDiscounts: Parameters<typeof tarjetaDeLaCuenta>[1]
+    serviceCharges: Parameters<typeof tarjetaDeLaCuenta>[2]
+    payments: Parameters<typeof tarjetaDeLaCuenta>[3]
+  },
+): TarjetaDeLaCuenta | null {
+  try {
+    return tarjetaDeLaCuenta(order, order.orderDiscounts, order.serviceCharges, order.payments)
+  } catch (error) {
+    logger.error('[GET ORDER] No se pudo armar la tarjeta de la cuenta', { orderId: order.id, error })
+    return null
+  }
+}
+
+/**
+ * hz:2c97a6ba:D1 (founder, 27-oct: cada producto lleva su parte del descuento): lo que cobra cada renglón ya con su descuento, para
+ * «Por producto» de Mesas. Es el mismo número que usan las devoluciones y viaja como `items[].chargedTotal` (nuevo y opcional: las versiones
+ * viejas lo ignoran). Sin descuentos, si no se puede repartir o si falla, no viaja y la terminal reparte en proporción al precio; nunca
+ * tumba la lectura con la que se cobra.
+ */
+async function cobradoParaLaTerminal(order: Pick<Order, 'id' | 'discountAmount'>): Promise<CobradoDeLaOrden | null> {
+  if (Number(order.discountAmount ?? 0) <= 0) return null
+  try {
+    return await leerCobradoDeLaOrden(prisma, order.id)
+  } catch (error) {
+    logger.warn(`⚠️ [GET ORDER] No se pudo leer lo que cobra cada renglón de ${order.id}; va sin chargedTotal`, { error })
+    return null
   }
 }
 
@@ -937,8 +1004,14 @@ type TpvCreateOrderWithItemsInput = {
   customerId?: string | null
   discount?: number // pesos
   orderDiscountId?: string | null
-  /** Descuento del cliente: el token del PIN de gerente para ese cliente y su descuento. Se lee sin gastar y nunca rechaza. */
+  /**
+   * Descuento del cliente: el token del PIN de gerente para ese cliente y su descuento. Se lee sin gastar y nunca rechaza.
+   * 4d (hz:a3cf9914:D28): en un descuento A MANO o un CUPÓN es el PIN atado a esta venta (su `externalId`) y a su importe
+   * (`descuento-venta:manual|cupon:<externalId>:m<centavos>`), y la venta lo gasta en su transacción.
+   */
   autorizacionDelDescuento?: string | null
+  /** Server-owned (4d): lo que ESTE request acreditó del descuento a mano o del cupón: el permiso propio o el gerente del PIN del encabezado. */
+  descuentoDeCuenta?: { conPermisoPropio?: true; autorizadoPor?: string }
   /** D5: el cupón que la terminal validó. El servidor lo revalida y calcula; `discount` sólo tiene que coincidir. */
   couponCode?: string | null
   taxAmount: number // pesos (must be 0 in V1)
@@ -1054,19 +1127,7 @@ async function fetchOrderForTpvResponse(orderId: string) {
   })
 }
 
-/**
- * Free-cart inventory deduction. NEVER throws — the Order+Payment+Items
- * transaction has already committed by the time this runs (the inventory
- * helpers use the global prisma client and aren't safe to call inside a
- * Prisma $transaction). If deduction fails for any tracked product, we
- * write an `OrderAction{actionType:'INVENTORY_DEDUCTION_FAILED'}` row so
- * the failure is captured for reconciliation, but the order still ships
- * as COMPLETED + PAID. This is preferable to silent drift OR to a
- * customer-visible error after the cart already closed.
- */
-// Exported: also reused by the mobile cash path (payCashOrder in
-// order.mobile.service.ts), which historically never deducted inventory at all —
-// same never-throws contract there (payment success is never at risk).
+/** Los renglones de vale por área cuya reserva (ACTIVE o CONSUMED) ya cubre su descuento: el cobro de la terminal no los repite. */
 export async function getAreaTicketLineIdsCoveredByInventoryReservations(
   venueId: string,
   items: Array<{ areaTicketLineId?: string | null }>,
@@ -1091,143 +1152,6 @@ export async function getAreaTicketLineIdsCoveredByInventoryReservations(
     select: { areaTicketLineId: true },
   })
   return new Set(reservations.map(reservation => reservation.areaTicketLineId))
-}
-
-/** Espejo estructural de OrderInventoryWarning['issues'] (payment.tpv.service). */
-export type FreeCartInventoryIssue = {
-  productId: string
-  productName: string
-  requested: number | null
-  available: number | string | null
-  reason: string
-}
-
-export async function deductTrackedInventoryForFreeCart(order: any, staffId: string): Promise<FreeCartInventoryIssue[]> {
-  const deductionErrors: Array<{ productId: string; productName: string; error: string }> = []
-  // Faltantes que el cajero debe ver (Square-parity): stock que quedó en
-  // negativo (la deducción SÍ corrió) o líneas que no se pudieron descontar.
-  const issues: FreeCartInventoryIssue[] = []
-  const coveredAreaTicketLines = await getAreaTicketLineIdsCoveredByInventoryReservations(order.venueId, order.items || [])
-
-  for (const item of order.items || []) {
-    // D1: el vale de este renglón se volvió a cobrar en otra cuenta: su producto lo descuenta la otra.
-    if (esValeRevendido(item)) {
-      logger.info('⏭️ [WITH ITEMS] Skipping deduction for a vale line resold in another order', { orderId: order.id, orderItemId: item.id })
-      continue
-    }
-    if (item.areaTicketLineId && coveredAreaTicketLines.has(item.areaTicketLineId)) {
-      logger.info('⏭️ [WITH ITEMS] Skipping generic deduction for area-ticket line covered by reservation', {
-        orderId: order.id,
-        orderItemId: item.id,
-        areaTicketLineId: item.areaTicketLineId,
-        reason: 'AREA_TICKET_RESERVATION',
-      })
-      continue
-    }
-
-    if (!item.productId) {
-      logger.info('⏭️ [WITH ITEMS] Skipping inventory deduction for custom line item', {
-        orderId: order.id,
-        orderItemId: item.id,
-        productName: item.productName,
-        reason: 'CUSTOM_LINE_ITEM',
-      })
-      continue
-    }
-
-    const inventoryMethod = await getProductInventoryMethod(item.productId)
-    const hasInventoryModifiers = item.modifiers?.some(
-      (orderModifier: any) =>
-        (orderModifier.modifier?.rawMaterialId && orderModifier.modifier?.quantityPerUnit) || orderModifier.modifier?.linkedProductId,
-    )
-    if (!inventoryMethod && !hasInventoryModifiers) {
-      logger.info('⏭️ [WITH ITEMS] Skipping inventory deduction for untracked product', {
-        orderId: order.id,
-        orderItemId: item.id,
-        productId: item.productId,
-        productName: item.productName || item.product?.name,
-        reason: 'UNTRACKED_PRODUCT',
-      })
-      continue
-    }
-
-    try {
-      const orderModifiers: OrderModifierForInventory[] =
-        item.modifiers
-          ?.filter((m: any) => m.modifier)
-          .map((m: any) => ({
-            quantity: m.quantity,
-            modifier: {
-              id: m.modifier.id,
-              name: m.modifier.name,
-              groupId: m.modifier.groupId,
-              rawMaterialId: m.modifier.rawMaterialId,
-              quantityPerUnit: m.modifier.quantityPerUnit,
-              unit: m.modifier.unit,
-              inventoryMode: m.modifier.inventoryMode,
-              linkedProductId: m.modifier.linkedProductId,
-            },
-          })) || []
-
-      // Weighted lines deduct the weighed kilos, not the (always-1) quantity.
-      const effectiveQuantity = item.weightQuantity != null ? Number(item.weightQuantity) : item.quantity
-      const result: any = await deductInventoryForProduct(
-        order.venueId,
-        item.productId,
-        effectiveQuantity,
-        order.id,
-        staffId,
-        orderModifiers,
-      )
-      if (typeof result?.remainingStock === 'number' && result.remainingStock < 0) {
-        issues.push({
-          productId: item.productId,
-          productName: result.productName || item.productName || item.product?.name || 'Producto',
-          requested: effectiveQuantity ?? null,
-          available: result.remainingStock,
-          reason: 'la venta dejó el stock en negativo',
-        })
-      }
-    } catch (error: any) {
-      logger.error('❌ [WITH ITEMS] Failed to deduct inventory for free cart item', {
-        orderId: order.id,
-        orderItemId: item.id,
-        productId: item.productId,
-        error: error.message,
-      })
-      deductionErrors.push({
-        productId: item.productId,
-        productName: item.productName || item.product?.name || 'Unknown',
-        error: error.message,
-      })
-      issues.push({
-        productId: item.productId,
-        productName: item.productName || item.product?.name || 'Producto',
-        requested: item.weightQuantity != null ? Number(item.weightQuantity) : (item.quantity ?? null),
-        available: null,
-        reason: error.message,
-      })
-    }
-  }
-
-  if (deductionErrors.length > 0) {
-    // Order already shipped (COMPLETED + PAID) before we ran. Capture the
-    // drift in a structured log so Crashlytics/Sentry surface it for ops
-    // reconciliation. We do NOT throw — the visible state is consistent
-    // (order is closed, customer is happy); the worst case is dashboard
-    // stock numbers being stale until ops reconciles. Throwing here would
-    // surface a misleading client error while the order is already paid.
-    logger.error('❌ [WITH ITEMS] FREE_CART_INVENTORY_DRIFT', {
-      orderId: order.id,
-      venueId: order.venueId,
-      staffId,
-      failures: deductionErrors,
-      source: 'TPV_COBRAR_WITH_ITEMS',
-      severity: 'reconcile_required',
-    })
-  }
-
-  return issues
 }
 
 /**
@@ -1284,6 +1208,68 @@ async function marcarComoPagarDespuesSiSigueAbierta(venueId: string, orderId: st
     )
   }
 }
+
+/** El mismo código que el descuento de cuenta del POS: la TPV lee el texto tal cual. */
+const DESCUENTO_SIN_AUTORIZACION = 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION'
+
+/** 4d: el descuento de la cuenta que un gerente autoriza con su PIN: el escrito a mano o el cupón. */
+const DESCUENTO_A_MANO = { permiso: 'discounts:apply', etiqueta: 'manual', nombre: 'descuento' } as const
+const CUPON_CON_PIN = { permiso: 'coupons:redeem', etiqueta: 'cupon', nombre: 'cupón' } as const
+
+/**
+ * 🔴 DINERO (Permisos como Square 4d, hz:a3cf9914:D28). Quién autorizó el descuento A MANO o el CUPÓN de una venta de «Cobrar», juzgado
+ * DENTRO de su transacción: el permiso propio o el PIN del encabezado ya los acreditó la ruta; si no, el PIN del cuerpo se gasta aquí,
+ * sólo si es de ESTA venta (su `externalId`), de ESE permiso y su importe cubre la rebaja (el D21 del POS). Si no sirve, no nace la
+ * venta y la cajera lee por qué. Sin nada, como antes: la ruta ya exigió el permiso.
+ */
+async function autorizadorDelDescuentoEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  orderId: string,
+  input: Pick<TpvCreateOrderWithItemsInput, 'descuentoDeCuenta' | 'autorizacionDelDescuento' | 'externalId'>,
+  importe: { descuentoCents: number; subtotalCents: number },
+  que: typeof DESCUENTO_A_MANO | typeof CUPON_CON_PIN,
+): Promise<string | undefined> {
+  if (input.descuentoDeCuenta?.conPermisoPropio) return undefined
+  if (input.descuentoDeCuenta?.autorizadoPor) return input.descuentoDeCuenta.autorizadoPor
+  const token = input.autorizacionDelDescuento?.trim()
+  if (!token) return undefined
+  const pin = await reclamarPinDeCuentaEnTx(
+    tx,
+    venueId,
+    token,
+    que.etiqueta,
+    orderId,
+    undefined,
+    {
+      venta: input.externalId?.trim() || null,
+      cuadra: valor => cubreElImporte(valor, importe.descuentoCents, importe.subtotalCents),
+      soloAtada: true,
+    },
+    que.permiso,
+  )
+  if (pin.reclamado) return pin.autorizadoPor
+  const otraVez = `Quita el ${que.nombre} y vuelve a ponerlo para que el gerente lo autorice otra vez.`
+  if (pin.gerenteNoActivo) {
+    throw new ForbiddenError(
+      `El gerente que autorizó este ${que.nombre} ya no está activo en el negocio. ${otraVez}`,
+      DESCUENTO_SIN_AUTORIZACION,
+    )
+  }
+  if (pin.yaUsado) {
+    throw new ForbiddenError(
+      `El código del gerente para este ${que.nombre} ya se usó en otra venta. ${otraVez}`,
+      DESCUENTO_SIN_AUTORIZACION,
+    )
+  }
+  throw new ForbiddenError(
+    `El ${que.nombre} cambió o es de otra venta: el código del gerente no lo cubre. ${otraVez}`,
+    DESCUENTO_SIN_AUTORIZACION,
+  )
+}
+
+/** 4d: el descuento a mano o el cupón que autorizó un gerente con su PIN, para la bitácora (quién autorizó la fila y, si fue otro, el PIN). */
+type AutorizadoConPin = { cupon?: string; por: string; pin?: string }
 
 export async function createOrderWithItems(
   venueId: string,
@@ -1575,9 +1561,14 @@ export async function createOrderWithItems(
 
   // Etapa 3 del KDS: un carrito GRATIS nace pagado en esta transacción ⇒ lleva la marca de cocina. FUERA de la tx.
   const marcarCocina = totalPesos === 0 ? await debeMarcarCocina(venueId) : false
+  // 4d: lo que un gerente autorizó con su PIN (descuento a mano o cupón) se anota en la bitácora tras crear la venta. Sale al retorno de
+  // la transacción (R65 b): un reintento por bloqueo no deja la anotación de un intento que no quedó. La venta que gana una carrera de
+  // la misma llave (P2002, abajo) ya anotó la suya: aquí queda en null.
+  let autorizadoConPin: AutorizadoConPin | null = null
   let createdOrder
+  let valeId: string | null = null
   try {
-    createdOrder = await runCreateOrderTransaction()
+    ;({ order: createdOrder, autorizadoConPin, valeId } = await runCreateOrderTransaction())
   } catch (err: any) {
     // 🛡️ Carrera idempotente (espejo del sibling /mobile, payCashOrder): dos
     // retries con el MISMO externalId pueden pasar ambos el pre-check de arriba
@@ -1623,9 +1614,30 @@ export async function createOrderWithItems(
     })
   }
 
+  // 4d: el descuento a mano o el cupón que autorizó un gerente con su PIN queda en la bitácora del dueño, con quién lo autorizó (también
+  // queda en la fila del descuento). Fuera de la transacción y sin esperar, como el descuento del cliente de arriba.
+  const conPin = autorizadoConPin
+  if (conPin) {
+    void logAction({
+      staffId: input.performedBy ?? input.staffId ?? null,
+      venueId,
+      action: 'DISCOUNT_APPLIED',
+      entity: 'Order',
+      entityId: createdOrder.id,
+      data: {
+        amount: orderDiscountPesos,
+        ...(conPin.cupon ? { cupon: conPin.cupon } : { descuentoAMano: true }),
+        autorizadoPor: conPin.por,
+        ...(conPin.pin ? { pinDelDescuento: conPin.pin } : {}),
+        ...vendedorSiNoEsLaSesion(input),
+      },
+    })
+  }
+
   async function runCreateOrderTransaction() {
     return withDeadlockRetry(
       async tx => {
+        let anotacion: AutorizadoConPin | null = null
         // D13 (Codex r2 #4): el candado de la llave, primero (como el mostrador de /mobile): un reintento que revisa sus extras lo espera.
         if (externalId) await tx.$queryRaw(candadoDeLaLlave(venueId, externalId))
         if (input.tableId) await lockTableOrderScope(tx, { venueId, orderIds: [], tableIds: [input.tableId] })
@@ -1757,7 +1769,20 @@ export async function createOrderWithItems(
           })
         }
 
+        // 4d: el cupón de quien no tiene «Canjear cupones» lo autoriza el PIN del gerente, también si no rebaja nada (cuenta un uso).
+        const autorizoElCupon = cupon
+          ? await autorizadorDelDescuentoEnTx(
+              tx,
+              venueId,
+              order.id,
+              input,
+              { descuentoCents: Math.round(orderDiscountPesos * 100), subtotalCents: Math.round(grossSubtotalPesos * 100) },
+              CUPON_CON_PIN,
+            )
+          : undefined
         if (orderDiscount && orderDiscountPesos > 0) {
+          // Codex código r7 #2: se anota sólo el cupón que sí quedó en la venta (uno que no rebaja nada no tiene fila).
+          if (cupon && autorizoElCupon) anotacion = { cupon: cupon.code, por: autorizoElCupon }
           const fila = filaDeDescuentoDeCatalogoEnCuenta({
             orderId: order.id,
             discount: orderDiscount,
@@ -1769,17 +1794,38 @@ export async function createOrderWithItems(
                 ? Number(orderDiscount.maxDiscountAmount)
                 : null,
           })
-          await tx.orderDiscount.create({ data: cupon ? ligarCupon(fila, cupon) : filaDelCliente ? { ...fila, ...filaDelCliente } : fila })
+          await tx.orderDiscount.create({
+            data: cupon
+              ? { ...ligarCupon(fila, cupon), ...(autorizoElCupon ? { authorizedById: autorizoElCupon } : {}) }
+              : filaDelCliente
+                ? { ...fila, ...filaDelCliente }
+                : fila,
+          })
         }
         if (!orderDiscount && orderDiscountPesos > 0) {
+          const autorizoElDescuento = await autorizadorDelDescuentoEnTx(
+            tx,
+            venueId,
+            order.id,
+            input,
+            { descuentoCents: Math.round(orderDiscountPesos * 100), subtotalCents: Math.round(grossSubtotalPesos * 100) },
+            DESCUENTO_A_MANO,
+          )
+          // Codex r2 #1: el autorizador lo resuelve el controlador (gerente del PIN o quien cobra), nunca el vendedor del cuerpo.
+          const autorizadorDeLaFila = descuentoLibreRegala ? (input.regaloAutorizadoPor ?? autorizoElDescuento) : autorizoElDescuento
+          // Codex código r7 #1: la bitácora dice el mismo autorizador que la fila y, si el PIN fue de otro gerente, también a ése.
+          if (autorizoElDescuento)
+            anotacion = {
+              por: autorizadorDeLaFila ?? autorizoElDescuento,
+              ...(autorizadorDeLaFila && autorizadorDeLaFila !== autorizoElDescuento ? { pin: autorizoElDescuento } : {}),
+            }
           // P2 (founder, 1-oct): el descuento libre de la terminal tiene su fila; sólo en la cabecera, un recálculo lo borraba.
           await tx.orderDiscount.create({
             data: filaDeDescuentoDeCuenta({
               orderId: order.id,
               montoPesos: orderDiscountPesos,
               appliedById: autorDelDescuento,
-              // Codex r2 #1: el autorizador lo resuelve el controlador (gerente del PIN o quien cobra), nunca el vendedor del cuerpo.
-              ...(descuentoLibreRegala ? { authorizedById: input.regaloAutorizadoPor } : {}),
+              ...(autorizadorDeLaFila ? { authorizedById: autorizadorDeLaFila } : {}),
             }),
           })
         }
@@ -1819,6 +1865,7 @@ export async function createOrderWithItems(
           })
         }
 
+        let valeId: string | null = null
         if (isFreeCart) {
           // A $0 cortesía cart still needs a Payment row so financial views can
           // distinguish a completed free cart from an abandoned pending order.
@@ -1866,9 +1913,25 @@ export async function createOrderWithItems(
               amountSaved: decimalFromPesos(orderDiscountPesos),
             })
           }
+          // hz:99e60f58:D1: y por lo mismo su vale de inventario nace AQUÍ, como en cualquier cobro: si el proceso muere antes de
+          // descontar, el barredor lo termina. Con las filas ya leídas arriba, sin otra consulta de renglones.
+          const vale = await createSalePostingInTx(tx, {
+            venueId,
+            orderId: order.id,
+            staffId: input.staffId,
+            items: createdItems.map(({ id, line }) => ({
+              id,
+              productId: line.product?.id ?? null,
+              quantity: line.input.quantity,
+              modifiers: line.modifierRows.map(modifier => ({ quantity: 1, modifier })),
+            })),
+          })
+          valeId = vale.id
+          // R8: como cada vale de una venta saldada (la terminal hoy no vende tarjetas de regalo ni paquetes aquí: no encuentra nada).
+          await alQuedarPagadaEnTx(tx, { venueId, orderId: order.id, staffId: input.staffId })
         }
 
-        return order
+        return { order, autorizadoConPin: anotacion, valeId }
       },
       { etiqueta: 'createOrderWithItems', ...ORDER_LOCK_WAIT_BUDGET },
     )
@@ -1876,8 +1939,15 @@ export async function createOrderWithItems(
 
   const fullOrder = await fetchOrderForTpvResponse(createdOrder.id)
 
-  if (totalPesos === 0) {
-    await deductTrackedInventoryForFreeCart(fullOrder, input.staffId)
+  // Tras el commit: la venta ya existe, así que un fallo aquí nunca la tumba; el barredor retoma su vale.
+  if (valeId) {
+    await applySalePosting(valeId, input.staffId).catch(error =>
+      logger.error('❌ [WITH ITEMS] No se aplicó el vale de la venta en $0; lo retoma el barredor', {
+        orderId: createdOrder.id,
+        valeId,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    )
   }
 
   // D5: la cortesía de «Cobrar» también va a la bitácora del dueño (antes sólo a `OrderAction`), tras el commit.
@@ -1970,13 +2040,7 @@ export async function addItemsToOrder(
    * cocina se cuentan desde ahí, como cuando la cola los guardaba aparte. Sin él, la hora de esta ronda (la venta con red).
    */
   combosVendidosEn?: Date,
-  /**
-   * hz:e9a77248:D6: `desdeLaColaSinRed` = la ronda la reproduce la cola sin red (reducer de intents). Lo servido sin red ya está en
-   * la mesa: nunca se rechaza por «agotado» (receta ni piezas), sólo lo decide quien llama, nunca la forma de la llave (la ronda
-   * con red usa la misma `sync:<ronda>:<n>`). Las demás validaciones del catálogo no cambian.
-   */
   opciones?: {
-    desdeLaColaSinRed?: boolean
     /**
      * D3 (Codex r8 #2): la ronda del POS sincroniza los cargos automáticos por comensales DENTRO de su transacción y la puerta compara
      * UNA vez el total final (ya con el cargo sincronizado) contra el de antes de la ronda. Si baja con la terminal cobrando o con un
@@ -2023,23 +2087,7 @@ export async function addItemsToOrder(
     )
   }
 
-  // Advisory stock preflight stays outside the transaction: its helper uses the global pool.
-  // Only availability is cached; Order/version and product prices are read again under Order lock.
   const uniqueProductIds = [...new Set(items.map(item => item.productId).filter((id): id is string => !!id))]
-  const unavailableProducts = new Set<string>()
-  if (asNewRound && !opciones?.desdeLaColaSinRed && uniqueProductIds.length > 0) {
-    const stockProducts = await prisma.product
-      .findMany({
-        where: { venueId, id: { in: uniqueProductIds } },
-        select: { id: true },
-        take: uniqueProductIds.length,
-      })
-      .catch(() => [])
-    for (const product of stockProducts) {
-      const status = await getProductInventoryStatus(venueId, product.id).catch(() => null)
-      if (status?.inventoryMethod && !status.available) unavailableProducts.add(product.id)
-    }
-  }
 
   // ¿El negocio tiene pantalla de cocina? Se pregunta FUERA de la transacción de dinero (nunca lanza): hacerlo con la orden
   // bloqueada deja esperando a cualquier escritura de la misma orden que llegue en ese momento. Se decide abajo, con la
@@ -2081,7 +2129,7 @@ export async function addItemsToOrder(
       // R11 (Codex r5): la cabecera de una importada manda y sus renglones traen el IVA dentro y por pieza; rearmarla aquí cobraría
       // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
       rechazarSiEsImportada(order)
-      await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cambios de artículos')
+      await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cambios de productos')
 
       // Optimistic concurrency check
       // ✅ P1 FIX: Use 409 Conflict instead of 400 Bad Request for version mismatch
@@ -2183,15 +2231,11 @@ export async function addItemsToOrder(
         throw new BadRequestError(`Products not found or do not belong to this venue: ${missingIds.join(', ')}`)
       }
 
-      // 🔴 Backstop de inventario para RONDAS: los tiles del cliente ya bloquean
-      // agotados, pero una app vieja (o un request directo) puede mandarlos igual.
-      // Solo productos RASTREADOS sin stock/porciones se rechazan — sin seguimiento
-      // nunca se bloquea (el inventario es opcional por producto). Corre ANTES de
-      // crear cualquier fila para no dejar rondas parciales, y falla ABIERTO si el
-      // status no se puede calcular (un error de inventario no debe tirar servicio).
+      // Un producto en 0 NO se rechaza (hz:bddf63f4:D2): vender sin existencia se puede, la caja avisa y queda en negativo, como
+      // Square (founder, 12-ago).
       // Réplica de la MISMA ronda (la cola la reenvía tras perder la respuesta): sus renglones con llave ya están guardados y
-      // se devuelven tal cual (abajo). Lo que depende del catálogo de HOY (agotado, venta por peso) sólo se valida en
-      // renglones NUEVOS: una ronda ya guardada no se rechaza porque el producto se agotó o cambió después.
+      // se devuelven tal cual (abajo). Lo que depende del catálogo de HOY (venta por peso) sólo se valida en
+      // renglones NUEVOS: una ronda ya guardada no se rechaza porque el producto cambió después.
       const llavesDeRonda = asNewRound
         ? normalizedItems.map(item => normalizeExternalId(item.externalId)).filter((llave): llave is string => !!llave)
         : []
@@ -2280,15 +2324,6 @@ export async function addItemsToOrder(
         // Como en develop, el reenvío vuelve a intentar armar la comanda tras el commit (Codex r14 #3): si el servidor se reinició
         // entre guardar la ronda y armarla, la cocina no espera al barrido. Armar es idempotente y nunca tumba la ronda.
         return { updatedOrder, newOrderItems: [], marcarCocina }
-      }
-
-      if (asNewRound) {
-        for (const product of products) {
-          const pedidoNuevo = normalizedItems.some(item => item.productId === product.id && !esReplica(item))
-          if (pedidoNuevo && unavailableProducts.has(product.id)) {
-            throw new BadRequestError(`"${product.name}" está agotado`)
-          }
-        }
       }
 
       // Fetch all modifiers if any items have modifiers
@@ -3171,7 +3206,7 @@ export async function removeOrderItem(
       // Validate order is not paid
       if (order.paymentStatus === 'PAID') {
         throw new BadRequestError(
-          'Esta cuenta ya está pagada y ya no se le pueden quitar artículos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
+          'Esta cuenta ya está pagada y ya no se le pueden quitar productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
         )
       }
       // D3 «como Square» (hz:bfdfe409:D3): con un abono (o la terminal cobrando) no se quita nada; primero se devuelve el pago.
@@ -3461,9 +3496,13 @@ export async function compItems(venueId: string, orderId: string, input: CompIte
 
       // Determine which items to comp. T-15 (B2c): lo que ya es cortesía no se vuelve a regalar — una del móvil guarda total 0, y
       // regalarla otra vez le escribía discountAmount 0 y un espejo de $0 (como `compWholeOrder` del móvil, que ya la salta).
+      // hz:433063d4:D18: el paquete se cobra a su precio. La cortesía de toda la cuenta salta su renglón; pedirlo por id se rechaza.
+      if (input.itemIds.length > 0 && order.items.some(item => esRenglonDePaquete(item) && input.itemIds.includes(item.id))) {
+        throw errorDePaquete('PACK_LINE_LOCKED')
+      }
       const itemsToComp = (
         input.itemIds.length === 0
-          ? order.items // Comp entire order
+          ? order.items.filter(item => !esRenglonDePaquete(item)) // Comp entire order
           : order.items.filter(item => input.itemIds.includes(item.id))
       ).filter(item => !item.isCortesia)
 
@@ -3729,7 +3768,7 @@ interface VoidItemsInput {
 export const VOID_ITEM_HAS_PAYMENTS = 'ORDER_ITEM_VOID_HAS_PAYMENTS'
 export const VOID_ITEM_LAST_ITEM = 'ORDER_ITEM_VOID_LAST_ITEM'
 const MENSAJE_ANULAR_CON_PAGOS =
-  'Esta cuenta ya tiene pagos registrados y ya no se pueden anular sus productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.'
+  'Esta cuenta ya tiene pagos registrados y ya no se pueden cancelar sus productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.'
 
 /**
  * Void (cancel) items from an order
@@ -3802,7 +3841,7 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
       // Validate order is not paid
       if (order.paymentStatus === 'PAID') {
         throw new BadRequestError(
-          'Esta cuenta ya está pagada y ya no se pueden anular artículos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
+          'Esta cuenta ya está pagada y ya no se pueden cancelar productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
         )
       }
       if (input.soloSinCobros && order.paymentStatus === 'PARTIAL') {
@@ -3811,7 +3850,7 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
       // Antes de devolver canjes (abajo, al anular TODO): aquí no se cancela nada.
       if (input.sinCancelarLaCuenta && order.items.every(item => input.itemIds.includes(item.id))) {
         throw new BadRequestError(
-          'Es el único producto de la cuenta. Para quitarlo usa «Anular cuenta», o manda primero lo que lo reemplaza y luego anúlalo.',
+          'Es el único producto de la cuenta. Para quitarlo usa «Cancelar cuenta», o manda primero lo que lo reemplaza y luego cancélalo.',
           VOID_ITEM_LAST_ITEM,
         )
       }
@@ -3909,7 +3948,7 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
       if (isVoidingAllItems && order.paymentStatus === 'PARTIAL') {
         // D21: sin «Reembólsalos antes de…»; un reembolso no baja lo cobrado (`orderBalance.ts`).
         throw new BadRequestError(
-          'Esta cuenta ya tiene pagos registrados y ya no se pueden anular todos sus artículos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
+          'Esta cuenta ya tiene pagos registrados y ya no se pueden cancelar todos sus productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
         )
       }
       if (anulacionExigeOrdenSinCobroVivo({ isVoidingAllItems })) {
@@ -3918,7 +3957,7 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
           { venueId, orderId },
           {
             mensaje:
-              'Hay un cobro en curso en la terminal para esta orden. Cancela o espera el resultado del cobro antes de anular artículos.',
+              'Hay un cobro en curso en la terminal para esta orden. Cancela o espera el resultado del cobro antes de cancelar productos.',
           },
         )
       }
@@ -4015,7 +4054,7 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
       const totalNuevo = new Prisma.Decimal(newTotal).toDecimalPlaces(2)
       if (totalNuevo.lessThan(pagado)) {
         throw new BadRequestError(
-          `Anular estos artículos dejaría la cuenta en $${totalNuevo.toFixed(2)} y ya se cobraron $${pagado.toFixed(2)}. Anula menos artículos; si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.`,
+          `Cancelar estos productos dejaría la cuenta en $${totalNuevo.toFixed(2)} y ya se cobraron $${pagado.toFixed(2)}. Cancela menos productos; si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.`,
           'ORDER_VOID_BELOW_PAID',
           { paidAmount: pagado.toFixed(2), newTotal: totalNuevo.toFixed(2) },
         )
@@ -4288,12 +4327,16 @@ export async function applyDiscount(
       // Calculate discount amount
       let discountAmount: number
 
+      // hz:433063d4:D18: con paquete en la cuenta, la base de un descuento de cuenta es lo que no es paquete (`null` sin paquete).
+      const sinPaquete = order.items.some(esRenglonDePaquete) ? await baseSinPaqueteDeLaCuentaEnTx(tx, orderId) : null
+
       if (input.itemIds && input.itemIds.length > 0) {
         // Item-level discount
         const itemsToDiscount = order.items.filter(item => input.itemIds!.includes(item.id))
         if (itemsToDiscount.length === 0) {
           throw new BadRequestError('No items found to apply discount')
         }
+        if (itemsToDiscount.some(esRenglonDePaquete)) throw errorDePaquete('PACK_LINE_LOCKED')
 
         const itemsSubtotal = itemsToDiscount.reduce((sum, item) => sum + Number(item.total), 0)
 
@@ -4305,7 +4348,7 @@ export async function applyDiscount(
         }
       } else {
         // Order-level discount
-        const orderSubtotal = Number(order.subtotal)
+        const orderSubtotal = sinPaquete === null ? Number(order.subtotal) : sinPaquete / 100
 
         if (input.type === 'PERCENTAGE') {
           discountAmount = porcentajeEnCentavos(aCentavos(orderSubtotal), input.value) / 100 // D2: ídem
@@ -4330,7 +4373,7 @@ export async function applyDiscount(
       // este "disponible" (su `remainingDiscountable`); este camino era el único que
       // faltaba. El `Math.max` del total es cinturón-y-tirantes: con el recorte ya
       // no puede dar negativo.
-      const remainingDiscountable = Math.max(0, Number(order.subtotal) - Number(order.discountAmount))
+      const remainingDiscountable = libreSinPaquete(Math.max(0, Number(order.subtotal) - Number(order.discountAmount)), sinPaquete)
       discountAmount = Math.min(discountAmount, remainingDiscountable)
       // hz:e0b12f00:D1 (founder, 6-nov): dejar en $0 lo que queda de los productos es una cortesía. Con este importe, en centavos;
       // aquí dos de 50 % sí pueden agotar la cuenta (cada % es sobre el subtotal: Codex r1, «bases»).
@@ -4351,12 +4394,17 @@ export async function applyDiscount(
       if (discountAmount > 0 && order.items.length > 0) {
         await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
         const conArticulos = !!input.itemIds && input.itemIds.length > 0
-        const elegidos = conArticulos ? order.items.filter(item => input.itemIds!.includes(item.id)) : order.items
+        // hz:433063d4:D18: el de cuenta no apunta al renglón del paquete (el reparto ya no le da lugar).
+        const elegidos = conArticulos
+          ? order.items.filter(item => input.itemIds!.includes(item.id))
+          : order.items.filter(item => !esRenglonDePaquete(item))
         await tx.orderDiscount.create({
           data: {
             orderId,
             type: input.type,
-            name: input.reason || 'Descuento',
+            // hz:a029cb6b:D28: el nombre sale en el ticket del cliente; lo que escribió el personal va en su columna, para el reporte.
+            name: 'Descuento',
+            reason: input.reason || null,
             value: input.value,
             amount: discountAmount,
             taxReduction: 0,
@@ -4636,9 +4684,14 @@ async function ligarClienteBajoCandado(
     customerAttribution?: CustomerAttributionActor
   },
   reabrirLealtad: ReabrirLealtad,
-): Promise<{ ligaNueva: boolean; esPrimario: boolean }> {
-  const { venueId, orderId, customerId, otorgarLealtad } = args
+): Promise<{ ligaNueva: boolean; esPrimario: boolean; customerId: string }> {
+  const { venueId, orderId, otorgarLealtad } = args
   await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId })
+  // hz:95925cb6:D13 (dirección 1; Codex r5 #2): la ficha que quedó, leída bajo el candado de la venta que tomó quien llama. Si una
+  // junta termina mientras tanto, la base guarda la liga en la que quedó y abajo se toma el id que guardó. La liga, la atribución y
+  // la lealtad de después deciden con ella.
+  const leida = await tx.customer.findFirst({ where: { id: args.customerId, venueId }, select: { juntadaConId: true } })
+  let customerId = leida?.juntadaConId ?? args.customerId
   const puedeSerPrimario = !venta.cobrada || otorgarLealtad
   const existente = await tx.orderCustomer.findUnique({ where: { orderId_customerId: { orderId, customerId } } })
   const primario = await tx.orderCustomer.findFirst({ where: { orderId, isPrimary: true }, select: { id: true, customerId: true } })
@@ -4651,7 +4704,8 @@ async function ligarClienteBajoCandado(
   let esPrimario: boolean
   if (!existente) {
     esPrimario = !primario && puedeSerPrimario
-    await tx.orderCustomer.create({ data: { orderId, customerId, isPrimary: esPrimario } })
+    const creada = await tx.orderCustomer.create({ data: { orderId, customerId, isPrimary: esPrimario } })
+    customerId = creada?.customerId ?? customerId
     ligaNueva = true
   } else if (!existente.isPrimary && !primario && puedeSerPrimario) {
     const promovida = await tx.orderCustomer.updateMany({ where: { id: existente.id, isPrimary: false }, data: { isPrimary: true } })
@@ -4667,7 +4721,7 @@ async function ligarClienteBajoCandado(
   if (esPrimario && venta.paymentStatus === PaymentStatus.PAID && otorgarLealtad) {
     await reabrirLealtad(tx, { venueId, orderId, customerId, staffId: args.staffId })
   }
-  return { ligaNueva, esPrimario }
+  return { ligaNueva, esPrimario, customerId }
 }
 
 /** `reabrirLealtadSiAplica`; se importa ANTES de abrir la transacción (para no cargar módulos dentro de ella) y se pasa. */
@@ -4784,7 +4838,7 @@ export async function addCustomerToOrder(
   // clasifica `motivoDeReintentoDeLiga`: serialización (P2034, P2010/40001), interbloqueo (40P01) y P2002 (choque de únicos): el
   // reintento relee todo bajo el candado.
   const MAX_RETRIES = 5
-  let liga: { ligaNueva: boolean; esPrimario: boolean; cobrada: boolean } | undefined
+  let liga: { ligaNueva: boolean; esPrimario: boolean; cobrada: boolean; customerId: string } | undefined
 
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
     try {
@@ -4830,7 +4884,10 @@ export async function addCustomerToOrder(
     }
   }
 
-  const loyalty = await lealtadTrasLigar({ venueId, orderId, orderNumber: order.orderNumber, customerId, staffId, otorgarLealtad }, liga!)
+  const loyalty = await lealtadTrasLigar(
+    { venueId, orderId, orderNumber: order.orderNumber, customerId: liga!.customerId, staffId, otorgarLealtad },
+    liga!,
+  )
   return { orderCustomers: await getOrderCustomers(venueId, orderId), loyalty }
 }
 
@@ -4949,16 +5006,18 @@ export async function createAndAddCustomerToOrder(
       where: { venueId_email: { venueId, email: normalizedEmail } },
     })
     if (existingByEmail) {
-      throw new BadRequestError('Ya existe un cliente con ese email en este venue')
+      throw new BadRequestError('Ya existe un cliente con ese email en esta sucursal')
     }
   }
 
   if (customerData.phone) {
-    const existingByPhone = await prisma.customer.findUnique({
-      where: { venueId_phone: { venueId, phone: customerData.phone } },
-    })
+    // hz:575c6f3a:D2: también el mismo número escrito de otra forma («+52 55…», con espacios), como el alta del panel.
+    const existingByPhone =
+      (await prisma.customer.findUnique({
+        where: { venueId_phone: { venueId, phone: customerData.phone } },
+      })) ?? (await findCustomerIdByPhone(prisma, venueId, customerData.phone))
     if (existingByPhone) {
-      throw new BadRequestError('Ya existe un cliente con ese teléfono en este venue')
+      throw new BadRequestError('Ya existe un cliente con ese teléfono en esta sucursal')
     }
   }
 
@@ -5027,10 +5086,10 @@ export async function createAndAddCustomerToOrder(
       // Correo o teléfono duplicados (otra alta ganó la carrera): su 400 específico, sin reintentar.
       if (esChoqueDeUnico(error)) {
         if (error.meta?.target?.includes('email')) {
-          throw new BadRequestError('Ya existe un cliente con ese email en este venue')
+          throw new BadRequestError('Ya existe un cliente con ese email en esta sucursal')
         }
         if (error.meta?.target?.includes('phone')) {
-          throw new BadRequestError('Ya existe un cliente con ese teléfono en este venue')
+          throw new BadRequestError('Ya existe un cliente con ese teléfono en esta sucursal')
         }
       }
       // 🔴 R3-3 (ronda 3; Important N1): el MISMO reintento que `addCustomerToOrder`. El candado crudo deja la serialización como
@@ -5102,7 +5161,7 @@ export async function addSerializedItemToOrder(
   const scanResult = await serializedInventoryService.scan(venueId, input.serialNumber)
 
   if (scanResult.status === 'already_sold') {
-    throw new BadRequestError(`Item ${input.serialNumber} ya fue vendido`)
+    throw new BadRequestError(`Producto ${input.serialNumber} ya fue vendido`)
   }
 
   if (scanResult.status === 'module_disabled') {
@@ -5144,7 +5203,7 @@ export async function addSerializedItemToOrder(
         throw new NotFoundError('Order not found')
       }
       // Tarjetas de regalo (R11): una cuenta de tarjetas no admite mercancía, tampoco serializada.
-      await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'artículos serializados')
+      await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'productos serializados')
 
       if (order.version !== expectedVersion) {
         throw new ConflictError('Order was modified by another user. Please refresh and try again.')
@@ -5167,7 +5226,7 @@ export async function addSerializedItemToOrder(
           include: { category: true },
         })
         if (!serializedItemWithCategory) throw new NotFoundError('Serialized item not found')
-        if (serializedItemWithCategory.status === 'SOLD') throw new BadRequestError(`Item ${input.serialNumber} ya fue vendido`)
+        if (serializedItemWithCategory.status === 'SOLD') throw new BadRequestError(`Producto ${input.serialNumber} ya fue vendido`)
       } else {
         // Item doesn't exist - register it
         if (!input.categoryId) {
@@ -5294,7 +5353,7 @@ export async function sellSerializedItem(
   const scanResult = await serializedInventoryService.scan(venueId, input.serialNumber)
 
   if (scanResult.status === 'already_sold') {
-    throw new BadRequestError(`Item ${input.serialNumber} ya fue vendido`)
+    throw new BadRequestError(`Producto ${input.serialNumber} ya fue vendido`)
   }
 
   if (scanResult.status === 'module_disabled') {

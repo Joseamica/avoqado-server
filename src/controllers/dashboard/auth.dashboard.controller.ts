@@ -13,11 +13,13 @@ import * as authService from '../../services/dashboard/auth.service'
 import bcrypt from 'bcrypt'
 import { DEFAULT_PERMISSIONS } from '../../lib/permissions'
 import { SELECT_FILA_DE_ROL, efectivosDeFilaParaLaSesionDelPanel } from '../../lib/permisosDelRol'
+import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
 import { getRoleDisplayNames, DEFAULT_ROLE_DISPLAY_NAMES } from '../../services/dashboard/venueRoleConfig.dashboard.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
 import { canjearBoletoDeAlta } from '../../services/onboarding/signup.service'
 import { renovarSesionConLaSucursal, sucursalDelAltaTerminada } from '../../services/onboarding/sesionTrasElAlta'
 import { buildAuthContextFromPayload } from '../../security'
+import { esSuperadminReal, superadminPorConfirmar } from '../../services/access/rolVigente'
 import { esSucursalReal } from '../../utils/sucursalDelToken'
 import { verifyAccessToken } from '../../jwt.service'
 import { isJtiRevoked } from '../../utils/tokenRevocation'
@@ -170,6 +172,28 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     // cookie del alta (sucursal `pending`) recibe aquí su sesión con la sucursal real, como si hubiera tocado «Entrar».
     // Nunca tumba el estado de sesión.
     const sesion = buildAuthContextFromPayload(decoded)
+
+    // hz:0817eb11:D6 + hz:89b928ef:D1: esta ruta no pasa por `authenticateTokenMiddleware`. Si quien actúa en «Ver como», o el
+    // dueño de un token SUPERADMIN, ya no es superadmin en la base: no se entrega el perfil (ni el de la persona suplantada) y
+    // se contesta «no autenticado», igual que el 401 de la API (si no, el panel iría del login al inicio, en ciclo).
+    // Si la base no contesta: 503 sin borrar la cookie (una falla no cierra la sesión; el panel conserva su estado anterior).
+    const superadmin = superadminPorConfirmar(decoded)
+    let sigueSiendoSuperadmin = true
+    if (superadmin) {
+      try {
+        sigueSiendoSuperadmin = await esSuperadminReal(superadmin)
+      } catch (error) {
+        logger.error('[AUTH] 📊 No se pudo confirmar al superadmin del token', { staffId: superadmin, error })
+        return res
+          .status(503)
+          .json({ error: 'ServiceUnavailable', message: 'No se pudo verificar tu sesión en este momento. Intenta de nuevo.' })
+      }
+    }
+    if (!sigueSiendoSuperadmin) {
+      res.clearCookie('accessToken')
+      return res.status(200).json({ authenticated: false, user: null, message: 'Ya no eres SUPERADMIN. Inicia sesión de nuevo.' })
+    }
+
     if (!esSucursalReal(sesion.venueId) && !sesion.isImpersonating) {
       const sucursal = await sucursalDelAltaTerminada(sesion.userId, sesion.orgId).catch(error => {
         logger.warn('[AUTH] 📊 No se pudo revisar si el alta ya terminó', { error })
@@ -179,8 +203,10 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     }
 
     // Buscar staff con venues y organization (World-Class Pattern: Need org to detect OWNER during onboarding)
+    // hz:89b928ef:D1 (Codex r1 #2): sólo una persona ACTIVA. Dada de baja, su token de otro puesto ya no recibe el perfil (que,
+    // con una fila SUPERADMIN activa, traería la lista de todas las sucursales) mientras se guardan los cortes de su sesión.
     const staff = await prisma.staff.findUnique({
-      where: { id: decoded.sub },
+      where: { id: decoded.sub, active: true },
       select: {
         id: true,
         firstName: true,
@@ -201,6 +227,9 @@ export const getAuthStatus = async (req: Request, res: Response) => {
           select: {
             role: true,
             pin: true,
+            // El Conjunto de Permisos manda sobre el puesto, como en el login y en getUserAccess (hz:58b9ff48:D2).
+            permissionSetId: true,
+            permissionSet: true,
             venue: {
               select: {
                 id: true,
@@ -465,7 +494,8 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       organizationId: sv.venue.organizationId,
       organization: sv.venue.organization,
       settings: sv.venue.settings,
-      pin: sv.pin,
+      // hz:c2c36bfb:D3: en «Ver como» no sale el PIN de la persona suplantada (la identifica en la terminal); el campo se queda.
+      pin: sesion.isImpersonating ? null : sv.pin,
     }))
 
     // Create a map of venue IDs that user already has a direct relationship with
@@ -735,8 +765,12 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     const enrichedVenues = directVenues.map(venue => {
       const customPerms = customRolePermissions.find(crp => crp.venueId === venue.id && crp.role === venue.role)
 
-      // Por el lector único: una lista exacta se lee como es; una fila heredada, como siempre (hz:e255fb63:D3).
-      const permissions = efectivosDeFilaParaLaSesionDelPanel(venue.role as StaffRole, customPerms)
+      // Un Conjunto de Permisos es su lista exacta, la misma con la que autoriza el servidor (hz:58b9ff48:D2). Sin conjunto, por el
+      // lector único: una lista exacta se lee como es; una fila heredada, como siempre (hz:e255fb63:D3).
+      const asignacion = staff.venues.find(sv => sv.venue.id === venue.id)
+      const permissions = asignacion?.permissionSet
+        ? resolveStaffVenuePermissions(asignacion)
+        : efectivosDeFilaParaLaSesionDelPanel(venue.role as StaffRole, customPerms)
 
       return {
         ...venue,
@@ -1097,7 +1131,7 @@ export async function switchVenueController(req: Request, res: Response, next: N
     // Establecer las nuevas cookies, sobrescribiendo las anteriores
     ponerCookiesDeSesion(res, accessToken, refreshToken)
 
-    res.status(200).json({ success: true, message: 'Contexto de venue actualizado correctamente.' })
+    res.status(200).json({ success: true, message: 'Contexto de sucursal actualizado correctamente.' })
   } catch (error) {
     next(error)
   }

@@ -2,6 +2,7 @@
  * Etapa 3 del KDS — las estaciones del negocio vistas desde la pantalla de cocina.
  * Vive aparte de `kds.mobile.service` porque también lo consultan los cobros y las rondas.
  */
+import { fraseDelCandado } from '@/mcp/planGate'
 import type { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
@@ -27,7 +28,13 @@ export async function assertPreparationAuthoringAccess(venueId: string, items: P
       item.promotionRef?.selections.some(selection => selection.serviceCourse?.preparationVersion === 1),
   )
   if (requested && !(await venueHasFeatureAccess(venueId, 'KITCHEN_DISPLAY'))) {
-    throw new ForbiddenError('La preparación por producto requiere Pro.', 'FEATURE_ACCESS_REQUIRED')
+    // Planes libres B2-S2 (Codex b3 r2 #3): el plan que trae la pantalla de cocina; apagado o con la v1, «Pro» como siempre.
+    const mensaje = await fraseDelCandado('KITCHEN_DISPLAY', venueId, {
+      conPlan: plan => `La preparación por producto requiere ${plan}.`,
+      retirada: 'La preparación por producto ya no se incluye en los planes.',
+      escribenos: 'La preparación por producto no viene en tu plan. Escríbenos para agregarla.',
+    })
+    throw new ForbiddenError(mensaje, 'FEATURE_ACCESS_REQUIRED')
   }
 }
 

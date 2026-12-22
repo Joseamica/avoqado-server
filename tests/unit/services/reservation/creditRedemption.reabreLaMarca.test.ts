@@ -1,3 +1,9 @@
+// hz:79185340:D6: la vigencia desde la primera clase se prueba contra la base real; aquí sólo se ve que el canje la recalcula.
+jest.mock('@/services/credits/vigenciaDesdePrimeraClase', () => ({
+  ...jest.requireActual('@/services/credits/vigenciaDesdePrimeraClase'),
+  recalcularVigencia: jest.fn(async () => new Map()),
+}))
+import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
 
 /**
@@ -71,5 +77,6 @@ describe('redeemCreditsForReservation — reabre la marca del sello (código r2 
       where: { id: 'res-1', venueId: 'v1', stampEligibleAt: { not: null } },
       data: { stampProcessedAt: null }, // reabre; la identidad de la llegada (su marca) no se toca
     })
+    expect(recalcularVigencia).toHaveBeenCalledWith(tx, ['pur-1'])
   })
 })

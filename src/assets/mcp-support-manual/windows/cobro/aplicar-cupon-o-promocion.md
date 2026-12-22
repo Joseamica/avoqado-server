@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.46
 sourceRepo: avoqado-android
-sourceRef: 78e5372f37ed7791d86fc1fe621d4a073e5a09ff
+sourceRef: 276b0b523210fe37c2e6826390cc6693dc5b0cb4
 deviceTested: 2026-11-25
 keywords:
   - no sale el descuento
@@ -29,7 +29,7 @@ keywords:
 
 ## Antes de empezar
 
-Es en *Cobrar*, con productos en el carrito. Los cupones y los descuentos se crean en el panel o en *Más* › *Artículos*; las promociones de combo y 2×1 se crean sólo en el panel, en *Menú* (en tiendas, *Catálogo*) › *Combos y paquetes*, y vienen en el plan Pro. Validar un cupón pide el permiso de canjear cupones y aplicar una promoción, el de aplicar descuentos (de fábrica los dos, del mesero para arriba).
+Es en *Cobrar*, con productos en el carrito. Los cupones y los descuentos se crean en el panel o en *Más* › *Catálogo* (en versiones anteriores, *Artículos*); las promociones de combo y 2×1 se crean sólo en el panel, en *Menú* (en tiendas, *Catálogo*) › *Combos y paquetes*, y vienen en el plan Pro. Validar un cupón pide el permiso de canjear cupones y aplicar una promoción, el de aplicar descuentos (de fábrica los dos, del mesero para arriba).
 
 En una cuenta de *Mesas* el cupón se pone en *Acciones* › *Descuentos* › *Cupón*: escribe el código y toca *Aplicar cupón*. Mientras se revisa dice «Validando cupón…»; ya puesto sale en «Aplicados» y se quita con *Quitar*.
 
@@ -49,6 +49,7 @@ En una cuenta de *Mesas* el cupón se pone en *Acciones* › *Descuentos* › *C
 - En *Mesas*, si dice «Esta cuenta se está cobrando: aplica el cupón antes de cobrar.», primero pon el cupón y después cobra.
 - En *Mesas*, si dice «Esta cuenta tiene cambios guardados en el aparato que todavía no suben…», espera a que suban (con internet tarda segundos) y vuelve a intentarlo. Si habla de «un cobro en efectivo por revisar», lo resuelve un gerente en *Operaciones por revisar*.
 - En *Mesas*, si la cuenta ya tiene un abono, el cupón no se pone: el cupón va antes de cobrar.
+- En *Mesas*, un cupón de pesos fijos rebaja también los combos y las promociones (uno de porcentaje no): un cupón de $170 en una cuenta de dos productos de $100 con 50 % de descuento y un combo de $100 rebaja $170, repartido también sobre el combo, y la cuenta queda en $30. Si la cuenta ya no tiene nada por rebajar, dice «El cupón "…" no rebaja nada en esta cuenta, así que no se aplicó.» y no se pone.
 - Si dice «Aún no hay promociones. Créalas desde el dashboard.», el negocio no tiene combos ni paquetes activos.
 - Si dice «Pídele a tu administrador el permiso para aplicar promociones.», tu usuario no tiene ese permiso.
 - Si dice «Esta función es parte del plan Pro…», el plan del negocio no incluye promociones.

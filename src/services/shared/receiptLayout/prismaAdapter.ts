@@ -48,6 +48,8 @@ export interface OrderParaTicket {
   discountAmount: Prisma.Decimal | null
   total: Prisma.Decimal
   items: OrderItemParaTicket[]
+  /** El mesero dueño de la cuenta (`Order.servedBy`): es quien imprime «Atendió» (founder 14-oct, como Toast y Square). */
+  servedBy?: { firstName: string | null; lastName: string | null } | null
 }
 
 export interface PaymentParaTicket {
@@ -98,7 +100,7 @@ const ETIQUETA_TIPO: Record<string, string> = {
   MANUAL_ENTRY: 'En tienda',
 }
 
-const ETIQUETA_METODO: Record<string, string> = {
+export const ETIQUETA_METODO: Record<string, string> = {
   CASH: 'Efectivo',
   CREDIT_CARD: 'Tarjeta',
   DEBIT_CARD: 'Tarjeta',
@@ -108,8 +110,12 @@ const ETIQUETA_METODO: Record<string, string> = {
   OTHER: 'Otro',
 }
 
+function nombreCompleto(p: { firstName: string | null; lastName: string | null } | null | undefined): string | null {
+  return [p?.firstName, p?.lastName].filter(Boolean).join(' ') || null
+}
+
 /** Los últimos cuatro de un PAN enmascarado ("411111******1234" -> "1234"). */
-function ultimosCuatro(maskedPan: string | null): string | null {
+export function ultimosCuatro(maskedPan: string | null): string | null {
   if (!maskedPan) return null
   const digitos = maskedPan.replace(/\D/g, '')
   return digitos.length >= 4 ? digitos.slice(-4) : null
@@ -145,8 +151,8 @@ function aItem(i: OrderItemParaTicket): ReceiptSaleItem {
     i.weightQuantity && i.weightUnit ? `${i.weightQuantity.toString()} ${i.weightUnit} × $${i.unitPrice.toFixed(2)}/${i.weightUnit}` : null
   const modificadores = i.modifiers.map(m => m.name).filter((n): n is string => Boolean(n))
   return {
-    // Sin nombre denormalizado NI producto, el ticket dice «Artículo» — nunca «undefined».
-    name: i.productName ?? 'Artículo',
+    // Sin nombre denormalizado NI producto, el ticket dice «Producto» — nunca «undefined».
+    name: i.productName ?? 'Producto',
     quantity: i.quantity,
     unitPriceCents: pesosACentavos(i.unitPrice),
     totalPriceCents: pesosACentavos(i.total),
@@ -215,7 +221,8 @@ export function buildReceiptInput(params: {
     tipCents: pesosACentavos(payment.tipAmount) || null,
     totalCents: pesosACentavos(order.total),
     tender: aTender(payment),
-    staffName: [payment.processedBy?.firstName, payment.processedBy?.lastName].filter(Boolean).join(' ') || null,
+    // D3 (hz:abdd85a0:D3): «Atendió» es el mesero de la cuenta; quien cobró sólo si la cuenta no tiene mesero (mostrador).
+    staffName: nombreCompleto(order.servedBy) ?? nombreCompleto(payment.processedBy),
     transactionId: params.transactionId ?? null,
     receiptUrl: payment.receiptUrl,
     areaDeliveryCode: params.areaDeliveryCode ?? null,

@@ -52,7 +52,12 @@ describe('reverseStampForOrder', () => {
     // Sin colas «Once» sobrantes (un rechazo P2028 de una prueba no puede caer en la siguiente).
     prismaMock.$transaction.mockReset()
     prismaMock.$transaction.mockImplementation(((cb: any) => cb(prismaMock)) as never)
-    prismaMock.stampEvent.findFirst.mockResolvedValue({ id: 'se1', stampCardId: 'sc1', quantity: 1 } as any)
+    prismaMock.stampEvent.findFirst.mockResolvedValue({
+      id: 'se1',
+      stampCardId: 'sc1',
+      quantity: 1,
+      stampCard: { id: 'sc1', customerId: 'c1' },
+    } as any)
     prismaMock.stampEvent.count.mockResolvedValue(0)
     prismaMock.stampEvent.create.mockResolvedValue({ id: 'se2' } as any)
     prismaMock.stampCard.update.mockResolvedValue({} as any)
@@ -68,6 +73,27 @@ describe('reverseStampForOrder', () => {
     // D3: por defecto, sólo la cartilla de la venta, abierta y con el sello.
     cartillas([{ id: 'sc1', cycle: 1, stampsEarned: 6, llena: false }])
     prismaMock.stampReward.updateMany.mockResolvedValue({ count: 0 } as any)
+  })
+
+  it('🔴 hz:3a184f5b:D2: si la única devolución es la diferencia de un Cambio, el sello se queda', async () => {
+    // 1.ª cuenta: devoluciones que cuentan (`ventaTieneReembolso`, sin el gemelo del crédito ni la diferencia) = 0.
+    // 2.ª cuenta: devoluciones de cualquier tipo = 1 (la diferencia del Cambio).
+    prismaMock.payment.count.mockResolvedValueOnce(0 as any).mockResolvedValueOnce(1 as any)
+
+    const r = await reverseStampForOrder('v1', 'o1')
+
+    expect(r.reversed).toBe(false)
+    expect(prismaMock.stampEvent.create).not.toHaveBeenCalled()
+    expect(prismaMock.stampCard.update).not.toHaveBeenCalled()
+    expect(prismaMock.payment.count).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ venueId: 'v1', orderId: 'o1', type: 'REFUND' }) }),
+    )
+  })
+
+  it('hz:3a184f5b:D2: con una devolución que cuenta, el sello se va (no se pregunta más)', async () => {
+    prismaMock.payment.count.mockResolvedValueOnce(1 as any)
+    expect((await reverseStampForOrder('v1', 'o1')).reversed).toBe(true)
+    expect(prismaMock.payment.count).toHaveBeenCalledTimes(1)
   })
 
   it('🔴 revierte el sello SIN borrar el original', async () => {
@@ -145,7 +171,12 @@ describe('reverseStampForOrder', () => {
   // Antes quedaba en −1 y la cartilla llena anterior conservaba su premio sin sellos que lo respaldaran. Ahora el sello sale
   // de la cartilla LLENA más reciente: si su premio no se ha cobrado, se cancela y se reabre. Nunca hay negativos.
   it('🔴 D3: la cartilla de la venta ya no alcanza: el sello sale de la LLENA más reciente, cuyo premio sin cobrar se cancela', async () => {
-    prismaMock.stampEvent.findFirst.mockResolvedValue({ id: 'se3', stampCardId: 'sc2', quantity: 1 } as any)
+    prismaMock.stampEvent.findFirst.mockResolvedValue({
+      id: 'se3',
+      stampCardId: 'sc2',
+      quantity: 1,
+      stampCard: { id: 'sc2', customerId: 'c1' },
+    } as any)
     prismaMock.stampCard.findUnique.mockResolvedValue({
       id: 'sc2',
       venueId: 'v1',
@@ -183,7 +214,12 @@ describe('reverseStampForOrder', () => {
   })
 
   it('🔴 D3: si el premio de la llena YA se cobró, no se le quita: la llena pierde el sello y sigue llena (nunca hay negativos)', async () => {
-    prismaMock.stampEvent.findFirst.mockResolvedValue({ id: 'se3', stampCardId: 'sc2', quantity: 1 } as any)
+    prismaMock.stampEvent.findFirst.mockResolvedValue({
+      id: 'se3',
+      stampCardId: 'sc2',
+      quantity: 1,
+      stampCard: { id: 'sc2', customerId: 'c1' },
+    } as any)
     prismaMock.stampCard.findUnique.mockResolvedValue({
       id: 'sc2',
       venueId: 'v1',
@@ -242,7 +278,12 @@ describe('reverseStampForOrder', () => {
       { id: 'sc2', cycle: 2, stampsEarned: 0, llena: false },
       { id: 'sc1', cycle: 1, stampsEarned: 2, llena: true, premio: 'REDEEMED' },
     ])
-    prismaMock.stampEvent.findFirst.mockResolvedValue({ id: 'se3', stampCardId: 'sc2', quantity: 1 } as any)
+    prismaMock.stampEvent.findFirst.mockResolvedValue({
+      id: 'se3',
+      stampCardId: 'sc2',
+      quantity: 1,
+      stampCard: { id: 'sc2', customerId: 'c1' },
+    } as any)
     // …pero alguien quitó el canje de su cuenta mientras tanto: con la fila bloqueada, el premio ya está PENDING.
     const elegir = prismaMock.stampCard.findUnique.getMockImplementation()!
     prismaMock.stampCard.findUnique.mockImplementation((async (args: any) =>
@@ -260,8 +301,11 @@ describe('reverseStampForOrder', () => {
     ).toBe(true)
     // Y la fila del premio se pide DESPUÉS del asiento y ANTES de restarle a la cartilla.
     const orden = (fn: any) => (fn as jest.Mock).mock.invocationCallOrder[0]
-    expect(orden(prismaMock.stampEvent.create)).toBeLessThan(orden(prismaMock.$queryRaw))
-    expect(orden(prismaMock.$queryRaw)).toBeLessThan(orden(prismaMock.stampCard.update))
+    // La lectura de la fila del premio (hz:95925cb6:D13: antes va la de la ficha, bajo el candado del cliente).
+    const q = prismaMock.$queryRaw as jest.Mock
+    const filaDelPremio = q.mock.invocationCallOrder[q.mock.calls.findIndex(c => /FROM "StampReward"/.test(c[0].join('?')))]
+    expect(orden(prismaMock.stampEvent.create)).toBeLessThan(filaDelPremio)
+    expect(filaDelPremio).toBeLessThan(orden(prismaMock.stampCard.update))
     expect(prismaMock.stampReward.updateMany).toHaveBeenCalledWith({
       where: { stampCardId: 'sc1', status: 'PENDING' },
       data: { status: 'CANCELLED' },
@@ -272,7 +316,12 @@ describe('reverseStampForOrder', () => {
   })
 
   it('🔴 D3 (Codex D3-r5 #1): la cartilla cambia de nivel entre consultas (quitaron el canje): no se la salta, la relectura decide', async () => {
-    prismaMock.stampEvent.findFirst.mockResolvedValue({ id: 'se1', stampCardId: 'sc1', quantity: 1 } as any)
+    prismaMock.stampEvent.findFirst.mockResolvedValue({
+      id: 'se1',
+      stampCardId: 'sc1',
+      quantity: 1,
+      stampCard: { id: 'sc1', customerId: 'c1' },
+    } as any)
     cartillas([{ id: 'sc1', cycle: 1, stampsEarned: 2, llena: true, premio: 'REDEEMED' }])
     const filtrar = prismaMock.stampCard.findFirst.getMockImplementation()!
     // Mientras busca por niveles, el premio pasa de cobrado a por cobrar: ninguna de las 3 primeras consultas la ve.
@@ -350,6 +399,72 @@ describe('reverseStampForOrder', () => {
 
     expect(r.reversed).toBe(false)
     expect(prismaMock.stampCard.update).not.toHaveBeenCalled()
+  })
+
+  describe('🔴 hz:eb3cbbf7:D1: devolver la venta NUEVA de un Cambio quita el sello de la compra original', () => {
+    // Dirección C (15-dic): la raíz sale de UNA consulta recursiva. Aquí se prueba el cableado; la consulta misma (Cambios no
+    // entregados, otro negocio, cadenas de más de 200, ramas) se prueba contra la base en exchangeLoyalty.integration.
+    const porDefecto = prismaMock.$queryRaw.getMockImplementation()
+    afterEach(() => prismaMock.$queryRaw.mockImplementation(porDefecto as never))
+    const textoDe = (sql: any) => (Array.isArray(sql) ? sql.join('?') : '')
+
+    /** La consulta de la raíz contesta `raiz`; las demás de la cadena, nada. */
+    function raizDeLaCadena(raiz: string | null) {
+      prismaMock.$queryRaw.mockImplementation(((sql: any, ...valores: unknown[]) => {
+        const t = textoDe(sql)
+        if (t.includes('cadena-del-cambio:raiz')) return Promise.resolve(raiz ? [{ id: raiz }] : [])
+        if (t.includes('cadena-del-cambio')) return Promise.resolve([])
+        return (porDefecto as any)?.(sql, ...valores)
+      }) as never)
+    }
+
+    /** La venta nueva (o-nueva) no dio sello; la original (o-raiz) sí. */
+    function ventaNuevaSinSello() {
+      prismaMock.stampEvent.findFirst.mockImplementation((async (args: any) =>
+        args?.where?.orderId === 'o-raiz'
+          ? { id: 'se1', stampCardId: 'sc1', quantity: 1, stampCard: { id: 'sc1', customerId: 'c1' } }
+          : null) as never)
+      raizDeLaCadena('o-raiz')
+    }
+
+    it('una devolución que cuenta en la venta nueva sube por la cadena y revierte el sello de la original', async () => {
+      ventaNuevaSinSello()
+      prismaMock.payment.count.mockResolvedValueOnce(1 as any) // la venta nueva tiene una devolución que cuenta
+      const r = await reverseStampForOrder('v1', 'o-nueva')
+      expect(r.reversed).toBe(true)
+      expect(prismaMock.stampEvent.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ orderId: 'o-raiz', type: 'REVERSAL' }) }),
+      )
+      // En la original no se pregunta «¿sólo devoluciones del Cambio?»: su gemelo del crédito no la frena.
+      expect(prismaMock.payment.count).toHaveBeenCalledTimes(1)
+    })
+
+    it('sin devolución que cuente en la venta nueva, el sello se queda', async () => {
+      ventaNuevaSinSello()
+      prismaMock.payment.count.mockResolvedValueOnce(0 as any)
+      const r = await reverseStampForOrder('v1', 'o-nueva')
+      expect(r.reversed).toBe(false)
+      expect(prismaMock.stampEvent.create).not.toHaveBeenCalled()
+    })
+
+    it('una venta sin sello que no es de un Cambio no hace nada más', async () => {
+      prismaMock.stampEvent.findFirst.mockResolvedValue(null)
+      raizDeLaCadena(null)
+      const r = await reverseStampForOrder('v1', 'o1')
+      expect(r.reversed).toBe(false)
+      expect(prismaMock.payment.count).not.toHaveBeenCalled()
+    })
+
+    it('la consulta de la raíz va acotada al negocio y a la venta devuelta', async () => {
+      prismaMock.stampEvent.findFirst.mockResolvedValue(null)
+      raizDeLaCadena(null)
+      await reverseStampForOrder('v1', 'o-nueva')
+      const llamada = (prismaMock.$queryRaw as jest.Mock).mock.calls.find(c => textoDe(c[0]).includes('cadena-del-cambio:raiz'))
+      expect(llamada).toBeDefined()
+      const valores = JSON.stringify(llamada!.slice(1))
+      expect(valores).toContain('"v1"')
+      expect(valores).toContain('"o-nueva"')
+    })
   })
 
   // ── H3 (auditoría de Codex del código, 15-oct-2026) ─────────────────────────────────────────────────────────────────────
@@ -453,7 +568,12 @@ describe('reverseStampForOrder', () => {
 
   it('la bitácora registra lo que de verdad se quitó, no lo que la venta dio (ola final)', async () => {
     // La venta dio 3 sellos (promo ×3), pero la cartilla sólo tiene 1: se quita 1 y la bitácora dice 1.
-    prismaMock.stampEvent.findFirst.mockResolvedValue({ id: 'se1', stampCardId: 'sc1', quantity: 3 } as any)
+    prismaMock.stampEvent.findFirst.mockResolvedValue({
+      id: 'se1',
+      stampCardId: 'sc1',
+      quantity: 3,
+      stampCard: { id: 'sc1', customerId: 'c1' },
+    } as any)
     const lista = [{ id: 'sc1', cycle: 1, stampsEarned: 1, llena: false }]
     cartillas(lista)
     // La cartilla baja de verdad: ya en 0, ningún nivel la vuelve a elegir.

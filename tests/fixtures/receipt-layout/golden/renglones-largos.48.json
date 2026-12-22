@@ -65,7 +65,7 @@
     },
     {
       "type": "qr",
-      "caption": "Escanea para tu recibo y factura"
+      "caption": "Escanea para tu ticket y factura"
     },
     {
       "type": "fiscalNotice"
@@ -77,7 +77,7 @@
     {
       "type": "text",
       "lines": [
-        "Gracias por su compra"
+        "Gracias por tu compra"
       ],
       "align": "center",
       "emphasis": "normal"
@@ -226,7 +226,7 @@
     },
     {
       "kind": "text",
-      "text": "Orden #:                                    1043",
+      "text": "Folio:                                      1043",
       "align": "left",
       "bold": false,
       "double": false
@@ -268,7 +268,7 @@
     },
     {
       "kind": "text",
-      "text": "Cant Artículo                             Precio",
+      "text": "Cant Producto                             Precio",
       "align": "left",
       "bold": true,
       "double": false
@@ -381,7 +381,7 @@
     },
     {
       "kind": "text",
-      "text": "Escanea para tu recibo y factura",
+      "text": "Escanea para tu ticket y factura",
       "align": "center",
       "bold": false,
       "double": false
@@ -400,7 +400,7 @@
     },
     {
       "kind": "text",
-      "text": "Este comprobante no es un CFDI",
+      "text": "Este ticket no es una factura",
       "align": "center",
       "bold": false,
       "double": false
@@ -414,7 +414,7 @@
     },
     {
       "kind": "text",
-      "text": "Gracias por su compra",
+      "text": "Gracias por tu compra",
       "align": "center",
       "bold": false,
       "double": false

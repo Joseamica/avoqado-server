@@ -11,7 +11,7 @@ const aDecimal = (v: Monto): Prisma.Decimal =>
 
 /**
  * Lo que muestra el comprobante de UN cobro, en pesos y en magnitud. Siempre:
- * subtotal − descuento + cargo + IVA agregado + propina = total.
+ * subtotal − descuento + cargos de la app + cargo + IVA agregado + propina = total.
  */
 export interface TicketTotals {
   /**
@@ -32,6 +32,16 @@ export interface TicketTotals {
    * para llegar a lo cobrado. Así el comprobante emitido y su reimpresión dicen las mismas cifras que el papel del cobro.
    */
   discount?: number
+  /**
+   * hz:a029cb6b:D28, aditivo: con qué nombre se pinta cada descuento o premio. Sólo existe si sus importes suman EXACTO `discount`
+   * (`conNombresDelDescuento`); sin él, el comprobante dice «Descuento» como siempre.
+   */
+  discounts?: DescuentoConNombre[]
+  /**
+   * hz:fe3173c2:D2, aditivo: los cargos que un pedido de app (Uber) cobró aparte de la comida (bolsa, envío propio), con el mismo nombre
+   * que la factura («Cargos del pedido a domicilio»). Sólo existe desglosado y > 0; un recibo de antes no la trae.
+   */
+  deliveryFee?: number
   /** Cargo por servicio (ingreso del negocio, no propina). 0 sin desglose. */
   serviceCharge: number
   /** El IVA que la venta cobró APARTE, encima del precio. 0 = el precio ya lo traía (la norma) o no hay desglose. */
@@ -52,6 +62,11 @@ export interface TicketTotals {
   parcial?: true
 }
 
+export interface DescuentoConNombre {
+  name: string
+  amount: number
+}
+
 export interface EntradaDelTicket {
   /** `status` del cobro CONSULTADO: sólo un COMPLETED puede ser el «único cobro de venta» que cuenta `cobrosDeVenta` (r2 R2-8). */
   payment: { amount: Monto; tipAmount: Monto; type?: string | null; status?: string | null }
@@ -60,6 +75,22 @@ export interface EntradaDelTicket {
     subtotal: Monto
     discountAmount: Monto
     serviceChargeAmount: Monto
+    /**
+     * hz:fe3173c2:D2: los cargos del pedido de app tal como se COBRARON (la factura los timbra así; un retiro posterior de la app no
+     * los toca). Sólo los escribe la entrada de pedidos de app. Ausente = 0.
+     */
+    deliveryFeeAmount?: Monto
+    /**
+     * hz:fe3173c2:D2 (Codex r1 #3 y #4): SÓLO para un pedido con cargos de app, comprobar que la orden sigue como la cobró la app
+     * (un retiro reescribe subtotal y total pero no `deliveryFeeAmount`). Esos pedidos no se cobran en caja, así que su total nunca
+     * trae la propina. Para cualquier otra venta no se lee.
+     */
+    total?: Monto
+    /**
+     * hz:fe3173c2:D2 (Codex r2 #2): cuántos renglones retiró la app después del cobro (`OrderItem.removedAt`). Con uno, la orden de
+     * hoy ya no es la que se cobró aunque su total coincida: sin desglose. Sólo cuenta con cargos de app.
+     */
+    renglonesRetirados?: number
     taxAmount: Monto
     contratoDePrecio: string | null | undefined
     status: string | null | undefined
@@ -127,8 +158,22 @@ export function ticketTotals(e: EntradaDelTicket): TicketTotals {
   const mercanciaBruta = bruto.minus(aDecimal(o.discountAmount))
   const mercancia = mercanciaBruta.isNegative() ? CERO_DEC : mercanciaBruta
   const cargo = aDecimal(o.serviceChargeAmount)
+  // hz:fe3173c2:D2: lo que cobró la app encima de la comida. Si un retiro posterior cambió la cuenta, el cobro ya no es lo que la
+  // cuenta debe y no se desglosa (abajo): nunca se pinta un cargo que no cuadra con lo cobrado.
+  const cargoDeApp = aDecimal(o.deliveryFeeAmount).isNegative() ? CERO_DEC : aDecimal(o.deliveryFeeAmount)
   const impuesto = impuestoQueSeCobraAparte({ contratoDePrecio: o.contratoDePrecio, taxAmount: o.taxAmount, status: o.status })
-  const loQueDebe = mercancia.plus(cargo).plus(impuesto)
+  // Con cargos de app el desglose exige la orden tal como la cobró la app: ni retiro posterior (Codex r1 #3) ni una promoción que se
+  // coma parte de los cargos (r1 #4). Si no, sin desglose y nunca «Pago parcial»: la app cobra todo en un solo pago.
+  if (
+    cargoDeApp.gt(0) &&
+    (mercanciaBruta.isNegative() ||
+      (o.renglonesRetirados ?? 0) > 0 ||
+      o.total == null ||
+      !aDecimal(o.total).eq(mercanciaBruta.plus(cargoDeApp).plus(cargo).plus(impuesto)))
+  ) {
+    return sinDesglose('COBRO', amount, tip)
+  }
+  const loQueDebe = mercancia.plus(cargoDeApp).plus(cargo).plus(impuesto)
   // D15: una PARTE de una venta dividida. Una cuenta de $2.01 saldada con $2.00 es venta completa (la tolerancia de `orderBalance`).
   if (e.cobrosDeVenta >= 1 && (e.cobrosDeVenta > 1 || loQueDebe.minus(amount).gt(FULL_PAYMENT_TOLERANCE))) {
     return { ...sinDesglose('COBRO', amount, tip), parcial: true }
@@ -139,8 +184,8 @@ export function ticketTotals(e: EntradaDelTicket): TicketTotals {
   // descuento es lo que falta del bruto + cargo + IVA agregado para llegar a lo cobrado; si saliera negativo (subtotal guardado
   // negativo), el subtotal pasa a ser lo cobrado sin cargo ni IVA y no hay descuento. Aquí lo cobrado ES lo que la cuenta debe,
   // así que el descuento es `min(subtotal, descuento guardado)`: una cortesía mayor que el subtotal no descuenta de más.
-  const descuento = bruto.plus(cargo).plus(impuesto).minus(amount)
-  const subtotalBase = descuento.isNegative() ? amount.minus(cargo).minus(impuesto) : bruto
+  const descuento = bruto.plus(cargoDeApp).plus(cargo).plus(impuesto).minus(amount)
+  const subtotalBase = descuento.isNegative() ? amount.minus(cargoDeApp).minus(cargo).minus(impuesto) : bruto
   const descuentoBase = descuento.isNegative() ? CERO_DEC : descuento
   // D41 «C» (founder, 16-nov; Codex r1 #1): la cortesía que Mesas guardó en $0 vuelve al bruto y al descuento, como la de Mostrador
   // (a precio lleno + su descuento) y como Square («Discounts & Comps» restan del bruto). Se suma DESPUÉS de decidir el desglose: lo
@@ -165,6 +210,7 @@ export function ticketTotals(e: EntradaDelTicket): TicketTotals {
     subtotal: subtotal.toNumber(),
     ...(discount > 0 ? { discount } : {}),
     ...(cortesia.gt(0) ? { cortesia: cortesia.toNumber() } : {}),
+    ...(cargoDeApp.gt(0) ? { deliveryFee: cargoDeApp.toNumber() } : {}),
     serviceCharge: cargo.toNumber(),
     addedTax: impuesto.toNumber(),
     tip: tip.toNumber(),
@@ -207,6 +253,16 @@ export function totalDelRenglonEnElTicket(r: RenglonConCortesia, totales: Pick<T
   return totales?.cortesia && esCortesiaEnCero(r) ? Math.max(0, aDecimal(r.discountAmount).toNumber()) : aDecimal(r.total).toNumber()
 }
 
+/** Los nombres sin la cortesía en $0 que [totalesSinLaCortesia] quita; la app nueva la vuelve a sumar con su nombre. */
+function sinCortesia(discounts: DescuentoConNombre[] | undefined, cortesia: Prisma.Decimal): { discounts?: DescuentoConNombre[] } {
+  if (!discounts) return {}
+  return {
+    discounts: discounts
+      .map(d => (d.name === 'Cortesía' ? { ...d, amount: new Prisma.Decimal(String(d.amount)).minus(cortesia).toNumber() } : d))
+      .filter(d => d.amount > 0),
+  }
+}
+
 /**
  * D41 «C» (Codex r2 #1): los totales como los leen las apps que no conocen la cortesía en $0 (iOS publicado, ANDROID viejo): sin ella
  * en subtotal ni en descuento, porque sus renglones la pintan en $0 (`total`). Devuelve aparte cuánto era, para la app nueva. Sin
@@ -214,7 +270,7 @@ export function totalDelRenglonEnElTicket(r: RenglonConCortesia, totales: Pick<T
  */
 export function totalesSinLaCortesia(t: TicketTotals | null): { totales: TicketTotals | null; cortesia: number } {
   if (!t?.cortesia || t.cortesia <= 0) return { totales: t, cortesia: 0 }
-  const { cortesia, discount, ...resto } = t
+  const { cortesia, discount, discounts, ...resto } = t
   const c = new Prisma.Decimal(String(cortesia))
   const descuento = aDecimal(discount).minus(c)
   return {
@@ -222,8 +278,93 @@ export function totalesSinLaCortesia(t: TicketTotals | null): { totales: TicketT
       ...resto,
       subtotal: aDecimal(t.subtotal).minus(c).toNumber(),
       ...(descuento.gt(0) ? { discount: descuento.toNumber() } : {}),
+      ...(descuento.gt(0) ? sinCortesia(discounts, c) : {}),
     },
     cortesia,
+  }
+}
+
+/**
+ * hz:a029cb6b:D28: los mismos totales, con el nombre de cada descuento de la venta (`OrderDiscount.name`; el mismo nombre en varios
+ * renglones se junta). La cortesía que Mesas guardó en $0 no tiene fila: entra como «Cortesía». Si no suman EXACTO el descuento del
+ * comprobante (una venta vieja, un tope, una fila que no bajó la cuenta), los totales regresan sin nombres: nunca se inventa uno.
+ */
+export function conNombresDelDescuento(t: TicketTotals, filas: readonly { name: string; amount: Monto }[]): TicketTotals {
+  if (!t.desglosado || !t.discount) return t
+  const suma = new Map<string, Prisma.Decimal>()
+  const sumar = (nombre: string, monto: Prisma.Decimal) => {
+    if (!monto.isZero()) suma.set(nombre, (suma.get(nombre) ?? CERO_DEC).plus(monto))
+  }
+  for (const f of filas) sumar(f.name.trim(), aDecimal(f.amount))
+  if (t.cortesia) sumar('Cortesía', new Prisma.Decimal(String(t.cortesia)))
+  const renglones = [...suma]
+  const cuadra =
+    renglones.length > 0 &&
+    renglones.every(([nombre, monto]) => /[\p{L}\p{N}]/u.test(nombre) && monto.gt(0)) &&
+    renglones.reduce((s, [, monto]) => s.plus(monto), CERO_DEC).equals(new Prisma.Decimal(String(t.discount)))
+  return cuadra ? { ...t, discounts: renglones.map(([name, monto]) => ({ name, amount: monto.toNumber() })) } : t
+}
+
+/** Lo que [nombreParaElCliente] necesita de cada fila. */
+export const NOMBRE_DEL_DESCUENTO_SELECT = {
+  name: true,
+  nameMayBeInternal: true,
+  isManual: true,
+  isComp: true,
+  discountId: true,
+  couponCodeId: true,
+  loyaltyTransactionId: true,
+} satisfies Prisma.OrderDiscountSelect
+
+/**
+ * 🔴 El nombre de un descuento para lo que LEE EL CLIENTE (ticket, recibo, seguimiento de su pedido). Antes de D28 la terminal guardaba en
+ * `name` la «Razón» interna del personal: en esas filas, lo puesto a mano sin catálogo, cupón ni puntos dice «Descuento», como decía
+ * siempre. En las nuevas ese texto va en `reason`.
+ */
+export function nombreParaElCliente(f: Prisma.OrderDiscountGetPayload<{ select: typeof NOMBRE_DEL_DESCUENTO_SELECT }>): string {
+  const interno = f.nameMayBeInternal && f.isManual && !f.discountId && !f.couponCodeId && !f.loyaltyTransactionId
+  return interno ? (f.isComp ? 'Cortesía' : 'Descuento') : f.name
+}
+
+/** Las filas de [conNombresDelDescuento], en el orden en que se aplicaron. Sólo consulta si hay un descuento que nombrar. */
+export async function nombrarDescuentos(
+  db: Prisma.TransactionClient | PrismaClient,
+  orderId: string | null | undefined,
+  t: TicketTotals,
+): Promise<TicketTotals> {
+  if (!orderId || !t.desglosado || !t.discount) return t
+  const filas = await db.orderDiscount.findMany({
+    where: { orderId },
+    select: { ...NOMBRE_DEL_DESCUENTO_SELECT, amount: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: 50, // con más, no cuadran y sale el «Descuento» de siempre
+  })
+  return conNombresDelDescuento(
+    t,
+    filas.map(f => ({ ...f, name: nombreParaElCliente(f) })),
+  )
+}
+
+/**
+ * hz:fe3173c2:D2: las apps publicadas (POS y terminal) no conocen `deliveryFee`: con un desglose que lo trae, su papel diría «Subtotal
+ * $194 · Total $199» sin el renglón. Para ellas el comprobante sale como antes de D2: sin desglose (sólo lo cobrado, la propina y el total).
+ */
+export function sinCargosDeApp(t: TicketTotals | null): TicketTotals | null {
+  if (!t?.deliveryFee) return t
+  const tip = aDecimal(t.tip)
+  return { ...sinDesglose(t.kind, aDecimal(t.total).minus(tip), tip), ...(t.parcial ? { parcial: t.parcial } : {}) }
+}
+
+/**
+ * hz:eee2741e:D3: lo que congeló el recibo y la TERMINAL no sabe al imprimir un cobro que pagó la cuenta completa: los nombres del
+ * descuento y el cargo por servicio (sin él su papel no cuadra y se calla el descuento). Sin la cortesía en $0 ([totalesSinLaCortesia]):
+ * la terminal pinta esos renglones en $0. Cada llave sólo existe si hay algo que decir; una terminal vieja las ignora.
+ */
+export function desgloseParaLaTerminal(snapshot: unknown): { discounts?: DescuentoConNombre[]; serviceCharge?: number } {
+  const t = sinCargosDeApp(totalesSinLaCortesia(ticketTotalsDelSnapshot(snapshot)).totales)
+  return {
+    ...(t?.discounts?.length ? { discounts: t.discounts } : {}),
+    ...(t?.kind === 'COBRO' && t.serviceCharge > 0 ? { serviceCharge: t.serviceCharge } : {}),
   }
 }
 
@@ -266,10 +407,12 @@ export async function cargarTotalesDelTicket(db: Prisma.TransactionClient | Pris
           subtotal: true,
           discountAmount: true,
           serviceChargeAmount: true,
+          deliveryFeeAmount: true,
+          total: true,
           taxAmount: true,
           contratoDePrecio: true,
           status: true,
-          _count: { select: { payments: { where: COBROS_DE_VENTA } } },
+          _count: { select: { payments: { where: COBROS_DE_VENTA }, items: { where: { removedAt: { not: null } } } } },
         },
       },
       orderId: true,
@@ -278,22 +421,24 @@ export async function cargarTotalesDelTicket(db: Prisma.TransactionClient | Pris
   if (!p) return null
   const entrada: EntradaDelTicket = {
     payment: { amount: p.amount, tipAmount: p.tipAmount, type: p.type, status: p.status },
-    order: p.order,
+    order: p.order && { ...p.order, renglonesRetirados: p.order._count.items },
     cobrosDeVenta: p.order?._count.payments ?? 0,
   }
-  const sinCortesia = ticketTotals(entrada)
+  const totales = ticketTotals(entrada)
   // D41 «C» (Codex r2 #3, r3 #2 y r4 #2): la cortesía en $0 de ESTA orden se suma en la base (nunca se cargan sus renglones) y SÓLO si
   // la MISMA regla ya desglosó este cobro; un parcial, una devolución o un intento fallido no consultan nada. `discountAmount > 0`, como
   // `cortesiaEnCeroDe`, que ignora negativos.
-  if (!sinCortesia.desglosado || !p.order || !p.orderId) return sinCortesia
+  if (!totales.desglosado || !p.order || !p.orderId) return totales
   const suma = await db.orderItem.aggregate({
     where: { orderId: p.orderId, ...RENGLON_DE_CORTESIA_EN_CERO, discountAmount: { gt: 0 } },
     _sum: { discountAmount: true },
   })
   const cortesiaEnCero = suma?._sum?.discountAmount
-  return cortesiaEnCero && aDecimal(cortesiaEnCero).gt(0)
-    ? ticketTotals({ ...entrada, order: { ...p.order, cortesiaEnCero } })
-    : sinCortesia
+  return nombrarDescuentos(
+    db,
+    p.orderId,
+    cortesiaEnCero && aDecimal(cortesiaEnCero).gt(0) ? ticketTotals({ ...entrada, order: { ...p.order, cortesiaEnCero } }) : totales,
+  )
 }
 
 /**

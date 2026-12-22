@@ -1911,9 +1911,17 @@ describe('Discount Engine Service', () => {
         expect.objectContaining({
           data: expect.objectContaining({
             isManual: true,
-            name: 'Employee discount',
+            // D28: el motivo del personal nunca es el nombre que lee el cliente.
+            name: 'Descuento',
+            reason: 'Employee discount',
           }),
         }),
+      )
+
+      // Codex r3: el texto que la TPV vieja pone sola al dejar vacía «Razón» no es un motivo.
+      await applyManualDiscount('order-123', 'PERCENTAGE', 15, 'Descuento manual', 'staff-1')
+      expect(prismaMock.orderDiscount.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ name: 'Descuento', reason: null }) }),
       )
     })
 
@@ -1997,10 +2005,11 @@ describe('Discount Engine Service', () => {
           data: expect.objectContaining({
             isComp: true,
             compReason: 'Cold food',
-            authorizedById: 'manager-1',
           }),
         }),
       )
+      // hz:f0b1dac7:D3: el autorizador se escribe después del recálculo (en un regalo nunca queda el del cliente).
+      expect(prismaMock.orderDiscount.update).toHaveBeenCalledWith(expect.objectContaining({ data: { authorizedById: 'manager-1' } }))
     })
 
     it('should reject invalid percentage (> 100)', async () => {
@@ -2288,6 +2297,9 @@ describe('S10 · aplicarDescuentosDelMotorEnTx', () => {
     prismaMock.order.findUnique.mockResolvedValue(pedido as never)
     prismaMock.order.update.mockResolvedValue({} as never)
     prismaMock.orderDiscount.create.mockResolvedValue({ id: 'od-x' } as never)
+    // Sin renglones ni filas releídas, salvo la prueba que las arma: una prueba no le hereda las de la anterior.
+    prismaMock.orderItem.findMany.mockResolvedValue([])
+    prismaMock.orderDiscount.findMany.mockResolvedValue([])
     prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
     prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as never)
     prismaMock.customerDiscount.findMany.mockResolvedValue([])
@@ -2372,6 +2384,7 @@ describe('S10 · aplicarDescuentosDelMotorEnTx', () => {
         orderDiscounts: [...filas],
       })) as never)
       prismaMock.orderItem.findMany.mockResolvedValue([renglon] as never)
+      prismaMock.orderDiscount.findMany.mockImplementation((async () => [...filas]) as never)
       prismaMock.orderDiscount.create.mockImplementation((async (a: any) => {
         const fila = { id: `od-${filas.length + 1}`, ...a.data }
         filas.push(fila)

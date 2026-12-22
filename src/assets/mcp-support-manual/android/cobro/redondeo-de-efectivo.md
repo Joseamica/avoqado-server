@@ -31,11 +31,11 @@ Si el negocio prendió el redondeo de efectivo en el panel, el POS Android cobra
 1. En el cobro, la fila *Efectivo* enseña lo que hay que pedir y debajo una línea gris, por ejemplo «Redondeo +$0.08 · al $0.50 más cercano» o «Redondeo −$0.42 · hacia abajo».
 2. Toca el monto sugerido o *Personalizado*: ya parten de lo redondeado. El total grande de arriba sigue con los centavos de la venta.
 3. Al terminar se ve lo cobrado y debajo «Venta $39.92 · Redondeo +$0.08»; el «Cambio: …» ya va sobre lo redondeado.
-4. En el corte de caja salen *Ventas en efectivo* (exactas) y *Redondeo de efectivo* aparte; *Efectivo esperado* ya los suma.
+4. Si tu puesto tiene «Caja», en el corte de caja salen *Ventas en efectivo* (exactas) y *Redondeo de efectivo* aparte; *Efectivo esperado* ya los suma.
 
 ## Problemas frecuentes
 
-- Para cambiar o apagar el redondeo, es en el panel: *Configuración* › *Información del local* › *Información Básica* › *Redondeo de efectivo*. En la caja no se cambia.
+- Para cambiar o apagar el redondeo, es en el panel: *Configuración* › *Información de la sucursal* › *Información Básica* › *Redondeo de efectivo*. En la caja no se cambia.
 - Un abono que no termina de pagar la cuenta se cobra exacto: sólo se redondea el pago en efectivo que la liquida.
 - Si redondear dejaría el cobro en $0, se cobra exacto. Un pedido de Rappi «por cobrar» en efectivo también se cobra exacto.
 - Si al cobrar el sistema corrige un precio y eso cambia el cambio, sale un aviso con el correcto: «Devuelve $X más de cambio.» o «El cambio correcto es $Y: diste $X de más.».

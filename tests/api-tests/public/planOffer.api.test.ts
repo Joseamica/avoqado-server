@@ -22,6 +22,15 @@ jest.mock('../../../src/services/launchCampaigns/hybridListPrice.service', () =>
   listPriceBoard: (...a: unknown[]) => mockBoard(...a),
 }))
 
+// Planes libres B2-L (L0): el interruptor, para probar la respuesta prendida y apagada.
+let mockListos = false
+jest.mock('../../../src/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('../../../src/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
+
 import request from 'supertest'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { createHash } from 'crypto'
@@ -31,6 +40,7 @@ const app = require('../../../src/app').default
 const pointer = prismaMock.planOfferPointer.findUnique as jest.Mock
 
 beforeEach(() => {
+  mockListos = false
   pointer.mockReset().mockResolvedValue(null)
   mockBoard.mockReset().mockResolvedValue([])
 })
@@ -93,7 +103,7 @@ describe('GET /api/v1/public/plan-offer', () => {
       expect(res.headers['cache-control']).toBe('public, max-age=30')
       // La huella del JSON de `data` de hoy (la misma de planesPublicos.test.ts).
       expect(createHash('sha256').update(JSON.stringify(res.body.data)).digest('hex')).toBe(
-        'e40b5a229c52c7fb235be86cd29b4b6115f4915089c503241ffc09e2465e4046',
+        'd34bd8fda7907c8822ac6e686b25be6b54fb11c2b33e4ef93658f4fa135a50d7',
       )
     })
 
@@ -117,6 +127,25 @@ describe('GET /api/v1/public/plan-offer', () => {
       const rotada = await request(app).get('/api/v1/public/plan-offer?liga=liga_rotada_0000000000').set('CF-Connecting-IP', '10.8.1.4')
       expect(rotada.headers['cache-control']).toBe('no-store')
       expect(rotada.body.data.planes.map((p: { id: string }) => p.id)).toEqual(['FREE', 'PRO', 'PREMIUM'])
+    })
+
+    it('L0: con la escalera dice si los planes libres venden (la LANDING no anuncia lo que el alta no vende), con y sin liga', async () => {
+      conOculto()
+      const apagado = await request(app).get('/api/v1/public/plan-offer').set('CF-Connecting-IP', '10.8.1.5')
+      expect(apagado.body.data.planesLibresListos).toBe(false)
+      mockListos = true
+      const prendido = await request(app).get('/api/v1/public/plan-offer').set('CF-Connecting-IP', '10.8.1.6')
+      expect(prendido.body.data.planesLibresListos).toBe(true)
+      expect(prendido.headers['cache-control']).toBe('public, max-age=30')
+      const conLiga = await request(app).get('/api/v1/public/plan-offer?liga=liga_del_basico_aaaaaa').set('CF-Connecting-IP', '10.8.1.7')
+      expect(conLiga.body.data.planesLibresListos).toBe(true)
+      expect(conLiga.body.data.planes.map((p: { id: string }) => p.id)).toEqual(['FREE', 'BASICO_2', 'PRO', 'PREMIUM'])
+    })
+
+    it('L0: sin escalera (v1 o sin versiones) no lleva el campo: el cuerpo de hoy no cambia', async () => {
+      mockListos = true
+      const res = await request(app).get('/api/v1/public/plan-offer').set('CF-Connecting-IP', '10.8.1.8')
+      expect(res.body.data).not.toHaveProperty('planesLibresListos')
     })
   })
 })

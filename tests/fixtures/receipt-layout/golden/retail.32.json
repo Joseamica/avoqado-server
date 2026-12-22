@@ -62,7 +62,7 @@
     },
     {
       "type": "qr",
-      "caption": "Escanea para tu recibo y factura"
+      "caption": "Escanea para tu ticket y factura"
     },
     {
       "type": "fiscalNotice"
@@ -239,7 +239,7 @@
     },
     {
       "kind": "text",
-      "text": "Orden #:                    1042",
+      "text": "Folio:                      1042",
       "align": "left",
       "bold": false,
       "double": false
@@ -267,7 +267,7 @@
     },
     {
       "kind": "text",
-      "text": "Cant Artículo             Precio",
+      "text": "Cant Producto             Precio",
       "align": "left",
       "bold": true,
       "double": false
@@ -380,7 +380,7 @@
     },
     {
       "kind": "text",
-      "text": "Escanea para tu recibo y factura",
+      "text": "Escanea para tu ticket y factura",
       "align": "center",
       "bold": false,
       "double": false
@@ -399,7 +399,7 @@
     },
     {
       "kind": "text",
-      "text": "Este comprobante no es un CFDI",
+      "text": "Este ticket no es una factura",
       "align": "center",
       "bold": false,
       "double": false

@@ -86,7 +86,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
     $transaction: jest.fn(),
     $queryRaw: jest.fn().mockResolvedValue([]),
     onboardingProgress: { updateMany: jest.fn(), update: jest.fn(), findUnique: jest.fn() },
-    venue: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
+    venue: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     organization: { update: jest.fn() },
     planOfferPointer: { findUnique: jest.fn().mockResolvedValue(null) },
   },
@@ -529,6 +529,7 @@ describe('completeV2Onboarding — candados del lanzamiento (S7) y fugas del leg
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 503, code: 'PLAN_ACTIVATION_PENDING' }))
     expect(prisma.organization.update).not.toHaveBeenCalled()
     expect(prisma.venue.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: { planTier: 'PRO' } }))
+    expect(prisma.venue.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({ data: { planTier: 'PRO' } }))
     // Nunca se registra como cobrado ACTIVE lo que no se concedió (ni por un instante).
     expect(prisma.onboardingProgress.updateMany).not.toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ planActivationStatus: 'ACTIVE' }) }),

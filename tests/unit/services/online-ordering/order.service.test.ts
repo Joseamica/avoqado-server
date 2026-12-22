@@ -2110,6 +2110,24 @@ describe('getTrackingByToken', () => {
       expect(cuenta._count).toEqual({ select: { orderDiscounts: true } })
     })
 
+    it('🔴 hz:eee2741e:D4: la clienta nunca lee la razón interna de un descuento puesto a mano antes de D28', async () => {
+      const aMano = (name: string, over: Record<string, unknown> = {}) => ({
+        ...fila(name),
+        isManual: true,
+        nameMayBeInternal: true,
+        ...over,
+      })
+      const filas = [
+        aMano('Se quejó de la espera'),
+        aMano('Amigo del dueño', { isComp: true }),
+        aMano('2x1 del martes', { discountId: 'disc-1' }),
+        aMano('Cliente frecuente', { nameMayBeInternal: false }),
+      ]
+      prismaMock.onlineOrder.findUnique.mockResolvedValue(folio({ orderDiscounts: filas, _count: { orderDiscounts: 4 } }))
+      const t = await getTrackingByToken('T'.repeat(32))
+      expect(t!.beneficios?.map(b => b.nombre)).toEqual(['Descuento', 'Cortesía', '2x1 del martes', 'Cliente frecuente'])
+    })
+
     it('un premio que sigue aplicado ⇒ beneficioRegresado false', async () => {
       prismaMock.onlineOrder.findUnique.mockResolvedValue(folio({ orderDiscounts: [fila('Premio')], _count: { orderDiscounts: 1 } }))
       await expect(getTrackingByToken('T'.repeat(32))).resolves.toMatchObject({ beneficioRegresado: false })
@@ -2434,12 +2452,12 @@ describe('F12 (pedir sin caja prendida): las dos piezas de crear que comparte el
 
   it('prepararPedido cotiza como hoy, fuera de candados, y un carrito que ya no se puede cotizar es CART_INVALID con sus avisos', async () => {
     const items = input().items
-    await expect(prepararPedido({ venueId: 'v1', items, now: NOW })).resolves.toBe(QUOTE_OK)
-    expect(quoteCart).toHaveBeenLastCalledWith('v1', items, { now: NOW })
+    await expect(prepararPedido({ venueId: 'v1', items, now: NOW, customerId: null })).resolves.toBe(QUOTE_OK)
+    expect(quoteCart).toHaveBeenLastCalledWith('v1', items, { now: NOW, customerId: null })
 
     const issues = [{ code: 'PRODUCT_UNAVAILABLE', message: 'x' }]
     ;(quoteCart as jest.Mock).mockResolvedValue({ ...QUOTE_OK, ok: false, issues })
-    await expect(prepararPedido({ venueId: 'v1', items, now: NOW })).rejects.toMatchObject({
+    await expect(prepararPedido({ venueId: 'v1', items, now: NOW, customerId: null })).rejects.toMatchObject({
       statusCode: 400,
       code: 'CART_INVALID',
       message: 'Tu pedido tiene productos que ya no están disponibles o datos incompletos.',
@@ -2450,8 +2468,8 @@ describe('F12 (pedir sin caja prendida): las dos piezas de crear que comparte el
   })
 
   it('prepararPedido en modo caja pide la cotización sin el pedido mínimo ni el horario del día (modoCaja)', async () => {
-    await prepararPedido({ venueId: 'v1', items: input().items, now: NOW }, { modoCaja: true })
-    expect(quoteCart).toHaveBeenLastCalledWith('v1', input().items, { now: NOW, modoCaja: true })
+    await prepararPedido({ venueId: 'v1', items: input().items, now: NOW, customerId: 'c1' }, { modoCaja: true })
+    expect(quoteCart).toHaveBeenLastCalledWith('v1', input().items, { now: NOW, modoCaja: true, customerId: 'c1' })
   })
 
   it('crearCuentaEnTx escribe la cuenta con la identidad que le dan (externalId, folio, token y hora límite) en la transacción que recibe', async () => {

@@ -8,10 +8,12 @@ requiredPermissions:
   - inventory-transfers:read
   - inventory-transfers:approve
   - inventory-transfers:dispatch
+  - inventory:pos-section
+  - inventory:read
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: ea5d33f0721527b3979809eb2155110b68e30820
+sourceRef: 88ce27e99d5f0cf424487753b5ac3b4572f8590a
 versionMin: 2.22.2
 keywords:
   - aprobar traslado
@@ -29,7 +31,7 @@ keywords:
 
 ## Antes de empezar
 
-Aprobar y despachar se hacen en la computadora de la sucursal **a la que le piden**. *Inventario* sale para gerente, administrador y dueño; *Traslados* depende del plan: sin él sale con candado.
+Aprobar y despachar se hacen en la computadora de la sucursal **a la que le piden**. *Inventario* sale a quien su puesto le da «Entrar a «Inventario» en el punto de venta» y «Ver inventario» (de fábrica: gerente, administrador y dueño; antes de la 2.25.81, sólo por puesto); *Traslados* depende del plan: sin él sale con candado.
 
 ## Pasos
 
@@ -53,8 +55,9 @@ Aprobar y despachar se hacen en la computadora de la sucursal **a la que le pide
 
 - Si no sale un botón, revisa que estés en la sucursal correcta y que tu puesto tenga su permiso: *Aprobar* y *Rechazar*, el de aprobar traspasos; *Despachar*, el de despachar; *Cancelar*, el de aprobar en la sucursal que surte y el de pedir traspasos en la que pidió.
 - Si sale «Existencia insuficiente para despachar «<insumo>»», no hay suficiente de ese insumo (antes el mensaje traía un código, o decía «Stock insuficiente para el traslado»). Cuenta ese insumo, o despacha menos desde el panel.
-- Si sale «No se pudo completar», regresa a la lista, abre el traslado y mira el estado: si ya dice *En tránsito*, ya salió.
+- Si sale «No se pudo completar» sin internet, cuando vuelva la conexión toca *Despachar* otra vez y confirma: si ya había salido, no sale dos veces. Hasta la versión 2.25.79, regresa a la lista, abre el traslado y mira el estado antes: si ya dice *En tránsito*, ya salió.
+- Si sale «Este traslado cambió mientras capturabas…», alguien más ya lo movió (lo despachó, lo canceló o lo cambió) y no salió nada de tu inventario: regresa a la lista y mira cómo quedó.
 
 ## Sin internet
 
-- Los traslados necesitan internet y no quedan en cola.
+- Los traslados necesitan internet y no quedan en cola. Sin conexión sale «Sin conexión. Cuando vuelva la red, toca otra vez «Despachar»: no sale dos veces.».

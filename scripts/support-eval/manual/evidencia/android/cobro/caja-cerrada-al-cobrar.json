@@ -1,8 +1,8 @@
 {
   "pagina": "android/cobro/caja-cerrada-al-cobrar",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "04025ff8e47276be7d5e455a30075f3bf047865a",
-  "version": "rama d1-ronda4 en 04025ff8e (árbol 2.25.76, sin publicar; sale en 2.25.77 o después)",
+  "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a",
+  "version": "rama feat/permisos-4c-secciones en 88ce27e9 (sale en 2.25.81 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3574,
+      "linea": 3626,
       "cita": "text = \"Ver carrito\","
     },
     {
@@ -31,7 +31,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 366,
+      "linea": 369,
       "cita": "* 🔴 LA PUERTA, antes de crear orden o pago (Task 16). La llama la pantalla justo antes de [startPaymentFlow] (su ÚNICO llamador"
     },
     {
@@ -55,13 +55,13 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 359,
+      "linea": 362,
       "cita": "/** Sube cada vez que la cajera abre la caja desde la hoja: la pantalla vuelve a arrancar el cobro con el mismo carrito. */"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 381,
+      "linea": 384,
       "cita": "/** Cerrar la hoja o el aviso sin abrir: el cobro no empieza (la pantalla sale y el carrito queda igual). */"
     },
     {
@@ -93,7 +93,7 @@
     {
       "afirmacion": "El «Cambio» usa la hoja con directoAlServidor",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangePaymentViewModel.kt",
-      "linea": 85
+      "linea": 95
     }
   ],
   "rutas": [
@@ -135,12 +135,12 @@
     {
       "ruta": "Mesa: el turno cambió mientras se preparaba el pago; no se cobra",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 5843
+      "linea": 5956
     },
     {
       "ruta": "Mesa: el intento conserva la caja del toque y nunca se registra en la nueva",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 3048
+      "linea": 3072
     },
     {
       "ruta": "Vender tarjeta de regalo usa la misma puerta",

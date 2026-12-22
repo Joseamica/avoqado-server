@@ -572,6 +572,13 @@ describe('C1 · pertenenciaAlEmisor — una sola regla para candidatos, conteos 
       'EFECTIVO',
     ],
     [
+      '🔴 hz:e1c9f36f:D4: un tipo propio que entró al cajón es efectivo aunque su método sea OTHER ⇒ EFECTIVO',
+      [{ method: 'OTHER', alCajon: true, conComercio: false, config: null }],
+      fueraDeTerminal,
+      true,
+      'EFECTIVO',
+    ],
+    [
       'control — m3: nuestra + comercio sin configuración, interruptor encendido ⇒ COMERCIO_FUERA',
       [tarjeta(ok), tarjeta(null)],
       fueraDeTerminal,

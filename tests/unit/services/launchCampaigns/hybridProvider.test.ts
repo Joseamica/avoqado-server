@@ -1,5 +1,6 @@
 import prisma from '@/utils/prismaClient'
-import { recordedStripeWrite } from '@/services/launchCampaigns/hybridProvider'
+import logger from '@/config/logger'
+import { anotarObservada, hybridHash, recordedStripeWrite } from '@/services/launchCampaigns/hybridProvider'
 
 const db = prisma as any
 const request = { customer: 'cus_test', items: [{ price: 'price_test', quantity: 1 }] }
@@ -58,5 +59,32 @@ describe('durable provider writes', () => {
     const perform = jest.fn()
     await expect(recordedStripeWrite('purchase', 'SUBSCRIPTION', request, perform, async () => null)).rejects.toThrow()
     expect(perform).not.toHaveBeenCalled()
+  })
+})
+
+describe('anotarObservada (ola r7 ronda 1, M5)', () => {
+  const op = db.hybridBillingOperation
+  const pedido = { subscriptionId: 'sub_1' }
+  it('con otra solicitud guardada no toca la fila y lo deja a la vista; la misma ya observada, en silencio', async () => {
+    op.createMany.mockResolvedValue({ count: 0 })
+    op.updateMany.mockResolvedValue({ count: 0 })
+    op.findUnique.mockResolvedValue({ requestHash: hybridHash({ subscriptionId: 'sub_otra' }) })
+    await anotarObservada(db, 'purchase', 'CANCEL_AT_CUT', pedido, 'sub_1')
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('otra solicitud'), {
+      purchaseId: 'purchase',
+      step: 'CANCEL_AT_CUT',
+      providerId: 'sub_1',
+    })
+    ;(logger.warn as jest.Mock).mockClear()
+    op.findUnique.mockResolvedValue({ requestHash: hybridHash(pedido) })
+    await anotarObservada(db, 'purchase', 'CANCEL_AT_CUT', pedido, 'sub_1')
+    expect(logger.warn).not.toHaveBeenCalled()
+  })
+  it('si la anotó o la pasó a OBSERVED, no vuelve a leer', async () => {
+    op.createMany.mockResolvedValue({ count: 1 })
+    op.updateMany.mockResolvedValue({ count: 0 })
+    await anotarObservada(db, 'purchase', 'CANCEL_AT_CUT', pedido, 'sub_1')
+    expect(op.findUnique).not.toHaveBeenCalled()
+    expect(logger.warn).not.toHaveBeenCalled()
   })
 })

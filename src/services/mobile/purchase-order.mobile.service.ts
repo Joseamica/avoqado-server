@@ -15,24 +15,27 @@ import {
   recepcionYaHechaEnTx,
   renglonCerradoSinMercancia,
 } from '../shared/llaveDeLaRecepcion'
+import { revisarPesadas, type Pesada } from '../shared/pesadaDeRecepcion'
 import { logAction, type LogActionParams } from '../dashboard/activity-log.service'
 import {
   applyItemReceiveStatusInTx,
   apartarFolio,
-  importeDelRenglon,
+  createPurchaseOrder as createPurchaseOrderDelPanel,
   updatePurchaseOrderStatusBasedOnItems,
   yaEntroMercanciaEnTx,
+  exigirSinMercanciaParaCancelar,
 } from '../dashboard/purchaseOrder.service'
+import { correoDeLaOrden } from '../dashboard/correoDeLaOrden.service'
 import { recalcularRecetasDeInsumosSinEsperar } from '../dashboard/costRecalculationTrigger.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { interruptorDeLotes } from '../inventory/importeDelLote'
+import type { IvaCompra } from '../shared/purchaseOrderAmounts'
 import { cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
-import { calcularTotalesPorRenglon } from '../shared/purchaseOrderAmounts'
-import { ivaDeCompraDe, ivaDeCompraDelProducto } from '../shared/ivaDeCompra'
-import { motivoDeRenglonDeCompraInvalido, motivoDeUnidadDelRenglon } from '../shared/renglonDeCompra'
-import type { UpdatePurchaseOrderItemStatusDto } from '../../schemas/dashboard/inventory.schema'
-import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
+import { motivoDeRenglonDeCompraInvalido, motivoDeUnidadDelRenglon, motivoDeUnidadQueNoCuadra } from '../shared/renglonDeCompra'
+import type { CreatePurchaseOrderDto, UpdatePurchaseOrderItemStatusDto } from '../../schemas/dashboard/inventory.schema'
+import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus, Unit } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
+import { costosSugeridosDeCompra } from '../shared/costoSugeridoDeCompra'
+import { modoDeLotesEnTx, repetirSiCambioElModo } from '../inventory/modoDeLotes'
 
 // Sin orden, Postgres devuelve al final el renglón recién actualizado y quien recibe tecleando por posición se equivoca de
 // producto (hz:8a5afd58:D3). El id es cuid: orden de captura, el mismo que usa el panel.
@@ -89,7 +92,7 @@ export async function listPurchaseOrders(venueId: string, page: number, pageSize
           },
         },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip,
       take: pageSize,
     }),
@@ -114,6 +117,10 @@ export async function listPurchaseOrders(venueId: string, page: number, pageSize
 /**
  * Get a single purchase order with full details.
  */
+/** hz:99a60f18:D1: los costos que la hoja «Crear orden» le pone a cada renglón (`costosSugeridosDeCompra`). */
+export const costosSugeridos = (venueId: string, supplierId: string | null, ids: string[]) =>
+  costosSugeridosDeCompra(prisma, venueId, supplierId, ids)
+
 export async function getPurchaseOrder(poId: string, venueId: string) {
   const po = await prisma.purchaseOrder.findFirst({
     where: { id: poId, venueId },
@@ -133,34 +140,39 @@ export async function getPurchaseOrder(poId: string, venueId: string) {
     throw new NotFoundError('Orden de compra no encontrada')
   }
 
-  return formatPurchaseOrder(po)
+  // hz:99a60f18:D1: a dónde iría el correo, si se puede mandar y el último intento (campo nuevo; las apps viejas no lo leen).
+  return { ...formatPurchaseOrder(po), correoAlProveedor: await correoDeLaOrden(po) }
 }
 
 // ============================================================================
 // CREATE PURCHASE ORDER
 // ============================================================================
 
-interface CreatePOItem {
-  rawMaterialId: string
-  quantity: number
-  unitPrice: number // cents
-  unit?: string
-  notes?: string
+/** Un renglón como llega de la tablet. `tipo` lo trae el contrato nuevo; en el viejo lo decide el servidor por el id. */
+export interface RenglonMovil {
+  id: string
+  tipo?: 'PRODUCT' | 'RAW_MATERIAL'
+  quantity: number | string
+  /** En pesos. Un texto del contrato viejo («12.50») se lee por su texto. */
+  unitCostPesos: number | string | null
+  unit: string | null
+  ivaCompra?: IvaCompra
 }
 
-interface CreatePOParams {
+export interface CrearOrdenMovil {
   venueId: string
   staffId: string
-  supplierName: string
-  items: CreatePOItem[]
-  notes?: string
-  expectedDate?: string
+  /** Contrato nuevo (hz:99a60f18:D1): la llave hace que «Reintentar» devuelva la misma orden. */
+  operationId?: string
+  supplierId?: string
+  /** Contrato viejo: el proveedor por nombre (se crea si no existe). */
+  supplierName?: string
+  orderDate?: string
+  expectedDeliveryDate?: string | null
+  notes?: string | null
+  items: RenglonMovil[]
 }
 
-/**
- * Create a new purchase order.
- * Finds or creates the supplier by name.
- */
 /**
  * Busca y, si no está, crea. Si otra petición lo creó en el mismo instante (choque de llave única), usa el suyo, como el
  * `create_or_find_by` de Rails o un `INSERT … ON CONFLICT` (D41 · T0b, Codex t0b-r8 #1).
@@ -178,206 +190,127 @@ async function crearOReusar<T>(buscar: () => Promise<T | null>, crear: () => Pro
   }
 }
 
-export async function createPurchaseOrder(params: CreatePOParams) {
-  const { venueId, staffId, supplierName, items, notes, expectedDate } = params
+const SIN_DESTINO = (n: number) =>
+  `${n} renglón(es) de la orden no corresponden a ningún insumo ni producto de esta sucursal. ` +
+  `Revisa que los productos o insumos existan antes de crear la orden.`
 
-  if (!supplierName || !supplierName.trim()) {
-    throw new BadRequestError('supplierName es requerido')
-  }
+/** La tablet vieja no enseña ni manda la unidad: «2» pensando en 2 bolsas entraría como 2 kg. Sin unidad, sólo lo que va por pieza.
+ *  Hasta la 2.25.80 la app no pinta este motivo, sólo «Error al crear orden de compra (400)». */
+const SIN_UNIDAD = (nombre: string) =>
+  `"${nombre}" no se lleva por pieza y esta versión de la app no dice la unidad. Actualiza la app o haz la orden en el panel.`
 
-  if (!items || items.length === 0) {
-    throw new BadRequestError('Se requiere al menos un producto')
-  }
-
-  // D41 · T0b: esta ruta no pasa por el esquema del panel. Antes de crear proveedor, insumo u orden, con sus mismos textos.
-  for (const item of items) {
-    const motivo = motivoDeRenglonDeCompraInvalido(item)
+/**
+ * El alta de la tablet (hz:99a60f18:D1 + hz:db2bd45c:D1). Guarda con el alta del PANEL: cada renglón apunta al insumo o al producto
+ * que se pidió (ya no nace un insumo «sombra» que no subía las existencias del producto), con su costo, su unidad y su IVA de compra.
+ * Nace en borrador y SIN correo (founder, «b»): el correo es un paso aparte («Mandar por correo», founder «A»). Con `operationId`
+ * un reintento devuelve la misma orden sin volver a revisar el catálogo (un producto archivado entre los dos toques no lo vuelve
+ * 400). Sin costo (tablets viejas) usa el costo sugerido; sin sugerido, $0 como antes.
+ */
+export async function createPurchaseOrder(input: CrearOrdenMovil) {
+  const { venueId, staffId, operationId } = input
+  if (!input.items?.length) throw new BadRequestError('Se requiere al menos un producto')
+  // D41 · T0b: antes de crear proveedor u orden, con los textos de siempre.
+  for (const item of input.items) {
+    const motivo = motivoDeRenglonDeCompraInvalido({ unitPrice: item.unitCostPesos, quantity: item.quantity })
     if (motivo) throw new BadRequestError(motivo)
   }
 
-  // Resolve rawMaterialIds: if a product ID is provided, find (or, below, create) its RawMaterial.
-  // D41 · T0b: se resuelve SIN escribir nada, se revisa todo y sólo después se crean proveedor, insumos y orden, para que una
-  // orden rechazada no deje altas sueltas (Codex t0b-r6 #4). Sólo artículos de ESTA sucursal (r5 #4): un id de otra se ligaba
-  // a la orden y, al recibir, sumaba existencias allá.
-  const resueltos = await Promise.all(
-    items.map(async item => {
-      // Un id que no es texto sería un filtro de Prisma (Codex t0b-r7 #4): no se busca y da el 400 de «sin destino».
-      if (!item.rawMaterialId || typeof item.rawMaterialId !== 'string') return { item, insumo: null, producto: null }
-      const insumo = await prisma.rawMaterial.findFirst({
-        where: { id: item.rawMaterialId, venueId, deletedAt: null }, // uno borrado cae al 400 de «sin destino», antes de escribir nada
-        select: { id: true, unit: true },
+  const yaGuardada = operationId
+    ? await prisma.purchaseOrderOperation.findUnique({
+        where: { venueId_operationId: { venueId, operationId } },
+        select: { venueId: true },
       })
-      if (insumo) return { item, insumo, producto: null }
-      // It might be a Product ID — look up the product and its RawMaterial by SKU
-      const producto = await prisma.product.findFirst({
-        where: { id: item.rawMaterialId, venueId },
-        select: { id: true, name: true, sku: true, ivaTratamiento: true },
-      })
-      if (!producto) return { item, insumo: null, producto: null }
-      const sku = producto.sku || `PROD-${producto.id.slice(-6)}`
-      const delSku = await prisma.rawMaterial.findFirst({ where: { venueId, sku, deletedAt: null }, select: { id: true, unit: true } })
-      return delSku
-        ? { item, insumo: delSku, producto: null }
-        : { item, insumo: null, producto: { name: producto.name, sku, ivaTratamiento: producto.ivaTratamiento } }
-    }),
-  )
+    : null
 
-  // 🔴 Un renglón TIENE que apuntar a algo. Esta ruta no monta `validateRequest`, así
-  // que la única defensa que tenía era la restricción NOT NULL de la base: si la
-  // resolución de arriba no encontraba insumo, Prisma rechazaba el insert y no se
-  // guardaba nada. Al volver `rawMaterialId` opcional —para permitir mercancía de
-  // reventa— esa red desapareció y el renglón se habría guardado apuntando a NULL:
-  // imposible de recibir, revienta el PDF y las etiquetas de TODA la orden, y mata en
-  // silencio el correo al proveedor (es fire-and-forget).
-  //
-  // Hoy el CHECK de la base también lo impide, pero ahí el usuario recibiría un 500
-  // de Postgres. Esto le dice qué renglón está mal y por qué.
-  const sinDestino = resueltos.filter(r => !r.insumo && !r.producto)
-  if (sinDestino.length > 0) {
-    throw new BadRequestError(
-      `${sinDestino.length} renglón(es) de la orden no corresponden a ningún insumo ni producto de esta sucursal. ` +
-        `Revisa que los artículos existan antes de crear la orden.`,
+  let items: CreatePurchaseOrderDto['items']
+  if (yaGuardada) {
+    // Contrato nuevo y la llave ya guardó: el mismo cuerpo, sin catálogo. D51 devuelve la orden o su 409 si el cuerpo cambió.
+    items = input.items.map(item => renglonDelPanel(item, item.tipo!, item.unitCostPesos!, item.unit!, item.ivaCompra!))
+  } else {
+    if (!operationId && !input.supplierName?.trim()) throw new BadRequestError('supplierName es requerido')
+    const proveedorPrevio = operationId
+      ? null
+      : await prisma.supplier.findFirst({ where: { venueId, name: input.supplierName!.trim(), deletedAt: null }, select: { id: true } })
+    const ids = input.items.map(item => (typeof item.id === 'string' ? item.id : ''))
+    const sugeridos = new Map(
+      (await costosSugeridosDeCompra(prisma, venueId, input.supplierId ?? proveedorPrevio?.id ?? null, ids.filter(Boolean))).map(s => [
+        s.id,
+        s,
+      ]),
     )
-  }
-
-  // En grados, sólo si el insumo YA resuelto está en esos mismos grados: sin conversión (r6 #3). Uno que se crea aquí nace en piezas.
-  for (const r of resueltos) {
-    const motivo = motivoDeUnidadDelRenglon(r.item.unit, r.insumo?.unit ?? 'PIECE')
-    if (motivo) throw new BadRequestError(motivo)
-  }
-
-  // D41 · T0b (Codex t0b-r8 #1 y #3): sin transacción, como en develop: una larga hacía esperar el alta de otra orden
-  // simultánea y vencía a los 5 s. Lo que falta se crea con «crearOReusar»: si otra orden lo creó en ese instante, se usa el suyo.
-  const supplier = await crearOReusar(
-    () => prisma.supplier.findFirst({ where: { venueId, name: supplierName.trim(), deletedAt: null } }),
-    () => prisma.supplier.create({ data: { venueId, name: supplierName.trim() } }),
-  )
-
-  // Generate order number
-  const orderNumber = `PO-${Date.now()}`
-
-  const resolvedItems = await Promise.all(
-    resueltos.map(async ({ item, insumo, producto }) => {
-      if (insumo) return { ...item, rawMaterialId: insumo.id }
-      // Se vuelve a buscar justo antes de crearlo: otra orden del mismo producto pudo crearlo mientras tanto (Codex t0b-r7 #1).
-      const rm = await crearOReusar(
-        () => prisma.rawMaterial.findFirst({ where: { venueId, sku: producto!.sku, deletedAt: null }, select: { id: true } }),
-        async () => {
-          const creado = await prisma.rawMaterial.create({
-            data: {
-              venueId,
-              name: producto!.name,
-              sku: producto!.sku,
-              category: 'OTHER',
-              currentStock: 0,
-              minimumStock: 0,
-              reorderPoint: 0,
-              reservedStock: 0,
-              costPerUnit: 0,
-              avgCostPerUnit: 0,
-              unit: 'PIECE',
-              unitType: 'COUNT',
-              // D8: la sombra nace con el IVA de venta de su producto, traducido. Una que ya existía conserva el suyo.
-              ivaCompra: ivaDeCompraDelProducto(producto!.ivaTratamiento),
-            },
-            select: { id: true, ivaCompra: true },
-          })
-          // Sólo cuando se creó aquí (no al reusar la de otra orden): la bitácora del dueño ve el alta y con qué IVA nació (D8, S2).
-          void logAction({
-            venueId,
-            staffId,
-            action: 'RAW_MATERIAL_CREATED',
-            entity: 'RawMaterial',
-            entityId: creado.id,
-            data: { name: producto!.name, ivaCompra: creado.ivaCompra, source: 'mobile-purchase-order' },
-          })
-          return creado
-        },
-      )
-      return { ...item, rawMaterialId: rm.id }
-    }),
-  )
-
-  // Calculate totals — con la fórmula del panel (D51, Codex r3 #2): cada renglón con su cantidad y su precio como los guarda su
-  // columna, y el total como suma de partes al centavo. Con la cantidad tal como llegó (1.00049 kg × $500) el subtotal decía $500.25
-  // y los renglones guardados daban $500.00.
-  const itemsData = resolvedItems.map(item => {
-    const quantityOrdered = new Decimal(item.quantity).toDecimalPlaces(3, Decimal.ROUND_HALF_UP)
-    const unitPrice = new Decimal(item.unitPrice || 0).div(100).toDecimalPlaces(4, Decimal.ROUND_HALF_UP) // centavos → pesos
-    return {
-      rawMaterialId: item.rawMaterialId,
-      quantityOrdered,
-      unit: (item.unit as any) || 'PIECE',
-      unitPrice,
-      total: importeDelRenglon({ unitPrice, quantityOrdered }),
-      notes: item.notes || null,
-    }
-  })
-
-  // D8: la tablet no elige impuestos. Cada renglón toma el IVA de compra del insumo al que apunta (una sombra recién creada ya
-  // lleva el suyo) y la orden se cuenta por renglón; la tasa de cabecera es la derivada, para los lectores viejos.
-  const ivas = await ivaDeCompraDe(
-    prisma,
-    venueId,
-    itemsData.map(item => ({ rawMaterialId: item.rawMaterialId })),
-  )
-  const totales = calcularTotalesPorRenglon(
-    itemsData.map((item, i) => ({ ...item, ivaCompra: ivas[i] })),
-    0,
-  )
-  const total = totales.totalAmount
-
-  const po = await prisma.$transaction(async tx => {
-    await apartarFolio(tx, venueId)
-    return tx.purchaseOrder.create({
-      data: {
-        venueId,
-        supplierId: supplier.id,
-        orderNumber,
-        status: 'DRAFT',
-        orderDate: new Date(),
-        expectedDeliveryDate: expectedDate ? new Date(expectedDate) : null,
-        subtotal: totales.subtotal,
-        taxAmount: totales.taxAmount,
-        taxRate: totales.taxRate,
-        total,
-        createdById: staffId,
-        createdBy: staffId,
-        notes: notes || null,
-        items: {
-          create: itemsData.map((item, i) => ({
-            rawMaterialId: item.rawMaterialId,
-            quantityOrdered: item.quantityOrdered,
-            unit: item.unit as any,
-            unitPrice: item.unitPrice,
-            total: item.total.toDecimalPlaces(2, Decimal.ROUND_HALF_UP),
-            ivaCompra: ivas[i],
-            notes: item.notes,
-          })),
-        },
-      },
-      include: {
-        supplier: { select: { id: true, name: true } },
-        items: {
-          include: {
-            rawMaterial: { select: { id: true, name: true, sku: true } },
-            product: { select: { id: true, name: true, sku: true } }, // renglón de mercancía de reventa
-          },
-        },
-      },
+    const sinDestino = input.items.filter((item, i) => {
+      const s = sugeridos.get(ids[i])
+      return !s || (item.tipo && item.tipo !== s.tipo)
     })
-  })
+    if (sinDestino.length > 0) throw new BadRequestError(SIN_DESTINO(sinDestino.length))
+    const noComprable = input.items.map((_, i) => sugeridos.get(ids[i])!).find(s => !s.comprable)
+    if (noComprable) throw new BadRequestError(noComprable.motivo!)
 
-  logAction({
-    staffId,
+    items = input.items.map((item, i) => {
+      const s = sugeridos.get(ids[i])!
+      if (!item.unit && s.unidad && s.unidad !== 'UNIT' && s.unidad !== 'PIECE') throw new BadRequestError(SIN_UNIDAD(s.nombre))
+      const unidad = item.unit ?? s.unidad!
+      // Lo mismo que revisa el panel, pero ANTES de crear un proveedor nuevo: una orden rechazada no deja altas sueltas (r6 #4).
+      const motivo =
+        motivoDeUnidadDelRenglon(unidad, s.unidad) ??
+        motivoDeUnidadQueNoCuadra(unidad, { name: s.nombre, unit: s.unidad }, s.tipo === 'PRODUCT')
+      if (motivo) throw new BadRequestError(motivo)
+      return renglonDelPanel(item, s.tipo, item.unitCostPesos ?? s.costo ?? 0, unidad, item.ivaCompra ?? (s.ivaCompra as IvaCompra))
+    })
+    if (new Set(ids).size < ids.length) {
+      throw new BadRequestError(
+        'Hay productos o insumos repetidos en más de un renglón. Junta las cantidades en un solo renglón por producto o insumo.',
+      )
+    }
+  }
+
+  const supplierId =
+    input.supplierId ??
+    (
+      await crearOReusar(
+        () => prisma.supplier.findFirst({ where: { venueId, name: input.supplierName!.trim(), deletedAt: null }, select: { id: true } }),
+        () => prisma.supplier.create({ data: { venueId, name: input.supplierName!.trim() }, select: { id: true } }),
+      )
+    ).id
+
+  const po = await createPurchaseOrderDelPanel(
     venueId,
-    action: 'PURCHASE_ORDER_CREATED',
-    entity: 'PurchaseOrder',
-    entityId: po.id,
-    data: { orderNumber, supplierName, itemCount: items.length, total: total.toNumber(), source: 'MOBILE' },
-  })
+    {
+      ...(operationId && { operationId }),
+      status: PurchaseOrderStatus.DRAFT,
+      supplierId,
+      orderDate: input.orderDate ?? new Date().toISOString(),
+      ...(input.expectedDeliveryDate && { expectedDeliveryDate: input.expectedDeliveryDate }),
+      ...(input.notes && { notes: input.notes }),
+      items,
+    } as CreatePurchaseOrderDto,
+    staffId,
+    'internal',
+    { rechazarUnidadIncompatible: true, correoAlProveedor: false, fuente: 'MOBILE' },
+  )
+  // La fila recién leída (con sus renglones y nombres), no el valor del alta.
+  return getPurchaseOrder(po.id, venueId)
+}
 
-  return formatPurchaseOrder(po)
+/** La cantidad y el costo se leen por su TEXTO con Decimal y se dejan como los guarda su columna (3 y 8 decimales): «1.00049999999999999»
+ *  kg era 1.000 en develop y por `Number` sería 1.001 (Codex t0b-r6 #2). */
+const comoSeGuarda = (x: number | string, decimales: number) =>
+  new Decimal(String(x).trim()).toDecimalPlaces(decimales, Decimal.ROUND_HALF_UP).toNumber()
+
+function renglonDelPanel(
+  item: RenglonMovil,
+  tipo: 'PRODUCT' | 'RAW_MATERIAL',
+  unitPrice: number | string,
+  unit: string,
+  ivaCompra: IvaCompra,
+) {
+  return {
+    ...(tipo === 'PRODUCT' ? { productId: item.id } : { rawMaterialId: item.id }),
+    quantityOrdered: comoSeGuarda(item.quantity, 3),
+    unit: unit as Unit,
+    unitPrice: comoSeGuarda(unitPrice, 8),
+    ivaCompra,
+  }
 }
 
 // ============================================================================
@@ -397,8 +330,14 @@ const VALID_TRANSITIONS: Record<string, string[]> = {
 
 /**
  * Update the status of a purchase order.
+ *
+ * hz:99a60f18:D1 (founder, «A», como Square): «Enviar orden» sólo cambia el estado; el correo al proveedor es un paso aparte que
+ * confirma quien la manda (`correoDeLaOrden.service.ts`). La respuesta trae `correoAlProveedor` para que la tablet ofrezca mandarlo.
+ * La escritura va condicionada al estado leído y, si la tablet la manda, a la versión que vio (`updatedAt`): dos toques a la vez
+ * escriben una sola vez y una orden editada mientras tanto no sale. Pedir «Enviada» sobre una orden que ya lo está (respuesta
+ * perdida, doble toque) no escribe nada.
  */
-export async function updateStatus(poId: string, venueId: string, newStatus: string, staffId: string) {
+export async function updateStatus(poId: string, venueId: string, newStatus: string, staffId: string, updatedAt?: string) {
   const po = await prisma.purchaseOrder.findFirst({
     where: { id: poId, venueId },
   })
@@ -407,16 +346,18 @@ export async function updateStatus(poId: string, venueId: string, newStatus: str
     throw new NotFoundError('Orden de compra no encontrada')
   }
 
-  if (po.autoGenerated && po.status === 'DRAFT' && newStatus !== 'CANCELLED') {
+  // El reorden se envía desde su ficha del panel, con su propio correo sellado.
+  if (po.autoGenerated && ((po.status === 'DRAFT' && newStatus !== 'CANCELLED') || (newStatus === 'SENT' && po.status !== 'SENT'))) {
     throw new ConflictError('Esta orden del reorden está por enviar. Ábrela en el panel de Avoqado para revisarla y enviarla al proveedor.')
   }
 
+  const repetido = newStatus === 'SENT' && po.status === 'SENT'
   const allowed = VALID_TRANSITIONS[po.status] || []
-  if (!allowed.includes(newStatus)) {
+  if (!repetido && !allowed.includes(newStatus)) {
     throw new BadRequestError(`No se puede cambiar de ${po.status} a ${newStatus}`)
   }
 
-  const updateData: any = { status: newStatus as PurchaseOrderStatus }
+  const updateData: Prisma.PurchaseOrderUpdateManyMutationInput = { status: newStatus as PurchaseOrderStatus }
 
   if (newStatus === 'APPROVED') {
     updateData.approvedBy = staffId
@@ -426,13 +367,46 @@ export async function updateStatus(poId: string, venueId: string, newStatus: str
     updateData.rejectedAt = new Date()
   }
 
-  const updated = await prisma.$transaction(async tx => {
-    if (po.status === 'REJECTED' && newStatus === 'DRAFT') await apartarFolio(tx, venueId)
-    return tx.purchaseOrder.update({
-      where: { id: poId, venueId, status: po.status },
-      data: updateData,
+  // Codex r10 #1: «Enviada» otra vez con una versión que ya no es la de hoy (otra tablet la envió, o la respuesta se perdió) no
+  // contesta «Enviada»: la tablet ofrecería el correo con lo que nadie revisó. Sin versión (apps viejas) contesta como siempre.
+  if (repetido && updatedAt && po.updatedAt.getTime() !== new Date(updatedAt).getTime()) {
+    throw new ConflictError('Esta orden ya se envió. Revisa lo que lleva antes de mandarla por correo.')
+  }
+
+  // `from` es el estado con que se escribe: el leído al empezar, o el de ahora si una cancelación lo releyó bajo el candado (Codex r4
+  // #7); la bitácora dice ése, no el leído al empezar (Codex r5 #5).
+  const { updated, from } = await prisma.$transaction(async tx => {
+    let estadoEsperado = po.status
+    if (!repetido) {
+      if (po.status === 'REJECTED' && newStatus === 'DRAFT') await apartarFolio(tx, venueId)
+      // Cancelar una orden que ya recibió mercancía: el mismo candado que el panel (hz:5e629f81:D1), con la orden bloqueada.
+      if (newStatus === 'CANCELLED') {
+        await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${poId} AND "venueId" = ${venueId} FOR UPDATE`)
+        // Con la orden bloqueada se decide con su estado de ahora: si otra persona la recibió o la cerró mientras tanto, la respuesta es
+        // la misma que si la petición hubiera llegado después (Codex r3 #11).
+        const vigente = await tx.purchaseOrder.findFirst({ where: { id: poId, venueId }, select: { status: true } })
+        if (vigente && vigente.status !== po.status && !(VALID_TRANSITIONS[vigente.status] || []).includes(newStatus)) {
+          throw new BadRequestError(`No se puede cambiar de ${vigente.status} a ${newStatus}`)
+        }
+        if (vigente) estadoEsperado = vigente.status
+        await exigirSinMercanciaParaCancelar(tx, poId)
+      }
+      const { count } = await tx.purchaseOrder.updateMany({
+        where: { id: poId, venueId, status: estadoEsperado, ...(updatedAt && { updatedAt: new Date(updatedAt) }) },
+        data: updateData,
+      })
+      if (count === 0) {
+        throw new ConflictError(
+          newStatus === 'SENT'
+            ? 'La orden cambió desde que la abriste. Revísala y vuelve a tocar «Enviar orden».'
+            : 'La orden cambió mientras la cambiabas. Ábrela de nuevo.',
+        )
+      }
+    }
+    const escrita = await tx.purchaseOrder.findFirstOrThrow({
+      where: { id: poId, venueId },
       include: {
-        supplier: { select: { id: true, name: true } },
+        supplier: { select: { id: true, name: true, email: true, active: true } },
         items: {
           orderBy: ORDEN_DE_LOS_RENGLONES,
           include: {
@@ -442,19 +416,21 @@ export async function updateStatus(poId: string, venueId: string, newStatus: str
         },
       },
     })
+    return { updated: escrita, from: estadoEsperado }
   })
 
-  logAction({
-    staffId,
-    venueId,
-    action: 'PURCHASE_ORDER_STATUS_UPDATED',
-    entity: 'PurchaseOrder',
-    entityId: po.id,
-    data: { from: po.status, to: newStatus, source: 'MOBILE' },
-  })
-
-  if (updated.autoGenerated) broadcastPurchaseOrder(venueId, poId)
-  return formatPurchaseOrder(updated)
+  if (!repetido) {
+    logAction({
+      staffId,
+      venueId,
+      action: 'PURCHASE_ORDER_STATUS_UPDATED',
+      entity: 'PurchaseOrder',
+      entityId: po.id,
+      data: { from, to: newStatus, source: 'MOBILE' },
+    })
+    if (updated.autoGenerated) broadcastPurchaseOrder(venueId, poId)
+  }
+  return { ...formatPurchaseOrder(updated), correoAlProveedor: await correoDeLaOrden(updated) }
 }
 
 // ============================================================================
@@ -466,6 +442,9 @@ interface ReceiveItem {
   receivedQuantity: number
   // «Ya recibidos» que vio quien capturó (hz:b269897f:D1, dirección 1). Sin él, se compara con la lectura de antes del candado.
   quantityReceivedBefore?: number | null
+  // «Pesar en báscula» (CEDIS, hz:8c61d087:D1): una por captura, con lo que marcó la báscula, el cartón y la nota. Opcional; sin
+  // ellas, todo como hoy.
+  pesadas?: Pesada[] | null
 }
 
 /**
@@ -478,7 +457,11 @@ interface ReceiveItem {
  * movement commit atomically, and over-receiving beyond quantityOrdered is
  * rejected.
  */
-export async function receiveStock(
+export function receiveStock(...a: Parameters<typeof recibirUnaVez>): ReturnType<typeof recibirUnaVez> {
+  return repetirSiCambioElModo(() => recibirUnaVez(...a))
+}
+
+async function recibirUnaVez(
   poId: string,
   venueId: string,
   items: ReceiveItem[],
@@ -533,21 +516,42 @@ export async function receiveStock(
   if (conPrecondicion && items.some(i => i.receivedQuantity > 0 && new Prisma.Decimal(i.receivedQuantity).decimalPlaces() > 3)) {
     throw new BadRequestError('La cantidad recibida lleva a lo más 3 decimales.')
   }
+  // Las pesadas se revisan antes de escribir nada: lo que entra de cada una, sumado, tiene que ser lo que se recibe, en un renglón
+  // comprado por peso.
+  const pesadas = items
+    .filter(i => enviado(i) && i.pesadas != null)
+    .flatMap(i => {
+      const renglon = po.items.find(r => r.id === i.itemId)
+      // Con número de envío, un renglón que ya no es de la orden lo decide la constancia (si ya entró, «ya registrada») y si no, el
+      // «La orden cambió» de abajo: no un 404 antes de mirarla (Codex r5 #7).
+      if (!renglon && llave) return []
+      if (!renglon) throw new NotFoundError('Renglón de la orden no encontrado')
+      // En cajas, el peso se liga a ESTA entrega: las cajas tienen que contarse sobre lo que vio quien pesó (el panel lo manda).
+      if (renglon.presentationFactor && i.quantityReceivedBefore == null) {
+        throw new BadRequestError('Para recibir pesando un renglón en cajas, vuelve a abrir la orden y pesa otra vez.')
+      }
+      return [revisarPesadas(renglon, i.receivedQuantity, i.pesadas)]
+    })
+  // Lo que pesó cada renglón en cajas (v4.1): el lote nace con esos kilos, no con cajas × factor.
+  const pesoDe = new Map(pesadas.flatMap(p => ('peso' in p && p.peso ? [[p.itemId, { cajas: p.cajas, peso: p.peso }] as const] : [])))
   const firma = llave ? firmaDeLaRecepcion(items) : ''
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por recepción, también a través de los reintentos.
-  const { prendido: lotesConImporte } = interruptorDeLotes()
+  // Lotes con importe (hz:77bc0e80:D41): con este modo se revisan los decimales ANTES de abrir la transacción, que lo compara con el suyo:
+  // si ya es otro, no escribe nada y se empieza de nuevo.
+  const { prendido: revisarDecimales } = await modoDeLotesEnTx(prisma)
   // T10, prendido: sin número de envío ni «vi», más de 3 decimales se rechaza antes de la transacción (con ellos ya se rechazaba).
   if (!conPrecondicion) {
     for (const i of items.filter(enviado)) {
-      rechazarSiExcedeLaPrecision(lotesConImporte, i.receivedQuantity, po.items.find(r => r.id === i.itemId)?.rawMaterial?.name)
+      rechazarSiExcedeLaPrecision(revisarDecimales, i.receivedQuantity, po.items.find(r => r.id === i.itemId)?.rawMaterial?.name)
     }
     // Prendido, lo validado es lo que se suma, se compara con lo ordenado y se recibe: 3 decimales (Codex r2 #1). Apagado, lo de hoy.
-    items = items.map(i => (enviado(i) ? { ...i, receivedQuantity: cantidadDelInventario(lotesConImporte, i.receivedQuantity) } : i))
+    items = items.map(i => (enviado(i) ? { ...i, receivedQuantity: cantidadDelInventario(revisarDecimales, i.receivedQuantity) } : i))
   }
   const { asientos, insumos, yaRegistrada, autoOrderChanged } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
       const insumos = new Set<string>()
+      // Lotes con importe (hz:77bc0e80:D41): UNA lectura del modo por intento, para todos los renglones.
+      const { prendido: lotesConImporte } = await modoDeLotesEnTx(tx, revisarDecimales)
       // 🔴 La orden se bloquea y su estado se revisa otra vez (hz:a66e7173:D1): si «No recibido» la canceló mientras este escaneo
       // esperaba, la mercancía no se mete sobre una orden cancelada. El reintento de UNA tablet lo frena el número de envío
       // (`Idempotency-Key`).
@@ -561,19 +565,42 @@ export async function receiveStock(
       // Con número de envío o con lo que vio, lo recibido de cada renglón se lee bajo el candado.
       const bajoCandado = new Map<string, Prisma.Decimal>()
       const cerrados = new Set<string>()
+      // Renglones a los que alguien ya les cerró lo que faltaba (hz:5e629f81:D1), con lo pedido que les quedó.
+      const yaCerrados = new Map<string, Prisma.Decimal>()
       const ultimas = new Map<string, { at: Date; cantidad: Prisma.Decimal }>()
       // También sin «vi»: la última entrega de cada renglón decide «¿Son otras?» (los renglones sin «vi» no preguntan, como `develop`).
       if (enviados.length) {
         const filas = await tx.purchaseOrderItem.findMany({
           where: { purchaseOrderId: poId, id: { in: enviados } },
-          select: { id: true, quantityReceived: true, receiveStatus: true, lastReceiptAt: true, lastReceiptQuantity: true },
+          select: {
+            id: true,
+            quantityReceived: true,
+            receiveStatus: true,
+            lastReceiptAt: true,
+            lastReceiptQuantity: true,
+            quantityOrdered: true,
+            quantityOrderedOriginal: true,
+          },
           take: enviados.length,
         })
         filas.forEach(f => {
           bajoCandado.set(f.id, new Prisma.Decimal(f.quantityReceived))
+          if (f.quantityOrderedOriginal != null) yaCerrados.set(f.id, new Prisma.Decimal(f.quantityOrdered))
           if (renglonCerradoSinMercancia(f)) cerrados.add(f.id)
           if (f.lastReceiptAt && f.lastReceiptQuantity) ultimas.set(f.id, { at: f.lastReceiptAt, cantidad: f.lastReceiptQuantity })
         })
+      }
+      // Lo que se manda a un renglón al que ya le cerraron lo que faltaba no cabe: «La orden cambió» (la tablet 2.25.70+ suelta su
+      // envío en duda y recarga), con o sin «vi». Va justo después de la constancia (un envío que sí entró antes del cierre contesta
+      // «ya entró») y ANTES del cruce, del estado (con todo cerrado la orden ya dice «Recibida») y de «¿Son otras?», que con la misma
+      // cantidad preguntaría por algo que ya no puede entrar (hz:5e629f81:D1, Codex r1 #2 y r2 #1).
+      if (
+        items.some(i => {
+          const pedido = enviado(i) ? yaCerrados.get(i.itemId) : undefined
+          return pedido && bajoCandado.get(i.itemId)!.plus(i.receivedQuantity).greaterThan(pedido)
+        })
+      ) {
+        throw ordenCambio()
       }
       // Sólo «vi» decide un cruce (dirección 1, como `changeFromQuantity` de Shopify): si otra recepción movió un renglón desde que
       // quien captura vio «Ya recibidos», «La orden cambió» sin escribir nada y sin constancia (una copia atrasada trae el mismo «vi»
@@ -626,7 +653,7 @@ export async function receiveStock(
         const targetQty = meta.toNumber()
         if (meta.greaterThan(poItem.quantityOrdered)) {
           throw new BadRequestError(
-            `No se puede recibir ${receiveItem.receivedQuantity} ${poItem.unit} de "${poItem.rawMaterial?.name ?? poItem.product?.name ?? 'el artículo'}": ` +
+            `No se puede recibir ${receiveItem.receivedQuantity} ${poItem.unit} de "${poItem.rawMaterial?.name ?? poItem.product?.name ?? 'el producto o insumo'}": ` +
               `excede la cantidad ordenada (${Number(poItem.quantityOrdered)} ${poItem.unit}).`,
           )
         }
@@ -646,6 +673,7 @@ export async function receiveStock(
           asientos,
           insumos,
           lotesConImporte,
+          pesoDe.get(poItem.id),
         )
         metio = entro || metio
       }
@@ -664,7 +692,14 @@ export async function receiveStock(
           take: enviados.length,
         })
         if (despues.some(f => bajoCandado.has(f.id) && new Prisma.Decimal(f.quantityReceived).greaterThan(bajoCandado.get(f.id)!))) {
-          await anotarRecepcionEnTx(tx, venueId, poId, llave, firma)
+          await anotarRecepcionEnTx(
+            tx,
+            venueId,
+            poId,
+            llave,
+            firma,
+            pesadas.length ? (JSON.parse(JSON.stringify(pesadas)) as Prisma.InputJsonValue) : undefined,
+          )
         }
       }
       return { asientos, insumos, yaRegistrada: false, autoOrderChanged }
@@ -686,6 +721,7 @@ export async function receiveStock(
     data: {
       itemsReceived: items.length,
       source: 'MOBILE',
+      ...(pesadas.length ? { pesadas } : {}),
     },
   })
 
@@ -738,7 +774,7 @@ async function recepcionRepetida(
     const renglon = renglones.find(x => x.id === r.itemId)!
     return {
       itemId: r.itemId,
-      nombre: renglon.rawMaterial?.name ?? renglon.product?.name ?? 'el artículo',
+      nombre: renglon.rawMaterial?.name ?? renglon.product?.name ?? 'el producto o insumo',
       cantidad: r.receivedQuantity,
       unidad: renglon.unit,
       recibidoEn: ultimas.get(r.itemId)!.at.toISOString(),
@@ -791,6 +827,8 @@ function formatPurchaseOrder(po: any) {
     subtotal: Math.round(Number(po.subtotal) * 100),
     taxAmount: Math.round(Number(po.taxAmount) * 100),
     total: Math.round(Number(po.total) * 100),
+    // hz:99a60f18:D1, Codex r8 #11: aditivo, en centavos como los demás. Va dentro del total; sin él la tablet no cuadraba.
+    commission: Math.round(Number(po.commission ?? 0) * 100),
     notes: po.notes,
     createdBy: po.createdBy,
     createdByName: '',
@@ -833,6 +871,10 @@ function formatPurchaseOrder(po: any) {
             total: totalCents,
             receiveStatus: item.receiveStatus,
             notes: item.notes,
+            // hz:99a60f18:D1: aditivos. La tablet recibe en la presentación comprada y enseña el IVA del renglón.
+            presentationName: item.presentationName ?? null,
+            presentationFactor: item.presentationFactor != null ? Number(item.presentationFactor) : null,
+            ivaCompra: item.ivaCompra ?? null,
           }
         })
       : [],

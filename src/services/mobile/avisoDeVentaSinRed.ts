@@ -151,8 +151,8 @@ const TEXTOS: Record<
     const c = d.cierre
     if (!c) {
       return {
-        title: 'Llegó una venta de un turno ya cerrado',
-        message: `${deLaTerminal(d)} subió una venta${porMonto(d)}${conRedondeo(d)} que hizo sin conexión en un turno que ya se cerró. No se sumó al turno abierto ni cambió el corte firmado: concíliala contra el corte de su turno.`,
+        title: 'Llegó una venta de una caja ya cerrada',
+        message: `${deLaTerminal(d)} subió una venta${porMonto(d)}${conRedondeo(d)} que hizo sin conexión en una caja que ya se cerró. No se sumó a la caja abierta ni cambió el corte firmado: concíliala contra el corte de su caja.`,
         priority: NotificationPriority.HIGH,
       }
     }
@@ -160,8 +160,8 @@ const TEXTOS: Record<
     const laCaja = (caja: CajaCerrada) => `«${caja.nombre}»${caja.cerradaA ? `, cerrada el ${aLas(caja.cerradaA, zona)}` : ''}`
     if (c.tipo === 'TURNO') {
       return {
-        title: 'Llegó una venta de un turno ya cerrado',
-        message: `${venta} que llegó después de que se cerró su turno${c.caja ? ` (caja ${laCaja(c.caja)})` : ''}. No se sumó al turno abierto.${c.caja?.contada ? ' Concíliala contra el corte de su turno.' : ''}`,
+        title: 'Llegó una venta de una caja ya cerrada',
+        message: `${venta} que llegó después de que se cerró su caja${c.caja ? ` (${laCaja(c.caja)})` : ''}. No se sumó a la caja abierta.${c.caja?.contada ? ' Concíliala contra el corte de su caja.' : ''}`,
         priority: NotificationPriority.HIGH,
       }
     }
@@ -174,7 +174,7 @@ const TEXTOS: Record<
     }
     return {
       title: 'Una venta quedó aparte',
-      message: `${venta} que quedó aparte: no se sumó a ningún turno ni corte. Revísala con el turno abierto.`,
+      message: `${venta} que quedó aparte: no se sumó a ninguna caja ni corte. Revísala con la caja abierta.`,
       priority: NotificationPriority.HIGH,
     }
   },

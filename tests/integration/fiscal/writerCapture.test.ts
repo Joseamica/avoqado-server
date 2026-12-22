@@ -662,21 +662,23 @@ describe('B3a: promociones con los escritores reales (B2 → B3a)', () => {
     const o = await nativeOrder(0)
     await applyPromotionToOrder({ venueId, orderId: o.id, promotionId, instanceId: randomUUID(), selections, soldAt: new Date() })
     await applyManualDiscount(venueId, o.id, 'PERCENTAGE', 10, 'Manual', staffVenueId)
-    expect(await money(o.id)).toMatchObject({ subtotal: 240, discount: 24, total: 216 })
+    // hz:f0b1dac7:D3: el % de toda la cuenta no cuenta el combo (founder 8-dic «A»), como la ronda (ver la prueba de abajo): 10 % de
+    // los $150 que no son promoción = $15. Antes nacía con el combo ($24) y el siguiente recálculo lo bajaba.
+    expect(await money(o.id)).toMatchObject({ subtotal: 240, discount: 15, total: 225 })
     await payRest(o.id)
     expect((await issue(o.id)).status).toBe('STAMPED')
     const { document } = await frozen(o.id)
     expect(sorted(document)).toEqual(
       sorted({
         status: 'STAMPED',
-        montos: { subtotalCents: 18621, taxCents: 2979, totalCents: 21600 },
-        paidCents: 21600,
+        montos: { subtotalCents: 19397, taxCents: 3103, totalCents: 22500 },
+        paidCents: 22500,
         renglones: 4,
         conceptos: [
           ['Plato', ...CATEGORY_KEYS, 1, 10000, 1000, true],
           ['Refresco', ...SECTOR_KEYS, 1, 5000, 500, true],
-          ['Plato', ...CATEGORY_KEYS, 1, 10000, 3250, true],
-          ['Postre', ...POSTRE_KEYS, 1, 2000, 650, true],
+          ['Plato', ...CATEGORY_KEYS, 1, 10000, 2500, true],
+          ['Postre', ...POSTRE_KEYS, 1, 2000, 500, true],
         ],
       }),
     )

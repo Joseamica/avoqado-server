@@ -17,15 +17,17 @@ jest.mock('../../../src/services/dashboard/activity-log.service', () => ({ logAc
 const mockStaffVenueUpdateMany = jest.fn().mockResolvedValue({ count: 1 })
 const mockStaffVenueFindFirst = jest.fn()
 const mockStaffVenueFindMany = jest.fn()
-const mockVenueFindMany = jest.fn()
+// Las sucursales que da la invitación, ya retenidas (hz:f5c19a81:D1).
+const mockSucursales = jest.fn()
 let mockInvitationPermissions: any = null
+let mockConContratosNuevos = false
 
 jest.mock('../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     $transaction: jest.fn(async (cb: any) =>
       cb({
-        $queryRaw: jest.fn().mockResolvedValue([]),
+        $queryRaw: mockSucursales,
         invitation: {
           findFirst: jest.fn().mockImplementation(async () => ({
             id: 'inv-1',
@@ -39,7 +41,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
             invitedById: 'inviter-1',
             permissions: mockInvitationPermissions,
             organization: { id: 'org-1', name: 'Org' },
-            venue: { id: 'venue-1', name: 'Sucursal' },
+            venue: { id: 'venue-1', name: 'Sucursal', conContratosNuevos: mockConContratosNuevos },
           })),
           updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         },
@@ -55,7 +57,6 @@ jest.mock('../../../src/utils/prismaClient', () => ({
           }),
           update: jest.fn().mockResolvedValue({ id: 'staff-1', email: 'ana@test.com', firstName: 'Ana', lastName: 'López' }),
         },
-        venue: { findMany: mockVenueFindMany },
         staffVenue: {
           findFirst: mockStaffVenueFindFirst,
           findMany: mockStaffVenueFindMany,
@@ -86,6 +87,8 @@ jest.mock('../../../src/services/access/seatCap.service', () => ({
   assertCanAddSeatsBulk: jest.fn().mockResolvedValue(undefined),
   lockSeatCap: jest.fn().mockResolvedValue(undefined),
 }))
+// Planes libres (D8): aceptar ya no lo consulta (la marca del negocio decide); se deja para comprobar que no se llama.
+jest.mock('../../../src/services/planesLibres/planQueManda', () => ({ contratosNuevosQueMandan: jest.fn().mockResolvedValue(new Map()) }))
 
 import { acceptInvitation } from '../../../src/services/invitation.service'
 
@@ -109,6 +112,8 @@ describe('Invitación: PINs de asignaciones existentes', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockInvitationPermissions = null
+    mockConContratosNuevos = false
+    mockSucursales.mockResolvedValue([{ id: 'venue-1' }])
     mockStaffVenueFindFirst.mockResolvedValue(null)
     mockStaffVenueFindMany.mockResolvedValue([])
     mockStaffVenueUpdateMany.mockResolvedValue({ count: 1 })
@@ -136,7 +141,7 @@ describe('Invitación: PINs de asignaciones existentes', () => {
 
   it('(c) secundaria activa con PIN: lo conserva al reinvitar a todas', async () => {
     mockInvitationPermissions = { inviteToAllVenues: true }
-    mockVenueFindMany.mockResolvedValue([{ id: 'venue-1' }, { id: 'venue-2' }])
+    mockSucursales.mockResolvedValue([{ id: 'venue-1' }, { id: 'venue-2' }])
     mockStaffVenueFindMany.mockResolvedValue([fila('venue-1'), fila('venue-2', { pin: '5555' })])
     await aceptar()
     expect(datosEscritos('venue-2')).not.toHaveProperty('pin')
@@ -144,10 +149,116 @@ describe('Invitación: PINs de asignaciones existentes', () => {
 
   it('(d) secundaria dada de baja con PIN viejo que se reactiva: queda sin PIN', async () => {
     mockInvitationPermissions = { inviteToAllVenues: true }
-    mockVenueFindMany.mockResolvedValue([{ id: 'venue-1' }, { id: 'venue-2' }])
+    mockSucursales.mockResolvedValue([{ id: 'venue-1' }, { id: 'venue-2' }])
     mockStaffVenueFindMany.mockResolvedValue([fila('venue-1'), fila('venue-2', { active: false, pin: '7777' })])
     await aceptar()
     expect(pinEscrito('venue-2')).toBeNull()
+  })
+
+  // D8 (Codex b1b r29 #1): sin contratos nuevos en el negocio (la marca viene con la invitación), aceptar es develop: ni otra lectura
+  // antes de contar ni un conteo por la ficha principal que vuelve.
+  it('planes libres apagado: la ficha principal inactiva vuelve sin consultar contratos nuevos ni contar (como develop)', async () => {
+    const { assertCanAddSeatsBulk } = jest.requireMock('../../../src/services/access/seatCap.service')
+    const { contratosNuevosQueMandan } = jest.requireMock('../../../src/services/planesLibres/planQueManda')
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { active: false })])
+    await aceptar()
+    expect(contratosNuevosQueMandan).not.toHaveBeenCalled()
+    expect(assertCanAddSeatsBulk).not.toHaveBeenCalled()
+  })
+
+  it('con contratos nuevos en el negocio: la ficha principal que vuelve se cuenta como reactivación (B4, r5 #2)', async () => {
+    const { assertCanAddSeatsBulk } = jest.requireMock('../../../src/services/access/seatCap.service')
+    mockConContratosNuevos = true
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { active: false })])
+    await aceptar()
+    expect(assertCanAddSeatsBulk).toHaveBeenCalledWith([], {
+      primaryVenueId: 'venue-1',
+      excludeInvitationId: 'inv-1',
+      reactivaciones: ['venue-1'],
+      db: expect.anything(),
+    })
+  })
+
+  it('hz:6aeee04e:D1: «a todas» que prende una ficha apagada en OTRA sucursal cuenta ese lugar del plan', async () => {
+    const { lockSeatCap, assertCanAddSeatsBulk } = jest.requireMock('../../../src/services/access/seatCap.service')
+    mockInvitationPermissions = { inviteToAllVenues: true }
+    mockSucursales.mockResolvedValue([{ id: 'venue-1' }, { id: 'venue-2' }, { id: 'venue-3' }])
+    mockStaffVenueFindMany.mockResolvedValue([
+      fila('venue-1', { active: false }), // la principal: su invitación ya reservaba el lugar
+      fila('venue-2', { active: false }), // otra sucursal: vuelve a ocupar uno
+      fila('venue-3'), // ya activa: no cambia nada
+    ])
+    await aceptar()
+    // El candado va sobre TODAS las que toca (Codex r1 #2); sólo se cuenta la que gana un lugar.
+    expect(lockSeatCap).toHaveBeenCalledWith(expect.anything(), ['venue-1', 'venue-2', 'venue-3'])
+    expect(assertCanAddSeatsBulk).toHaveBeenCalledWith(['venue-2'], {
+      primaryVenueId: 'venue-1',
+      excludeInvitationId: 'inv-1',
+      db: lockSeatCap.mock.calls[0][0], // la misma conexión que el candado (hz:fcd47470:D2)
+    })
+  })
+
+  it('hz:6aeee04e:D1: en el milisegundo EXACTO del vencimiento tampoco pasa (el conteo ya no la cuenta; Codex r2 #4)', async () => {
+    const { lockSeatCap } = jest.requireMock('../../../src/services/access/seatCap.service')
+    const prisma = jest.requireMock('../../../src/utils/prismaClient').default
+    const vence = new Date(Date.now() + 60_000)
+    // La invitación vence en 1 min; al tomar el candado el reloj marca justo ese instante.
+    const original = prisma.$transaction.getMockImplementation()
+    prisma.$transaction.mockImplementationOnce(async (cb: any) =>
+      original(async (tx: any) => {
+        const findFirst = tx.invitation.findFirst
+        tx.invitation.findFirst = async (...a: any[]) => ({ ...(await findFirst(...a)), expiresAt: vence })
+        return cb(tx)
+      }),
+    )
+    lockSeatCap.mockImplementationOnce(async () => {
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'queueMicrotask'] })
+      jest.setSystemTime(vence)
+    })
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { active: false })])
+    try {
+      await expect(aceptar()).rejects.toMatchObject({ statusCode: 410 })
+    } finally {
+      jest.useRealTimers()
+    }
+    expect(mockStaffVenueUpdateMany).not.toHaveBeenCalled()
+  })
+
+  it('hz:6aeee04e:D1: la invitación que vence mientras se esperaba el candado ya no reservaba lugar: 410 y nada escrito', async () => {
+    const { lockSeatCap } = jest.requireMock('../../../src/services/access/seatCap.service')
+    // Al tomar el candado, el reloj ya pasó el vencimiento (la invitación vence mañana: se adelanta dos días). Sólo el reloj:
+    // los temporizadores siguen reales.
+    lockSeatCap.mockImplementationOnce(async () => {
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'queueMicrotask'] })
+      jest.setSystemTime(Date.now() + 2 * 86400000)
+    })
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { active: false })])
+    try {
+      await expect(aceptar()).rejects.toMatchObject({ statusCode: 410 })
+    } finally {
+      jest.useRealTimers()
+    }
+    expect(mockStaffVenueUpdateMany).not.toHaveBeenCalled()
+  })
+
+  it('hz:6aeee04e:D1: con esa otra sucursal llena, no se acepta nada (403 del tope, ninguna ficha escrita)', async () => {
+    const { assertCanAddSeatsBulk } = jest.requireMock('../../../src/services/access/seatCap.service')
+    const { ForbiddenError } = jest.requireActual('../../../src/errors/AppError')
+    assertCanAddSeatsBulk.mockRejectedValueOnce(new ForbiddenError('Llegaste al límite', 'SEAT_CAP_REACHED'))
+    mockInvitationPermissions = { inviteToAllVenues: true }
+    mockSucursales.mockResolvedValue([{ id: 'venue-1' }, { id: 'venue-2' }])
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1'), fila('venue-2', { active: false })])
+    await expect(aceptar()).rejects.toMatchObject({ code: 'SEAT_CAP_REACHED' })
+    expect(mockStaffVenueUpdateMany).not.toHaveBeenCalled()
+  })
+
+  it('D15: reactivar una ficha existente también toma el candado del tope (no se cruza con un «Activar» a mano)', async () => {
+    const { lockSeatCap, assertCanAddSeatsBulk } = jest.requireMock('../../../src/services/access/seatCap.service')
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { active: false, pin: '7777' })])
+    await aceptar()
+    expect(lockSeatCap).toHaveBeenCalledWith(expect.anything(), ['venue-1'])
+    // Sólo se cuenta un lugar NUEVO: la ficha que vuelve ocupa el que su invitación ya reservaba.
+    expect(assertCanAddSeatsBulk).not.toHaveBeenCalled()
   })
 
   it('(e) principal con PIN nuevo: se escribe', async () => {

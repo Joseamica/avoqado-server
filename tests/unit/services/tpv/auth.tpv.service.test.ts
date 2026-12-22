@@ -193,7 +193,7 @@ describe('TPV Auth Service - Venue-Specific PIN', () => {
     it('should throw BadRequestError when venueId is missing', async () => {
       // Act & Assert
       await expect(staffSignIn('', '1234', 'SERIAL-001')).rejects.toThrow(BadRequestError)
-      await expect(staffSignIn('', '1234', 'SERIAL-001')).rejects.toThrow('ID del venue es requerido')
+      await expect(staffSignIn('', '1234', 'SERIAL-001')).rejects.toThrow('ID de la sucursal es requerido')
     })
 
     it('should throw NotFoundError when staff not found', async () => {
@@ -267,7 +267,7 @@ describe('TPV Auth Service - Venue-Specific PIN', () => {
 
       // Act & Assert
       await expect(staffSignIn('venue-1', '1234', 'SERIAL-001')).rejects.toMatchObject({
-        message: 'Este establecimiento está suspendido temporalmente. Contacta al administrador para más información.',
+        message: 'Esta sucursal está suspendida temporalmente. Contacta al administrador para más información.',
       })
     })
 
@@ -284,7 +284,7 @@ describe('TPV Auth Service - Venue-Specific PIN', () => {
 
       // Act & Assert
       await expect(staffSignIn('venue-1', '1234', 'SERIAL-001')).rejects.toMatchObject({
-        message: 'Este establecimiento ha sido suspendido por el administrador. Contacta a soporte para más información.',
+        message: 'Esta sucursal ha sido suspendida por el administrador. Contacta a soporte para más información.',
       })
     })
 
@@ -301,7 +301,7 @@ describe('TPV Auth Service - Venue-Specific PIN', () => {
 
       // Act & Assert
       await expect(staffSignIn('venue-1', '1234', 'SERIAL-001')).rejects.toMatchObject({
-        message: 'Este establecimiento ha sido cerrado permanentemente.',
+        message: 'Esta sucursal ha sido cerrada permanentemente.',
       })
     })
 

@@ -11,6 +11,7 @@ import {
 } from '@/services/billing/problemasDeLaOfertaV2'
 import { planOfferDefinitionV2, type CualquierDefinicion, type PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
+import { entradaDesdeDefinicion, problemasDeLaOferta } from '@/services/billing/planOffer'
 import {
   conCampo,
   conFunciones,
@@ -78,6 +79,63 @@ describe('problemasDeLaOfertaV2', () => {
     expect(problemas(entrada)).toContainEqual({ path, message: expect.stringMatching(mensaje) })
   })
 
+  // Coherencia B1 r1 #1: en B1 ningún plan nuevo pide tarjeta para la prueba (spec, «En 3a ningún plan nuevo pide tarjeta para la
+  // prueba»): ni el alta ni «Tu plan» lo entregan. Pro y Premium clásicos sí la piden (su alta clásica con Stripe), como hoy.
+  describe('coherencia #1: prueba con tarjeta sólo en Pro y Premium', () => {
+    const conTarjeta = (id: string, dias: number) => {
+      const e = entradaV2Valida()
+      Object.assign(e.planes.find(p => p.id === id)!, { requiresCard: true, trialDays: dias })
+      return e
+    }
+    it('un plan nuevo con tarjeta y días de prueba se rechaza en su campo, con qué hacer', () => {
+      expect(problemas(conTarjeta('BASICO_2', 30))).toContainEqual({
+        path: 'planes.BASICO_2.trialDays',
+        message:
+          'Por ahora un plan nuevo no pide tarjeta para su prueba: quita la tarjeta (prueba de 1 a 90 días) o deja 0 días (se paga desde el primer día).',
+      })
+    })
+    it('un plan nuevo con tarjeta y 0 días (paga hoy) sigue valiendo', () => {
+      expect(problemas(conTarjeta('BASICO_2', 0))).toEqual([])
+    })
+    it('Pro y Premium con tarjeta y 30 días siguen valiendo, como hoy', () => {
+      expect(problemas(conTarjeta('PRO', 30))).toEqual([])
+      expect(problemas(conTarjeta('PREMIUM', 30))).toEqual([])
+    })
+    it('la oferta v1 no cambia: Pro y Premium con tarjeta y 30 días se publican como hoy', () => {
+      expect(problemasDeLaOferta(entradaDesdeDefinicion(definicionDePrueba()))).toEqual([])
+    })
+  })
+
+  // Codex SA1 r1 #9: el tope cabe en la columna entera de la base (y es el mismo de la pantalla del SUPERADMIN). Es de la forma, que se
+  // revisa antes que las reglas (`planOfferPreview.ts`).
+  it('la forma rechaza más de 9,999 usuarios; 9,999 y «sin límite» pasan', () => {
+    const forma = (usuarios: number | null) => planOfferInputV2.safeParse(conCampo('BASICO_2', 'usuarios', usuarios))
+    const r = forma(10_000)
+    expect(r.success).toBe(false)
+    expect(r.error?.issues[0].message).toMatch(/9,999/)
+    expect(forma(9999).success).toBe(true)
+    expect(forma(null).success).toBe(true)
+  })
+
+  // Codex D1 código r1 #4: la escalera que lee el DASHBOARD (`planLadder`, los planes a la venta y el del negocio) tiene tope.
+  it('a la venta van hasta 20 planes: el 21.º se señala en su estado', () => {
+    const base = entradaV2Valida()
+    const extra = Array.from({ length: 17 }, (_, i) => ({
+      ...base.planes.find(p => p.id === 'BASICO_2')!,
+      id: `EXTRA_${i}`,
+      displayName: `Extra ${i}`,
+      rango: 10 + i,
+    }))
+    const premium = base.planes.find(p => p.id === 'PREMIUM')!
+    const veinte = { ...base, planes: [...base.planes.filter(p => p.id !== 'PREMIUM'), ...extra.slice(0, 16), { ...premium, rango: 100 }] }
+    expect(problemas(veinte, new Set([...ids, ...extra.map(p => p.id)])).filter(p => /hasta 20/.test(p.message))).toEqual([])
+    const veintiuno = { ...veinte, planes: [...veinte.planes.slice(0, -1), extra[16], { ...premium, rango: 100 }] }
+    expect(problemas(veintiuno, new Set([...ids, ...extra.map(p => p.id)]))).toContainEqual({
+      path: 'planes.PREMIUM.estado',
+      message: expect.stringMatching(/hasta 20 planes/),
+    })
+  })
+
   it('un id repetido se señala en su campo', () => {
     const e = entradaV2Valida()
     e.planes.push({ ...e.planes[1], rango: 9 })
@@ -121,6 +179,19 @@ describe('problemasDeLaOfertaV2', () => {
     expect(planOfferDefinitionV2.safeParse(guardada).success).toBe(false)
     guardada.planes[1].id = 'NONE_2'
     expect(planOfferDefinitionV2.safeParse(guardada).success).toBe(true)
+  })
+
+  // Ola r7 (F, coherencia r5 #9): `SUELTO` es la opción «funciones sueltas» de la lista de precios y de su correo.
+  it('ola r7 (F): el id SUELTO está reservado, en el editor y en el esquema guardado; SUELTO_2 sí se acepta', () => {
+    const desdeV1 = (entrada: PlanOfferInputV2) => problemas(entrada, new Set(['FREE', 'PRO', 'PREMIUM']), definicionDePrueba())
+    expect(desdeV1(conId('BASICO_2', 'SUELTO'))).toContainEqual({
+      path: 'planes.SUELTO.id',
+      message: 'El id SUELTO está reservado (quiere decir «funciones sueltas»): elige otro.',
+    })
+    expect(desdeV1(conId('BASICO_2', 'SUELTO_2'))).toEqual([])
+    const guardada = definicionV2DePrueba()
+    guardada.planes[1].id = 'SUELTO'
+    expect(planOfferDefinitionV2.safeParse(guardada).success).toBe(false)
   })
 
   it('lo que sí se puede: usuarios que suben a sin límite, Pro oculto y un precio nuevo', () => {

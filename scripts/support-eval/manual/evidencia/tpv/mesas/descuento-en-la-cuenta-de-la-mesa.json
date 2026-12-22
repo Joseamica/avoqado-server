@@ -1,19 +1,19 @@
 {
   "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "f8d33b15dde30aa7cbe6c0728dd5f7e5cdf2127e",
-  "version": "2.23.0",
+  "sourceRef": "744f19298bfe21ef345db77a6e1aa4a40ba0558e",
+  "version": "2.24.1",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 372,
+      "linea": 442,
       "cita": "title = \"Cobrar · ${session.label}\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 446,
+      "linea": 518,
       "cita": "text = \"+ Agregar descuento\","
     },
     {
@@ -25,8 +25,8 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 377,
-      "cita": "\"Restante ${moneyDisplay(state.remaining)}\""
+      "linea": 448,
+      "cita": "else -> \"Restante ${moneyDisplay(state.remaining)}\""
     },
     {
       "paso": 3,
@@ -37,7 +37,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 814,
+      "linea": 820,
       "cita": "bloqueadaPor = it.missingPermission?.let { p -> textoDePermiso(p, \"Lo aplica alguien con otro permiso\") },"
     },
     {
@@ -55,14 +55,20 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 697,
-      "cita": "contentDescription = \"Quitar $label\","
+      "linea": 712,
+      "cita": "}) { Text(\"Quitar\") }"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 282,
-      "cita": "onPayCash = { viewModel.payCash(chargeableAmount, restanteDeLaPantalla = restanteDelBoton) },"
+      "linea": 326,
+      "cita": "onPayCash = { viewModel.payCash(chargeableAmount, restanteDeLaPantalla = restanteDelBoton, cuentaDeLaPantalla = pantalla.check) },"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
+      "linea": 651,
+      "cita": "PreguntaDeQuitar(\"¿Quitar el descuento?\", \"${it.name.ifBlank { \"Descuento\" }} · ${moneyDisplay(importe)}\")"
     }
   ],
   "permisos": [
@@ -91,44 +97,44 @@
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 603
+      "linea": 604
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "Quitar descuento siempre online",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 140
+      "linea": 168
     },
     {
       "afirmacion": "Lista sin cargar: «Sin conexión: la lista de descuentos necesita internet.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutViewModel.kt",
-      "linea": 1291
+      "linea": 1749
     },
     {
       "afirmacion": "Descuento de toda la cuenta sin red: «Sin conexión — descuento guardado; se sincronizará solo»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutViewModel.kt",
-      "linea": 1325
+      "linea": 1783
     },
     {
       "afirmacion": "Descuento de producto o categoría sin red: aviso «Sin conexión: no pudimos confirmar el descuento…» hasta «Entendido»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 1707
+      "linea": 1713
     },
     {
       "afirmacion": "El aviso se queda abajo de la cuenta con su botón «Entendido»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 979
+      "linea": 1255
     },
     {
       "afirmacion": "La mesa no se cobra: «Falta confirmar el último cambio de esta cuenta…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutViewModel.kt",
-      "linea": 1553
+      "linea": 2011
     },
     {
       "afirmacion": "La mesa no se cobra: «Esta mesa tiene cambios sin sincronizar…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/SaldoDeMesaSinRed.kt",
-      "linea": 18
+      "linea": 27
     },
     {
       "afirmacion": "Motivo en «Acciones rechazadas»: «El descuento no estaba en la cuenta cuando la terminal intentó sincronizarlo…»",
@@ -145,7 +151,7 @@
     {
       "ruta": "Autorización de gerente",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/model/AvailableDiscount.kt",
-      "linea": 32
+      "linea": 33
     },
     {
       "ruta": "Cortesía sin permiso de cortesías (en gris)",
@@ -160,7 +166,12 @@
     {
       "ruta": "Descuento que no rebaja nada: no se aplica ni gasta un uso (hz:518a5782:D5)",
       "archivo": "avoqado-server/src/services/dashboard/discountEngine.service.ts",
-      "linea": 1230
+      "linea": 1435
+    },
+    {
+      "ruta": "Fijo o cortesía automáticos de toda la cuenta: a lo más lo que les queda a los demás productos, sin el combo (hz:6bbbf4a8:D2)",
+      "archivo": "avoqado-server/src/services/dashboard/discountEngine.service.ts",
+      "linea": 1094
     }
   ],
   "aparato": {

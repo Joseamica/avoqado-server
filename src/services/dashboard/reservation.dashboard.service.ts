@@ -3,9 +3,12 @@ import { vencerLigasAlCancelar } from '@/services/reservation/vencerLigasAlCance
 import { avisarClaseCancelada } from '@/services/reservation/avisosDeClase'
 import { buscarCitaIgual, MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION } from '@/services/reservation/citaIgual'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
+import { ALIVE_ORDER_EXCLUDED_STATUSES, cuentaUnidaDeLaLlegada } from '@/services/reservation/createOrderFromReservation'
 import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA } from '@/services/reservation/choqueDeEspecialista'
 import { Prisma, ReservationStatus, ReservationChannel, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
+import { exigirClienteVivo } from '@/services/customers/clienteVivo'
+import { fichaVigenteEnTx } from '@/services/customer/fichaVigente'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { logAction } from './activity-log.service'
@@ -65,6 +68,7 @@ import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es as esLocale } from 'date-fns/locale'
 import { type Audiencia, errorIlimitado } from '@/services/credits/ilimitado'
+import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { phonesMatch } from '@/utils/phone'
 
 export { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
@@ -408,14 +412,18 @@ export async function createReservation(
 
   const reservation = await withSerializableRetry(
     async tx => {
+      // hz:95925cb6:D13 (Codex r7 #1): si la ficha se juntó con otra, la cita se revisa y se guarda en la que quedó (aprobación,
+      // cita repetida). Se resuelve aquí, dentro de la transacción que aparta el lugar.
+      const customerId = data.customerId ? (await fichaVigenteEnTx(tx, venueId, data.customerId)).id : data.customerId
       // 🔴 Fase 1 — el gate va PRIMERO, dentro de la MISMA transacción serializable que va a
       // apartar el lugar. Fuera de ella no sirve: "leo APPROVED → la dueña rechaza → inserto"
       // commitea igual, porque Postgres puede serializarlo como "la reserva ocurrió antes del
       // rechazo". Sólo se gatean los orígenes de cliente; el staff (DASHBOARD/MCP) decide por
       // su cuenta y el Live Demo se exceptúa explícitamente.
       if ((context.writeOrigin === 'PUBLIC' || context.writeOrigin === 'CONSUMER') && !context.skipCustomerApprovalGate) {
-        await assertCustomerCanCreateReservation(tx, { customerId: data.customerId, venueId })
+        await assertCustomerCanCreateReservation(tx, { customerId, venueId })
       }
+      if (customerId) await exigirClienteVivo(tx, venueId, customerId)
 
       const persistedSettings = await getReservationSettings(venueId, tx)
       const settings: ReservationConfig =
@@ -459,7 +467,7 @@ export async function createReservation(
         const existing = await buscarCitaIgual(tx, venueId, {
           startsAt: data.startsAt,
           productIds: bookedProductIds,
-          customerId: data.customerId,
+          customerId,
           guestPhone: data.guestPhone,
         })
         if (existing) throw new ConflictError(MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION, { existing })
@@ -805,7 +813,7 @@ export async function createReservation(
           endsAt: finalEndsAt,
           blockedEndsAt,
           duration: finalDuration,
-          customerId: data.customerId,
+          customerId,
           guestName: data.guestName,
           guestPhone: data.guestPhone,
           guestEmail: data.guestEmail,
@@ -1022,7 +1030,7 @@ export async function getReservations(venueId: string, filters: ReservationFilte
     prisma.reservation.findMany({
       where,
       include: RESERVATION_INCLUDE,
-      orderBy: { startsAt: 'asc' },
+      orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
       skip,
       take: pageSize,
     }),
@@ -1782,6 +1790,29 @@ export async function updateReservation(
       throw new BadRequestError(`No se puede cambiar: ${laCitaEsta(reservation.status)}.`)
     }
 
+    // hz:62375354:D3: su cuenta ya nació (venta del POS ligada, o una llegada que se deshizo) y la llegada la reutiliza tal cual: con otras
+    // personas o servicio se cobraba lo de antes sin avisar. No se recalcula sola (puede traer más cosas, descuentos o pagos). Cuenta como
+    // la base (`Order_reservationId_alive_or_merged_key`): viva, o unida a otra aunque esa ya se haya cancelado, porque ya no nace otra.
+    // Va primero: los frenos de abajo mandan a cancelar la reserva y dejarían su cuenta suelta (Codex r1 y r2).
+    if (
+      (data.partySize !== undefined && data.partySize !== reservation.partySize) ||
+      (data.productId !== undefined && data.productId !== reservation.productId)
+    ) {
+      const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId, venueId })
+      const cuenta = unida
+        ? unida.destino
+        : await tx.order.findFirst({
+            where: { reservationId, venueId, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
+            select: { orderNumber: true },
+          })
+      if (unida || cuenta) {
+        throw new BadRequestError(
+          `Esta reserva ya tiene su cuenta${cuenta ? ` ${cuenta.orderNumber}` : ''}, que no cambiaría sola: ya no se le pueden cambiar las personas ni el servicio. Para sumar a alguien, agenda otra reserva.`,
+          'RESERVATION_HAS_ORDER_EDIT_LOCKED',
+        )
+      }
+    }
+
     // hz:ea4f509b:D2: una reserva de CLASE no cambia de hora sola: se mueve a otra clase (rescheduleClassReservation). Aquí la hora
     // cambiaba y la reserva seguía en la clase vieja (en su lista y con sus lugares). Vale para el panel, el POS y el MCP.
     const cambiaLaHora =
@@ -1858,6 +1889,7 @@ export async function updateReservation(
             personas: newPartySize,
             excludeReservationId: reservationId,
             audiencia,
+            purchaseId: pase.purchaseId,
           })
         }
       }
@@ -2171,6 +2203,10 @@ export async function updateReservation(
       },
       include: RESERVATION_INCLUDE,
     })
+    // hz:79185340:D6: la cita que cambia de hora mueve la vigencia de los paquetes que cuentan desde la primera clase.
+    if (newStartsAt.getTime() !== reservation.startsAt.getTime()) {
+      await recalcularVigenciaDeReservas(tx, { id: reservationId, venueId })
+    }
 
     // ---- Google Calendar push outbox (Phase 2) ----
     // Re-resolve targets against the NEW state. If `assignedStaffId` changed,
@@ -2576,6 +2612,7 @@ async function rescheduleAppointmentWithHold(args: {
           personas: reservation.partySize,
           excludeReservationId: reservation.id,
           audiencia: audienciaDelIlimitado(writeOrigin),
+          purchaseId: pase.purchaseId,
         })
       }
     }
@@ -2590,6 +2627,8 @@ async function rescheduleAppointmentWithHold(args: {
       },
       include: RESERVATION_INCLUDE,
     })
+    // hz:79185340:D6: como en `updateReservation`, la vigencia desde la primera clase sigue a la cita.
+    await recalcularVigenciaDeReservas(tx, { id: reservation.id, venueId })
 
     let pushRowIds: string[] = []
     const targets = await resolveReservationPushTargets(tx, {
@@ -2854,6 +2893,8 @@ export async function rescheduleClassReservation(args: {
       await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
       const reservation = await tx.reservation.findFirst({ where: { id: reservationId, venueId } })
       if (!reservation) throw new NotFoundError('Reservacion no encontrada')
+      // hz:575c6f3a:D1 (Codex código r3 #2): mover una reserva vieja de una ficha eliminada no le crea una reserva nueva.
+      if (reservation.customerId) await exigirClienteVivo(tx, venueId, reservation.customerId)
       if (!reservation.classSessionId) {
         throw new BadRequestError('Solo puedes cambiar de clase una reserva de clase')
       }
@@ -2985,6 +3026,7 @@ export async function rescheduleClassReservation(args: {
             personas: reservation.partySize,
             excludeReservationId: reservationId,
             audiencia,
+            purchaseId: pase.purchaseId,
           })
         }
       }
@@ -3032,24 +3074,7 @@ export async function rescheduleClassReservation(args: {
         throw new BadRequestError('La reservacion ya fue modificada por otro proceso. Recarga e intenta de nuevo.')
       }
 
-      // 2) Su clase del paquete regresa completa, como cuando el negocio cancela la clase: cambiar no es cancelar tarde.
-      const canjes = await tx.creditTransaction.findMany({
-        where: { venueId, reservationId, type: 'REDEEM' },
-        select: { creditItemBalanceId: true, customerId: true, quantity: true },
-        take: 50, // una reserva tiene pocos canjes; el tope sólo cuida la consulta
-      })
-      await creditPackService.refundCreditsForReservation(
-        {
-          venueId,
-          reservationId,
-          startsAt: reservation.startsAt,
-          policy: { creditRefundMode: 'ALWAYS', creditFreeRefundHoursBefore: 0, creditLateRefundPercent: 100 },
-          reasonPrefix: 'Class change',
-        },
-        tx,
-      )
-
-      // 3) La nueva: misma clienta, mismas personas, la clase elegida y el depósito de la vieja.
+      // 2) La nueva: misma clienta, mismas personas, la clase elegida y el depósito de la vieja.
       // La llave es de UN cambio: si ya la trae otra reserva (pantalla con un error), no es este cambio; se dice en vez de un 500.
       if (
         args.llaveDelCambio &&
@@ -3098,6 +3123,26 @@ export async function rescheduleClassReservation(args: {
           statusLog: appendStatusLog(null, reservation.status, rescheduledBy, `Cambio desde ${reservation.confirmationCode}`) as any,
         },
       })
+      // hz:79185340:D6: la nueva y la liga de la vieja van ANTES de devolver: así la devolución y el canje de abajo ya saben si la clase
+      // vieja había empezado (entonces sigue contando como uso y la vigencia no se mueve; un paquete vencido se rechaza, no se estrena).
+      await tx.reservation.update({ where: { id: reservationId }, data: { changedToReservationId: creada.id } })
+
+      // 3) Su clase del paquete regresa completa, como cuando el negocio cancela la clase: cambiar no es cancelar tarde.
+      const canjes = await tx.creditTransaction.findMany({
+        where: { venueId, reservationId, type: 'REDEEM' },
+        select: { creditItemBalanceId: true, customerId: true, quantity: true },
+        take: 50, // una reserva tiene pocos canjes; el tope sólo cuida la consulta
+      })
+      await creditPackService.refundCreditsForReservation(
+        {
+          venueId,
+          reservationId,
+          startsAt: reservation.startsAt,
+          policy: { creditRefundMode: 'ALWAYS', creditFreeRefundHoursBefore: 0, creditLateRefundPercent: 100 },
+          reasonPrefix: 'Class change',
+        },
+        tx,
+      )
 
       // 4) Lo que regresó se vuelve a canjear en la nueva, saldo por saldo (Ilimitado incluido, con sus reglas). Un paquete normal
       // vencido después de reservar sí pasa: la clase ya estaba pagada (hz:ea4f509b:D11). Si ya no se puede (reembolsado, Ilimitado
@@ -3131,8 +3176,7 @@ export async function rescheduleClassReservation(args: {
         })
       }
 
-      // 5) La marca del cambio: la vieja apunta a la nueva. Los extras que pidió al reservar van con ella, como el depósito.
-      await tx.reservation.update({ where: { id: reservationId }, data: { changedToReservationId: creada.id } })
+      // 5) Los extras que pidió al reservar van con la nueva, como el depósito (la vieja ya apunta a ella, paso 2).
       await tx.reservationModifier.updateMany({ where: { reservationId }, data: { reservationId: creada.id } })
       // Su cuenta también (Codex r3 #1): si recepción marcó la llegada y la deshizo, la cuenta que abrió sigue siendo de esta reserva;
       // al llegar a la nueva clase se usa ésa y no se abre otra.

@@ -6,7 +6,7 @@ category: personal
 task: iniciar-sesion
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: 7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5
+sourceRef: 2b282aff93cea2b2bacdebbf35b232395d3823c8
 keywords:
   - iniciar sesión
   - entrar al POS
@@ -15,6 +15,7 @@ keywords:
   - me registré con Google en el panel y el POS me pide contraseña
   - no me deja entrar
   - olvidé mi contraseña
+  - no se pudo guardar tu sesión
 ---
 
 ## Antes de empezar
@@ -39,6 +40,7 @@ En Windows no hay huella ni rostro. Si pasan 3 minutos sin respuesta sale «No r
 - «Esta cuenta está ligada a otra cuenta de Google.»: ese correo ya entra con otra cuenta de Google. Escoge la correcta.
 - «Esta cuenta todavía no está ligada a Google. Entra con tu correo y contraseña.»: la cuenta se creó con contraseña y su correo no es de Gmail ni de Google Workspace. Entra con correo y contraseña.
 - «Las reglas de Edge en esta computadora no dejan entrar con Google sin guardar la sesión. Entra con tu correo y contraseña.»: la computadora es administrada por una empresa y sus reglas de Edge no permiten la ventana de invitado. Entra con correo y contraseña.
+- «No se pudo guardar tu sesión. Vuelve a intentarlo. Si sigue igual, avisa a tu encargado: puede faltar espacio en este aparato.»: la computadora no pudo guardar tu entrada y por eso nadie quedó adentro. Da clic en *Entendido* en el aviso «No se pudo guardar», libera espacio en el disco y vuelve a dar clic en *Iniciar sesión*. Es lo mismo si al usar *Cambiar usuario* regresas a la portada con ese aviso. Si con espacio libre sigue igual, avisa a soporte.
 - Si te registraste con Google en el panel y el POS te pide contraseña, toca *Continuar con Google* con esa misma cuenta de Google.
 
 ## Sin internet

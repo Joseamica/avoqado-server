@@ -129,4 +129,10 @@ describe('redactUrlSecrets', () => {
     expect(redactUrlSecrets(ruta)).toBe(ruta)
     expect(redactUrlSecrets('/api/v1/public/gift-cards')).toBe('/api/v1/public/gift-cards')
   })
+
+  it('🔴 el código de la invitación al pedir la liga de Google no llega al log (hz:77148fd2:D2)', () => {
+    expect(redactUrlSecrets('/api/v1/dashboard/auth/google/url?invitationToken=ckinvitaciona0000000000000')).toBe(
+      '/api/v1/dashboard/auth/google/url?invitationToken=%5Bredactado%5D',
+    )
+  })
 })

@@ -133,9 +133,7 @@ export async function getShifts(
           },
         },
       },
-      orderBy: {
-        startTime: 'desc',
-      },
+      orderBy: [{ startTime: 'desc' }, { id: 'desc' }],
       skip,
       take: pageSize,
     }),
@@ -202,9 +200,7 @@ export async function getShifts(
 // ambigua: elegir la más nueva firmaría dinero contra un libro arbitrario.
 type ShiftCashDrawerWindowStage = 'ANCHOR' | 'OVERLAP'
 type ShiftCashDrawerLegacySelection =
-  | { kind: 'NONE' }
-  | { kind: 'ONE'; id: string }
-  | { kind: 'AMBIGUOUS'; stage: ShiftCashDrawerWindowStage }
+  { kind: 'NONE' } | { kind: 'ONE'; id: string } | { kind: 'AMBIGUOUS'; stage: ShiftCashDrawerWindowStage }
 
 class AmbiguousShiftCashDrawerError extends Error {
   readonly code = 'AMBIGUOUS_SHIFT_CASH_DRAWER'
@@ -375,6 +371,8 @@ const ORDEN_DEL_DETALLE = {
       // is charged as a whole kilo.
       weightQuantity: true,
       modifiers: { select: { price: true, quantity: true } },
+      // Con `total`, lineRevenue sabe si el extra se guardó por pieza o por renglón (hz:e1c9f36f:D2).
+      originSystem: true,
       // Cierre r1 (R3): la marca de cuenta de tarjetas; no es una orden de venta del turno.
       giftCardId: true,
       product: { select: { id: true, name: true } },
@@ -966,7 +964,7 @@ export async function deleteShift(venueId: string, shiftId: string, performedBy?
     // P1.4 de la auditoría de Codex (3-sep-2026).
     if (existingShift.status === 'CLOSING') {
       logger.warn('Cannot delete a shift that is being closed', { venueId, shiftId })
-      throw new BadRequestError('No se puede borrar un turno que se está cerrando. Espera a que el cierre termine.')
+      throw new BadRequestError('No se puede borrar un corte de caja que se está cerrando. Espera a que el cierre termine.')
     }
 
     // Check if shift is still open using time-based logic
@@ -991,7 +989,7 @@ export async function deleteShift(venueId: string, shiftId: string, performedBy?
     })
     if (borrados.count === 0) {
       logger.warn('Cannot delete a shift whose cash drawer is still open', { venueId, shiftId })
-      throw new BadRequestError('No se puede borrar un turno cuya caja sigue abierta. Cierra la caja primero.')
+      throw new BadRequestError('No se puede borrar un corte de caja cuya caja sigue abierta. Cierra la caja primero.')
     }
 
     logger.info('Shift deleted successfully', { venueId, shiftId })
@@ -1066,9 +1064,9 @@ export interface UpdateShiftData {
 
 /** Los tres campos de arriba, con el porqué que se le devuelve a quien los mande. */
 const CAMPOS_DE_CICLO_DE_VIDA: ReadonlyArray<[string, string]> = [
-  ['status', 'No se puede cambiar el estado del turno desde aquí: ciérralo o ábrelo desde la caja'],
-  ['endTime', 'No se puede cambiar la hora de cierre del turno desde aquí'],
-  ['startTime', 'No se puede cambiar la hora de apertura del turno desde aquí'],
+  ['status', 'No se puede cambiar el estado de la caja desde aquí: ábrela o ciérrala desde el POS o la terminal'],
+  ['endTime', 'No se puede cambiar la hora de cierre de la caja desde aquí'],
+  ['startTime', 'No se puede cambiar la hora de apertura de la caja desde aquí'],
 ]
 
 /**
@@ -1124,7 +1122,7 @@ const METHOD_LABEL: Record<string, string> = {
   CASH: 'Efectivo',
   CREDIT_CARD: 'Tarjeta de crédito',
   DEBIT_CARD: 'Tarjeta de débito',
-  DIGITAL_WALLET: 'Monedero digital',
+  DIGITAL_WALLET: 'Cartera digital',
   BANK_TRANSFER: 'Transferencia',
   CRYPTOCURRENCY: 'Cripto',
   OTHER: 'Otro',
@@ -1492,7 +1490,7 @@ export async function updateShift(
   // dinero o auditar; moverlo ampliaría la membresía del reporte mientras el cierre ya calculó su
   // snapshot con el instante anterior.
   if (existingShift.status === 'CLOSING') {
-    throw new ConflictError('El cierre de turno ya está en proceso. Intenta de nuevo en unos momentos.', 'SHIFT_CLOSE_IN_PROGRESS')
+    throw new ConflictError('El cierre de caja ya está en proceso. Intenta de nuevo en unos momentos.', 'SHIFT_CLOSE_IN_PROGRESS')
   }
 
   // 🔴 El conteo de un corte con caja ligada ya no se cambia por aquí: «Corregir conteo» mueve turno y caja juntos, con
@@ -1685,7 +1683,10 @@ export async function updateShift(
     })
 
     if (wonUpdate.count !== 1) {
-      throw new ConflictError('El turno cambió mientras se estaba editando. Actualiza e intenta de nuevo.', 'SHIFT_CONCURRENT_UPDATE')
+      throw new ConflictError(
+        'El corte de caja cambió mientras se estaba editando. Actualiza e intenta de nuevo.',
+        'SHIFT_CONCURRENT_UPDATE',
+      )
     }
 
     // `updateMany` es necesario para el CAS y no hidrata relaciones. Se relee únicamente DESPUÉS
@@ -1714,7 +1715,10 @@ export async function updateShift(
     })
 
     if (!saved) {
-      throw new ConflictError('El turno cambió mientras se estaba editando. Actualiza e intenta de nuevo.', 'SHIFT_CONCURRENT_UPDATE')
+      throw new ConflictError(
+        'El corte de caja cambió mientras se estaba editando. Actualiza e intenta de nuevo.',
+        'SHIFT_CONCURRENT_UPDATE',
+      )
     }
     return saved
   })

@@ -141,8 +141,8 @@ const SELECT_ORDEN = {
   source: true,
   externalId: true,
   tableId: true,
-  // ⭐ B6 M4 (cierre): `giftCardId` para rechazar una cuenta de tarjetas en los dos lados.
-  items: { select: { areaTicketLineId: true, releasedAreaTicketLineId: true, giftCardId: true } },
+  // ⭐ B6 M4 (cierre): `giftCardId` para rechazar una cuenta de tarjetas en los dos lados; `creditPackId`, una con paquete (D18).
+  items: { select: { areaTicketLineId: true, releasedAreaTicketLineId: true, giftCardId: true, creditPackId: true } },
   // S9 (Codex r2 P3): una cuenta con pedido en línea la reabre el cierre, no el script (`aplicarReasignacion`).
   onlineOrder: { select: { id: true } },
   payments: {
@@ -169,7 +169,7 @@ type OrdenCruda = {
   source: string
   externalId: string | null
   tableId: string | null
-  items: Array<{ areaTicketLineId: string | null; giftCardId: string | null }>
+  items: Array<{ areaTicketLineId: string | null; giftCardId: string | null; creditPackId: string | null }>
   onlineOrder: { id: string } | null
   payments: Array<{
     id: string
@@ -313,9 +313,6 @@ async function main(): Promise<void> {
   const { releaseTableIfSettled } = await import('../src/services/tpv/table.tpv.service')
   // Dinámico como los demás: `serializableRetry` carga `prismaClient`, que arma su URL al cargarse, ANTES de `elegirBase()`.
   const { withDeadlockRetry } = await import('../src/utils/serializableRetry')
-  const { fijarModoDesdeLaBase } = await import('../src/services/inventory/cargaDelEncendido')
-  // «Lotes con importe» (T11b, R32): este proceso no es el servidor; fija el modo con la base ANTES de tocar inventario (nunca carga; también en simulación).
-  await fijarModoDesdeLaBase(prisma)
 
   try {
     const cargados: Cargado[] = []

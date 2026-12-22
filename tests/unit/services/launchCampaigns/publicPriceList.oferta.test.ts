@@ -10,6 +10,12 @@
  * La base es `prismaMock`; el tablero de «Precios» se simula en su borde.
  */
 jest.mock('@/services/launchCampaigns/hybridListPrice.service', () => ({ listPriceBoard: jest.fn() }))
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
 import { prismaMock } from '../../../__helpers__/setup'
 import { listPriceBoard } from '@/services/launchCampaigns/hybridListPrice.service'
 import {
@@ -232,5 +238,58 @@ describe('B2 Task 10 · la lista de precios lee una sola foto de la versión', (
     const selection = priceSelection(list, PRO, 3)
     expect(selection.options.map(o => o.kind)).toEqual(['SUELTO', 'PREMIUM'])
     expect(selection.best).toEqual({ kind: 'SUELTO', totalCents: 139400, extras: [] })
+  })
+})
+
+describe('(ola r6, J) con planes libres, la mejor opción cuenta también los planes de la v2 en venta', () => {
+  afterEach(() => {
+    mockListos = false
+  })
+  /** La v2 de prueba (Gratis, Básico $499 + IVA con Lealtad y Reservas, Pro, Premium) con las listas de sus tres planes de pago. */
+  function vigenteConBasico(cambiar: (d: ReturnType<typeof definicionV2DePrueba>) => void = () => {}) {
+    const d = definicionV2DePrueba()
+    cambiar(d)
+    const ids = { PRO: 'pub_pro_v4', PREMIUM: 'pub_premium_v4', BASICO_2: 'pub_basico_v4' }
+    Object.assign(publicaciones, { pub_pro_v4: PRO, pub_premium_v4: PREMIUM, pub_basico_v4: ['LOYALTY_PROGRAM', 'RESERVATIONS'] })
+    pointer.mockResolvedValue(punteroA('ver_v4', 4, d))
+    version.mockImplementation(async ({ where }: any) => (where.id === 'ver_v4' ? { hybridPublicationIds: ids } : null))
+  }
+
+  it('prendido y con la v2: Básico, más barato que las sueltas, es la mejor opción; la lista de Pro y Premium no cambia', async () => {
+    mockListos = true
+    vigenteConBasico()
+    const list = await getPublicPriceList()
+    expect(list.plans.map(p => p.tier)).toEqual(['PRO', 'PREMIUM'])
+    expect(list.planesLibres).toHaveLength(1)
+    expect(list.planesLibres![0]).toMatchObject({ id: 'BASICO_2', name: 'Básico', price: 578.84 })
+    expect([...list.planesLibres![0].includes].sort()).toEqual(['LOYALTY_PROGRAM', 'RESERVATIONS'])
+    // Sueltas $798.00 (Lealtad $349 + Reservas $449) contra Básico $578.84: gana Básico.
+    const s = priceSelection(list, ['LOYALTY_PROGRAM', 'RESERVATIONS'], 4)
+    expect(s.best).toEqual({ kind: 'BASICO_2', totalCents: 57884, extras: [] })
+    expect(s.savingsCents).toBe(79800 - 57884)
+    expect(s.planNames).toMatchObject({ BASICO_2: 'Básico', PRO: 'Pro', PREMIUM: 'Premium' })
+    // Lo que Básico no trae se suma suelto.
+    expect(priceSelection(list, ['LOYALTY_PROGRAM', 'RESERVATIONS', 'ADVANCED_REPORTS'], 4).options).toContainEqual({
+      kind: 'BASICO_2',
+      totalCents: 57884 + 9900,
+      extras: ['ADVANCED_REPORTS'],
+    })
+  })
+
+  it('prendido y con la v2: un plan fuera de venta no cuenta (ni Gratis, que no tiene precio)', async () => {
+    mockListos = true
+    vigenteConBasico(d => {
+      d.planes.find(p => p.id === 'BASICO_2')!.estado = 'OCULTO'
+    })
+    const list = await getPublicPriceList()
+    expect(list).not.toHaveProperty('planesLibres')
+    expect(priceSelection(list, ['LOYALTY_PROGRAM', 'RESERVATIONS'], 4).best.kind).toBe('SUELTO')
+  })
+
+  it('apagado con la v2: lo de develop (Pro y Premium; sin planesLibres)', async () => {
+    vigenteConBasico()
+    const list = await getPublicPriceList()
+    expect(list).not.toHaveProperty('planesLibres')
+    expect(priceSelection(list, ['LOYALTY_PROGRAM', 'RESERVATIONS'], 4).options.map(o => o.kind)).toEqual(['SUELTO', 'PRO', 'PREMIUM'])
   })
 })

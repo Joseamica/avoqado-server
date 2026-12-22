@@ -244,7 +244,7 @@ describe('referralProgram.service', () => {
       const n = await backfillLegacyReferralCodes('venue_1', 'TESTMF')
 
       expect(mockedPrisma.customer.updateMany).toHaveBeenCalledWith({
-        where: { id: 'cust_1', referralCode: null },
+        where: { id: 'cust_1', referralCode: null, active: true },
         data: { referralCode: 'TESTMF-TEST123' },
       })
       expect(mockedPrisma.customer.update).not.toHaveBeenCalled()

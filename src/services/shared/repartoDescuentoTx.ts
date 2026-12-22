@@ -35,6 +35,8 @@ export const RENGLON_PARA_REPARTO_SELECT = {
   taxAmount: true,
   productId: true,
   product: { select: { categoryId: true } },
+  // hz:433063d4:D18: el renglón del paquete no recibe descuento de cuenta (`baseSinPaquete.ts`).
+  creditPackId: true,
 } as const satisfies Prisma.OrderItemSelect
 
 /**
@@ -285,7 +287,7 @@ export async function retirarImpuestoDeRenglones(
   const heredadas = reduccionesQueNoVuelven(orden.contratoDePrecio, filas)
   if (heredadas.length > 0) {
     throw new BadRequestError(
-      'Esta cuenta tiene un descuento que restó IVA con la regla anterior. Quita primero ese descuento (su IVA regresa a la cuenta) y vuelve a quitar el artículo.',
+      'Esta cuenta tiene un descuento que restó IVA con la regla anterior. Quita primero ese descuento (su IVA regresa a la cuenta) y vuelve a quitar el producto.',
       'DESCUENTO_CON_IVA_ANTERIOR',
       { descuentos: heredadas.map(f => ({ id: f.id, name: f.name })) },
     )

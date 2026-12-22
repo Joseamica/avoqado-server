@@ -44,6 +44,9 @@ import logger from '@/config/logger'
 // arrastre lo construiría con la URL del .env (`tests/unit/architecture/grafoDeImports.guard.test.ts`).
 import { isGiftCardTenderKind, tieneRenglonDeTarjeta } from '@/services/giftCards/giftCardPredicados'
 import { isExchangeCreditTenderKind } from '@/services/exchanges/exchangePredicates'
+import { textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
+import { esRenglonDePaquete } from './baseSinPaquete'
+import { isReservationPrepaymentTenderKind } from '@/services/reservation/reservationPrepaymentPredicates'
 import {
   cierreDelCobroSaldaLaCuenta,
   computeOrderBalance,
@@ -102,7 +105,13 @@ export interface OrdenFoto extends OrderAmountsForBalance {
   source: string
   externalId: string | null
   /** `giftCardId` OBLIGATORIO (⭐ B6 M4): una cuenta de tarjetas no da ni recibe cobros reasignados. */
-  items: Array<{ areaTicketLineId: string | null; releasedAreaTicketLineId?: string | null; giftCardId: string | null }>
+  items: Array<{
+    areaTicketLineId: string | null
+    releasedAreaTicketLineId?: string | null
+    giftCardId: string | null
+    /** OBLIGATORIO (hz:433063d4:D18): una cuenta con renglón de paquete no da ni recibe cobros reasignados. */
+    creditPackId: string | null
+  }>
   /** La mesa que se libera al saldar (Tarea 6d, M-1). */
   tableId: string | null
   /**
@@ -162,8 +171,15 @@ export function validarReasignacion(caso: CasoReasignacion, cobro: CobroFoto, or
   if (isExchangeCreditTenderKind(cobro.tenderSystemKind)) {
     motivos.push(`el cobro ${cobro.id} es con crédito de cambio: no se reasigna`)
   }
+  // hz:fa9494ad:D14: el anticipo «Pagado en línea» lo escribe la llegada de SU reserva y se devuelve desde ella; en otra cuenta se perdería.
+  if (isReservationPrepaymentTenderKind(cobro.tenderSystemKind)) {
+    motivos.push(`el cobro ${cobro.id} es el anticipo pagado en línea de una reserva: no se reasigna`)
+  }
   if (tieneRenglonDeTarjeta(origen.items)) motivos.push('el origen es una venta de tarjetas de regalo: su cobro no se reasigna')
   if (tieneRenglonDeTarjeta(destino.items)) motivos.push('el destino es una venta de tarjetas de regalo: no recibe cobros reasignados')
+  // hz:433063d4:D18: las clases y el apartado del paquete salen de lo que conserva SU cuenta; ni sacarle ni meterle un cobro.
+  if ([...origen.items, ...destino.items].some(esRenglonDePaquete))
+    motivos.push(`PACK_PAYMENT_LOCKED: ${textoDePaquete('PACK_PAYMENT_LOCKED')}`)
   // Rappi 2b (T7): el dinero de un pedido de Rappi lo reparte el servidor (venta, propina y lo de Rappi); moverlo lo descuadraría.
   if (origen.source === 'RAPPI' || destino.source === 'RAPPI') motivos.push('un pedido de Rappi no da ni recibe cobros reasignados')
 

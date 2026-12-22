@@ -90,12 +90,35 @@ const SUCURSAL: Array<{ staffId: string; venueId: string; role: string; active: 
   { staffId: 'ex-gerente', venueId: VB, role: 'OWNER', active: false }, // fila vieja, apagada, de rol mayor
   { staffId: 'super-1', venueId: 'venue-plataforma', role: 'SUPERADMIN', active: true },
   { staffId: 'dueno-org-cajero', venueId: VA, role: 'CASHIER', active: true }, // dueño de la org con una fila MENOR en la tienda
+  // hz:4f44541a:D5 — el rango cuenta EN la sucursal que se toca
+  { staffId: 'admin-a-gerente-b', venueId: VA, role: 'ADMIN', active: true },
+  { staffId: 'admin-a-gerente-b', venueId: VB, role: 'MANAGER', active: true },
+  { staffId: 'dueno-a-gerente-b', venueId: VA, role: 'OWNER', active: true },
+  { staffId: 'dueno-a-gerente-b', venueId: VB, role: 'MANAGER', active: true },
+  { staffId: 'admin-ab', venueId: VA, role: 'ADMIN', active: true },
+  { staffId: 'admin-ab', venueId: VB, role: 'ADMIN', active: true },
+  { staffId: 'admin-b', venueId: VB, role: 'ADMIN', active: true },
+  { staffId: 'admin-a-exgerente-b', venueId: VA, role: 'ADMIN', active: true },
+  { staffId: 'admin-a-exgerente-b', venueId: VB, role: 'MANAGER', active: false }, // se quitó B a sí mismo
+  { staffId: 'admin-org-gerente-b', venueId: VA, role: 'ADMIN', active: true }, // además ADMIN de la org
+  { staffId: 'admin-org-gerente-b', venueId: VB, role: 'MANAGER', active: true },
+  { staffId: 'cajera-b-admin-org', venueId: VB, role: 'CASHIER', active: true }, // además ADMIN de la org
+  { staffId: 'super-token-viejo', venueId: VA, role: 'ADMIN', active: true },
+  { staffId: 'super-token-viejo', venueId: VB, role: 'MANAGER', active: true },
+  { staffId: 'super-token-viejo', venueId: 'venue-plataforma', role: 'SUPERADMIN', active: true }, // ascendido; su token dice ADMIN
 ]
 /** Filas `StaffOrganization` de la org. */
 const ORGANIZACION: Array<{ staffId: string; role: string; isActive: boolean }> = [
   ...['cajero', 'promotor', 'hostess', 'cocina', 'viewer', 'gerente', 'gerente2', 'admin-suc', 'dueno-suc', 'baja', 'ex-gerente'].map(
     staffId => ({ staffId, role: 'MEMBER', isActive: true }),
   ),
+  ...['admin-a-gerente-b', 'dueno-a-gerente-b', 'admin-ab', 'admin-b', 'admin-a-exgerente-b'].map(staffId => ({
+    staffId,
+    role: 'MEMBER',
+    isActive: true,
+  })), // hz:4f44541a:D5
+  { staffId: 'admin-org-gerente-b', role: 'ADMIN', isActive: true },
+  { staffId: 'cajera-b-admin-org', role: 'ADMIN', isActive: true },
   { staffId: 'dueno-org', role: 'OWNER', isActive: true }, // Isaac: dueño de la org, sin fila de sucursal
   { staffId: 'admin-org', role: 'ADMIN', isActive: true },
   { staffId: 'ex-miembro', role: 'MEMBER', isActive: false }, // sacado de la org
@@ -149,6 +172,12 @@ const ROL_DEL_TOKEN: Record<string, string> = {
   'dueno-org-cajero': 'CASHIER',
   'ex-dueno-org': 'OWNER', // el token se emitió cuando todavía lo era
   'dueno-org-baja': 'OWNER',
+  'admin-a-gerente-b': 'ADMIN',
+  'dueno-a-gerente-b': 'OWNER',
+  'admin-ab': 'ADMIN',
+  'admin-a-exgerente-b': 'ADMIN',
+  'admin-org-gerente-b': 'ADMIN',
+  'super-token-viejo': 'ADMIN',
 }
 
 /** `VenueRolePermission` por `venueId:rol` (lo que el negocio personalizó); se cambia por prueba. */
@@ -221,7 +250,7 @@ beforeEach(() => {
     )
   }) as any)
   prismaMock.staffVenue.upsert.mockResolvedValue({ pin: null } as any)
-  prismaMock.staffVenue.update.mockResolvedValue({} as any)
+  prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 1 } as any)
 
   prismaMock.staffOrganization.findFirst.mockImplementation((({ where }: any) => {
     // La org puede venir directa o por el venue (`organization.venues.some.id`, el resolutor de rol, P2-6).
@@ -468,8 +497,71 @@ function cambiarSucursales(actor: string, staffId: string, venueIds: string[]) {
 
 function nadaEscritoEnSucursales() {
   expect(prismaMock.staffVenue.upsert).not.toHaveBeenCalled()
-  expect(prismaMock.staffVenue.update).not.toHaveBeenCalled()
+  expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
 }
+
+describe('PATCH .../team/:staffId/venues — el tope de usuarios del plan (hz:6aeee04e:D1)', () => {
+  const tiendaBLlena = () => {
+    // assertCanAddSeatsBulk lee las sucursales por id: B no exenta, sin plan de pago, 2 de 2.
+    const deFabrica = prismaMock.venue.findMany.getMockImplementation()
+    prismaMock.venue.findMany.mockImplementation(((args: any) =>
+      args?.where?.id?.in
+        ? Promise.resolve([{ id: VB, seatCapExempt: false, organization: { seatCapExempt: false } }])
+        : deFabrica?.(args)) as any)
+    prismaMock.venueFeature.findMany.mockResolvedValue([])
+    prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: VB, _count: { _all: 2 } }] as any)
+    prismaMock.invitation.groupBy.mockResolvedValue([] as any)
+  }
+
+  it('darle a un cajero la tienda B llena → 403 SEAT_CAP_REACHED y no se le da', async () => {
+    tiendaBLlena()
+    const res = await cambiarSucursales('gerente', 'cajero', [VA, VB])
+
+    expect(res.status).toBe(403)
+    expect(res.body.code).toBe('SEAT_CAP_REACHED')
+    expect(prismaMock.staffVenue.upsert).not.toHaveBeenCalled()
+    expect(bitacora('VENUE_ASSIGNED')).toEqual([])
+  })
+
+  it('otra pestaña ya se la dio mientras tanto (con el candado ya está activa): no se cuenta otra vez y no sale el aviso (Codex r1 #4)', async () => {
+    tiendaBLlena()
+    const deFabrica = prismaMock.staffVenue.findMany.getMockImplementation()
+    prismaMock.staffVenue.findMany.mockImplementation(((args: any) =>
+      args?.where?.active === true ? Promise.resolve([{ venueId: VB }]) : deFabrica?.(args)) as any)
+    const res = await cambiarSucursales('gerente', 'cajero', [VA, VB])
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.staffVenue.groupBy).not.toHaveBeenCalled()
+  })
+
+  it('regresión: sólo quitar una tienda no abre transacción ni cuenta el tope (Codex r1 #7)', async () => {
+    tiendaBLlena()
+    const res = await cambiarSucursales('dueno-org', 'cajero', [])
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+  })
+
+  it('un bloqueo mutuo con «Desactivar» (otro orden de fichas) se repite y la tienda se da (Codex r2 #2)', async () => {
+    tiendaBLlena()
+    prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: VB, _count: { _all: 1 } }] as any)
+    prismaMock.$transaction.mockRejectedValueOnce(Object.assign(new Error('deadlock detected'), { code: '40P01' }))
+    const res = await cambiarSucursales('gerente', 'cajero', [VA, VB])
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(2)
+    expect(prismaMock.staffVenue.upsert).toHaveBeenCalled()
+  })
+
+  it('regresión: con lugar en B, se le da', async () => {
+    tiendaBLlena()
+    prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: VB, _count: { _all: 1 } }] as any)
+    const res = await cambiarSucursales('gerente', 'cajero', [VA, VB])
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.staffVenue.upsert).toHaveBeenCalled()
+  })
+})
 
 describe('PATCH .../team/:staffId/venues — el piso', () => {
   it.each(EL_PISO)('🔴 %s no le cambia las sucursales a nadie: 403 y nada escrito', async (_l, userId) => {
@@ -512,9 +604,9 @@ describe('PATCH .../team/:staffId/venues — quién sí, y a quién', () => {
     const res = await cambiarSucursales('dueno-org', 'cajero', [])
 
     expect(res.status).toBe(200)
-    expect(prismaMock.staffVenue.update).toHaveBeenCalledWith({
-      where: { staffId_venueId: { staffId: 'cajero', venueId: VA } },
-      data: { active: false, pin: null },
+    expect(prismaMock.staffVenue.updateMany).toHaveBeenCalledWith({
+      where: { staffId: 'cajero', venueId: VA },
+      data: { active: false, pin: null, deactivatedBySeatCap: false },
     })
     expect(bitacora('VENUE_REMOVED')).toEqual([expect.objectContaining({ staffId: 'dueno-org', venueId: VA, organizationId: ORG })])
   })
@@ -557,11 +649,22 @@ describe('PATCH .../team/:staffId/venues — quién sí, y a quién', () => {
     nadaEscritoEnSucursales()
   })
 
+  it('🔴 si mientras tanto borraron la ficha que se quita, no da 500: lo demás quedó guardado (hz:fcd47470:D2)', async () => {
+    prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 0 } as any)
+    const res = await cambiarSucursales('dueno-org', 'cajero', [VB])
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.staffVenue.upsert).toHaveBeenCalled()
+    expect(bitacora('VENUE_REMOVED')).toEqual([])
+  })
+
   it('a alguien dado de baja sí se le pueden QUITAR tiendas (sigue siendo borrado suave)', async () => {
     const res = await cambiarSucursales('dueno-org', 'baja', [])
 
     expect(res.status).toBe(200)
-    expect(prismaMock.staffVenue.update).toHaveBeenCalledWith(expect.objectContaining({ data: { active: false, pin: null } }))
+    expect(prismaMock.staffVenue.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { active: false, pin: null, deactivatedBySeatCap: false } }),
+    )
     expect(prismaMock.staffVenue.upsert).not.toHaveBeenCalled()
   })
 
@@ -570,6 +673,119 @@ describe('PATCH .../team/:staffId/venues — quién sí, y a quién', () => {
 
     expect(res.status).toBe(404)
     nadaEscritoEnSucursales()
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// hz:4f44541a:D5: el rango se compara EN la sucursal que se agrega o se quita
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Se comparaba sólo el rol de quien actúa en la sucursal de la petición (A): un ADMIN de A que en B es GERENTE le quitaba B a la
+ * ADMIN de B (o le daba B con un rol mayor al suyo de B), lo que el «Equipo» de B ya no le deja hacer (hz:4f44541a:D3). Ahora,
+ * si quien actúa tiene o tuvo ficha en la sucursal que se toca, ahí cuenta esa ficha (también apagada: si no, bastaba quitarse
+ * B uno mismo). Quien nunca tuvo ficha ahí sigue con la regla del panel de toda la org (el supervisor de A le da la tienda B a
+ * un cajero), sin cambio.
+ */
+describe('el rango cuenta en CADA sucursal que se toca, no sólo en la de la petición', () => {
+  function cambiarPorLaOrg(actor: string, staffId: string, venueIds: string[]) {
+    return request(makeApp()).patch(`/dashboard/organizations/${ORG}/team/${staffId}/venues`).set(como(actor)).send({ venueIds })
+  }
+
+  beforeEach(() => {
+    prismaMock.timeEntry.findMany.mockResolvedValue([] as any)
+    prismaMock.shift.findMany.mockResolvedValue([] as any)
+  })
+
+  it('🔴 el caso de la ficha: ADMIN en A y GERENTE en B no le quita B a la ADMIN de B → 403 y nada escrito', async () => {
+    const res = await cambiarSucursales('admin-a-gerente-b', 'admin-b', [])
+
+    expect(res.status).toBe(403)
+    expect(res.body.error).toBe('role_above')
+    nadaEscritoEnSucursales()
+  })
+
+  it('🔴 …ni le da B a una ADMIN de A (en B quedaría arriba de él) → 403 y nada escrito', async () => {
+    const res = await cambiarSucursales('admin-a-gerente-b', 'admin-suc', [VA, VB])
+
+    expect(res.status).toBe(403)
+    expect(res.body.error).toBe('role_above')
+    nadaEscritoEnSucursales()
+  })
+
+  it('🔴 …ni quitándose antes su propia ficha de B (la ficha apagada sigue contando) → 403 y nada escrito', async () => {
+    const res = await cambiarSucursales('admin-a-exgerente-b', 'admin-b', [])
+
+    expect(res.status).toBe(403)
+    expect(res.body.error).toBe('role_above')
+    nadaEscritoEnSucursales()
+  })
+
+  // La puerta de la org la cierra además D4 (hz:4f44541a:D4) a sólo la dueña de la org: aquí basta con que no escriba.
+  it('🔴 por la puerta de la org: DUEÑO de A y GERENTE en B tampoco le quita B a la ADMIN de B → 403 y nada escrito', async () => {
+    const res = await cambiarPorLaOrg('dueno-a-gerente-b', 'admin-b', [])
+
+    expect(res.status).toBe(403)
+    nadaEscritoEnSucursales()
+  })
+
+  it('🔴 ser ADMIN de la org no sube su rango en B: con ficha de GERENTE en B no le quita B a la ADMIN de B → 403', async () => {
+    const res = await cambiarSucursales('admin-org-gerente-b', 'admin-b', [])
+
+    expect(res.status).toBe(403)
+    expect(res.body.error).toBe('role_above')
+    nadaEscritoEnSucursales()
+  })
+
+  it('…ni sube el de la persona en B: el GERENTE de B le quita B a una CAJERA de B que es ADMIN de la org (Codex r1)', async () => {
+    const res = await cambiarSucursales('admin-a-gerente-b', 'cajera-b-admin-org', [])
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.staffVenue.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { staffId: 'cajera-b-admin-org', venueId: VB } }),
+    )
+  })
+
+  it('el superadmin de verdad con token viejo (dice ADMIN) no pasa por la regla de la sucursal (Codex r1)', async () => {
+    const res = await cambiarSucursales('super-token-viejo', 'admin-b', [])
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.staffVenue.updateMany).toHaveBeenCalled()
+  })
+
+  it('una sucursal repetida en la petición se busca una sola vez (Codex r2)', async () => {
+    await cambiarSucursales('admin-a-gerente-b', 'cajero', [VA, VB, VB, VB])
+
+    const deLasFichasDelQueActua = prismaMock.staffVenue.findMany.mock.calls.find(
+      ([arg]: any[]) => arg?.where?.staffId === 'admin-a-gerente-b',
+    )
+    expect(deLasFichasDelQueActua?.[0]).toMatchObject({ where: { venueId: { in: [VB] } }, take: 1 })
+  })
+
+  it('quien es ADMIN también en B sí le quita B a la ADMIN de B (mismo rango)', async () => {
+    const res = await cambiarSucursales('admin-ab', 'admin-b', [])
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.staffVenue.updateMany).toHaveBeenCalledWith({
+      where: { staffId: 'admin-b', venueId: VB },
+      data: { active: false, pin: null, deactivatedBySeatCap: false },
+    })
+  })
+
+  it('regresión: el GERENTE de B sí le da B a un cajero (su rol en B alcanza)', async () => {
+    const res = await cambiarSucursales('admin-a-gerente-b', 'cajero', [VA, VB])
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.staffVenue.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { staffId_venueId: { staffId: 'cajero', venueId: VB } } }),
+    )
+  })
+
+  it('sin cambio: quien nunca tuvo ficha en B sigue con la regla del panel (la ADMIN de A le quita B a la ADMIN de B)', async () => {
+    const res = await cambiarSucursales('admin-suc', 'admin-b', [])
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.staffVenue.updateMany).toHaveBeenCalled()
   })
 })
 
@@ -683,15 +899,16 @@ describe('aprobar es idempotente: la repetición no crea otro depósito', () => 
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
-// P1-4 (Codex, 15-oct): la OTRA puerta — PATCH /organizations/:orgId/team/:staffId/venues
+// P1-4 (Codex, 15-oct) y D4 (12-dic): la OTRA puerta — PATCH /organizations/:orgId/team/:staffId/venues
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * El panel de la organización tiene su propia ruta para lo mismo, con otro `requireOrgOwner` que acepta ser
- * OWNER de UNA sucursal y sin ninguna de las reglas de arriba: el dueño de la tienda A se agregaba la B como
- * OWNER (200). Ahora las dos puertas usan la MISMA función (`revisarCambioDeSucursales`).
+ * El panel de la organización tiene su propia ruta para lo mismo. Su `requireOrgOwner` aceptaba ser OWNER de UNA
+ * sucursal y no tenía ninguna de las reglas de arriba: el dueño de la tienda A se agregaba la B como OWNER (200). Desde
+ * P1-4 las dos puertas usan la MISMA función (`revisarCambioDeSucursales`), y desde D4 (hz:4f44541a:D4) esta puerta es
+ * sólo de la dueña de la organización (o un superadmin de verdad), como el resto de «Usuarios» de la organización.
  */
-describe('PATCH /organizations/:orgId/team/:staffId/venues — las mismas reglas que la puerta de la sucursal', () => {
+describe('PATCH /organizations/:orgId/team/:staffId/venues — sólo la dueña de la org, con las mismas reglas', () => {
   function cambiarPorLaOrg(actor: string, staffId: string, venueIds: string[]) {
     return request(makeApp()).patch(`/dashboard/organizations/${ORG}/team/${staffId}/venues`).set(como(actor)).send({ venueIds })
   }
@@ -702,24 +919,21 @@ describe('PATCH /organizations/:orgId/team/:staffId/venues — las mismas reglas
     prismaMock.shift.findMany.mockResolvedValue([] as any)
   })
 
-  it('🔴 el caso de Codex: el dueño de UNA sucursal no se agrega otra a sí mismo → 403 y nada escrito', async () => {
-    const res = await cambiarPorLaOrg('dueno-suc', 'dueno-suc', [VA, VB])
+  it.each([
+    ['🔴 el caso de Codex: agregarse otra sucursal a sí mismo', 'dueno-suc', [VA, VB]],
+    ['🔴 tocar al dueño de la organización', 'dueno-org', [VA]],
+    ['🔴 agregarle la tienda B a un cajero', 'cajero', [VA, VB]],
+    ['🔴 quitarle su tienda a un cajero', 'cajero', []],
+  ])('D4: el dueño de UNA sucursal ya no pasa la puerta (%s) → 403 ORG_OWNER_REQUIRED y nada escrito', async (_c, objetivo, venueIds) => {
+    const res = await cambiarPorLaOrg('dueno-suc', objetivo as string, venueIds as string[])
 
     expect(res.status).toBe(403)
-    expect(res.body.error).toBe('self_assignment')
+    expect(res.body.code).toBe('ORG_OWNER_REQUIRED')
     nadaEscritoEnSucursales()
   })
 
-  it('🔴 el dueño de una sucursal no toca al dueño de la organización → 403', async () => {
-    const res = await cambiarPorLaOrg('dueno-suc', 'dueno-org', [VA])
-
-    expect(res.status).toBe(403)
-    expect(res.body.error).toBe('owner_required')
-    nadaEscritoEnSucursales()
-  })
-
-  it('🔴 nadie se quita su último acceso → 409', async () => {
-    const res = await cambiarPorLaOrg('dueno-suc', 'dueno-suc', [])
+  it('🔴 nadie se quita su último acceso, tampoco la dueña de la org → 409', async () => {
+    const res = await cambiarPorLaOrg('dueno-org-cajero', 'dueno-org-cajero', [])
 
     expect(res.status).toBe(409)
     expect(res.body.error).toBe('last_access')
@@ -727,7 +941,7 @@ describe('PATCH /organizations/:orgId/team/:staffId/venues — las mismas reglas
   })
 
   it('🔴 no le devuelve sucursales a quien está dado de baja → 409', async () => {
-    const res = await cambiarPorLaOrg('dueno-suc', 'baja', [VA, VB])
+    const res = await cambiarPorLaOrg('dueno-org', 'baja', [VA, VB])
 
     expect(res.status).toBe(409)
     expect(res.body.error).toBe('staff_deactivated')
@@ -735,21 +949,21 @@ describe('PATCH /organizations/:orgId/team/:staffId/venues — las mismas reglas
   })
 
   it('🔴 a quien ya no es de la organización: 404 y nada escrito (antes el upsert le creaba filas)', async () => {
-    const res = await cambiarPorLaOrg('dueno-suc', 'ex-miembro', [VA])
+    const res = await cambiarPorLaOrg('dueno-org', 'ex-miembro', [VA])
 
     expect(res.status).toBe(404)
     nadaEscritoEnSucursales()
   })
 
-  it('el dueño de una sucursal sí le agrega la tienda B a un cajero, con autor y org en la bitácora', async () => {
-    const res = await cambiarPorLaOrg('dueno-suc', 'cajero', [VA, VB])
+  it('la dueña de la org le agrega la tienda B a un cajero, con autor y org en la bitácora', async () => {
+    const res = await cambiarPorLaOrg('dueno-org', 'cajero', [VA, VB])
 
     expect(res.status).toBe(200)
     expect(prismaMock.staffVenue.upsert).toHaveBeenCalledWith(
       expect.objectContaining({ where: { staffId_venueId: { staffId: 'cajero', venueId: VB } } }),
     )
     expect(bitacora('VENUE_ASSIGNED')).toEqual([
-      expect.objectContaining({ staffId: 'dueno-suc', venueId: VB, organizationId: ORG, entityId: 'cajero' }),
+      expect.objectContaining({ staffId: 'dueno-org', venueId: VB, organizationId: ORG, entityId: 'cajero' }),
     ])
   })
 
@@ -761,14 +975,14 @@ describe('PATCH /organizations/:orgId/team/:staffId/venues — las mismas reglas
   })
 
   it('quitarle una tienda sigue siendo borrado suave, con autor y org en la bitácora', async () => {
-    const res = await cambiarPorLaOrg('dueno-suc', 'cajero', [])
+    const res = await cambiarPorLaOrg('dueno-org', 'cajero', [])
 
     expect(res.status).toBe(200)
-    expect(prismaMock.staffVenue.update).toHaveBeenCalledWith({
-      where: { staffId_venueId: { staffId: 'cajero', venueId: VA } },
-      data: { active: false, pin: null },
+    expect(prismaMock.staffVenue.updateMany).toHaveBeenCalledWith({
+      where: { staffId: 'cajero', venueId: VA },
+      data: { active: false, pin: null, deactivatedBySeatCap: false },
     })
-    expect(bitacora('VENUE_REMOVED')).toEqual([expect.objectContaining({ staffId: 'dueno-suc', venueId: VA, organizationId: ORG })])
+    expect(bitacora('VENUE_REMOVED')).toEqual([expect.objectContaining({ staffId: 'dueno-org', venueId: VA, organizationId: ORG })])
   })
 
   it('regresión: un gerente no pasa la puerta de la org (sigue siendo de dueño) → 403', async () => {
@@ -853,7 +1067,7 @@ describe('regresar a pendiente es un CAS sobre la validación que se leyó', () 
  */
 describe('PUT org-tpv-defaults — sólo el dueño de la organización (las dos puertas)', () => {
   const AJUSTES = { enableCardPayments: false, requireAvoqadoServerForCardPayment: false }
-  const MENSAJE = 'Sólo el dueño de la organización puede cambiar los valores por defecto de todas las terminales. Pídeselo al dueño.'
+  const MENSAJE = 'Sólo el dueño del negocio puede cambiar los valores por defecto de todas las terminales. Pídeselo al dueño.'
   const PUERTAS = [
     ['la puerta de la sucursal', `${BASE}/org-tpv-defaults`],
     ['la puerta de la organización', `/dashboard/organizations/${ORG}/org-tpv-defaults`],
@@ -948,7 +1162,7 @@ describe('PUT org-tpv-defaults — sólo el dueño de la organización (las dos 
 describe('PUT/DELETE org-attendance-config — sólo el dueño de la organización (las dos puertas)', () => {
   const CUERPO = { attendanceTracking: true, enableCardPayments: false }
   const MENSAJE =
-    'Sólo el dueño de la organización puede cambiar la configuración de checador y terminales de todas las sucursales. Pídeselo al dueño.'
+    'Sólo el dueño del negocio puede cambiar la configuración de checador y terminales de todas las sucursales. Pídeselo al dueño.'
   const ORG_BASE = `/dashboard/organizations/${ORG}`
   const ESCRITURAS = [
     ['PUT por la sucursal', 'put', `${BASE}/org-attendance-config`],

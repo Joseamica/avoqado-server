@@ -25,12 +25,15 @@ import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { phonesMatch } from '@/utils/phone'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
+import { exigirPinDeOperacionEnTx, pinGastadoEnSuLlave, type AutorizacionAtada } from '@/services/mobile/permission-override.mobile.service'
 import { BENEFIT_UNAVAILABLE, type BeneficioElegido, type EleccionDeBeneficios } from '../beneficios.service'
 import { FOLIO_TIMEOUT_MINUTES, PREFIJO_CUENTA_DE_GUARDADO } from '../constants'
 import { despertarPasesTrasCommit } from '../cortesiaDeFolio'
 import { prepararCierreEnCero, trasCerrarFolioEnCero, type CierreEnCero } from '../folios.service'
 import { crearCuentaEnTx, eleccionNormalizada, prepararPedido, toQuoteSnapshot } from '../order.service'
 import type { QuoteResult } from '../quote.service'
+import { traePaquete } from '../paqueteDeLaTienda'
+import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import type { PedidoGuardadoRequest } from './guardado.service'
 import { tomarGuardado } from './tomarGuardado'
 import { guardadoVivo } from './vivo'
@@ -48,6 +51,27 @@ export interface YaLlegoResultado {
   quitar?: BeneficioElegido[]
   motivo?: 'FICHA_INACTIVA' | 'PLAN' | 'NEGOCIO_INACTIVO' | 'TOTAL_EN_CERO'
   productos?: string[]
+  /** Permisos 4d-2: el reenvío del MISMO PIN tras una respuesta perdida; lo de esta respuesta ya lo había hecho ese PIN. */
+  aplicadoAqui?: true
+}
+
+type ConPin = { venueId: string; autorizacion?: AutorizacionAtada }
+
+/**
+ * Permisos 4d-2 (hz:a3cf9914:D28): con el PIN de un gerente (`requerido`), se gasta en la transacción que escribe y devuelve lo que
+ * se agrega a la bitácora. Sin PIN, nada.
+ */
+async function gastarPin(tx: TxConReintento, p: ConPin): Promise<{ autorizadoPor?: string }> {
+  return p.autorizacion?.requerido ? { autorizadoPor: await exigirPinDeOperacionEnTx(tx, p.venueId, p.autorizacion) } : {}
+}
+
+/**
+ * El MISMO PIN ya convirtió este guardado (respuesta perdida): el OK de la primera vez, con el estado de hoy del folio. Un cierre sin
+ * convertir no necesita esto: repetirlo ya contesta el mismo desenlace escrito.
+ */
+async function siYaLoAplicoEstePin(p: ConPin, r: YaLlegoResultado): Promise<YaLlegoResultado> {
+  if (r.outcome !== 'YA_LLEGO' || !p.autorizacion || !(await pinGastadoEnSuLlave(prisma, p.venueId, p.autorizacion))) return r
+  return { ...r, outcome: 'OK', pagado: r.estadoFolio === 'POR_ENTREGAR' || r.estadoFolio === 'ENTREGADO', aplicadoAqui: true }
 }
 
 /**
@@ -63,14 +87,21 @@ class MasCaroQueLoAceptado extends Error {}
 /** La ficha de la clienta ya no sirve (no existe, está dada de baja o ya no es de este teléfono). Revierte el intento entero. */
 class FichaInactiva extends Error {}
 
-export async function yaLlego(p: {
+type YaLlegoParams = {
   venueId: string
   guardadoId: string
   staffId: string | null
   totalAceptado?: string
   quitarBeneficios?: BeneficioElegido[]
   now?: Date
-}): Promise<YaLlegoResultado> {
+  autorizacion?: AutorizacionAtada
+}
+
+export async function yaLlego(p: YaLlegoParams): Promise<YaLlegoResultado> {
+  return siYaLoAplicoEstePin(p, await convertir(p))
+}
+
+async function convertir(p: YaLlegoParams): Promise<YaLlegoResultado> {
   const { venueId, guardadoId } = p
   // LLEGO y los cerrados (CANCELADO con su desenlace, CANCELADO_POR_CLIENTA) son terminales: se contestan sin candados y ANTES de
   // revisar negocio y plan, para que un 503 del plan no tape un cierre ya escrito (Codex servidor-carrera r2). El vencido se decide
@@ -83,6 +114,8 @@ export async function yaLlego(p: {
   // Se cotiza con esta lectura; bajo candado la cuenta se arma con la fila tomada, cuya huella debe ser la de lo cotizado.
   const pedido = leido.request as unknown as PedidoGuardadoRequest
   const { items } = pedido
+  // Paquete en el folio (hz:433063d4:D18): un pedido con paquete nunca se guarda (la tienda lo rechaza); si uno lo trajera, no se convierte.
+  if (traePaquete(items)) throw errorDePaquete('PACK_NOT_FOR_LATER')
 
   // Fuera de candados, como la tienda: negocio operativo y plan (la ruta de la caja no los pide), la cotización en modo caja y el cierre
   // en $0. El modo caja no exige caja viva, horario, pedido mínimo ni horario del día de una categoría; la vigencia de un menú, sí.
@@ -90,7 +123,7 @@ export async function yaLlego(p: {
   let cierreEnCero: { marcarCocina: boolean; minutes: number }
   try {
     await negocioYPlan(venueId)
-    preparado = await prepararPedido({ venueId, items, now: p.now ?? new Date() }, { modoCaja: true })
+    preparado = await prepararPedido({ venueId, items, now: p.now ?? new Date(), customerId: leido.customerId }, { modoCaja: true })
     cierreEnCero = await prepararCierreEnCero(venueId)
   } catch (error) {
     const desenlace = await desenlaceDeLaPreparacion(venueId, error)
@@ -141,6 +174,7 @@ export async function yaLlego(p: {
           )
           // La ficha, después del canje (donde se toca el saldo), nunca al principio: el orden del escritor de hoy (Codex r13 R13-01).
           if (conFicha && g.customerId && !(await fichaSirve(tx, g))) throw new FichaInactiva()
+          const pin = await gastarPin(tx, p)
           await tx.onlineOrderGuardado.update({
             where: { id: g.id },
             data: { status: 'LLEGO', llegoAt: ahora, orderId: created.orderId },
@@ -152,7 +186,7 @@ export async function yaLlego(p: {
               entityId: g.id,
               staffId: p.staffId,
               venueId,
-              data: { folio: g.folio, orderId: created.orderId, total: created.total.toFixed(2) },
+              data: { folio: g.folio, orderId: created.orderId, total: created.total.toFixed(2), ...pin },
             },
           })
           const pagado = created.cerrado?.cerrado === true
@@ -334,7 +368,7 @@ const beneficioQueFalto = (error: unknown): BeneficioElegido | null =>
  * misma transacción. Nada aquí lee con el `prisma` global: los nombres de los productos ya vienen leídos.
  */
 async function cerrarSinConvertir(
-  p: { venueId: string; guardadoId: string; staffId: string | null; now?: Date },
+  p: { venueId: string; guardadoId: string; staffId: string | null; now?: Date; autorizacion?: AutorizacionAtada },
   desenlace: DesenlaceDeCierre,
 ): Promise<YaLlegoResultado> {
   const escrito = desenlaceLimpio(desenlace)
@@ -345,6 +379,7 @@ async function cerrarSinConvertir(
       const ahora = p.now ?? new Date()
       const sinVida = await desenlaceSinVida(tx, g, ahora)
       if (sinVida) return sinVida
+      const pin = await gastarPin(tx, p)
       await tx.onlineOrderGuardado.update({
         where: { id: g.id },
         data: { status: 'CANCELADO', cerradoAt: ahora, desenlaceDeCierre: escrito },
@@ -356,7 +391,7 @@ async function cerrarSinConvertir(
           entityId: g.id,
           staffId: p.staffId,
           venueId: p.venueId,
-          data: { folio: g.folio, ...escrito },
+          data: { folio: g.folio, ...escrito, ...pin },
         },
       })
       return { ...escrito, folio: g.folio }

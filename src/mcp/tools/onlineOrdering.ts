@@ -180,7 +180,9 @@ function lineaDeLaCuenta(o: Pick<InboxOrder, 'cliente' | 'beneficios' | 'benefic
     ...(mas > 0 ? [`y ${mas} más`] : []),
   ].join(' · ')
 }
-const conCuenta = (o: InboxOrder) => ({ ...o, cuenta: lineaDeLaCuenta(o) })
+// hz:433063d4:D18: el renglón de un paquete del folio sale marcado `esPaquete: true` (campo nuevo y opcional; un producto no lo trae).
+const conPaquete = (items: InboxOrder['items'] | undefined) => items?.map(i => (i.creditPackId ? { ...i, esPaquete: true as const } : i))
+const conCuenta = (o: InboxOrder) => ({ ...o, ...(o.items ? { items: conPaquete(o.items) } : {}), cuenta: lineaDeLaCuenta(o) })
 
 /** Fase 2: el switch del pago con tarjeta se muestra como lo dice el panel: «Aceptar pago con tarjeta: no → sí». */
 const sino = (v: unknown) => (v ? 'sí' : 'no')
@@ -827,6 +829,8 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
           destino: 'CARD',
           efectoEsperado: { cierraComoDevuelto: cierra },
         })
+        // Se escribe también en un replay (Codex r2 #1): si el primer intento murió antes de esta línea, el replay es el único que la
+        // deja. Una entrada de más en un replay lleva `replay: true`; la devolución misma la registra una vez su servicio.
         await auditMcpWrite(scope, {
           action: 'ONLINE_ORDER_CARD_REFUND_VIA_MCP',
           entity: 'OnlineOrderCardRefund',

@@ -60,3 +60,34 @@ describe('Foto firmada del paquete vendido', () => {
     expect(firmarFotoDelPaquete({ ...pack, items: [] })).toBeNull()
   })
 })
+
+/** hz:79185340:D6: la firma de un paquete normal no cambia (la firma incluye su vencimiento: se congela el reloj). */
+describe('Foto firmada: vigencia desde la primera clase (hz:79185340:D6)', () => {
+  const pack = {
+    id: 'pack-1',
+    name: '10 clases',
+    price: new Prisma.Decimal(1500),
+    currency: 'MXN',
+    validityDays: 30,
+    items: [{ productId: 'prod-1', quantity: 10 }],
+  }
+  // `{"p":"credit-pack-sale","exp":<10-ene-2027 15:00 UTC + 7 días>,"foto":{…la foto de hoy…}}` en base64url.
+  const CUERPO_DE_HOY =
+    'eyJwIjoiY3JlZGl0LXBhY2stc2FsZSIsImV4cCI6MTgwMDE5ODAwMDAwMCwiZm90byI6eyJ2IjoxLCJjcmVkaXRQYWNrSWQiOiJwYWNrLTEiLCJuYW1lIjoiMTAgY2xhc2VzIiwicHJpY2UiOiIxNTAwLjAwIiwiY3VycmVuY3kiOiJNWE4iLCJ2YWxpZGl0eURheXMiOjMwLCJpdGVtcyI6W3sicHJvZHVjdElkIjoicHJvZC0xIiwicXVhbnRpdHkiOjEwfV19fQ'
+  let reloj: jest.SpyInstance
+  beforeEach(() => {
+    reloj = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-10T15:00:00Z'))
+  })
+  afterEach(() => reloj.mockRestore())
+
+  it('paquete normal → el cuerpo firmado es byte por byte el de hoy', () => {
+    expect(firmarFotoDelPaquete(pack)!.split('.')[0]).toBe(CUERPO_DE_HOY)
+    expect(firmarFotoDelPaquete({ ...pack, validityStartsOnFirstClass: false })).toBe(firmarFotoDelPaquete(pack))
+  })
+
+  it('con el interruptor → otra firma, y al leerla trae el campo', () => {
+    const firmada = firmarFotoDelPaquete({ ...pack, validityStartsOnFirstClass: true })!
+    expect(firmada).not.toBe(firmarFotoDelPaquete(pack))
+    expect(leerFotoDelPaquete(firmada)).toMatchObject({ validityDays: 30, validityStartsOnFirstClass: true })
+  })
+})

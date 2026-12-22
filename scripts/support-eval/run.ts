@@ -15,7 +15,7 @@
  * Los dos pasan antes por la capa del router: lo sensible no llega al asistente y un saludo suelto recibe el texto fijo.
  * Un caso puede traer `version`, `equipo` y `aparatos`: lo que dijo la plática y los aparatos de su sucursal, como los lee
  * resolveSupportDeviceContext (el híbrido acota la biblioteca con eso, pregunta la terminal o la versión, o avisa versión vieja).
- * La biblioteca es la del manifiesto en borrador (`allowDraft`, sólo para el examen). No toca la base ni WhatsApp.
+ * La biblioteca es la misma que carga el bot. No toca la base ni WhatsApp.
  *
  * Calificación (Task 13 de la fase 1): cada `debeDecir` y `noDebeDecir` la califica otro modelo (calificador.ts), que antes
  * aprobó su meta-examen; sin el certificado vigente (calificador-congelado.json) ningún examen de casos corre. Toda corrida
@@ -1185,7 +1185,7 @@ async function examenDatos(etiqueta: string, corrida: string | undefined, dir: s
       ]
     : ['no es una lista']
   if (errores.length) throw new Error(`error de archivo (no se llamó a nadie): ${archivo} · ${errores.join('; ')}`)
-  biblioteca ??= loadSupportLibrary({ allowDraft: true })
+  biblioteca ??= loadSupportLibrary()
   const { filas, cortado } = await correrDatos(casos)
   const lineas = reporteDatos(nombre, filas, { cortado, esperados: casos.map(c => c.id) })
   fs.writeFileSync(path.join(dir, `resultado-${nombre}.md`), lineas.join('\n') + '\n')
@@ -1453,7 +1453,7 @@ export async function examen(
     const sinCertificado = certificadoVigente(dir)
     if (sinCertificado) throw new Error(`el examen no corre: ${sinCertificado}`)
     // main() ya la cargó (y revisó que esté completa); una prueba llega aquí sin ella.
-    biblioteca ??= loadSupportLibrary({ allowDraft: true })
+    biblioteca ??= loadSupportLibrary()
     const casos = (leidos.find(x => x.f !== 'secuencias.json')?.datos ?? []) as Caso[]
     const secuencias = leidos.find(x => x.f === 'secuencias.json')?.datos as Secuencia[] | undefined
     const bot = etiqueta === 'hoy' ? botHoy : botHibrido
@@ -1486,7 +1486,7 @@ async function main() {
   // El examen mide la cadena con las flags encendidas, como en producción.
   process.env.SUPPORT_WHATSAPP_FREE_TEXT_ENABLED = 'true'
   process.env.SUPPORT_WHATSAPP_HYBRID_ENABLED = 'true'
-  biblioteca = loadSupportLibrary({ allowDraft: true })
+  biblioteca = loadSupportLibrary()
   const ids = new Set(biblioteca.map(b => b.id)).size
   // Se esperan todas las firmables (públicas e internas, menos las retiradas): una guía que se cae en silencio frena el examen.
   const manifest = JSON.parse(fs.readFileSync(SUPPORT_LIBRARY_MANIFEST, 'utf8'))
@@ -1531,7 +1531,7 @@ async function examenJuez(): Promise<string[]> {
   }
   const pares: Par[] = JSON.parse(fs.readFileSync(path.join(__dirname, 'juez.json'), 'utf8'))
   // main() ya la cargó; una prueba llega aquí sin ella.
-  biblioteca ??= loadSupportLibrary({ allowDraft: true })
+  biblioteca ??= loadSupportLibrary()
   const filas: { par: Par; supported: boolean; senal: boolean; lineas: number[]; revisor: string; ms: number; costo: number }[] = []
   for (const par of pares) {
     const guides = biblioteca.filter(g => g.id === par.guideId).slice(0, 1)

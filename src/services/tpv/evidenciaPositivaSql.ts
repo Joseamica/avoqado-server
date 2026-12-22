@@ -125,6 +125,17 @@ export function hayDineroDeSusIntentosSql(requestId: string, venueId: string): P
 }
 
 /**
+ * S3 (hz:ca384958:D3): la MISMA pregunta CORRELACIONADA con las columnas de una fila de `TerminalPaymentRequest` (`alias`), para una
+ * consulta por lote (la vuelta del combo) en vez de una por solicitud. Cubre `hayDineroDeEstosIntentosSql` con los intentos vinculados.
+ */
+export function hayDineroDeSusIntentosDeLaFilaSql(alias: string): Prisma.Sql {
+  return Prisma.sql`EXISTS (
+      SELECT 1 FROM "TerminalPaymentAttemptLink" l
+      WHERE l."requestId" = ${columna(alias, 'requestId')} AND l."venueId" = ${columna(alias, 'venueId')}
+        AND EXISTS (${dineroConLaLlaveSql(columna('l', 'attemptId'))}))`
+}
+
+/**
  * 🔴 Codex servidor r1 (F1, 21-oct): la MISMA regla de la llave sobre una LISTA de intentos, con la llave canónica
  * (`llaveDeIntento`). Es lo que la declaración del cajero ya rechazaba (`hayPagoDeLaSolicitud`, por intento y sin limitar a
  * COMPLETED) y el veto único no veía: un Payment PENDING de colisión de referencia guardado con la llave del intento y SIN

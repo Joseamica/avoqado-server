@@ -50,8 +50,12 @@ function vista(saldo: number, orden: object | null, c = cfg()) {
 /** Un `tx` falso con lo que lee y escribe el canje. */
 function txFalso(saldo: number, orden: object) {
   return {
+    // hz:95925cb6:D13: el canje resuelve la ficha que quedó (fichaVigenteEnTx); aquí no se juntó con ninguna.
+    $queryRaw: jest.fn().mockResolvedValue([]),
     order: { findFirst: jest.fn().mockResolvedValue({ id: 'o1', paidAmount: 0, originSystem: null, customerId: 'c1', ...orden }) },
     payment: { groupBy: jest.fn().mockResolvedValue(cobrosDeLaCuenta(orden as any)) },
+    // hz:433063d4:D18: la cuenta no trae renglón de paquete (la base del canje es la de siempre).
+    orderItem: { findFirst: jest.fn().mockResolvedValue(null) },
     customer: {
       findFirst: jest.fn().mockResolvedValue({ id: 'c1', loyaltyPoints: saldo }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),

@@ -26,6 +26,7 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     payment: { groupBy: (...a: unknown[]) => mockGroupBy(...(a as [])) },
+    $queryRaw: jest.fn().mockResolvedValue([]),
     venue: { findUnique: (...a: unknown[]) => mockVenueFind(...(a as [])), findMany: jest.fn() },
     venueTenderType: { findMany: (...a: unknown[]) => mockTenders(...(a as [])) },
   },
@@ -70,6 +71,8 @@ it('🔴 daily_sales: la venta de tarjetas sale de gross (va en giftCardLoads) y
     .mockResolvedValueOnce([{ venueId: 'v1', _sum: { amount: 500 } }])
     // r1 (Fix 1): el dinero de cuentas de tarjetas que cayó en un comercio (la tarjeta vendida con tarjeta bancaria).
     .mockResolvedValueOnce([{ venueId: 'v1', merchantAccountId: 'ma-1', _sum: { amount: 500, tipAmount: 0 } }])
+    // hz:fa9494ad:D14: lo pagado en línea aplicado al llegar; ninguno aquí.
+    .mockResolvedValueOnce([])
   mockTenders.mockResolvedValue([{ id: 'tender-gc' }])
   const out = parse(await handlers.get('daily_sales')!({ venueId: 'v1', date: '2026-10-14' }, {}))
   expect(out.gross).toBe(500)

@@ -70,7 +70,7 @@ it('exact fixed replies', () => {
   expect(T.SUPPORT_DATA_REFUSALS.PLAN_INVOICES).toBe('Facturación es parte del plan Premium.')
   // C8 · quién abrió o cerró la caja
   expect(T.SUPPORT_DATA_REFUSALS.CASH_DRAWER_TODAY_OR_YESTERDAY).toBe(
-    'Por aquí sólo veo la caja de hoy y de ayer; lo demás está en Turnos de caja.',
+    'Por aquí sólo veo la caja de hoy y de ayer; lo demás está en Cortes de caja.',
   )
 })
 

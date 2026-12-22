@@ -1,4 +1,5 @@
 import { registerHybridBillingTools } from './tools/hybridBilling'
+import { registerMcpFeedbackTools } from './tools/mcpFeedback'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { ListToolsRequestSchema, type ListToolsResult } from '@modelcontextprotocol/sdk/types.js'
@@ -52,6 +53,7 @@ import { registerCryptoOperationTools } from './tools/cryptoOperations'
 import { registerDiscountTools } from './tools/discounts'
 import { registerExchangeTools } from './tools/exchanges'
 import { registerStoreCreditTools } from './tools/storeCredit'
+import { registerCorteQueCuadraTools } from './tools/corteQueCuadra'
 import { registerUpsellTools } from './tools/upsell'
 import { registerPromotionTools } from './tools/promotions'
 import { registerServiceChargeTools } from './tools/service-charges'
@@ -176,6 +178,7 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerDiscountTools(server, scope)
   registerExchangeTools(server, scope) // Exchange reads, review and settings: free mode only, outside the certified catalog.
   registerStoreCreditTools(server, scope) // Saldo a favor: ajuste, saldo del cliente y teléfono. Sólo modo libre; no entra al catálogo certificado.
+  registerCorteQueCuadraTools(server, scope) // hz:80ad6cb1:D1 corte que cuadra con el banco. Sólo modo libre.
   registerUpsellTools(server, scope)
   registerPromotionTools(server, scope)
   registerServiceChargeTools(server, scope)
@@ -197,6 +200,7 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerProductVariantTools(server, scope) // free mode only: not in the certified directory
   registerDeviceMenuTools(server, scope) // free mode only: not in the certified directory
   registerScreenLockTools(server, scope) // bloqueo de pantalla con PIN: sólo /mcp libre (no está en src/mcp/directory/catalog.ts)
+  registerMcpFeedbackTools(server, scope) // reportes de fallas con el «sí» del usuario: sólo /mcp libre (no está en src/mcp/directory/catalog.ts)
   registerSetDeviceCashRegisterTools(server, scope) // caja de un aparato (varias cajas): sólo /mcp libre
   registerTrendTools(server, scope)
   registerOrganizationTools(server, scope)

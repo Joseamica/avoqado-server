@@ -9,6 +9,7 @@
 import { DateTime, type DurationLikeObject } from 'luxon'
 
 import { BadRequestError } from '@/errors/AppError'
+import { fraseDelCandado } from '@/mcp/planGate'
 import { legacyAdmission, getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
 import type {
   CompararCon,
@@ -182,8 +183,19 @@ export function cambiosDelResumen(
   ) as CambiosDelResumen
 }
 
+const compararConPlan = (plan: string) => `Comparar con otro periodo requiere el plan ${plan}.`
+
+/** Ola r6 (seguimiento): con planes libres, el plan que la compra le vendería a ese negocio; apagado o con la v1, el de develop. */
+export function mensajeCompararSinPlan(venueId: string): Promise<string> {
+  return fraseDelCandado('ADVANCED_REPORTS', venueId, {
+    conPlan: compararConPlan,
+    retirada: 'Comparar con otro periodo ya no se incluye en los planes.',
+    escribenos: 'Comparar con otro periodo no viene en tu plan. Escríbenos para agregarlo.',
+  })
+}
+
 export const MENSAJES_DE_COMPARAR = {
-  plan: 'Comparar con otro periodo requiere el plan Pro.',
+  plan: compararConPlan('Pro'),
   notStarted: 'Ese periodo todavía no empieza: no hay con qué compararlo.',
   tooLong: 'Para comparar, elige un periodo de un año o menos.',
   legacyQr: 'Los cobros del QR anterior no se comparan.',
@@ -216,7 +228,7 @@ export async function leerConComparacion(
 ): Promise<SalesSummaryResponse & { comparison: ComparacionDelResumen }> {
   const sinComparar = async (status: keyof typeof MENSAJES_DE_COMPARAR) => ({
     ...(await getSalesSummary(venueId, filters)),
-    comparison: { compareTo, status, message: MENSAJES_DE_COMPARAR[status] },
+    comparison: { compareTo, status, message: status === 'plan' ? await mensajeCompararSinPlan(venueId) : MENSAJES_DE_COMPARAR[status] },
   })
   // Con el filtro «QR anterior» todo es del puente, que la comparación no lee (y el atajo del servicio entra al puente directo).
   if (filters.paymentMethod === 'QR_LEGACY') return sinComparar('legacyQr')

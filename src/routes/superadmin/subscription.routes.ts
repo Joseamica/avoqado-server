@@ -10,7 +10,7 @@ import * as controller from '@/controllers/superadmin/subscription.controller'
  * guard here.
  *
  *   GET  /api/v1/superadmin/subscriptions/overview
- *   GET  /api/v1/superadmin/subscriptions/venues?state=&q=&page=&pageSize=
+ *   GET  /api/v1/superadmin/subscriptions/venues?state=&q=&sort=&dir=&page=&pageSize=
  *   POST /api/v1/superadmin/subscriptions/venues/:venueId/activate
  *   POST /api/v1/superadmin/subscriptions/venues/:venueId/deactivate
  *   POST /api/v1/superadmin/subscriptions/venues/:venueId/grant-trial   { days }

@@ -1,37 +1,37 @@
 {
   "pagina": "dashboard/turnos/ver-turnos-de-caja",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a",
-  "version": "main",
+  "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa",
+  "version": "develop + rama fix/d2-fase2-dashboard (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 501,
+      "linea": 505,
       "cita": "title: t('sidebar:routes.shifts'),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 158,
-      "cita": "\"shifts\": \"Turnos de caja\","
+      "linea": 160,
+      "cita": "\"shifts\": \"Cortes de caja\","
     },
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1226,
+      "linea": 1203,
       "cita": "title: t('sidebar:salesMenu.title', { defaultValue: 'Ventas' }),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 46,
+      "linea": 47,
       "cita": "\"title\": \"Ventas\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/Shift/Shifts.tsx",
-      "linea": 245,
+      "linea": 248,
       "cita": "return row.endTime ? t('closed') : t('open')"
     },
     {
@@ -49,7 +49,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Shift/Shifts.tsx",
-      "linea": 278,
+      "linea": 281,
       "cita": "<span>{t('columns.openTime')}</span>"
     },
     {
@@ -61,7 +61,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Shift/Shifts.tsx",
-      "linea": 303,
+      "linea": 306,
       "cita": "<span>{t('columns.closeTime')}</span>"
     },
     {
@@ -73,7 +73,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Shift/Shifts.tsx",
-      "linea": 421,
+      "linea": 424,
       "cita": "header: t('columns.total'),"
     },
     {
@@ -85,109 +85,109 @@
     {
       "paso": 2,
       "archivo": "src/pages/Shift/Shifts.tsx",
-      "linea": 512,
+      "linea": 515,
       "cita": "clickableRow={row => ({"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Shift/ShiftId.tsx",
-      "linea": 902,
+      "linea": 801,
       "cita": "<p className=\"text-[10px] text-muted-foreground\">{t('detail.stats.subtotal')}</p>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 59,
+      "linea": 60,
       "cita": "\"subtotal\": \"Subtotal\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 60,
+      "linea": 61,
       "cita": "\"tips\": \"Propinas\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 61,
+      "linea": 62,
       "cita": "\"payments\": \"Pagos\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 62,
+      "linea": 63,
       "cita": "\"orders\": \"Ordenes\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 64,
+      "linea": 65,
       "cita": "\"avgOrder\": \"Ticket Promedio\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Shift/ShiftId.tsx",
-      "linea": 933,
+      "linea": 832,
       "cita": "title={t('detail.sections.paymentMethods')}"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 76,
-      "cita": "\"paymentMethods\": \"Metodos de Pago\","
+      "linea": 77,
+      "cita": "\"paymentMethods\": \"Formas de pago\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Shift/ShiftId.tsx",
-      "linea": 951,
+      "linea": 850,
       "cita": "title={t('detail.sections.staff')}"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 82,
+      "linea": 83,
       "cita": "\"staff\": \"Ventas por Empleado\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Shift/ShiftId.tsx",
-      "linea": 969,
+      "linea": 868,
       "cita": "title={t('detail.sections.orders')}"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 84,
+      "linea": 85,
       "cita": "\"orders\": \"Ordenes\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Shift/ShiftId.tsx",
-      "linea": 994,
+      "linea": 893,
       "cita": "title={t('detail.sections.products')}"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 86,
+      "linea": 87,
       "cita": "\"products\": \"Productos Vendidos\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Shift/ShiftId.tsx",
-      "linea": 1012,
+      "linea": 911,
       "cita": "title={t('detail.sections.payments')}"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 74,
+      "linea": 75,
       "cita": "\"payments\": \"Pagos\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Shift/ShiftId.tsx",
-      "linea": 1060,
+      "linea": 959,
       "cita": "{shiftStatus === 'CLOSED' && ("
     },
     {
@@ -205,31 +205,31 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 128,
-      "cita": "\"title\": \"Arqueo de caja\","
+      "linea": 129,
+      "cita": "\"title\": \"Conteo de efectivo\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 131,
-      "cita": "\"balanced\": \"Caja cuadrada\","
+      "linea": 132,
+      "cita": "\"balanced\": \"Sin diferencia\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 133,
+      "linea": 134,
       "cita": "\"shortage\": \"Faltante\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 135,
+      "linea": 136,
       "cita": "\"overage\": \"Sobrante\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 129,
+      "linea": 130,
       "cita": "\"notCounted\": \"Sin conteo\","
     }
   ],
@@ -237,12 +237,12 @@
     {
       "permiso": "shifts:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 237
+      "linea": 240
     },
     {
       "permiso": "shifts:read",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 503
+      "linea": 507
     }
   ],
   "plan": [],
@@ -251,7 +251,7 @@
     {
       "ruta": "Antes: Turnos de caja sólo sale con turnos prendidos",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 498
+      "linea": 502
     }
   ],
   "aparato": {

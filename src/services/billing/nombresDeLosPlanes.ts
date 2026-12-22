@@ -31,6 +31,24 @@ export async function vigenteV2ParaMostrar(): Promise<OfertaVigente | null> {
   return v2De(leerLaOferta())
 }
 
+/** B2-S2 (Codex d3 plan r2 H5): qué «Tu plan» pinta. */
+export type ModoDelPlan = 'LIBRES' | 'CLASICO' | 'DESCONOCIDO'
+
+/**
+ * B2-S2: como {@link vigenteV2ParaMostrar}, pero una lectura que truena es `DESCONOCIDO` y no se confunde con la v1 (`CLASICO`). Nunca
+ * lanza.
+ */
+export async function modoDeLaOferta(): Promise<ModoDelPlan> {
+  try {
+    return (await versionQueCobra())?.definition.schemaVersion === 2 ? 'LIBRES' : 'CLASICO'
+  } catch (error) {
+    logger.warn('modoDeLaOferta: no se pudo leer la oferta; «Tu plan» sale como DESCONOCIDO', {
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return 'DESCONOCIDO'
+  }
+}
+
 /**
  * Codex r4 #1: las dos de arriba con UNA sola lectura de la oferta (`getVenuePlanInfo`, que corre en el poll del POS: con la v1
  * lee el puntero una vez, como antes de Planes libres). Cada una conserva su `catch` y su warn.
@@ -68,6 +86,15 @@ async function v2De(lectura: Promise<OfertaVigente | null>): Promise<OfertaVigen
     })
     return null
   }
+}
+
+/**
+ * Ola r6 (K): el nombre de Gratis de los textos del tope de usuarios. Con la v2 que pasa quien llama (la leída con el interruptor
+ * prendido), el que publicó; sin ella, el de hoy. Quien llama no lee la oferta con el interruptor apagado: el texto de develop.
+ */
+export function nombreDeGratis(v2: OfertaVigente | null): string {
+  const definicion = v2?.definition
+  return (definicion?.schemaVersion === 2 && definicion.planes.find(p => p.id === 'FREE')?.displayName) || DE_HOY.FREE
 }
 
 /** «Plan Avoqado <nombre>» con una versión del editor; sin ella, o si la lectura falla, `nombreDeHoy` (el `Feature.name` de hoy). */

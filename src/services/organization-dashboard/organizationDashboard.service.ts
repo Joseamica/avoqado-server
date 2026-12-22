@@ -2766,7 +2766,7 @@ class OrganizationDashboardService {
       select: { id: true },
     })
     if (!member) {
-      throw new NotFoundError('El empleado no pertenece a esta organización')
+      throw new NotFoundError('El empleado no pertenece a este negocio')
     }
   }
 
@@ -3024,7 +3024,7 @@ class OrganizationDashboardService {
   private async assertZoneInOrg(orgId: string, zoneId: string): Promise<void> {
     const zone = await prisma.zone.findFirst({ where: { id: zoneId, organizationId: orgId }, select: { id: true } })
     if (!zone) {
-      throw new NotFoundError('La zona no pertenece a esta organización')
+      throw new NotFoundError('La zona no pertenece a este negocio')
     }
   }
 
@@ -3098,8 +3098,7 @@ class OrganizationDashboardService {
       // SaleVerification is the source of truth for both portabilidad and review status —
       // it's what the promoter captured at the TPV and what back-office acts on.
       const verification = (order.payments || []).map((p: any) => p.saleVerification).find((v: any) => v != null) as
-        | { status: string; isPortabilidad: boolean }
-        | undefined
+        { status: string; isPortabilidad: boolean } | undefined
 
       const isPortabilidad: boolean = verification?.isPortabilidad ?? (Array.isArray(order.tags) && order.tags.includes('portabilidad'))
 
@@ -3193,7 +3192,7 @@ class OrganizationDashboardService {
     })
 
     if (!membresia?.staff) {
-      throw new NotFoundError('El usuario no pertenece a esta organización')
+      throw new NotFoundError('El usuario no pertenece a este negocio')
     }
     const persona = membresia.staff
 
@@ -3808,7 +3807,7 @@ class OrganizationDashboardService {
       select: { id: true },
     })
     if (!venue) {
-      throw new NotFoundError('El venue no pertenece a esta organización')
+      throw new NotFoundError('La sucursal no pertenece a este negocio')
     }
 
     if (data.promoterLocationStartHour !== undefined) {
@@ -4150,7 +4149,8 @@ class OrganizationDashboardService {
             select: { id: true, createdAt: true, payload: true, status: true },
           },
         },
-        orderBy,
+        // El id desempata terminales con el mismo valor (nombre, estado, latido nulo…) entre páginas.
+        orderBy: [orderBy, { id: sortOrder }],
         skip,
         take: pageSize,
       }),

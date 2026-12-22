@@ -73,6 +73,8 @@ const entradaDelPlanV2 = z
       .number({ required_error: 'Faltan los usuarios.', invalid_type_error: 'Los usuarios deben ser un número.' })
       .int('Los usuarios deben ser un número entero.')
       .positive('Los usuarios deben ser mayor que cero.')
+      // Codex SA1 r1 #9: cabe en la columna entera de la base; para más, «sin límite». El mismo tope de la pantalla del SUPERADMIN.
+      .max(9999, 'Los usuarios van de 1 a 9,999; para más, elige «sin límite».')
       .nullable(),
     monthlyNetCents: centavos('el precio mensual sin IVA').optional(),
     annualNetCents: centavos('el precio anual sin IVA').optional(),
@@ -90,6 +92,7 @@ export const planOfferInputV2: z.ZodType<PlanOfferInputV2> = z
   .strict(CAMPO_DESCONOCIDO)
 
 const CAMPOS_DE_PAGO = ['monthlyNetCents', 'annualNetCents', 'requiresCard', 'trialDays'] as const
+const MAX_PLANES_A_LA_VENTA = 20
 const esClasico = (id: string) => (PLANES_CLASICOS as readonly string[]).includes(id)
 
 /**
@@ -131,6 +134,8 @@ export function problemasDeLaOfertaV2(
     else if (p.id === 'BASICO') anota(p.id, 'id', 'El id BASICO está reservado para el Plan Básico de antes: elige otro.')
     // Codex código r2 #5: `NONE` es el valor «ningún plan» de `planFeaturePlans`; como id de un plan lo volvería ambiguo.
     else if (p.id === 'NONE') anota(p.id, 'id', 'El id NONE está reservado (quiere decir «ningún plan»): elige otro.')
+    // Ola r7 (F, coherencia r5 #9): `SUELTO` es la opción «funciones sueltas» de la lista de precios y de su correo.
+    else if (p.id === 'SUELTO') anota(p.id, 'id', 'El id SUELTO está reservado (quiere decir «funciones sueltas»): elige otro.')
     if (ids.indexOf(p.id) !== i) anota(p.id, 'id', `El plan ${p.id} está dos veces.`)
     if (!antes && idsQueYaExistieron.has(p.id)) anota(p.id, 'id', `El id ${p.id} ya lo usó un plan de otra versión: elige otro.`)
 
@@ -155,6 +160,14 @@ export function problemasDeLaOfertaV2(
       if (p.requiresCard !== undefined && p.trialDays !== undefined) {
         const prueba = problemaDeLaPrueba(p.requiresCard, p.trialDays)
         if (prueba) anota(p.id, 'trialDays', prueba)
+        // Coherencia B1 r1 #1 (spec: «En 3a ningún plan nuevo pide tarjeta para la prueba»): ni el alta ni «Tu plan» la entregan; sólo
+        // Pro y Premium conservan su alta clásica con tarjeta. Lo que no se puede entregar, no se publica.
+        else if (!esClasico(p.id) && p.requiresCard && p.trialDays > 0)
+          anota(
+            p.id,
+            'trialDays',
+            'Por ahora un plan nuevo no pide tarjeta para su prueba: quita la tarjeta (prueba de 1 a 90 días) o deja 0 días (se paga desde el primer día).',
+          )
       }
       for (const campo of ['monthlyNetCents', 'annualNetCents'] as const) {
         const precio = p[campo] === undefined ? null : problemaDelPrecio(p[campo])
@@ -177,6 +190,14 @@ export function problemasDeLaOfertaV2(
         anota(p.id, 'features', `De un plan ya publicado no se quita nada: ${quitadas.join(', ')}. Para dejar de venderlo, retíralo.`)
     }
   })
+
+  // Codex D1 código r1 #4: la escalera que lee cada cliente (`planLadder`: los planes a la venta y el del negocio) va acotada; el
+  // DASHBOARD la lee hasta 50. Una página de precios con más de 20 planes ya no se puede leer.
+  for (const p of [...planes]
+    .sort((a, b) => a.rango - b.rango)
+    .filter(p => p.estado === 'EN_VENTA')
+    .slice(MAX_PLANES_A_LA_VENTA))
+    anota(p.id, 'estado', `A la venta van hasta ${MAX_PLANES_A_LA_VENTA} planes: oculta o retira otro para vender éste.`)
 
   const free = planes.find(p => p.id === 'FREE')
   if (free) {

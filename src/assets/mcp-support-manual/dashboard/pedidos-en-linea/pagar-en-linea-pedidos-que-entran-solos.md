@@ -43,7 +43,7 @@ Para prenderlo hace falta:
 2. Prende *Pagar en línea*. Debajo dice «La clienta paga con tarjeta al pedir: su dinero se aparta y se cobra cuando una caja abre su pedido. Si nadie lo abre en 10 minutos, se libera y no se le cobra.»
 3. Toca *Guardar*. Si sale «Configuración guardada», ya quedó.
 4. Lee la línea debajo de *Pagar en línea*: «Ahora tus clientes ven «Pagar ahora».» quiere decir que ya se ofrece.
-5. Mientras la tienda esté abierta, deja al menos una terminal o un POS actualizados abiertos, al frente, con sesión e internet: es la caja que suena y abre los pedidos pagados.
+5. Con la tienda abierta, deja al frente una terminal o un POS actualizados, con internet y la sesión de alguien que pueda abrir y cobrar pedidos (cocina no): es la caja que suena y abre los pedidos pagados.
 
 ## Qué ve la clienta
 
@@ -56,12 +56,13 @@ Para prenderlo hace falta:
 ## Problemas frecuentes
 
 - Si al guardar sale «Actualiza la terminal o el POS para que avise los pedidos pagados», no se guardó nada y *Pagar en línea* regresa apagado: actualiza la terminal o el POS, ábrelo con sesión y vuelve a intentarlo.
-- Si dice «Ahora no se ofrece: ninguna caja está avisando los pedidos pagados en línea. Vuelve sola en cuanto una caja actualizada (terminal o POS) esté abierta en la lista de pedidos.» (y «Una caja avisó por última vez: …»), abre una terminal o un POS actualizados con sesión e internet y déjalos al frente; un POS Windows minimizado o tapado por otro programa no cuenta.
+- Si dice «Ahora no se ofrece: ninguna caja está avisando los pedidos pagados en línea. Vuelve sola en cuanto una caja actualizada (terminal o POS) esté abierta en la lista de pedidos.» (y «Una caja avisó por última vez: …»), abre una terminal o un POS actualizados con internet y la sesión de alguien que pueda abrir y cobrar pedidos, y déjalos al frente; un POS Windows minimizado o tapado por otro programa no cuenta.
 - Si dice «Ahora tus clientes no ven «Pagar ahora»: la tienda está apagada.», «… está cerrada por horario.» o «… está en pausa.», se vuelve a ofrecer en cuanto la tienda reciba pedidos.
 - Si la clienta dice «no me deja pagar en línea»: sin una caja que avise ahora, con la tienda cerrada o en pausa, o con Stripe sin poder cobrar, la tienda sólo ofrece pagar en caja. Si le sale «Pagar en línea no está disponible ahora. Puedes pagar en caja.», la caja dejó de avisar mientras pedía. «Ahora hay muchos pagos en línea. Puedes pagar en caja o intentar en unos minutos.» y «Ya tienes pagos con tarjeta sin terminar en este negocio. Paga en caja o espera unos minutos.» son topes de pagos en espera; «Este monto no se puede pagar con tarjeta en línea. Paga en caja.» es por el monto. En caja siempre puede pagar.
 - Si la clienta dice «me salió pendiente en el banco»: es el dinero apartado. Si una caja abrió su pedido, ya se cobró. Si nadie lo abrió a tiempo o el cobro falló, se liberó y no se le cobró: quitar el pendiente depende de su banco y el negocio no lo puede acelerar. En *Ventas* › *Pedidos en línea* › *Bandeja*, en «Últimas 24 horas», el pedido dice «Venció sin respuesta» y «No se cobró la tarjeta» (no se cobró) o «Liberando la tarjeta…» (se está soltando).
 - Mientras espera a que una caja lo abra (hasta 10 minutos), el pedido pagado no sale en la *Bandeja* del panel: se abre y se cobra en la terminal o el POS, nunca en el panel. Sale en el panel al abrirse (en «Por entregar») o, si vence, en «Últimas 24 horas».
 - Si apagas *Pagar en línea*, cambias a «Sí, alguien del personal lo acepta» o apagas la tienda, los pedidos que ya se pagaron siguen sonando en las cajas hasta que alguien los abra o se liberen.
+- Un pedido que trae un paquete de clases nunca se paga en línea: la tienda dice «Este pedido trae un paquete: se paga en la caja.» y sólo ofrece pagar en caja, aunque *Pagar en línea* esté prendido.
 - Para devolver un pedido ya cobrado (no lo recogió o cambió de opinión), ve la guía de devolver un pedido en línea pagado con tarjeta.
 
 ## Sin internet

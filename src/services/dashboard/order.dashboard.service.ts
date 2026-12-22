@@ -21,7 +21,7 @@ import { logAction } from './activity-log.service'
 import { palabrasDeBusqueda } from './listSummary.shared'
 import { FUERA_LA_CUENTA_UNIDA } from '../shared/cuentaUnida'
 import { applySalePosting, createSalePostingInTx } from '../inventory/inventoryPosting.service'
-import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { avisarEfectivoConTarjetaEnDuda } from '../shared/avisoDeEfectivoConTarjetaEnDuda'
 import { postCashSaleToDrawer } from '../shared/cashDrawerPosting'
 import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
@@ -44,6 +44,7 @@ import {
 // misma que usan los cuatro canales de cobro, para que la pantalla no pueda
 // contradecir al saldo persistido.
 import { summarizeRefunds } from '../shared/orderBalance'
+import { sinReversoDelAnticipo } from '../reservation/reservationPrepaymentPredicates'
 import { ORDEN_RECIBO_CANONICO } from '../shared/reciboCanonico'
 import {
   bloquearCuentaParaEditar,
@@ -125,7 +126,7 @@ export async function getOrders(
   options: OrderListOptions = {},
 ): Promise<PaginatedOrdersResponse> {
   if (!venueId) {
-    throw new NotFoundError('Venue ID es requerido')
+    throw new NotFoundError('El ID de la sucursal es requerido')
   }
 
   const skip = (page - 1) * pageSize
@@ -164,7 +165,15 @@ export async function getOrders(
         // pagar por dato que nadie pinta. El array se descarta al serializar.
         payments: {
           where: { status: 'COMPLETED' },
-          select: { amount: true, tipAmount: true, type: true, reopenedAmount: true, reopenedTipAmount: true },
+          select: {
+            amount: true,
+            tipAmount: true,
+            type: true,
+            reopenedAmount: true,
+            reopenedTipAmount: true,
+            // hz:fa9494ad:D14 (c3 #5): el medio distingue el reverso de «Deshacer llegada» de una devolución real.
+            tenderType: { select: { systemKind: true } },
+          },
         },
         // ADITIVO y opt-in — «Nueva factura»: las facturas que deciden si la venta ya está facturada (la regla del candado de
         // emisión, en `facturaDeLaVenta.ts`). Una consulta más por página (`orderId IN (…)`, índice `Cfdi(orderId)`), no N+1;
@@ -187,7 +196,7 @@ export async function getOrders(
     // Los pagos y las facturas se quitan a propósito — se leyeron para calcular el resumen, no
     // para engordar la lista con un array que esta pantalla no usa.
     data: orders.map(({ payments, cfdis, ...rest }: any) => {
-      const refunds = summarizeRefunds(payments ?? [])
+      const refunds = summarizeRefunds(sinReversoDelAnticipo<any>(payments ?? []))
       return {
         ...rest,
         refundState: refunds.refundState,
@@ -447,6 +456,8 @@ export async function getOrderById(venueId: string, orderId: string) {
         // Incluimos los pagos asociados
         include: {
           processedBy: { select: STAFF_PUBLIC_SELECT }, // Y quién procesó cada pago
+          // hz:fa9494ad:D14 (c3 #5): el medio distingue el reverso de «Deshacer llegada» de una devolución real (aditivo).
+          tenderType: { select: { systemKind: true } },
           saleVerification: true, // 📸 PRE-payment verification photos
           receipts: {
             // Drawer only needs metadata, not the full dataSnapshot JSON. Ordenados: receipts[0] es el canónico (plan 7a, T3b m1).
@@ -516,7 +527,8 @@ export async function getOrderById(venueId: string, orderId: string) {
   // canales de cobro, así que la pantalla no puede contradecir al saldo.
   // 🔴 Sólo los COMPLETED: aquí llegan pagos de todos los estados, y un
   // reembolso PENDING/FAILED todavía no sacó dinero de la caja.
-  const refunds = summarizeRefunds((flattened.payments ?? []).filter((p: any) => p.status === 'COMPLETED'))
+  // hz:fa9494ad:D14 (c3 #5): el reverso de «Deshacer llegada» no es «Reembolsado» (sigue en `payments`, el historial).
+  const refunds = summarizeRefunds(sinReversoDelAnticipo<any>((flattened.payments ?? []).filter((p: any) => p.status === 'COMPLETED')))
   return {
     ...flattened,
     exchange: (await loadExchangeLinksForOrders(prisma, venueId, [orderId])).get(orderId),
@@ -1291,7 +1303,7 @@ export async function settleOrder(
         })
         postingId = posting?.id ?? null
         // R8 / Review Focus 3: liquidar desde el dashboard activa los sobres de una cuenta de tarjetas en esta transacción.
-        await activarSobresDeCuentaPagadaEnTx(tx, { venueId, orderId, staffId: actorStaffId, items: itemsParaPosting })
+        await alQuedarPagadaEnTx(tx, { venueId, orderId, staffId: actorStaffId, items: itemsParaPosting })
         settlementPaymentId = settlementPayment.id
         // 🔴 R11-8: este vale ya tomó todos los renglones (también los del vale v7): la sesión deja de presentarse cobrable.
         if (vales) sesionDeValesCerrada = await cerrarSesionDeValesAlCerrarLaVenta(tx, vales.session, { venueId, orderId })

@@ -8,7 +8,7 @@
  */
 import type { NextFunction, Request, Response } from 'express'
 import { OnlineOrderStatus, type OnlineOrderRejectReason } from '@prisma/client'
-import { evaluateRolePermission, resolveUserRoleForVenue } from '@/middlewares/checkPermission.middleware'
+import { checkPermission, evaluateRolePermission, resolveUserRoleForVenue } from '@/middlewares/checkPermission.middleware'
 import {
   ONLINE_ORDERS_AL_LLEGAR_HEADER,
   ONLINE_ORDERS_TO_PAY_HEADER,
@@ -18,7 +18,7 @@ import {
 import { CARD_ALERT_HEADER, apagarMarcaRapida, touchCardAlertPoll } from '@/services/online-ordering/cardAlertPresence'
 import { MENSAJE_ABRIR_DESDE_LA_CAJA, mensajeNoSeEntrega } from '@/services/online-ordering/card/guards'
 import { listInbox, type InboxFilter } from '@/services/online-ordering/inbox.service'
-import { listFolios, type FolioSection } from '@/services/online-ordering/folios.service'
+import { listFolios, reclamarComanda, type FolioSection } from '@/services/online-ordering/folios.service'
 import { listDeliveryCashPending } from '@/services/delivery-channels/core/deliveryCashPending.service'
 import {
   getAcceptingStatus,
@@ -36,8 +36,9 @@ import {
   rejectOnlineOrder,
   type TransitionResult,
 } from '@/services/online-ordering/transitions.service'
-import { claimOnlineOrderPrint, confirmOnlineOrderPrinted } from '@/services/online-ordering/printClaim.service'
+import { confirmOnlineOrderPrinted } from '@/services/online-ordering/printClaim.service'
 import { yaLlego as convertirGuardado } from '@/services/online-ordering/alLlegar/yaLlego.service'
+import { autorizacionDelRequest } from '@/middlewares/conAutorizacionAtada.middleware'
 import { cancelarGuardado as cancelarElGuardado, type PuertaDeCancelar } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { anotarSenalDeCaja, terminalDeLaCaja, type TipoDeSenal } from '@/services/online-ordering/alLlegar/cajaSignal.service'
 import { llegadaDeLaPeticion } from '@/services/shared/horaRealDelAparato'
@@ -119,6 +120,12 @@ async function canDo(req: Request, venueId: string, permission: string): Promise
   return role ? evaluateRolePermission({ venueId, role, permissionSet, permission }) : false
 }
 const canAnswerOrders = (req: Request, venueId: string) => canDo(req, venueId, 'orders:update')
+/**
+ * hz:1c2e2347:D4: abrir un pedido pagado con tarjeta en «Nadie» COBRA la tarjeta apartada: pide cobrar (`payments:create`) además de
+ * mover pedidos (`orders:update`), como «Ya llegó». Cocina de fábrica mueve pedidos pero no cobra: ni abre ni cuenta como caja que avisa.
+ */
+const canOpenPaidOnline = async (req: Request, venueId: string) =>
+  (await canDo(req, venueId, 'payments:create')) && (await canAnswerOrders(req, venueId))
 
 /** Una cabecera de la app, recortada y con tope (termina guardada en la señal de la caja); vacía = `null`. */
 const cabecera = (req: Request, nombre: string): string | null => (req.header(nombre) ?? '').trim().slice(0, 100) || null
@@ -238,7 +245,7 @@ const makeToPay = (puedeLatir: boolean) => async (req: Request, res: Response, n
     // sin foco, la TPV cobrando o bloqueada; o una sesión que no abre pedidos): esa caja también se duerme. Sólo apaga; si no pudo, 30 s.
     const rapida = data.pollSeconds <= TO_PAY_FAST_POLL_SECONDS
     const anotar = async () => {
-      if (req.header(CARD_ALERT_HEADER) === '1' && (await canAnswerOrders(req, venueId))) await touchCardAlertPoll(venueId, rapida)
+      if (req.header(CARD_ALERT_HEADER) === '1' && (await canOpenPaidOnline(req, venueId))) await touchCardAlertPoll(venueId, rapida)
       else if (!rapida) await apagarMarcaRapida(venueId)
     }
     const anotada =
@@ -248,9 +255,18 @@ const makeToPay = (puedeLatir: boolean) => async (req: Request, res: Response, n
         () => false,
       ))
     const state = await getAcceptingStatus(venueId).catch(() => null)
+    // hz:1c2e2347:D4 (Codex r2 #2): los pagados en línea sólo los ve (y les suena, y los cuenta) quien puede abrirlos; de ahí salen el
+    // timbre, el aviso y el contador de la TPV, del POS de ANDROID y de WINDOWS, también de las versiones viejas. Si la base no deja
+    // leer el permiso, la lista se queda: abrir igual lo frena `pideCobrar`, y esconderle a la cajera un pagado lo dejaría vencer.
+    const ocultarPagados = (await canOpenPaidOnline(req, venueId).catch(() => null)) === false
     return res.json({
       success: true,
-      data: { ...data, ...(anotada ? {} : { pollSeconds: TO_PAY_FAST_POLL_SECONDS }), store: state ? storeView(state) : null },
+      data: {
+        ...data,
+        ...(ocultarPagados && data.tarjetasPorAbrir?.length ? { tarjetasPorAbrir: [] } : {}),
+        ...(anotada ? {} : { pollSeconds: TO_PAY_FAST_POLL_SECONDS }),
+        store: state ? storeView(state) : null,
+      },
     })
   } catch (e) {
     return next(e)
@@ -292,6 +308,8 @@ const makeAccept = (desdeCaja: boolean) => async (req: Request, res: Response, n
       estimatedMinutes,
       porPersona: true,
       ...(abrir ? { abrirPagadoEnLinea: true as const } : {}),
+      // Permisos 4e-1 (hz:1c2e2347:D7): el PIN de un gerente atado a ESTE pedido (sólo lo pone la ruta del POS).
+      autorizacion: autorizacionDelRequest(req),
     })
     // Aceptar sólo puede exigir pago en un folio (QR o liga): se cobra antes de prepararlo.
     if (r.outcome === 'PAYMENT_REQUIRED') {
@@ -303,8 +321,22 @@ const makeAccept = (desdeCaja: boolean) => async (req: Request, res: Response, n
   }
 }
 
-/** Apps (TPV y POS): aceptar, y abrir un pedido pagado con tarjeta en «Nadie». */
-export const accept = makeAccept(true)
+const acceptDesdeCaja = makeAccept(true)
+/** hz:1c2e2347:D4: el mismo `checkPermission` de las rutas (su 403 con `required` y `overridable`, y el PIN del gerente). */
+const pideCobrar = checkPermission('payments:create')
+
+/**
+ * Apps (TPV y POS): aceptar, y abrir un pedido pagado con tarjeta en «Nadie». La ruta ya pidió `orders:update`; abrir (= cobrar) pide
+ * además `payments:create` (hz:1c2e2347:D4). Aceptar sin el campo (la aceptación de «Mi equipo») sigue igual.
+ */
+export const accept = async (req: Request, res: Response, next: NextFunction) => {
+  if (req.body?.abrirPagadoEnLinea !== true) return acceptDesdeCaja(req, res, next)
+  let paso = false
+  await pideCobrar(req, res, () => {
+    paso = true
+  })
+  if (paso) return acceptDesdeCaja(req, res, next)
+}
 /** Panel: la MISMA aceptación, pero nunca abre (cobra) un pedido pagado con tarjeta en «Nadie». */
 export const acceptPanel = makeAccept(false)
 
@@ -314,7 +346,8 @@ export const reject = async (req: Request, res: Response, next: NextFunction) =>
     const reason = req.body.reason as OnlineOrderRejectReason
     // Una nota de puros espacios no es nota: se guarda `null`, no `""`.
     const note = typeof req.body.note === 'string' ? req.body.note.trim() || null : null
-    return reply(res, await rejectOnlineOrder({ venueId, orderId, staffId: staffOf(req), reason, note, porPersona: true }))
+    const autorizacion = autorizacionDelRequest(req) // Permisos 4e-1 (hz:1c2e2347:D7): sólo la pone la ruta del POS
+    return reply(res, await rejectOnlineOrder({ venueId, orderId, staffId: staffOf(req), reason, note, porPersona: true, autorizacion }))
   } catch (e) {
     return next(e)
   }
@@ -323,7 +356,11 @@ export const reject = async (req: Request, res: Response, next: NextFunction) =>
 export const ready = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, orderId } = req.params
-    return reply(res, await markOnlineOrderReady({ venueId, orderId, staffId: staffOf(req) }), 'listo')
+    return reply(
+      res,
+      await markOnlineOrderReady({ venueId, orderId, staffId: staffOf(req), autorizacion: autorizacionDelRequest(req) }),
+      'listo',
+    )
   } catch (e) {
     return next(e)
   }
@@ -332,7 +369,10 @@ export const ready = async (req: Request, res: Response, next: NextFunction) => 
 export const delivered = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, orderId } = req.params
-    return reply(res, await markOnlineOrderDelivered({ venueId, orderId, staffId: staffOf(req) }))
+    return reply(
+      res,
+      await markOnlineOrderDelivered({ venueId, orderId, staffId: staffOf(req), autorizacion: autorizacionDelRequest(req) }),
+    )
   } catch (e) {
     return next(e)
   }
@@ -341,7 +381,10 @@ export const delivered = async (req: Request, res: Response, next: NextFunction)
 export const cancel = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, orderId } = req.params
-    return reply(res, await cancelOnlineOrderByStaff({ venueId, orderId, staffId: staffOf(req) }))
+    return reply(
+      res,
+      await cancelOnlineOrderByStaff({ venueId, orderId, staffId: staffOf(req), autorizacion: autorizacionDelRequest(req) }),
+    )
   } catch (e) {
     return next(e)
   }
@@ -367,9 +410,13 @@ export const yaLlego = async (req: Request, res: Response, next: NextFunction) =
   try {
     const { venueId, guardadoId } = req.params
     const { totalAceptado, quitarBeneficios } = (req.body ?? {}) as { totalAceptado?: string; quitarBeneficios?: BeneficioElegido[] }
+    const autorizacion = autorizacionDelRequest(req)
+    const data = await convertirGuardado({ venueId, guardadoId, staffId: staffOf(req), totalAceptado, quitarBeneficios, autorizacion })
+    // Permisos 4d-2 (Codex código r1 #1): con el PIN de un gerente, si ESTA sesión puede cobrar ahora (la lista de la terminal puede
+    // tener hasta 5 min); la terminal sólo abre el cobro con `true`. Sin PIN la sesión ya pasó los dos permisos: no se agrega nada.
     return res.json({
       success: true,
-      data: await convertirGuardado({ venueId, guardadoId, staffId: staffOf(req), totalAceptado, quitarBeneficios }),
+      data: autorizacion ? { ...data, puedeCobrar: !(autorizacion.faltan ?? []).includes('payments:create') } : data,
     })
   } catch (e) {
     return next(e)
@@ -383,7 +430,10 @@ export const yaLlego = async (req: Request, res: Response, next: NextFunction) =
 const cancelarGuardadoPor = (por: PuertaDeCancelar) => async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, guardadoId } = req.params
-    return res.json({ success: true, data: await cancelarElGuardado({ venueId, guardadoId, por, staffId: staffOf(req) }) })
+    return res.json({
+      success: true,
+      data: await cancelarElGuardado({ venueId, guardadoId, por, staffId: staffOf(req), autorizacion: autorizacionDelRequest(req) }),
+    })
   } catch (e) {
     return next(e)
   }
@@ -401,7 +451,7 @@ export const printClaim = async (req: Request, res: Response, next: NextFunction
     const { venueId, orderId } = req.params
     // D661 (F1, Ruling 37): la caja que marca «POSIBLE REPETIDA» lo dice con la cabecera de los avisos de tarjeta.
     const marcaRepetida = req.header(CARD_ALERT_HEADER) === '1'
-    return res.json({ success: true, data: await claimOnlineOrderPrint(venueId, orderId, deviceId, new Date(), marcaRepetida) })
+    return res.json({ success: true, data: await reclamarComanda(venueId, orderId, deviceId, new Date(), marcaRepetida) })
   } catch (e) {
     return next(e)
   }

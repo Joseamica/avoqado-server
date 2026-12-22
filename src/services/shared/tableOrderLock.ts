@@ -82,7 +82,7 @@ async function snapshot(tx: Tx, input: ScopeInput): Promise<LockedTableScope> {
       byId.set(order.id, order)
   }
   if (tables.some(t => t.currentOrderId && !byId.has(t.currentOrderId)))
-    throw new ForbiddenError('La cuenta de la mesa no pertenece a este establecimiento')
+    throw new ForbiddenError('La cuenta de la mesa no pertenece a esta sucursal')
   return { venueId: input.venueId, tables, orders: [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) }
 }
 function shape(scope: LockedTableScope) {

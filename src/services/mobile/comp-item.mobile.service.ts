@@ -32,6 +32,8 @@ import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { impuestoQueSeCobraAparte } from '../shared/orderBalance'
 import { rechazarSiEsImportada } from '../shared/ordenImportada'
 import { rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
+import { errorDePaquete } from '../creditPacks/erroresDelPaquete'
+import { esRenglonDePaquete } from '../shared/baseSinPaquete'
 import { importesDeLasFilas } from '../shared/repartoDescuento'
 import { baseDeCargos, importeDeCargo } from '../shared/serviceCharges'
 import {
@@ -50,6 +52,9 @@ export const COMP_REASONS = [
   'Descuento de empleado',
   'Especial del administrador',
 ] as const
+
+/** «Cortesía en la cuenta» sobre una cuenta en la que todo ya es cortesía: la cola lo toma como hecho (hz:95925cb6:D15). */
+export const CUENTA_YA_DE_CORTESIA = 'CUENTA_YA_DE_CORTESIA'
 
 /**
  * Never mutate the money of an order that was already paid (or partially). «Ya pagada» queda para la venta cerrada (devolver no la
@@ -97,10 +102,12 @@ export async function compOrderItemInTransaction(
 
   const item = await tx.orderItem.findFirst({
     where: { id: itemId, orderId },
-    select: { id: true, productName: true, isCortesia: true, total: true, quantity: true, unitPrice: true },
+    select: { id: true, productName: true, isCortesia: true, total: true, quantity: true, unitPrice: true, creditPackId: true },
   })
-  if (!item) throw new NotFoundError('Artículo no encontrado en la orden')
-  if (item.isCortesia) throw new BadRequestError('El artículo ya está dado de cortesía')
+  if (!item) throw new NotFoundError('Producto no encontrado en la orden')
+  // hz:433063d4:D18: el paquete se cobra a su precio; quitarlo del folio sí se puede.
+  if (esRenglonDePaquete(item)) throw errorDePaquete('PACK_LINE_LOCKED')
+  if (item.isCortesia) throw new BadRequestError('El producto ya está dado de cortesía')
 
   // R7-1 (ruling de B2): el recálculo es Σ filas; el resto de cabecera sin fila se congela en la suya ANTES del recorte.
   await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
@@ -197,11 +204,23 @@ export async function compWholeOrderInTransaction(
   await rechazarCortesiaSiYaEstaPagada(tx, venueId, order)
   await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId })
 
+  // hz:433063d4:D18: «Cortesía en la cuenta» salta el renglón del paquete (se cobra a su precio): el folio sigue debiéndolo.
   const items = await tx.orderItem.findMany({
-    where: { orderId, isCortesia: false },
+    where: { orderId, isCortesia: false, creditPackId: null },
     select: { id: true, total: true },
   })
-  if (items.length === 0) throw new BadRequestError('La cuenta no tiene artículos por dar de cortesía')
+  if (items.length === 0) {
+    // hz:95925cb6:D15: ¿no quedaba nada porque ESTA cortesía ya entró (se perdió la respuesta)? El texto es el mismo; el código lo
+    // distingue para la cola. La prueba es el motivo que la cortesía dejó en sus renglones, en su misma transacción (POS y TPV). No basta
+    // cualquier renglón regalado, ni si a la cuenta le separaron productos: lo separado se sigue debiendo en el otro folio y nadie lo
+    // regaló (Codex r1 #1, r2 #1 a #3). En la duda, el rechazo de siempre, que se ve.
+    const yaDada =
+      (await tx.orderItem.count({ where: { orderId, isCortesia: true, cortesiaReason: { in: [reason, reason.trim()] } } })) > 0 &&
+      (await tx.activityLog.count({
+        where: { venueId, entity: 'Order', entityId: orderId, action: { in: ['ORDER_SPLIT', 'ORDER_SPLIT_BY_SEAT'] } },
+      })) === 0
+    throw new BadRequestError('La cuenta no tiene productos por dar de cortesía', yaDada ? CUENTA_YA_DE_CORTESIA : undefined)
+  }
 
   // R7-1 y P5, como en `compOrderItem`: conservar el resto de cabecera y retirar lo dirigido a los renglones ANTES de regalarlos.
   await conservarDescuentoHistorico(tx, orderId, order.discountAmount)

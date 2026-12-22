@@ -42,8 +42,16 @@ import {
 } from '../shared/cashDrawerPosting'
 import { getContext } from '@/observability/executionContext'
 import { Decimal } from '@prisma/client/runtime/library'
-import { CashDrawerEventType, Prisma } from '@prisma/client'
-import { desgloseDeLaFoto, guardarFotoDelDesglose, leerFotoDelDesglose } from '../shared/desgloseAlFirmar'
+import { CashDrawerEventType, PaymentMethod, Prisma } from '@prisma/client'
+import {
+  MAX_GRUPOS_DEL_CORTE,
+  desgloseDeLaFoto,
+  guardarFotoDelDesglose,
+  leerFotoConPorOrigen,
+  type FotoDelDesglose,
+} from '../shared/desgloseAlFirmar'
+import { enUnaFoto } from '../dashboard/staffPay/foto'
+import { porOrigenDe, type FilaConDinero, type RenglonPorOrigen } from '../shared/seccionDelCobro'
 
 /**
  * Largo máximo de la llave de idempotencia que un cliente puede mandar.
@@ -873,7 +881,7 @@ async function terminarElTurnoDeEsteCierre(
     await new Promise(r => setTimeout(r, 250))
     turno = await estado()
   }
-  if (turno !== 'CLOSED') throw new InternalServerError('El turno de esta caja todavía se está cerrando; vuelve a intentar')
+  if (turno !== 'CLOSED') throw new InternalServerError('Esta caja todavía se está cerrando; vuelve a intentar')
 }
 
 /**
@@ -1238,7 +1246,7 @@ export async function getHistory(
     prisma.cashDrawerSession.findMany({
       where: { venueId, status: 'CLOSED', ...(sesionId ? { id: sesionId } : {}) },
       include: { events: eventosDelCorte({ orderBy: { createdAt: 'asc' } }) },
-      orderBy: { closedAt: 'desc' },
+      orderBy: [{ closedAt: 'desc' }, { id: 'desc' }],
       skip,
       take: pageSize,
     }),
@@ -1357,7 +1365,204 @@ async function alcanceDelDesglose(
   }
 }
 
-export async function getTenderBreakdown(venueId: string, from: Date, to: Date, sesionId?: string) {
+/** ponytail: tope de devoluciones a las que se les busca su cobro original; las de más se clasifican con sus columnas (r6 #9, raro). */
+const MAX_DEVOLUCIONES_CON_ORIGINAL = 500
+
+type RenglonDelDesglose = { method: string; total: number; tips: number }
+const pesosDe = (v: number) => Number(v.toFixed(2))
+
+/**
+ * hz:80ad6cb1:D1: el corte en tres partes Y `tenderBreakdown` de UNA sola agrupación (Codex r6 #1: dos `groupBy` podían leer filas
+ * distintas). Se agrupa en la base por las columnas que clasifican; las devoluciones se leen una a una (con tope) para tomar de su
+ * cobro la evidencia en línea, si era de prueba y su nombre, como el Resumen de ventas. Mover una devolución de su grupo a su propia
+ * fila no cambia la suma de su método.
+ *
+ * 🔴 Todo se lee en UNA foto de la base (REPEATABLE READ, Codex r7 #1 y #2): una devolución confirmada a media lectura no se mueve de
+ * un grupo que no la contiene, y una caja que se firma a media lectura sale de su foto. Devuelve `null` (el corte sale como hoy) si la
+ * caja ya se firmó en esa foto o si hay demasiados grupos.
+ * Con tope de tiempo también en la base (Codex r8 #2 y r9 #2): 1 s para conseguir conexión y 2 s de lectura; si se pasa, el corte sale
+ * como hoy y a esa consulta le quedan 12 de los 15 s que espera la app.
+ */
+async function desgloseConPorOrigen(venueId: string, where: Prisma.PaymentWhereInput, sesionId?: string) {
+  return enUnaFoto(tx => desgloseEnUnaFoto(tx, venueId, where, sesionId), { timeoutMs: 2_000, maxWaitMs: 1_000 })
+}
+
+type LectorDelDesglose = Pick<Prisma.TransactionClient, 'cashDrawerSession' | 'payment' | 'venueTenderType'>
+
+async function desgloseEnUnaFoto(tx: LectorDelDesglose, venueId: string, where: Prisma.PaymentWhereInput, sesionId?: string) {
+  if (sesionId && (await tx.cashDrawerSession.findFirst({ where: { id: sesionId, venueId, status: 'CLOSED' }, select: { id: true } }))) {
+    return null
+  }
+  const grupos = await tx.payment.groupBy({
+    by: [
+      'method',
+      'type',
+      'fundsFlow',
+      'tenderTypeId',
+      'tenderCountsAsCash',
+      'merchantAccountId',
+      'ecommerceMerchantId',
+      'tenderLabel',
+      'externalSource',
+    ],
+    where,
+    _sum: { amount: true, tipAmount: true },
+    orderBy: [{ method: 'asc' }, { tenderTypeId: 'asc' }],
+    take: MAX_GRUPOS_DEL_CORTE + 1,
+  })
+  if (grupos.length > MAX_GRUPOS_DEL_CORTE) return null
+  const porMetodo = new Map<string, RenglonDelDesglose>()
+  for (const g of grupos) {
+    const method = g.method || 'OTHER'
+    const tips = Number(g._sum.tipAmount ?? 0)
+    const r = porMetodo.get(method) ?? { method, total: 0, tips: 0 }
+    r.total += Number(g._sum.amount ?? 0) + tips
+    r.tips += tips
+    porMetodo.set(method, r)
+  }
+  const tenderBreakdown = [...porMetodo.values()]
+    .map(r => ({ method: r.method, total: pesosDe(r.total), tips: pesosDe(r.tips) }))
+    .sort((a, b) => b.total - a.total)
+
+  const tipoIds = [...new Set(grupos.map(g => g.tenderTypeId).filter((id): id is string => !!id))]
+  const tipos = tipoIds.length
+    ? await tx.venueTenderType.findMany({
+        where: { venueId, id: { in: tipoIds } },
+        select: { id: true, name: true },
+        take: tipoIds.length,
+      })
+    : []
+  const nombreDelTipo = new Map(tipos.map(t => [t.id, t.name]))
+  const filas: FilaConDinero[] = grupos.map(g => ({
+    method: g.method || 'OTHER',
+    type: g.type ?? 'REGULAR',
+    fundsFlow: g.fundsFlow,
+    tenderTypeId: g.tenderTypeId,
+    tenderCountsAsCash: g.tenderCountsAsCash,
+    merchantAccountId: g.merchantAccountId,
+    ecommerceMerchantId: g.ecommerceMerchantId,
+    tenderLabel: g.tenderLabel,
+    externalSource: g.externalSource,
+    tenderTypeName: g.tenderTypeId ? (nombreDelTipo.get(g.tenderTypeId) ?? null) : null,
+    original: null,
+    monto: Number(g._sum.amount ?? 0),
+    tips: Number(g._sum.tipAmount ?? 0),
+  }))
+  const conPorOrigen = (xs: FilaConDinero[]) => ({ tenderBreakdown, porOrigen: porOrigenDe(xs) })
+  // Las devoluciones (no las de efectivo: siempre caen en «Efectivo») toman de su cobro lo que sus columnas no dicen.
+  const devolucionesAgrupadas = filas.filter(f => f.type === 'REFUND' && f.method !== 'CASH')
+  if (!devolucionesAgrupadas.length) return conPorOrigen(filas)
+  const devoluciones = await tx.payment.findMany({
+    where: { AND: [where, { type: 'REFUND', method: { in: [...new Set(devolucionesAgrupadas.map(f => f.method as PaymentMethod))] } }] },
+    select: {
+      method: true,
+      fundsFlow: true,
+      tenderTypeId: true,
+      tenderCountsAsCash: true,
+      merchantAccountId: true,
+      ecommerceMerchantId: true,
+      tenderLabel: true,
+      externalSource: true,
+      amount: true,
+      tipAmount: true,
+      processorData: true,
+    },
+    orderBy: { id: 'asc' },
+    take: MAX_DEVOLUCIONES_CON_ORIGINAL,
+  })
+  const originalId = (d: (typeof devoluciones)[number]) => {
+    const id = (d.processorData as { originalPaymentId?: unknown } | null)?.originalPaymentId
+    return typeof id === 'string' ? id : null
+  }
+  const ids = [...new Set(devoluciones.map(originalId).filter((id): id is string => !!id))]
+  const originales = ids.length
+    ? await tx.payment.findMany({
+        where: { venueId, id: { in: ids } },
+        select: {
+          id: true,
+          method: true,
+          type: true,
+          fundsFlow: true,
+          ecommerceMerchantId: true,
+          tenderLabel: true,
+          externalSource: true,
+          tenderType: { select: { name: true } },
+        },
+        take: ids.length,
+      })
+    : []
+  const porId = new Map(originales.map(o => [o.id, o]))
+  // El grupo de una devolución: las MISMAS columnas que agrupó la base.
+  const suGrupo = (d: (typeof devoluciones)[number]) =>
+    devolucionesAgrupadas.find(
+      f =>
+        f.method === (d.method || 'OTHER') &&
+        f.fundsFlow === d.fundsFlow &&
+        f.tenderTypeId === d.tenderTypeId &&
+        f.tenderCountsAsCash === d.tenderCountsAsCash &&
+        f.merchantAccountId === d.merchantAccountId &&
+        f.ecommerceMerchantId === d.ecommerceMerchantId &&
+        f.tenderLabel === d.tenderLabel &&
+        f.externalSource === d.externalSource,
+    )
+  const extra: FilaConDinero[] = []
+  const tocados = new Set<FilaConDinero>()
+  for (const d of devoluciones) {
+    const o = porId.get(originalId(d) ?? '')
+    const grupo = o && suGrupo(d)
+    if (!o || !grupo) continue
+    const monto = Number(d.amount)
+    const tips = Number(d.tipAmount ?? 0)
+    grupo.monto -= monto
+    grupo.tips -= tips
+    tocados.add(grupo)
+    extra.push({
+      ...grupo,
+      original: {
+        method: o.method,
+        type: o.type,
+        fundsFlow: o.fundsFlow,
+        ecommerceMerchantId: o.ecommerceMerchantId,
+        tenderLabel: o.tenderLabel,
+        externalSource: o.externalSource,
+        tenderTypeName: o.tenderType?.name ?? null,
+      },
+      monto,
+      tips,
+    })
+  }
+  // Un grupo que se vació porque todo su dinero pasó a filas con su original no deja un renglón en $0.00.
+  const restantes = filas.filter(f => !(tocados.has(f) && Math.abs(f.monto) < 0.005 && Math.abs(f.tips) < 0.005))
+  return conPorOrigen([...restantes, ...extra])
+}
+
+/** ¿La sucursal tiene prendido «Corte que cuadra con el banco»? Si la lectura falla, apagado: el corte sale como hoy (r6 #5). */
+async function corteQueCuadraPrendido(venueId: string) {
+  try {
+    const ajustes = await prisma.venueSettings.findUnique({ where: { venueId }, select: { corteQueCuadraEnabled: true } })
+    return ajustes?.corteQueCuadraEnabled === true
+  } catch (error) {
+    logger.warn('[corte que cuadra] no se pudo leer el ajuste; el corte sale como hoy', { venueId, error })
+    return false
+  }
+}
+
+interface DesgloseDelCorte {
+  tenderBreakdown: RenglonDelDesglose[]
+  totalTips: number
+  from: string
+  to: string
+  /** Sólo un corte firmado con su foto. */
+  desgloseAlFirmar?: FotoDelDesglose
+  /** hz:80ad6cb1:D1: las tres partes, sólo para el POS. */
+  porOrigen?: RenglonPorOrigen[]
+  /** hz:80ad6cb1:D1: el switch está prendido aunque el corte salga por método (el conteo ciego sigue ocultando). */
+  corteQueCuadra?: boolean
+}
+
+export async function getTenderBreakdown(venueId: string, from: Date, to: Date, sesionId?: string): Promise<DesgloseDelCorte> {
+  // hz:80ad6cb1:D1: el corte en tres partes nunca va a una terminal (sus «Reportes» usan este mismo endpoint).
+  const paraElPos = !getContext()?.terminalSerial
   // Con `sesionId` la ventana es la de la sesión (`from`/`to` del llamador no cuentan).
   if (!sesionId) {
     if (to.getTime() < from.getTime()) {
@@ -1368,24 +1573,54 @@ export async function getTenderBreakdown(venueId: string, from: Date, to: Date, 
     }
   }
   // hz:de3ca3e4:D1 (plan v12 §6, B8): un corte firmado con su foto se lee de ella (no cambia aunque llegue algo después).
-  if (sesionId) {
-    const firmada = await prisma.cashDrawerSession.findFirst({
-      where: { id: sesionId, venueId, status: 'CLOSED' },
-      select: { desgloseAlFirmar: true, openedAt: true, closedAt: true },
-    })
-    const foto = leerFotoDelDesglose(firmada?.desgloseAlFirmar)
-    if (firmada && foto) {
-      const tenderBreakdown = desgloseDeLaFoto(foto)
+  const firmada = sesionId
+    ? await prisma.cashDrawerSession.findFirst({
+        where: { id: sesionId, venueId, status: 'CLOSED' },
+        select: { desgloseAlFirmar: true, openedAt: true, closedAt: true },
+      })
+    : null
+  if (firmada) {
+    // hz:80ad6cb1:D1: la firma manda. Un corte firmado sale de su foto tal cual, con o sin `porOrigen`, prendido o apagado.
+    const conPorOrigen = leerFotoConPorOrigen(firmada.desgloseAlFirmar)
+    if (conPorOrigen) {
+      const { porOrigen, ...foto } = conPorOrigen
+      const tenderBreakdown = desgloseDeLaFoto(conPorOrigen)
       return {
         tenderBreakdown,
         totalTips: Number(tenderBreakdown.reduce((sum, t) => sum + t.tips, 0).toFixed(2)),
         from: firmada.openedAt.toISOString(),
-        to: (firmada.closedAt ?? new Date(foto.firmadoEn)).toISOString(),
+        to: (firmada.closedAt ?? new Date(conPorOrigen.firmadoEn)).toISOString(),
         desgloseAlFirmar: foto,
+        ...(paraElPos && porOrigen && { porOrigen }),
       }
     }
   }
   const alcance = await alcanceDelDesglose(venueId, from, to, sesionId)
+  const ventana = { from: alcance.from.toISOString(), to: alcance.to.toISOString() }
+
+  // hz:80ad6cb1:D1: sólo un corte VIVO lleva `porOrigen`, y sólo con el switch prendido AHORA. Uno firmado sin foto (cierre automático,
+  // relevo, barrido) sale como hoy: no se reconstruye en tres partes lo que no se firmó así (Codex r4 #1).
+  // Prendido y sin las tres partes (la base tardó o hay más de 200 grupos), el corte sale como hoy, pero la caja tiene que saber que
+  // está prendido para no enseñar en el conteo ciego lo que esconden las tres partes (Codex r8 #1). Campo nuevo y opcional.
+  let prendidoSinPartes = false
+  if (paraElPos && !firmada && (await corteQueCuadraPrendido(venueId))) {
+    prendidoSinPartes = true
+    const conPorOrigen = await desgloseConPorOrigen(venueId, alcance.where, sesionId).catch(error => {
+      logger.warn('[corte que cuadra] no se pudo leer el desglose en tres partes; el corte sale como hoy', { venueId, error })
+      return null
+    })
+    if (conPorOrigen) {
+      const { tenderBreakdown, porOrigen } = conPorOrigen
+      const totalTips = Number(tenderBreakdown.reduce((sum, t) => sum + t.tips, 0).toFixed(2))
+      return { tenderBreakdown, totalTips, ...ventana, porOrigen }
+    }
+    // Sin las tres partes, ¿fue porque la caja se firmó mientras se leía? Manda su foto (una vuelta: ya trae `firmada`). Sólo con el
+    // switch prendido y sin tirar el corte si no se puede comprobar (Codex r9 #4): apagado no hay ni una lectura más que antes de D1.
+    const seFirmo =
+      !!sesionId && (await prisma.cashDrawerSession.count({ where: { id: sesionId, venueId, status: 'CLOSED' } }).catch(() => 0)) > 0
+    // Lo pedido es un corte parcial: si la foto quedó por método, la caja sigue ocultando en el conteo ciego (Codex r9 #1).
+    if (seFirmo) return { ...(await getTenderBreakdown(venueId, from, to, sesionId)), corteQueCuadra: true }
+  }
 
   // 🔴 Se agrega en SQL, no en memoria: antes era un `findMany` sin `take` que traía cada cobro
   // del rango para sumarlo en un `Map` — la misma clase de consulta que tumbó producción el
@@ -1420,7 +1655,7 @@ export async function getTenderBreakdown(venueId: string, from: Date, to: Date, 
 
   const totalTips = Number(tenderBreakdown.reduce((sum, t) => sum + t.tips, 0).toFixed(2))
 
-  return { tenderBreakdown, totalTips, from: alcance.from.toISOString(), to: alcance.to.toISOString() }
+  return { tenderBreakdown, totalTips, ...ventana, ...(prendidoSinPartes && { corteQueCuadra: true }) }
 }
 
 // ============================================================================

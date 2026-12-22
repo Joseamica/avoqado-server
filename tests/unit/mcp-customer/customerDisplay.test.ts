@@ -327,6 +327,23 @@ describe('copy: los destinos se revisan ANTES de pedir confirmación', () => {
     })
   })
 
+  it('P2 (planes libres): sin imágenes, el mensaje nombra el plan que las trae según la oferta, nunca «PRO» fijo', async () => {
+    const planGate = jest.requireActual('@/mcp/planGate') as typeof import('@/mcp/planGate')
+    const frase = jest.spyOn(planGate, 'fraseDelCandado').mockResolvedValueOnce('sin el plan Básico')
+    servicio.previewCopyCustomerDisplay.mockResolvedValueOnce({
+      promosOmitted: true,
+      origen: { editToken: 'd1:4', diseno: { welcomeText: 'Revisado' } },
+      destinos: [{ terminalId: 't2', nombre: 'Caja 2', conservaSusImagenes: true, imagenes: 3 }],
+    })
+    const r = parse(await call('copy_customer_display_design', copia))
+    expect(frase).toHaveBeenCalledWith('CUSTOMER_DISPLAY_PROMOS', 'v1', expect.any(Object))
+    expect(r.mensaje).toBe(
+      'Se copiarían marca, textos y logo a 1 dispositivo(s); sin el plan Básico, cada uno CONSERVA sus propias imágenes. Vuelve a llamar con confirm:true.',
+    )
+    expect(r.mensaje).not.toMatch(/PRO/)
+    frase.mockRestore()
+  })
+
   it('M2: un destino con CERO imágenes propias nunca dice «conserva sus ninguna»', async () => {
     servicio.previewCopyCustomerDisplay.mockResolvedValueOnce({
       promosOmitted: true,

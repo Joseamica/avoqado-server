@@ -51,7 +51,7 @@ jest.mock('@/services/launchCampaigns/hybridPriceRule', () => ({
 const mockFuncionesListas = { FUNCIONES_EDITABLES_LISTAS: true }
 jest.mock('@/services/billing/funcionesListas', () => mockFuncionesListas)
 // Planes libres A6: el interruptor de código de las v2, prendido en esta suite salvo donde una prueba lo apaga.
-const mockPlanesLibres = { PLANES_LIBRES_LISTOS: true }
+const mockPlanesLibres = { PLANES_LIBRES_LISTOS: true, TRANSFERENCIA_DEL_PLAN_LISTA: true }
 jest.mock('@/services/billing/planesLibresListos', () => mockPlanesLibres)
 /** `cache`: lo que contesta la lectura con caché; `real`: la fila (lo que lee una transacción). */
 const interruptor = { cache: true, real: true }
@@ -77,9 +77,18 @@ jest.mock('@/services/access/repartosDeLaOferta', () => ({
 // F2 Task 13: lo que lee negocios (acceso efectivo y Stripe) tiene su prueba contra Postgres
 // (plan-offer.vista-previa-funciones.integration); aquí se simula y se prueba el cableado de la vista previa.
 const mockImpacto = jest.fn()
+const mockTitulares = jest.fn(async (..._a: unknown[]) => new Map<string, number>())
 jest.mock('@/services/billing/planOfferImpacto', () => ({
   ...jest.requireActual('@/services/billing/planOfferImpacto'),
   impactoEnLosNegocios: (...a: unknown[]) => mockImpacto(...a),
+  titularesPorPlan: (...a: unknown[]) => mockTitulares(...a),
+}))
+
+// Planes libres C2 (Fallo #10): el estreno del registro de depósitos va en la transacción que publica la v2. Su lógica (candado,
+// conteo, marca) se prueba en su suite y contra Postgres; aquí sólo el cableado.
+const mockEstrenar = jest.fn()
+jest.mock('@/services/depositos/depositos.service', () => ({
+  estrenarRegistroDeDepositos: (...a: unknown[]) => mockEstrenar(...a),
 }))
 
 import logger from '@/config/logger'
@@ -218,6 +227,7 @@ beforeEach(() => {
   interruptor.cache = true
   interruptor.real = true
   mockPlanesLibres.PLANES_LIBRES_LISTOS = true
+  mockPlanesLibres.TRANSFERENCIA_DEL_PLAN_LISTA = true
   lecturasDelInterruptor.length = 0
   precios.length = 0
   idem.clear()
@@ -278,6 +288,7 @@ beforeEach(() => {
   mockRegla.mockReset().mockResolvedValue(undefined)
   mockRunNow.mockReset().mockResolvedValue(null)
   mockImpacto.mockReset().mockResolvedValue({ conservan: [], pierden: [], pagadasAparte: [] })
+  mockTitulares.mockReset().mockResolvedValue(new Map())
 })
 
 afterEach(() => {
@@ -1623,6 +1634,60 @@ describe('Planes libres A6: publicar una v2 (todo o nada) y la liga de un plan o
       expect(accionesDeLaOferta()).toEqual(['PLAN_OFFER_PUBLISH_STARTED'])
     })
 
+    it('Planes libres C2: publicar la PRIMERA v2 estrena el registro de depósitos con la transacción que tomó plan-offer-publish', async () => {
+      mockEstrenar.mockClear()
+      let candadosAlEstrenar: string[] = []
+      mockEstrenar.mockImplementation(async (tx: object) => {
+        candadosAlEstrenar = mockCandadosDe(tx)
+      })
+      await expect(publicarVersion(entradaV2Valida(), 1, STAFF)).resolves.toMatchObject({ number: 2 })
+      expect(mockEstrenar).toHaveBeenCalledTimes(1)
+      expect(mockEstrenar).toHaveBeenCalledWith(expect.anything(), STAFF)
+      expect(candadosAlEstrenar).toContain('plan-offer-publish')
+    })
+
+    it('Planes libres C2: si el estreno se niega (pedidos SPEI de antes), la v2 no se activa y nada se mueve', async () => {
+      mockEstrenar.mockClear()
+      mockEstrenar.mockRejectedValueOnce(
+        Object.assign(new Error('Hay 1 pedido de terminal por transferencia: el estreno espera su migración'), {
+          statusCode: 409,
+          code: 'PEDIDOS_SPEI_ANTES_DEL_ESTRENO',
+        }),
+      )
+      await expect(publicarVersion(entradaV2Valida(), 1, STAFF)).rejects.toMatchObject({ code: 'PEDIDOS_SPEI_ANTES_DEL_ESTRENO' })
+      expect(puntero()).toMatchObject({ currentVersionId: 'cv1', pendingVersionId: pendienteId() })
+      expect(version(pendienteId())).toMatchObject({ status: 'PREPARING', number: null })
+    })
+
+    // Planes libres B (founder, 20-dic, «b»: al prender, sólo tarjeta): sin la transferencia, la primera v2 se publica sin estrenar.
+    it('B: con la transferencia apagada, la PRIMERA v2 se publica sin estrenar el registro de depósitos', async () => {
+      mockPlanesLibres.TRANSFERENCIA_DEL_PLAN_LISTA = false
+      mockEstrenar.mockClear()
+      mockEstrenar.mockRejectedValue(
+        Object.assign(new Error('falta corregir capturas'), { statusCode: 409, code: 'FALTA_CORREGIR_CAPTURAS' }),
+      )
+      try {
+        await expect(publicarVersion(entradaV2Valida(), 1, STAFF)).resolves.toMatchObject({ number: 2 })
+        expect(mockEstrenar).not.toHaveBeenCalled()
+      } finally {
+        mockEstrenar.mockReset()
+      }
+    })
+
+    it('B (Codex b2-s3 r1 #2): con una v2 vigente publicada sin estreno, al prender la transferencia la siguiente publicación estrena', async () => {
+      sembrarV2()
+      mockEstrenar.mockReset()
+      await expect(publicarVersion(conCampo('BASICO_2', 'estado', 'OCULTO'), 2, STAFF)).resolves.toMatchObject({ number: 3 })
+      expect(mockEstrenar).toHaveBeenCalledTimes(1)
+      expect(mockEstrenar).toHaveBeenCalledWith(expect.anything(), STAFF)
+    })
+
+    it('Planes libres C2 (regresión): publicar una v1 no estrena nada', async () => {
+      mockEstrenar.mockClear()
+      await expect(publicarVersion(entrada({ PRO: PRO_MENSUAL_NUEVO }), 1, STAFF)).resolves.toMatchObject({ number: 2 })
+      expect(mockEstrenar).not.toHaveBeenCalled()
+    })
+
     it('con una v2 YA vigente e interruptor apagado, publicar otra v2 sí activa (retirar u ocultar no se queda sin editor)', async () => {
       sembrarV2()
       mockPlanesLibres.PLANES_LIBRES_LISTOS = false
@@ -1854,6 +1919,25 @@ describe('Planes libres A6: publicar una v2 (todo o nada) y la liga de un plan o
       details: { issues: [{ path: 'planes.BASICO_2.trialDays', message: expect.any(String) }] },
     })
     expect(base.llamadasA('planOfferVersion', 'create')).toHaveLength(0)
+  })
+
+  it('P3b: con funciones distintas en un plan nuevo, la vista previa dice qué gana y cuántos lo tienen (y conservan su lista)', async () => {
+    sembrarV2()
+    mockTitulares.mockResolvedValueOnce(new Map([['BASICO_2', 3]]))
+    // De un plan publicado no se quita nada (regla del editor): sólo gana.
+    const vista = await vistaPreviaDeLaOferta(conCampo('BASICO_2', 'features', ['ADVANCED_REPORTS', 'LOYALTY_PROGRAM', 'RESERVATIONS']))
+    expect(vista.funciones?.planesConTitulares).toEqual([{ plan: 'BASICO_2', gana: ['ADVANCED_REPORTS'], pierde: [], titulares: 3 }])
+    expect(mockTitulares).toHaveBeenCalledWith(['BASICO_2'])
+    // Gratis, Pro y Premium no cambian: su parte de siempre sale vacía.
+    expect(vista.funciones?.porPlan).toEqual([])
+    expect(base.llamadasA('planOfferVersion', 'create')).toHaveLength(0)
+  })
+
+  it('P3b: sin cambios de funciones en los planes nuevos, ni `planesConTitulares` ni lectura de titulares', async () => {
+    sembrarV2()
+    const vista = await vistaPreviaDeLaOferta(conCampo('BASICO_2', 'usuarios', 4))
+    expect(vista.funciones).toBeUndefined()
+    expect(mockTitulares).not.toHaveBeenCalled()
   })
 
   it('vista previa de una v2: compara todos los planes (agregados y quitados, estado, usuarios, precios) y no escribe', async () => {

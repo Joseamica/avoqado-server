@@ -25,6 +25,30 @@ export interface PassContent {
   rewardLabel: string
   /** Ronda 3 · R9: el reverso («Cómo funciona») explica el SIGUIENTE premio, el de la configuración vigente. Sin él, el del frente. */
   nextRewardLabel?: string
+  /** Premios ganados que la clienta todavía no usa. Sin él = 0 (el pase sale igual que antes de hz:797e1cc9:D1). */
+  pendingRewards?: number
+}
+
+/**
+ * El campo del premio en el FRENTE, igual para Apple y Google (hz:797e1cc9:D1).
+ *
+ * Al llenar la tarjeta el conteo vuelve a 0/7; sin esto, el pase de quien ya ganó se veía idéntico al de quien no ha
+ * ganado nada. Con un premio por usar, la etiqueta lo dice y el valor lleva 🎁.
+ *
+ * 🔴 Apple avisa en la pantalla bloqueada cuando cambia el VALOR de un campo cuya versión nueva trae `changeMessage`:
+ * - al ganar, el valor pasa de «Café gratis» a «🎁 Café gratis» y trae mensaje ⇒ avisa;
+ * - al usar el último premio, la versión nueva no trae mensaje ⇒ no avisa;
+ * - de 1 a 2 premios sólo cambia la etiqueta ⇒ no avisa otra vez.
+ */
+export function campoDelPremio(rewardLabel: string, pendingRewards = 0): { label: string; value: string; changeMessage?: string } {
+  // 🔴 "PREMIO", no "Tu premio": con el placeholder por defecto la etiqueta y el valor salían IDÉNTICOS en la tarjeta
+  // ("Tu premio / Tu premio"), que en un iPhone se lee como un error. Sólo se ve renderizando.
+  if (pendingRewards <= 0) return { label: 'PREMIO', value: rewardLabel }
+  return {
+    label: pendingRewards === 1 ? 'TIENES 1 PREMIO DISPONIBLE' : `TIENES ${pendingRewards} PREMIOS DISPONIBLES`,
+    value: `🎁 ${rewardLabel}`,
+    changeMessage: 'Ya tienes un premio para usar: %@',
+  }
 }
 
 /**
@@ -152,16 +176,7 @@ export function buildStoreCardPass(args: BuildStoreCardArgs): Record<string, unk
           value: `${content.stampsEarned}/${content.stampsRequired}`,
         },
       ],
-      secondaryFields: [
-        {
-          key: 'reward',
-          // 🔴 "PREMIO", no "Tu premio": con el placeholder por defecto la etiqueta
-          // y el valor salían IDÉNTICOS en la tarjeta ("Tu premio / Tu premio"),
-          // que en un iPhone se lee como un error. Sólo se ve renderizando.
-          label: 'PREMIO',
-          value: content.rewardLabel,
-        },
-      ],
+      secondaryFields: [{ key: 'reward', ...campoDelPremio(content.rewardLabel, content.pendingRewards) }],
       // El reverso: donde el cliente resuelve sus dudas sin preguntarle a nadie.
       backFields: [
         {

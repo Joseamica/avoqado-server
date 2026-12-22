@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
-import { getVenueSubscription, type SuperadminVenueSubscription, type SubscriptionState } from '@/services/superadmin/subscription.service'
+import { getVenueSubscriptions, type SuperadminVenueSubscription, type SubscriptionState } from '@/services/superadmin/subscription.service'
 import { hasPermission } from '@/services/access/access.service'
 
 /** Empty per-state tally — also the shape returned when no venue rows are in scope. */
@@ -90,7 +90,7 @@ export function registerSubscriptionTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'subscription_status',
-    "PLAN_PRO base-subscription status for your venues (or one venue). Returns each venue's plan state (trial/active/canceling/past_due/suspended/canceled/none), trial-end or renewal date, monthly price, and a roll-up of how many of your venues are in each state plus total MRR. Pass venueId to focus one venue (must be in your scope); omit for all your venues.",
+    "PLAN_PRO base-subscription status for your venues (or one venue). Returns each venue's plan state (trial/active/canceling/past_due/suspended/canceled/none), trial-end or renewal date, monthly price, and a roll-up of how many of your venues are in each state plus total MRR. Pass venueId to focus one venue (must be in your scope); omit for all your venues. When a venue is on one of the newer plans (e.g. Básico), planV2 gives the plan's name and where it comes from (SUSCRIPCION = card with automatic charge, PRUEBA = trial, PREPAGO = paid by transfer, CORTESIA = courtesy, PRORROGA = extension); only SUSCRIPCION counts toward the monthly revenue.",
     {
       venueId: z.string().optional().describe('Focus one venue (must be in your scope); omit for all your venues'),
     },
@@ -106,8 +106,8 @@ export function registerSubscriptionTools(server: McpServer, scope: McpScope) {
             return !!access && hasPermission(access, 'billing:subscriptions:read')
           })
 
-      const loaded = await Promise.all(venueIds.map(id => getVenueSubscription(id)))
-      const rows = loaded.filter((r): r is SuperadminVenueSubscription => r !== null)
+      // Codex b2-s1 r3 #4: una lectura de filas y el estado común de 5 en 5, como la lista del SUPERADMIN.
+      const rows = await getVenueSubscriptions(venueIds)
 
       const overview = summarizeSubscriptions(rows)
       return text({

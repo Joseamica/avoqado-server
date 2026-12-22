@@ -1,4 +1,5 @@
-import { definicionDePrueba, idsDeLaVersion, punteroA } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
+import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import type Stripe from 'stripe'
 import { PlanRenewalReminderJob, TOPE_PRUEBAS, diasParaAvisar, tocaAvisoDePruebaSinCobro } from '@/jobs/plan-renewal-reminder.job'
 import { montoDelSiguienteCobro, noHabraCobro } from '@/services/billing/siguienteCobro'
@@ -888,6 +889,73 @@ describe('PlanRenewalReminderJob.runNow — pruebas regaladas sin tarjeta', () =
     await new PlanRenewalReminderJob().runNow()
     expect(renewalSpy).toHaveBeenCalledTimes(1)
     expect(freeSpy).not.toHaveBeenCalled()
+  })
+
+  // Ola 13 (Codex b1d r13 #2): `getPlanState` ve el contrato nuevo, pero su `origin` sigue siendo el clásico. En un negocio con contratos
+  // nuevos, «pasas a Gratis» sólo si al terminar la prueba no manda otro plan, según el lector (estricto). Sin la marca, como siempre.
+  describe('ola 13 · negocio con contratos nuevos', () => {
+    const p = prisma as unknown as { contratoLocal: { findMany: jest.Mock }; planOfferVersion: { findMany: jest.Mock } }
+    const marcada = () =>
+      prueba({ venue: { slug: 'taqueria-el-patio', timezone: 'America/Mexico_City', status: 'ACTIVE', conContratosNuevos: true } })
+    // Una cortesía Premium que el SUPERADMIN dio ayer, hasta 20 días después de la prueba.
+    const premium = (o: Record<string, unknown> = {}) => ({
+      id: 'clocal00000000000cortesia1',
+      venueId: 'v9',
+      tipo: 'CORTESIA',
+      planId: 'PREMIUM',
+      ofertaNumero: 1,
+      featureCodes: [...REPARTO_V1.PREMIUM],
+      seatCap: null,
+      startsAt: new Date(NOW - DAY),
+      endsAt: new Date(FIN.getTime() + 20 * DAY),
+      endedAt: null,
+      ...o,
+    })
+    const conVersionUno = () => p.planOfferVersion.findMany.mockResolvedValueOnce([{ id: 'cv1', number: 1, definition: versionUno() }])
+
+    it('una cortesía Premium hasta después de la prueba Pro → no se le dice que pasa a Gratis, ni se sella', async () => {
+      conPruebas([marcada()])
+      p.contratoLocal.findMany.mockResolvedValueOnce([premium()])
+      conVersionUno()
+      await new PlanRenewalReminderJob().runNow()
+      expect(p.contratoLocal.findMany.mock.calls[0][0]).toMatchObject({ where: { venueId: { in: ['v9'] } } })
+      expect(freeSpy).not.toHaveBeenCalled()
+      expect(mockPrisma.venueFeature.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('la prueba sola → el mismo correo de siempre, y se sella', async () => {
+      conPruebas([marcada()])
+      await new PlanRenewalReminderJob().runNow()
+      expect(freeSpy).toHaveBeenCalledTimes(1)
+      expect(freeSpy.mock.calls[0][1]).toMatchObject({ endDate: FIN, planName: 'Pro', freeName: 'Gratis' })
+      expect(mockPrisma.venueFeature.updateMany).toHaveBeenCalledWith({
+        where: { id: 'vf9', stripeSubscriptionId: null, endDate: FIN },
+        data: { freeTrialNoticeFor: FIN },
+      })
+    })
+
+    it('la lectura no sale completa (la versión del contrato no se lee) → sin correo ni sello; la siguiente corrida lo repite', async () => {
+      conPruebas([marcada()])
+      p.contratoLocal.findMany.mockResolvedValueOnce([premium({ ofertaNumero: 77 })])
+      p.planOfferVersion.findMany.mockResolvedValueOnce([])
+      await new PlanRenewalReminderJob().runNow()
+      expect(freeSpy).not.toHaveBeenCalled()
+      expect(mockPrisma.venueFeature.updateMany).not.toHaveBeenCalled()
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringContaining('free-trial reminder failed'),
+        expect.objectContaining({ venueFeatureId: 'vf9' }),
+      )
+    })
+
+    it('sin la marca, el lector ni se consulta: el mismo correo de siempre', async () => {
+      conPruebas([prueba()])
+      await new PlanRenewalReminderJob().runNow()
+      const delLector = p.contratoLocal.findMany.mock.calls.filter(
+        c => (c[0] as { where?: { venueId?: { in?: unknown } } })?.where?.venueId?.in,
+      )
+      expect(delLector).toEqual([])
+      expect(freeSpy).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('D3: con menos de 3 días el botón ya no lleva a Facturación (ahí ya no se ofrece), sino a escribirnos', async () => {

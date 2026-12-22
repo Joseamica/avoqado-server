@@ -11,7 +11,7 @@ import { MARCA_LEALTAD_REABIERTA } from './lealtadReabierta'
 import { esVentaYaCobrada, ventaTieneReembolso } from './ligaDeClienteEnVenta'
 import { SELECT_MARCA_DE_CUENTA_DE_TARJETAS, esCuentaDeTarjetasSeleccionada } from '@/services/giftCards/giftCardMarks'
 import { esVentaNuevaDeCambio } from '@/services/exchanges/exchangeMarks'
-import { esPedidoDePlataforma } from './ordenImportada'
+import { baseDeLealtadDeLaVenta } from './baseDeLealtad'
 import { beneficiarioDeLaVenta } from './beneficiarioDeLaVenta'
 
 /** La marca de fila que deja la reapertura (ver `lealtadReabierta.ts`). */
@@ -95,7 +95,10 @@ export interface SaleStampSnapshot {
   customerId: string
   status: string
   paymentStatus: string
-  /** Hay al menos un `Payment` REFUND COMPLETED (contado EXACTO, auditoría A #2). Un reembolso de la TPV deja la orden PAID. */
+  /**
+   * Hay al menos un `Payment` REFUND COMPLETED que quita lealtad (`ventaTieneReembolso`, contado EXACTO, auditoría A #2). Un reembolso
+   * de la TPV deja la orden PAID.
+   */
   reembolsada: boolean
   hasReversal: boolean
   primaryCustomerId: string | null
@@ -199,7 +202,7 @@ const VENTA_SELECT = {
 type Venta = Prisma.OrderGetPayload<{ select: typeof VENTA_SELECT }> & { reembolsada: boolean; esVentaNuevaDeCambio: boolean }
 
 /** El cliente global o el de una transacción (la reapertura lee DENTRO de la transacción de la liga). */
-type LectorDeVenta = Pick<Prisma.TransactionClient, 'order' | 'payment' | 'exchange'>
+type LectorDeVenta = Pick<Prisma.TransactionClient, 'order' | 'orderItem' | 'payment' | 'exchange'>
 
 export interface Programa {
   stampsEnabled: boolean
@@ -210,40 +213,8 @@ export interface Programa {
   stampEarnCategoryProductIds: string[]
 }
 
-/**
- * 🔴 D13 (hz:433063d4:D13, 5-nov): la base de puntos de una venta SALDADA = lo cobrado sin propina (la propina es del personal).
- * En casi todas las ventas `Order.total` trae la propina (cada cobro lo reescribe así) y basta restarla. Un pedido de plataforma
- * pagado por la app NO: la ingesta guarda el total SIN propina (`deliveryOrderIngestion.service.ts`, decisión del 18-ago) y
- * restarla otra vez daba puntos de menos ($100 + $20 de propina ⇒ 80). Si después la caja cobró algo, su cobro reescribe el
- * total CON propina: por eso ahí la base sale de sus cobros (sin reembolsos), que no dependen de quién escribió el total.
- * La usan la liga tardía y el reconciliador de lealtad.
- */
-export async function baseDeLealtadDeLaVenta(
-  db: Pick<Prisma.TransactionClient, 'payment'>,
-  venta: {
-    id: string
-    venueId: string
-    originSystem: string | null
-    total: Prisma.Decimal | number
-    tipAmount: Prisma.Decimal | number | null
-  },
-): Promise<number> {
-  // En Decimal (Codex r3 #3): con números de JS, 69.60 − 11.60 = 57.99999999999999 y el piso de los puntos daba 57, no 58.
-  if (!esPedidoDePlataforma(venta)) {
-    const sinPropina = new Prisma.Decimal(venta.total).minus(venta.tipAmount ?? 0).toDecimalPlaces(2)
-    return Prisma.Decimal.max(0, sinPropina).toNumber()
-  }
-  const cobrado = await db.payment.aggregate({
-    where: {
-      orderId: venta.id,
-      venueId: venta.venueId,
-      status: TransactionStatus.COMPLETED,
-      OR: [{ type: null }, { type: { not: PaymentType.REFUND } }],
-    },
-    _sum: { amount: true },
-  })
-  return Math.max(0, Number(cobrado._sum.amount ?? 0))
-}
+// La base de lealtad vive en ./baseDeLealtad (hz:797e1cc9:D3: la usan también los sellos, sin importar este archivo).
+export { baseDeLealtadDeLaVenta } from './baseDeLealtad'
 
 async function leerVenta(db: LectorDeVenta, venueId: string, orderId: string): Promise<Venta | null> {
   const venta = await db.order.findFirst({ where: { id: orderId, venueId }, select: VENTA_SELECT })
@@ -349,6 +320,8 @@ interface FotoDelBeneficiario {
   otroDueno: string | null
   /** `Order.loyaltyStaffId` vigente (H5). */
   staffId: string | null
+  /** El cliente heredado ya resuelto a la ficha que quedó (hz:95925cb6:D13), o null. */
+  heredado: string | null
 }
 
 /**
@@ -366,21 +339,34 @@ interface FotoDelBeneficiario {
 async function fotoDelBeneficiario(args: AwardLoyaltyForPaidOrderArgs): Promise<FotoDelBeneficiario | null> {
   const filas =
     (await prisma.$queryRaw<
-      Array<{ staffId: string | null; primario: string | null; clientes: number; sellos: string[] | null; puntos: string[] | null }>
+      Array<{
+        staffId: string | null
+        primario: string | null
+        heredado: string | null
+        clientes: number
+        sellos: string[] | null
+        puntos: string[] | null
+      }>
     >(Prisma.sql`SELECT o."loyaltyStaffId" AS "staffId",
-      (SELECT oc."customerId" FROM "OrderCustomer" oc WHERE oc."orderId" = o."id" AND oc."isPrimary" = true ORDER BY oc."addedAt" ASC LIMIT 1) AS "primario",
+      (SELECT COALESCE(c."juntadaConId", c."id") FROM "OrderCustomer" oc JOIN "Customer" c ON c."id" = oc."customerId"
+        WHERE oc."orderId" = o."id" AND oc."isPrimary" = true ORDER BY oc."addedAt" ASC LIMIT 1) AS "primario",
+      (SELECT COALESCE(c."juntadaConId", c."id") FROM "Customer" c WHERE c."id" = ${args.legacyCustomer?.id ?? null}) AS "heredado",
       (SELECT COUNT(*)::int FROM "OrderCustomer" oc WHERE oc."orderId" = o."id") AS "clientes",
-      ARRAY(SELECT DISTINCT sc."customerId" FROM "StampEvent" se JOIN "StampCard" sc ON sc."id" = se."stampCardId"
+      ARRAY(SELECT DISTINCT COALESCE(c."juntadaConId", c."id") FROM "StampEvent" se JOIN "StampCard" sc ON sc."id" = se."stampCardId"
+            JOIN "Customer" c ON c."id" = sc."customerId"
             WHERE se."orderId" = o."id" AND se."venueId" = o."venueId" AND se."type" = 'EARN') AS "sellos",
-      ARRAY(SELECT DISTINCT lt."customerId" FROM "LoyaltyTransaction" lt WHERE lt."orderId" = o."id" AND lt."type" = 'EARN') AS "puntos"
+      ARRAY(SELECT DISTINCT COALESCE(c."juntadaConId", c."id") FROM "LoyaltyTransaction" lt JOIN "Customer" c ON c."id" = lt."customerId"
+            WHERE lt."orderId" = o."id" AND lt."type" = 'EARN') AS "puntos"
       FROM "Order" o WHERE o."id" = ${args.orderId} AND o."venueId" = ${args.venueId}`)) ?? []
   const foto = filas[0]
   if (!foto) return null
   // 🔴 F1 (ronda 1 post-QA): la MISMA regla que `awardLoyaltyForPaidOrder`: ligas sin primario (acompañantes de una liga sin
   // `payments:create` a una venta cobrada) no cuentan; el beneficiario es el de la venta sin ellas (el heredado, o nadie).
-  const beneficiario = beneficiarioDeLaVenta(foto.primario, args.legacyCustomer?.id)
+  // hz:95925cb6:D13 (dirección 1): cada id se compara ya resuelto a la ficha que quedó (las juntas son de un nivel): una junta
+  // entre la lectura del reconciliador y esta foto no vuelve «otra clienta» a la misma persona (Codex r4 #7).
+  const beneficiario = beneficiarioDeLaVenta(foto.primario, foto.heredado ?? args.legacyCustomer?.id)
   const duenos = [...(foto.sellos ?? []), ...(foto.puntos ?? [])]
-  return { beneficiario, otroDueno: duenos.find(d => d !== beneficiario) ?? null, staffId: foto.staffId ?? null }
+  return { beneficiario, heredado: foto.heredado, otroDueno: duenos.find(d => d !== beneficiario) ?? null, staffId: foto.staffId ?? null }
 }
 
 /**
@@ -473,7 +459,12 @@ export async function otorgarLealtadRespetandoReembolsos(
   // del sello es el `loyaltyStaffId` de la MISMA foto, nunca el que quien llama leyó antes (una liga pudo cambiar los dos).
   const resultado: AwardLoyaltyForPaidOrderResult = foto
     ? await awardLoyaltyForPaidOrder(
-        { ...args, staffId: args.actorDeLaVenta ? foto.staffId : args.staffId },
+        {
+          ...args,
+          staffId: args.actorDeLaVenta ? foto.staffId : args.staffId,
+          // hz:95925cb6:D13: el heredado que leyó quien llama, ya resuelto a la ficha que quedó (el mismo que validó la foto).
+          ...(args.legacyCustomer && foto.heredado ? { legacyCustomer: { ...args.legacyCustomer, id: foto.heredado } } : {}),
+        },
         { cerrar: false, beneficiario: foto.beneficiario },
       )
     : await awardLoyaltyForPaidOrder(args, { cerrar: false })

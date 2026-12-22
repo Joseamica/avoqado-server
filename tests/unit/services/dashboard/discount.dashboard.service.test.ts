@@ -729,6 +729,42 @@ describe('Discount Dashboard Service', () => {
       expect(result.active).toBe(true)
     })
 
+    // hz:0817eb11:D1: asignar deja asiento en la bitácora; sin ficha se firma con la persona y reasignar no conserva la ficha
+    // de quien la asignó antes.
+    it('D1 · sin ficha: alta firmada con la persona; reasignar pone assignedById null', async () => {
+      const { logAction } = jest.requireMock('@/services/dashboard/activity-log.service')
+      const mockDiscount = createMockDiscount()
+      prismaMock.discount.findFirst.mockResolvedValue(mockDiscount)
+      prismaMock.customer.findFirst.mockResolvedValue({ id: 'customer-123', venueId: 'venue-123' } as any)
+
+      prismaMock.customerDiscount.findUnique.mockResolvedValue(null)
+      prismaMock.customerDiscount.create.mockResolvedValue({ id: 'cd-1' } as any)
+      await assignDiscountToCustomer('venue-123', 'discount-123', 'customer-123', undefined, { actorStaffId: 'persona-1' })
+      expect(logAction).toHaveBeenLastCalledWith(
+        expect.objectContaining({ staffId: 'persona-1', action: 'DISCOUNT_ASSIGNED_TO_CUSTOMER', entityId: 'cd-1', venueId: 'venue-123' }),
+      )
+
+      prismaMock.customerDiscount.findUnique.mockResolvedValue({ id: 'cd-1', maxUses: null, assignedById: 'sv-viejo' } as any)
+      prismaMock.customerDiscount.update.mockResolvedValue({ id: 'cd-1' } as any)
+      await assignDiscountToCustomer('venue-123', 'discount-123', 'customer-123', undefined, { actorStaffId: 'persona-1' })
+      expect(prismaMock.customerDiscount.update.mock.calls.at(-1)![0].data.assignedById).toBeNull()
+      expect(logAction).toHaveBeenLastCalledWith(
+        expect.objectContaining({ staffId: 'persona-1', data: expect.objectContaining({ reasignado: true }) }),
+      )
+    })
+
+    it('D1 · con ficha y persona: la bitácora se firma con la persona (Codex r2 #1); sin persona, con la ficha', async () => {
+      const { logAction } = jest.requireMock('@/services/dashboard/activity-log.service')
+      prismaMock.discount.findFirst.mockResolvedValue(createMockDiscount())
+      prismaMock.customer.findFirst.mockResolvedValue({ id: 'customer-123', venueId: 'venue-123' } as any)
+      prismaMock.customerDiscount.findUnique.mockResolvedValue(null)
+      prismaMock.customerDiscount.create.mockResolvedValue({ id: 'cd-2' } as any)
+      await assignDiscountToCustomer('venue-123', 'discount-123', 'customer-123', 'sv-1', { actorStaffId: 'persona-1' })
+      expect(logAction).toHaveBeenLastCalledWith(expect.objectContaining({ staffId: 'persona-1', entityId: 'cd-2' }))
+      await assignDiscountToCustomer('venue-123', 'discount-123', 'customer-123', 'sv-1')
+      expect(logAction).toHaveBeenLastCalledWith(expect.objectContaining({ staffId: 'sv-1', entityId: 'cd-2' }))
+    })
+
     it('should throw NotFoundError if discount does not exist', async () => {
       prismaMock.discount.findFirst.mockResolvedValue(null)
 

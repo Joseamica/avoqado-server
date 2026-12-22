@@ -36,8 +36,12 @@ const cuenta = (customerId: string | null) => ({
 
 function txFalso(orden: object, ligaDeAna: boolean) {
   return {
+    // hz:95925cb6:D13: el canje resuelve la ficha que quedó (fichaVigenteEnTx); aquí no se juntó con ninguna.
+    $queryRaw: jest.fn().mockResolvedValue([]),
     order: { findFirst: jest.fn().mockResolvedValue({ id: 'o1', paidAmount: 0, originSystem: null, ...orden }) },
     payment: { groupBy: jest.fn().mockResolvedValue(cobrosDeLaCuenta(orden as any)) },
+    // hz:433063d4:D18: la cuenta no trae renglón de paquete (la base del canje es la de siempre).
+    orderItem: { findFirst: jest.fn().mockResolvedValue(null) },
     orderCustomer: { findUnique: jest.fn().mockResolvedValue(ligaDeAna ? { id: 'oc1' } : null) },
     customer: {
       findFirst: jest.fn().mockResolvedValue({ id: 'c1', loyaltyPoints: 500 }),

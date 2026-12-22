@@ -19,7 +19,7 @@ import { DEFAULT_PERMISSIONS } from '@/lib/permissions'
 
 import { listaDeMigracion } from '@/lib/migracionListaExacta'
 import { filaConcedeElCatalogoDeSucursal, type FilaDeRol } from '@/lib/permisosDelRol'
-import { guardarCambiosDelPuesto } from '@/services/dashboard/rolePermission.service'
+import { guardarCambiosDelPuesto, versionDelPuesto } from '@/services/dashboard/rolePermission.service'
 import { aTiempo } from '@tests/__helpers__/candadosDePostgres'
 import { BASE_PROPIA, pisoAntesDe3c } from '@tests/__helpers__/pisoAntesDe3c'
 import { aplicarEnUnPaso, tomarFoto } from '../../../scripts/permisos-f3-migrar-a-lista-exacta'
@@ -173,7 +173,8 @@ describir('--aplicar escribe de verdad (Postgres real; exige CI_DB_POR_PROCESO=1
         venueId: venueA!,
         role: StaffRole.MANAGER,
         cambios: { marcar: [], desmarcar: ['menu:read'] },
-        version: versionVieja.get(manager.id)!.toISOString(),
+        // La versión del editor es «updatedAt|huella del catálogo» (4c); sólo cambia la fecha, así el 409 es por la fecha.
+        version: versionDelPuesto({ updatedAt: versionVieja.get(manager.id)! }, StaffRole.MANAGER),
         modifiedById: staffId!,
         modifierRole: StaffRole.OWNER,
       }),
@@ -185,7 +186,7 @@ describir('--aplicar escribe de verdad (Postgres real; exige CI_DB_POR_PROCESO=1
         venueId: venueA!,
         role: StaffRole.MANAGER,
         cambios: { marcar: [], desmarcar: [] },
-        version: manager.updatedAt.toISOString(),
+        version: versionDelPuesto(manager, StaffRole.MANAGER),
         modifiedById: staffId!,
         modifierRole: StaffRole.OWNER,
       }),

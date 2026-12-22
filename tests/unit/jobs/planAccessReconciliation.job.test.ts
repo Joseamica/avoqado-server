@@ -33,13 +33,15 @@ const fila = (over: Record<string, unknown> = {}) => ({
 })
 
 let conceder: jest.Mock
+let suspender: jest.Mock
 
-const nuevoJob = () => new PlanAccessReconciliationJob({ cron: { start: jest.fn(), stop: jest.fn() }, conceder })
+const nuevoJob = () => new PlanAccessReconciliationJob({ cron: { start: jest.fn(), stop: jest.fn() }, conceder, suspender })
 
 beforeEach(() => {
   jest.clearAllMocks()
   process.env.STRIPE_SECRET_KEY = 'sk_test_x'
   conceder = jest.fn().mockResolvedValue(true)
+  suspender = jest.fn().mockResolvedValue(true)
   ;(prisma.venueFeature.findMany as jest.Mock).mockResolvedValue([])
 })
 
@@ -65,6 +67,29 @@ describe('plan-access-reconciliation', () => {
     expect(conceder).toHaveBeenCalledTimes(1)
     expect(r.recuperados).toBe(0)
     expect(logAction).not.toHaveBeenCalled()
+  })
+
+  // Founder, 21-dic: «que no puedan bypass el pago». El 4.º intento de Stripe, que era quien suspendía, cae a las ~3 semanas.
+  it('🔴 gracia vencida de un cobro fallido y Stripe sin cobrar → la suspende', async () => {
+    const vencida = fila({ active: true, suspendedAt: null, gracePeriodEndsAt: new Date(Date.now() - 1000) })
+    ;(prisma.venueFeature.findMany as jest.Mock).mockResolvedValue([vencida])
+    mockRetrieve.mockResolvedValue({ id: 'sub_1', status: 'past_due' })
+
+    const r = await nuevoJob().runNow()
+
+    expect(suspender).toHaveBeenCalledWith('vf1')
+    expect(conceder).not.toHaveBeenCalled()
+    expect(r).toMatchObject({ suspendidos: 1, recuperados: 0, fallidos: 0 })
+  })
+
+  it.each([
+    ['ya suspendida', { active: false, suspendedAt: new Date(), gracePeriodEndsAt: new Date(0) }],
+    ['una prueba vencida sin cobro fallido', { active: true, suspendedAt: null, gracePeriodEndsAt: null }],
+  ])('%s → no la suspende', async (_caso, over) => {
+    ;(prisma.venueFeature.findMany as jest.Mock).mockResolvedValue([fila(over)])
+    mockRetrieve.mockResolvedValue({ id: 'sub_1', status: 'past_due' })
+    expect((await nuevoJob().runNow()).suspendidos).toBe(0)
+    expect(suspender).not.toHaveBeenCalled()
   })
 
   it('un trial vigente también cuenta', async () => {

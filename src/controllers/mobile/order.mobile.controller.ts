@@ -22,10 +22,12 @@ import { liberarLlaveDePagarDespues } from '../../services/mobile/pagarDespuesLl
 import * as orderTpvService from '../../services/tpv/order.tpv.service'
 import { BadRequestError, ForbiddenError, UnauthorizedError } from '@/errors/AppError'
 import { parseHttpOperation, manifestSchema, executeHttpOperation } from '@/services/mobile/http-operation.mobile.service'
+import { unirCuentasConRecibo } from '@/services/mobile/unirCuentas.mobile.service'
 import { sendHttpOperationReply } from './http-operation.mobile.controller'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
 import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
+import { autorizacionDelRequest } from '@/middlewares/conAutorizacionAtada.middleware'
 import {
   aprobacionDelDescuento,
   aprobacionDeEseDescuento,
@@ -42,7 +44,7 @@ import {
 import { membresiaDeQuienLlama } from '@/services/tpv/discount.tpv.service'
 import { versionAlMenos } from '@/services/dashboard/receiptLayout/readiness.service'
 import { cuerpoMesaAjena, MesaAjenaSoloRecuperacion } from '@/services/shared/cuentaCancelada'
-import { payLaterDesdeMetodoDePago } from '@/services/shared/porCobrar'
+import { metodoNormalizado, payLaterDesdeMetodoDePago } from '@/services/shared/porCobrar'
 import { revisarCortesiaPendiente } from '@/services/mobile/cortesia-pendiente.mobile.service'
 import { parseCourtesyReviewPublicInput, toCourtesyReviewPublicReply } from '@/services/mobile/cortesia-pendiente.public'
 import { avisarBeneficiosCortesiaPendiente } from '@/services/mobile/cortesia-pendiente-notice.mobile.service'
@@ -168,6 +170,44 @@ function descuentoDelClienteDelCuerpo(
 
 const TURNO_DE_LA_VENTA_INVALIDO = 'shiftIdDeLaVenta debe ser texto de hasta 64 caracteres'
 const CAJA_DE_LA_VENTA_INVALIDA = 'cashDrawerSessionId debe ser texto de hasta 64 caracteres'
+const EFECTIVO_DEL_COMBO_INVALIDO =
+  'stampRewardCash debe traer receivedCents y tipCents como centavos enteros (0 o más) y roundingMode OFF, DOWN, NEAREST o UP'
+
+/** S4: `stampRewardCash` del cuerpo. Ausente o null ⇒ sin valor; con forma ⇒ el valor; cualquier otra cosa ⇒ inválido. */
+function efectivoDelComboDelCuerpo(
+  crudo: unknown,
+): { valido: true; valor?: NonNullable<orderMobileService.CreateOrderInput['stampRewardCash']> } | { valido: false } {
+  if (crudo === undefined || crudo === null) return { valido: true }
+  if (typeof crudo !== 'object' || Array.isArray(crudo)) return { valido: false }
+  const { receivedCents, tipCents, roundingMode } = crudo as Record<string, unknown>
+  const centavos = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0
+  if (!centavos(receivedCents) || !centavos(tipCents)) return { valido: false }
+  if (roundingMode !== undefined && roundingMode !== null && !esModoDeRedondeo(roundingMode)) return { valido: false }
+  return { valido: true, valor: { receivedCents, tipCents, roundingMode: roundingMode ?? null } }
+}
+
+/**
+ * S5 (hz:ca384958:D3, «Usar sin …»): `stampRewardSkipParts` del cuerpo. Ausente, null o `[]` ⇒ sin valor (el combo completo). Un arreglo
+ * de 1 a 4 objetos con exactamente uno de `productId`/`categoryId` (texto no vacío) ⇒ el valor normalizado. Cualquier otra forma ⇒
+ * `'INVALIDA'`: NO tumba la venta; el canje no aplica el premio (`STAMP_REWARD_SKIP_INVALID`) y la venta sigue.
+ */
+export function partesSinUsarDelCuerpo(crudo: unknown): orderMobileService.CreateOrderInput['stampRewardSkipParts'] {
+  if (crudo === undefined || crudo === null) return undefined
+  if (!Array.isArray(crudo)) return 'INVALIDA'
+  if (crudo.length === 0) return undefined
+  if (crudo.length > 4) return 'INVALIDA'
+  const partes: Array<{ productId: string } | { categoryId: string }> = []
+  for (const e of crudo) {
+    if (!e || typeof e !== 'object' || Array.isArray(e)) return 'INVALIDA'
+    const llaves = Object.keys(e)
+    const valor = (e as Record<string, unknown>)[llaves[0]]
+    if (llaves.length !== 1 || typeof valor !== 'string' || valor.trim() === '') return 'INVALIDA'
+    if (llaves[0] === 'productId') partes.push({ productId: valor })
+    else if (llaves[0] === 'categoryId') partes.push({ categoryId: valor })
+    else return 'INVALIDA'
+  }
+  return partes
+}
 
 /**
  * La validación y el armado de `CreateOrderInput` de una venta de mostrador (antes, el cuerpo de `createOrder`; extraído sin
@@ -195,10 +235,15 @@ export function leerVentaDeMostrador(
     note,
     splitType,
     reservationId,
+    personasDeLaCita,
     externalId,
     stampRewardId,
     stampRewardAware,
     stampRewardPartsAware,
+    stampRewardComboAware,
+    stampRewardVersion,
+    stampRewardCash,
+    stampRewardSkipParts,
     stampRewardExpectedDiscount,
     stampRewardExpectedTotal,
     isOfflineReplay,
@@ -210,10 +255,21 @@ export function leerVentaDeMostrador(
   if (!turnoDeLaVenta.valido) return { error: TURNO_DE_LA_VENTA_INVALIDO }
   const cajaDeLaVenta = cajaDeLaVentaDelCuerpo(body)
   if (!cajaDeLaVenta.valido) return { error: CAJA_DE_LA_VENTA_INVALIDA }
+  // S4 (hz:ca384958:D3): con un combo en efectivo, lo que recibió la caja. Uno mal formado es 400 sin crear la venta.
+  const efectivoDelCombo = efectivoDelComboDelCuerpo(stampRewardCash)
+  const partesSinUsar = partesSinUsarDelCuerpo(stampRewardSkipParts)
+  if (!efectivoDelCombo.valido) return { error: EFECTIVO_DEL_COMBO_INVALIDO }
+  if (
+    stampRewardVersion !== undefined &&
+    stampRewardVersion !== null &&
+    (typeof stampRewardVersion !== 'string' || stampRewardVersion.length > 64)
+  ) {
+    return { error: 'stampRewardVersion debe ser texto de hasta 64 caracteres' }
+  }
 
   // Validate required fields
   if (!items || !Array.isArray(items) || items.length === 0) {
-    return { error: 'Se requiere al menos un item' }
+    return { error: 'Se requiere al menos un producto' }
   }
 
   // Validate each item has required fields.
@@ -228,7 +284,7 @@ export function leerVentaDeMostrador(
       if (typeof item.cortesiaReason !== 'string' || !item.cortesiaReason.trim()) {
         return { error: 'La razón de cortesía es requerida.' }
       }
-      if (item.discountId) return { error: 'Un ítem no puede tener cortesía y descuento al mismo tiempo.' }
+      if (item.discountId) return { error: 'Un producto no puede tener cortesía y descuento al mismo tiempo.' }
       if (item.promotionRef) return { error: 'Una promoción no puede darse de cortesía al crear la cuenta' }
     }
     // Una línea de promoción no trae productId ni precio: trae QUÉ promoción
@@ -262,7 +318,7 @@ export function leerVentaDeMostrador(
         (typeof item.name === 'string' && item.name.length > 0) ||
         typeof item.unitPrice === 'number'
       if (traeLineaNormal) {
-        return { error: 'Un item no puede ser producto y promoción a la vez: manda la promoción en su propia línea' }
+        return { error: 'Un renglón no puede ser producto y promoción a la vez: manda la promoción en su propio renglón' }
       }
       // 🔴 El motor cobra UNA instancia por `promotionRef` y la cantidad se
       // ignora: 3 combos entraban al ticket como 1 — subcobro de 2/3 del
@@ -382,6 +438,11 @@ export function leerVentaDeMostrador(
       note,
       splitType,
       reservationId: typeof reservationId === 'string' ? reservationId : null,
+      // hz:539f3754:D1: con cuántas personas se armó el carrito de la cita. Sólo un entero válido; si no, no se revisa (como una app vieja).
+      personasDeLaCita:
+        Number.isInteger(personasDeLaCita) && (personasDeLaCita as number) > 0 && (personasDeLaCita as number) < 10000
+          ? (personasDeLaCita as number)
+          : null,
       externalId: typeof externalId === 'string' ? externalId : null,
       // «Pagar después» (fiado) como Toast: el POS manda `PAY_LATER` sólo desde su botón «Pagar después»; un cobro normal
       // manda su método (CARD, CASH…) y, si falla, la cuenta NO es deuda del cliente. Sin método: null, la regla de antes.
@@ -393,8 +454,9 @@ export function leerVentaDeMostrador(
       // les ignora: cobran completo, pero el premio no se gasta.
       stampRewardId: typeof stampRewardId === 'string' && stampRewardAware === true ? stampRewardId : null,
       // Cuánto descontó la caja al cobrar (centavos): si el servidor no lo confirma igual, queda rastro.
+      // Codex r1 #2: un negativo no es un importe confirmado; llega como ausente (un combo con saldo lo rechaza con «un solo pago»).
       stampRewardExpectedDiscount:
-        typeof stampRewardExpectedDiscount === 'number' && Number.isFinite(stampRewardExpectedDiscount)
+        typeof stampRewardExpectedDiscount === 'number' && Number.isFinite(stampRewardExpectedDiscount) && stampRewardExpectedDiscount >= 0
           ? stampRewardExpectedDiscount
           : null,
       // D7 B (hz:ca384958:D7): el total que vio el cliente (centavos, sin propina). Con premio, el SERVIDOR revisa antes de crear.
@@ -402,6 +464,13 @@ export function leerVentaDeMostrador(
         Number.isInteger(stampRewardExpectedTotal) && stampRewardExpectedTotal >= 0 ? (stampRewardExpectedTotal as number) : null,
       // Tarjeta de sellos fase 1: la caja nueva estima el premio con su PARTE; sin la marca, el canje calcula como hoy. Sólo el `true`.
       stampRewardPartsAware: stampRewardPartsAware === true,
+      // S4: la caja sabe canjear un combo (sólo el `true`), la generación que escaneó, el método del momento y su efectivo.
+      ...(stampRewardComboAware === true ? { stampRewardComboAware: true } : {}),
+      ...(typeof stampRewardVersion === 'string' && stampRewardVersion !== '' ? { stampRewardVersion } : {}),
+      metodoDePago: metodoNormalizado(paymentMethod),
+      ...(efectivoDelCombo.valor ? { stampRewardCash: efectivoDelCombo.valor } : {}),
+      // S5: la elección «Usar sin …», sólo cuando viene (la huella de un cuerpo viejo no cambia).
+      ...(partesSinUsar !== undefined ? { stampRewardSkipParts: partesSinUsar } : {}),
       // «Se cobra el precio que vio el cliente»: la cola sin red («la venta ya ocurrió») nunca recibe el 409 de precio
       // cambiado. Sólo el `true` literal cuenta. La hora de captura la interpreta el servicio; los campos de línea, también.
       isOfflineReplay: isOfflineReplay === true,
@@ -548,6 +617,53 @@ export const createOrder = async (req: Request, res: Response, next: NextFunctio
     })
   } catch (error) {
     logger.error('Error in createOrder controller:', error)
+    next(error)
+  }
+}
+
+/**
+ * S1 del rumbo A (hz:ca384958:D3): qué regala el premio combo en esta venta nueva, con el MISMO cuerpo del alta. No crea nada ni gasta
+ * ningún PIN: el SERVIDOR hace el alta y la deshace. 200 con la cotización; un «no» del canje sale como `aplica:false`.
+ *
+ * @route POST /api/v1/mobile/venues/:venueId/orders/stamp-reward-quote
+ */
+export const quoteStampReward = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { venueId } = req.params
+    const venta = leerVentaDeMostrador(req.body, { conPropinaDeOrden: true, venueId, usuario: req.authContext?.userId })
+    if ('error' in venta) {
+      return res.status(400).json({ success: false, message: venta.error })
+    }
+    const quote = await orderMobileService.cotizarComboEnVentaNueva(venueId, {
+      ...venta.input,
+      // Como `autoridadDeLaVenta`: la terminal y la sesión del TOKEN, nunca del cuerpo. El permiso propio de descuentos, el real (S2c).
+      terminalSerialNumber: req.authContext?.terminalSerialNumber ?? null,
+      sesionStaffId: req.authContext?.userId,
+      performedBy: req.authContext?.userId,
+      descuentoConPermisoPropio: await tienePermisoEnVenue(req, 'discounts:apply'),
+    })
+    res.status(200).json({ success: true, quote })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * hz:62375354:D2: antes de recibir el dinero, ¿la cita del carrito todavía se puede cobrar? 200 siempre que se pudo revisar:
+ * `{ chargeable: true }` o `{ chargeable: false, code, message }`, con el código y el texto con que la venta se rechazaría.
+ *
+ * @route GET /api/v1/mobile/venues/:venueId/orders/reservation-check/:reservationId
+ */
+export const revisarCitaAntesDeCobrar = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    // hz:539f3754:D1: las apps nuevas mandan con cuántas personas armaron el carrito y cuántos lugares trae; un dato raro se ignora.
+    const entero = (v: unknown) => (typeof v === 'string' && /^\d{1,4}$/.test(v) ? Number(v) : null)
+    const personas = entero(req.query.personas)
+    const lugares = entero(req.query.lugares)
+    const carrito = personas != null && lugares != null ? { personas, lugares } : undefined
+    const rechazo = await orderMobileService.rechazoDeCobrarLaCita(req.params.venueId, req.params.reservationId, carrito)
+    res.status(200).json({ success: true, chargeable: !rechazo, ...rechazo })
+  } catch (error) {
     next(error)
   }
 }
@@ -801,12 +917,21 @@ export const cancelOrder = async (req: Request, res: Response, next: NextFunctio
     const esperado = esperadoDeAnular(req.body?.esperado)
 
     const operation = parseHttpOperation(req.body)
+    // Permisos 4e-2 (hz:1c2e2347:D7): el PIN atado a la cuenta (`conAutorizacionAtada` ya lo revisó sin gastarlo) lo gasta la cancelación.
+    const autorizacion = autorizacionDelRequest(req)
     if (!operation) {
-      if (esperado) await orderMobileService.cancelOrder(venueId, orderId, reason, performedBy, undefined, esperado)
+      if (autorizacion) await orderMobileService.cancelOrder(venueId, orderId, reason, performedBy, undefined, esperado, autorizacion)
+      else if (esperado) await orderMobileService.cancelOrder(venueId, orderId, reason, performedBy, undefined, esperado)
       else await orderMobileService.cancelOrder(venueId, orderId, reason, performedBy)
       res.status(200).json({ success: true, message: 'Orden cancelada exitosamente' })
       return
     }
+    // El recibo de una operación guardada se repite sin pasar por el PIN: las dos cosas juntas no viajan.
+    if (req.body?.autorizacion != null)
+      throw new BadRequestError(
+        'La autorización del gerente no viaja con una operación guardada. Vuelve a cancelar la cuenta.',
+        'AUTORIZACION_CON_OPERACION',
+      )
     if (!performedBy) throw new UnauthorizedError('Autenticación requerida')
     const parsed = manifestSchema.safeParse({
       action: 'cancelOrder',
@@ -837,6 +962,8 @@ export const cancelOrder = async (req: Request, res: Response, next: NextFunctio
           reason: manifest.payload.reason,
           tableIds: result.tables.map(table => table.id),
           valesSoltados: result.valesSoltados ?? null,
+          // hz:95925cb6:D1: ya estaba anulada; el barrido sólo avisa la mesa y audita los vales que esta vez sí se soltaron.
+          ...(result.yaEstabaCancelada ? { repetida: true as const } : {}),
         },
       }
     })
@@ -974,6 +1101,19 @@ export const voidOrderItem = async (req: Request, res: Response, next: NextFunct
     const { voidOrderItem: anular } = await import('../../services/mobile/void-item.mobile.service')
     const data = await anular({ venueId, orderId, itemId, reason: req.body.reason, actorId, expectedVersion: req.body.expectedVersion })
     return res.json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * hz:ffa5d034:D6: de los renglones de una comanda pendiente, cuáles ya se cancelaron.
+ * @route POST /api/v1/mobile/venues/:venueId/comandas/canceladas
+ */
+export const comandasCanceladas = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { llavesCanceladas } = await import('../../services/mobile/comandaCancelada.mobile.service')
+    return res.json({ success: true, data: { canceladas: await llavesCanceladas(req.params.venueId, req.body.llaves) } })
   } catch (error) {
     next(error)
   }
@@ -1332,22 +1472,14 @@ export const mergeOrders = async (req: Request, res: Response, next: NextFunctio
     })
     if (!parsed.success || parsed.data.action !== 'mergeOrders')
       throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
-    const manifest = parsed.data
-    const reply = await executeHttpOperation({ venueId, actorId: staffId, operation, manifest }, async tx => {
-      const result = await orderMobileService.mergeOrdersInTransaction(tx, venueId, orderId, manifest.refs.sourceOrderId, staffId, unir)
-      return { audit: result, response: { status: 200, body: { success: true, data: result.data } }, affectedRefs: result.affectedRefs }
+    const { reply } = await unirCuentasConRecibo({
+      venueId,
+      orderId,
+      sourceOrderId: parsed.data.refs.sourceOrderId,
+      staffId,
+      unir,
+      operation,
     })
-    const result =
-      reply.kind === 'TERMINAL'
-        ? (reply.audit as Awaited<ReturnType<typeof orderMobileService.mergeOrdersInTransaction>> | undefined)
-        : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow && result) {
-      try {
-        await orderMobileService.publishMergedOrders(venueId, result, staffId)
-      } catch (error) {
-        logger.error('mergeOrders committed; notification failed', error)
-      }
-    }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)
@@ -1394,8 +1526,10 @@ export const splitOrderBySeat = async (req: Request, res: Response, next: NextFu
       }
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow)
+    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
       void logAction({ action: 'ORDER_SPLIT_BY_SEAT', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
+      avisarQueCambioLaCuenta(venueId, orderId)
+    }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)
@@ -1506,8 +1640,10 @@ export const splitOrder = async (req: Request, res: Response, next: NextFunction
       }
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow)
+    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
       void logAction({ action: 'ORDER_SPLIT', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
+      avisarQueCambioLaCuenta(venueId, orderId)
+    }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)

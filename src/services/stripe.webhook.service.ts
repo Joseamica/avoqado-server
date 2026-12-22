@@ -1,4 +1,5 @@
 import { handleHybridStripeEvent } from './launchCampaigns/hybridLifecycle.service'
+import { cicloDeLaFactura } from './launchCampaigns/cicloDeLaFactura'
 import { daAcceso, type FilaConVentana } from './access/ventanaDeAcceso'
 import { programarCierreDelAltaPorAviso } from './onboarding/altaPorAvisoDeStripe'
 /**
@@ -16,15 +17,16 @@ import { zonaValida } from '@/utils/datetime'
 import emailService, { marcaLegible } from './email.service'
 import { resolvePlanNotificationTarget } from './access/planNotification.service'
 import { createNotification } from './dashboard/notification.dashboard.service'
+import { logAction } from './dashboard/activity-log.service'
 import { NotificationType, NotificationChannel, NotificationPriority, StaffRole, Prisma } from '@prisma/client'
 import {
   handlePaymentFailure,
-  generateBillingPortalUrl,
   fulfillPlanCheckout,
   estadoDeLaSuscripcion,
   suscripcionVigente,
   suscripcionVendeElPlan,
   entregarSuscripcionDePlan,
+  retirarPerfilDeStripe,
   stripe,
   type FulfillPlanCheckoutResult,
 } from './stripe.service'
@@ -34,12 +36,15 @@ import { modalidadDePrueba } from './billing/modalidadDePrueba'
 import { nombreDeLaFeatureParaAvisos, nombresDeLosPlanes } from './billing/nombresDeLosPlanes'
 import { avisarPlanTerminado, ofertaDelBasico } from './billing/avisosDelBasico'
 import { PAID_PLAN_TIER_CODES } from './access/basePlan.service'
+import { cobroEnCursoSiVencio, TIMEOUT_CON_ESPERA_DEL_CANDADO_MS, tomarCandadosDelPlan } from './planesLibres/planQueManda'
 import { cambioDeEntradaSinTraslado } from './access/versionDeEntrada'
 import socketManager from '../communication/sockets'
 import { tokenBudgetService } from './dashboard/token-budget.service'
 import { OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { fulfillPurchase as fulfillCreditPackPurchase } from './dashboard/creditPack.public.service'
-import { executeSeatReconciliation, reactivateSeatCapDeactivated } from './dashboard/seatReconciliation.service'
+import { executeSeatReconciliation } from './dashboard/seatReconciliation.service'
+import { abrirCasos } from './moneyCases/abrirCasos'
+import { CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO } from '@/jobs/subscription-cancellation.job'
 
 // A purchase in one of these will never deliver (nor settle the team). REQUIRES_REVIEW is not one: the sweep keeps retrying
 // it, so it can still deliver and settle with the checkout choice.
@@ -52,8 +57,10 @@ const HYBRID_DELIVERY_STOPPED = ['CANCELLED', 'EXPIRED']
  * fits, and idempotent. A failure PROPAGATES: the event stays FAILED and the
  * stripe-webhook-reconciliation cron replays it (the handler is idempotent). Swallowing it left
  * the venue over the cap with nobody retrying (Codex, 28-sep).
+ * The 2:00 cancellation job also calls it (hz:e0fc2249:D2): it clears the row's subscription link, so the deletion webhook that arrives
+ * seconds later no longer finds the row and would skip this.
  */
-async function runSeatReconciliation(venueId: string, subscriptionId: string): Promise<void> {
+export async function runSeatReconciliation(venueId: string, subscriptionId: string): Promise<void> {
   // A hybrid purchase replacing this subscription settles the team after its own delivery commits, with the real outcome
   // (another paid plan, or Free with the choice made at checkout). Reconciling here could land in the gap before the new
   // plan is saved, or apply Shopify's order instead of that choice (spec §4.3). A purchase that will not deliver lets the
@@ -86,31 +93,6 @@ async function runSeatReconciliation(venueId: string, subscriptionId: string): P
       error: error instanceof Error ? error.message : 'Unknown error',
     })
     throw error
-  }
-}
-
-/**
- * Re-activate the StaffVenue rows the Free-tier seat cap previously deactivated, AFTER a venue
- * RE-UPGRADES to a paid base plan (PLAN_PRO / PLAN_PREMIUM → unlimited seats). Idempotent, a
- * no-op when nothing was cap-deactivated, and (unlike {@link runSeatReconciliation}) it
- * NEVER throws — a reactivation failure must not fail the webhook (the plan activation already
- * succeeded); it's logged and the operation is re-runnable on the next delivery or manually.
- * Call ONLY for base-plan (paid tier) activations, never add-ons.
- */
-async function runSeatReactivationSafely(venueId: string): Promise<void> {
-  try {
-    const reactivated = await reactivateSeatCapDeactivated(venueId)
-    if (reactivated > 0) {
-      logger.info('🪑 Webhook: reactivated seat-cap-deactivated seats on re-upgrade to paid plan', {
-        venueId,
-        reactivated,
-      })
-    }
-  } catch (error) {
-    logger.error('🪑 Webhook: failed to reactivate seat-cap-deactivated seats (non-fatal)', {
-      venueId,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    })
   }
 }
 
@@ -195,31 +177,51 @@ function necesitaReactivacion(venueFeature: FilaConVentana): boolean {
  * `stripe-webhook-reconciliation` lo reprocesa leyendo el estado fresco.
  */
 async function escribirPlanConCas(
-  venueFeature: { id: string; updatedAt: Date },
+  venueFeature: FilaDelClasico & { id: string; updatedAt: Date },
   data: Record<string, unknown>,
   contexto: { subscriptionId: string; venueId: string },
 ): Promise<void> {
-  const { count } = await prisma.venueFeature.updateMany({
-    where: { id: venueFeature.id, updatedAt: venueFeature.updatedAt },
-    data,
+  await escribirElClasico(venueConMarca(venueFeature), async db => {
+    const { count } = await db.venueFeature.updateMany({
+      where: { id: venueFeature.id, updatedAt: venueFeature.updatedAt },
+      data,
+    })
+    if (count === 0) {
+      logger.warn('🚨 Webhook: el registro del plan cambió mientras consultábamos Stripe — se reintentará', contexto)
+      throw new Error(`subscription.updated: el registro del plan de ${contexto.venueId} cambió bajo nosotros; se reintentará`)
+    }
   })
-  if (count === 0) {
-    logger.warn('🚨 Webhook: el registro del plan cambió mientras consultábamos Stripe — se reintentará', contexto)
-    throw new Error(`subscription.updated: el registro del plan de ${contexto.venueId} cambió bajo nosotros; se reintentará`)
-  }
 }
 
 const esFilaDePlan = (venueFeature: { feature: { code: string } }) =>
   (PAID_PLAN_TIER_CODES as readonly string[]).includes(venueFeature.feature.code)
 
+/** La fila de un plan clásico, con lo que hace falta para saber si su negocio tiene contratos nuevos. */
+type FilaDelClasico = { venueId: string; feature: { code: string }; venue?: { conContratosNuevos?: boolean } | null }
+
+/** Ola 8b: el negocio si tiene contratos nuevos y la fila es de un plan (su escritura mueve `planTier`); si no, `null`. */
+const venueConMarca = (fila: FilaDelClasico): string | null =>
+  fila.venue?.conContratosNuevos === true && esFilaDePlan(fila) ? fila.venueId : null
+
 /**
- * Un plan que se acaba de conceder devuelve los asientos que el tope Gratis había apagado y avisa a la pantalla.
- * 🔴 SÓLO con un plan concedido de verdad (11ª auditoría): devolver asientos por un plan que no se concedió es regalar lo
- * que no se pagó.
+ * Ola 8b: escribe la fila del plan clásico; con la marca, bajo los candados del plan y con el tier recalculado (`escribirElClasico`).
+ * Sin la marca, la misma escritura de hoy, sin cargar nada más.
+ */
+async function escribirElClasico<T>(
+  venueId: string | null,
+  escribir: (db: Pick<Prisma.TransactionClient, 'venueFeature'>) => Promise<T>,
+): Promise<T> {
+  if (!venueId) return escribir(prisma)
+  // Import perezoso: sólo el camino con la marca carga la transacción de los candados.
+  return (await import('./superadmin/subscription.service')).escribirElClasico(venueId, escribir)
+}
+
+/**
+ * Un plan que se acaba de conceder avisa a la pantalla. 🔴 SÓLO con un plan concedido de verdad (11ª auditoría). Ya no prende
+ * a quien el tope Gratis apagó: eso lo decide la dueña con «Volver a activarlas» en Equipo (hz:4f44541a:D13, rumbo B).
  */
 async function avisarPlanConcedido(result: FulfillPlanCheckoutResult | null): Promise<boolean> {
   if (!result) return false
-  await runSeatReactivationSafely(result.venueId)
   if (socketManager.getServer()) {
     socketManager.broadcastToVenue(result.venueId, 'subscription.activated' as any, {
       featureId: result.featureId,
@@ -406,12 +408,8 @@ export async function handleSubscriptionUpdated(subscription: Stripe.Subscriptio
         })
       }
 
-      // 🪑 Free→Paid RE-UPGRADE: a base plan just became active again. Reactivate every seat the
-      // Free-tier cap previously deactivated (paid = unlimited). Base-plan only (never add-ons);
-      // no-op when nothing was cap-deactivated.
-      if ((PAID_PLAN_TIER_CODES as readonly string[]).includes(venueFeature.feature.code)) {
-        await runSeatReactivationSafely(venueFeature.venueId)
-      }
+      // 🪑 Free→Paid RE-UPGRADE brings nobody back by itself: the owner does, with «Volver a activarlas» in Equipo
+      // (hz:4f44541a:D13, rumbo B).
       return true
 
     case 'trialing':
@@ -522,14 +520,18 @@ export async function handleSubscriptionDeleted(subscription: Stripe.Subscriptio
   // whether it was a base-plan tier (so we only run seat reconciliation for the base plan).
   const affected = await prisma.venueFeature.findMany({
     where: { stripeSubscriptionId: subscriptionId },
-    select: { venueId: true, feature: { select: { code: true } } },
+    select: { id: true, venueId: true, feature: { select: { code: true } }, venue: { select: { conContratosNuevos: true } } },
   })
 
-  // Deactivate VenueFeature
-  const result = await prisma.venueFeature.updateMany({
-    where: { stripeSubscriptionId: subscriptionId },
-    data: { active: false },
-  })
+  // Deactivate VenueFeature. Ola 8b: el vínculo es único (a lo sumo una fila); si es el plan de un negocio con contratos nuevos, bajo
+  // los candados y con su tier recalculado.
+  const conMarca = affected.map(venueConMarca).find(v => v !== null) ?? null
+  const result = await escribirElClasico(conMarca, db =>
+    db.venueFeature.updateMany({
+      where: { stripeSubscriptionId: subscriptionId },
+      data: { active: false },
+    }),
+  )
 
   logger.info('❌ Webhook: Feature deactivated (subscription deleted)', {
     subscriptionId,
@@ -548,6 +550,22 @@ export async function handleSubscriptionDeleted(subscription: Stripe.Subscriptio
   // Plan Básico (17-nov): «Tu prueba terminó» / «Tu Pro terminó» si terminó SIN cobro. Después de lo de arriba (si la
   // reconciliación lanza, el evento se repite y entonces avisa); una sola vez por el sello; nunca lanza.
   if (baseplanVenueIds.size > 0) await avisarPlanTerminado(subscription)
+
+  // hz:e0fc2249:D1 (Codex r1 #2 y r2 #1): el otro orden. La DUEÑA pagó una factura de la suscripción ya terminada y ese aviso se procesó
+  // ANTES que este borrado, con la fila todavía «sana» (no tenía por qué consultar a Stripe). Se revisan aquí sus facturas pagadas; cada
+  // una pagada después de terminar abre su caso (mismas llaves: no duplica). Sin ninguna factura no hay nada pagado. Va al final: si Stripe
+  // o la base fallan, el aviso se repite entero (lo de arriba es repetible).
+  if (subscription.latest_invoice && subscription.ended_at) {
+    const terminada = subscription.ended_at
+    const fila = affected[0] ? { id: affected[0].id, venueId: affected[0].venueId, featureCode: affected[0].feature.code } : null
+    // Todas las páginas (Codex r3 #1): una factura vieja pendiente puede quedar detrás de 100 pagadas. Son las de UNA suscripción
+    // (una por mes), y sólo al borrarla.
+    for await (const factura of stripe.invoices.list({ subscription: subscriptionId, status: 'paid', limit: 100 })) {
+      const pagadaEn = factura.status_transitions?.paid_at
+      if (dineroQueSigueCobrado(factura) > 0 && !(pagadaEn && pagadaEn < terminada))
+        await casoSiPagoTrasTerminar(factura, subscriptionId, fila)
+    }
+  }
 }
 
 /**
@@ -572,6 +590,79 @@ function invoiceSubscriptionId(invoice: Stripe.Invoice): string | null {
 function invoiceSubscriptionMetadata(invoice: Stripe.Invoice): Record<string, string> | null {
   const vieja = (invoice as unknown as { subscription_details?: { metadata?: Record<string, string> | null } | null }).subscription_details
   return invoice.parent?.subscription_details?.metadata ?? vieja?.metadata ?? null
+}
+
+/**
+ * hz:e0fc2249:D1: la cancelación automática (2:00) cancela en Stripe la suscripción con su factura ABIERTA y limpia el vínculo de la fila,
+ * y Stripe deja pagar esa factura después de cancelar (https://docs.stripe.com/billing/subscriptions/cancel). Lo mismo si la canceló
+ * otro camino. Si la dueña la paga, ningún aviso le devuelve el plan: queda un caso en la bandeja (regla de dinero: registrado, no un log).
+ * El estado se lee fresco en Stripe. Sólo si terminó ANTES del pago: un aviso viejo, repetido o fuera de orden de una factura pagada
+ * mientras seguía viva no es este caso. Las compras híbridas llevan sus propios casos. Llave: la de la suscripción para su ÚLTIMA factura,
+ * la misma que usa la cancelación automática (que sólo registra esa): no se duplica; una factura anterior lleva `suscripción:factura`, así
+ * no le gana la llave al caso del job (Codex r1 #3 y r2 #2). Un error de Stripe o de la base se propaga: el aviso queda FAILED y lo
+ * repite el cron.
+ */
+async function casoSiPagoTrasTerminar(
+  invoice: Stripe.Invoice,
+  subscriptionId: string,
+  fila: { id: string; venueId: string; featureCode: string } | null,
+) {
+  if (!(dineroQueSigueCobrado(invoice) > 0)) return false
+  const vigente = await suscripcionVigente(subscriptionId)
+  const pagadaEn = invoice.status_transitions?.paid_at ? new Date(invoice.status_transitions.paid_at * 1000) : null
+  if (vigente.status !== 'canceled' || vigente.metadata?.hybridPurchaseId) return false
+  // Sin alguna de las dos fechas (Stripe siempre las da en este estado) se registra: un caso de más se cierra «Explicado»; uno de menos se pierde.
+  if (pagadaEn && vigente.terminadaEn && pagadaEn < vigente.terminadaEn) return false
+
+  const cliente = typeof invoice.customer === 'string' ? invoice.customer : (invoice.customer?.id ?? null)
+  const venueId = fila?.venueId ?? (await negocioDeLaSuscripcion(vigente.metadata?.venueId, cliente))
+  logger.error('🚨 Pagaron la factura de una suscripción ya terminada: el negocio no recupera el plan, caso en la bandeja', {
+    subscriptionId,
+    invoiceId: invoice.id,
+    venueId,
+    amountPaid: dineroQueSigueCobrado(invoice) / 100,
+  })
+  const caso = (key: string) => ({
+    category: CATEGORIA_CANCELADA_CON_PAGO_RECUPERADO,
+    key,
+    venueId,
+    amount: new Prisma.Decimal(dineroQueSigueCobrado(invoice)).div(100), // centavos de Stripe → pesos
+    expectedState: {
+      subscriptionId,
+      venueFeatureId: fila?.id ?? null,
+      featureCode: fila?.featureCode ?? vigente.metadata?.featureCode ?? null,
+      esperado: 'suscripción activa tras pagar',
+    },
+    observedState: {
+      estadoEnStripe: vigente.status,
+      facturaId: invoice.id,
+      facturaPagadaEn: pagadaEn?.toISOString() ?? null,
+      terminadaEn: vigente.terminadaEn?.toISOString() ?? null,
+      moneda: invoice.currency,
+      clienteStripe: cliente,
+      origen: 'aviso de factura pagada',
+    },
+  })
+  const anterior = vigente.ultimaFactura && invoice.id !== vigente.ultimaFactura
+  await abrirCasos(prisma, [caso(anterior ? `${subscriptionId}:${invoice.id}` : subscriptionId)])
+  return true
+}
+
+/** Centavos que Stripe cobró y no ha devuelto con notas de crédito (igual que el caso de la cancelación automática, hz:e5b93316:D1). */
+const dineroQueSigueCobrado = (f: Stripe.Invoice) => f.amount_paid - (f.post_payment_credit_notes_amount ?? 0)
+
+/**
+ * El negocio de una suscripción sin fila: su metadata `venueId` (la ponemos al crearla; misma regla que `entregarSuscripcionDePlan`) si ese
+ * negocio existe; si no, el cliente de Stripe, vigente o ya retirado. Sin ninguno, `null`: el caso se abre sin negocio.
+ */
+async function negocioDeLaSuscripcion(venueDeLaMetadata: string | undefined, cliente: string | null): Promise<string | null> {
+  if (venueDeLaMetadata && (await prisma.venue.findUnique({ where: { id: venueDeLaMetadata }, select: { id: true } })))
+    return venueDeLaMetadata
+  if (!cliente) return null
+  const vigente = await prisma.venue.findUnique({ where: { stripeCustomerId: cliente }, select: { id: true } })
+  if (vigente) return vigente.id
+  const retirado = await prisma.venue.findFirst({ where: { stripeCustomerIdsAnteriores: { has: cliente } }, select: { id: true } })
+  return retirado?.id ?? null
 }
 
 /**
@@ -652,7 +743,7 @@ export async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice, fec
   // Race condition: Webhook can fire before sync code creates VenueFeature
   let venueFeature = await prisma.venueFeature.findFirst({
     where: { stripeSubscriptionId: subscriptionIdStr },
-    include: { feature: true, venue: { select: { status: true } } },
+    include: { feature: true, venue: { select: { status: true, conContratosNuevos: true } } },
   })
 
   if (!venueFeature) {
@@ -662,10 +753,12 @@ export async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice, fec
 
     venueFeature = await prisma.venueFeature.findFirst({
       where: { stripeSubscriptionId: subscriptionIdStr },
-      include: { feature: true, venue: { select: { status: true } } },
+      include: { feature: true, venue: { select: { status: true, conContratosNuevos: true } } },
     })
 
     if (!venueFeature) {
+      // hz:e0fc2249:D1: sin fila puede ser que la cancelación automática ya la limpió y la dueña pagó la factura abierta después.
+      if (invoice.amount_paid > 0 && (await casoSiPagoTrasTerminar(invoice, subscriptionIdStr, null))) return
       // Still not found after retry - log warning and return
       // The sync code's immediate activation should handle this
       logger.warn('⚠️ Webhook: VenueFeature still not found after retry', { subscriptionId: subscriptionIdStr, invoiceId: invoice.id })
@@ -675,6 +768,8 @@ export async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice, fec
     logger.info('✅ Webhook: VenueFeature found on retry', { subscriptionId: subscriptionIdStr, venueId: venueFeature.venueId })
   }
 
+  const filaDelCaso = { id: venueFeature.id, venueId: venueFeature.venueId, featureCode: venueFeature.feature.code }
+
   // Security Enhancement: Skip activation for non-operational venues
   if (!OPERATIONAL_VENUE_STATUSES.includes(venueFeature.venue.status)) {
     logger.warn('⚠️ Webhook: Ignoring invoice payment for non-operational venue', {
@@ -682,6 +777,8 @@ export async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice, fec
       venueId: venueFeature.venueId,
       venueStatus: venueFeature.venue.status,
     })
+    // hz:e0fc2249:D1 (Codex r1 #1): un negocio que ya no opera tampoco pierde el registro si pagaron tras terminar la suscripción.
+    if (invoice.amount_paid > 0) await casoSiPagoTrasTerminar(invoice, subscriptionIdStr, filaDelCaso)
     return
   }
 
@@ -718,6 +815,8 @@ export async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice, fec
       venueId: venueFeature.venueId,
       suspendedAt: venueFeature.suspendedAt,
     })
+    // hz:e0fc2249:D1: la fila sigue ligada (el aviso llegó antes de la limpieza, o la canceló otro camino): no se reactiva, pero se registra.
+    if (veredicto.estado === 'canceled' && invoice.amount_paid > 0) await casoSiPagoTrasTerminar(invoice, subscriptionIdStr, filaDelCaso)
     return
   }
   if (otroPlan) {
@@ -796,6 +895,9 @@ async function sendPaymentFailedNotifications(
     const staffMembers = await prisma.staffVenue.findMany({
       where: {
         venueId,
+        // Sólo quien sigue activo en la sucursal y con la cuenta activa: a quien se dio de baja no se le avisa (hz:e67a0fbc:D1).
+        active: true,
+        staff: { active: true },
         role: { in: [StaffRole.OWNER, StaffRole.ADMIN] },
       },
       include: {
@@ -976,16 +1078,18 @@ export async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
     logger.warn('⚠️ Could not retrieve payment method details', { invoiceId: invoice.id })
   }
 
-  // Send notifications to venue owners and admins
-  await sendPaymentFailedNotifications(
-    venueFeature.venueId,
-    venueFeature.venue.name,
-    await nombreDeLaFeatureParaAvisos(venueFeature.feature),
-    attemptCount,
-    amountDue,
-    currency,
-    last4,
-  )
+  // Send notifications to venue owners and admins. Como el correo (`handlePaymentFailure`): después del primero, sólo si conserva el plan.
+  if (attemptCount === 1 || daAcceso(venueFeature)) {
+    await sendPaymentFailedNotifications(
+      venueFeature.venueId,
+      venueFeature.venue.name,
+      await nombreDeLaFeatureParaAvisos(venueFeature.feature),
+      attemptCount,
+      amountDue,
+      currency,
+      last4,
+    )
+  }
 
   // Handle payment failure with dunning management
   // This will update failure tracking, set grace periods, and handle suspension
@@ -1012,6 +1116,9 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
     const staffMembers = await prisma.staffVenue.findMany({
       where: {
         venueId,
+        // Sólo quien sigue activo en la sucursal y con la cuenta activa: a quien se dio de baja no se le avisa (hz:e67a0fbc:D1).
+        active: true,
+        staff: { active: true },
         role: { in: [StaffRole.OWNER, StaffRole.ADMIN] },
       },
       include: {
@@ -1027,30 +1134,43 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
     })
 
     if (staffMembers.length === 0) {
+      // Sin OWNER/ADMIN activos no hay campana que avisar, pero el negocio sí recibe su correo (Codex r3 #1): antes le llegaba
+      // por la ficha de quien se dio de baja.
       logger.warn('⚠️ No OWNER/ADMIN staff found for venue', { venueId })
+      const soloNegocio = await resolvePlanNotificationTarget(venueId)
+      if (soloNegocio.email) {
+        const venueSinEquipo = await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true } })
+        await emailService.sendTrialEndingEmail(soloNegocio.email, {
+          venueName,
+          featureName,
+          trialEndDate,
+          billingPortalUrl: billingPageUrl(venueSinEquipo?.slug),
+          locale: soloNegocio.locale,
+        })
+      }
       return
     }
 
     logger.info(`📧 Sending trial ending notifications to ${staffMembers.length} staff members`, { venueId })
 
-    // 2. Get venue organization to generate Stripe billing portal URL
+    // 2. Venue slug for the billing page link
     const venue = await prisma.venue.findUnique({
       where: { id: venueId },
-      select: {
-        slug: true,
-        stripeCustomerId: true,
-      },
+      select: { slug: true },
     })
 
-    // 3. Generate Stripe billing portal URL (or fallback to dashboard with venue-slug)
-    const returnUrl = billingPageUrl(venue?.slug)
-
-    const billingPortalUrl = venue?.stripeCustomerId ? await generateBillingPortalUrl(venue.stripeCustomerId, returnUrl) : returnUrl
+    // 3. hz:025bca09:D1: el correo lleva a «Plan y facturación», que pide los permisos de facturación, y el aviso del panel ya no guarda
+    // liga de Stripe. Antes era una sesión del portal: ponía la tarjeta sin pasar por ellos y caduca a los 5 minutos si no se abre.
+    const billingPortalUrl = billingPageUrl(venue?.slug)
 
     // Resolve the preferred email recipient + locale once for this venue.
     // In-app notifications still go to each OWNER/ADMIN; the email itself prefers the
     // resolved recipient (venue.email → owner → org), falling back to the staff email.
     const target = await resolvePlanNotificationTarget(venueId)
+
+    // Buzones que ya recibieron el correo: antes el del negocio lo recibía una vez por cada OWNER/ADMIN (hz:e67a0fbc:D1). Sólo se
+    // anota tras un envío bueno, así que si uno falla la siguiente persona lo reintenta, como antes.
+    const buzonesConCorreo = new Set<string>()
 
     // 4. Send notifications to each staff member
     for (const staffVenue of staffMembers) {
@@ -1064,10 +1184,12 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
           type: NotificationType.SUBSCRIPTION_TRIAL_ENDING,
           title: `⏰ Prueba gratuita terminando pronto`,
           message: `Tu prueba gratuita de ${featureName} termina el ${trialEndDate.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' })}. Actualiza tu método de pago para continuar usando esta función.`,
+          // Sin botón, como antes (Codex r3 #2): «Plan y facturación» pide ver suscripciones y este aviso le llega a cada ADMIN por su
+          // puesto; un ADMIN que sólo administra tarjetas vería «Acceso denegado».
           metadata: {
             featureName,
             trialEndDate: trialEndDate.toISOString(),
-            billingPortalUrl,
+            billingPortalUrl, // la llave se conserva; desde D1 lleva al panel, no a Stripe
           },
           channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
           priority: NotificationPriority.HIGH,
@@ -1078,6 +1200,7 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
         // 4b. Send email notification with Stripe billing portal URL.
         // Prefer the resolved recipient; fall back to this staff member's email.
         const recipient = target.email ?? staff.email
+        if (buzonesConCorreo.has(recipient.toLowerCase())) continue
         const emailSent = await emailService.sendTrialEndingEmail(recipient, {
           venueName,
           featureName,
@@ -1087,6 +1210,7 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
         })
 
         if (emailSent) {
+          buzonesConCorreo.add(recipient.toLowerCase())
           logger.info('✅ Email sent successfully', { email: staff.email, venueId })
         } else {
           logger.warn('⚠️ Email failed to send', { email: staff.email, venueId })
@@ -1397,6 +1521,7 @@ export async function handleCustomerDeleted(customer: Stripe.Customer) {
       id: true,
       name: true,
       slug: true,
+      conContratosNuevos: true,
     },
   })
 
@@ -1431,25 +1556,53 @@ export async function handleCustomerDeleted(customer: Stripe.Customer) {
     }
   })()
 
-  const deactivatedCount = await prisma.$transaction(async tx => {
-    await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venue.id}`}))::text`
+  // Ola 8b: con contratos nuevos, apagar su plan clásico mueve `planTier`; los candados del plan (antes de tocar el negocio, en su
+  // orden) y el tier recalculado van en esta misma transacción. Sin la marca, como hoy.
+  const conMarca = venue.conContratosNuevos
+  const candados = conMarca ? await import('./superadmin/subscription.service') : null
+  const { soltado, ...deactivatedCount } = await prisma
+    .$transaction(
+      async tx => {
+        await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venue.id}`}))::text`
+        if (conMarca) await tomarCandadosDelPlan(tx, venue.id, { esperar: true })
 
-    // El id del cliente se limpia CONDICIONADO a que siga siendo el borrado: si el negocio ya tiene otro, no se pisa.
-    await tx.venue.updateMany({ where: { id: venue.id, stripeCustomerId: customerId }, data: { stripeCustomerId: null } })
+        // El id del cliente se limpia CONDICIONADO a que siga siendo el borrado: si el negocio ya tiene otro, no se pisa. C6b (r19 #4):
+        // en la misma escritura queda archivado, para que la conciliación de prepagos siga leyendo sus facturas.
+        const soltado = await retirarPerfilDeStripe(tx, venue.id, customerId)
 
-    if (!suyas || suyas.length === 0) return { count: 0 }
-    return tx.venueFeature.updateMany({
-      where: {
-        venueId: venue.id,
-        active: true,
-        stripeSubscriptionId: { in: suyas },
+        if (!suyas || suyas.length === 0) return { soltado, count: 0 }
+        const { count } = await tx.venueFeature.updateMany({
+          where: {
+            venueId: venue.id,
+            active: true,
+            stripeSubscriptionId: { in: suyas },
+          },
+          data: {
+            active: false,
+          },
+        })
+        if (candados && count > 0) await candados.recalcularTrasElClasico(tx, venue.id)
+        return { soltado, count }
       },
-      data: {
-        active: false,
-      },
+      conMarca ? { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS } : undefined,
+    )
+    .catch(e => {
+      throw conMarca ? cobroEnCursoSiVencio(e) : e
     })
-  })
+
+  // Codex C r2 #4: la misma acción que el alta cuando suelta un perfil borrado (sin persona: lo hizo el aviso de Stripe).
+  // r3 #1: a nivel de plataforma (sin venueId), como MONEY_CASE_CLOSED: la «Bitácora» del DUEÑO lista por venueId y en develop
+  // este aviso no le dejaba nada. El negocio va en `data`.
+  if (soltado)
+    void logAction({
+      staffId: null,
+      venueId: null,
+      action: 'STRIPE_CUSTOMER_RELEASED_DELETED',
+      entity: 'Venue',
+      entityId: venue.id,
+      data: { customerId, origen: 'webhook', venueId: venue.id },
+    })
 
   logger.warn('⚠️ Webhook: Deactivated venue features due to customer deletion', {
     venueId: venue.id,
@@ -1703,6 +1856,32 @@ export async function handlePaymentIntentFailed(paymentIntent: Stripe.PaymentInt
 export const STRIPE_WEBHOOK_MAX_RETRIES = 5
 
 /**
+ * hz:e5b93316:D4: how long an event stays «taken» while someone processes it (`WebhookEvent.leaseUntil`). Processing takes
+ * milliseconds or seconds; past this, whoever had it died or hung and the sweeper may take it again.
+ */
+export const STRIPE_WEBHOOK_LEASE_MS = 10 * 60 * 1000
+
+/** Errors thrown after the event's own row was written: the sweeper replays that row, so Stripe can get a 200. */
+const fallasConAvisoGuardado = new WeakSet<object>()
+
+/**
+ * hz:e5b93316:D4: did the event that just failed get its row saved? Stripe, Shopify and GitHub all ask to acknowledge an event as
+ * soon as it is durably stored (mercado-webhooks.md): if it was, the controller answers 200 and `StripeWebhookReconciliationJob`
+ * replays it; if not, 500 so Stripe redelivers it.
+ */
+export function avisoQuedoGuardado(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && fallasConAvisoGuardado.has(error)
+}
+
+/** In flight (first delivery PENDING or a replay RETRYING) and its lease has not run out. Rows without a lease (written before
+ * the column existed, or by the old process during a deploy) count from `createdAt`. */
+function estaTomado(row: { status: string; leaseUntil: Date | null; createdAt: Date }, now: Date): boolean {
+  if (row.status !== 'PENDING' && row.status !== 'RETRYING') return false
+  if (row.leaseUntil) return row.leaseUntil > now
+  return row.createdAt.getTime() > now.getTime() - STRIPE_WEBHOOK_LEASE_MS
+}
+
+/**
  * Main webhook event dispatcher
  * Routes events to appropriate handlers
  *
@@ -1738,6 +1917,7 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
             eventType: event.type,
             payload: event as any,
             status: 'PENDING',
+            leaseUntil: new Date(Date.now() + STRIPE_WEBHOOK_LEASE_MS),
           },
         })
         webhookEventId = webhookEvent.id
@@ -1813,7 +1993,8 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
     logger.info('🎯 Processing webhook event', { type: event.type, id: event.id, webhookEventId })
 
     // Process event based on type
-    if (!(await handleHybridStripeEvent(event)))
+    const hibrido = await handleHybridStripeEvent(event)
+    if (!hibrido)
       switch (event.type) {
         case 'customer.subscription.created':
           // Handle new subscription created (immediate payment, no trial)
@@ -1847,6 +2028,17 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
         case 'payment_method.attached':
           await handlePaymentMethodAttached(event.data.object as Stripe.PaymentMethod)
           break
+
+        case 'setup_intent.succeeded': {
+          // Planes libres E4 (R34): la tarjeta que la dueña guardó para el día que vence su plan, si cerró la pestaña antes de que la
+          // ruta de confirmar corriera. Repetida con la ruta, deja un solo apunte. Los demás SetupIntents (el alta) no se tocan.
+          const setupIntent = event.data.object as Stripe.SetupIntent
+          if (setupIntent.metadata?.kind === 'COBRO_AL_VENCER') {
+            const { aplicarTarjeta } = await import('./planesLibres/cobroAlVencer/tarjeta.service')
+            await aplicarTarjeta(setupIntent.id)
+          }
+          break
+        }
 
         case 'payment_intent.succeeded':
           await handlePaymentIntentSucceeded(event.data.object as Stripe.PaymentIntent)
@@ -1901,6 +2093,25 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
           logger.info('ℹ️ Webhook: Unhandled event type', { type: event.type })
       }
 
+    // Planes libres E9: la renovación de un plan v2 no se pudo cobrar → COBRO_FALLIDO con «Pagar ahora», una vez por renovación. Va
+    // después de que la compra híbrida procesó la factura. Estricto: si no se puede decidir, el evento queda FAILED y lo vuelve a correr
+    // `stripe-webhook-reconciliation` (Stripe no reintenta: el controlador le contesta 200), a lo más STRIPE_WEBHOOK_MAX_RETRIES (5) veces.
+    // Ola r12 (A, Codex r10 #1): sólo una suscripción híbrida (un contrato v2 siempre lo es). Ola r13 (A): `hibrido` o, sin consultar
+    // la base, su `hybridPurchaseId` en la metadata de la factura (las dos formas: el endpoint de planes sigue en 2020-03-02, sin
+    // `parent`, y la compra híbrida sólo lee `parent`). Lo pone `hybridProvision` al crearla y ninguna fase de un calendario lo quita
+    // (la metadata de una fase sólo agrega o reemplaza llaves). Una suscripción clásica de VenueFeature no lo trae: no consulta nada.
+    const factura = event.data.object as Stripe.Invoice
+    if (event.type === 'invoice.payment_failed' && (hibrido || invoiceSubscriptionMetadata(factura)?.hybridPurchaseId)) {
+      const suscripcion = invoiceSubscriptionId(factura)
+      // Ola r7 (ronda 1, B): con la MISMA evidencia del ciclo que la entrega y el conciliador (`cicloDeLaFactura`); el aviso sólo sale
+      // si es la renovación que la obligación espera. Sin esa evidencia, no hay aviso (y nunca otro cargo).
+      const ciclo = cicloDeLaFactura(factura)
+      if (factura.billing_reason === 'subscription_cycle' && suscripcion && ciclo) {
+        const { avisarRenovacionFallida } = await import('./planesLibres/avisosDelPlan.service')
+        await avisarRenovacionFallida(suscripcion, new Date(), new Date(ciclo.inicio * 1000))
+      }
+    }
+
     // 📊 UPDATE MONITORING LOG: Mark as success with processing time
     const processingTime = Date.now() - startTime
     if (webhookEventId) {
@@ -1910,6 +2121,7 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
           status: 'SUCCESS',
           processingTime,
           processedAt: new Date(),
+          leaseUntil: null,
         },
       })
     }
@@ -1940,6 +2152,7 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
             // burn two attempts per replay. `undefined` = leave the column
             // untouched in Prisma.
             retryCount: opts?.claimedEventId ? undefined : { increment: 1 },
+            leaseUntil: null,
           },
         })
       } catch (updateError) {
@@ -1974,6 +2187,8 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
       }
     }
 
+    // Its row exists (FAILED, or PENDING until its lease runs out): the sweeper replays it.
+    if (webhookEventId && typeof error === 'object' && error !== null) fallasConAvisoGuardado.add(error)
     throw error
   }
 }
@@ -2017,21 +2232,41 @@ export async function replayStripeWebhookEvent(
 ): Promise<{ replayed: boolean; reason?: string }> {
   const row = await prisma.webhookEvent.findUnique({
     where: { id: webhookEventId },
-    select: { id: true, stripeEventId: true, eventType: true, status: true, retryCount: true, payload: true },
+    select: {
+      id: true,
+      stripeEventId: true,
+      eventType: true,
+      status: true,
+      retryCount: true,
+      payload: true,
+      leaseUntil: true,
+      createdAt: true,
+    },
   })
 
   if (!row) throw new Error('Webhook event not found')
   if (row.status === 'SUCCESS') return { replayed: false, reason: 'ALREADY_SUCCEEDED' }
+  // hz:e5b93316:D4: someone is processing it right now (Stripe's delivery, another sweeper pass, another process during a deploy,
+  // or the superadmin button). Not even a person forcing it takes it before its lease runs out.
+  if (estaTomado(row, new Date())) return { replayed: false, reason: 'CLAIMED_ELSEWHERE' }
   if (row.retryCount >= STRIPE_WEBHOOK_MAX_RETRIES && !opts?.forzadoPorPersona) {
     return { replayed: false, reason: 'MAX_RETRIES_EXHAUSTED' }
   }
 
-  // Count the attempt up-front (crash-safe) and mark it in flight so a
-  // concurrent sweeper pass skips this row.
-  await prisma.webhookEvent.update({
-    where: { id: row.id },
-    data: { status: 'RETRYING', retryCount: { increment: 1 } },
-  })
+  // Count the attempt up-front (crash-safe) and mark it in flight. Only if the row is still exactly as read (hz:e5b93316:D4):
+  // two sweeper passes, or the sweeper and the superadmin retry, can read the same row; the second one finds it changed (P2025)
+  // and leaves it alone, so the event is not processed twice.
+  try {
+    await prisma.webhookEvent.update({
+      where: { id: row.id, status: row.status, retryCount: row.retryCount },
+      data: { status: 'RETRYING', retryCount: { increment: 1 }, leaseUntil: new Date(Date.now() + STRIPE_WEBHOOK_LEASE_MS) },
+    })
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+      return { replayed: false, reason: 'CLAIMED_ELSEWHERE' }
+    }
+    throw error
+  }
 
   logger.info('🔄 Replaying Stripe webhook event', {
     webhookEventId: row.id,

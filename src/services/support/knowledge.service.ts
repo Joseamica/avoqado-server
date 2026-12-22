@@ -1,5 +1,4 @@
 import type { HelpAccess, HelpContext, HelpGate } from './access.service'
-import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
 import { z } from 'zod'
@@ -9,17 +8,16 @@ import { resolveHelpAccess } from './access.service'
 import {
   SUPPORT_HELP_DIRECTORY,
   SUPPORT_LIBRARY_MANIFEST,
-  canonical,
   compareVersions,
   duplicateTitles,
-  manifestApprovalHash,
+  libraryGuideHash,
   products,
   readLibrarySources,
   slug,
   versionParts,
   wholeGuide,
 } from './libraryFiles'
-export { SUPPORT_HELP_DIRECTORY, compareVersions, manifestApprovalHash }
+export { SUPPORT_HELP_DIRECTORY, compareVersions, libraryGuideHash }
 export type HelpApp = 'dashboard' | 'android' | 'windows' | 'tpv'
 export interface HelpQuery {
   topic: string
@@ -36,6 +34,8 @@ export interface VerifiedSection extends HelpGate {
   steps: string[]
   publicUrl: string
   requiredPermissions: string[]
+  /** hz:a3cf9914:D31 (Codex r15 #5): basta UNO de éstos (una guía mixta: una parte la hace un permiso y otra parte otro). */
+  anyPermissions?: string[]
   versionMin?: string
   versionMax?: string
   deviceFamily?: 'PAX' | 'NEXGO'
@@ -179,40 +179,31 @@ export interface LibraryGuide extends VerifiedSection {
   task?: string
 }
 const HELP_HOME = 'https://avoqado.io/help'
-/** Cambia si cambia el archivo o cualquiera de sus candados: lo aprobado es el conjunto. */
-export const libraryGuideHash = (file: Buffer | string, gates: object): string =>
-  crypto
-    .createHash('sha256')
-    .update(file)
-    .update(JSON.stringify(canonical(gates)))
-    .digest('hex')
-
+// La lista de una rama de antes de hz:96265c93:D6 trae además approvedBy/At/Hash: zod los ignora.
 const manifestSchema = z.object({
   version: z.literal(1),
-  approvedBy: z.string().min(1).nullable(),
-  approvedAt: z.string().min(1).nullable(),
-  // Un manifiesto de antes de R5-01 no los trae: sin approvedHash no carga firmado.
-  approvedHash: z.string().nullable().default(null),
-  retired: z.record(z.string(), z.string()).default({}),
+  // Sólo cuenta el id: un motivo mal escrito no puede dejar al bot sin ninguna guía.
+  retired: z.record(z.string(), z.unknown()).default({}),
   guides: z.record(z.string(), z.unknown()),
 })
 export type Manifest = z.infer<typeof manifestSchema>
 const entrySchema = z.object({
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   requiredPermissions: z.array(z.string().regex(permissionPattern)),
+  anyPermissions: z.array(z.string().regex(permissionPattern)).optional(),
   featureCode: z.string().min(1).optional(),
   gateKind: z.enum(['CORE', 'FEATURE', 'MODULE', 'COMMISSIONS']).optional(),
   activationKey: z.string().min(1).optional(),
 })
 
 /**
- * Sólo carga lo aprobado: la firma del manifiesto, que sella todo el conjunto (salvo `allowDraft`, que es del examen), el
- * sha256 del archivo y los candados válidos. Una guía retirada no está en `guides`: no carga. Lo que no cumple sale con un
- * registro de su id, nunca de su texto. Dos títulos iguales entre guías distintas rompen la carga: la aclaración se las
- * muestra a la persona por su título.
+ * Sólo carga lo aprobado, guía por guía: su entrada en la lista, con la huella de su archivo y sus candados, y candados válidos; una retirada no
+ * carga. Lo que no cumple sale con un registro de su id, nunca de su texto, y las demás siguen (hz:96265c93:D6: antes una firma
+ * única sellaba la lista entera, y dos PR con guías distintas siempre chocaban en ella). Dos guías con el mismo título salen las
+ * dos: la aclaración se las muestra a la persona por su título.
  */
 export function loadSupportLibrary(
-  options: { helpDir?: string; overviewDir?: string; manifest?: string; allowDraft?: boolean; manualDir?: string } = {},
+  options: { helpDir?: string; overviewDir?: string; manifest?: string; manualDir?: string } = {},
 ): LibraryGuide[] {
   let manifest: Manifest
   try {
@@ -220,14 +211,6 @@ export function loadSupportLibrary(
   } catch {
     logger.error('Support library manifest unreadable', { code: 'SUPPORT_LIBRARY_MANIFEST_INVALID' })
     return []
-  }
-  if (!options.allowDraft) {
-    if (!(manifest.approvedBy && manifest.approvedAt)) return []
-    // Quitar una entrada o retirar una guía después de firmar cambia lo firmado: no carga nada.
-    if (manifest.approvedHash !== manifestApprovalHash(manifest)) {
-      logger.error('Support library manifest tampered', { code: 'SUPPORT_LIBRARY_MANIFEST_TAMPERED' })
-      return []
-    }
   }
   const entries = new Map(Object.entries(manifest.guides))
   const guides: LibraryGuide[] = []
@@ -238,13 +221,18 @@ export function loadSupportLibrary(
     logger.warn('Support library guide excluded', { code: 'SUPPORT_LIBRARY_GUIDE_EXCLUDED', id, reason })
   }
   for (const source of readLibrarySources(options.helpDir, options.overviewDir, options.manualDir)) {
+    if (Object.prototype.hasOwnProperty.call(manifest.retired, source.id)) {
+      exclude(source.id, 'retired')
+      continue
+    }
     const listed = entrySchema.safeParse(entries.get(source.id))
     if (!listed.success) {
       exclude(source.id, entries.has(source.id) ? 'gates' : 'unlisted')
       continue
     }
     const { sha256, ...entry } = listed.data
-    if (sha256 !== crypto.createHash('sha256').update(source.raw).digest('hex')) {
+    // La huella cubre el archivo y sus candados: un texto nuevo con los permisos de otra versión no carga.
+    if (sha256 !== libraryGuideHash(source.raw, entry)) {
       exclude(source.id, 'changed')
       continue
     }
@@ -261,6 +249,7 @@ export function loadSupportLibrary(
       steps: source.steps,
       publicUrl: source.internal ? '' : source.general ? HELP_HOME : `${HELP_HOME}/${source.id}`,
       requiredPermissions: entry.requiredPermissions,
+      ...(entry.anyPermissions?.length ? { anyPermissions: entry.anyPermissions } : {}),
       keywords: source.keywords,
       ...(source.versionMin ? { versionMin: source.versionMin } : {}),
       ...(source.versionMax ? { versionMax: source.versionMax } : {}),
@@ -270,16 +259,14 @@ export function loadSupportLibrary(
       general: source.general,
       internal: source.internal,
       ...(source.task ? { task: source.task } : {}),
-      hash: libraryGuideHash(source.raw, entry),
+      hash: sha256,
     })
   }
   const repeated = duplicateTitles(guides)
-  // Fails closed: a clarification could not tell two guides with the same title apart. The generator refuses them first.
-  if (repeated.length) {
-    logger.error('Support library has repeated titles', { code: 'SUPPORT_LIBRARY_DUPLICATE_TITLE', ids: repeated })
-    return []
-  }
-  return guides.sort((a, b) => a.id.localeCompare(b.id) || a.app.localeCompare(b.app))
+  // Fails closed for them: a clarification could not tell two guides with the same title apart. The generator refuses them first.
+  if (repeated.length) logger.error('Support library has repeated titles', { code: 'SUPPORT_LIBRARY_DUPLICATE_TITLE', ids: repeated })
+  const ambiguous = new Set(repeated.flat())
+  return guides.filter(g => !ambiguous.has(g.id)).sort((a, b) => a.id.localeCompare(b.id) || a.app.localeCompare(b.app))
 }
 
 /** Cita estable de una guía en `sourceIds`: `<id>@<8 primeros del hash>`. El marcador `#clarify` no es una cita. */

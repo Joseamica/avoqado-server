@@ -1,4 +1,5 @@
 import { WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT } from '@/services/exchanges/exchangeMarks'
+import { WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT } from '@/services/reservation/reservationPrepaymentMarks'
 import { dondeHoraRealEntre } from '@/services/shared/horaRealDelAparato'
 /**
  * Agregados en Postgres del puente legacy (2026-09-01, query-guard en producción).
@@ -71,7 +72,8 @@ describe('aggregatePaymentsByMethod', () => {
           {
             venueId: 'v1',
             status: 'COMPLETED',
-            AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT],
+            // hz:fa9494ad:D14: «Pagado en línea» no es dinero nuevo del día, como el crédito de un cambio.
+            AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
             type: { not: 'REFUND' },
             order: { status: { not: 'CANCELLED' } },
           },

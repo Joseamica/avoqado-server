@@ -88,6 +88,17 @@ const payment = {
 }
 
 describe('buildReceiptInput', () => {
+  it('D3 «Atendió» es el mesero de la cuenta, no quien cobró (founder 14-oct)', () => {
+    const conMesero = { ...order, servedBy: { firstName: 'Luis', lastName: 'Pérez' } }
+    expect(buildReceiptInput({ order: conMesero as never, payment: payment as never, venue: venue as never }).sale.staffName).toBe(
+      'Luis Pérez',
+    )
+  })
+
+  it('D3 sin mesero (mostrador), «Atendió» es quien cobró', () => {
+    expect(buildReceiptInput({ order: order as never, payment: payment as never, venue: venue as never }).sale.staffName).toBe('Ana')
+  })
+
   it('🔴 el dinero llega al intérprete en CENTAVOS ENTEROS', () => {
     const input = buildReceiptInput({ order: order as never, payment: payment as never, venue: venue as never })
     expect(input.sale.totalCents).toBe(12000)
@@ -131,7 +142,7 @@ describe('buildReceiptInput', () => {
   it('🔴 un artículo sin productName no imprime "undefined"', () => {
     const sinNombre = { ...order, items: [{ ...order.items[0], productName: null }] }
     const input = buildReceiptInput({ order: sinNombre as never, payment: payment as never, venue: venue as never })
-    expect(input.sale.items[0].name).toBe('Artículo')
+    expect(input.sale.items[0].name).toBe('Producto')
   })
 
   it('la venta por peso arma su renglón de resumen', () => {

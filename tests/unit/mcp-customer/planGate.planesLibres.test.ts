@@ -7,9 +7,23 @@ import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion } from '@tests
 
 const mockVersion = jest.fn()
 const mockReparto = jest.fn()
+const mockPorNumero = jest.fn()
 jest.mock('@/services/billing/planOffer', () => ({
   ...jest.requireActual('@/services/billing/planOffer'),
   versionQueCobra: () => mockVersion(),
+  ofertaPorNumero: (n: number) => mockPorNumero(n),
+}))
+// Ola r3 #10: la versión con que la compra le vende a la titular su plan.
+const mockTitular = jest.fn(async (_planId: string): Promise<number | null> => null)
+jest.mock('@/services/planesLibres/pagoManual/cotizacion', () => ({
+  ofertaDeLaTitular: (_db: unknown, _venueId: string, planId: string) => mockTitular(planId),
+}))
+let mockListos = true
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
 }))
 jest.mock('@/services/access/repartosDeLaOferta', () => ({ repartoDeLaVigente: () => mockReparto() }))
 
@@ -88,6 +102,82 @@ describe('textoDePlanRequerido (MCP) con la v2', () => {
     const texto = await textoDePlanRequerido(CODIGO, 'El inventario')
     expect(texto).toContain('que trae el plan Básico')
     expect(texto).not.toContain('plan Pro')
+  })
+})
+
+// Ola r3 #10 (coherencia r2 #6): la titular de un Básico (su versión 3, sin la función) cuando la vigente le agregó la función. La
+// compra le vende SU versión: «Sube a Básico» no se la da; el candado nombra el siguiente plan que sí, o «Escríbenos».
+describe('(ola r3 #10) textoDePlanRequerido con el negocio: como la compra se lo vendería a ELLA', () => {
+  beforeEach(() => {
+    vigente(v2ConBasico())
+    mockTitular.mockReset().mockImplementation(async planId => (planId === 'BASICO_2' ? 3 : null))
+    mockPorNumero.mockReset().mockImplementation(async (n: number) => ({ number: n, definition: definicionV2DePrueba() }))
+  })
+  afterEach(() => {
+    mockListos = true
+  })
+
+  it('nunca su mismo plan si su versión no trae la función: el siguiente que sí (Premium)', async () => {
+    const texto = await textoDePlanRequerido(CODIGO, 'El inventario', 'venue-1')
+    expect(texto).toContain('que trae el plan Premium')
+    expect(texto).not.toContain('plan Básico')
+    expect(mockPorNumero).toHaveBeenCalledWith(3)
+  })
+
+  it('sin otro plan a la venta que la traiga: «Escríbenos», sin nombrar un plan', async () => {
+    const d = v2ConBasico()
+    d.planes.find(p => p.id === 'PREMIUM')!.estado = 'RETIRADO'
+    vigente(d)
+    expect(await textoDePlanRequerido(CODIGO, 'El inventario', 'venue-1')).toBe(
+      `El inventario: el plan actual de este local no incluye esta función (requiere ${CODIGO}). Escríbenos para agregarla.`,
+    )
+  })
+
+  it('sin negocio (o si no es titular), la vigente como hasta hoy (Básico)', async () => {
+    expect(await textoDePlanRequerido(CODIGO, 'El inventario')).toContain('que trae el plan Básico')
+    mockTitular.mockResolvedValue(null)
+    expect(await textoDePlanRequerido(CODIGO, 'El inventario', 'venue-1')).toContain('que trae el plan Básico')
+  })
+
+  it('con el interruptor apagado no pregunta por la titular: el texto de hoy', async () => {
+    mockListos = false
+    expect(await textoDePlanRequerido(CODIGO, 'El inventario', 'venue-1')).toContain('que trae el plan Básico')
+    expect(mockTitular).not.toHaveBeenCalled()
+  })
+
+  // Ola r6 (H): las consultas de varias sucursales (reportes avanzados, reservaciones) pasan las que leyeron.
+  it('(ola r6, H) con una sola sucursal en la lista, como con el negocio; con varias, no nombra un plan (no hay «el» de la sucursal)', async () => {
+    expect(await textoDePlanRequerido(CODIGO, 'El inventario', ['venue-1'])).toContain('que trae el plan Premium')
+    mockTitular.mockClear()
+    expect(await textoDePlanRequerido(CODIGO, 'El inventario', ['venue-1', 'venue-2'])).toBe(
+      `El inventario: el plan actual de este local no incluye esta función (requiere ${CODIGO}). El dueño puede subir de plan en el dashboard (Configuración → Plan).`,
+    )
+    expect(mockTitular).not.toHaveBeenCalled()
+    // Si ningún plan a la venta la trae, lo dice igual que con una.
+    vigente(v2SinLaFuncion())
+    expect(await textoDePlanRequerido(CODIGO, 'El inventario', ['venue-1', 'venue-2'])).toContain('ya no se incluye en los planes')
+  })
+
+  it('(ola r6, H) con varias sucursales y el interruptor apagado (o la v1): el texto de hoy', async () => {
+    mockListos = false
+    expect(await textoDePlanRequerido(CODIGO, 'El inventario', ['venue-1', 'venue-2'])).toBe(
+      await textoDePlanRequerido(CODIGO, 'El inventario'),
+    )
+    mockListos = true
+    vigente(definicionDePrueba(), 3)
+    expect(await textoDePlanRequerido(CODIGO, 'El inventario', ['venue-1', 'venue-2'])).toBe(
+      await textoDePlanRequerido(CODIGO, 'El inventario'),
+    )
+  })
+
+  it('(ola r5, coherencia r3 #4) los candados del menú con el negocio: el siguiente plan que sí la trae, o «Escríbenos»', async () => {
+    expect(await nombreDelPlanParaTexto(CODIGO, 'Premium', 'venue-1')).toBe('Premium')
+    const d = v2ConBasico()
+    d.planes.find(p => p.id === 'PREMIUM')!.estado = 'RETIRADO'
+    vigente(d)
+    expect(await nombreDelPlanParaTexto(CODIGO, 'Premium', 'venue-1')).toBe('ESCRIBENOS')
+    // Sin el negocio, como hasta hoy: la vigente (Básico).
+    expect(await nombreDelPlanParaTexto(CODIGO, 'Premium')).toBe('Básico')
   })
 })
 

@@ -25,6 +25,10 @@ jest.mock('@/services/fiscal/confirmarContratoDePrecio.service', () => ({
   vistaPreviaContrato: jest.fn(),
   confirmarContratoIvaIncluido: jest.fn(),
 }))
+const mockFormaDeLaApp = jest.fn(async (_v: string, _o: string): Promise<{ app: string; clave: string } | null> => null)
+jest.mock('@/services/fiscal/formaDePagoComprobada.service', () => ({
+  formaDeLaApp: (v: string, o: string) => mockFormaDeLaApp(v, o),
+}))
 jest.mock('@/services/access/access.service', () => ({ hasPermission: (a: unknown, p: string) => mockHasPermission(a, p) }))
 jest.mock('@/services/access/basePlan.service', () => ({ venuesWithFeatureAccess: () => mockEntitled() }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn() }))
@@ -55,6 +59,8 @@ beforeEach(() => {
   mockEntitled.mockImplementation(async () => new Set(['v1', 'v2']))
   mockHasPermission.mockImplementation(() => true)
   mockRequirePermission.mockReset()
+  mockFormaDeLaApp.mockReset()
+  mockFormaDeLaApp.mockResolvedValue(null)
 })
 
 async function llamar(args: Record<string, unknown>) {
@@ -173,5 +179,31 @@ describe('order_invoice_status', () => {
   it('sin coincidencias lo dice', async () => {
     mockOrderFindMany.mockResolvedValue([])
     expect(await llamar({ orderNumber: 'ORD-0' })).toMatchObject({ found: false })
+  })
+
+  it('hz:9509ef76:D2 · si la cobró una app dice con qué forma sale su factura (y null si no)', async () => {
+    mockOrderFindMany.mockResolvedValue([venta()])
+    expect(await llamar({ orderNumber: 'ORD-77' })).toMatchObject({ found: true, pagadoEnApp: null })
+
+    mockFormaDeLaApp.mockResolvedValue({ app: 'Uber Eats', clave: '31' })
+    expect(await llamar({ orderNumber: 'ORD-77' })).toMatchObject({
+      pagadoEnApp: { app: 'Uber Eats', formaDePago: '31', nombre: 'Intermediario de pagos' },
+    })
+    expect(mockFormaDeLaApp).toHaveBeenLastCalledWith('v1', 'o1')
+
+    mockFormaDeLaApp.mockResolvedValue({ app: 'Rappi', clave: '28' })
+    expect((await llamar({ orderNumber: 'ORD-77' })).pagadoEnApp).toEqual({ app: 'Rappi', formaDePago: '28', nombre: 'Tarjeta de débito' })
+  })
+
+  it('Codex código r1 #5 · con la factura ya timbrada con 31, dice cuál lleva ella y que la 28 pide sustituirla', async () => {
+    mockOrderFindMany.mockResolvedValue([venta({ cfdis: [factura({ formaPago: '31' })] })])
+    mockFormaDeLaApp.mockResolvedValue({ app: 'Rappi', clave: '28' })
+    const res = await llamar({ orderNumber: 'ORD-77' })
+    expect(res).toMatchObject({ estado: 'VIGENTE', factura: { formaDePago: '31' } })
+    expect(res.pagadoEnApp).toMatchObject({ formaDePago: '28', aviso: expect.stringMatching(/salió con 31.*sustituirla/) })
+
+    // Ya coinciden: sin aviso.
+    mockOrderFindMany.mockResolvedValue([venta({ cfdis: [factura({ formaPago: '28' })] })])
+    expect((await llamar({ orderNumber: 'ORD-77' })).pagadoEnApp).toEqual({ app: 'Rappi', formaDePago: '28', nombre: 'Tarjeta de débito' })
   })
 })

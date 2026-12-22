@@ -71,20 +71,21 @@ describe('adjust_loyalty_points (critical write, confirm-gated)', () => {
 
     // REGRESSION: must pass the StaffVenue.id (createdById FKs StaffVenue). Passing 's1'
     // (a Staff.id) would violate the FK and silently roll the whole adjustment back.
-    expect(mockAdjust).toHaveBeenCalledWith('v1', 'c1', 100, 'compensación', 'sv-1')
-    expect(mockAdjust).not.toHaveBeenCalledWith('v1', 'c1', 100, 'compensación', 's1')
+    expect(mockAdjust).toHaveBeenCalledWith('v1', 'c1', 100, 'compensación', 'sv-1', 's1')
+    expect(mockAdjust).not.toHaveBeenCalledWith('v1', 'c1', 100, 'compensación', 's1', 's1')
     expect(mockStaffVenueFind).toHaveBeenCalledWith({ where: { staffId: 's1', venueId: 'v1' }, select: { id: true } })
     expect(out).toMatchObject({ ok: true, customer: 'Ana López', change: 100, newBalance: 180 })
     expect(mockAudit.mock.calls[0][1]).toMatchObject({ action: 'LOYALTY_POINTS_ADJUSTED', entityId: 'c1', venueId: 'v1' })
   })
 
-  it('with confirm but no StaffVenue row for the caller: friendly error, no write (would-be FK violation)', async () => {
+  // hz:0817eb11:D1: antes se negaba; la ficha de autor es opcional y la bitácora se firma con la persona.
+  it('with confirm and no StaffVenue row (org owner not staffed here): adjusts with no ficha, actor = scope.staffId', async () => {
     mockCustomerFind.mockResolvedValueOnce([ana])
-    mockStaffVenueFind.mockResolvedValueOnce(null) // e.g. org-owner not staffed at this venue
+    mockStaffVenueFind.mockResolvedValueOnce(null)
+    mockAdjust.mockResolvedValueOnce({ newBalance: 180 })
     const out = parse(await call({ venueId: 'v1', search: 'ana', points: 100, reason: 'x', confirm: true }))
-    expect(out.ok).toBe(false)
-    expect(out.error).toMatch(/asignación/)
-    expect(mockAdjust).not.toHaveBeenCalled()
+    expect(mockAdjust).toHaveBeenCalledWith('v1', 'c1', 100, 'x', undefined, 's1')
+    expect(out).toMatchObject({ ok: true, newBalance: 180 })
   })
 
   it('rejects ambiguous matches and points=0 (no write)', async () => {

@@ -55,6 +55,8 @@ const SITIOS: Array<[string, string, string]> = [
   ['services/online-ordering/card/capture.service.ts', 'finishCapture', 'createSalePostingInTx('],
   // S11 (P2-4): el folio que un beneficio deja en $0 queda pagado sin cobro: su vale y sus sobres, en esa misma transacción.
   ['services/online-ordering/folios.service.ts', 'cerrarFolioEnCeroEnTx', 'createSalePostingInTx('],
+  // hz:99e60f58:D1: la venta de $0 de la terminal nace pagada sin pasar por ningún cobro.
+  ['services/tpv/order.tpv.service.ts', 'createOrderWithItems', 'createSalePostingInTx('],
 ]
 
 /**
@@ -122,7 +124,8 @@ describe('R8: la activación de sobres acompaña a cada vale de inventario', () 
   it.each(SITIOS)('%s#%s activa los sobres con la tx del cobro, DESPUÉS de crear el vale', (archivo, funcion, vale) => {
     const cuerpo = funciones(path.join(SRC, archivo)).get(funcion) ?? ''
     const iVale = cuerpo.indexOf(vale)
-    const iActiva = cuerpo.indexOf('activarSobresDeCuentaPagadaEnTx(tx,')
+    // hz:433063d4:D18: la activación va dentro de `alQuedarPagadaEnTx` (sobres + paquetes); su lector único lo vigila `alQuedarPagada.guard`.
+    const iActiva = cuerpo.indexOf('alQuedarPagadaEnTx(tx,')
     expect({ sitio: `${archivo}#${funcion}`, vale: iVale >= 0, activa: iActiva >= 0, despuesDelVale: iActiva > iVale }).toEqual({
       sitio: `${archivo}#${funcion}`,
       vale: true,

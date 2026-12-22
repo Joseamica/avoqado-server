@@ -18,8 +18,8 @@
 
 /**
  * 🔴 Decisión 2 (controlador, 15-oct): 8 y no los 32 del spec. El pool de Prisma es de 18 conexiones para TODO el proceso
- * (`src/utils/prismaClient.ts:51`) y los cobros nunca esperan. Son 8 TRABAJOS, no 8 conexiones: el del plan abre hasta 7
- * consultas a la vez (`getVenuePlanInfo` son 5 ramas en paralelo, más los dos grants). La Task 13 mide si ese abanico, con
+ * (`src/utils/prismaClient.ts:51`) y los cobros nunca esperan. Son 8 TRABAJOS, no 8 conexiones: el del plan abre hasta 8
+ * consultas a la vez (`getVenuePlanInfo` son 6 ramas en paralelo, más los dos grants). La Task 13 mide si ese abanico, con
  * varios venues fríos, hace esperar a un cobro. Una sola constante.
  */
 export const POLL_WORK_MAX_IN_FLIGHT = 8

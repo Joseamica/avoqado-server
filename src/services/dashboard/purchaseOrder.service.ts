@@ -29,6 +29,7 @@ import {
   costoDeCompraPorUnidadDelInsumo,
   costosDeLaEntrada,
   crearLoteEnTx,
+  insumoBorradoNoSeRecibe,
   importeAlNacer,
   leerSaldoConCandado,
   pagarDeudaAlEntrar,
@@ -48,17 +49,21 @@ import { conMiles } from '../../utils/conMiles'
 import { fechaDeLaOrden, relojDelNegocio, zonaValida } from '../../utils/datetime'
 import logger from '@/config/logger'
 import PDFDocument from 'pdfkit'
-import * as fs from 'fs'
-import * as path from 'path'
 import { renderLabelsPdf, getUnitAbbreviation, type LabelItem } from '../labels/labelPdfRenderer'
 import { logAction, type LogActionParams } from './activity-log.service'
+import { bloquearParaElCorreo, empezarEnvio, llaveDeResend, terminarEnvio } from './envioDelCorreoDeLaOrden'
+import { operationHash } from '../../utils/operationHash'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ordenCambio, renglonCerradoSinMercancia } from '../shared/llaveDeLaRecepcion'
 import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
+import { fuentesDelPdf } from '../shared/fuentesDelPdf'
 import { utcTs } from '../../utils/sqlDates'
-import { centavos, conTarifa, interruptorDeLotes, tomarDelLote, valorDeLaEntrega } from '../inventory/importeDelLote'
+import { centavos, conTarifa, tomarDelLote, valorDeLaEntrega } from '../inventory/importeDelLote'
+import { modoDeLotesEnTx, repetirSiCambioElModo } from '../inventory/modoDeLotes'
 import { cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
 import { ivaDeCompraDelProducto } from '../shared/ivaDeCompra'
+import { calcularCierre, type Cierre, type OrdenParaCerrar } from '../shared/cerrarLoQueFalta'
+import { reconciliarFacturasDeLaOrdenEnTx } from './purchaseOrderInvoice.service'
 import {
   calcularTotalesDeOrden,
   calcularTotalesPorRenglon,
@@ -244,8 +249,8 @@ async function verificarRenglonesDelVenue(
 
   if (articulosRepetidos.length > 0) {
     throw new AppError(
-      `Hay artículos repetidos en más de un renglón (${articulosRepetidos.join(', ')}). ` +
-        `Junta las cantidades en un solo renglón por artículo.`,
+      `Hay productos o insumos repetidos en más de un renglón (${articulosRepetidos.join(', ')}). ` +
+        `Junta las cantidades en un solo renglón por producto o insumo.`,
       400,
     )
   }
@@ -369,7 +374,7 @@ async function tarifaDelRenglonEnTx(tx: Prisma.TransactionClient, venueId: strin
     where: { id: itemId, purchaseOrder: { venueId } },
     select: { total: true, valuedAtLineRate: true },
   })
-  if (!fila) throw new AppError('Item de orden de compra no encontrado', 404)
+  if (!fila) throw new AppError('Renglón de la orden de compra no encontrado', 404)
   const lotes = await tx.stockBatch.aggregate({
     where: { purchaseOrderItemId: itemId, venueId },
     _sum: { initialQuantity: true },
@@ -466,7 +471,7 @@ export async function apartarFolio(tx: Prisma.TransactionClient, venueId: string
 }
 
 type SaveResult<T> = { order: T; audit: LogActionParams[]; autoOrderChanged?: boolean }
-type SaveIdentity = { venueId: string; kind: 'create' | 'edit' | 'fees'; orderId?: string }
+type SaveIdentity = { venueId: string; kind: 'create' | 'edit' | 'fees' | 'close-remaining'; orderId?: string }
 
 async function savePurchaseOrder<T extends { id: string }>(
   identity: SaveIdentity,
@@ -554,25 +559,59 @@ export function unidadDelRenglon(item: { unit: Unit; presentationName?: string |
   return item.presentationName || getUnitAbbreviation(item.unit)
 }
 
+/** Lo que lee el correo de la orden al proveedor (alta del panel y «Mandar por correo» de la tablet, hz:99a60f18:D1). */
+export const incluirParaElCorreo = {
+  supplier: true,
+  // En orden fijo: sin esto, recibir una parte los cambia de lugar y el mismo pedido parece otro (Codex r17 #1).
+  items: { include: { rawMaterial: true, product: true }, orderBy: { id: 'asc' } },
+  venue: { select: { name: true, address: true, city: true, state: true, zipCode: true, timezone: true } },
+} satisfies Prisma.PurchaseOrderInclude
+
+export type OrdenParaElCorreo = Prisma.PurchaseOrderGetPayload<{ include: typeof incluirParaElCorreo }>
+
 /**
- * Las fuentes del PDF de la orden. Helvetica de PDFKit sólo pinta Windows-1252: «⅓» salía «!S» y «ℓ» «!» (Codex D1
- * r1), y cambiar el texto inventaba medidas («1⅓ L» → «11/3 L», r2). Inter, la que ya viaja en `src/assets/fonts`
- * (`npm run build` la copia a `dist/src/assets/fonts`, junto al servicio compilado), los pinta tal cual. Se busca como
- * la busca `referralCard.service`; si el archivo no está, el PDF sale con Helvetica en vez de tronar.
+ * Los datos del correo de la orden al proveedor, sin mandarlo. `staff` es quien la manda (copia y respuesta van a su correo); sin
+ * persona, la del reorden dice «Avoqado · Re-orden automático».
  */
-function fuentesDelPdf(doc: InstanceType<typeof PDFDocument>): { normal: string; negrita: string } {
-  const ruta = (archivo: string) =>
-    [
-      path.join(__dirname, '../../assets/fonts', archivo),
-      path.join(process.cwd(), 'src/assets/fonts', archivo),
-      path.join(process.cwd(), 'dist/src/assets/fonts', archivo),
-    ].find(candidato => fs.existsSync(candidato))
-  const normal = ruta('Inter-Regular.ttf')
-  const negrita = ruta('Inter-Bold.ttf')
-  if (!normal || !negrita) return { normal: 'Helvetica', negrita: 'Helvetica-Bold' }
-  doc.registerFont('Inter', normal)
-  doc.registerFont('Inter-Bold', negrita)
-  return { normal: 'Inter', negrita: 'Inter-Bold' }
+export function datosDelCorreoDeLaOrden(
+  po: OrdenParaElCorreo,
+  staff: { firstName: string; lastName: string; email: string | null } | null,
+) {
+  const staffName = staff ? `${staff.firstName} ${staff.lastName}` : po.autoGenerated ? 'Avoqado · Re-orden automático' : 'N/A'
+  // Si la orden pide otra dirección de entrega, esa; si no, la del negocio.
+  const useCustomShipping = po.shippingAddressType === 'CUSTOM' && po.shippingAddress
+  return {
+    orderNumber: po.orderNumber,
+    orderDate: po.orderDate.toISOString(),
+    expectedDeliveryDate: po.expectedDeliveryDate?.toISOString() || null,
+    venueTimezone: po.venue?.timezone ?? null,
+    venueName: po.venue?.name || 'N/A',
+    venueAddress: useCustomShipping ? po.shippingAddress! : po.venue?.address || 'N/A',
+    venueCity: useCustomShipping ? po.shippingCity! : po.venue?.city || 'N/A',
+    venueState: useCustomShipping ? po.shippingState! : po.venue?.state || 'N/A',
+    venueZipCode: useCustomShipping ? po.shippingZipCode! : po.venue?.zipCode || 'N/A',
+    supplierName: po.supplier.name,
+    supplierContactName: po.supplier.contactName || null,
+    supplierEmail: po.supplier.email?.trim() ?? '',
+    staffName,
+    staffEmail: staff?.email || '',
+    // Con renglones de mercancía de reventa `rawMaterial` es null: el resolvedor da el nombre sea insumo o producto.
+    items: po.items.map(item => ({
+      name: resolveLineTarget(item).name,
+      quantity: item.quantityOrdered.toNumber(),
+      unit: unidadDelRenglon(item),
+      unitPrice: precioUnitarioDelCorreo(item.unitPrice),
+      total: totalDelRenglonEnElCorreo(item),
+    })),
+    subtotal: po.subtotal.toFixed(2),
+    // null = orden por renglón: no hay una tasa única que imprimir y el correo dice «IVA estimado» (D8, spec §5.1).
+    taxRate: ordenPorRenglon(po) ? null : po.taxRate.toNumber(),
+    taxAmount: po.taxAmount.toFixed(2),
+    commission:
+      po.commission && po.commission.toNumber() > 0 ? { rate: po.commissionRate.toNumber(), amount: po.commission.toFixed(2) } : null,
+    total: po.total.toFixed(2),
+    notes: po.notes || null,
+  }
 }
 
 /**
@@ -580,32 +619,14 @@ function fuentesDelPdf(doc: InstanceType<typeof PDFDocument>): { normal: string;
  */
 export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrderId: string, staffId?: string): Promise<boolean> {
   // Declared outside try so it is accessible in the catch block for the email-failure audit log
-
-  let po: any = null
-  try {
-    // Fetch complete PO data
-    po = await prisma.purchaseOrder.findUnique({
-      where: { id: purchaseOrderId },
-      include: {
-        supplier: true,
-        items: {
-          include: {
-            rawMaterial: true,
-            product: true,
-          },
-        },
-        venue: {
-          select: {
-            name: true,
-            address: true,
-            city: true,
-            state: true,
-            zipCode: true,
-            timezone: true,
-          },
-        },
-      },
+  let po: OrdenParaElCorreo | null = null
+  const conLaOrden = <T>(id: string, escribir: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
+    prisma.$transaction(async tx => {
+      await bloquearParaElCorreo(tx, venueId, id)
+      return escribir(tx)
     })
+  try {
+    po = await prisma.purchaseOrder.findUnique({ where: { id: purchaseOrderId }, include: incluirParaElCorreo })
 
     if (!po) {
       logger.warn(`Purchase Order ${purchaseOrderId} not found for email sending`)
@@ -629,43 +650,9 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
       return false
     }
 
-    // Fetch staff details if staffId provided. Auto-generated POs have no human creator —
-    // label them so the supplier sees it's an automated order instead of "N/A".
-    let staffName = po.autoGenerated ? 'Avoqado · Re-orden automático' : 'N/A'
-    let staffEmail = ''
-
-    if (staffId) {
-      const staff = await prisma.staff.findUnique({
-        where: { id: staffId },
-        select: { firstName: true, lastName: true, email: true },
-      })
-
-      if (staff) {
-        staffName = `${staff.firstName} ${staff.lastName}`
-        staffEmail = staff.email || ''
-      }
-    }
-
-    // Determine shipping address
-    // If custom shipping address is provided, use it. Otherwise use venue address.
-    const useCustomShipping = po.shippingAddressType === 'CUSTOM' && po.shippingAddress
-    const shippingAddress = useCustomShipping ? po.shippingAddress! : po.venue?.address || 'N/A'
-    const shippingCity = useCustomShipping ? po.shippingCity! : po.venue?.city || 'N/A'
-    const shippingState = useCustomShipping ? po.shippingState! : po.venue?.state || 'N/A'
-    const shippingZipCode = useCustomShipping ? po.shippingZipCode! : po.venue?.zipCode || 'N/A'
-
-    // Format items for email
-    // OJO: este `any` fue el que dejó pasar un crash real — con renglones de
-    // mercancía de reventa, `item.rawMaterial` es null y el correo al proveedor
-    // reventaba en silencio (la función es fire-and-forget). El resolvedor da el
-    // nombre correcto sea insumo o producto.
-    const formattedItems = po.items.map((item: any) => ({
-      name: resolveLineTarget(item).name,
-      quantity: item.quantityOrdered.toNumber(),
-      unit: unidadDelRenglon(item),
-      unitPrice: precioUnitarioDelCorreo(item.unitPrice),
-      total: totalDelRenglonEnElCorreo(item),
-    }))
+    const staff = staffId
+      ? await prisma.staff.findUnique({ where: { id: staffId }, select: { firstName: true, lastName: true, email: true } })
+      : null
 
     // A supplier email is free text typed by the venue, so it can be garbage.
     // Guarded at the caller so the legacy template in resend.service stays untouched.
@@ -673,32 +660,32 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
       return false
     }
 
-    // Send email
-    const emailSent = await sendPurchaseOrderEmail({
-      orderNumber: po.orderNumber,
-      orderDate: po.orderDate.toISOString(),
-      expectedDeliveryDate: po.expectedDeliveryDate?.toISOString() || null,
-      venueTimezone: po.venue?.timezone ?? null,
-      venueName: po.venue?.name || 'N/A',
-      venueAddress: shippingAddress,
-      venueCity: shippingCity,
-      venueState: shippingState,
-      venueZipCode: shippingZipCode,
-      supplierName: po.supplier.name,
-      supplierContactName: po.supplier.contactName || null,
-      supplierEmail: po.supplier.email,
-      staffName,
-      staffEmail,
-      items: formattedItems,
-      subtotal: po.subtotal.toFixed(2),
-      // null = orden por renglón: no hay una tasa única que imprimir y el correo dice «IVA estimado» (D8, spec §5.1).
-      taxRate: ordenPorRenglon(po) ? null : po.taxRate.toNumber(),
-      taxAmount: po.taxAmount.toFixed(2),
-      commission:
-        po.commission && po.commission.toNumber() > 0 ? { rate: po.commissionRate.toNumber(), amount: po.commission.toFixed(2) } : null,
-      total: po.total.toFixed(2),
-      notes: po.notes || null,
-    })
+    // hz:99a60f18:D1: el mismo registro que «Mandar por correo» de la tablet y el MCP, guardado ANTES de mandarlo: la ficha lo enseña y,
+    // si quedó en duda, quien la creó lo termina desde ahí sin que al proveedor le llegue otro. Un `false` pudo salir: se queda en duda.
+    // Si no se puede guardar, no sale (Codex r18 #4): la ficha dice que no se ha mandado y ahí se manda.
+    const orden = po
+    const datos = datosDelCorreoDeLaOrden(orden, staff)
+    const envio = await conLaOrden(orden.id, tx =>
+      empezarEnvio(
+        tx,
+        venueId,
+        {
+          purchaseOrderId: orden.id,
+          staffId: staffId ?? null,
+          to: datos.supplierEmail,
+          orderVersion: orden.updatedAt,
+          requestHash: operationHash(datos),
+        },
+        { source: 'DASHBOARD' },
+      ),
+    )
+    const emailSent = await sendPurchaseOrderEmail(datos, llaveDeResend(envio))
+    if (emailSent) {
+      // Ya salió: si esto falla, la fila se queda en duda.
+      await conLaOrden(orden.id, tx => terminarEnvio(tx, venueId, envio.id, { salio: true }, { source: 'DASHBOARD' })).catch(error =>
+        logger.error(`No se pudo guardar cómo terminó el correo de la orden ${orden.id}:`, error),
+      )
+    }
 
     if (emailSent) {
       logger.info(`✅ Purchase Order email sent successfully for ${po.orderNumber}`)
@@ -1018,7 +1005,9 @@ async function checkDuplicatePurchaseOrder(
         SELECT jsonb_agg(line ORDER BY line)
         FROM "PurchaseOrderItem" item
         CROSS JOIN LATERAL (
-          SELECT jsonb_build_array(item."rawMaterialId", item."productId", item."quantityOrdered", item.unit,
+          -- Lo pedido al principio: una orden de 10 cerrada a 9 sigue siendo «la misma» que otra de 10 (hz:5e629f81:D1).
+          SELECT jsonb_build_array(item."rawMaterialId", item."productId",
+            COALESCE(item."quantityOrderedOriginal", item."quantityOrdered"), item.unit,
             item."unitPrice", item."presentationName") AS line
         ) row
         WHERE item."purchaseOrderId" = po.id
@@ -1030,7 +1019,7 @@ async function checkDuplicatePurchaseOrder(
   if (existing) {
     // The panel lists every one of these before offering «create another»: nothing is confirmed unseen (100 = what
     // `allowDuplicateOf` accepts).
-    throw new ConflictError(`La orden ${existing.orderNumber} tiene los mismos artículos de este proveedor.`, 'PURCHASE_ORDER_DUPLICATE', {
+    throw new ConflictError(`La orden ${existing.orderNumber} tiene los mismos renglones de este proveedor.`, 'PURCHASE_ORDER_DUPLICATE', {
       ...existing,
       alsoMatching: matches.slice(1).map(({ id, orderNumber }) => ({ id, orderNumber })),
     })
@@ -1060,7 +1049,9 @@ export async function createPurchaseOrder(
   staffId?: string,
   origin: 'dashboard' | 'internal' = 'internal',
   // hz:7b93121d:D2: el asistente pide rechazar una unidad que no cuadra con el artículo; el panel y la API guardan la que llega.
-  opciones: { rechazarUnidadIncompatible?: boolean } = {},
+  // hz:99a60f18:D1 (founder, «b» y «A»): la tablet crea un borrador SIN correo (`correoAlProveedor: false`); su correo es un paso
+  // aparte que confirma quien la manda («Mandar por correo»). `fuente` deja en la auditoría de dónde vino el alta.
+  opciones: { rechazarUnidadIncompatible?: boolean; correoAlProveedor?: boolean; fuente?: 'MOBILE' } = {},
 ): Promise<PurchaseOrder> {
   if (data.expectedStaffId && data.expectedStaffId !== staffId) {
     throw new ConflictError('Cambió la cuenta. Vuelve a entrar con la cuenta que inició la orden.', 'PURCHASE_ORDER_ACTOR_CHANGED')
@@ -1201,7 +1192,11 @@ export async function createPurchaseOrder(
           action: 'PURCHASE_ORDER_CREATED',
           entity: 'PurchaseOrder',
           entityId: order.id,
-          data: { orderNumber, supplierId: order.supplierId },
+          data: {
+            orderNumber,
+            supplierId: order.supplierId,
+            ...(opciones.fuente && { source: opciones.fuente, renglones: order.items.length, total: Number(order.total) }),
+          },
         },
       ]
       if (data.status === PurchaseOrderStatus.CONFIRMED) {
@@ -1210,6 +1205,7 @@ export async function createPurchaseOrder(
       return { order, audit }
     },
     order => {
+      if (opciones.correoAlProveedor === false) return
       sendPurchaseOrderEmailAsync(venueId, order.id, staffId).catch(error => {
         logger.error(`Failed to send Purchase Order email for PO ${order.orderNumber}:`, error)
       })
@@ -1253,6 +1249,10 @@ export async function updatePurchaseOrder(
     // el mismo candado con que entra toda recepción (orden → renglón). Al revés (renglones → orden) una recepción a la vez
     // se trababa con esta edición (40P01). Y leídas sin candado, las tasas que otra persona cambiaba en medio se perdían.
     const existingOrder = await bloquearOrden(tx, venueId, purchaseOrderId, data.version)
+    // El PUT también puede cancelar: el mismo candado que «Cancelar orden» (hz:5e629f81:D1).
+    if (data.status === PurchaseOrderStatus.CANCELLED && existingOrder.status !== PurchaseOrderStatus.CANCELLED) {
+      await exigirSinMercanciaParaCancelar(tx, purchaseOrderId)
+    }
 
     if (
       existingOrder.autoGenerated &&
@@ -1477,6 +1477,16 @@ export async function deletePurchaseOrder(venueId: string, purchaseOrderId: stri
 }
 
 /**
+ * Una orden del reorden automático se envía sólo con su «Enviar al proveedor», que crea el despacho (el correo y «Reenviar correo»).
+ * Por la autorización genérica quedaba Aprobada → «Enviada» sin despacho y el proveedor nunca recibía el correo (hz:db2bd45c:D4).
+ */
+export function rechazarSiEsDelReordenAutomatico(order: Pick<PurchaseOrder, 'autoGenerated'>): void {
+  if (order.autoGenerated) {
+    throw new AppError('Esta orden la preparó el reorden automático: revísala y envíala desde su ficha con «Enviar al proveedor».', 409)
+  }
+}
+
+/**
  * Approve a purchase order (change status to APPROVED)
  * @deprecated Use purchaseOrderWorkflow.service.approvePurchaseOrder instead
  */
@@ -1491,6 +1501,7 @@ export async function approvePurchaseOrder(venueId: string, purchaseOrderId: str
   if (!order) {
     throw new AppError(`Purchase order not found`, 404)
   }
+  rechazarSiEsDelReordenAutomatico(order)
 
   // Allow approval from DRAFT or PENDING_APPROVAL
   const allowedStatuses = [PurchaseOrderStatus.DRAFT, PurchaseOrderStatus.PENDING_APPROVAL] as PurchaseOrderStatus[]
@@ -1552,7 +1563,11 @@ function assertInvoicePurchaseApproved(
     throw new AppError('La compra preparada desde XML debe ser autorizada antes de recibir mercancía.', 409)
 }
 
-export async function receivePurchaseOrder(
+export function receivePurchaseOrder(...a: Parameters<typeof recibirOrdenUnaVez>): Promise<PurchaseOrder> {
+  return repetirSiCambioElModo(() => recibirOrdenUnaVez(...a))
+}
+
+async function recibirOrdenUnaVez(
   venueId: string,
   purchaseOrderId: string,
   data: ReceivePurchaseOrderDto,
@@ -1606,8 +1621,9 @@ export async function receivePurchaseOrder(
   const excedeLoOrdenado = (renglon: (typeof data.items)[number], insumo: { name: string }) =>
     new AppError(`Cannot receive ${renglon.quantityReceived} of ${insumo.name}. Total would exceed ordered quantity.`, 400)
 
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
-  const { prendido: lotesConImporte } = interruptorDeLotes()
+  // Lotes con importe (hz:77bc0e80:D41): con este modo se revisan los decimales ANTES de abrir la transacción, que lo compara con el suyo:
+  // si ya es otro, no escribe nada y se empieza de nuevo.
+  const { prendido: revisarDecimales } = await modoDeLotesEnTx(prisma)
 
   // Validate EVERY line first (pure reads) so nothing is written when any
   // renglón is invalid — the tx below assumes the whole batch is applicable.
@@ -1641,8 +1657,8 @@ export async function receivePurchaseOrder(
     // T10, prendido: sin «vi» la cantidad con más de 3 decimales se rechaza antes de la transacción (con «vi» ya se rechazaba arriba).
     // Prendido, lo validado es lo que se compara con lo ordenado, se calcula y se guarda: 3 decimales (Codex r1 #5, r2 #1).
     if (!conVi) {
-      rechazarSiExcedeLaPrecision(lotesConImporte, receivedItem.quantityReceived, orderItemRawMaterial.name)
-      receivedItem = { ...receivedItem, quantityReceived: cantidadDelInventario(lotesConImporte, receivedItem.quantityReceived) }
+      rechazarSiExcedeLaPrecision(revisarDecimales, receivedItem.quantityReceived, orderItemRawMaterial.name)
+      receivedItem = { ...receivedItem, quantityReceived: cantidadDelInventario(revisarDecimales, receivedItem.quantityReceived) }
     }
 
     const totalReceived = orderItem.quantityReceived.add(receivedItem.quantityReceived)
@@ -1670,6 +1686,8 @@ export async function receivePurchaseOrder(
   // bitácora de los lotes va después del commit.
   const { batches: createdBatches, autoOrderChanged } = await withDeadlockRetry(
     async tx => {
+      // Lotes con importe (hz:77bc0e80:D41): UNA lectura del modo por intento, para todos sus renglones.
+      const { prendido: lotesConImporte } = await modoDeLotesEnTx(tx, revisarDecimales)
       // 🔴 La orden se bloquea SIEMPRE (hz:a66e7173:D1): es el mismo candado con que entran el renglón, «Recibir todo», «No
       // recibido», la factura y el POS. Sin él, esta ruta validaba «no excede lo ordenado» con una lectura de ANTES de la
       // transacción y, si «Recibir todo» entraba en medio, creaba otras 5 en lotes y kardex sobre una orden de 5.
@@ -1714,9 +1732,9 @@ export async function receivePurchaseOrder(
         // Lo ya recibido se relee con la orden bloqueada: la validación de arriba usó una lectura sin candado.
         const vigente = await tx.purchaseOrderItem.findFirst({
           where: { id: orderItem.id, purchaseOrderId },
-          select: { quantityReceived: true, quantityOrdered: true },
+          select: { quantityReceived: true, quantityOrdered: true, weighedAt: true },
         })
-        if (!vigente) throw new AppError('Item de orden de compra no encontrado', 404)
+        if (!vigente) throw new AppError('Renglón de la orden de compra no encontrado', 404)
         const totalReceived = vigente.quantityReceived.add(receivedItem.quantityReceived)
         // Con lo que vio, el tope se revisa sólo aquí: el cruce ya descartó a otra recepción, así que pasarse es de esta.
         if (totalReceived.greaterThan(vigente.quantityOrdered) && receivedItem.quantityReceivedBefore != null)
@@ -1750,7 +1768,9 @@ export async function receivePurchaseOrder(
           if (tarifa.total.isNegative()) throw totalNegativo(orderItemRawMaterial.name)
           const enElInsumo = (q: Prisma.Decimal) =>
             purchasedQuantityInBaseUnit(orderItem, q, orderItemRawMaterial).baseQuantity.toDecimalPlaces(3)
-          const delta = enElInsumo(totalReceived).sub(tarifa.enLotes)
+          // Un renglón en cajas ya recibido pesando (hz:8c61d087:D1) lleva el peso real en sus lotes: esta entrega suma sus cajas × factor,
+          // no «la meta estimada menos los lotes» (Codex r5 #1: con 655 kg pesados metía 445 kg en vez de 440).
+          const delta = vigente.weighedAt ? purchased.baseQuantity.toDecimalPlaces(3) : enElInsumo(totalReceived).sub(tarifa.enLotes)
           if (delta.isNegative()) {
             throw new AppError(
               `Los lotes de ${orderItemRawMaterial.name} ya traen más de lo recibido en el renglón: alguien lo corrigió mientras recibías. Vuelve a abrir la orden.`,
@@ -1990,6 +2010,8 @@ export async function cancelPurchaseOrder(
       yaEstabaCancelada = true
       return tx.purchaseOrder.findUniqueOrThrow({ where: { id: purchaseOrderId }, include })
     }
+    // Con mercancía ya dentro, «Cancelada» mentía: el gasto la dejaba de contar con lo recibido en el inventario (hz:5e629f81:D1).
+    await exigirSinMercanciaParaCancelar(tx, purchaseOrderId)
 
     return tx.purchaseOrder.update({
       where: { id: purchaseOrderId },
@@ -2013,6 +2035,193 @@ export async function cancelPurchaseOrder(
 
   if (updatedOrder.autoGenerated) broadcastPurchaseOrder(venueId, purchaseOrderId)
   return updatedOrder as any
+}
+
+// ─── «Cerrar lo que falta» (hz:5e629f81:D1) ─────────────────────────────────────────────────────────────────────────────────────
+// COMPRAS pide 10, llegan 9 y el proveedor avisa que el último ya no viene: lo pedido de ese renglón baja a lo recibido, el total se
+// recalcula y la orden queda «Recibida». Lo pedido al principio queda en `quantityOrderedOriginal` para el cumplimiento del
+// proveedor. La cuenta vive en `shared/cerrarLoQueFalta.ts` (la misma para la vista previa y el cierre).
+
+export const TEXTO_SIN_MERCANCIA_PARA_CERRAR = 'Sólo se puede cerrar lo que falta de una orden que ya recibió mercancía.'
+export const TEXTO_NADA_PENDIENTE_POR_CERRAR = 'Esta orden ya no tiene nada pendiente por cerrar. Actualiza la página para ver su estado.'
+
+type OrdenConRenglones = NonNullable<Awaited<ReturnType<typeof getPurchaseOrder>>> & {
+  items: Array<Prisma.PurchaseOrderItemGetPayload<{ include: { rawMaterial: true; product: true } }>>
+}
+
+function ordenParaCerrar(orden: OrdenConRenglones): OrdenParaCerrar {
+  // Sólo se cierra lo que falta de una orden «Parcial» que YA recibió algo: sin mercancía, lo que corresponde es «Cancelar orden». Si
+  // otra persona ya la completó o la cerró, el texto lo dice (Codex r3 #5: antes decía «sin mercancía» de una orden que sí la tenía).
+  if (orden.status === PurchaseOrderStatus.RECEIVED || orden.status === PurchaseOrderStatus.CANCELLED) {
+    throw new AppError(TEXTO_NADA_PENDIENTE_POR_CERRAR, 400, true, 'PURCHASE_ORDER_NOTHING_TO_CLOSE')
+  }
+  if (orden.status !== PurchaseOrderStatus.PARTIAL || !orden.items.some(i => new Decimal(i.quantityReceived).greaterThan(0))) {
+    throw new AppError(TEXTO_SIN_MERCANCIA_PARA_CERRAR, 400, true, 'PURCHASE_ORDER_NOTHING_TO_CLOSE')
+  }
+  return {
+    status: orden.status,
+    subtotal: orden.subtotal,
+    taxAmount: orden.taxAmount,
+    taxRate: orden.taxRate,
+    commission: orden.commission,
+    commissionRate: orden.commissionRate,
+    total: orden.total,
+    items: orden.items.map(item => ({
+      id: item.id,
+      nombre: resolveLineTarget(item).name,
+      unidad: unidadDelRenglon(item),
+      quantityOrdered: item.quantityOrdered,
+      quantityReceived: item.quantityReceived,
+      quantityOrderedOriginal: item.quantityOrderedOriginal,
+      unitPrice: item.unitPrice,
+      total: item.total,
+      ivaCompra: item.ivaCompra,
+      receiveStatus: item.receiveStatus,
+    })),
+  }
+}
+
+const pesos = (d: Decimal) => Number(d.toFixed(2))
+const cantidad = (d: Decimal) => Number(d.toFixed(3))
+
+export type VistaPreviaDelCierre = {
+  version: string
+  itemIds: string[]
+  renglones: Array<{
+    id: string
+    nombre: string
+    unidad: string
+    tipo: 'pendiente' | 'descartado'
+    receiveStatus: PurchaseOrderItemStatus
+    pedido: number
+    recibido: number
+    cerrado: number
+    original: number
+    importeAntes: number
+    importeDespues: number
+  }>
+  totalAntes: number
+  totalDespues: number
+  subtotalDespues: number
+  impuestoDespues: number
+}
+
+function vistaPrevia(version: Date, itemIds: string[], cierre: Cierre): VistaPreviaDelCierre {
+  return {
+    version: version.toISOString(),
+    itemIds,
+    renglones: cierre.renglones.map(r => ({
+      id: r.id,
+      nombre: r.nombre,
+      unidad: r.unidad,
+      tipo: r.tipo,
+      receiveStatus: r.receiveStatusNuevo,
+      pedido: cantidad(r.pedidoAntes),
+      recibido: cantidad(r.recibido),
+      cerrado: cantidad(r.cerrado),
+      original: cantidad(r.original),
+      importeAntes: pesos(r.importeAntes),
+      importeDespues: pesos(r.importeDespues),
+    })),
+    totalAntes: pesos(cierre.cabeceraAntes.total),
+    totalDespues: pesos(cierre.cabeceraDespues.total),
+    subtotalDespues: pesos(cierre.cabeceraDespues.subtotal),
+    impuestoDespues: pesos(cierre.cabeceraDespues.taxAmount),
+  }
+}
+
+export type CerrarLoQueFaltaDto = { itemIds: string[]; version: string; dryRun?: boolean; operationId?: string }
+/** De dónde vino el cierre, para la bitácora (el MCP pasa su `mcpProvenance`; el panel, nada). */
+type OrigenDelCierre = Record<string, unknown>
+
+/**
+ * Vista previa (`dryRun`, sin candado ni escritura) o cierre. El cierre va por `savePurchaseOrder` (el mismo número con el mismo
+ * cuerpo devuelve lo guardado sin cerrar otra vez; la bitácora va en la misma transacción) y por `bloquearOrden` (la versión que se
+ * vio; si cambió, 409). No toca lotes, existencias, kardex ni costos: lo que entró, entró.
+ */
+export async function cerrarLoQueFalta(
+  venueId: string,
+  purchaseOrderId: string,
+  data: CerrarLoQueFaltaDto,
+  staffId?: string,
+  origen?: OrigenDelCierre,
+): Promise<{ vistaPrevia: VistaPreviaDelCierre } | PurchaseOrder> {
+  const itemIds = [...new Set(data.itemIds)].sort()
+
+  if (data.dryRun) {
+    const orden = (await getPurchaseOrder(venueId, purchaseOrderId)) as OrdenConRenglones | null
+    if (!orden) throw new AppError('Purchase order not found', 404)
+    // Con otra versión, la vista previa nueva con su versión: la ventana se pone al día sola.
+    return { vistaPrevia: vistaPrevia(orden.updatedAt, itemIds, calcularCierre(ordenParaCerrar(orden), itemIds)) }
+  }
+  if (!data.operationId) throw new AppError('Falta el número de la operación del cierre.', 400)
+
+  return savePurchaseOrder(
+    { venueId, kind: 'close-remaining', orderId: purchaseOrderId },
+    { operationId: data.operationId, itemIds, version: data.version } as { operationId?: string },
+    async tx => {
+      await bloquearOrden(tx, venueId, purchaseOrderId, data.version)
+      const orden = (await getPurchaseOrder(venueId, purchaseOrderId, tx)) as OrdenConRenglones
+      const cierre = calcularCierre(ordenParaCerrar(orden), itemIds)
+
+      for (const r of cierre.renglones) {
+        await tx.purchaseOrderItem.update({
+          where: { id: r.id },
+          data: {
+            quantityOrdered: r.recibido,
+            total: r.importeDespues,
+            quantityOrderedOriginal: r.original,
+            receiveStatus: r.receiveStatusNuevo,
+          },
+        })
+      }
+      const despues = cierre.cabeceraDespues
+      await tx.purchaseOrder.update({
+        where: { id: purchaseOrderId, venueId },
+        data: {
+          subtotal: despues.subtotal,
+          taxAmount: despues.taxAmount,
+          commission: despues.commission,
+          total: despues.total,
+          taxRate: despues.taxRate,
+        },
+      })
+      // Sube la versión y deja la orden «Recibida» si ya no queda otro pendiente. Sin sello: cerrar no es recibir.
+      const autoOrderChanged = await updatePurchaseOrderStatusBasedOnItems(purchaseOrderId, staffId, tx)
+      // La factura (CFDI) ya subida se vuelve a conciliar con los renglones y el total nuevos, como si se subiera hoy.
+      await reconciliarFacturasDeLaOrdenEnTx(tx, venueId, purchaseOrderId)
+
+      const order = (await getPurchaseOrder(venueId, purchaseOrderId, tx))!
+      return {
+        order,
+        autoOrderChanged,
+        audit: [
+          {
+            staffId,
+            venueId,
+            action: 'PURCHASE_ORDER_REMAINDER_CLOSED',
+            entity: 'PurchaseOrder',
+            entityId: purchaseOrderId,
+            data: {
+              orderNumber: orden.orderNumber,
+              renglones: cierre.renglones.map(r => ({
+                nombre: r.nombre,
+                tipo: r.tipo,
+                pedidoAntes: r.pedidoAntes.toFixed(3),
+                pedidoDespues: r.recibido.toFixed(3),
+                recibido: r.recibido.toFixed(3),
+                importeAntes: r.importeAntes.toFixed(2),
+                importeDespues: r.importeDespues.toFixed(2),
+              })),
+              totalAntes: cierre.cabeceraAntes.total.toFixed(2),
+              totalDespues: despues.total.toFixed(2),
+              ...(origen ?? {}),
+            },
+          },
+        ],
+      }
+    },
+  )
 }
 
 /**
@@ -2224,14 +2433,14 @@ export async function updatePurchaseOrderItemStatus(
 ): Promise<void> {
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1); la bitácora, sólo la del
   // intento que se confirmó.
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
-  const { prendido: lotesConImporte } = interruptorDeLotes()
-  // T10, prendido: la cantidad recibida con más de 3 decimales se rechaza antes de bloquear nada.
-  if (data.quantityReceived != null) rechazarSiExcedeLaPrecision(lotesConImporte, data.quantityReceived)
   const { asientos, insumos, autoOrderChanged } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
       const insumos = new Set<string>()
+      // Lotes con importe (hz:77bc0e80:D41): UNA lectura del modo por intento.
+      const { prendido: lotesConImporte } = await modoDeLotesEnTx(tx)
+      // T10, prendido: la cantidad recibida con más de 3 decimales se rechaza antes de bloquear nada.
+      if (data.quantityReceived != null) rechazarSiExcedeLaPrecision(lotesConImporte, data.quantityReceived)
       // This edit can put a cancelled order back among the open orders checked by automatic reorder.
       await apartarFolio(tx, venueId)
       // «¿Ya había entrado mercancía?» con la orden bloqueada y antes de escribir: el sello «Recibió» lo pone la primera entrega
@@ -2370,6 +2579,17 @@ async function applyProductItemReceiveStatusInTx(
   // Recibir 3 sobre 5 ya aplicados devuelve 2 al almacén, no suma 3. Puede ser negativo.
   const delta = nuevaCantidad.minus(yaAplicado)
 
+  // hz:78d02b29:D1 (hermano de hz:e178c47d:D1 en insumos): si el producto se archivó después de pedirlo, la existencia y su costo
+  // entraban a un producto que ya no se ve. Se lee con su fila compartida: un archivado en curso termina antes o espera a esta
+  // recepción. Sólo frena lo que SUMA: «No se tramitará» o devolver lo ya recibido siguen pasando.
+  if (delta.greaterThan(0)) {
+    const [fila] = await tx.$queryRaw<{ deletedAt: Date | null }[]>`
+      SELECT "deletedAt" FROM "Product" WHERE id = ${producto.id} AND "venueId" = ${venueId} FOR SHARE`
+    if (fila?.deletedAt) {
+      throw new AppError(`No se puede recibir: «${producto.name}» se borró del menú. Márcalo «No se tramitará» o quítalo de la orden.`, 409)
+    }
+  }
+
   await tx.purchaseOrderItem.update({
     where: { id: item.id },
     data: { quantityReceived: nuevaCantidad, receiveStatus: data.receiveStatus, notes: data.notes ?? undefined },
@@ -2410,8 +2630,18 @@ async function applyProductItemReceiveStatusInTx(
   // en vez de en la consulta que hace la escritura.
   // hz:7dc9092c:D13: un producto que pasó a receta conserva su fila (su historial), pero no es su existencia: recibir
   // mercancía de él se rechaza como cuando la fila se borraba.
+  // hz:db2bd45c:D1 (Codex r3 #7): la fila se toma ANTES de leer el saldo. Sin el candado, dos recepciones a la vez leían el mismo
+  // saldo y los dos movimientos decían «0 → 5» (el UPDATE suma bien, el kardex mentía).
+  await tx.$queryRaw`SELECT id FROM "Inventory" WHERE "productId" = ${producto.id} AND "venueId" = ${venueId} FOR UPDATE`
+  // Codex r4 #6: el mismo criterio que el alta (`metodoDeInventarioEfectivo`): sin método guardado y con receta, se prepara.
   const inventario = await tx.inventory.findFirst({
-    where: { productId: producto.id, venueId, product: { OR: [{ inventoryMethod: null }, { inventoryMethod: { not: 'RECIPE' } }] } },
+    where: {
+      productId: producto.id,
+      venueId,
+      product: {
+        OR: [{ inventoryMethod: { not: 'RECIPE' } }, { inventoryMethod: null, OR: [{ trackInventory: false }, { recipe: null }] }],
+      },
+    },
     select: { id: true, currentStock: true },
   })
   if (!inventario) {
@@ -2508,6 +2738,9 @@ export async function applyItemReceiveStatusInTx(
   // Lotes con importe (hz:77bc0e80:D41): el interruptor que leyó quien llama al EMPEZAR su operación (una lectura por operación,
   // también con varios renglones). Obligatorio: quien llama siempre lo pasa, también apagado (`false`).
   prendido: boolean,
+  // Sólo la recepción pesada de un renglón EN CAJAS (hz:8c61d087:D1, v4.1): las cajas de esta entrega y su peso real, en la unidad del
+  // insumo. El lote nace con ese peso. Nadie más lo pasa.
+  pesoDeLaEntrega?: { cajas: number; peso: Decimal },
 ): Promise<boolean> {
   // Prendido, lo que se compara, se convierte y se guarda es la cantidad que se validó, con 3 decimales en la unidad tecleada
   // (Codex r2 #1): 1.4999999999999996 g pasa como 1.500 y convertida sin redondear guardaba 0.001 kg (1.5 exacto, 0.002).
@@ -2548,7 +2781,7 @@ export async function applyItemReceiveStatusInTx(
   const item = await loadItem()
 
   if (!item) {
-    throw new AppError('Item de orden de compra no encontrado', 404)
+    throw new AppError('Renglón de la orden de compra no encontrado', 404)
   }
   // Lo que vio quien capturó el renglón (hz:b269897f:D1, dirección 1): si otra recepción lo movió desde entonces, «La orden
   // cambió» antes de escribir nada. Sin el dato (la tablet, «Recibir todo», la factura), como siempre.
@@ -2645,9 +2878,38 @@ export async function applyItemReceiveStatusInTx(
     return item.unit === rawMaterial.unit ? qInPoUnit : new Decimal(convertUnit(qInPoUnit.toNumber(), item.unit, rawMaterial.unit))
   }
 
-  // Con los decimales que guarda la base (3): 1 oz son 28.3495 g, el lote guardó 28.350 y volver a guardar la misma onza no
-  // debe verse como una baja (Codex bloque 0 r1 #5).
-  const newQtyInRmUnit = toRmUnit(newQtyReceivedInPoUnit).toDecimalPlaces(3)
+  // Peso variable (hz:8c61d087:D1, v4.1 «las cajas cuentan, los kilos pagan»): un renglón EN CAJAS recibido pesando lleva en sus lotes
+  // el peso real, así que lo recibido en el insumo ya no es cajas × factor. Desde su primera entrega pesada (`weighedAt`): una entrega
+  // pesada suma su peso; una sin pesar (tablet, «Recibir todo», factura) suma sus cajas × factor; bajar cajas («Dañado», «No recibido»,
+  // recibir menos) quita el PROMEDIO por caja del renglón. Sin marca y sin pesada, byte-idéntico a antes.
+  const pesoVariable = presentationFactor !== null && (item.weighedAt != null || pesoDeLaEntrega !== undefined)
+  // El peso es de ESTA entrega: sus cajas tienen que ser las que suben «Recibido» bajo el candado de la orden.
+  if (pesoDeLaEntrega && (!presentationFactor || !newQtyReceivedInPoUnit.minus(item.quantityReceived).equals(pesoDeLaEntrega.cajas))) {
+    throw ordenCambio()
+  }
+  // El importe de una entrega pesada sale de «total × kilos ÷ kilos pedidos» con lo pedido a 3 decimales (D41). Si el estimado de la
+  // orden no cabe en 3 decimales, esa cuenta cambia la tarifa (0.0044 kg → 0.004) o la deja en $0 (0.0004 → 0): no se pesa, se recibe
+  // sin pesar como siempre (Codex r8 #3, r9 #1 y #3; cajas de milésimas de gramo, extremadamente raro).
+  const pedidoEnInsumo = toRmUnit(item.quantityOrdered)
+  if (pesoDeLaEntrega && !pedidoEnInsumo.equals(pedidoEnInsumo.toDecimalPlaces(3))) {
+    throw new AppError(
+      `Lo pedido de "${rawMaterial.name}" (${pedidoEnInsumo.toString()} ${rawMaterial.unit}) tiene más de 3 decimales: ese renglón no se puede recibir pesando.`,
+      400,
+    )
+  }
+  const objetivoEnInsumo = (recibidoEnLotes: Decimal): Decimal => {
+    // Con los decimales que guarda la base (3): 1 oz son 28.3495 g, el lote guardó 28.350 y volver a guardar la misma onza no
+    // debe verse como una baja (Codex bloque 0 r1 #5).
+    if (!pesoVariable) return toRmUnit(newQtyReceivedInPoUnit).toDecimalPlaces(3)
+    const antes = item.quantityReceived
+    if (newQtyReceivedInPoUnit.greaterThan(antes)) {
+      const entra = pesoDeLaEntrega ? new Decimal(pesoDeLaEntrega.peso) : toRmUnit(newQtyReceivedInPoUnit.minus(antes))
+      return recibidoEnLotes.add(entra).toDecimalPlaces(3)
+    }
+    if (newQtyReceivedInPoUnit.equals(antes)) return recibidoEnLotes
+    if (antes.isZero()) return new Decimal(0)
+    return recibidoEnLotes.mul(newQtyReceivedInPoUnit).div(antes).toDecimalPlaces(3)
+  }
 
   // ── Aggregate existing batches for this item ─────────────────────────────
   // «Ya recibido» = la cantidad inicial de TODOS los lotes del renglón (familia 2a, bloque 0; hz:nube0000:nab22d0c). Antes sólo
@@ -2668,6 +2930,7 @@ export async function applyItemReceiveStatusInTx(
   }
   let huella = huellaDe(item.batches)
   let saldoDelInsumo = rawMaterial.currentStock
+  let newQtyInRmUnit = objetivoEnInsumo(huella.receivedTotal)
 
   // 🔴 Si va a SACAR mercancía (delta negativo: «Dañado», «No recibido», recibir menos), los lotes del renglón se BLOQUEAN y se
   // releen antes de decidir (hz:a66e7173:D1). Sin esto, «Dañado» mientras una venta consumía el mismo lote escribía
@@ -2681,23 +2944,40 @@ export async function applyItemReceiveStatusInTx(
       Prisma.sql`SELECT id FROM "StockBatch" WHERE "purchaseOrderItemId" = ${item.id} AND "venueId" = ${venueId} ORDER BY "receivedDate" ASC, id ASC FOR UPDATE`,
     )
     const fresco = await loadItem()
-    if (!fresco?.rawMaterial) throw new AppError('Item de orden de compra no encontrado', 404)
+    if (!fresco?.rawMaterial) throw new AppError('Renglón de la orden de compra no encontrado', 404)
     huella = huellaDe(fresco.batches)
     saldoDelInsumo = fresco.rawMaterial.currentStock
+    newQtyInRmUnit = objetivoEnInsumo(huella.receivedTotal)
   } else if (newQtyInRmUnit.greaterThan(huella.receivedTotal)) {
     // Al AMPLIAR, el insumo se bloquea PRIMERO (orden de una entrada, D14) y los lotes del renglón se releen después (Codex r4
     // #1): quien libera o retiene un lote del renglón tiene el insumo, así que la relectura ya ve su cambio. Con la lectura de
     // antes del candado, una liberación confirmada en medio no contaba y la recepción metía otra vez lo que el lote ya traía.
     saldoDelInsumo = (await leerSaldoConCandado(tx, venueId, rawMaterial.id)) ?? saldoDelInsumo
     const fresco = await loadItem()
-    if (!fresco?.rawMaterial) throw new AppError('Item de orden de compra no encontrado', 404)
+    if (!fresco?.rawMaterial) throw new AppError('Renglón de la orden de compra no encontrado', 404)
+    // hz:e178c47d:D1: leído con el insumo bloqueado, así que un borrado en curso ya terminó o espera. Sin esto, el saldo y el costo
+    // de la mercancía entraban a un insumo que ya no se ve en ningún lado. Cerrar el renglón sin mercancía («No recibido») sí pasa.
+    if (fresco.rawMaterial.deletedAt) {
+      throw insumoBorradoNoSeRecibe(fresco.rawMaterial.name)
+    }
     huella = huellaDe(fresco.batches)
+    newQtyInRmUnit = objetivoEnInsumo(huella.receivedTotal)
     // Si ya no amplía (lo liberado alcanza o rebasa lo nuevo), los lotes que habría que tocar no están bloqueados: se pide guardar otra vez.
     if (newQtyInRmUnit.lessThan(huella.receivedTotal)) {
-      throw new AppError('Un lote de este artículo cambió mientras guardabas (se liberó o se retuvo). Vuelve a guardar la recepción.', 409)
+      throw new AppError(
+        'Un lote de este producto o insumo cambió mientras guardabas (se liberó o se retuvo). Vuelve a guardar la recepción.',
+        409,
+      )
     }
   }
   const { liveBatches, receivedTotal, liveRemainingTotal, retainedRemainingTotal } = huella
+  // Peso variable: bajar cajas no puede dejar cajas recibidas sin peso (el promedio de unos gramos redondea a 0.000; Codex r5 #6).
+  if (pesoVariable && newQtyReceivedInPoUnit.greaterThan(0) && newQtyInRmUnit.isZero() && receivedTotal.greaterThan(0)) {
+    throw new AppError(
+      `Al bajar a ${newQtyReceivedInPoUnit.toString()} ${item.presentationName ?? item.unit} de "${rawMaterial.name}" no queda peso que conservar. Regresa el renglón a pendiente y recíbelo otra vez pesando.`,
+      400,
+    )
+  }
   // Lo que ya salió para siempre: consumido o caducado. Lo retenido no cuenta aquí: liberarlo lo devuelve a lo vivo.
   const consumedTotal = receivedTotal.minus(liveRemainingTotal).minus(retainedRemainingTotal)
 
@@ -2705,7 +2985,7 @@ export async function applyItemReceiveStatusInTx(
   // by recipes/sales — that history is locked in.
   if (newQtyInRmUnit.lessThan(consumedTotal)) {
     throw new AppError(
-      `No se puede ajustar a ${newQtyReceivedInPoUnit.toString()} ${item.unit}: ya se consumieron o caducaron ${consumedTotal.toString()} ${rawMaterial.unit} de este artículo en ventas u otros movimientos. Haz un ajuste manual de inventario si es necesario.`,
+      `No se puede ajustar a ${newQtyReceivedInPoUnit.toString()} ${item.unit}: ya se consumieron o caducaron ${consumedTotal.toString()} ${rawMaterial.unit} de este insumo en ventas u otros movimientos. Haz un ajuste manual de inventario si es necesario.`,
       400,
     )
   }
@@ -2745,6 +3025,8 @@ export async function applyItemReceiveStatusInTx(
       notes: data.notes !== undefined ? data.notes : item.notes,
       // T6: la primera entrega de un renglón nuevo lo marca, con la orden bloqueada.
       ...(conLaTarifa && entra && marca === null ? { valuedAtLineRate: true } : {}),
+      // v4.1: la primera entrega pesada de un renglón en cajas lo marca; desde ahí sus lotes guardan el peso real.
+      ...(pesoDeLaEntrega && !item.weighedAt ? { weighedAt: new Date() } : {}),
     },
   })
 
@@ -3051,12 +3333,12 @@ export async function receiveAllItems(
 
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora nace en cada
   // intento y sale en su retorno: sólo la del intento que se confirmó entero (Codex D14 r6).
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
-  const { prendido: lotesConImporte } = interruptorDeLotes()
   const { asientos, insumos } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
       const insumos = new Set<string>()
+      // Lotes con importe (hz:77bc0e80:D41): UNA lectura del modo por intento, para todos los renglones.
+      const { prendido: lotesConImporte } = await modoDeLotesEnTx(tx)
       // Conditional status claim — guards against two concurrent "receive all"
       // calls both passing the pre-check above and double-creating batches. Only
       // the transaction that flips the status proceeds; the loser sees count 0.
@@ -3163,11 +3445,11 @@ export async function receiveNoItems(
 
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora nace en cada
   // intento y sale en su retorno: sólo la del intento que se confirmó entero (Codex D14 r6).
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
-  const { prendido: lotesConImporte } = interruptorDeLotes()
   const asientos = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
+      // Lotes con importe (hz:77bc0e80:D41): UNA lectura del modo por intento, para todos los renglones.
+      const { prendido: lotesConImporte } = await modoDeLotesEnTx(tx)
       // 🔴 This used to be a blind `updateMany` that set every line to NOT_PROCESSED with
       // `quantityReceived: 0` and NEVER touched stock. If goods had already been received, the
       // warehouse kept them while the system declared they never arrived — the two silently
@@ -3231,6 +3513,19 @@ export async function receiveNoItems(
 /** ¿Ya entró mercancía a la orden? (algún renglón con lo recibido > 0). Se lee con la orden bloqueada, antes de escribir. */
 export async function yaEntroMercanciaEnTx(tx: Prisma.TransactionClient, purchaseOrderId: string): Promise<boolean> {
   return Boolean(await tx.purchaseOrderItem.findFirst({ where: { purchaseOrderId, quantityReceived: { gt: 0 } }, select: { id: true } }))
+}
+
+export const TEXTO_YA_LLEGO_MERCANCIA = 'Ya llegó mercancía de esta orden: usa «Cerrar lo que falta» para quedarte con lo que llegó.'
+
+/**
+ * Una orden que ya recibió mercancía no se cancela (hz:5e629f81:D1): quedaba «Cancelada» con lo recibido en el inventario y el gasto
+ * dejaba de contarla. Lo que corresponde es «Cerrar lo que falta». Se llama con la orden bloqueada, en los tres que cancelan:
+ * «Cancelar orden», el PUT con `status` y la transición de `/mobile`.
+ */
+export async function exigirSinMercanciaParaCancelar(tx: Prisma.TransactionClient, purchaseOrderId: string): Promise<void> {
+  if (await yaEntroMercanciaEnTx(tx, purchaseOrderId)) {
+    throw new AppError(TEXTO_YA_LLEGO_MERCANCIA, 400, true, 'PURCHASE_ORDER_HAS_RECEIPTS')
+  }
 }
 
 /**
@@ -3377,8 +3672,10 @@ export async function generateLabels(
   }
 
   // 2. Filter and map items to LabelItem shape
+  // Un renglón cerrado sin que llegara nada (lo pedido en 0, «Cerrar lo que falta», hz:5e629f81:D1) no lleva etiquetas, aunque una
+  // ventana abierta antes del cierre lo mande (Codex r2 #14).
   const labelItems: LabelItem[] = purchaseOrder.items
-    .filter(item => config.items.some(i => i.itemId === item.id))
+    .filter(item => item.quantityOrdered.greaterThan(0) && config.items.some(i => i.itemId === item.id))
     .map(item => {
       const configItem = config.items.find(i => i.itemId === item.id)!
       // La etiqueta se imprime igual sea insumo de cocina o mercancía de tienda.
@@ -3517,12 +3814,12 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
 
   // Items table
   const tableTop = doc.y + 20
-  // D8: una orden por renglón lleva una columna «IVA» por renglón. Su ancho sale del de «Artículo»: la tabla sigue de x = 50 a 560 y
+  // D8: una orden por renglón lleva una columna «IVA» por renglón. Su ancho sale del de «Producto»: la tabla sigue de x = 50 a 560 y
   // cantidad, precio y total no se mueven. Una orden en cabecera (D51) queda con sus cuatro columnas de siempre.
   const porRenglon = ordenPorRenglon(purchaseOrder)
   const tableHeaders = porRenglon
-    ? ['Artículo', 'IVA', 'Cantidad', 'Precio Unit.', 'Total']
-    : ['Artículo', 'Cantidad', 'Precio Unit.', 'Total']
+    ? ['Producto', 'IVA', 'Cantidad', 'Precio Unit.', 'Total']
+    : ['Producto', 'Cantidad', 'Precio Unit.', 'Total']
   const colWidths = porRenglon ? [185, 60, 80, 90, 90] : [250, 80, 90, 90]
   const colX = porRenglon ? [50, 235, 300, 380, 470] : [50, 300, 380, 470]
   const [colNombre, colIva, colCantidad, colPrecio, colTotal] = porRenglon ? [0, 1, 2, 3, 4] : [0, -1, 1, 2, 3]
@@ -3549,7 +3846,12 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
 
     // El PDF que ve el proveedor lista igual insumos de cocina y mercancía de tienda.
     const nombre = resolveLineTarget(item).name
-    const cantidad = `${item.quantityOrdered} ${unidadDelRenglon(item)}`
+    // Un renglón cerrado con «Cerrar lo que falta» dice cuánto se pidió al principio (hz:5e629f81:D1): «9 kg (de 10)».
+    const deOriginal =
+      item.quantityOrderedOriginal != null && item.quantityOrderedOriginal.greaterThan(item.quantityOrdered)
+        ? ` (de ${item.quantityOrderedOriginal})`
+        : ''
+    const cantidad = `${item.quantityOrdered} ${unidadDelRenglon(item)}${deOriginal}`
 
     // Una presentación larga («Bulto de 25 kg») no cabe en su columna y baja a otro renglón. Se mide ANTES de pintar:
     // si la fila no cabe en lo que queda de la página, empieza en la siguiente, con sus cuatro columnas juntas (si se

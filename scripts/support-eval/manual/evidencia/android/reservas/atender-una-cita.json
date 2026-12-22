@@ -1,8 +1,8 @@
 {
   "pagina": "android/reservas/atender-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147",
-  "version": "2.25.76",
+  "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf",
+  "version": "sin publicar; sale en 2.25.81 o después",
   "pasos": [
     {
       "paso": 1,
@@ -19,7 +19,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 208,
+      "linea": 216,
       "cita": "ActionPill(\"Confirmar\", libre && state.isAllowed(ReservationAction.CONFIRM), pending == ReservationAction.CONFIRM, onConfirm, Modifier.weight(1f))"
     },
     {
@@ -31,7 +31,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 209,
+      "linea": 217,
       "cita": "ActionPill(\"Check-in\", libre && state.isAllowed(ReservationAction.CHECK_IN), pending == ReservationAction.CHECK_IN, onCheckIn, Modifier.weight(1f))"
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 210,
+      "linea": 218,
       "cita": "ActionPill(\"Completar\", libre && state.isAllowed(ReservationAction.COMPLETE), pending == ReservationAction.COMPLETE, onComplete, Modifier.weight(1f))"
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 211,
+      "linea": 219,
       "cita": "ActionPill(\"No se presentó\", libre && state.isAllowed(ReservationAction.NO_SHOW), pending == ReservationAction.NO_SHOW, onNoShow, Modifier.weight(1f))"
     },
     {
@@ -98,7 +98,7 @@
     {
       "afirmacion": "Desde la 2.25.76 necesitan internet: sin red no se manda ni se guarda nada en el aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 216
+      "linea": 212
     },
     {
       "afirmacion": "Sale «Sin conexión: para … necesitas internet. Inténtalo cuando regrese.», según la acción",
@@ -108,42 +108,42 @@
     {
       "afirmacion": "Mientras espera, el botón dice «Guardando…» y los demás salen apagados",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 248
+      "linea": 256
     },
     {
       "afirmacion": "No se repite solo: un solo envío con su tope",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 202
+      "linea": 198
     },
     {
       "afirmacion": "Cada toque lleva su llave: el mismo toque sin respuesta lleva la misma, y Avoqado lo aplica una sola vez",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 180
+      "linea": 176
     },
     {
       "afirmacion": "Si la conexión falla a media espera: «Sin conexión: no sabemos si se guardó. Revisa la reserva.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 393
+      "linea": 389
     },
     {
       "afirmacion": "Versión anterior: lo guardado sin internet ya no se manda solo y sale en Operaciones por revisar con su motivo",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 403
+      "linea": 399
     },
     {
       "afirmacion": "Versión anterior: si se intentó sin respuesta final, «Pudo haber llegado al servidor…»",
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineViewModel.kt",
-      "linea": 578
+      "linea": 579
     },
     {
       "afirmacion": "Sin respuesta al marcar la llegada, agrega «Si ya dice «En curso», puede que su comanda no haya salido…»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 395
+      "linea": 391
     },
     {
       "afirmacion": "«Ya estaba así: no se cambió nada.» sólo cuando el SERVIDOR dice que la llegada ya estaba",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 210
+      "linea": 206
     },
     {
       "afirmacion": "La comanda de la llegada sale una sola vez: sólo si la llegada se aplicó, con la cita abierta y de la sucursal abierta",
@@ -165,12 +165,12 @@
     {
       "ruta": "Antes: el interruptor de reservas es de ESTE aparato (SharedPreferences), no del negocio",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsViewModel.kt",
-      "linea": 76
+      "linea": 77
     },
     {
       "ruta": "Antes: sin activar, «Más» ofrece «Reservaciones»",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 711
+      "linea": 744
     },
     {
       "ruta": "Antes: el botón «Activar reservas»",
@@ -186,6 +186,151 @@
       "ruta": "Problema: sin reservations:update los botones salen apagados",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt",
       "linea": 43
+    },
+    {
+      "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): con el depósito pagado, la llegada abre la cuenta con el anticipo como pago; toma a lo más el total de la cuenta",
+      "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
+      "linea": 40
+    },
+    {
+      "ruta": "Problema (D14): el pago «Pagado en línea» nace sin turno ni quien lo cobró (no lo cobró la caja)",
+      "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
+      "linea": 377
+    },
+    {
+      "ruta": "Problema (D14): su medio es de sistema, fuera de la caja (EXTERNAL_RECORDED) y oculto en el POS",
+      "archivo": "avoqado-server/src/services/reservation/reservationPrepaymentTender.ts",
+      "linea": 103
+    },
+    {
+      "ruta": "Problema (D14): texto exacto del rechazo al reembolsar el anticipo desde la caja",
+      "archivo": "avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts",
+      "linea": 13
+    },
+    {
+      "ruta": "Problema (D14): ninguna entrada de la caja lo devuelve (panel, POS, terminal)",
+      "archivo": "avoqado-server/src/services/shared/destinoDelReembolso.ts",
+      "linea": 117
+    },
+    {
+      "ruta": "Problema (D14): deshacer la llegada sólo existe por la API (sin botón en el panel ni en el POS)",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 204
+    },
+    {
+      "ruta": "Problema (D14): un cobro real sin devolver frena el deshacer; uno ya devuelto completo no",
+      "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
+      "linea": 698
+    },
+    {
+      "ruta": "Problema (D14): texto exacto al cobrar como venta nueva una reserva con anticipo",
+      "archivo": "avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts",
+      "linea": 32
+    },
+    {
+      "ruta": "Problema (D14): el POS lo recibe como 409 al crear la venta ligada a la reserva",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 2197
+    },
+    {
+      "ruta": "Problema (D14): en Ventas el método OTHER se pinta «Otro»",
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/data/model/TransactionModels.kt",
+      "linea": 52
+    },
+    {
+      "ruta": "Problema (D14): el rechazo del reembolso enseña el texto del SERVIDOR",
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/data/RefundPendingStore.kt",
+      "linea": 112
+    },
+    {
+      "ruta": "Problema (hz:bdaccc8f:D2, ANDROID rama fix/hzbdaccc8f-d2-pagado-en-linea): en Ventas el POS nuevo lo llama «Pagado en línea» con esta marca; uno viejo la ignora y dice «Otro»",
+      "archivo": "avoqado-server/src/services/mobile/transaction.mobile.service.ts",
+      "linea": 163
+    },
+    {
+      "ruta": "Problema (hz:bdaccc8f:D2): el motivo con que el POS nuevo apaga «Emitir reembolso» y «Cambio»",
+      "archivo": "avoqado-server/src/services/mobile/transaction.mobile.service.ts",
+      "linea": 394
+    },
+    {
+      "ruta": "Problema (hz:bdaccc8f:D2): lo que Cuentas pinta como «Pagado en línea»; lo que falta lo dice el botón «Cobrar»",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 3773
+    },
+    {
+      "ruta": "Problema (hz:62375354:D2): al tocar «Cobrar», la caja pregunta si la cita todavía se puede cobrar y, si no, sale «No se cobró» antes de elegir cómo pagar",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 5435
+    },
+    {
+      "ruta": "Problema (hz:62375354:D2): su único botón es «Volver al carrito»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
+      "linea": 1150
+    },
+    {
+      "ruta": "Problema (hz:62375354:D2): sin internet no se pregunta y se cobra como siempre",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 5421
+    },
+    {
+      "ruta": "Problema (hz:62375354:D2): si el «no» llega al crear la venta, agrega «Si ya recibiste el dinero, no quedó registrado.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 11161
+    },
+    {
+      "ruta": "Problema (hz:62375354:D2): la revisión usa las mismas reglas y textos que el alta de la venta",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 2479
+    },
+    {
+      "ruta": "Problema (hz:539f3754:D1): la caja manda con cuántas personas se armó el carrito de la clase",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 342
+    },
+    {
+      "ruta": "Problema (hz:539f3754:D1): al tocar «Cobrar» la revisión lleva las personas y los lugares del carrito",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 5426
+    },
+    {
+      "ruta": "Problema (hz:539f3754:D1): texto exacto «… ahora es de N personas y el carrito trae M…»",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 2423
+    },
+    {
+      "ruta": "Problema (hz:539f3754:D1): sin internet la venta entra y abre un caso para que lo revise Avoqado",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 2594
+    },
+    {
+      "ruta": "Problema (hz:0fd37c8c:D1): «Pagar después» manda la reserva de la clase (si el carrito sabe cuál es), con el mismo pedido que el cobro",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 4878
+    },
+    {
+      "ruta": "Problema (hz:0fd37c8c:D1): sin el renglón de la clase, la cuenta ya no va con la cita",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 348
+    },
+    {
+      "ruta": "Problema (hz:0fd37c8c:D1): al tocar Check-in se usa la cuenta viva de la cita, no se abre otra",
+      "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
+      "linea": 122
+    },
+    {
+      "ruta": "Problema (hz:0fd37c8c:D1): ventana «No se pudo diferir el pago» con «Entendido»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 2926
+    },
+    {
+      "ruta": "Problema (hz:0fd37c8c:D1): texto exacto «Esta cita ya tiene su cuenta …: cóbrala ahí.»",
+      "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
+      "linea": 158
+    },
+    {
+      "ruta": "Problema (hz:0fd37c8c:D1): en Carritos guardados, «No se pudo dejar para después: …»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
+      "linea": 1791
     }
   ],
   "aparato": {

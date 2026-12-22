@@ -42,7 +42,9 @@ export async function searchCustomers(
   try {
     const { venueId } = req.params
     const { phone, email, q, limit } = req.query
-    const maxResults = limit ? parseInt(limit, 10) : 10
+    // hz:575c6f3a:D3: el tope lo pone el servidor; un limit enorme o que no es número no llega a la base.
+    const pedido = parseInt(limit ?? '', 10)
+    const maxResults = pedido > 0 ? Math.min(pedido, 50) : 10
 
     let results
 

@@ -37,6 +37,17 @@ const closeOperationSchema = z.object({
   staffId: openOperationSchema.shape.staffId,
 })
 
+/** Permisos 4d-3: la autorización del gerente para cerrar ESTA caja (el token que le dio su PIN). */
+const autorizacionDelCierreSchema = z.object(
+  {
+    token: z
+      .string({ invalid_type_error: 'El token de la autorización debe ser texto' })
+      .min(1, 'Falta el token')
+      .max(100, 'Token inválido'),
+  },
+  { invalid_type_error: 'La autorización del cierre no tiene la forma correcta' },
+)
+
 /**
  * Open a new shift for a venue
  * Can work with both integrated POS and standalone mode
@@ -113,6 +124,16 @@ export async function closeShift(req: Request, res: Response, next: NextFunction
       if (!actor || !terminalSerial) throw new UnauthorizedError('Se requiere una persona y una terminal autenticadas para este cierre')
       operation = { ...parsed.data, terminalSerial, declaredStaffId: parsed.data.staffId }
     }
+    // Permisos 4d-3: con la autorización de un gerente, el cierre tiene que traer su contrato completo y a la cajera (Codex plan r4 #1).
+    let autorizacionDelCierre: { token: string } | undefined
+    // `null` cuenta como ausente: un cliente que manda los nulos no pierde su cierre normal.
+    if (body.autorizacionDelCierre != null) {
+      const parsed = autorizacionDelCierreSchema.safeParse(body.autorizacionDelCierre)
+      if (!parsed.success) throw new BadRequestError(parsed.error.issues.map(issue => issue.message).join('; '))
+      if (!operation || !operation.declaredStaffId)
+        throw new BadRequestError('El cierre con autorización del gerente necesita su operación y la persona que contó')
+      autorizacionDelCierre = parsed.data
+    }
 
     // Forward the body without inventing zero declarations. The service owns the additive
     // reconciliation contract and keeps legacy Desktop/TPV shapes separate.
@@ -122,8 +143,17 @@ export async function closeShift(req: Request, res: Response, next: NextFunction
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
       ...(operation ? { operation } : {}),
+      ...(autorizacionDelCierre ? { autorizacionDelCierre } : {}),
     })
 
+    // Permisos 4d-3 (Codex código r1 #2): con el PIN, el comprobante sin cifras (la TPV sólo lee la caja y su estado).
+    if (autorizacionDelCierre && result.operation) {
+      const comprobante = shiftTpvService.comprobanteSinCifras(result)
+      res
+        .status(200)
+        .json({ success: true, data: comprobante.shift, reconciliation: comprobante.reconciliation, operation: comprobante.operation })
+      return
+    }
     res.status(200).json({
       success: true,
       data: result.shift,
@@ -143,7 +173,16 @@ export async function getShiftOperation(req: Request, res: Response, next: NextF
     const actorStaffId = req.authContext?.userId
     if (!terminalSerial || !actorStaffId)
       throw new UnauthorizedError('Se requiere una persona y una terminal autenticadas para consultar esta operación')
-    const result = await shiftTpvService.getShiftOperationForVenue(req.params.venueId, parsed.data, terminalSerial, actorStaffId)
+    // Permisos 4d-3: tras una respuesta perdida, quien no lee turnos consulta su cierre con el token del PIN como prueba.
+    // Un encabezado repetido llega como lista: no cuenta y se pide el permiso de siempre.
+    const token = req.headers?.['x-autorizacion-del-cierre']
+    const result = await shiftTpvService.getShiftOperationForVenue(
+      req.params.venueId,
+      parsed.data,
+      terminalSerial,
+      actorStaffId,
+      ...(typeof token === 'string' ? [token.slice(0, 100)] : []),
+    )
     res.status(200).json({ success: true, ...result })
   } catch (error) {
     next(error)
@@ -172,7 +211,7 @@ export async function getCurrentShift(req: Request, res: Response, next: NextFun
 export async function getShiftIdentity(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const known = typeof req.query.known === 'string' ? req.query.known : undefined
-    res.status(200).json(await shiftTpvService.getShiftIdentity(req.params.venueId, known))
+    res.status(200).json(await shiftTpvService.getShiftIdentityParaLaSesion(req.authContext?.userId, req.params.venueId, known))
   } catch (error) {
     next(error)
   }

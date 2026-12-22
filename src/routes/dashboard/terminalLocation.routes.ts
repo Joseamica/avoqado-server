@@ -30,11 +30,14 @@ router.get('/terminals-locations', whiteLabelAccess, async (req: Request, res: R
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const { userId, role } = (req as any).authContext
+    // hz:0817eb11:D6: el puesto que decide si ve a TODOS los promotores es el que `verifyAccess` resolvió HOY para esta
+    // sucursal (la base), no el que trae el token (24 h). `verifyAccess` deja `req.access` también para el superadmin.
+    const requesterRole: string = (req as any).access?.role ?? role
 
     const data = await getSupervisorTerminalLocations({
       venueId,
       requesterStaffId: userId,
-      requesterRole: role,
+      requesterRole,
     })
 
     res.json({

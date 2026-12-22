@@ -267,7 +267,7 @@ export async function getClientLive(access: CrmAccess, organizationId: string, n
   const [client] = await prisma.$queryRaw<Array<{ id: string; crmAccountId: string | null }>>(Prisma.sql`
     SELECT o."id", (SELECT ca."id" FROM "CrmAccount" ca WHERE ca."organizationId" = o."id") AS "crmAccountId"
     FROM "Organization" o WHERE o."id" = ${organizationId} AND ${filter}`)
-  if (!client) throw new NotFoundError('Esa organización no es cliente', 'CRM_NO_ES_CLIENTE')
+  if (!client) throw new NotFoundError('Ese negocio no es cliente', 'CRM_NO_ES_CLIENTE')
   if (client.crmAccountId) {
     const visible = await prisma.crmAccount.findFirst({
       where: { AND: [{ id: client.crmAccountId }, scopeWhere(access, 'ver')] },
@@ -303,7 +303,7 @@ async function liveOf(access: CrmAccess, organizationId: string, now: Date) {
   ])
   // C2 Tarea 5: «Usa» and «Estado» as the list paints them, the money of 30 days and the RFC — a fixed number of queries.
   const [plans, [hechos], visibles, aparatos, cobrado30, fiscal] = await Promise.all([
-    enParaleloAcotado(venues, PLANS_AT_ONCE, venue => getPlanState(venue.id)),
+    enParaleloAcotado(venues, PLANS_AT_ONCE, venue => getPlanState(venue.id, { degradar: true })),
     prisma.$queryRaw<Array<UsaDeLaFila & { estado: string; ultimoCobroAt: Date | null }>>(hechosDeUnaOrganizacion(organizationId, now)),
     // Who wrote the ✋ and why, only from an account in the caller's «Ver» (as the list).
     prisma.crmAccount.findMany({
@@ -380,7 +380,7 @@ export async function ensureClientAccount(access: CrmAccess, organizationId: str
   const [client] = await prisma.$queryRaw<Array<{ id: string; name: string; esCliente: boolean }>>(Prisma.sql`
     SELECT o."id", o."name", ${clientSql(teamOrgId, now)} AS "esCliente"
     FROM "Organization" o WHERE o."id" = ${organizationId} AND ${clientsFilter(teamOrgId, now, { onlyHidden: false, conAltas: true })}`)
-  if (!client) throw new NotFoundError('Esa organización no es cliente', 'CRM_NO_ES_CLIENTE')
+  if (!client) throw new NotFoundError('Ese negocio no es cliente', 'CRM_NO_ES_CLIENTE')
 
   const [kind, source] = client.esCliente ? (['GANADA', 'CLIENTE'] as const) : (['ABIERTA', 'ALTA'] as const)
   await ensureCrmDefaults()
@@ -540,7 +540,7 @@ export async function setAltaMotivo(
  */
 export async function hideClient(access: CrmAccess, organizationId: string) {
   const organization = await prisma.organization.findUnique({ where: { id: organizationId }, select: { id: true, name: true } })
-  if (!organization) throw new NotFoundError('No encontramos esa organización', 'CRM_ORGANIZACION_NO_EXISTE')
+  if (!organization) throw new NotFoundError('No encontramos ese negocio', 'CRM_ORGANIZACION_NO_EXISTE')
   const { count } = await prisma.crmHiddenClient.createMany({ data: [{ organizationId }], skipDuplicates: true })
   if (count) {
     await logAction({

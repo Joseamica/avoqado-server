@@ -24,6 +24,18 @@ jest.mock('@/services/access/basePlan.service', () => ({
   venueHasFeatureAccess: jest.fn(),
 }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
+// Ola r5 (E, coherencia r3 #4): con el interruptor prendido, el plan que la compra le vendería a ESTE negocio.
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
+const mockPrimero = jest.fn()
+jest.mock('@/services/planesLibres/planQueLeSirve', () => ({
+  primerPlanQueLeSirve: (_v: unknown, venueId: string) => mockPrimero(venueId),
+}))
 
 import { CreateModifierSchema, UpdateModifierSchema } from '@/schemas/dashboard/menu.schema'
 import { createModifier, updateModifier } from '@/services/dashboard/menu.dashboard.service'
@@ -74,6 +86,8 @@ const altaConInventario = () =>
 
 beforeEach(() => {
   jest.clearAllMocks()
+  mockListos = false
+  mockPrimero.mockReset().mockResolvedValue(null)
   mockVersion.mockResolvedValue(null)
   prismaMock.modifierGroup.findFirst.mockResolvedValue({ id: params.modifierGroupId } as any)
   prismaMock.modifier.findFirst.mockResolvedValue({
@@ -92,7 +106,7 @@ describe('ligar un extra a un platillo (ADVANCED_REPORTS): «Pro» fijo', () => 
       mockVersion.mockResolvedValue(v)
       const err = await ponerLiga()
       expect(err.code).toBe('MODIFIER_LINK_REQUIRES_PREMIUM')
-      expect(err.message).toBe('Ligar un extra a un platillo del menú es parte del plan Pro. Sube a Pro para usarlo.')
+      expect(err.message).toBe('Ligar un extra a un producto del menú es parte del plan Pro. Sube a Pro para usarlo.')
     }
   })
 
@@ -102,7 +116,7 @@ describe('ligar un extra a un platillo (ADVANCED_REPORTS): «Pro» fijo', () => 
     const err = await ponerLiga()
     expect(err.statusCode).toBe(403)
     expect(err.code).toBe('MODIFIER_LINK_REQUIRES_PREMIUM')
-    expect(err.message).toBe('Ligar un extra a un platillo del menú es parte del plan Básico. Sube a Básico para usarlo.')
+    expect(err.message).toBe('Ligar un extra a un producto del menú es parte del plan Básico. Sube a Básico para usarlo.')
   })
 
   it('con BASICO_2 OCULTO, nombra el siguiente EN_VENTA que la trae', async () => {
@@ -127,7 +141,7 @@ describe('Codex código r1 #10: con una v2 donde ningún plan en venta trae la f
     const err = await ponerLiga()
     expect(err.statusCode).toBe(403)
     expect(err.code).toBe('MODIFIER_LINK_REQUIRES_PREMIUM')
-    expect(err.message).toBe('Ligar un extra a un platillo del menú ya no se incluye en los planes.')
+    expect(err.message).toBe('Ligar un extra a un producto del menú ya no se incluye en los planes.')
   })
 
   it('🔴 que la liga descuente (INVENTORY_TRACKING): «ya no se incluye en los planes», sin «sube a»; el código no cambia', async () => {
@@ -137,7 +151,7 @@ describe('Codex código r1 #10: con una v2 donde ningún plan en venta trae la f
     expect(err.statusCode).toBe(403)
     expect(err.code).toBe('MODIFIER_LINK_DEDUCT_REQUIRES_PREMIUM')
     expect(err.message).toBe(
-      '«Papas a la francesa» lleva inventario: que un extra lo descuente ya no se incluye en los planes. Liga un platillo sin inventario (sólo cuenta en el reporte).',
+      '«Papas a la francesa» lleva inventario: que un extra lo descuente ya no se incluye en los planes. Liga un producto sin inventario (sólo cuenta en el reporte).',
     )
   })
 })
@@ -149,7 +163,7 @@ describe('que la liga DESCUENTE inventario (INVENTORY_TRACKING): «Premium» fij
     const err = await altaConInventario()
     expect(err.code).toBe('MODIFIER_LINK_DEDUCT_REQUIRES_PREMIUM')
     expect(err.message).toBe(
-      '«Papas a la francesa» lleva inventario: que un extra lo descuente es del plan Premium. Liga un platillo sin inventario (sólo cuenta en el reporte) o sube a Premium.',
+      '«Papas a la francesa» lleva inventario: que un extra lo descuente es del plan Premium. Liga un producto sin inventario (sólo cuenta en el reporte) o sube a Premium.',
     )
   })
 
@@ -166,5 +180,25 @@ describe('que la liga DESCUENTE inventario (INVENTORY_TRACKING): «Premium» fij
     sinAcceso(['INVENTORY_TRACKING'])
     vigente(v2ConBasico('INVENTORY_TRACKING', 'OCULTO'))
     expect((await altaConInventario()).message).toContain('es del plan Premium.')
+  })
+})
+
+describe('(ola r5, coherencia r3 #4) con el interruptor prendido: el plan que se le vende a ESTE negocio', () => {
+  it('su Básico de una versión sin la función: «Sube a» el siguiente que sí la trae, o «Escríbenos»', async () => {
+    mockListos = true
+    sinAcceso(['ADVANCED_REPORTS'])
+    vigente(v2ConBasico('ADVANCED_REPORTS'))
+    mockPrimero.mockResolvedValue({ id: 'PRO', displayName: 'Pro' })
+    expect((await ponerLiga()).message).toBe('Ligar un extra a un producto del menú es parte del plan Pro. Sube a Pro para usarlo.')
+    expect(mockPrimero).toHaveBeenCalledWith(params.venueId)
+    mockPrimero.mockResolvedValue(null)
+    const err = await ponerLiga()
+    expect(err.code).toBe('MODIFIER_LINK_REQUIRES_PREMIUM')
+    expect(err.message).toBe('Ligar un extra a un producto del menú no está en tu plan. Escríbenos para agregarlo.')
+    sinAcceso(['INVENTORY_TRACKING'])
+    vigente(v2ConBasico('INVENTORY_TRACKING'))
+    expect((await altaConInventario()).message).toBe(
+      '«Papas a la francesa» lleva inventario: que un extra lo descuente no está en tu plan. Liga un producto sin inventario (sólo cuenta en el reporte) o escríbenos para agregarlo.',
+    )
   })
 })

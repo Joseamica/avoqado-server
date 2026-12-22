@@ -11,6 +11,9 @@ import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import logger from '@/config/logger'
+import { mismoCorreo } from '@/utils/mismoNombre'
+import { findCustomerIdByPhone } from '@/services/public/customerPhoneLookup'
+import { condicionSqlDeBusqueda, interpretarBusquedaDeClientes } from '@/services/shared/customerSearch'
 import { descuentosDeLosClientes, type DescuentoDelCliente } from '@/services/shared/descuentoDelCliente.service'
 
 // ==========================================
@@ -68,6 +71,22 @@ async function conDescuentoDelCliente(
 // ==========================================
 
 /**
+ * hz:575c6f3a:D3: si el texto parece teléfono, los ids de las fichas cuyo teléfono GUARDADO trae esos dígitos, aunque se haya
+ * guardado con espacios, guiones o «+52». Es la regla del panel (`interpretarBusquedaDeClientes` + `condicionSqlDeBusqueda`, la
+ * misma de ANDROID sin red). Trae sólo las `limit` primeras en el MISMO orden de la lista (visitas, última visita): así la lista
+ * final, que junta estas con las de nombre y correo, sale igual que si se ordenara todo (Codex r1 H2). `null` = no parece
+ * teléfono (menos de 4 dígitos o con letras): se busca como antes.
+ */
+async function idsConEseTelefono(venueId: string, texto: string, limit: number): Promise<string[] | null> {
+  const busqueda = interpretarBusquedaDeClientes(texto)
+  if (busqueda?.kind !== 'PHONE') return null
+  const filas = await prisma.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Customer"
+    WHERE "venueId" = ${venueId} AND "active" AND ${condicionSqlDeBusqueda(busqueda)}
+    ORDER BY "totalVisits" DESC, "lastVisitAt" DESC NULLS FIRST, "id" DESC LIMIT ${limit}`
+  return filas.map(f => f.id)
+}
+
+/**
  * Search customers by phone number
  * Most common lookup at checkout - optimized for speed
  *
@@ -80,15 +99,13 @@ export async function findCustomerByPhone(venueId: string, phone: string, limit:
 
   // Normalize phone: remove spaces, dashes, parentheses
   const normalizedPhone = phone.replace(/[\s\-()]/g, '')
+  const ids = await idsConEseTelefono(venueId, phone, limit)
 
   const customers = await prisma.customer.findMany({
     where: {
       venueId,
       active: true,
-      phone: {
-        contains: normalizedPhone,
-        mode: 'insensitive',
-      },
+      ...(ids ? { id: { in: ids } } : { phone: { contains: normalizedPhone, mode: 'insensitive' as const } }),
     },
     take: limit,
     orderBy: [{ totalVisits: 'desc' }, { lastVisitAt: 'desc' }],
@@ -191,6 +208,7 @@ export async function searchCustomers(venueId: string, query: string, limit: num
   }
 
   const searchTerm = query.trim()
+  const ids = await idsConEseTelefono(venueId, searchTerm, limit)
 
   const customers = await prisma.customer.findMany({
     where: {
@@ -200,7 +218,7 @@ export async function searchCustomers(venueId: string, query: string, limit: num
         { firstName: { contains: searchTerm, mode: 'insensitive' } },
         { lastName: { contains: searchTerm, mode: 'insensitive' } },
         { email: { contains: searchTerm, mode: 'insensitive' } },
-        { phone: { contains: searchTerm.replace(/[\s\-()]/g, ''), mode: 'insensitive' } },
+        ids ? { id: { in: ids } } : { phone: { contains: searchTerm.replace(/[\s\-()]/g, ''), mode: 'insensitive' } },
       ],
     },
     take: limit,
@@ -299,15 +317,13 @@ export async function quickCreateCustomer(venueId: string, data: QuickCreateCust
   // Check for duplicate phone
   if (data.phone) {
     const normalizedPhone = data.phone.replace(/[\s\-()]/g, '')
-    const existingByPhone = await prisma.customer.findFirst({
-      where: {
-        venueId,
-        phone: {
-          contains: normalizedPhone,
-          mode: 'insensitive',
-        },
-      },
-    })
+    // hz:575c6f3a:D2: tal cual y luego el mismo número escrito de otra forma («+52 55…», con espacios), como el alta del panel.
+    // Antes era `contains`: no veía esas formas y unos dígitos sueltos regresaban a OTRA persona cuyo teléfono los contenía.
+    let existingByPhone = await prisma.customer.findFirst({ where: { venueId, phone: normalizedPhone } })
+    if (!existingByPhone) {
+      const id = await findCustomerIdByPhone(prisma, venueId, normalizedPhone)
+      if (id) existingByPhone = await prisma.customer.findFirst({ where: { id, venueId } })
+    }
 
     if (existingByPhone) {
       logger.info(`📋 Customer already exists by phone, returning existing`, {
@@ -337,10 +353,7 @@ export async function quickCreateCustomer(venueId: string, data: QuickCreateCust
     const existingByEmail = await prisma.customer.findFirst({
       where: {
         venueId,
-        email: {
-          equals: data.email,
-          mode: 'insensitive',
-        },
+        email: mismoCorreo(data.email),
       },
     })
 
@@ -428,7 +441,7 @@ export async function quickCreateCustomer(venueId: string, data: QuickCreateCust
       // Sólo si sigue sin código: el reparto en segundo plano (al activar o reactivar referidos) pudo darle uno, quizá ya
       // compartido. Entonces ése es el suyo y es el que va en el correo (D28, Codex r5 #2).
       const { count } = await withDeadlockRetry(
-        tx => tx.customer.updateMany({ where: { id: customer.id, referralCode: null }, data: { referralCode: generated } }),
+        tx => tx.customer.updateMany({ where: { id: customer.id, referralCode: null, active: true }, data: { referralCode: generated } }),
         { etiqueta: 'quickCreateCustomer' },
       )
       const code =

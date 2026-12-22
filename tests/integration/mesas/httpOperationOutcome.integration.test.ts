@@ -64,9 +64,9 @@ beforeAll(async () => {
     if (role === 'VIEWER') readerId = staff.id
   }
   // Las pruebas de cortesía (Task3 comp*) actúan como el MESERO. Desde el 25-oct la cortesía pide `orders:comp`, que el mesero no trae
-  // de fábrica: aquí el dueño se la da a su rol desde el panel (`tpv-orders:comp`), el mismo camino que usa un negocio real.
+  // de fábrica: aquí el dueño se la da a su rol desde el panel («Cortesía», `orders:comp` desde 4d), como un negocio real.
   await prisma.venueRolePermission.create({
-    data: { venueId, role: 'WAITER', ...listaExacta('WAITER', ['tpv-orders:comp']), modifiedBy: managerId },
+    data: { venueId, role: 'WAITER', ...listaExacta('WAITER', ['orders:comp']), modifiedBy: managerId },
   })
 })
 
@@ -1708,7 +1708,12 @@ test('clearTable requires effective tables:read and permits own fence read witho
     await prisma.staffVenue.update({ where: { staffId_venueId: { staffId: managerId, venueId } }, data: { permissionSetId: set.id } })
     await expect(resolveHttpOperation(i)).rejects.toMatchObject({ statusCode: 403, code: 'HTTP_OPERATION_ACCESS_DENIED' })
     expect(await stored(i)).toBeNull()
+    // Un conjunto concede exactamente lo marcado (hz:58b9ff48:D2): `tables:manage-all` ya no trae `tables:read` escondido.
     await prisma.permissionSet.update({ where: { id: set.id }, data: { permissions: ['orders:read', 'tables:manage-all'] } })
+    await expect(resolveHttpOperation(i)).rejects.toMatchObject({ statusCode: 403, code: 'HTTP_OPERATION_ACCESS_DENIED' })
+    expect(await stored(i)).toBeNull()
+    // Lo que guarda el editor: la dependencia va marcada junto al permiso.
+    await prisma.permissionSet.update({ where: { id: set.id }, data: { permissions: ['orders:read', 'tables:read', 'tables:manage-all'] } })
     const receipt = terminal(await resolveHttpOperation(i))
     expect(receipt).toMatchObject({
       action: 'clearTable',
@@ -2774,7 +2779,7 @@ describe('Task3 receipt coverage', () => {
     const reward = await prisma.stampReward.create({
       data: { stampCardId: card.id, customerId: customer.id, venueId, rewardType: 'FREE_PRODUCT', rewardLabel: 'Café gratis' },
     })
-    await redeemStampReward(venueId, order.id, reward.id, { staffId: authorId })
+    await redeemStampReward(venueId, order.id, reward.id, { origen: { tipo: 'PANEL' }, staffId: authorId })
     const discount = await prisma.orderDiscount.findFirstOrThrow({ where: { orderId: order.id } })
     expect(Number(discount.amount)).toBe(60)
     expect(discount.reparto).toEqual({

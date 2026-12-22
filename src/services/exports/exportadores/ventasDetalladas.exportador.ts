@@ -1,7 +1,7 @@
 import { BadRequestError } from '@/errors/AppError'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import type { ExportColumnDef } from '@/services/dashboard/export.helpers'
-import { RESPUESTA_RANGO_FUERA_DEL_PLAN, rangoBloqueadoPorPlan } from '@/services/dashboard/salesSummaryPlanRange'
+import { rangoBloqueadoPorPlan, respuestaRangoFueraDelPlan } from '@/services/dashboard/salesSummaryPlanRange'
 import {
   countSalesSummaryDetailRowsHasta,
   fetchSalesSummaryDetailPage,
@@ -98,7 +98,7 @@ export const ventasDetalladas: Exportador<SalesSummaryExportFilters, FilaVentaDe
   // Mismo orden que el GET viejo: primero el recorte del plan Gratis (middleware de la ruta), luego la función PREMIUM.
   async autorizar(ctx, f) {
     if (await rangoBloqueadoPorPlan(ctx.venueId, f.startDate, f.endDate))
-      return { status: 403, body: { ...RESPUESTA_RANGO_FUERA_DEL_PLAN } }
+      return { status: 403, body: await respuestaRangoFueraDelPlan(ctx.venueId) }
     if (!ctx.esSuperadmin && !(await venueHasFeatureAccess(ctx.venueId, 'TRANSACTION_EXPORT'))) return sinFuncion('TRANSACTION_EXPORT')
     await exigirComercioDelNegocio(ctx.venueId, f.merchantAccountId) // el mismo 400 que el GET y el exporte directo
     return null

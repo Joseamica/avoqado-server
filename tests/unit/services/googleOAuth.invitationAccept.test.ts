@@ -55,7 +55,12 @@ const txStaffOrganizationCreate = jest.fn()
 const txStaffVenueCreateMany = jest.fn()
 const txInvitationUpdate = jest.fn()
 const transactionRuns = jest.fn()
-const txQueryRaw = jest.fn().mockResolvedValue([])
+// Dos lecturas con candado: la invitación viva y vigente (hz:77148fd2:D2; vacío = la cancelaron o venció en medio) y, con «a todas», las
+// sucursales de su organización en ese momento: cada intento las vuelve a leer (hz:be88a847:D1).
+const txQueryRaw = jest.fn()
+const leerConCandado = (sql: readonly string[]) =>
+  Promise.resolve(sql.join('?').includes('"Invitation"') ? [{ organizationId: 'org-1' }] : state.orgVenues)
+const txStaffVenueFindFirst = jest.fn().mockResolvedValue(null)
 
 jest.mock('../../../src/utils/prismaClient', () => ({
   __esModule: true,
@@ -70,15 +75,12 @@ jest.mock('../../../src/utils/prismaClient', () => ({
       findFirst: jest.fn(() => Promise.resolve(state.invitation)),
       findMany: jest.fn(() => Promise.resolve(state.pendingInvitations)),
     },
-    venue: {
-      findMany: jest.fn(() => Promise.resolve(state.orgVenues)),
-    },
     $transaction: jest.fn(async (cb: any) => {
       transactionRuns()
       const tx = {
         staff: { create: txStaffCreate },
         staffOrganization: { create: txStaffOrganizationCreate },
-        staffVenue: { createMany: txStaffVenueCreateMany },
+        staffVenue: { createMany: txStaffVenueCreateMany, findFirst: txStaffVenueFindFirst },
         invitation: { updateMany: txInvitationUpdate },
         $queryRaw: txQueryRaw,
       }
@@ -185,6 +187,7 @@ beforeEach(() => {
   txStaffOrganizationCreate.mockResolvedValue({})
   txStaffVenueCreateMany.mockResolvedValue({ count: 1 })
   txInvitationUpdate.mockResolvedValue({ count: 1 })
+  txQueryRaw.mockImplementation(leerConCandado)
 
   state.invitation = buildInvitation()
   state.existingStaff = null
@@ -194,6 +197,43 @@ beforeEach(() => {
 })
 
 describe('loginWithGoogle — invitation acceptance parity with the password path', () => {
+  // hz:4f44541a:D1 (y hz:d37ead4e:D1): una invitación SUPERADMIN vieja de quien ya no es superadmin no da acceso de plataforma,
+  // tampoco al entrar por primera vez con Google (este camino no pasa por acceptInvitation).
+  describe('invitación SUPERADMIN', () => {
+    it('no crea la cuenta si quien invitó ya no es superadmin de verdad', async () => {
+      state.invitation = buildInvitation({ role: StaffRole.SUPERADMIN })
+      txStaffVenueFindFirst.mockResolvedValue(null)
+
+      await expect(loginWithGoogle('id-token', false)).rejects.toMatchObject({
+        statusCode: 403,
+        message: 'Esta invitación ya no es válida. Pide una nueva a quien te invitó.',
+      })
+      expect(txStaffVenueFindFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { staffId: 'inviter-1', role: StaffRole.SUPERADMIN, active: true, staff: { active: true } },
+        }),
+      )
+      expect(txStaffCreate).not.toHaveBeenCalled()
+      expect(txStaffVenueCreateMany).not.toHaveBeenCalled()
+    })
+
+    it('sí la crea si quien invitó sigue siendo superadmin', async () => {
+      state.invitation = buildInvitation({ role: StaffRole.SUPERADMIN })
+      state.staffAfterCreate = buildStaffAfterCreate(['venue-1'], StaffRole.SUPERADMIN)
+      txStaffVenueFindFirst.mockResolvedValue({ id: 'sv-inviter' })
+
+      await loginWithGoogle('id-token', false)
+
+      expect(txStaffVenueCreateMany.mock.calls[0][0].data[0]).toEqual(expect.objectContaining({ role: StaffRole.SUPERADMIN }))
+    })
+
+    it('a una invitación normal no le busca a quien invitó', async () => {
+      await loginWithGoogle('id-token', false)
+
+      expect(txStaffVenueFindFirst).not.toHaveBeenCalled()
+    })
+  })
+
   describe('organization role', () => {
     it('makes an OWNER invitation an OWNER at the organization level', async () => {
       state.invitation = buildInvitation({ role: StaffRole.OWNER })
@@ -211,6 +251,16 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
 
       expect(txStaffOrganizationCreate).toHaveBeenCalledWith(
         expect.objectContaining({ data: expect.objectContaining({ role: OrgRole.MEMBER }) }),
+      )
+    })
+
+    it('hz:f5c19a81:D1: la membresía va a la organización de la fila YA bloqueada (el traslado se llevó la invitación)', async () => {
+      txQueryRaw.mockResolvedValueOnce([{ organizationId: 'org-nueva' }])
+
+      await loginWithGoogle('id-token', false)
+
+      expect(txStaffOrganizationCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ organizationId: 'org-nueva' }) }),
       )
     })
 
@@ -237,6 +287,7 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
       expect(assertCanAddSeatsBulk).toHaveBeenCalledWith(['venue-1', 'venue-2', 'venue-3'], {
         primaryVenueId: 'venue-1',
         excludeInvitationId: 'inv-1',
+        db: lockSeatCap.mock.calls[0][0], // la misma conexión que el candado (hz:fcd47470:D2)
       })
     })
 
@@ -252,6 +303,24 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
       expect(txQueryRaw.mock.invocationCallOrder[0]).toBeLessThan(lockSeatCap.mock.invocationCallOrder[0])
       expect(lockSeatCap.mock.invocationCallOrder[0]).toBeLessThan(assertCanAddSeatsBulk.mock.invocationCallOrder[0])
       expect(assertCanAddSeatsBulk.mock.invocationCallOrder[0]).toBeLessThan(txStaffVenueCreateMany.mock.invocationCallOrder[0])
+    })
+
+    it('hz:be88a847:D1: tras un 40P01 vuelve a leer las sucursales; la que borraron en medio ya no entra', async () => {
+      state.invitation = buildInvitation({ role: StaffRole.OWNER, permissions: { inviteToAllVenues: true } })
+      state.orgVenues = [{ id: 'venue-1' }, { id: 'venue-borrada' }]
+      state.staffAfterCreate = buildStaffAfterCreate(['venue-1'], StaffRole.OWNER)
+      txStaffVenueCreateMany.mockImplementationOnce(async () => {
+        state.orgVenues = [{ id: 'venue-1' }]
+        throw Object.assign(new Error('deadlock detected'), { code: '40P01' })
+      })
+
+      await loginWithGoogle('id-token', false)
+
+      expect(transactionRuns).toHaveBeenCalledTimes(2)
+      expect(txStaffVenueCreateMany.mock.calls.map(([{ data }]) => data.map((r: any) => r.venueId))).toEqual([
+        ['venue-1', 'venue-borrada'],
+        ['venue-1'],
+      ])
     })
 
     it('grants only the invitation venue without the flag (regression)', async () => {
@@ -291,6 +360,17 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
       expect(result.pendingInvitations).toHaveLength(1)
       expect(result.pendingInvitations?.[0].token).toBe('invite-token')
       expect(logAction).not.toHaveBeenCalled()
+    })
+
+    it('🔴 con PIN, si la cancelaron o venció entre leerla y crear la cuenta, no crea cuenta ni membresía (hz:77148fd2:D2)', async () => {
+      state.invitation = buildInvitation({ requirePin: true })
+      txQueryRaw.mockResolvedValueOnce([])
+
+      await expect(loginWithGoogle('id-token', false)).rejects.toMatchObject({ code: 'INVITATION_NOT_PENDING' })
+      expect(txStaffCreate).not.toHaveBeenCalled()
+      expect(txStaffOrganizationCreate).not.toHaveBeenCalled()
+      // La revisión exige vigencia, no sólo PENDING.
+      expect((txQueryRaw.mock.calls[0][0] as string[]).join('?')).toContain('"expiresAt" > NOW()')
     })
 
     it('auto-accepts when no PIN is required (regression)', async () => {

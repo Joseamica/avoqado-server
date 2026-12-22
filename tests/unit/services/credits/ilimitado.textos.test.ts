@@ -7,7 +7,9 @@ import { BadRequestError } from '@/errors/AppError'
 import {
   CREDIT_UNLIMITED_AFTER_EXPIRY,
   CREDIT_UNLIMITED_ONE_SEAT,
+  CREDIT_UNLIMITED_LEAVES_OUT,
   CREDIT_UNLIMITED_TITULAR,
+  errorDejaFuera,
   errorIlimitado,
   errorVenceAntes,
   mensajeVenceAntes,
@@ -62,6 +64,27 @@ describe('D687 · textos del Ilimitado', () => {
       )
       expect(error.message).not.toMatch(/\btu\b/i)
       expect(error.message).not.toMatch(/client/i)
+    })
+  })
+
+  // hz:79185340:D6: reservar antes de lo que cubre el periodo dejaría fuera otra clase; la fecha es el inicio de ese día, en la zona.
+  describe('deja fuera otra clase del periodo', () => {
+    const DESDE = new Date('2027-01-13T06:00:00.000Z') // 13 de enero, 00:00 en la Ciudad de México
+    it('a quien lo compró', () => {
+      const error = errorDejaFuera(DESDE, TZ)
+      expect(error).toBeInstanceOf(BadRequestError)
+      expect(error.statusCode).toBe(400)
+      expect(error.code).toBe(CREDIT_UNLIMITED_LEAVES_OUT)
+      expect(error.message).toBe(
+        'Con lo que ya reservaste, tu Ilimitado cubre clases desde el 13 de enero. Elige otra fecha o cancela tu última reserva.',
+      )
+    })
+    it('al personal, sin posesivo y con el mismo código', () => {
+      const error = errorDejaFuera(DESDE, TZ, 'PERSONAL')
+      expect(error.code).toBe(CREDIT_UNLIMITED_LEAVES_OUT)
+      expect(error.message).toBe(
+        'Con lo ya reservado, este Ilimitado cubre clases desde el 13 de enero. Elige otra fecha o cancela la última reserva.',
+      )
     })
   })
 

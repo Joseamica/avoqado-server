@@ -86,6 +86,13 @@ export function copiaQueCuadra(raw: unknown, aplicadoCents: number): LineasDelTi
   return copia
 }
 
+/**
+ * hz:a029cb6b:D28: la copia que no dice qué se vendió: un solo «Pago parcial», sin descuento. La pantalla de cobro de una mesa la manda
+ * aunque se lleve la cuenta completa; ahí no se guarda, para que se impriman los productos y el nombre de cada descuento.
+ */
+export const copiaSinProductos = (copia: LineasDelTicket): boolean =>
+  copia.lineas.length === 1 && copia.lineas[0].nombre === 'Pago parcial' && copia.descuentoCents === 0
+
 /** La copia guardada en `Payment.processorData` (ya cuadró al escribirse), o null. */
 export function copiaGuardada(processorData: unknown): LineasDelTicket | null {
   const raw = (processorData as { lineasDelTicket?: unknown } | null | undefined)?.lineasDelTicket
@@ -117,13 +124,12 @@ export function productosDeLaCopia(copia: LineasDelTicket): ProductoDelRecibo[] 
  * el total, los del cobro. `ticketTotals` NO se toca (lo leen las apps viejas, que imprimirían «Pago parcial» con el bruto).
  * Sin cargo ni IVA aparte: la copia ya cuadra con lo cobrado sin propina, así que subtotal − descuento + propina = total.
  */
-export function totalesConLaCopia<T extends { subtotal: number; discount?: number; serviceCharge: number; addedTax: number }>(
-  totales: T,
-  snapshot: unknown,
-): T {
+export function totalesConLaCopia<
+  T extends { subtotal: number; discount?: number; discounts?: unknown; deliveryFee?: number; serviceCharge: number; addedTax: number },
+>(totales: T, snapshot: unknown): T {
   const copia = copiaGuardada(snapshot)
   if (!copia) return totales
-  const { discount: _sinDescuento, ...resto } = totales
+  const { discount: _sinDescuento, discounts: _sinNombres, deliveryFee: _sinCargosDeApp, ...resto } = totales
   return {
     ...resto,
     subtotal: copia.subtotalCents / 100,

@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/inventario/recibir-traslado",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "5991d001c657bb12fb7846cecb73e9a658228297",
-  "version": "develop (PR #555 del DASHBOARD, sin publicar; hz:35560d5d:D3)",
+  "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab",
+  "version": "sin publicar; sale con el PR de hz:5e629f81:D4 a develop",
   "pasos": [
     {
       "paso": 1,
@@ -13,43 +13,43 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1503,
+      "linea": 1534,
       "cita": "\"requiresAction\": \"Requieren mi acción\""
     },
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 427,
-      "cita": "<Button onClick={() => setOperation('receive')}><PackageCheck className=\"mr-2 h-4 w-4\" />{t('interVenueTransfers.actions.receive')}</Button>"
+      "linea": 549,
+      "cita": "<Button onClick={() => abrirVentana('receive')}><PackageCheck"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 425,
+      "linea": 547,
       "cita": "{isDestination && (transfer.status === 'IN_TRANSIT' || transfer.status === 'PARTIALLY_RECEIVED') && canReceive && ("
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 159,
-      "cita": ".map(item => ({ itemId: item.id, quantity: receiptAvailable(transfer, item) }))"
+      "linea": 326,
+      "cita": "<Label htmlFor={`${kind}-notes`}>{t('interVenueTransfers.form.notes')}</Label>"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 279,
-      "cita": "<Label htmlFor={`${kind}-notes`}>{t('interVenueTransfers.form.notes')}</Label>"
+      "linea": 176,
+      "cita": "return foto.items.filter(item => receiptAvailable(foto, item) > 0).map(item => alAbrirse(item, receiptAvailable(foto, item)))"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1569,
+      "linea": 1610,
       "cita": "\"confirm\": \"Confirmar\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1628,
+      "linea": 1674,
       "cita": "\"actionSuccess\": \"El traslado se actualizó correctamente.\","
     }
   ],
@@ -62,24 +62,24 @@
     {
       "permiso": "inventory-transfers:receive",
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 426
+      "linea": 548
     },
     {
       "permiso": "inventory:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 1009
+      "linea": 1017
     }
   ],
   "plan": [
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 391
+      "linea": 507
     },
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx",
-      "linea": 123
+      "linea": 124
     }
   ],
   "sinInternet": [],
@@ -87,7 +87,7 @@
     {
       "ruta": "«Si de un insumo no llegó nada, déjalo en 0: no se registra.»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1556
+      "linea": 1587
     },
     {
       "ruta": "Un insumo en 0 no se manda",
@@ -97,47 +97,77 @@
     {
       "ruta": "«Escribe al menos una cantidad mayor que 0.»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1554
-    },
-    {
-      "ruta": "«Otra persona actualizó este traslado mientras capturabas…»",
-      "archivo": "src/locales/es/inventory.json",
-      "linea": 1552
+      "linea": 1585
     },
     {
       "ruta": "«Cerrar diferencia»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1566
+      "linea": 1607
     },
     {
       "ruta": "«Rechazar» sólo en el origen y en «Solicitado»",
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 410
+      "linea": 532
     },
     {
       "ruta": "«Cancelar» sólo en «Solicitado» o «Aprobado»",
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 377
-    },
-    {
-      "ruta": "«No se pudo actualizar el traslado.»",
-      "archivo": "src/locales/es/inventory.json",
-      "linea": 1629
-    },
-    {
-      "ruta": "Cada intento manda una llave nueva",
-      "archivo": "src/services/interVenueTransfer.service.ts",
-      "linea": 138
+      "linea": 479
     },
     {
       "ruta": "«La recepción supera la cantidad pendiente del traslado»",
       "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.domain.ts",
-      "linea": 171
+      "linea": 255
     },
     {
       "ruta": "Sin lo recibido ni lo cerrado, queda en recepción parcial",
       "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.domain.ts",
       "linea": 107
+    },
+    {
+      "ruta": "«No supimos si se guardó. Vuelve a tocar «Confirmar»…»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1676
+    },
+    {
+      "ruta": "La ventana congela su llave y la versión al abrirse; su respuesta sólo toca esa ventana",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 360
+    },
+    {
+      "ruta": "«Este traslado cambió mientras capturabas. Si tú ya habías tocado «Confirmar»…»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1583
+    },
+    {
+      "ruta": "«¿Son otras?»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1680
+    },
+    {
+      "ruta": "«Sí, llegaron otras»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1685
+    },
+    {
+      "ruta": "El servidor pregunta «¿Son otras?» si la misma cantidad del mismo insumo entró hace menos de 10 min",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
+      "linea": 321
+    },
+    {
+      "ruta": "«Este traslado cambió mientras capturabas…»: no se registra nada",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
+      "linea": 1141
+    },
+    {
+      "ruta": "«Esta recepción ya se había registrado con otras cantidades…»",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
+      "linea": 1114
+    },
+    {
+      "ruta": "«Contar en kg»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1599
     }
   ],
   "aparato": {
@@ -146,9 +176,19 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3013 (SERVIDOR feat/cedis-fase-2-surtir, base desechable av-db-25-cedis2); panel en Vite :5191",
+    "fecha": "2026-12-15",
+    "fotos": [
+      "docs/audit/2026-12-15-cedis-fase-2/full-testing/capturas/09-recibir.png",
+      "docs/audit/2026-12-15-cedis-fase-2/full-testing/capturas/10-recibir-en-kg.png",
+      "docs/audit/2026-12-15-cedis-fase-2/full-testing/capturas/11-parcial.png",
+      "docs/audit/2026-12-15-cedis-fase-2/full-testing/capturas/12-respuesta-perdida.png",
+      "docs/audit/2026-12-15-cedis-fase-2/full-testing/capturas/42-cerrado.png",
+      "docs/audit/2026-12-15-cedis-fase-2/full-testing/capturas/47-son-otras.png"
+    ],
+    "filasCreadas": ["TR-20261215-DF15CAFB: recibido en dos entregas, en cajas y en kilos; 1.83 kg cerrados como «No despachado»"]
   },
   "codex": {
     "lote": 18,

@@ -112,7 +112,7 @@
     },
     {
       "kind": "text",
-      "text": "Orden #:                    2077",
+      "text": "Folio:                      2077",
       "align": "left",
       "bold": false,
       "double": false
@@ -147,7 +147,7 @@
     },
     {
       "kind": "text",
-      "text": "Cant Artículo             Precio",
+      "text": "Cant Producto             Precio",
       "align": "left",
       "bold": true,
       "double": false

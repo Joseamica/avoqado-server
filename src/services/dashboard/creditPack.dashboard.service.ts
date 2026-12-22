@@ -14,7 +14,12 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
+import { devueltoPorRenglon } from '@/services/creditPacks/paqueteEnElFolio'
+import type { DecisionDelPaquete } from '@/services/creditPacks/puertaDelPaquete'
 import { omitirPorDemo } from '@/services/demo/candadoDemo'
+import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
+import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { UNLIMITED_LATE_CANCEL_MARK, UNLIMITED_QUANTITY, errorIlimitado, marcaDelRenglon } from '@/services/credits/ilimitado'
 
 /** Lo que pide el panel por renglón (D679): un Ilimitado no trae cantidad; el editor viejo no trae `unlimited`. */
@@ -71,7 +76,16 @@ export async function getCreditPacks(venueId: string) {
           items: {
             include: {
               product: {
-                select: { id: true, name: true, type: true, price: true, imageUrl: true },
+                select: {
+                  id: true,
+                  name: true,
+                  type: true,
+                  price: true,
+                  imageUrl: true,
+                  allowCreditRedemption: true,
+                  active: true,
+                  deletedAt: true,
+                },
               },
             },
           },
@@ -110,6 +124,7 @@ export async function createCreditPack(
     price: number
     currency?: string
     validityDays?: number
+    validityStartsOnFirstClass?: boolean
     maxPerCustomer?: number
     displayOrder?: number
     badgeText?: string | null
@@ -129,7 +144,7 @@ export async function createCreditPack(
   })
 
   if (products.length !== productIds.length) {
-    throw new BadRequestError('Uno o mas productos no existen o no estan activos en este venue')
+    throw new BadRequestError('Uno o mas productos no existen o no estan activos en esta sucursal')
   }
 
   // Check for duplicate product IDs
@@ -181,6 +196,8 @@ export async function createCreditPack(
       price: new Prisma.Decimal(data.price),
       currency: data.currency || 'MXN',
       validityDays: data.validityDays,
+      // hz:79185340:D6: sin días no hay qué contar desde la primera clase; se guarda apagado, sin error.
+      validityStartsOnFirstClass: data.validityStartsOnFirstClass === true && !!data.validityDays,
       maxPerCustomer: data.maxPerCustomer,
       displayOrder: data.displayOrder || 0,
       badgeText: data.badgeText || null,
@@ -221,6 +238,7 @@ export async function updateCreditPack(
     price?: number
     currency?: string
     validityDays?: number | null
+    validityStartsOnFirstClass?: boolean
     maxPerCustomer?: number | null
     displayOrder?: number
     active?: boolean
@@ -269,10 +287,18 @@ export async function updateCreditPack(
     await tx.$queryRaw`SELECT id FROM "CreditPack" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
     const vigente = await tx.creditPack.findUnique({
       where: { id },
-      select: { validityDays: true, items: { select: { id: true, productId: true, quantity: true, unlimited: true } } },
+      select: {
+        validityDays: true,
+        validityStartsOnFirstClass: true,
+        items: { select: { id: true, productId: true, quantity: true, unlimited: true } },
+      },
     })
     const actuales = vigente?.items ?? []
     const vigencia = data.validityDays !== undefined ? data.validityDays : vigente?.validityDays
+    // hz:79185340:D6: el interruptor sólo vale con días. Sin el campo se conserva; un POS viejo que manda `validityDays: null` lo
+    // apaga sin error. Lo ya vendido no se toca: cada compra guardó sus días al venderse.
+    const desdeLaPrimera = !!vigencia && (data.validityStartsOnFirstClass ?? vigente?.validityStartsOnFirstClass ?? false)
+    const tocaElInterruptor = data.validityStartsOnFirstClass !== undefined || data.validityDays !== undefined
     let quedaIlimitado = actuales.some(item => item.unlimited)
 
     // Update items if provided
@@ -284,7 +310,7 @@ export async function updateCreditPack(
       })
 
       if (products.length !== productIds.length) {
-        throw new BadRequestError('Uno o mas productos no existen o no estan activos en este venue')
+        throw new BadRequestError('Uno o mas productos no existen o no estan activos en esta sucursal')
       }
 
       // D679 (W4): un editor viejo (ninguna llave `unlimited`) no puede cambiar los productos de un paquete con un Ilimitado:
@@ -338,6 +364,7 @@ export async function updateCreditPack(
         ...(data.price !== undefined && { price: new Prisma.Decimal(data.price) }),
         ...(data.currency !== undefined && { currency: data.currency }),
         ...(data.validityDays !== undefined && { validityDays: data.validityDays }),
+        ...(tocaElInterruptor && { validityStartsOnFirstClass: desdeLaPrimera }),
         ...(data.maxPerCustomer !== undefined && { maxPerCustomer: data.maxPerCustomer }),
         ...(data.displayOrder !== undefined && { displayOrder: data.displayOrder }),
         ...(data.active !== undefined && { active: data.active }),
@@ -386,7 +413,10 @@ export async function getCustomerPurchases(
     page?: number
     limit?: number
   },
+  /** hz:433063d4:D18: cuánto se devolvió, sólo si quien pregunta puede ver los pagos (`payments:read`). Sin decirlo, no. */
+  opciones: { conImportes?: boolean } = {},
 ) {
+  const conImportes = opciones.conImportes === true
   const page = filters.page || 1
   const limit = filters.limit || 20
   const skip = (page - 1) * limit
@@ -406,14 +436,17 @@ export async function getCustomerPurchases(
         },
         creditPack: { select: { name: true } },
         itemBalances: {
+          // hz:3a184f5b:D6: sin orden, Postgres regresa al final la fila recién redimida y el segundo «Redimir» caía en otra clase.
+          orderBy: { id: 'asc' },
           include: {
             product: {
               select: { id: true, name: true, type: true },
             },
           },
         },
+        orderItem: { select: { id: true, order: { select: { id: true, orderNumber: true, onlineOrder: { select: { id: true } } } } } },
       },
-      orderBy: { purchasedAt: 'desc' },
+      orderBy: [{ purchasedAt: 'desc' }, { id: 'desc' }],
       skip,
       take: limit,
     }),
@@ -423,7 +456,14 @@ export async function getCustomerPurchases(
   // D679 (regla 8): las compras con un Ilimitado traen sus faltas, contadas por RESERVA (una cita de dos servicios es una falta).
   // Sólo se cuentan: no castigan. Dos agregados sobre las compras de ESTA página.
   const conIlimitado = purchases.filter(p => p.itemBalances.some(b => b.unlimited)).map(p => p.id)
-  if (conIlimitado.length === 0) return { purchases, total, page, limit, totalPages: Math.ceil(total / limit) }
+  if (conIlimitado.length === 0)
+    return {
+      purchases: await conOrigenYDevolucion(venueId, purchases, conImportes),
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    }
   const [noLlego, cancelTarde] = await Promise.all([
     prisma.creditTransaction.groupBy({
       by: ['creditPackPurchaseId', 'reservationId'],
@@ -451,7 +491,73 @@ export async function getCustomerPurchases(
     conIlimitado.includes(p.id) ? { ...p, faltas: { noLlego: contar(noLlego, p.id), cancelTarde: contar(cancelTarde, p.id) } } : p,
   )
 
-  return { purchases: conFaltas, total, page, limit, totalPages: Math.ceil(total / limit) }
+  return {
+    purchases: await conOrigenYDevolucion(venueId, conFaltas, conImportes),
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+  }
+}
+
+/**
+ * hz:433063d4:D18: de dónde vino cada compra y, si se devolvió desde el folio, qué se devolvió DE VERDAD. Campos nuevos y opcionales:
+ * `origen` (la compra se pagó en el folio de la tienda: su cuenta es un pedido en línea) y `devolucion` (la compra quedó REFUNDED con la
+ * decisión de la puerta; su `origen` dice con qué botón). Sólo trae renglón la compra que nació de uno de paquete: su entrega
+ * (`fulfillCreditPacksForOrder`) o el retiro de uno retenido (`retirarPaqueteEnTx`); la venta en el mostrador (`sellPackInPerson`) no. El
+ * `refundDecision` guarda datos internos (faltante visto, devoluciones al retirar…) y NUNCA sale crudo: aquí se quita de cada compra. Lo
+ * devuelto es la suma de las devoluciones COMPLETED que nombran el renglón (`devueltoPorRenglon`, la misma del estado de la puerta), así
+ * que cuenta también lo que se devolvió después con «Devolver más». Una consulta por página, nunca una por compra. Sin `conImportes`,
+ * `devueltoCents` no va y no se consulta.
+ */
+type OrigenDeLaCompra = { id: string; order: { id: string; orderNumber: string; onlineOrder: { id: string } | null } } | null
+
+async function conOrigenYDevolucion<
+  P extends { status: CreditPurchaseStatus; refundDecision: Prisma.JsonValue; orderItem: OrigenDeLaCompra },
+>(venueId: string, purchases: P[], conImportes: boolean) {
+  const decisiones = new Map<string, DecisionDelPaquete>()
+  for (const p of purchases)
+    if (p.status === CreditPurchaseStatus.REFUNDED && p.orderItem && p.refundDecision && typeof p.refundDecision === 'object')
+      decisiones.set(p.orderItem.id, p.refundDecision as unknown as DecisionDelPaquete)
+
+  const devuelto = conImportes
+    ? await devueltoPorRenglon(prisma, {
+        venueId,
+        orderIds: [...new Set(purchases.flatMap(p => (p.orderItem && decisiones.has(p.orderItem.id) ? [p.orderItem.order.id] : [])))],
+        lineIds: [...decisiones.keys()],
+      })
+    : null
+  const staffIds = [...new Set([...decisiones.values()].map(d => d.staffId).filter(Boolean))]
+  const personal = staffIds.length
+    ? await prisma.staff.findMany({
+        where: { id: { in: staffIds } },
+        select: { id: true, firstName: true, lastName: true },
+        take: staffIds.length,
+      })
+    : []
+  const nombre = new Map(personal.map(s => [s.id, [s.firstName, s.lastName].filter(Boolean).join(' ')]))
+
+  return purchases.map(p => {
+    const { refundDecision: _decision, orderItem, ...resto } = p
+    const decision = orderItem ? decisiones.get(orderItem.id) : undefined
+    return {
+      ...resto,
+      ...(orderItem?.order.onlineOrder && { origen: { folio: orderItem.order.orderNumber, orderId: orderItem.order.id } }),
+      ...(orderItem &&
+        decision && {
+          devolucion: {
+            estado: 'DEVUELTO' as const,
+            ...(devuelto ? { devueltoCents: devuelto.get(orderItem.id) ?? 0 } : {}),
+            quien: nombre.get(decision.staffId) ?? '',
+            at: decision.at,
+            // Un Ilimitado (cantidad nula) no suma clases.
+            clasesRetiradas: (decision.clasesRetiradas ?? []).reduce((s, c) => s + (c.cantidad ?? 0), 0),
+            // «Devolver paquete», «Retirar el paquete» o «Ya se devolvió por fuera».
+            origen: decision.origen,
+          },
+        }),
+    }
+  })
 }
 
 export async function getTransactionHistory(
@@ -492,7 +598,7 @@ export async function getTransactionHistory(
           select: { staff: { select: { firstName: true, lastName: true } } },
         },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip,
       take: limit,
     }),
@@ -505,6 +611,16 @@ export async function getTransactionHistory(
 // ==========================================
 // MANUAL OPERATIONS
 // ==========================================
+
+/**
+ * hz:433063d4:D18: el estado de la compra AHORA, bajo su candado y siempre después del de su saldo (el orden del canje). Lo leído afuera
+ * pudo envejecer mientras se esperaba el saldo: alguien devolvió el paquete.
+ */
+async function estadoDeLaCompraEnTx(tx: Prisma.TransactionClient, purchaseId: string): Promise<CreditPurchaseStatus | undefined> {
+  const [compra] = await tx.$queryRaw<{ status: CreditPurchaseStatus }[]>`
+    SELECT status FROM "CreditPackPurchase" WHERE id = ${purchaseId} FOR UPDATE`
+  return compra?.status
+}
 
 /**
  * Staff manually redeems an item (for non-reservable products like drinks, shakes)
@@ -539,6 +655,9 @@ export async function redeemItemManually(venueId: string, balanceId: string, sta
       data: { remainingQuantity: { decrement: 1 } },
     })
     if (count === 0) throw new BadRequestError('No hay creditos disponibles para canjear')
+    if ((await estadoDeLaCompraEnTx(tx, balance.creditPackPurchase.id)) !== CreditPurchaseStatus.ACTIVE) {
+      throw new BadRequestError('La compra de creditos ya no esta activa')
+    }
 
     const transaction = await tx.creditTransaction.create({
       data: {
@@ -552,6 +671,8 @@ export async function redeemItemManually(venueId: string, balanceId: string, sta
         createdById: staffId,
       },
     })
+    // hz:79185340:D6: un canje a mano también estrena el paquete (cuenta desde ahora).
+    await recalcularVigencia(tx, [balance.creditPackPurchase.id])
 
     // Check if purchase is now exhausted
     const remaining = await tx.creditItemBalance.findMany({
@@ -589,6 +710,7 @@ export async function adjustItemBalance(venueId: string, balanceId: string, quan
   if (balance.creditPackPurchase.venueId !== venueId) throw new NotFoundError('Balance de credito no encontrado')
   // D679 (N4): un Ilimitado no tiene saldo que ajustar (y nunca se enseña su 99,999).
   if (balance.unlimited) throw errorIlimitado('CREDIT_UNLIMITED_NO_ADJUST')
+  if (balance.creditPackPurchase.status === CreditPurchaseStatus.REFUNDED) throw errorDePaquete('PACK_ALREADY_REFUNDED')
 
   // Don't allow negative remaining
   if (balance.remainingQuantity + quantity < 0) {
@@ -613,6 +735,9 @@ export async function adjustItemBalance(venueId: string, balanceId: string, quan
         data: { remainingQuantity: { increment: quantity } },
       })
     }
+    // Una compra devuelta nunca vuelve a tener clases, aunque se haya devuelto mientras este ajuste esperaba su saldo.
+    const status = await estadoDeLaCompraEnTx(tx, balance.creditPackPurchase.id)
+    if (status === CreditPurchaseStatus.REFUNDED) throw errorDePaquete('PACK_ALREADY_REFUNDED')
 
     const transaction = await tx.creditTransaction.create({
       data: {
@@ -628,7 +753,7 @@ export async function adjustItemBalance(venueId: string, balanceId: string, quan
     })
 
     // Re-evaluate purchase status
-    if (quantity > 0 && balance.creditPackPurchase.status === CreditPurchaseStatus.EXHAUSTED) {
+    if (quantity > 0 && status === CreditPurchaseStatus.EXHAUSTED) {
       await tx.creditPackPurchase.update({
         where: { id: balance.creditPackPurchase.id },
         data: { status: CreditPurchaseStatus.ACTIVE },
@@ -643,21 +768,30 @@ export async function adjustItemBalance(venueId: string, balanceId: string, quan
  * Refund a purchase (marks as REFUNDED, does not issue Stripe refund)
  */
 export async function refundPurchase(venueId: string, purchaseId: string, staffId: string, reason: string) {
-  const purchase = await prisma.creditPackPurchase.findFirst({
-    where: { id: purchaseId, venueId },
-    include: { itemBalances: true },
-  })
+  const leerReembolsable = async (db: Prisma.TransactionClient) => {
+    const purchase = await db.creditPackPurchase.findFirst({
+      where: { id: purchaseId, venueId },
+      include: { itemBalances: true, orderItem: { select: { order: { select: { orderNumber: true } } } } },
+    })
 
-  if (!purchase) throw new NotFoundError('Compra no encontrada')
-  if (purchase.status === CreditPurchaseStatus.REFUNDED) {
-    throw new BadRequestError('Esta compra ya fue reembolsada')
+    if (!purchase) throw new NotFoundError('Compra no encontrada')
+    if (purchase.status === CreditPurchaseStatus.REFUNDED) {
+      throw new BadRequestError('Esta compra ya fue reembolsada')
+    }
+    // hz:433063d4:D18: lo pagado en un folio se devuelve con su dinero, en el folio: aquí quedaría sin clases y con el dinero adentro.
+    if (purchase.orderItem) throw errorDePaquete('PACK_PURCHASE_IN_FOLIO', { folio: purchase.orderItem.order.orderNumber })
+    return purchase
   }
+  const { itemBalances } = await leerReembolsable(prisma)
 
-  // D679 (N5): la bitácora suma sólo los saldos normales; un Ilimitado anulado se cuenta aparte, nunca como 99,999 créditos.
-  const creditsVoided = purchase.itemBalances.filter(b => !b.unlimited).reduce((sum, b) => sum + Math.max(b.remainingQuantity, 0), 0)
-  const ilimitadosAnulados = purchase.itemBalances.filter(b => b.unlimited && b.remainingQuantity > 0).length
-
-  const result = await prisma.$transaction(async tx => {
+  const { result, purchase } = await prisma.$transaction(async tx => {
+    await bloquearSaldosYComprasPorId(
+      tx,
+      itemBalances.map(b => b.id),
+    )
+    // hz:433063d4:D18: se relee ya con los candados: mientras los esperaba, otra persona pudo reembolsarla o una cancelación, regresarle una
+    // clase. Con lo leído antes quedaban dos asientos, o una clase viva en una compra reembolsada.
+    const purchase = await leerReembolsable(tx)
     // Zero out all balances
     for (const balance of purchase.itemBalances) {
       if (balance.remainingQuantity > 0) {
@@ -687,8 +821,11 @@ export async function refundPurchase(venueId: string, purchaseId: string, staffI
       data: { status: CreditPurchaseStatus.REFUNDED },
     })
 
-    return { refunded: true, purchaseId }
+    return { result: { refunded: true, purchaseId }, purchase }
   })
+  // D679 (N5): la bitácora suma sólo los saldos normales; un Ilimitado anulado se cuenta aparte, nunca como 99,999 créditos.
+  const creditsVoided = purchase.itemBalances.filter(b => !b.unlimited).reduce((sum, b) => sum + Math.max(b.remainingQuantity, 0), 0)
+  const ilimitadosAnulados = purchase.itemBalances.filter(b => b.unlimited && b.remainingQuantity > 0).length
 
   // Dual-write: CreditTransaction is a siloed table the owner audit screen can't
   // see — this voids the customer's remaining credits, so it must also land in

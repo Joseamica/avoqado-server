@@ -26,7 +26,7 @@ jest.mock('@/services/fiscal/accountMapping.service', () => ({ getMappings: jest
 jest.mock('@/services/fiscal/cogs.service', () => ({ generateCogsPolicyForVenue: jest.fn() }))
 
 const MOTIVO =
-  'La contabilidad de Avoqado todavía no maneja ventas con IVA distinto de 16 %. Como esta organización ya tuvo productos con otra tasa, las pólizas y el cierre de periodo están pausados. Escríbenos a hola@avoqado.io si lo necesitas.'
+  'La contabilidad de Avoqado todavía no maneja ventas con IVA distinto de 16 %. Como este negocio ya tuvo productos con otra tasa, las pólizas y el cierre de periodo están pausados. Escríbenos a hola@avoqado.io si lo necesitas.'
 const OCUPADA = {
   statusCode: 409,
   code: 'CONTABILIDAD_OCUPADA',

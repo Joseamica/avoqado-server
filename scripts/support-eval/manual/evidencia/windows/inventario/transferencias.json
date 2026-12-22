@@ -1,19 +1,19 @@
 {
   "pagina": "windows/inventario/transferencias",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "fde74fa9d1e6bde7050f0ab7fe9c0fafb2eb510c",
-  "version": "2.25.78-escritorio",
+  "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4",
+  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 79,
+      "linea": 82,
       "cita": "TRANSFERS(\"Transferencias\"),"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransfersView.kt",
-      "linea": 103,
+      "linea": 106,
       "cita": "contentDescription = \"Crear transferencia\","
     },
     {
@@ -32,7 +32,7 @@
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/CreateTransferSheet.kt",
       "linea": 160,
-      "cita": "text = \"+ Agregar artículo\","
+      "cita": "text = \"+ Agregar producto\","
     },
     {
       "paso": 3,
@@ -49,13 +49,13 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt",
-      "linea": 242,
+      "linea": 253,
       "cita": "text = \"Enviar\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt",
-      "linea": 254,
+      "linea": 265,
       "cita": "text = \"Completar\","
     },
     {
@@ -89,14 +89,14 @@
     {
       "afirmacion": "Si aparece «Sin conexión: las transferencias necesitan internet.»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 163
+      "linea": 176
     }
   ],
   "rutas": [
     {
       "ruta": "Si aparece «No supimos si se guardó: revisa la lista antes de repetirlo.»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 164
+      "linea": 177
     }
   ],
   "aparato": {

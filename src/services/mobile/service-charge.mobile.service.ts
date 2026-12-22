@@ -249,7 +249,7 @@ export async function aplicarCargoConRecibo(p: {
 }
 
 /** La misma regla que `checkTableOwnership`, leída con la transacción que ya tiene la cuenta apartada. */
-async function rechazarSiLaMesaEsDeOtro(tx: Prisma.TransactionClient, venueId: string, orderId: string, staffId: string) {
+export async function rechazarSiLaMesaEsDeOtro(tx: Prisma.TransactionClient, venueId: string, orderId: string, staffId: string) {
   const o = await tx.order.findFirst({
     where: { id: orderId, venueId },
     select: { tableId: true, servedById: true, servedBy: { select: { firstName: true, lastName: true } } },

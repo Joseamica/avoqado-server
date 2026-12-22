@@ -67,9 +67,38 @@ export const operationKeyOnOrderSchema = z.object({
   query: z.any().optional(),
 })
 
+/**
+ * Permisos 4e-2 (hz:1c2e2347:D7): «Regresar el saldo y cancelar» con el PIN del gerente. `autorizacion` va atada a la cuenta y a
+ * `hastaCentavos` (lo más que el gerente autorizó regresar). `null` = no lo mandó (Kotlin manda los nulos explícitos).
+ */
+export const operationKeyOnOrderConPinSchema = z.object({
+  params: ordenParams,
+  body: z
+    .object(
+      {
+        operationKey,
+        autorizacion: z
+          .string({ invalid_type_error: 'Autorización inválida' })
+          .uuid('Autorización inválida')
+          .nullish()
+          .transform(v => v ?? undefined),
+        hastaCentavos: z
+          .number({ invalid_type_error: 'El tope autorizado debe ser un número de centavos' })
+          .int('El tope autorizado debe ser un número entero de centavos')
+          .positive('El tope autorizado debe ser mayor a cero')
+          .max(9_999_999_999, 'El tope autorizado es demasiado grande')
+          .nullish()
+          .transform(v => v ?? undefined),
+      },
+      { required_error: 'Falta la llave de la operación' },
+    )
+    .refine(b => !b.autorizacion || b.hastaCentavos !== undefined, { message: 'Falta el tope autorizado', path: ['hastaCentavos'] }),
+  query: z.any().optional(),
+})
+
 /** F6 (auditoría r1 B-5): un timeout de la terminal NO prueba que el dinero no salió. Liberar exige que el gerente lo comprobó. */
 export const MENSAJE_CONFIRMAR_NO_DEVUELTO =
-  'Para liberar confirma que comprobaste que la devolución NO se hizo. Si no lo sabes, la tarjeta se queda bloqueada.'
+  'Para liberar confirma que comprobaste que el reembolso NO se hizo. Si no lo sabes, la tarjeta se queda bloqueada.'
 
 /** Liberar la cancelación de una venta (POS y dashboard): `{ operationKey, confirmacionNoDevuelto: true }`. */
 export const liberarCancelacionSchema = z.object({

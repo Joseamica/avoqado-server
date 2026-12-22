@@ -116,3 +116,85 @@ it('una herramienta de escritura SIN confirmación propia sigue con la del catá
   ).toMatchObject({ ok: true })
   expect(ejecutadas).toHaveLength(1)
 })
+
+/**
+ * hz:02084675:D1 · Tres herramientas traen su PROPIA confirmación con un campo `confirmationToken` + `confirm`. El catálogo les ponía la
+ * suya encima (cambiaba el token en la vista previa y se lo quitaba al confirmar): pedían confirmar otra vez y nunca se ejecutaban.
+ * Ahora el catálogo no envuelve a una herramienta que ya declara su `confirmationToken`.
+ */
+it.each(['online_order_card_refund', 'online_saved_order_cancel', 'supplier_invoice_inventory'])(
+  '%s con confirmación propia: el catálogo no le cambia ni le quita su token, y confirmar la ejecuta UNA vez',
+  async name => {
+    const ejecutadas: unknown[] = []
+    await connect(s =>
+      s.tool(
+        name,
+        'prueba',
+        { venueId: z.string(), confirm: z.boolean().optional(), confirmationToken: z.string().optional() },
+        async a => {
+          const ok = a.confirm === true && a.confirmationToken === 'propio-123'
+          if (ok) ejecutadas.push(a)
+          const body = ok ? { ok: true } : { ok: false, requiresConfirmation: true, confirmationToken: 'propio-123' }
+          return { content: [{ type: 'text', text: JSON.stringify(body) }] }
+        },
+      ),
+    )
+    const preview = await call(name, { venueId: V1 })
+    expect(preview.confirmationToken).toBe('propio-123')
+    expect(ejecutadas).toHaveLength(0)
+    expect(await call(name, { venueId: V1, confirm: true, confirmationToken: preview.confirmationToken })).toMatchObject({ ok: true })
+    expect(ejecutadas).toHaveLength(1)
+  },
+)
+
+const mockInboxOrder = jest.fn()
+const mockRefund = jest.fn()
+jest.mock('@/services/online-ordering/inbox.service', () => ({
+  getInboxOrder: (...a: unknown[]) => mockInboxOrder(...a),
+  listInbox: jest.fn(),
+}))
+jest.mock('@/services/online-ordering/card/refund.service', () => ({
+  listCardRefunds: async () => [],
+  porDevolverDeUnPedido: async () => new (jest.requireActual('@prisma/client').Prisma.Decimal)(300),
+  refundCardOnlineOrder: (...a: unknown[]) => mockRefund(...a),
+  resolveReversedCardRefund: jest.fn(),
+  revisarStripeAntesDeOtroMedio: jest.fn(),
+}))
+
+it('«Devolver a la tarjeta» (dinero) por el catálogo real: vista previa → confirmar devuelve UNA vez; con otro monto, nada', async () => {
+  const { registerOnlineOrderingTools } = await import('@/mcp/tools/onlineOrdering')
+  await connect(s => registerOnlineOrderingTools(s, scope))
+  mockInboxOrder.mockResolvedValue({
+    orderNumber: 'W-12',
+    customerName: 'Ana',
+    paymentMode: 'CARD_ONLINE',
+    requiresAcceptance: true,
+    status: 'ACCEPTED',
+    card: { status: 'CAPTURED', capturedAmount: 300 },
+  })
+  mockRefund.mockResolvedValue({ cardRefundId: 'r1', status: 'SUCCEEDED', replay: false })
+  const datos = { venueId: V1, orderId: 'corder000000000000000001', amount: 120.5, reason: 'OTHER' }
+
+  const preview = await call('online_order_card_refund', datos)
+  expect(preview).toMatchObject({ requiresConfirmation: true, preview: expect.objectContaining({ devolver: 120.5 }) })
+  expect(mockRefund).not.toHaveBeenCalled()
+
+  const confirmar = { ...datos, confirm: true, confirmationToken: preview.confirmationToken, expectedLatestRefundId: null }
+  expect(await call('online_order_card_refund', { ...confirmar, amount: 200 })).toMatchObject({ ok: false })
+  expect(mockRefund).not.toHaveBeenCalled()
+
+  expect(await call('online_order_card_refund', confirmar)).toMatchObject({ ok: true, status: 'SUCCEEDED' })
+  expect(mockRefund).toHaveBeenCalledTimes(1)
+  expect(mockRefund.mock.calls[0][0]).toMatchObject({ venueId: V1, destino: 'CARD', idempotencyKey: expect.stringMatching(/^mcp_/) })
+
+  // Repetir la MISMA confirmación lleva la MISMA llave: el servicio la reconoce y no devuelve dos veces. La bitácora del MCP se
+  // escribe también en el replay (Codex r2 #1: si el primer intento murió antes de escribirla, es la única).
+  const { auditMcpWrite } = jest.requireMock('@/mcp/audit')
+  mockRefund.mockResolvedValueOnce({ cardRefundId: 'r1', status: 'SUCCEEDED', replay: true })
+  await call('online_order_card_refund', confirmar)
+  expect(mockRefund.mock.calls[1][0].idempotencyKey).toBe(mockRefund.mock.calls[0][0].idempotencyKey)
+  expect(auditMcpWrite).toHaveBeenLastCalledWith(
+    expect.anything(),
+    expect.objectContaining({ data: expect.objectContaining({ replay: true }) }),
+  )
+})

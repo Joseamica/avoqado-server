@@ -16,6 +16,7 @@ import { DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { normalizeBookedProductIds, reservationBookedProductIds } from '../../services/reservation/resolveAppointmentWindow'
 import { previewUndoNoShow, resolveNoShowCorrection, undoNoShow } from '../../services/reservation/undoNoShow.service'
 import { afterNoShowCorrection } from '../../services/reservation/noShowNotices.service'
+import { noEsElReciboFinal } from '../../middlewares/simCustodyIdempotency.middleware'
 
 // ==========================================
 // RESERVATION DASHBOARD CONTROLLER
@@ -24,7 +25,7 @@ import { afterNoShowCorrection } from '../../services/reservation/noShowNotices.
 function resolveVenueId(req: Request): string {
   const venueId = req.params.venueId
   if (!venueId) {
-    throw new BadRequestError('Venue ID requerido en la ruta')
+    throw new BadRequestError('Falta el ID de la sucursal en la ruta')
   }
   return venueId
 }
@@ -339,6 +340,9 @@ export async function checkInReservation(req: Request, res: Response, next: Next
       source: deriveCheckInSource(req.headers['x-device-platform']),
       now: new Date(),
     })
+    // Codex c2 #4 (hz:fa9494ad:D14): la llegada entró pero su cuenta no se abrió: el reintento con la misma llave debe volver a
+    // intentarla, no repetir esta respuesta.
+    if (result.orderError) noEsElReciboFinal(res)
     res.json(result)
   } catch (error) {
     next(error)

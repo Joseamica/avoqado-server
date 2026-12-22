@@ -38,7 +38,7 @@ export const SignupSchema = z.object({
  */
 export const StartOnboardingSchema = z.object({
   params: z.object({
-    organizationId: z.string().cuid('El ID de la organización no es válido'),
+    organizationId: z.string().cuid('El ID del negocio no es válido'),
   }),
 })
 
@@ -47,7 +47,7 @@ export const StartOnboardingSchema = z.object({
  */
 export const GetOnboardingProgressSchema = z.object({
   params: z.object({
-    organizationId: z.string().cuid('El ID de la organización no es válido'),
+    organizationId: z.string().cuid('El ID del negocio no es válido'),
   }),
 })
 
@@ -56,7 +56,7 @@ export const GetOnboardingProgressSchema = z.object({
  */
 export const UpdateStep1Schema = z.object({
   params: z.object({
-    organizationId: z.string().cuid('El ID de la organización no es válido'),
+    organizationId: z.string().cuid('El ID del negocio no es válido'),
   }),
   body: z.object({
     email: z.string().email('El correo no es válido'),
@@ -71,7 +71,7 @@ export const UpdateStep1Schema = z.object({
  */
 export const UpdateStep2Schema = z.object({
   params: z.object({
-    organizationId: z.string().cuid('El ID de la organización no es válido'),
+    organizationId: z.string().cuid('El ID del negocio no es válido'),
   }),
   body: z.object({
     onboardingType: z.nativeEnum(OnboardingType, {
@@ -85,7 +85,7 @@ export const UpdateStep2Schema = z.object({
  */
 export const UpdateStep3Schema = z.object({
   params: z.object({
-    organizationId: z.string().cuid('El ID de la organización no es válido'),
+    organizationId: z.string().cuid('El ID del negocio no es válido'),
   }),
   body: z.object({
     name: z.string().min(1, 'El nombre del negocio es obligatorio').max(100, 'El nombre del negocio admite hasta 100 caracteres'),
@@ -112,7 +112,7 @@ export const UpdateStep3Schema = z.object({
  */
 export const UpdateStep4Schema = z.object({
   params: z.object({
-    organizationId: z.string().cuid('El ID de la organización no es válido'),
+    organizationId: z.string().cuid('El ID del negocio no es válido'),
   }),
   body: z.object({
     method: z.enum(['manual', 'csv'], {
@@ -148,7 +148,7 @@ export const UpdateStep4Schema = z.object({
  */
 export const UpdateStep5Schema = z.object({
   params: z.object({
-    organizationId: z.string().cuid('El ID de la organización no es válido'),
+    organizationId: z.string().cuid('El ID del negocio no es válido'),
   }),
   body: z.object({
     teamInvites: z
@@ -157,7 +157,10 @@ export const UpdateStep5Schema = z.object({
           email: z.string().email('El correo no es válido'),
           firstName: z.string().min(1, 'El nombre es obligatorio'),
           lastName: z.string().min(1, 'El apellido es obligatorio'),
-          role: z.string().min(1, 'El rol es obligatorio'),
+          role: z
+            .string()
+            .min(1, 'El rol es obligatorio')
+            .refine(r => r !== 'SUPERADMIN', 'No puedes invitar a alguien como superadministrador'),
         }),
       )
       .optional()
@@ -170,7 +173,7 @@ export const UpdateStep5Schema = z.object({
  */
 export const UpdateStep6Schema = z.object({
   params: z.object({
-    organizationId: z.string().cuid('El ID de la organización no es válido'),
+    organizationId: z.string().cuid('El ID del negocio no es válido'),
   }),
   body: z.object({
     selectedFeatures: z.array(z.string()).default([]),
@@ -182,7 +185,7 @@ export const UpdateStep6Schema = z.object({
  */
 export const UpdateStep7Schema = z.object({
   params: z.object({
-    organizationId: z.string().cuid('El ID de la organización no es válido'),
+    organizationId: z.string().cuid('El ID del negocio no es válido'),
   }),
   body: z.object({
     entityType: z.enum(['PERSONA_FISICA', 'PERSONA_MORAL'], {
@@ -204,7 +207,7 @@ export const UpdateStep7Schema = z.object({
  */
 export const UpdateStep8Schema = z.object({
   params: z.object({
-    organizationId: z.string().cuid('El ID de la organización no es válido'),
+    organizationId: z.string().cuid('El ID del negocio no es válido'),
   }),
   body: z.object({
     clabe: z
@@ -228,7 +231,7 @@ export const UpdateStep8Schema = z.object({
  */
 export const CompleteOnboardingSchema = z.object({
   params: z.object({
-    organizationId: z.string().cuid('El ID de la organización no es válido'),
+    organizationId: z.string().cuid('El ID del negocio no es válido'),
   }),
 })
 
@@ -247,7 +250,7 @@ export const GetMenuTemplateSchema = z.object({
 
 export const V2StepParamsSchema = z.object({
   params: z.object({
-    organizationId: z.string().cuid('ID de organización inválido'),
+    organizationId: z.string().cuid('ID de negocio inválido'),
     // Steps 8 (payment providers), 9 (buy TPV) and 10 (plan) are optional/env-gated
     // wizard steps. They must be inside the regex so the wizard can save their
     // skip / connected / plan-selected state. Bumping this cap is required whenever
@@ -262,7 +265,7 @@ export const V2StepParamsSchema = z.object({
 
 export const V2AcceptTermsSchema = z.object({
   params: z.object({
-    organizationId: z.string().cuid('ID de organización inválido'),
+    organizationId: z.string().cuid('ID de negocio inválido'),
   }),
   body: z.object({
     termsAccepted: z.boolean().refine(val => val === true, { message: 'Debes aceptar los términos de servicio' }),
@@ -273,7 +276,7 @@ export const V2AcceptTermsSchema = z.object({
 
 export const V2CompleteSchema = z.object({
   params: z.object({
-    organizationId: z.string().cuid('ID de organización inválido'),
+    organizationId: z.string().cuid('ID de negocio inválido'),
   }),
   body: z.object({
     // Locale captured from the wizard's active i18n language, used for the plan

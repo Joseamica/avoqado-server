@@ -32,6 +32,7 @@ import logger from '../../config/logger'
 import { env } from '../../config/env'
 import { timbreEnDuda } from '../../services/fiscal/timbreEnDuda'
 import { motivoAutofacturaEnGlobal } from '../../services/fiscal/cfdiExtraccion.service'
+import { formaDeLaApp } from '../../services/fiscal/formaDePagoComprobada.service'
 
 /** Public base URL of THIS API — used to build the zip download link we send over
  *  WhatsApp. Prod: api.avoqado.io; dev: set BASE_URL to the tunnel (ngrok) URL. */
@@ -199,7 +200,8 @@ export async function autofacturaController(req: Request<{ accessKey: string }>,
       } catch {
         internos = reasons
       }
-      const fiscal = reasons.filter(r => internos.includes(r) || /no coincide con lo cobrado/i.test(r))
+      // El descuadre se reconoce por el principio de su texto: un motivo de concepto lleva el nombre del producto (hz:0f68e878:D2).
+      const fiscal = reasons.filter(r => internos.includes(r) || /^El total de la factura\b.* no coincide con lo cobrado/i.test(r))
       if (fiscal.length > 0) {
         logger.info('[cfdi.public] autofactura rechazada por bloqueo fiscal', {
           orderId: order.id,
@@ -416,11 +418,16 @@ export async function getAutofacturaStatusController(req: Request<{ accessKey: s
       logger.info('[cfdi.public] autofactura no disponible por bloqueo fiscal', { orderId: order.id, venueId: order.venueId, motivos })
     }
 
+    // hz:9509ef76:D2 (campo nuevo y opcional): pagado en una app que no dice si fue crédito o débito. El portal le explica al cliente con qué
+    // forma sale su factura y que, si pagó con tarjeta, el negocio la puede cambiar con su comprobante.
+    const pagadoEnApp = await formaDeLaApp(order.venueId, order.id).catch(() => null)
+
     res.status(200).json({
       cfdi: cfdi ? cfdiPublico : null,
       autofacturaAvailable,
       ...(autofacturaUnavailable && { autofacturaUnavailable }),
       ...(cancelacionEnTramite && { cancelacionEnTramite: true }),
+      ...(pagadoEnApp && { pagadoEnApp }),
     })
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err)

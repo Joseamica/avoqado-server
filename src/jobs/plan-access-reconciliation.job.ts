@@ -5,7 +5,7 @@ import { scheduleJob } from '../observability/jobContext'
 import { logAction } from '../services/dashboard/activity-log.service'
 import { PAID_PLAN_TIER_CODES } from '../services/access/basePlan.service'
 import { handleSubscriptionUpdated } from '../services/stripe.webhook.service'
-import { stripe } from '../services/stripe.service'
+import { stripe, suspenderPorGraciaVencida } from '../services/stripe.service'
 import prisma from '../utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
@@ -30,6 +30,9 @@ import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
  * apagados, la prueba vencida cuyo cobro Stripe ya hizo (el aviso de la renovación se perdió: D4) y la suspendida que ya
  * pagó (sus avisos de recuperación se perdieron, codex r1 #4).
  *
+ * 🔴 21-dic-2026 (founder: «que no puedan bypass el pago»): si la gracia de un cobro fallido venció y Stripe sigue sin cobrarlo, la
+ * suspende y le avisa. Antes eso sólo lo hacía el 4.º intento de Stripe, que cae a las ~3 semanas.
+ *
  * Lo que NO hace, a propósito:
  * - **No perdona una suspensión**: la levanta sólo un Stripe `active` (el pago), nunca un `trialing` — lo exige
  *   `handleSubscriptionUpdated`. El barrido observa el pago; no decide por su cuenta.
@@ -46,6 +49,7 @@ type CronHandle = Pick<CronJob, 'start' | 'stop'>
 export interface ResultadoReconciliacion {
   revisados: number
   recuperados: number
+  suspendidos: number
   fallidos: number
 }
 
@@ -53,11 +57,14 @@ interface Dependencias {
   cron?: CronHandle
   /** Inyectable para poder probar el barrido sin arrastrar el manejador completo. `true` = quedó concedido. */
   conceder?: (subscription: Stripe.Subscription) => Promise<boolean>
+  /** Igual, para la gracia vencida. `true` = quedó suspendida. */
+  suspender?: (venueFeatureId: string) => Promise<boolean>
 }
 
 export class PlanAccessReconciliationJob {
   private readonly cron: CronHandle
   private readonly conceder: (subscription: Stripe.Subscription) => Promise<boolean>
+  private readonly suspender: (venueFeatureId: string) => Promise<boolean>
   private corriendo = false
   /**
    * 🔴 Cursor ROTATIVO. `VenueFeature` no tiene columna de fecha con la que acotar, así que sin
@@ -69,6 +76,7 @@ export class PlanAccessReconciliationJob {
 
   constructor(deps: Dependencias = {}) {
     this.conceder = deps.conceder ?? (subscription => handleSubscriptionUpdated(subscription))
+    this.suspender = deps.suspender ?? suspenderPorGraciaVencida
     this.cron =
       deps.cron ??
       scheduleJob(
@@ -94,7 +102,7 @@ export class PlanAccessReconciliationJob {
   }
 
   async runNow(): Promise<ResultadoReconciliacion> {
-    if (this.corriendo) return { revisados: 0, recuperados: 0, fallidos: 0 }
+    if (this.corriendo) return { revisados: 0, recuperados: 0, suspendidos: 0, fallidos: 0 }
     this.corriendo = true
     try {
       const ahora = new Date()
@@ -117,7 +125,15 @@ export class PlanAccessReconciliationJob {
                 },
               ],
             },
-            select: { id: true, venueId: true, stripeSubscriptionId: true, feature: { select: { code: true } } },
+            select: {
+              id: true,
+              venueId: true,
+              active: true,
+              gracePeriodEndsAt: true,
+              suspendedAt: true,
+              stripeSubscriptionId: true,
+              feature: { select: { code: true } },
+            },
             orderBy: { id: 'asc' },
             take: LOTE,
             ...(this.cursor ? { cursor: { id: this.cursor }, skip: 1 } : {}),
@@ -129,12 +145,18 @@ export class PlanAccessReconciliationJob {
       this.cursor = candidatos.length > 0 ? candidatos[candidatos.length - 1].id : null
 
       let recuperados = 0
+      let suspendidos = 0
       let fallidos = 0
 
       for (const candidato of candidatos) {
         try {
           const subscription = await stripe.subscriptions.retrieve(candidato.stripeSubscriptionId as string)
-          if (subscription.status !== 'active' && subscription.status !== 'trialing') continue
+          if (subscription.status !== 'active' && subscription.status !== 'trialing') {
+            // `suspenderPorGraciaVencida` vuelve a leer la fila y a Stripe antes de escribir.
+            const vencioLaGracia = candidato.active && !candidato.suspendedAt && candidato.gracePeriodEndsAt
+            if (vencioLaGracia && (await this.suspender(candidato.id))) suspendidos += 1
+            continue
+          }
 
           // 🔴 V5-A paso 6: el manejador puede NO conceder —la suscripción ya vende otro plan y la entrega decidió
           // retirar esta fila, o quedó en conflicto—. Sólo una concesión real es una recuperación: contarla y
@@ -174,10 +196,10 @@ export class PlanAccessReconciliationJob {
         }
       }
 
-      if (recuperados > 0 || fallidos > 0) {
-        logger.info('Plan access reconciliation done', { revisados: candidatos.length, recuperados, fallidos })
+      if (recuperados > 0 || suspendidos > 0 || fallidos > 0) {
+        logger.info('Plan access reconciliation done', { revisados: candidatos.length, recuperados, suspendidos, fallidos })
       }
-      return { revisados: candidatos.length, recuperados, fallidos }
+      return { revisados: candidatos.length, recuperados, suspendidos, fallidos }
     } finally {
       this.corriendo = false
     }

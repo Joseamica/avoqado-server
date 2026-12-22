@@ -26,6 +26,7 @@ import {
   AssignModifierGroupToProductDto,
 } from '../../schemas/dashboard/menu.schema'
 import AppError, { NotFoundError, BadRequestError } from '../../errors/AppError'
+import { fitsRecipeCostColumnV1 } from './recipe-cost-calculator'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { generateSlug } from '../../utils/slugify'
 import { MENSAJE_PADRE_FUERA_DEL_NEGOCIO, padreEsDelNegocio } from '../menus/padreDeCategoria'
@@ -149,7 +150,7 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
   })
 
   if ((existingCategory && !existingCategory.deletedAt) || (await hayVisibleConEseNombre(venueId, data.name))) {
-    throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en este establecimiento.`)
+    throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en esta sucursal.`)
   }
   // El nombre de una ELIMINADA (encargo bc1dcc) sí se puede usar: el dueño ya no la ve. Se REUSA esa misma fila, como cuando hoy
   // se vuelve a prender una apagada. Así nunca hay dos «EVENTO»: sus productos borrados, si regresan, caen en la que el dueño ve,
@@ -157,7 +158,7 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
   // Sólo con el MISMO nombre (sin mayúsculas ni espacios): «21» no reusa a «2+1» aunque compartan slug; eso se rechaza como hoy.
   const mismoNombreQue = (c: { name: string }) => c.name.trim().toLowerCase() === data.name.trim().toLowerCase()
   if (existingCategory?.deletedAt && !mismoNombreQue(existingCategory)) {
-    throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en este establecimiento.`)
+    throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en esta sucursal.`)
   }
   const reusar = existingCategory?.deletedAt ? existingCategory : await eliminadaConEseNombre(venueId, data.name)
 
@@ -281,7 +282,7 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
         .catch(e => {
           // Una importación o un producto que regresó la volvió a mostrar en medio: ya existe, como cualquier otra con ese nombre.
           if ((e as any)?.code === 'P2025') {
-            throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en este establecimiento.`)
+            throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en esta sucursal.`)
           }
           throw e
         })
@@ -422,7 +423,7 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
       where: { venueId_slug: { venueId, slug: newSlugFromName } }, // Use the string variable here
     })
     if (existingCategoryWithNewSlug && existingCategoryWithNewSlug.id !== categoryId) {
-      throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en este establecimiento.`) // mismo aviso que el alta (hz:5fad4f26:D2)
+      throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en esta sucursal.`) // mismo aviso que el alta (hz:5fad4f26:D2)
     }
   } else if (data.name) {
     updateData.name = data.name // Name provided but same as before, no slug change needed
@@ -1555,11 +1556,14 @@ async function findLinkableProductForModifier(
   if (LIGA_DE_EXTRA_PLAN && !(await venueHasFeatureAccess(venueId, LIGA_DE_EXTRA_PLAN.feature))) {
     // A8: con una vigente v2, el plan que la trae; con la v1, «Pro» literal (el código de abajo no cambia).
     // `null` (Codex código r1 #10): con una v2 ningún plan en venta la trae; no se recomienda un plan retirado.
-    const plan = await nombreDelPlanParaTexto(LIGA_DE_EXTRA_PLAN.feature, LIGA_DE_EXTRA_PLAN.plan)
+    // Ola r5 (E, coherencia r3 #4): el plan que la compra le vendería a ESTE negocio; nunca «Sube a» su mismo plan si su versión no la trae.
+    const plan = await nombreDelPlanParaTexto(LIGA_DE_EXTRA_PLAN.feature, LIGA_DE_EXTRA_PLAN.plan, venueId)
     throw new AppError(
       plan === null
-        ? 'Ligar un extra a un platillo del menú ya no se incluye en los planes.'
-        : `Ligar un extra a un platillo del menú es parte del plan ${plan}. Sube a ${plan} para usarlo.`,
+        ? 'Ligar un extra a un producto del menú ya no se incluye en los planes.'
+        : plan === 'ESCRIBENOS'
+          ? 'Ligar un extra a un producto del menú no está en tu plan. Escríbenos para agregarlo.'
+          : `Ligar un extra a un producto del menú es parte del plan ${plan}. Sube a ${plan} para usarlo.`,
       403,
       true,
       'MODIFIER_LINK_REQUIRES_PREMIUM', // código fijo aunque cambie el plan: los clientes ya lo leen
@@ -1578,11 +1582,11 @@ async function findLinkableProductForModifier(
     },
   })
   if (!product) {
-    throw new NotFoundError('Ese platillo no existe en este negocio.', 'MODIFIER_LINK_PRODUCT_NOT_FOUND')
+    throw new NotFoundError('Ese producto no existe en este negocio.', 'MODIFIER_LINK_PRODUCT_NOT_FOUND')
   }
   if (product.soldByWeight) {
     throw new BadRequestError(
-      `«${product.name}» se vende por kilo: un extra no puede descontarlo. Elige un platillo que se venda por pieza.`,
+      `«${product.name}» se vende por kilo: un extra no puede descontarlo. Elige un producto que se venda por pieza.`,
       'MODIFIER_LINK_SOLD_BY_WEIGHT',
     )
   }
@@ -1596,11 +1600,13 @@ async function findLinkableProductForModifier(
     )
   }
   if (method && !(await venueHasFeatureAccess(venueId, LIGA_QUE_DESCUENTA_PLAN.feature))) {
-    const plan = await nombreDelPlanParaTexto(LIGA_QUE_DESCUENTA_PLAN.feature, LIGA_QUE_DESCUENTA_PLAN.plan)
+    const plan = await nombreDelPlanParaTexto(LIGA_QUE_DESCUENTA_PLAN.feature, LIGA_QUE_DESCUENTA_PLAN.plan, venueId)
     throw new AppError(
       plan === null
-        ? `«${product.name}» lleva inventario: que un extra lo descuente ya no se incluye en los planes. Liga un platillo sin inventario (sólo cuenta en el reporte).`
-        : `«${product.name}» lleva inventario: que un extra lo descuente es del plan ${plan}. Liga un platillo sin inventario (sólo cuenta en el reporte) o sube a ${plan}.`,
+        ? `«${product.name}» lleva inventario: que un extra lo descuente ya no se incluye en los planes. Liga un producto sin inventario (sólo cuenta en el reporte).`
+        : plan === 'ESCRIBENOS'
+          ? `«${product.name}» lleva inventario: que un extra lo descuente no está en tu plan. Liga un producto sin inventario (sólo cuenta en el reporte) o escríbenos para agregarlo.`
+          : `«${product.name}» lleva inventario: que un extra lo descuente es del plan ${plan}. Liga un producto sin inventario (sólo cuenta en el reporte) o sube a ${plan}.`,
       403,
       true,
       'MODIFIER_LINK_DEDUCT_REQUIRES_PREMIUM',
@@ -1673,7 +1679,7 @@ export async function searchLinkableProducts(venueId: string, query: { search?: 
 
 const linkAndRawMaterialError = () =>
   new BadRequestError(
-    'Un extra descuenta un insumo o un platillo del menú, no los dos. Quita uno antes de poner el otro.',
+    'Un extra descuenta un insumo o un producto del menú, no los dos. Quita uno antes de poner el otro.',
     'MODIFIER_LINK_AND_RAW_MATERIAL',
   )
 
@@ -1682,6 +1688,20 @@ function modifierCost(
   quantityPerUnit: Prisma.Decimal | number | null | undefined,
 ): Prisma.Decimal | null {
   return rawMaterial && quantityPerUnit ? rawMaterial.avgCostPerUnit.mul(quantityPerUnit) : null
+}
+
+/**
+ * `Modifier.cost` es Decimal(10,4): una cantidad que sí cabe por un insumo caro (o un platillo ligado de $1,000,000) no cabía y la base
+ * contestaba un 500 (hz:090f52b0:D2). Se revisa lo que de verdad se va a GUARDAR, justo antes de escribir (Codex D2 r2 #4).
+ */
+function assertCostoDelExtraCabe(cost: Prisma.ModifierUpdateInput['cost']): void {
+  // Aquí sólo se le asigna un Decimal o null; las formas `{ set }` de Prisma no las escribe este archivo.
+  const guardable = Prisma.Decimal.isDecimal(cost) || typeof cost === 'number' || typeof cost === 'string'
+  if (!guardable || fitsRecipeCostColumnV1(cost)) return
+  throw new BadRequestError(
+    'El costo del extra (cantidad × costo del insumo, o el del producto ligado) no cabe: el máximo es $999,999.99. Revisa la cantidad o la unidad.',
+    'MODIFIER_COST_TOO_LARGE',
+  )
 }
 
 export async function createModifier(venueId: string, modifierGroupId: string, data: CreateModifierDto): Promise<Modifier> {
@@ -1693,6 +1713,7 @@ export async function createModifier(venueId: string, modifierGroupId: string, d
   if (data.rawMaterialId && data.linkedProductId) throw linkAndRawMaterialError()
   const rawMaterial = data.rawMaterialId ? await findVenueRawMaterialForModifier(venueId, data.rawMaterialId) : null
   const linkedProduct = data.linkedProductId ? await findLinkableProductForModifier(venueId, data.linkedProductId) : null
+  assertCostoDelExtraCabe(rawMaterial ? modifierCost(rawMaterial, data.quantityPerUnit) : linkedProduct?.cost)
 
   const modifier = await prisma.modifier.create({
     data: {
@@ -1840,6 +1861,7 @@ export async function updateModifier(
     if (linkedProduct) updateData.cost = linkedProduct.cost
     else delete updateData.cost
   }
+  assertCostoDelExtraCabe(updateData.cost)
 
   // hz:5fad4f26:D8: apagar la opción o bajarle el tope de veces puede dejar el mínimo del grupo fuera del alcance de la caja.
   const tocaElMinimo = data.active !== undefined || data.maxQuantity !== undefined
@@ -1863,7 +1885,7 @@ export async function updateModifier(
         linkedProduct &&
         !(await tx.product.findFirst({ where: { id: linkedProduct.id, venueId, deletedAt: null }, select: { id: true } }))
       ) {
-        throw new NotFoundError('Ese platillo no existe en este negocio.', 'MODIFIER_LINK_PRODUCT_NOT_FOUND')
+        throw new NotFoundError('Ese producto no existe en este negocio.', 'MODIFIER_LINK_PRODUCT_NOT_FOUND')
       }
       return tx.modifier.update({
         where: { id: modifierId },

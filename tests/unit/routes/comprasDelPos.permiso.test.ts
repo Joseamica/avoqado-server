@@ -51,6 +51,7 @@ describe('D44 · compras del POS: el mismo permiso que el panel', () => {
   it('recibir mercancía pide «editar inventario», como el panel', () => {
     expect(permisosDe(mobileRouter, `${POS}/:poId/receive`, 'post')).toEqual(['inventory:update'])
     expect(permisosDe(inventarioDelPanel, `${PANEL}/:poId/receive-delivery`, 'post')).toEqual(['inventory:update'])
+    expect(permisosDe(inventarioDelPanel, `${PANEL}/:poId/receive-weighed-delivery`, 'post')).toEqual(['inventory:update'])
   })
 
   it('🔴 el permiso se revisa ANTES de aprobar o recibir: nada escribe antes del candado (Codex r2-2)', () => {
@@ -61,5 +62,13 @@ describe('D44 · compras del POS: el mismo permiso que el panel', () => {
   it('leer sigue pidiendo «ver inventario»', () => {
     expect(permisosDe(mobileRouter, POS, 'get')).toEqual(['inventory:read'])
     expect(permisosDe(mobileRouter, `${POS}/:poId`, 'get')).toEqual(['inventory:read'])
+  })
+
+  it('hz:99a60f18:D1 · los costos sugeridos piden «ver inventario» y van ANTES del detalle por folio', () => {
+    expect(permisosDe(mobileRouter, `${POS}/costos-sugeridos`, 'get')).toEqual(['inventory:read'])
+    const indice = (ruta: string) => mobileRouter.stack.findIndex((l: any) => l.route?.path === ruta && l.route.methods.get)
+    expect(indice(`${POS}/costos-sugeridos`)).toBeGreaterThan(-1)
+    expect(indice(`${POS}/costos-sugeridos`)).toBeLessThan(indice(`${POS}/:poId`))
+    expect(ordenDe(mobileRouter, `${POS}/costos-sugeridos`, 'get').slice(-2)).toEqual(['inventory:read', comprasDelPos.getCostosSugeridos])
   })
 })

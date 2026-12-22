@@ -33,13 +33,13 @@ export const CAMINO_ATRAS_SIN_COBRO = 'TPV_COBRAR_ATRAS_SIN_COBRO'
 export const MOTIVO_ATRAS_SIN_COBRO = 'La cajera regresó en Cobrar antes de cobrar'
 
 const MENSAJE_NO_ES_DE_COBRAR =
-  'Esta venta no es una venta de Cobrar hecha para cobrarse en el momento: no se anula sola. Si hace falta, cancélala en el panel.'
+  'Esta venta no es una venta de Cobrar hecha para cobrarse en el momento: no se cancela sola. Si hace falta, cancélala en el panel.'
 const MENSAJE_OTRA_TERMINAL = 'Esta venta la abrió otra terminal: sólo la terminal que la abrió puede retirarla.'
 const MENSAJE_SIN_TERMINAL = 'No se pudo confirmar desde qué terminal se pide: la venta se queda como está.'
 /** La terminal reintenta un retiro que no salió por falta de red; pasado este plazo la venta ya no se retira sola. */
 export const PLAZO_PARA_RETIRAR_MS = 24 * 60 * 60 * 1000
 
-const MENSAJE_VIEJA = 'Esta venta ya no es reciente: no se anula sola. Si hace falta, cancélala en el panel.'
+const MENSAJE_VIEJA = 'Esta venta ya no es reciente: no se cancela sola. Si hace falta, cancélala en el panel.'
 const MENSAJE_CON_RASTRO =
   'Esta venta ya tiene un intento de cobro (un pago o una solicitud a la terminal): se queda como está para revisarla.'
 

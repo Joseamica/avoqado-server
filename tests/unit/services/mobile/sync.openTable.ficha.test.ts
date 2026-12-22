@@ -27,7 +27,7 @@ jest.mock('@/utils/prismaClient', () => ({
       delete: jest.fn(),
       deleteMany: jest.fn(),
     },
-    order: { findFirst: jest.fn() },
+    order: { findFirst: jest.fn(), findMany: jest.fn(async (a: any) => a.where.id.in.map((id: string) => ({ id }))) },
     table: { findFirst: jest.fn() },
     payment: { findUnique: jest.fn() },
     orderItem: { findMany: jest.fn() },
@@ -42,6 +42,7 @@ jest.mock('@/services/tpv/table.tpv.service', () => ({
 }))
 jest.mock('@/services/tpv/order.tpv.service', () => ({ addItemsToOrder: jest.fn() }))
 jest.mock('@/services/mobile/order.mobile.service', () => ({ payCashOrder: jest.fn(), mergeOrders: jest.fn(), cancelOrder: jest.fn() }))
+jest.mock('@/services/mobile/unirCuentas.mobile.service', () => jest.requireActual('../../../__helpers__/unionSinRecibo'))
 jest.mock('@/services/mobile/comp-item.mobile.service', () => ({ compWholeOrder: jest.fn() }))
 jest.mock('@/services/mobile/service-charge.mobile.service', () => ({
   applyServiceCharge: jest.fn(),

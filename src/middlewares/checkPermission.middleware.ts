@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import { OrgRole, StaffRole, PermissionSet, Prisma } from '@prisma/client'
 import { evaluatePermissionList } from '@/lib/permissions'
-import { SELECT_FILA_DE_ROL, filaConcede } from '@/lib/permisosDelRol'
+import { SELECT_FILA_DE_ROL, filaConcede, type FilaDeRol } from '@/lib/permisosDelRol'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { enrichContext, getContext } from '@/observability/executionContext'
@@ -178,7 +178,8 @@ export async function resolveUserRoleForVenue(params: {
   return resolucion
 }
 
-function roleFromMemberships(
+/** La precedencia de `resolveUserRoleForVenue` (fila OWNER/SUPERADMIN → dueño de la org → fila activa), pura: la reusa el equipo de la org. */
+export function roleFromMemberships(
   staffVenue: { active: boolean; role: StaffRole; permissionSetId: string | null; permissionSet: PermissionSet | null } | null,
   orgOwner: boolean,
 ): ResolvedUserRole {
@@ -296,16 +297,27 @@ export async function evaluateRolePermission(p: {
   permission: string | readonly string[]
   db?: Prisma.TransactionClient
 }): Promise<boolean> {
+  // La fila del rol en el venue, por el lector único (heredada o lista exacta). Con lista propia no hace falta.
+  const fila = p.permissionSet
+    ? null
+    : await (p.db ?? prisma).venueRolePermission.findUnique({
+        where: { venueId_role: { venueId: p.venueId, role: p.role } },
+        select: SELECT_FILA_DE_ROL,
+      })
+  return rolConcede({ role: p.role, permissionSet: p.permissionSet, fila, permission: p.permission })
+}
+
+/** La decisión de `evaluateRolePermission` con la fila del rol ya leída (pura): la reusa el equipo de la org, que lee todas de una vez. */
+export function rolConcede(p: {
+  role: StaffRole
+  permissionSet?: Pick<PermissionSet, 'permissions'> | null
+  fila: FilaDeRol | null | undefined
+  permission: string | readonly string[]
+}): boolean {
   const permissions = typeof p.permission === 'string' ? [p.permission] : p.permission
   const permissionSet = p.permissionSet
   if (permissionSet) return permissions.every(permission => evaluatePermissionList(permissionSet.permissions, permission))
-
-  // La fila del rol en el venue, por el lector único (heredada o lista exacta).
-  const fila = await (p.db ?? prisma).venueRolePermission.findUnique({
-    where: { venueId_role: { venueId: p.venueId, role: p.role } },
-    select: SELECT_FILA_DE_ROL,
-  })
-  return permissions.every(permission => filaConcede(p.role, fila, permission))
+  return permissions.every(permission => filaConcede(p.role, p.fila, permission))
 }
 
 /**
@@ -383,6 +395,9 @@ export const checkPermission = (
     /** Gastar el `X-Permission-Override` también cuando la sesión YA tiene el permiso (ver «Permission granted» abajo): devuelve el
      *  StaffVenue de la sesión, y sólo se gasta un token que pidió esa persona (`requestedById`); null = no gastar nada. */
     gastarAutorizacionAunqueTenga?: (req: Request, res: Response) => string | null
+    /** hz:1c2e2347:D5: si falta el permiso, `permiso` basta cuando `basta` lo confirma para ESTA petición (p. ej. la comanda de un
+     *  pedido ya pagado: basta poder cobrarlo). El permiso pedido sigue siendo el de la ruta: superadmin, PIN y bitácora, igual. */
+    otroPermiso?: { permiso: string; basta: (req: Request, venueId: string) => Promise<boolean> }
   } = {},
 ) => {
   const middleware = async (req: Request, res: Response, next: NextFunction) => {
@@ -608,6 +623,19 @@ export const checkPermission = (
           }
         }
 
+        if (
+          opciones.otroPermiso &&
+          (await evaluateRolePermission({ venueId, role: userRole, permissionSet, permission: opciones.otroPermiso.permiso })) &&
+          (await opciones.otroPermiso.basta(req, venueId))
+        ) {
+          logger.info(`checkPermission: '${requiredPermission}' faltaba; basta '${opciones.otroPermiso.permiso}' en esta petición`, {
+            venueId,
+            staffId: authContext.userId,
+            userRole,
+          })
+          return next()
+        }
+
         logger.warn(
           `checkPermission: User ${authContext.userId} (${userRole}) denied access to '${requiredPermission}' in venue ${venueId}`,
         )
@@ -683,6 +711,7 @@ export const checkPermission = (
   ;(middleware as any).requiredPermission = requiredPermission
   if (opciones.tarjetaYaCobrada) (middleware as any).tarjetaYaCobrada = true
   if (opciones.reintentoYaAplicado) (middleware as any).reintentoYaAplicado = opciones.reintentoYaAplicado
+  if (opciones.otroPermiso) (middleware as any).otroPermiso = opciones.otroPermiso
   return middleware
 }
 

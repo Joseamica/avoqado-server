@@ -25,6 +25,7 @@ export const listTransactions = async (req: Request, res: Response, next: NextFu
     if (req.query.method) filters.method = req.query.method as any
     if (req.query.dateFrom) filters.dateFrom = req.query.dateFrom as string
     if (req.query.dateTo) filters.dateTo = req.query.dateTo as string
+    if (typeof req.query.despuesDe === 'string' && req.query.despuesDe) filters.despuesDe = req.query.despuesDe
 
     const result = await transactionService.getTransactions(venueId, page, pageSize, filters)
 

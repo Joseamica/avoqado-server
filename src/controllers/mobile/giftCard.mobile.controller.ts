@@ -14,6 +14,7 @@ import { createGiftCardOrder } from '@/services/giftCards/giftCardOrder.service'
 import { lookupGiftCards } from '@/services/giftCards/giftCardLookup.service'
 import type { PruebaDePosesion } from '@/services/giftCards/giftCardProof'
 import {
+  cerrarCobroConSaldo,
   getGiftCardPaymentByKey,
   payGiftCardBalanceOnOrder,
   payGiftCardOnNewOrder,
@@ -26,6 +27,7 @@ import {
   puedePedirDescuentoDeCuenta,
 } from '@/controllers/mobile/order.mobile.controller'
 import { conPermisoDelDescuentoDeCuenta } from '@/middlewares/cortesiaPidePermiso.middleware'
+import { autorizacionDelRequest } from '@/middlewares/conAutorizacionAtada.middleware'
 import { auditarReenvio, auditarTarjetas, registrarSalidaDelSecreto } from '@/services/giftCards/giftCardSurface.service'
 import {
   TEXTO_SIN_SECRETO,
@@ -205,13 +207,26 @@ export async function getPaymentByKey(req: Request, res: Response) {
   res.json({ success: true, data: payment ? { found: true, payment } : { found: false } })
 }
 
+/** hz:a029cb6b:D26: `closed: true` = no se cobró ni se cobrará con esta llave (aunque el envío llegue tarde). */
+export async function closePaymentByKey(req: Request, res: Response) {
+  const payment = await cerrarCobroConSaldo(req.params.venueId, req.params.idempotencyKey, staffDe(req))
+  res.json({ success: true, data: payment ? { found: true, closed: false, payment } : { found: false, closed: true } })
+}
+
 export async function returnBalanceAndCancel(req: Request, res: Response) {
   const { venueId, orderId } = req.params
   const staffId = staffDe(req)
-  const { operationKey } = req.body as { operationKey: string }
-  // F9: A8 ya no escribe esta bitácora; el dueño único es esta capa, y sólo si la operación fue nueva.
-  const { replay } = await returnGiftBalanceAndCancelOrder(venueId, orderId, { staffId, operationKey })
-  if (!replay)
+  const { operationKey, hastaCentavos } = req.body as { operationKey: string; hastaCentavos?: number }
+  // F9: A8 ya no escribe esta bitácora; el dueño único es esta capa, y sólo si la operación fue nueva. Permisos 4e-2 (hz:1c2e2347:D7):
+  // con el PIN del gerente la escribe la transacción (con `autorizadoPor`), y aquí no se repite.
+  const { replay, bitacoraEnLaTx } = await returnGiftBalanceAndCancelOrder(venueId, orderId, {
+    staffId,
+    operationKey,
+    autorizacion: autorizacionDelRequest(req),
+    hastaCentavos,
+    origen: origenDe(req),
+  })
+  if (!replay && !bitacoraEnLaTx)
     auditarTarjetas({
       venueId,
       staffId,

@@ -44,6 +44,19 @@ describe('getVenueById — forma de la consulta', () => {
     }
   })
 
+  // hz:82a72277:D1 — casi todo el personal tiene venues:read: un MESERO leía en la respuesta el PIN de su gerente
+  // y con él autorizaba descuentos o retiros en la caja. Ningún cliente lee staff[].pin de esta ficha.
+  it('nunca entrega el PIN del personal (staff[].pin)', async () => {
+    venueFindFirst.mockResolvedValue({ id: 'venue-1' })
+
+    await getVenueById('org-1', 'venue-1')
+    await getVenueById('org-1', 'venue-1', { conDocumentosKyc: true, skipOrgCheck: true })
+
+    for (const [args] of venueFindFirst.mock.calls) {
+      expect(args.include?.staff).toEqual({ omit: { pin: true } })
+    }
+  })
+
   it('conserva lo que los consumidores sí leen (settings y features)', async () => {
     venueFindFirst.mockResolvedValue({ id: 'venue-1' })
 

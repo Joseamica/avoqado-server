@@ -572,6 +572,8 @@ describe('🔴 ninguna llave foránea bloqueante queda sin atender', () => {
   const INALCANZABLES_EN_UN_DEMO: Record<string, string> = {
     AngelPayUserAccount: 'cuenta de cobro de AngelPay: activar cobros está cerrado en un demo',
     CapabilityGrant: 'funciones contratadas: plan y funciones sueltas cerrados en un demo (LIVE_DEMO no paga plan)',
+    ContratoLocal:
+      'planes locales (prueba, prepago, cortesía): no nacen en un demo (empezarPruebaLocal y darCortesia lo niegan; la conversión deja de ser demo al escribir la prueba)',
     CashMachineClose:
       'cierre de la máquina de efectivo: la sección cash-machine está en APP_BLOQUEADAS de candadoDemo, así que un demo no empareja máquina ni sube cierres',
     CashMachineIncident:
@@ -586,6 +588,8 @@ describe('🔴 ninguna llave foránea bloqueante queda sin atender', () => {
     HybridContract: 'facturación híbrida: cerrada en un demo, y sus tablas son inmutables a propósito',
     HybridPaymentPeriod: 'facturación híbrida: cerrada en un demo, y sus tablas son inmutables a propósito',
     HybridPurchase: 'facturación híbrida: cerrada en un demo, y sus tablas son inmutables a propósito',
+    IntentoDePago:
+      'pago del plan por transferencia: sus dos entradas (POST plan/transferencia y su /aviso) las cierra la regla de plan de candadoDemo, y el SUPERADMIN sólo parte un aviso que ya existe',
     InterVenueTransfer: 'traspaso entre DOS sucursales: cada negocio demo vive solo en su organización',
     InterVenueTransferAllocation: 'traspaso entre DOS sucursales: cada negocio demo vive solo en su organización',
     InterVenueTransferItem: 'traspaso entre DOS sucursales: cada negocio demo vive solo en su organización',

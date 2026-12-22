@@ -8,6 +8,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError } from '@/errors/AppError'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
+import { fraseDelCandado } from '@/mcp/planGate'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { moduleService, MODULE_CODES } from '@/services/modules/module.service'
 import { assertGiftCardKeys, giftCardKeysPresent } from './giftCardCode'
@@ -157,7 +158,7 @@ export async function assertGiftCardsSellable(venueId: string): Promise<void> {
       403,
     )
   }
-  if (!(await venueHasFeatureAccess(venueId, FUNCION_TARJETAS_DE_REGALO))) throw sinPlan()
+  if (!(await venueHasFeatureAccess(venueId, FUNCION_TARJETAS_DE_REGALO))) throw await sinPlan(venueId)
   assertGiftCardKeys()
 }
 
@@ -166,7 +167,7 @@ async function assertPermitidoPrender(venueId: string): Promise<void> {
   if (await moduleService.isModuleEnabled(venueId, MODULE_CODES.WHITE_LABEL_DASHBOARD)) {
     throw new GiftCardError('GIFT_CARDS_DISABLED', 'Las tarjetas de regalo todavía no están disponibles en marca blanca.', 403)
   }
-  if (!(await venueHasFeatureAccess(venueId, FUNCION_TARJETAS_DE_REGALO))) throw sinPlan()
+  if (!(await venueHasFeatureAccess(venueId, FUNCION_TARJETAS_DE_REGALO))) throw await sinPlan(venueId)
 }
 
 /**
@@ -178,12 +179,18 @@ export async function assertPuedePrender(venueId: string): Promise<void> {
   assertGiftCardKeys()
 }
 
-function sinPlan(): GiftCardError {
-  return new GiftCardError(
-    'GIFT_CARDS_NOT_IN_PLAN',
-    'Las tarjetas de regalo vienen en el plan Pro o como función suelta. Revísalo en tu panel: Ajustes › Plan.',
-    403,
-  )
+/** Ola r6 (seguimiento): con planes libres, el plan que la compra le vendería a ese negocio; apagado o con la v1, el de develop. */
+export function mensajeSinPlanDeTarjetas(venueId: string): Promise<string> {
+  return fraseDelCandado(FUNCION_TARJETAS_DE_REGALO, venueId, {
+    conPlan: plan => `Las tarjetas de regalo vienen en el plan ${plan} o como función suelta. Revísalo en tu panel: Ajustes › Plan.`,
+    retirada:
+      'Las tarjetas de regalo ya no se incluyen en los planes; se pueden contratar como función suelta. Revísalo en tu panel: Ajustes › Plan.',
+    escribenos: 'Las tarjetas de regalo no vienen en tu plan. Escríbenos para agregarlas.',
+  })
+}
+
+async function sinPlan(venueId: string): Promise<GiftCardError> {
+  return new GiftCardError('GIFT_CARDS_NOT_IN_PLAN', await mensajeSinPlanDeTarjetas(venueId), 403)
 }
 
 /** r1 (A-4): un guardado a la vez por negocio (molde `floorPlan.service.ts`: candado consultivo de la transacción). */

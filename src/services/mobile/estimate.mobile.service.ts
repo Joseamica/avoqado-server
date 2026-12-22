@@ -83,7 +83,7 @@ export async function listEstimates(venueId: string, page: number, pageSize: num
       include: {
         items: true,
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip,
       take: pageSize,
     }),

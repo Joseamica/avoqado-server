@@ -67,24 +67,25 @@ describe('pedir sin caja prendida · 4c2: «Ya llegó» y la ficha de la clienta
   const m = mundoYaLlego({ clave: 'ficha' })
   const { guardado, convertir, llegadas, cuentaDe, sinEscribir, cruce, clienta, cupon, automatico, puntosDe, usosDe } = m
 
-  it('baja de la ficha con barrera después de leerla, gana la conversión: la baja espera la ficha tomada y el canje queda antes', async () => {
+  it('baja de la ficha con barrera después de leerla, gana la conversión: la baja espera la ficha tomada y se frena por la cuenta nueva', async () => {
     const c = await clienta()
     const cc = await cupon()
-    // $200 − $20 (10 %) = $180. Sólo el cupón: crear la cuenta y su canje toman la ficha con FOR KEY SHARE (llave foránea), que no
-    // detiene la baja; la detiene sólo el FOR SHARE de la revisión.
+    // $200 − $20 (10 %) = $180. Crear la cuenta y su canje toman la ficha con FOR KEY SHARE (llave foránea); la revisión, con FOR
+    // SHARE. La baja (hz:575c6f3a:D1) toma la ficha con FOR NO KEY UPDATE antes de revisar sus frenos: ahí espera.
     const g = await guardado({ customerId: c.id, telefono: c.phone, beneficios: { cupon: cc.codigo }, total: '180.00' })
 
-    const [r] = await cruce(
+    const [r, baja] = await cruce(
       () => convertir(g.id),
-      () => deleteCustomer(m.venueId, c.id),
-      /UPDATE "public"\."Customer"/,
+      () => deleteCustomer(m.venueId, c.id).catch((e: unknown) => e),
+      /FROM "Customer"[\s\S]*FOR NO KEY UPDATE/,
     )
 
     expect(r).toEqual({ outcome: 'OK', orderId: expect.any(String), folio: g.folio, pagado: false, estadoFolio: 'POR_PAGAR' })
     expect(await cuentaDe(r.orderId!)).toMatchObject({ customerId: c.id, total: new Prisma.Decimal('180.00') })
     expect(await prisma.orderDiscount.count({ where: { orderId: r.orderId!, couponCodeId: cc.couponCodeId } })).toBe(1)
-    // La baja entró después del commit de la conversión.
-    expect((await prisma.customer.findUniqueOrThrow({ where: { id: c.id } })).active).toBe(false)
+    // La baja entró después del commit de la conversión y ya ve la cuenta por cobrar: se frena y la ficha sigue (hz:575c6f3a:D1).
+    expect(baja).toMatchObject({ statusCode: 409, code: 'CUSTOMER_HAS_PENDING' })
+    expect((await prisma.customer.findUniqueOrThrow({ where: { id: c.id } })).active).toBe(true)
   })
 
   it('baja de la ficha con barrera, gana la baja: «Ya llegó» espera la ficha, la encuentra dada de baja y no canjea nada', async () => {
@@ -95,7 +96,9 @@ describe('pedir sin caja prendida · 4c2: «Ya llegó» y la ficha de la clienta
     const [, r] = await cruce(
       () => deleteCustomer(m.venueId, c.id),
       () => convertir(g.id),
-      /FROM "Customer"[\s\S]*FOR SHARE/,
+      // La baja suelta teléfono y correo (columnas de índice único): su candado choca ya con el FOR KEY SHARE de la cuenta nueva, así
+      // que «Ya llegó» espera al crearla y no al revisar la ficha (hz:575c6f3a:D1). Al seguir, la revisión la ve dada de baja.
+      /INSERT INTO "public"\."Order"|FROM "Customer"[\s\S]*FOR SHARE/,
     )
 
     expect(r).toEqual({

@@ -26,6 +26,8 @@ import { rechazarSiEsImportada } from '../shared/ordenImportada'
 import { rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { comoJson, nuevoRepartoDeCuenta } from '../shared/repartoDescuento'
 import { conservarDescuentoHistorico } from '../shared/repartoDescuentoTx'
+import { CON_PAQUETE, baseDelCanjeDePuntos } from '../shared/baseSinPaqueteTx'
+import { fichaVigenteEnTx } from '../customer/fichaVigente'
 import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_SIN_PUNTOS,
@@ -275,7 +277,7 @@ export async function previaDelCanjeEnCuenta(
  */
 export async function getCustomerLoyalty(venueId: string, customerId: string, orderId?: string) {
   const customer = await prisma.customer.findFirst({
-    where: { id: customerId, venueId },
+    where: { id: customerId, venueId, active: true },
     select: { id: true, firstName: true, lastName: true, loyaltyPoints: true },
   })
   if (!customer) throw new NotFoundError('Cliente no encontrado')
@@ -289,7 +291,7 @@ export async function getCustomerLoyalty(venueId: string, customerId: string, or
   if (orderId) {
     const order = await prisma.order.findFirst({
       where: { id: orderId, venueId },
-      select: { subtotal: true, discountAmount: true, status: true, paymentStatus: true, customerId: true },
+      select: { subtotal: true, discountAmount: true, status: true, paymentStatus: true, customerId: true, _count: CON_PAQUETE },
     })
     // Codex r4: una cuenta con abono, pagada o anulada no admite canjes (el canje la rechaza): no hay nada que ofrecer en ella.
     // D1 (Codex r7 #3): el abono con la misma lectura que el canje (`tieneAbonoEnTx`), no con la cabecera.
@@ -305,7 +307,7 @@ export async function getCustomerLoyalty(venueId: string, customerId: string, or
       !(await tieneAbonoEnTx(prisma, venueId, { id: orderId })) &&
       !(order.paymentStatus === 'PARTIAL' && (await cobroDeTerminalEnCurso(prisma, { venueId, orderId }))) &&
       (await estaEnLaCuenta(prisma, orderId, order.customerId, customerId))
-    redeemableBase = order ? (admiteCanje ? Math.max(0, Number(order.subtotal) - Number(order.discountAmount || 0)) : 0) : null
+    redeemableBase = order ? (admiteCanje ? await baseDelCanjeDePuntos(prisma, { id: orderId, ...order }) : 0) : null
   }
 
   const balanceValue = money(balance * redemptionRate)
@@ -373,6 +375,9 @@ export async function redeemPointsToOrderInTransaction(
     throw error
   }
   if (!existe) throw new NotFoundError('Orden no encontrada')
+  // hz:95925cb6:D13 (dirección 1, parada 2): una cuenta abierta con una ficha que después se juntó canjea los puntos de la que
+  // quedó (la cuenta y su clienta ya la apuntan). Se resuelve bajo el candado de la cuenta, antes de decidir.
+  customerId = (await fichaVigenteEnTx(tx, venueId, customerId)).id
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
   await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
   const order = await tx.order.findFirst({
@@ -388,6 +393,7 @@ export async function redeemPointsToOrderInTransaction(
       status: true,
       customerId: true,
       version: true,
+      _count: CON_PAQUETE,
     },
   })
   if (!order) throw new NotFoundError('Orden no encontrada')
@@ -417,17 +423,19 @@ export async function redeemPointsToOrderInTransaction(
 
   const effectiveConfig = config ?? (await getOrCreateLoyaltyConfig(venueId, tx))
   if (!effectiveConfig.active) throw negativa('El programa de lealtad no está activo en esta sucursal')
+  // La base del canje, leída bajo el candado de la cuenta: subtotal − descuentos; con paquete en el folio (hz:433063d4:D18), a lo más lo
+  // que no es paquete. La misma para el mínimo y para el tope.
+  const redeemableBase = await baseDelCanjeDePuntos(tx, order)
   if (points < effectiveConfig.minPointsRedeem) {
     // Regla B (`minimoParaCanjear`): abajo del mínimo del negocio sólo pasa lo que llena una cuenta más chica que ese mínimo, con el
     // saldo y la base leídos bajo el candado de la cuenta (lo mismo que la caja ofreció).
     const saldo = (await tx.customer.findFirst({ where: { id: customerId, venueId }, select: { loyaltyPoints: true } }))?.loyaltyPoints ?? 0
-    const base = Math.max(0, Number(order.subtotal) - Number(order.discountAmount || 0))
-    const minimo = minimoParaCanjear(effectiveConfig.minPointsRedeem, saldo, Number(effectiveConfig.redemptionRate), base)
+    const minimo = minimoParaCanjear(effectiveConfig.minPointsRedeem, saldo, Number(effectiveConfig.redemptionRate), redeemableBase)
     if (points < minimo) throw negativa(`Se requieren al menos ${minimo} puntos para canjear`)
   }
 
   const customer = await tx.customer.findFirst({
-    where: { id: customerId, venueId },
+    where: { id: customerId, venueId, active: true }, // hz:575c6f3a:D1: una ficha eliminada no canjea
     select: { id: true, loyaltyPoints: true },
   })
   if (!customer) throw new NotFoundError('Cliente no encontrado')
@@ -436,7 +444,6 @@ export async function redeemPointsToOrderInTransaction(
   }
 
   const redemptionRate = Number(effectiveConfig.redemptionRate)
-  const redeemableBase = Math.max(0, Number(order.subtotal) - Number(order.discountAmount || 0))
   const { monto: discountAmount, puntos: pointsToBurn } = puntosQueSeCanjean(points, redemptionRate, redeemableBase)
   if (discountAmount <= 0) {
     throw negativa('El canje no genera descuento sobre esta cuenta')

@@ -4,6 +4,7 @@ import prisma from '../../utils/prismaClient'
 import { fromZonedTime } from 'date-fns-tz'
 import { DateTime } from 'luxon'
 import { NotFoundError, BadRequestError, ConflictError } from '../../errors/AppError'
+import { exigirClienteVivo } from '@/services/customers/clienteVivo'
 import { lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import type {
   CreateClassSessionDto,
@@ -25,6 +26,8 @@ import logger from '../../config/logger'
 import { assertOrganizationStaffAvailability } from './appointmentStaffAssignment.service'
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
 import { passesForSessions } from '@/services/aggregators/passCapacity.service'
+import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
+import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { cancelReservation } from './reservation.dashboard.service'
 import { devolucionPedida, devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
 import { PROVIDER_LABEL, type Provider } from '@/services/aggregators/core/types'
@@ -653,6 +656,11 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
         throw e
       }
     }
+    // hz:79185340:D6: la vigencia desde la primera clase cuenta la hora de la CLASE, con todas sus reservas (también «No llegó», que no
+    // se mueve arriba). Mover la clase es del estudio: no se frena aunque deje fuera otra reserva del periodo.
+    if (updated.startsAt.getTime() !== session.startsAt.getTime()) {
+      await recalcularVigenciaDeReservas(tx, { venueId, classSessionId: sessionId })
+    }
 
     await writeLegacyActivityAuditTx(tx, {
       staffId: actorStaffId ?? null,
@@ -748,7 +756,7 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
            FOR UPDATE`
 
       // Cancel all active reservations for this session
-      const motivo = 'Sesión cancelada por el establecimiento'
+      const motivo = 'Sesión cancelada por el negocio'
       const canceladas = await tx.reservation.updateManyAndReturn({
         where: {
           classSessionId: sessionId,
@@ -788,6 +796,19 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
 
       // Canceló el negocio, no la clienta: cada quien recupera su clase aunque la política diga otra cosa, y dentro de esta
       // transacción, para que un fallo deje la clase sin cancelar y se pueda reintentar (D14, 2-nov-2026).
+      // hz:433063d4:D18: los saldos y las compras de TODAS las reservas, antes de devolver la primera: reserva por reserva se cruzaban con
+      // otra clase de las mismas clientas, y esta transacción no se reintenta. Las reservas ya van tomadas: no puede llegar otro canje.
+      if (canceladas.length > 1) {
+        const canjes = await tx.creditTransaction.findMany({
+          where: { venueId, type: 'REDEEM', reservationId: { in: canceladas.map(r => r.id) } },
+          select: { creditItemBalanceId: true },
+          take: canceladas.length * 50, // una reserva tiene pocos canjes (uno por servicio); el tope sólo cuida la consulta
+        })
+        await bloquearSaldosYComprasPorId(
+          tx,
+          canjes.flatMap(c => c.creditItemBalanceId ?? []),
+        )
+      }
       let creditsRefunded = 0
       for (const reserva of canceladas) {
         const devolucion = await refundCreditsForReservation(
@@ -895,121 +916,127 @@ export async function addAttendee(venueId: string, sessionId: string, data: AddA
   if (data.customerId) {
     const customer = await prisma.customer.findFirst({
       where: { id: data.customerId, venueId },
-      select: { id: true, firstName: true, lastName: true },
+      select: { id: true, firstName: true, lastName: true, active: true },
     })
     if (!customer) throw new BadRequestError('El cliente no pertenece a este negocio')
+    // hz:575c6f3a:D1: una pantalla que se quedó con una clienta ya eliminada no la inscribe.
+    if (customer.active === false) throw new ConflictError('Este cliente fue eliminado.', 'CUSTOMER_DELETED')
     if (!guestName) guestName = `${customer.firstName ?? ''} ${customer.lastName ?? ''}`.trim() || null
   }
   if (!guestName) throw new BadRequestError('Se requiere guestName o customerId')
 
   // Use serializable transaction to prevent race conditions on capacity
-  return withSerializableRetry(async tx => {
-    // Lock the ClassSession row and verify it exists + belongs to venue
-    const session = await lockClassSession(tx, venueId, sessionId, 'Sesión no encontrada')
+  return withSerializableRetry(
+    async tx => {
+      // Lock the ClassSession row and verify it exists + belongs to venue
+      const session = await lockClassSession(tx, venueId, sessionId, 'Sesión no encontrada')
+      if (data.customerId) await exigirClienteVivo(tx, venueId, data.customerId)
 
-    if (session.status !== 'SCHEDULED') {
-      throw new BadRequestError('Solo se pueden añadir asistentes a sesiones programadas')
-    }
+      if (session.status !== 'SCHEDULED') {
+        throw new BadRequestError('Solo se pueden añadir asistentes a sesiones programadas')
+      }
 
-    // Sum enrolled from active reservations (under the ClassSession lock + SERIALIZABLE)
-    const enrolled = await sumOccupiedSeats(tx, sessionId)
+      // Sum enrolled from active reservations (under the ClassSession lock + SERIALIZABLE)
+      const enrolled = await sumOccupiedSeats(tx, sessionId)
 
-    if (enrolled + partySize > session.capacity) {
-      throw new ConflictError(`Sin capacidad suficiente — disponibles: ${session.capacity - enrolled}, solicitadas: ${partySize}`)
-    }
+      if (enrolled + partySize > session.capacity) {
+        throw new ConflictError(`Sin capacidad suficiente — disponibles: ${session.capacity - enrolled}, solicitadas: ${partySize}`)
+      }
 
-    const confirmationCode = generateConfirmationCode()
+      const confirmationCode = generateConfirmationCode()
 
-    // Walk-in flow short-circuits: when `checkInImmediately` is true the
-    // reservation arrives already-checked-in and we build the cashier Order
-    // in the same TX (idempotent helper — see createOrderFromReservation).
-    // Default behavior (flag absent) keeps the historical CONFIRMED-only
-    // semantics so existing dashboards and online bookings are untouched.
-    const targetStatus: ReservationStatus = data.checkInImmediately ? 'CHECKED_IN' : 'CONFIRMED'
+      // Walk-in flow short-circuits: when `checkInImmediately` is true the
+      // reservation arrives already-checked-in and we build the cashier Order
+      // in the same TX (idempotent helper — see createOrderFromReservation).
+      // Default behavior (flag absent) keeps the historical CONFIRMED-only
+      // semantics so existing dashboards and online bookings are untouched.
+      const targetStatus: ReservationStatus = data.checkInImmediately ? 'CHECKED_IN' : 'CONFIRMED'
 
-    // Una sola hora del SERVIDOR para la llegada y la marca del sello (hz:ca384958:D4; la marca es su identidad, código r2 #2);
-    // sin cliente no hay a quién sellar.
-    const llegada = data.checkInImmediately ? new Date() : null
-    const reservation = await tx.reservation.create({
-      data: {
-        venueId,
-        confirmationCode,
-        classSessionId: sessionId,
-        productId: session.productId,
-        startsAt: session.startsAt,
-        endsAt: session.endsAt,
-        // Clase: sin buffer post-servicio, el bloque coincide con la sesión.
-        blockedEndsAt: session.endsAt,
-        duration: session.duration,
-        status: targetStatus,
-        channel: 'DASHBOARD',
-        guestName,
-        guestPhone: data.guestPhone ?? null,
-        guestEmail: data.guestEmail ?? null,
-        partySize,
-        specialRequests: data.specialRequests ?? null,
-        customerId: data.customerId ?? null,
-        createdById: staffId,
-        confirmedAt: new Date(),
-        checkedInAt: llegada,
-        stampEligibleAt: llegada && data.customerId ? llegada : null,
-        // La generación de la marca (código r3 #2): reserva nueva, primera marca.
-        stampGeneration: 1,
-        // Asistencia verificada (16-nov): quien la agrega ya llegada la marca «a mano» (cuenta para «sólo quien llegó»).
-        ...(data.checkInImmediately ? { checkInMethod: 'STAFF' as const, checkedInByStaffId: staffId ?? null } : {}),
-      },
-      include: {
-        customer: { select: { id: true, firstName: true, lastName: true } },
-      },
-    })
-
-    // ---- Google Calendar push outbox (Phase 2 — spec §14.2) ----
-    // Roster changed → bump the class's event description. Debounced 30s so
-    // the worker coalesces back-to-back attendee additions.
-    const classMeta = await tx.classSession.findUnique({
-      where: { id: sessionId },
-      select: { assignedStaffId: true },
-    })
-    if (classMeta) {
-      const classTargets = await resolveClassSessionPushTargets(tx, {
-        venueId,
-        assignedStaffId: classMeta.assignedStaffId ?? null,
-      })
-      if (classTargets.length > 0) {
-        await enqueuePush(tx, {
-          source: { kind: 'class', classSessionId: sessionId },
+      // Una sola hora del SERVIDOR para la llegada y la marca del sello (hz:ca384958:D4; la marca es su identidad, código r2 #2);
+      // sin cliente no hay a quién sellar.
+      const llegada = data.checkInImmediately ? new Date() : null
+      const reservation = await tx.reservation.create({
+        data: {
           venueId,
-          operation: 'UPDATE_ROSTER',
-          targetConnectionIds: classTargets.map(t => t.id),
-          debounceUntil: new Date(Date.now() + 30_000),
-        })
-      }
-    }
-    await enqueuePassSessionSync(tx, venueId, sessionId)
-
-    // Walk-in flow: build the cashier Order inline so the caller can deep-link
-    // to PaymentFlowScreen with no extra navigation. Helper is idempotent and
-    // gracefully returns null when the reservation has no productId — that
-    // path only triggers if the ClassSession.productId points to a
-    // soft-deleted product; we surface the warning rather than fail the TX.
-    let orderId: string | null = null
-    if (data.checkInImmediately) {
-      const orderResult = await createOrderFromReservation(tx, {
-        reservationId: reservation.id,
-        venueId,
-        createdByStaffId: staffId,
+          confirmationCode,
+          classSessionId: sessionId,
+          productId: session.productId,
+          startsAt: session.startsAt,
+          endsAt: session.endsAt,
+          // Clase: sin buffer post-servicio, el bloque coincide con la sesión.
+          blockedEndsAt: session.endsAt,
+          duration: session.duration,
+          status: targetStatus,
+          channel: 'DASHBOARD',
+          guestName,
+          guestPhone: data.guestPhone ?? null,
+          guestEmail: data.guestEmail ?? null,
+          partySize,
+          specialRequests: data.specialRequests ?? null,
+          customerId: data.customerId ?? null,
+          createdById: staffId,
+          confirmedAt: new Date(),
+          checkedInAt: llegada,
+          stampEligibleAt: llegada && data.customerId ? llegada : null,
+          // La generación de la marca (código r3 #2): reserva nueva, primera marca.
+          stampGeneration: 1,
+          // Asistencia verificada (16-nov): quien la agrega ya llegada la marca «a mano» (cuenta para «sólo quien llegó»).
+          ...(data.checkInImmediately ? { checkInMethod: 'STAFF' as const, checkedInByStaffId: staffId ?? null } : {}),
+        },
+        include: {
+          customer: { select: { id: true, firstName: true, lastName: true } },
+        },
       })
-      if (!orderResult) {
-        logger.warn(
-          `[addAttendee] Could not build Order from reservation ${reservation.id} ` +
-            `(productId=${session.productId} may be soft-deleted). Reservation is CHECKED_IN but uncharged.`,
-        )
-      }
-      orderId = orderResult?.orderId ?? null
-    }
 
-    return { reservation, orderId }
-  })
+      // ---- Google Calendar push outbox (Phase 2 — spec §14.2) ----
+      // Roster changed → bump the class's event description. Debounced 30s so
+      // the worker coalesces back-to-back attendee additions.
+      const classMeta = await tx.classSession.findUnique({
+        where: { id: sessionId },
+        select: { assignedStaffId: true },
+      })
+      if (classMeta) {
+        const classTargets = await resolveClassSessionPushTargets(tx, {
+          venueId,
+          assignedStaffId: classMeta.assignedStaffId ?? null,
+        })
+        if (classTargets.length > 0) {
+          await enqueuePush(tx, {
+            source: { kind: 'class', classSessionId: sessionId },
+            venueId,
+            operation: 'UPDATE_ROSTER',
+            targetConnectionIds: classTargets.map(t => t.id),
+            debounceUntil: new Date(Date.now() + 30_000),
+          })
+        }
+      }
+      await enqueuePassSessionSync(tx, venueId, sessionId)
+
+      // Walk-in flow: build the cashier Order inline so the caller can deep-link
+      // to PaymentFlowScreen with no extra navigation. Helper is idempotent and
+      // gracefully returns null when the reservation has no productId — that
+      // path only triggers if the ClassSession.productId points to a
+      // soft-deleted product; we surface the warning rather than fail the TX.
+      let orderId: string | null = null
+      if (data.checkInImmediately) {
+        const orderResult = await createOrderFromReservation(tx, {
+          reservationId: reservation.id,
+          venueId,
+          createdByStaffId: staffId,
+        })
+        if (!orderResult) {
+          logger.warn(
+            `[addAttendee] Could not build Order from reservation ${reservation.id} ` +
+              `(productId=${session.productId} may be soft-deleted). Reservation is CHECKED_IN but uncharged.`,
+          )
+        }
+        orderId = orderResult?.orderId ?? null
+      }
+
+      return { reservation, orderId }
+    },
+    { reintentarInterbloqueo: true, etiqueta: 'addAttendee' },
+  )
 }
 
 // ---- Remove attendee ----

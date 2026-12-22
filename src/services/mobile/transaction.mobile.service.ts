@@ -8,6 +8,7 @@
 
 import { PaymentMethod, Prisma, TransactionStatus } from '@prisma/client'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
+import { nombreDelPago } from '@/services/shared/nombreDelPago'
 import { NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
@@ -15,11 +16,22 @@ import { isCustomerAssignableSale, type CustomerAttributionActor } from '../shar
 import { listRefundsForPayment } from '../dashboard/refund.dashboard.service'
 import { chargedTotalDe, leerCobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { centavosDevueltosPorComponente, centavosYaDevueltos } from '../shared/devueltoDeUnCobro'
-import { comprobanteDelPago, cortesiaEnCeroDe, totalDelRenglonEnElTicket, totalesSinLaCortesia } from '../shared/ticketTotals'
+import {
+  comprobanteDelPago,
+  cortesiaEnCeroDe,
+  sinCargosDeApp,
+  totalDelRenglonEnElTicket,
+  totalesSinLaCortesia,
+} from '../shared/ticketTotals'
 import { copiaGuardada } from '../shared/lineasDelTicket'
 import { fotocopiaDelRecibo } from '../shared/fotocopiaDelRecibo'
+import { nombresDeLosCombos } from '../shared/combosDelRecibo'
 import { seDevuelveEnTerminal, sePuedeEscogerComoDevolver } from '../tpv/terminalRefundTarget'
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
+import {
+  MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA,
+  isReservationPrepaymentTenderKind,
+} from '../reservation/reservationPrepaymentPredicates'
 import { exchangeDetailFields } from '../exchanges/exchangeDetail'
 import { tiemposDeLaVenta } from './tiemposDeLaVenta'
 import { opcionDeSaldoAFavor, saldosAFavorDeReembolsos } from '../storeCredit/storeCreditRefund.service'
@@ -30,6 +42,12 @@ export interface MobileTransactionFilters {
   method?: PaymentMethod
   dateFrom?: string // ISO date string
   dateTo?: string // ISO date string
+  /**
+   * hz:db9d6bcf:D3 (Codex r1 #4): id del último renglón que el POS ya tiene. Con `dateTo` (su hora), lo que sigue se pide
+   * DESPUÉS de ese renglón en el orden (hora, id) y `page` se ignora: un cobro nuevo con la misma hora ya no recorre a los demás.
+   * Opcional: las apps viejas no lo mandan y paginan por número como siempre.
+   */
+  despuesDe?: string
 }
 
 /**
@@ -37,10 +55,11 @@ export interface MobileTransactionFilters {
  */
 export async function getTransactions(venueId: string, page: number, pageSize: number, filters?: MobileTransactionFilters) {
   if (!venueId) {
-    throw new NotFoundError('Venue ID es requerido')
+    throw new NotFoundError('El ID de la sucursal es requerido')
   }
 
-  const skip = (page - 1) * pageSize
+  const porCursor = Boolean(filters?.despuesDe && filters?.dateTo)
+  const skip = porCursor ? 0 : (page - 1) * pageSize
   const take = pageSize
 
   // D1 (IQ, 5-nov-2026): un pago FAILED (no se cobró, p. ej. una venta duplicada anulada) tampoco va: las apps no leen `status`
@@ -62,9 +81,15 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
       if (filters.dateFrom) {
         whereClause.createdAt.gte = new Date(filters.dateFrom)
       }
-      if (filters.dateTo) {
+      if (filters.dateTo && !porCursor) {
         whereClause.createdAt.lte = new Date(filters.dateTo)
       }
+    }
+
+    if (porCursor) {
+      // El mismo orden que la lista: hora desc, id desc. Lo que sigue = más viejo, o del mismo instante con id menor.
+      const hasta = new Date(filters.dateTo!)
+      whereClause.AND = [{ OR: [{ createdAt: { lt: hasta } }, { createdAt: hasta, id: { lt: filters.despuesDe } }] }]
     }
 
     if (filters.search) {
@@ -94,6 +119,9 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
         amount: true,
         tipAmount: true,
         method: true,
+        // hz:9509ef76:D6: con qué se pagó un `OTHER` (`nombreDelPago`).
+        tenderLabel: true,
+        externalSource: true,
         status: true,
         cardBrand: true,
         maskedPan: true,
@@ -118,9 +146,7 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
           },
         },
       },
-      orderBy: {
-        createdAt: 'desc',
-      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip,
       take,
     }),
@@ -141,6 +167,8 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
       amount: Number(p.amount),
       tipAmount: Number(p.tipAmount),
       method: p.method,
+      // Aditivo (hz:9509ef76:D6): «Rappi», «Vales», «Tarjeta (otra terminal)»; null = basta el método.
+      tenderLabel: nombreDelPago(p),
       status: p.status,
       cardBrand: p.cardBrand,
       maskedPan: p.maskedPan,
@@ -155,6 +183,8 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
       etiqueta: p.order ? etiquetaDeFicha(p.order) : null,
       // Aditivo (1b Q28): las apps lo nombran «Tarjeta de regalo».
       esSaldoDeTarjeta: isGiftCardTenderKind(p.tenderType?.systemKind),
+      // Aditivo (hz:bdaccc8f:D2): el anticipo de una reserva; las apps lo nombran «Pagado en línea», no «Otro».
+      esPagadoEnLinea: isReservationPrepaymentTenderKind(p.tenderType?.systemKind),
       // Aditivo (saldo a favor): sólo en la devolución a saldo; «Devuelto con: Saldo a favor (nombre)».
       ...reimpresionDeSaldo(saldos.get(p.id)),
     })),
@@ -163,6 +193,8 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
       page,
       pageSize,
       pageCount: Math.ceil(total / pageSize),
+      // Con `despuesDe`, `total` es lo que queda desde ese renglón: hay más si `total` > lo que vino en `data`.
+      ...(porCursor ? { porCursor: true } : {}),
     },
   }
 }
@@ -240,6 +272,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
               isCortesia: true,
               discountAmount: true,
               orderPromotionId: true,
+              weightQuantity: true,
               // «Ventas» del POS (5-dic): en qué tiempo iba cada producto, para agruparlos en el detalle (`tiemposDeLaVenta`).
               course: true,
               serviceCourse: true,
@@ -270,6 +303,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
 
   const { fields, itemExtras } = await exchangeDetailFields(prisma, venueId, paymentId)
   const tiempos = await tiemposDeLaVenta(venueId, payment.order?.items ?? [])
+  const nombresDeCombos = await nombresDeLosCombos(prisma, payment.order?.items ?? [])
   const cobroParaDevolver = { ...payment, tenderSystemKind: payment.tenderType?.systemKind ?? null }
   const saldo = esDevolucionASaldoAFavor(payment) ? (await saldosAFavorDeReembolsos(venueId, [payment.id])).get(payment.id) : undefined
 
@@ -281,7 +315,9 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
   const { totales: totalesDelTicket, ordenDelRecibo, snapshotDelRecibo } = await comprobanteDelPago(prisma, paymentId)
   // D41 «C» (Codex r2 #1): `ticketTotals` sigue diciendo lo que entienden las apps publicadas (sin la cortesía en $0, que sus renglones
   // pintan en $0); la app nueva la suma con `cortesiaDelTicket` y pinta cada renglón con `totalEnElTicket`.
-  const { totales: totalesParaLasApps, cortesia: cortesiaDelComprobante } = totalesSinLaCortesia(totalesDelTicket)
+  // hz:fe3173c2:D2: y sin los cargos de un pedido de app, que su papel no pinta (`sinCargosDeApp`).
+  const { totales: totalesSinCortesia, cortesia: cortesiaDelComprobante } = totalesSinLaCortesia(totalesDelTicket)
+  const totalesParaLasApps = sinCargosDeApp(totalesSinCortesia)
   // Codex r5 #1 y r6 #1: la cortesía del comprobante sólo viaja si su recibo se emitió para la MISMA orden que tiene hoy el cobro (y,
   // además, si cuadra con sus renglones). Un cobro que Soporte movió a otra orden tras emitir su recibo trae la cortesía de la mesa
   // original: la app nueva pintaba un subtotal o unos renglones distintos del digital. Así, se reimprime como antes.
@@ -380,11 +416,20 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
     canChooseRefundMethod: sePuedeEscogerComoDevolver(cobroParaDevolver),
     // Aditivo (tarjetas de regalo, 1a): la devolución de este cobro regresa al saldo de la tarjeta (las apps 1b lo dicen así).
     refundToGiftCardBalance: isGiftCardTenderKind(payment.tenderType?.systemKind),
+    // Aditivo (hz:d97109a2:D1): la marca de la lista, para que el detalle y la reimpresión digan «Tarjeta de regalo», no «Otro».
+    esSaldoDeTarjeta: isGiftCardTenderKind(payment.tenderType?.systemKind),
+    // Aditivo (hz:bdaccc8f:D2): la misma marca de la lista, para el detalle y la reimpresión.
+    esPagadoEnLinea: isReservationPrepaymentTenderKind(payment.tenderType?.systemKind),
+    // Aditivo (hz:fa9494ad:D14): por qué este cobro NO se devuelve desde la caja (hoy sólo el anticipo pagado en línea); null = sí.
+    refundBlockedReason: isReservationPrepaymentTenderKind(payment.tenderType?.systemKind)
+      ? MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA
+      : null,
     // Aditivo (saldo a favor, spec §5.5): ¿la cajera puede escoger «Saldo a favor»? Si no, el POS lo pinta en gris con `reason`.
     storeCreditOption: opcionDeSaldoAFavor(cobroParaDevolver),
     // Aditivo: en la devolución a saldo, a quién se abonó (reimpresión del ticket).
     ...reimpresionDeSaldo(saldo),
-    tenderLabel: payment.tenderLabel ?? null,
+    // El mismo nombre que la lista, la cuenta y el recibo: lo pagado dentro de una app o en otra terminal no guarda `tenderLabel`.
+    tenderLabel: nombreDelPago(payment),
     // Aditivo (IVA por producto, plan 7a, D3; r1 #1, #2, #9; r2 R2-6, R2-9; r3 R3-11): el comprobante COMPLETO —subtotal, cargo,
     // IVA agregado, propina, total y si es devolución—, el mismo que el recibo digital. La reimpresión lo usa tal cual y no vuelve
     // a leer `amount`/`tipAmount` (que siguen aquí arriba, vivos, como siempre).
@@ -433,6 +478,16 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
           price: Number(m.price),
         })),
         ...itemExtras.get(item.id),
+        // Aditivos (hz:eee2741e:D2), para el papel de la reimpresión: de qué combo es la pieza (se agrupan por `orderPromotionId`) y los
+        // kilos de lo vendido por peso. Ausentes en lo demás.
+        ...(item.orderPromotionId
+          ? {
+              orderPromotionId: item.orderPromotionId,
+              promotionName: nombresDeCombos.get(item.orderPromotionId) ?? 'Combo',
+              ...(item.isCortesia ? { isCortesia: true } : {}),
+            }
+          : {}),
+        ...(item.weightQuantity != null ? { weightQuantity: Number(item.weightQuantity) } : {}),
         // Aditivo: sólo si la venta trae tiempos (`courseLabel` «Aperitivos», `courseOrder` su lugar). Sin tiempos, como antes.
         ...tiempos.get(item.id),
       }

@@ -47,7 +47,8 @@ import { toOfferRow } from '../services/launchCampaigns/launchCampaign.service'
 import { PLAN_ACTIVATION_STATUS } from '../services/launchCampaigns/launchCampaignEnums'
 import { standardPlanQuote } from '../services/access/planPricing.constants'
 import { MENSAJE_PLAN_NO_CONFIGURADO, versionQueCobra, type OfertaVigente } from '../services/billing/planOffer'
-import { ligaDeLaPeticion, planDePagoDe } from '../services/billing/planOfferV2'
+import { ID_DE_PLAN, ligaDeLaPeticion, planDePagoDe } from '../services/billing/planOfferV2'
+import { empezarPruebaLocal } from '../services/planesLibres/pruebaLocal.service'
 import { ofertaCambio } from '../services/billing/opcionesDeCompra'
 import { basicoDeLaBienvenida } from '../services/billing/avisosDelBasico'
 import { nombresDeLosPlanes } from '../services/billing/nombresDeLosPlanes'
@@ -67,6 +68,8 @@ import logger from '../config/logger'
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '../errors/AppError'
 import prisma from '../utils/prismaClient'
 import { billingPageUrl } from '@/utils/dashboardLinks'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
 import { validateRequest } from '../middlewares/validation'
 
 /**
@@ -353,6 +356,8 @@ export async function getOnboardingProgress(req: Request, res: Response, next: N
       if (versionDelEditor)
         planQuote = planQuoteDeLaVersion(
           versionDelEditor,
+          // La liga de un Pro o Premium oculto de la v2 vale también con el interruptor apagado (decisión 8, prueba A7 de
+          // `plan-offer.alta`): apagarla aquí quitaba lo de antes (Codex D2 código r1, corrección del plan r2 #3).
           cotizarOferta(versionDelEditor, organizationId, new Date(), ligaDeLaPeticion(req.query?.liga)),
         )
     } catch (error) {
@@ -361,6 +366,8 @@ export async function getOnboardingProgress(req: Request, res: Response, next: N
         error: error instanceof Error ? error.message : String(error),
       })
     }
+
+    const delAlta = venue ? await compraYPruebaDelAlta(organizationId, venue.id, !!progress.completedAt) : {}
 
     // Codex código r3 #5 (spec §3.6): con `?liga=` la respuesta trae la cotización firmada de un plan oculto; es además el progreso
     // de una organización: nunca en una caché, con o sin liga (como la oferta pública con liga).
@@ -380,6 +387,10 @@ export async function getOnboardingProgress(req: Request, res: Response, next: N
         },
         legal: legalConsentState(progress.termsVersion),
         planQuote,
+        // Planes libres D2-0 (Codex D2 plan r1 #6): si el SERVIDOR vende los planes nuevos. El número de la versión no lo dice (la v2
+        // vigente manda aunque esto se apague, decisión 8); sin esto el alta ofrecería planes que el SERVIDOR rechaza. ADITIVO.
+        planesLibresListos: PLANES_LIBRES_LISTOS,
+        ...delAlta,
         completedSteps: progress.completedSteps,
         completionPercentage,
         startedAt: progress.startedAt,
@@ -409,6 +420,53 @@ export async function getOnboardingProgress(req: Request, res: Response, next: N
   } catch (error) {
     logger.error('Error getting onboarding progress:', error)
     next(error)
+  }
+}
+
+/**
+ * Planes libres D2-0 (Codex D2 plan r2 #1 y #2): lo que el alta necesita para recuperarse desde cualquier aparato, dicho por el SERVIDOR.
+ * Sin terminar: `compraDelAlta`, la última compra de su sucursal que espera pago o ya se pagó (pagada en otro aparato, el alta la cierra
+ * al volver). Terminada: `pruebaLocal`, la prueba que manda (plan de su versión aunque se retire, fin y los 3 días para pagar), para
+ * «Todo listo» tras recargar. ADITIVO; si la lectura falla, no viaja y el progreso sale igual.
+ */
+async function compraYPruebaDelAlta(organizationId: string, venueId: string, terminada: boolean) {
+  try {
+    if (!terminada) {
+      const compra = await prisma.hybridPurchase.findFirst({
+        where: { venueId, status: { notIn: ['QUOTED', 'CANCELLED', 'EXPIRED'] } },
+        orderBy: [{ acceptedAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, status: true },
+      })
+      return compra ? { compraDelAlta: compra } : {}
+    }
+    // Del estado común del plan (guardia `lectoresDelPlan`), y sólo con la marca de contratos nuevos (la pone la prueba local al crearse):
+    // a un alta clásica no le cuesta una lectura de más (guardia `lectoresCompartidosSinContratosNuevos`).
+    const marca = await prisma.venue.findFirst({ where: { id: venueId, organizationId }, select: { conContratosNuevos: true } })
+    if (!marca?.conContratosNuevos) return {}
+    // Estricto (guardia `lectorDelPlanDegrada`): una lectura incompleta lanza y el progreso sale sin `pruebaLocal` (el catch de abajo).
+    const { manda, obligacion } = await estadoDelPlan(venueId, new Date())
+    // Codex D2 código r1 #7: si ya dejó una tarjeta para cobrar al terminar (otro aparato, «Tu plan»), «Todo listo» no dice «no se cobra».
+    return manda.fuente === 'LOCAL' && manda.tipo === 'PRUEBA'
+      ? {
+          pruebaLocal: {
+            planId: manda.planId,
+            planName: manda.planName,
+            // Codex D2 código r3 #4: el fin de SU contrato (una cortesía de otro plan alarga la cobertura, no la prueba).
+            endsAt: manda.finDelContrato ?? manda.finDeCobertura,
+            graciaHasta: manda.finDeGracia,
+            // Codex D2 código r2 #6: sólo un cobro que sigue en pie, con SU fecha (uno en curso, fallido o en revisión no se anuncia).
+            cobraEl: obligacion?.estado === 'AL_DIA' ? (obligacion.seCobraEl ?? null) : null,
+            // r3 #2: con un cobro en cualquier estado (también en curso) «Todo listo» no dice «no se te cobra nada solo».
+            conTarjeta: !!obligacion,
+          },
+        }
+      : {}
+  } catch (error) {
+    logger.warn('onboarding progress: no se pudo leer la compra o la prueba del alta; se omite', {
+      organizationId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return {}
   }
 }
 
@@ -820,7 +878,35 @@ async function exigirAltaTerminada(organizationId: string): Promise<void> {
   }
 }
 
+/**
+ * Planes libres D2-0 (Codex D2 plan r1 #1): la sucursal de un alta que YA terminó por otro camino (la prueba sin tarjeta la cierra en
+ * su transacción, sin guardar el paso del plan). Terminada = progreso y organización marcados y la sucursal fuera de `ONBOARDING`
+ * (lo mismo que `leerAlta` de `terminarAltaCobrada.ts`); si no, `null` y el alta sigue su camino de siempre.
+ */
+async function sucursalDeAltaTerminada(organizationId: string, progresoTerminado: boolean) {
+  if (!progresoTerminado) return null
+  const [organizacion, venue] = await Promise.all([
+    prisma.organization.findUnique({ where: { id: organizationId }, select: { onboardingCompletedAt: true } }),
+    prisma.venue.findFirst({
+      where: { organizationId },
+      select: { id: true, slug: true, name: true, status: true },
+      orderBy: { createdAt: 'asc' },
+    }),
+  ])
+  return organizacion?.onboardingCompletedAt && venue && venue.status !== 'ONBOARDING' ? venue : null
+}
+
 /** La renovación vive en `services/onboarding/sesionTrasElAlta.ts` (también la usa `/auth/status` desde H0, 28-oct). */
+/**
+ * Codex D2 código r4 #3 y r5 #1-#2: «Entrar a Avoqado» sobre un alta que ya cerró otro (el barrido de la compra del alta, que no sabe el
+ * idioma). Sólo sube del español de fábrica al inglés que trae la petición: nunca pisa un idioma ya elegido (otra pestaña en español) ni
+ * escribe si la petición no lo trae (un cliente viejo).
+ */
+async function guardarIdiomaDeLaPantalla(req: Request, venueId: string): Promise<void> {
+  if (req.body?.language !== 'en') return
+  await prisma.venue.updateMany({ where: { id: venueId, language: 'es' }, data: { language: 'en' } })
+}
+
 async function renovarSesionConLaSucursal(req: Request, res: Response, venueId: string): Promise<void> {
   await renovarSesion((req as any).authContext, res, venueId)
 }
@@ -1332,6 +1418,22 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
     // Old payloads have no `tier` — parseV2Plan defaults them to PRO (back-compat).
     const planEnabled = requiresBaseSubscriptionPlan()
     const planData = onboardingProgressService.parseV2Plan(progress.v2SetupData)
+    // Planes libres D2-0: la prueba sin tarjeta ya terminó el alta (sin paso del plan): «Entrar a Avoqado» entra, no pide el plan.
+    const yaTerminada =
+      planEnabled && !planData
+        ? await sucursalDeAltaTerminada(organizationId, !!(progress as { completedAt?: Date | null }).completedAt)
+        : null
+    if (yaTerminada) {
+      await guardarIdiomaDeLaPantalla(req, yaTerminada.id)
+      await renovarSesionConLaSucursal(req, res, yaTerminada.id)
+      res.status(200).json({
+        success: true,
+        message: 'Setup already completed',
+        venue: yaTerminada,
+        ...(await modalidadDelAlta(organizationId)),
+      })
+      return
+    }
     if (planEnabled && !planData) {
       // A wizard that HAS the plan step never reaches this line — it cannot advance
       // past it without producing planData. Arriving here therefore means the client
@@ -1498,15 +1600,19 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
     // Otra petición tiene el candado, terminó el alta o movió el cobro desde nuestra lectura.
     if (lockResult.count === 0) {
       await exigirAltaTerminada(organizationId)
+      // La sucursal del alta es la primera (como `terminarAltaCobrada`); sin orden, con varias, podía salir otra (Codex D2 código r5 #2).
       const existingVenue = await prisma.venue.findFirst({
         where: { organizationId },
         select: { id: true, slug: true, name: true, status: true },
+        orderBy: { createdAt: 'asc' },
       })
 
       if (existingVenue) {
         logger.info(
           `⚠️ V2 Onboarding already completed (race condition prevented) for organization ${organizationId}, returning existing venue ${existingVenue.id}`,
         )
+        // Codex D2 código r4 #3: el barrido pudo cerrar el alta pagada con su compra mientras «Todo listo» seguía abierta.
+        await guardarIdiomaDeLaPantalla(req, existingVenue.id)
         await renovarSesionConLaSucursal(req, res, existingVenue.id)
         res.status(200).json({
           success: true,
@@ -1705,7 +1811,11 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
         })
         if (!concedido) throw new Error(`la suscripción cobrada ${cobro.subscriptionId} no se pudo conceder (conflicto)`)
         await marcarPlanCobrado(organizationId, cobro.subscriptionId)
-        await prisma.venue.update({ where: { id: result.venue.id }, data: { planTier: tierDe(concedido.featureCode, paidTier) } })
+        // Planes libres (Codex b1d r9 #1): sólo sin contratos nuevos; con la marca, su tier ya lo dejó la entrega (condición en la escritura).
+        await prisma.venue.updateMany({
+          where: { id: result.venue.id, conContratosNuevos: false },
+          data: { planTier: tierDe(concedido.featureCode, paidTier) },
+        })
 
         // Send the plan confirmation email (non-blocking). The venue's `language`
         // was persisted above, so the resolver returns the right locale. A null
@@ -1808,7 +1918,11 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
           }
           if (!recuperado) await dejarCobroEnCurso(organizationId)
           await marcarPlanCobrado(organizationId, vivas[0])
-          await prisma.venue.update({ where: { id: result.venue.id }, data: { planTier: tierDe(recuperado!.featureCode, paidTier) } })
+          // Planes libres (Codex b1d r9 #1): sólo sin contratos nuevos (condición en la escritura), como arriba.
+          await prisma.venue.updateMany({
+            where: { id: result.venue.id, conContratosNuevos: false },
+            data: { planTier: tierDe(recuperado!.featureCode, paidTier) },
+          })
           logger.warn(`⚠️ V2 completion: el negocio ya tenía un plan cobrando (${vivas[0]}); se entregó sin cobrar otra vez`)
         } else if (!intentoCobrar && !cobroSinEntregar) {
           // La regla no dejó cobrar por otra razón (otra compra en curso, algo que no reconoce): no hubo cargo.
@@ -2144,6 +2258,52 @@ export async function retomarPagoController(req: Request, res: Response, next: N
   try {
     const data = await planActivationService.retomarPagoDelAlta(req.params.organizationId)
     res.status(200).json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** Planes libres B5 (E1): `POST …/v2/start-local-trial`. Sólo forma; las reglas (interruptor, oferta, plan) las decide el servicio. */
+export const StartLocalTrialSchema = z.object({
+  params: z.object({ organizationId: z.string().cuid({ message: 'El negocio no es válido.' }) }),
+  body: z.object({
+    planId: z.string({ required_error: 'Elige un plan.' }).regex(ID_DE_PLAN, 'El plan no es válido.'),
+    clientKey: z
+      .string({ required_error: 'Falta la llave de la petición.' })
+      .min(8, 'La llave de la petición no es válida.')
+      .max(120, 'La llave de la petición no es válida.')
+      .regex(/^[A-Za-z0-9_-]+$/, 'La llave de la petición no es válida.'),
+    ligaToken: z.string().min(1, 'La liga no es válida.').max(64, 'La liga no es válida.').optional(),
+    language: z.enum(['es', 'en'], { errorMap: () => ({ message: 'El idioma no es válido.' }) }).optional(),
+  }),
+})
+
+/**
+ * POST /api/v1/onboarding/organizations/:organizationId/v2/start-local-trial
+ *
+ * Planes libres B5 (E1): la dueña termina el alta con la prueba gratis SIN tarjeta de un plan de la oferta v2. Con el interruptor
+ * apagado, 409 `PLANES_LIBRES_APAGADO`. `yaExistia: true` = la prueba que el negocio ya tenía, intacta (se usa una vez).
+ */
+export async function startLocalTrialController(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const authContext = (req as unknown as { authContext?: { userId?: string } }).authContext
+    if (!authContext?.userId) throw new BadRequestError('User authentication required')
+    const { planId, clientKey, ligaToken, language } = req.body as {
+      planId: string
+      clientKey: string
+      ligaToken?: string
+      language?: 'es' | 'en'
+    }
+    const { contrato, yaExistia } = await empezarPruebaLocal(req.params.organizationId, authContext.userId, {
+      planId,
+      clientKey,
+      ligaToken,
+      language,
+    })
+    res.status(200).json({
+      success: true,
+      data: { yaExistia, prueba: { id: contrato.id, planId: contrato.planId, startsAt: contrato.startsAt, endsAt: contrato.endsAt } },
+    })
   } catch (error) {
     next(error)
   }

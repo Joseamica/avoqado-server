@@ -105,6 +105,8 @@ interface Caso {
   contratoDeUnaFuncion?: { code: string; stripe: string }
   /** Contrato híbrido de un paquete («elige N») con su selección actual (Codex b23 #6). */
   contratoDePaquete?: { codes: string[]; stripe: string }
+  /** P3 (planes libres): un plan v2 pagado con tarjeta (`planId`, `planTier: null`), que trae esas funciones. */
+  contratoDePlanV2?: { codes: string[]; stripe: string }
   /** El módulo de comisiones prendido en su organización. */
   moduloDeComisiones?: boolean
   /** Por default el de la base (ONBOARDING, un negocio real). */
@@ -120,6 +122,7 @@ const CASOS: Caso[] = [
     nombre: 'Gratis con paquete que trae RESERVATIONS',
     contratoDePaquete: { codes: ['PROMOTIONS', 'RESERVATIONS'], stripe: 'sub_paquete' },
   },
+  { nombre: 'Con un plan v2 que trae RESERVATIONS', contratoDePlanV2: { codes: ['PROMOTIONS', 'RESERVATIONS'], stripe: 'sub_plan_v2' } },
   // Pro
   { nombre: 'Pro de cortesía con PROMOTIONS propia', filas: [{ code: 'PLAN_PRO' }, { code: 'PROMOTIONS' }] },
   { nombre: 'Pro con Stripe (a)', filas: [{ code: 'PLAN_PRO', stripe: 'sub_pro_a' }] },
@@ -149,7 +152,7 @@ let base: { a: VistaPrevia; b: VistaPrevia }
 /** El nombre de cada negocio lleva el sello: se encuentra entre los de otras suites. */
 const nombreDe = (caso: string) => `${caso} ${stamp}`
 
-async function contratoDeUnaFuncion(venueId: string, code: string | string[], subscriptionId: string) {
+async function contratoDeUnaFuncion(venueId: string, code: string | string[], subscriptionId: string, planId?: string) {
   const codes = typeof code === 'string' ? [code] : code
   const key = unico('hc')
   const definition = {
@@ -202,6 +205,7 @@ async function contratoDeUnaFuncion(venueId: string, code: string | string[], su
       stripeItemId: `si_${key}`,
       featureCodes: codes,
       planTier: null,
+      ...(planId ? { planId } : {}),
       startsAt: en(-10),
       paidThrough: en(20),
     },
@@ -239,6 +243,7 @@ async function sembrarNegocio(caso: Caso) {
   }
   if (caso.contratoDeUnaFuncion) await contratoDeUnaFuncion(venueId, caso.contratoDeUnaFuncion.code, caso.contratoDeUnaFuncion.stripe)
   if (caso.contratoDePaquete) await contratoDeUnaFuncion(venueId, caso.contratoDePaquete.codes, caso.contratoDePaquete.stripe)
+  if (caso.contratoDePlanV2) await contratoDeUnaFuncion(venueId, caso.contratoDePlanV2.codes, caso.contratoDePlanV2.stripe, 'BASICO_2')
   if (caso.moduloDeComisiones) {
     await prisma.organizationModule.create({
       data: { organizationId, moduleId: moduloCreado ?? (await moduloDeComisiones()), enabledBy: 'qa' },
@@ -265,6 +270,7 @@ beforeAll(async () => {
   estadosEnStripe.set('sub_atrasada', 'past_due')
   estadosEnStripe.set('sub_contrato', 'active')
   estadosEnStripe.set('sub_paquete', 'active')
+  estadosEnStripe.set('sub_plan_v2', 'active')
   estadosEnStripe.set('sub_cancelada', 'canceled')
 
   v1Id = await sembrarV1()
@@ -362,6 +368,8 @@ describe('vista previa: RESERVATIONS a Gratis, PROMOTIONS sale de Pro, DEVICE_ME
       ]),
     )
     expect(nombres).not.toContain(nombreDe('Gratis con suelta cancelada'))
+    // P3 (planes libres): un plan v2 no es una función pagada aparte, aunque su contrato vaya sin tier.
+    expect(nombres).not.toContain(nombreDe('Con un plan v2 que trae RESERVATIONS'))
     // Codex b23 #6: el SUPERADMIN distingue el paquete del contrato de una función.
     expect(r.negocios.find(x => x.nombre === nombreDe('Gratis con paquete que trae RESERVATIONS'))).toMatchObject({ enPaquete: true })
     expect(r.negocios.find(x => x.nombre === nombreDe('Gratis con contrato de una función'))).not.toHaveProperty('enPaquete')

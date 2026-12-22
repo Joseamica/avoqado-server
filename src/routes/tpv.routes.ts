@@ -47,14 +47,15 @@ import giftCardsTpvRoutes from './tpv/giftCards.tpv.routes'
 import campoTpvRouter from './campo.tpv.routes'
 import AppError from '../errors/AppError'
 import { getPromoterCashOut, withdrawAsPromoter } from '../services/dashboard/cash-out/cash-out.promoter.service'
-import { expandWildcards, resolvePermissions } from '../lib/permissions'
-import { listaDeLaTpv } from '../lib/permisosDelRol'
+import { conNombresViejosDeLaTerminal, listaDeLaTpv, literalesDeListaExacta } from '../lib/permisosDelRol'
+import { resolveStaffVenuePermissions } from '../lib/resolveEffectivePermissions'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware'
 import * as kioskCheckInController from '../controllers/kiosk/kioskCheckIn.controller'
 import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware'
 import { checkPermission, resolveUserRoleForVenue } from '../middlewares/checkPermission.middleware'
+import { permisoOAutorizacionDelCierre } from '../middlewares/permisoOAutorizacionDelCierre.middleware'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '../lib/authPrincipals'
-import { NO_INSTRUMENT_PERMISSION } from '../services/tpv/no-instrument-resolution.service'
+import { CHECKED_UNCHARGED_PERMISSION, NO_INSTRUMENT_PERMISSION } from '../services/tpv/no-instrument-resolution.service'
 import { noInstrumentPinRateLimiter, pinLoginRateLimiter, pinMasterRateLimiter } from '../middlewares/pin-login-rate-limit.middleware'
 import { touchTerminalHeartbeatMiddleware } from '../middlewares/touchTerminalHeartbeat.middleware'
 import { requireVenueMembership, validateVenueAccess } from '../middlewares/validateVenueAccess.middleware'
@@ -145,14 +146,17 @@ import * as walletScanController from '../controllers/tpv/walletScan.tpv.control
 import { avisarSiLaVentaDeLaColaFalla } from '../services/mobile/avisoDeVentaSinRed'
 import {
   checkCortesiaPermissionIfPresent,
-  checkCuponPermissionIfPresent,
+  checkCuponConPinIfPresent,
   checkDescuentoManualPermissionIfPresent,
   checkCortesiaEnDescuento,
 } from '../middlewares/cortesiaPidePermiso.middleware'
 import { esSuperadminDeLaSesion, esSuperadminReal } from '../services/access/rolVigente'
 import { leerCorte } from '../services/shared/salidaOlvidada'
+import { fichaJuntadaEnCuenta } from '../middlewares/fichaJuntada.middleware'
 
 const router = express.Router()
+// hz:95925cb6:D13: el id de una ficha que se juntó con otra se vuelve el de la que quedó.
+router.param('customerId', fichaJuntadaEnCuenta)
 
 // Touch terminal.lastHeartbeat as a side-effect of any authenticated TPV request.
 // Hooks into res.on('finish') so it runs after the route handler (when authContext
@@ -751,7 +755,7 @@ router.post(
   // 403), y el candado lee el cuerpo ya parseado, el mismo que recibe el controlador.
   checkCortesiaPermissionIfPresent,
   checkDescuentoManualPermissionIfPresent,
-  checkCuponPermissionIfPresent,
+  checkCuponConPinIfPresent,
   orderController.createOrderWithItems,
 )
 
@@ -1316,12 +1320,12 @@ router.get(
  *       200:
  *         description: "{ shift: { id, venueId, status, startTime, staffId, startingCash, cashDrawerSessionId } | null, known: { id, venueId, status } | null }"
  *       403:
- *         description: Sin permiso de cobrar o sin acceso a la sucursal
+ *         description: Sin acceso a la sucursal (sin permiso de cobrar ni de leer turnos, el fondo llega en null)
  */
 router.get(
   '/venues/:venueId/shift/identity',
   authenticateTokenMiddleware,
-  checkPermission('payments:create'),
+  // Permisos 4d-3: cualquiera del negocio (el servicio lo revisa); el fondo sólo a quien cobra o lee turnos.
   validateRequest(shiftIdentityQuerySchema),
   shiftController.getShiftIdentity,
 )
@@ -1608,14 +1612,15 @@ router.post('/venues/:venueId/shifts/open', authenticateTokenMiddleware, checkPe
 router.post(
   '/venues/:venueId/shifts/:shiftId/close',
   authenticateTokenMiddleware,
-  checkPermission('tpv-shifts:close'),
+  // Permisos 4d-3: o el permiso de la sesión, o el PIN de un gerente para ESTA caja (el servicio lo exige).
+  permisoOAutorizacionDelCierre('tpv-shifts:close', 'cuerpo'),
   shiftController.closeShift,
 )
 
 router.get(
   '/venues/:venueId/shift-operations/:operationId',
   authenticateTokenMiddleware,
-  checkPermission('shifts:read'),
+  permisoOAutorizacionDelCierre('shifts:read', 'encabezado'),
   shiftController.getShiftOperation,
 )
 
@@ -2889,6 +2894,9 @@ async function rolAutorizadoSinMembresia(staffId: string, venueId: string, isImp
   return source === 'orgOwner' ? StaffRole.OWNER : null
 }
 
+/** Las declaraciones de un cobro no hecho: el servidor sólo las acepta de un MIEMBRO activo del negocio (`miembroDelVenue`). */
+const DECLARACIONES_DEL_MIEMBRO: readonly string[] = [NO_INSTRUMENT_PERMISSION, CHECKED_UNCHARGED_PERMISSION]
+
 router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request, res: Response) => {
   try {
     // Get authenticated user from authContext (set by authenticateTokenMiddleware)
@@ -2933,7 +2941,9 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
         })
       }
       const customPermsSinMembresia = await rolePermissionService.getRolePermissions(venueId, rolSinMembresia)
-      const permissionsSinMembresia = listaDeLaTpv(rolSinMembresia, customPermsSinMembresia).filter(p => p !== NO_INSTRUMENT_PERMISSION)
+      const permissionsSinMembresia = conNombresViejosDeLaTerminal(listaDeLaTpv(rolSinMembresia, customPermsSinMembresia)).filter(
+        p => !DECLARACIONES_DEL_MIEMBRO.includes(p),
+      )
       logger.info(
         `[TPV] Permissions fetched for ${staffId} WITHOUT venue membership (${rolSinMembresia}): ${permissionsSinMembresia.length}`,
       )
@@ -2951,9 +2961,10 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
       // usando la lista vieja de esa misma persona (su respaldo sin red cae a lo guardado).
       expandedPermissions = []
     } else if (staffVenue.permissionSetId && staffVenue.permissionSet) {
-      // Permission set assigned: use its permissions directly
-      const resolvedPermissionsSet = resolvePermissions(staffVenue.permissionSet.permissions)
-      expandedPermissions = expandWildcards(Array.from(resolvedPermissionsSet))
+      // Conjunto de Permisos: su lista EXACTA (hz:58b9ff48:D2), la misma con la que autoriza el servidor, en nombres literales.
+      expandedPermissions = literalesDeListaExacta(
+        resolveStaffVenuePermissions({ role, permissionSetId: staffVenue.permissionSetId, permissionSet: staffVenue.permissionSet }),
+      )
     } else {
       // Sin Conjunto: los permisos del ROL con lo que el local AGREGÓ y lo que QUITÓ (`deniedPermissions`), por la regla
       // canónica `resolveStaffVenuePermissions` — la MISMA con la que el servidor autoriza.
@@ -2974,7 +2985,8 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
         staffId,
         venueId,
         role,
-        permissions: expandedPermissions,
+        // La terminal instalada busca la cortesía con su nombre viejo; llega sólo si llega el de la ruta (4d).
+        permissions: conNombresViejosDeLaTerminal(expandedPermissions),
       },
     })
   } catch (error) {
@@ -7861,7 +7873,7 @@ router.post('/superadmin/modules/toggle', authenticateTokenMiddleware, async (re
       : await moduleService.disableModule(venueId, moduleCode as any)
 
     if (!enabled && !venueModule) {
-      throw new AppError(`Módulo ${moduleCode} no estaba habilitado para este venue`, 404)
+      throw new AppError(`Módulo ${moduleCode} no estaba habilitado para esta sucursal`, 404)
     }
 
     return res.status(200).json({
@@ -8681,6 +8693,11 @@ router.post('/kiosk/check-in-by-code', authenticateTokenMiddleware, kioskCheckIn
  *             required: [qrToken]
  *             properties:
  *               qrToken: { type: string }
+ *               acceptsComboRewards:
+ *                 type: boolean
+ *                 description: >
+ *                   La caja sabe canjear un premio combo (más de una parte). Sin la marca, los combos no viajan y
+ *                   pendingRewardsTotal cuenta sólo los compatibles; con ella, cada premio trae `version`.
  *     responses:
  *       200: { description: El cliente y su cartilla, o found:false }
  */
