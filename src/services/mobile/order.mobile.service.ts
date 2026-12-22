@@ -5618,7 +5618,14 @@ export async function splitOrderItemsInTransaction(
   // R7-1: un resto que sólo vive en la cabecera no tiene fila que partir; separarlo no cuadraba y pedía «intenta otra vez» sin remedio.
   const soloEnLaCabecera = aCentavos(source.discountAmount) > filas.reduce((s, f) => s + aCentavos(f.amount), 0)
   if (soloEnLaCabecera || conPremio || filas.some(f => !sePuedePartir(f))) throw new BadRequestError(QUITA_LOS_DESCUENTOS_PARA_SEPARAR)
-  if (cargos.some(sc => !sc.isAutomatic)) {
+  // La base de cada renglón para un cargo es lo que cobra ya descontado, en el orden de la original. Un renglón en cortesía no pone base.
+  const base = baseDelCargo(
+    source.items,
+    filas.map(f => leerReparto(f.reparto)),
+  )
+  // Con todo en cortesía, un monto fijo sin partir no tiene a qué producto ir (`partirCargo`): también hay que quitarlo.
+  const sinDonde = (sc: (typeof cargos)[number]) => sc.renglones == null && aCentavos(sc.amount) !== 0 && Object.keys(base).length === 0
+  if (cargos.some(sc => !sc.isAutomatic || sinDonde(sc))) {
     throw new BadRequestError('Quita los cobros por servicio antes de separar la cuenta.')
   }
 
@@ -5761,13 +5768,8 @@ export async function splitOrderItemsInTransaction(
       data: { ...copia, orderId: created.id, reparto: comoJson(sale.reparto) } as Prisma.OrderDiscountUncheckedCreateInput,
     })
   }
-  // La base de cada renglón para un cargo es lo que cobra ya descontado, en el orden de la original.
   // Un cargo ya partido cobra sólo sus renglones vivos (`guardarCargoPorRenglonesEnTx`); los centavos de un renglón en cortesía se
-  // parten con él (fix round 1: si le quitan la cortesía, vuelven). Un renglón en cortesía no pone base.
-  const base = baseDelCargo(
-    source.items,
-    filas.map(f => leerReparto(f.reparto)),
-  )
+  // parten con él (fix round 1: si le quitan la cortesía, vuelven).
   const vivosDelCargo = new Set(Object.keys(base))
   for (const sc of cargos) {
     const { queda, sale } = partirCargo({ ...sc, aplicacionId: sc.aplicacionId ?? sc.id }, base, movingSet, vivosDelCargo)

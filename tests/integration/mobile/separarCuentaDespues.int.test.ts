@@ -309,6 +309,20 @@ describe('Separar: lo que quedó de la revisión de la Task 3', () => {
     expect(await prisma.orderDiscount.count({ where: { orderId: m.orderId } })).toBe(0)
   })
 
+  it('todo en cortesía y un servicio automático de monto fijo: 400 «Quita los cobros por servicio…» y no mueve nada (8-m)', async () => {
+    const m = await mesa4({ conCupon: false })
+    await prisma.orderServiceCharge.updateMany({ where: { orderId: m.orderId }, data: { type: 'FIXED_AMOUNT', value: 30, amount: 30 } })
+    await prisma.orderItem.updateMany({ where: { orderId: m.orderId }, data: { isCortesia: true } })
+    await recalcular(m.orderId)
+    expect(Number((await dinero(m.orderId)).serviceChargeAmount)).toBe(30) // no hay producto que lo cobre, y la cuenta lo sigue debiendo
+    await expect(splitOrderItems(m.venueId, m.orderId, [m.refresco, m.pozole], m.staffId)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'Quita los cobros por servicio antes de separar la cuenta.',
+    })
+    expect(await cuentasDeLaMesa(m.venueId, m.tableId)).toHaveLength(1)
+    expect(await prisma.orderItem.count({ where: { orderId: m.orderId } })).toBe(3)
+  })
+
   it('la misma llave con un producto que no es de la cuenta (camino no estricto) repite la respuesta, sin 409', async () => {
     const m = await mesa4()
     const llave = `llave-${randomUUID()}`
