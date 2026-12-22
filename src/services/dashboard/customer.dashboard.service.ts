@@ -20,6 +20,7 @@ import { assertVenueSalesEnabledInTx } from '@/utils/ventasApagadas'
 import logger from '@/config/logger'
 import { CustomerApprovalStatus, OnlineOrderPaymentMode, OrderStatus, PaymentStatus, Prisma } from '@prisma/client'
 import { logAction } from './activity-log.service'
+import { candadoDelTelefono } from '@/services/customers/candadoDelTelefono'
 import { eliminarCliente } from '@/services/customers/eliminarCliente'
 import { decideCustomerApproval } from '@/services/public/customerBookingAccess.service'
 import { applySalePosting, createSalePostingInTx } from '../inventory/inventoryPosting.service'
@@ -480,8 +481,14 @@ export async function createCustomer(
   }
 
   const customer = await withDeadlockRetry(
-    tx =>
-      tx.customer.create({
+    async tx => {
+      if (phone) {
+        // hz:c222f6db:D1: otra alta o una importación pudo crearla después de la búsqueda de arriba.
+        await candadoDelTelefono(tx, venueId, phone)
+        if (await findCustomerIdByPhone(tx, venueId, phone))
+          throw new BadRequestError(`Ya existe un cliente con el teléfono ${phone} en este negocio`, CUSTOMER_PHONE_TAKEN)
+      }
+      return tx.customer.create({
         data: {
           venueId, // ✅ CRITICAL: Multi-tenant assignment
           email: normalizedEmail,
@@ -500,7 +507,8 @@ export async function createCustomer(
         include: {
           customerGroup: true,
         },
-      }),
+      })
+    },
     { etiqueta: 'createCustomer' },
   ).catch(error => {
     throw contactoRepetido(error, data.email, phone)

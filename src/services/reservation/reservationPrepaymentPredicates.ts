@@ -38,14 +38,40 @@ export function reservaTraeAnticipoPorAplicar(reserva: {
  *  detector de anticipos sin aplicar de la bandeja de casos: si cambia aquí, cambia en los dos. */
 export const PREFIJO_DEL_DESHACER_DEL_ANTICIPO = 'resdep-undo:'
 
+/** hz:nube0000:na59c6c6: la que «Deshacer llegada» le pone (en `Order.tags`) a las cuentas de esa llegada: la que cancela o suelta y las ya canceladas. */
+export const ETIQUETA_LLEGADA_DESHECHA = 'llegada-deshecha'
+/** La que además dice de quién: a una cuenta juntada con lo de otra reserva la deshace una, y a la otra le sigue contando (Codex código r8 #2). */
+export const etiquetaDeSuLlegadaDeshecha = (reservationId: string) => `${ETIQUETA_LLEGADA_DESHECHA}:${reservationId}`
+
 /**
- * hz:fa9494ad:D14 (Codex c4 #2): filtro de `Order` para «¿ya hubo cuenta en ESTA llegada?». La cuenta que «Deshacer llegada» anuló
- * (lleva su reverso) es de una llegada anterior: no cuenta, y el reintento de la llegada vigente sí abre la suya. Una cuenta que el
- * negocio canceló después sigue contando (no se reabre).
+ * hz:fa9494ad:D14 (Codex c4 #2): filtro de `Order` para «¿ya hubo cuenta en ESTA llegada?». La cuenta que «Deshacer llegada» canceló
+ * es de una llegada anterior: no cuenta, y el reintento de la llegada vigente sí abre la suya. Una cuenta que el negocio canceló
+ * después sigue contando (no se reabre).
  */
-export const whereCuentaNoAnuladaPorElDeshacer = (venueId: string) => ({
-  payments: { none: { venueId, idempotencyKey: { startsWith: PREFIJO_DEL_DESHACER_DEL_ANTICIPO } } },
-})
+export const whereCuentaNoAnuladaPorElDeshacer = { NOT: { tags: { has: ETIQUETA_LLEGADA_DESHECHA } } }
+
+/**
+ * hz:nube0000:na59c6c6 · Cada renglón con que nace esa cuenta lleva escrito (en `externalId`) de qué reserva es: la suya. Se va con él al
+ * separar, juntar o cambiar de clase, y no se edita. Lo agregado después no la trae.
+ */
+export const marcaDeLoReservado = (reservationId: string, renglon: number) => `reserva:${reservationId}:${renglon}`
+/** De qué reserva nació un renglón (`null` = no nació con una llegada). */
+export const reservaDeSuMarca = (externalId: string | null) => /^reserva:([^:]+):\d+$/.exec(externalId ?? '')?.[1] ?? null
+
+/** Hasta 20 servicios por reserva (`resolveAppointmentWindow`) y dos renglones por servicio: lo pagado con paquete y lo demás. */
+const RENGLONES_DE_UNA_LLEGADA = 40
+/** Las que puede traer lo que nació con la llegada de esa reserva, esté en la cuenta que esté. */
+export const marcasDeLaLlegada = (reservationId: string) =>
+  Array.from({ length: RENGLONES_DE_UNA_LLEGADA }, (_, i) => marcaDeLoReservado(reservationId, i))
+/**
+ * Filtro de `Order`: la cuenta que abrió la llegada de esa reserva. La reconoce su origen, que nadie edita (el folio y la fecha sí, en el
+ * panel): la llegada la abre con `TPV`, y la venta de la caja ligada a la cita («Inscribir y cobrar») trae el de su app. La terminal no
+ * manda la reserva al vender; el día que lo haga, esta cuenta necesita su propia marca (Codex código r6 #2).
+ */
+export const whereCuentaDeLaLlegada = (reservationId: string) => ({ reservationId, source: 'TPV' as const })
+/** Lo mismo con la cuenta ya leída, sea de la reserva que sea. Con mesa no: ésa la lleva Mesas. */
+export const esCuentaDeUnaLlegada = (o: { reservationId: string | null; source: string | null; tableId: string | null }) =>
+  !!o.reservationId && o.source === 'TPV' && !o.tableId
 
 export const MENSAJE_LA_RESERVA_TRAE_ANTICIPO =
   'Esta reservación ya trae un anticipo pagado en línea. Marca su llegada («Llegó») y cobra su cuenta: ahí ya viene descontado.'

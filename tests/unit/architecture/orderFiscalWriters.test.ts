@@ -1209,6 +1209,12 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
   'src/services/mobile/order.mobile.service.ts#returnGiftBalanceAndCancelOrder': CANCEL('assertNoLiveTerminalCharge'),
   // hz:fa9494ad:D14: «Deshacer llegada» anula el anticipo «Pagado en línea» y cancela la cuenta bajo su candado (molde de arriba).
   'src/services/reservation/checkIn.service.ts#anularAnticipoDeLaLlegadaEnTx': CANCEL('assertNoLiveTerminalCharge'),
+  // hz:nube0000:na59c6c6: sólo la etiqueta de las cuentas ya canceladas de la llegada que se deshace (la cancela `cancelOrderInTransaction` o
+  // la de arriba; o una persona, antes).
+  'src/services/reservation/checkIn.service.ts#undoCheckIn': {
+    class: 'METADATA',
+    why: 'tags the already cancelled checks of the undone arrival (Order.tags), in the same transaction; no money columns',
+  },
   // Tarjetas de regalo (B1 r1, clasificada en B2): el reembolso que deja en $0 una venta de tarjetas SIN pagar la cancela dentro de
   // la tx del reembolso, que ya tiene la Order (issueRefund / recordRefund → lockExistingOrderForPayment); con un cobro de terminal
   // vivo no cancela. Sólo `status` + `version` (CAS); ninguna columna de dinero.
@@ -1693,14 +1699,10 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
 
 /** Lock-taking transactions whose wait is governed by their own protocol, pinned verbatim so a change is re-reviewed. */
 const OWN_BUDGET: Record<string, { options: string; reason: string }> = {
-  'src/controllers/dashboard/reservation.dashboard.controller.ts#undoReservationCheckIn': {
+  'src/services/reservation/checkIn.service.ts#deshacerLlegada': {
     options: 'PRESUPUESTO_DEL_SELLO',
     reason:
-      'hz:fa9494ad:D14: «Deshacer llegada» toma el candado de la cuenta sólo al anular el anticipo pagado en línea; abre con el presupuesto del sello (maxWait 10 s, timeout 15 s) porque antes espera el candado del cliente y el núcleo de reversa del sello (hz:ca384958:D4)',
-  },
-  'src/mcp/tools/reservations.ts#registerReservationTools': {
-    options: 'PRESUPUESTO_DEL_SELLO',
-    reason: 'hz:fa9494ad:D14: la misma transacción de «Deshacer llegada» que el panel (undoCheckInConSello), desde el MCP',
+      'hz:nube0000:na59c6c6 (antes hz:fa9494ad:D14): «Deshacer llegada» del panel, el POS y el MCP toma el candado de la cuenta para cancelarla (o anular su anticipo pagado en línea); abre con el presupuesto del sello (maxWait 10 s, timeout 15 s) porque antes espera el candado del cliente y el núcleo de reversa del sello (hz:ca384958:D4)',
   },
   'src/services/online-ordering/beneficios.service.ts#simularLaCadena': {
     options: 'SIMULACION.transaccion',
