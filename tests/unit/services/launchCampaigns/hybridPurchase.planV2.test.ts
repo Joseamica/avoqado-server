@@ -56,7 +56,10 @@ jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   getDowngradePreview: (...a: unknown[]) => mockVistaDeAsientos(...a),
 }))
 const creditSource = jest.fn()
-jest.mock('@/services/launchCampaigns/hybridSources', () => ({ readHybridCreditSource: (...a: unknown[]) => creditSource(...a) }))
+jest.mock('@/services/launchCampaigns/hybridSources', () => ({
+  ...jest.requireActual('@/services/launchCampaigns/hybridSources'),
+  readHybridCreditSource: (...a: unknown[]) => creditSource(...a),
+}))
 const mockVigente = jest.fn()
 jest.mock('@/services/access/repartosDeLaOferta', () => ({
   repartosPublicados: (...a: unknown[]) => mockVigente(...a),
@@ -871,6 +874,55 @@ describe('B4 P6 · lo que se le dice antes de confirmar', () => {
     pagaBasico('1158.83')
     mandaLocal('PRUEBA', 'BASICO_2', 'Básico', 5)
     expect(await aPro()).toBe(`Pro empieza hoy y se cobra hoy: $0.00. Tu prueba de Básico termina. ${EL_CENTAVO}`)
+  })
+})
+
+// Con $0 no se abre la página de Stripe: sin esto, quien quitó su tarjeta no sabría que sus siguientes cobros van a ella.
+describe('B4 P6 · si hoy no se cobra nada, la cotización dice a qué tarjeta irán los siguientes cobros', () => {
+  const aPro = () => cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })
+  const suya = { id: 'pm_suya', customer: 'cus_test', type: 'card', card: { last4: '4242', brand: 'visa' } }
+  /** `sub_h` con esa tarjeta: Stripe contesta sólo su id, o entera con `expand`. */
+  const conTarjeta = (tarjeta: typeof suya | null) =>
+    subsRetrieve.mockImplementation(async (id: string, params: { expand?: string[] }) => ({
+      id,
+      status: 'active',
+      default_payment_method: params.expand?.includes('default_payment_method') ? tarjeta : (tarjeta?.id ?? null),
+    }))
+
+  it.each([
+    ['le queda saldo a favor', '5000'],
+    ['falta un centavo, que se suma al siguiente', '1158.83'],
+  ])('%s: la de la suscripción que reemplaza, sólo en la respuesta; lo que se guarda y su hash no cambian', async (_caso, credito) => {
+    pagaBasico(credito)
+    conTarjeta(suya)
+    const quote = await aPro()
+    expect(quote.paymentCard).toEqual({ last4: '4242', brand: 'visa' })
+    // `paymentMethodId` en la cotización quiere decir «se cobra hoy a ésta»: ahí no va, ni en lo guardado ni en la respuesta.
+    const { quote: guardada } = await laCotizada()
+    expect(guardada).not.toHaveProperty('paymentMethodId')
+    expect(quote.quoteHash).toBe(hybridHash(guardada))
+    expect(quote.quote).toEqual(guardada)
+
+    // La misma compra sin tarjeta que heredar: ni el campo, ni otra diferencia (el segundo en que se cotizó, aparte).
+    conTarjeta(null)
+    expect(await aPro()).not.toHaveProperty('paymentCard')
+    expect({ ...(await laCotizada()).quote, effectiveAt: guardada.effectiveAt }).toEqual(guardada)
+  })
+
+  it('con algo que cobrar hoy no viene, ni se le pregunta a Stripe por ella', async () => {
+    pagaBasico('200')
+    conTarjeta(suya)
+    expect(await aPro()).not.toHaveProperty('paymentCard')
+    // Sólo la lectura de siempre: si la que reemplaza sigue viva.
+    expect(subsRetrieve.mock.calls).toEqual([['sub_h', {}, { timeout: 15000, maxNetworkRetries: 0 }]])
+  })
+
+  it('si Stripe no contesta al leerla, falla como la otra lectura: no se confirma sin decirle con qué se cobra', async () => {
+    pagaBasico('5000')
+    subsRetrieve
+      .mockResolvedValueOnce({ id: 'sub_h', status: 'active' })
+      .mockRejectedValueOnce(Object.assign(new Error('timeout'), { type: 'StripeConnectionError' }))
+    await expect(aPro()).rejects.toMatchObject({ statusCode: 503, code: 'OBLIGATIONS_UNVERIFIED' })
   })
 })
 

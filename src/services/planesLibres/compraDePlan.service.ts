@@ -25,6 +25,7 @@ import { ventanaDeAccesoWhere } from '@/services/access/ventanaDeAcceso'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO, stripeAfirmaQueNoExiste } from '@/services/stripe.service'
 import { COMPRA_PAGADA, estadoDelPlan, pagadoPorAdelantado } from './planQueManda'
 import { ofertaDeLaTitular } from './pagoManual/cotizacion'
+import { tarjetaQueHereda } from '@/services/launchCampaigns/hybridSources'
 import type { hybridPurchaseView, HybridQuoteSnapshot } from '@/services/launchCampaigns/hybridPurchase.service'
 
 type Db = Prisma.TransactionClient | PrismaClient
@@ -154,6 +155,19 @@ export interface CotizarPlan {
   dropFeatureCodes?: string[]
 }
 
+/** Stripe no contestó: el mismo 503 del inventario. */
+const sinRevisar = (cause: unknown): never => {
+  throw Object.assign(
+    new AppError(
+      'No pudimos revisar todos los cobros de este negocio en Stripe (su plan actual). Inténtalo de nuevo en unos minutos.',
+      503,
+      true,
+      'OBLIGATIONS_UNVERIFIED',
+    ),
+    { cause },
+  )
+}
+
 /**
  * ¿La suscripción sigue viva en Stripe? Terminal o borrada, no (lo mismo que el inventario deja fuera de las vivas). Con la misma
  * lectura acotada que el inventario (15 s, sin reintentos del SDK) y su mismo 503 si Stripe no contesta. «Tu plan», que sólo muestra,
@@ -167,15 +181,7 @@ export async function sigueViva(
     return clasificarEstado((await stripe.subscriptions.retrieve(subscriptionId, {}, lectura)).status) !== 'TERMINAL'
   } catch (error) {
     if (stripeAfirmaQueNoExiste(error)) return false
-    throw Object.assign(
-      new AppError(
-        'No pudimos revisar todos los cobros de este negocio en Stripe (su plan actual). Inténtalo de nuevo en unos minutos.',
-        503,
-        true,
-        'OBLIGATIONS_UNVERIFIED',
-      ),
-      { cause: error },
-    )
+    return sinRevisar(error)
   }
 }
 
@@ -270,8 +276,14 @@ export async function cotizarPlan(
     // E9 (E2 menor #2): una suelta viva que el plan ya trae se reemplaza con él, con crédito, en vez de rechazar la compra.
     { reemplazarSueltasQueTrae: true, ...(i.ligaToken ? { ligaToken: i.ligaToken } : {}) },
   )
-  const vista = compra.hybridPurchaseView(quote)
-  const { dueNow, creditBalanceAfter, seSumaAlSiguiente } = quote.quote as unknown as HybridQuoteSnapshot
+  const { dueNow, creditBalanceAfter, seSumaAlSiguiente, sources } = quote.quote as unknown as HybridQuoteSnapshot
+  // B4 P6: con $0 hoy no se abre la página de Stripe, y la compra se queda con la tarjeta de la que reemplaza, también si la había quitado: se
+  // le dice antes. Sólo en la respuesta: `paymentMethodId` en la cotización quiere decir «se cobra hoy a ésta».
+  const tarjeta = Number(dueNow) === 0 ? await tarjetaQueHereda(sources).catch(sinRevisar) : null
+  const vista = compra.hybridPurchaseView({
+    ...quote,
+    paymentCard: tarjeta ? { last4: tarjeta.card?.last4 ?? null, brand: tarjeta.card?.brand ?? null } : quote.paymentCard,
+  })
   const avisos: string[] = []
   // E2 (fallo del revisor): una cortesía de un plan mayor sigue mandando; el plan nuevo se cobra hoy y se usa cuando ella termine. La
   // fecha es la de la cortesía, no la de la cobertura (que puede seguir con un prepago después). B4 P6: también la cortesía o la prueba

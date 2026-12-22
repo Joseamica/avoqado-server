@@ -12,7 +12,7 @@ jest.mock('@/services/stripe.service', () => ({
   },
   STRIPE_DENTRO_DEL_CANDADO: { timeout: 15000, maxNetworkRetries: 0 },
 }))
-import { readHybridCreditSource } from '@/services/launchCampaigns/hybridSources'
+import { readHybridCreditSource, tarjetaQueHereda } from '@/services/launchCampaigns/hybridSources'
 const now = Math.floor(Date.now() / 1000)
 const invoice = {
   id: 'in_source',
@@ -166,5 +166,35 @@ describe('credit source verification', () => {
     })
     originPayment.payment.charge.amount_refunded = 30000
     await expect(readHybridCreditSource('venue', 'sub_source', 'cus_test', now)).resolves.toMatchObject({ funded: '0.00', amount: '0.00' })
+  })
+})
+
+describe('B4 P6 · la tarjeta que hereda una compra que el crédito cubre entera', () => {
+  const tarjetas: Record<string, object | null> = {
+    sub_sin: null,
+    sub_borrada: { id: 'pm_borrada', customer: null },
+    sub_suya: { id: 'pm_suya', customer: 'cus_test' },
+    sub_otra: { id: 'pm_otra', customer: 'cus_test' },
+  }
+  const de = (...ids: string[]) => tarjetaQueHereda(ids.map(sourceSubscriptionId => ({ sourceSubscriptionId })))
+  beforeEach(() => retrieve.mockReset().mockImplementation(async (id: string) => ({ id, default_payment_method: tarjetas[id] })))
+
+  it('la de la primera suscripción que reemplaza y traiga una, entera y sin leer las que siguen', async () => {
+    await expect(de('sub_sin', 'sub_suya', 'sub_otra')).resolves.toEqual(tarjetas.sub_suya)
+    const lectura = [{ expand: ['default_payment_method'] }, { timeout: 15000, maxNetworkRetries: 0 }]
+    expect(retrieve.mock.calls).toEqual([
+      ['sub_sin', ...lectura],
+      ['sub_suya', ...lectura],
+    ])
+  })
+
+  it('la que ya borró de sus métodos de pago no cuenta: Stripe no dejaría ponerla', async () => {
+    await expect(de('sub_borrada')).resolves.toBeNull()
+    await expect(de('sub_borrada', 'sub_suya')).resolves.toEqual(tarjetas.sub_suya)
+  })
+
+  it('ninguna trae, o no reemplaza nada: null', async () => {
+    await expect(de('sub_sin')).resolves.toBeNull()
+    await expect(de()).resolves.toBeNull()
   })
 })

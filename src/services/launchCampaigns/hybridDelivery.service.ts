@@ -8,7 +8,7 @@ import { fromStripeAmount } from '@/services/payments/providers/money'
 import { subscriptionPeriod } from '@/utils/stripeSubscriptionPeriod'
 import { anotarObservada, bajaAMedias, hybridHash, recordedStripeWrite } from './hybridProvider'
 import { hybridFundingReader } from './hybridFundingGraph'
-import { readHybridCreditSource } from './hybridSources'
+import { readHybridCreditSource, tarjetaQueHereda } from './hybridSources'
 import type { HybridQuoteSnapshot } from './hybridPurchase.service'
 import { ensureHybridSchedule } from './hybridSchedule'
 import { hybridOfferDefinition } from './hybridOffer.schema'
@@ -59,25 +59,18 @@ async function otroPlanPagadoManda(tx: Prisma.TransactionClient, venueId: string
   return manda.fuente === 'LOCAL' && manda.tipo === 'PREPAGO'
 }
 
-/**
- * B4 P6: Stripe sólo le guarda la tarjeta a una suscripción cuando le cobra. La que el crédito cubrió entera nace sin ninguna y, al acabarse
- * ese saldo, no habría con qué cobrarle: se queda con la de la que reemplaza (la primera que traiga una).
- */
+/** B4 P6: la que el crédito cubrió entera nace sin tarjeta y, al acabarse ese saldo, no habría con qué cobrarle: se queda con la que hereda. */
 async function heredarTarjeta(suscripcion: string, origenes: HybridQuoteSnapshot['sources']) {
-  for (const { sourceSubscriptionId } of origenes) {
-    const origen = await stripe.subscriptions.retrieve(sourceSubscriptionId, {}, STRIPE_DENTRO_DEL_CANDADO)
-    const paymentMethodId = idOf(origen.default_payment_method)
-    if (!paymentMethodId) continue
-    try {
-      await stripe.subscriptions.update(suscripcion, { default_payment_method: paymentMethodId }, STRIPE_DENTRO_DEL_CANDADO)
-    } catch (error) {
-      if (!stripeAfirmaQueNoExiste(error)) throw error
-      logger.warn('Compra híbrida: la tarjeta de la suscripción que reemplaza ya no existe en Stripe; la nueva se queda sin tarjeta', {
-        suscripcion,
-        paymentMethodId,
-      })
-    }
-    return
+  const tarjeta = await tarjetaQueHereda(origenes)
+  if (!tarjeta) return
+  try {
+    await stripe.subscriptions.update(suscripcion, { default_payment_method: tarjeta.id }, STRIPE_DENTRO_DEL_CANDADO)
+  } catch (error) {
+    if (!stripeAfirmaQueNoExiste(error)) throw error
+    logger.warn('Compra híbrida: la tarjeta de la suscripción que reemplaza ya no existe en Stripe; la nueva se queda sin tarjeta', {
+      suscripcion,
+      paymentMethodId: tarjeta.id,
+    })
   }
 }
 

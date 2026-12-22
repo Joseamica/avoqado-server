@@ -924,7 +924,7 @@ export function hybridPurchaseView(
   },
 ) {
   return {
-    // Only on the quote response: which saved card the one-click Básico charges.
+    // Sólo en la respuesta de la cotización: a qué tarjeta cobra el Básico de un clic o, con $0 hoy, a cuál irán los siguientes cobros de un plan.
     ...(purchase.paymentCard ? { paymentCard: purchase.paymentCard } : {}),
     id: purchase.id,
     status: purchase.status,

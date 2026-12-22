@@ -1775,6 +1775,8 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
   const precios = new Map<string, { centavos: number; dias: number }>()
   const actualizar = jest.fn(async (id: string, cambio: object) => Object.assign(subscriptions.get(id), cambio))
   const cancelar = jest.fn(async (id: string) => Object.assign(subscriptions.get(id), { status: 'canceled' }))
+  /** Lo que ella ve de una tarjeta: cada una termina distinto. */
+  const visible = (pm: string) => ({ brand: 'visa', last4: pm.slice(-4) })
   let punteroDeAntes: { currentVersionId: string | null } | null
   let vigente: string
   let premium: string
@@ -1933,6 +1935,14 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
     Object.assign(stripe, {
       subscriptions: {
         ...deAntes.subscriptions,
+        // Con `expand`, Stripe contesta la tarjeta entera; sin él, sólo su id.
+        retrieve: async (id: string, params?: { expand?: string[] }) => {
+          const sub = await deAntes.subscriptions.retrieve(id)
+          const pm = sub.default_payment_method
+          return pm && params?.expand?.includes('default_payment_method')
+            ? { ...sub, default_payment_method: { id: pm, customer: sub.customer, type: 'card', card: visible(pm) } }
+            : sub
+        },
         create: abrir,
         update: actualizar,
         cancel: cancelar,
@@ -1979,13 +1989,13 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
   }
   /** La cotización de «Pagar con tarjeta», su aceptación y su suscripción en Stripe; la entrega se pide aparte. */
   const comprar = async (venueId: string, planId: string, intervalo: 'MONTHLY' | 'YEARLY' = 'MONTHLY') => {
-    const { id, quoteHash, quote, aviso } = await cotizarPlan(venueId, quien, { planId, intervalo })
+    const { id, quoteHash, quote, aviso, paymentCard } = await cotizarPlan(venueId, quien, { planId, intervalo })
     ids.purchases.push(id)
     await acceptHybridQuote(venueId, quien, id, { quoteHash, clientKey: id })
     await provisionHybridPurchase(venueId, id)
     const compra = await prisma.hybridPurchase.findUniqueOrThrow({ where: { id } })
     const [sub, factura] = [subscriptions.get(compra.stripeSubscriptionId!), invoices.get(compra.initialInvoiceId!)]
-    return { quote, aviso, sub, factura, entregar: () => reconcileHybridInvoice(venueId, id, factura.id) }
+    return { quote, aviso, paymentCard, sub, factura, entregar: () => reconcileHybridInvoice(venueId, id, factura.id) }
   }
   const pagoDe = (factura: { id: string }) => prisma.hybridPaymentPeriod.findUniqueOrThrow({ where: { stripeInvoiceId: factura.id } })
 
@@ -2073,10 +2083,11 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
   // cobrar», con una tarjeta buena que ya nos había dado.
   describe('la que el crédito cubre entera se queda con la tarjeta de la que reemplaza', () => {
     /** Su Básico de 12 meses ya entregado y la compra del Grande en $0, todavía sin entregar. */
-    const enCeros = async () => {
+    const enCeros = async (antes: (venueId: string) => Promise<unknown> = async () => undefined) => {
       const { venueId, vivas } = await conCliente()
       const vieja = await comprar(venueId, BASICO_P6, 'YEARLY')
       await vieja.entregar()
+      await antes(venueId)
       const nueva = await comprar(venueId, GRANDE_P6)
       expect(nueva.quote).toMatchObject({ credit: '5788.39', dueNow: '0.00', creditBalanceAfter: '4629.55' })
       expect(nueva.aviso).toBe('Te quedan $4,629.55 a favor: se descuentan de tus siguientes cobros')
@@ -2096,6 +2107,16 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       expect(actualizar).toHaveBeenCalledTimes(1)
     }, 60_000)
 
+    it('también si la había quitado: se la dice antes de confirmar, y es la misma que queda puesta', async () => {
+      const { vivas, nueva, suya } = await enCeros(async venueId =>
+        expect(await quitarTarjeta(venueId, quien)).toMatchObject({ quitada: true }),
+      )
+      expect(nueva.paymentCard).toEqual(visible(suya))
+      await expect(nueva.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+      expect(visible(nueva.sub.default_payment_method)).toEqual(nueva.paymentCard)
+      expect(vivas()).toEqual([nueva.sub.id])
+    }, 60_000)
+
     it('si ya trae una, no se toca', async () => {
       const { nueva } = await enCeros()
       nueva.sub.default_payment_method = 'pm_otra'
@@ -2108,7 +2129,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       const { venueId } = await conCliente()
       await (await comprar(venueId, BASICO_P6)).entregar()
       const nueva = await comprar(venueId, GRANDE_P6)
-      expect(nueva.factura.amount_paid).toBe(58001)
+      expect(nueva).toMatchObject({ factura: { amount_paid: 58001 }, paymentCard: undefined })
       nueva.sub.default_payment_method = null
       await expect(nueva.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
       expect(actualizar).not.toHaveBeenCalled()
