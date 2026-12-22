@@ -38,11 +38,18 @@ describe('«Por cobrar» sólo lo que el cajero mandó a «Pagar después» (int
 
   beforeAll(async () => {
     orgId = (
-      await prisma.organization.create({ data: { name: 'ITEST PorCobrar', email: `itest-porcobrar-${sello}@test.com`, phone: '5550000000' } })
+      await prisma.organization.create({
+        data: { name: 'ITEST PorCobrar', email: `itest-porcobrar-${sello}@test.com`, phone: '5550000000' },
+      })
     ).id
     venueId = (
       await prisma.venue.create({
-        data: { name: `itest-porcobrar-${sello}`, slug: `itest-porcobrar-${sello}`, organizationId: orgId, timezone: 'America/Mexico_City' },
+        data: {
+          name: `itest-porcobrar-${sello}`,
+          slug: `itest-porcobrar-${sello}`,
+          organizationId: orgId,
+          timezone: 'America/Mexico_City',
+        },
       })
     ).id
     clienteId = (await prisma.customer.create({ data: { venueId, firstName: 'Eva', lastName: 'Fiado' } })).id
@@ -127,11 +134,18 @@ describe('dividir y juntar conservan la marca «Pagar después» (integración)'
 
   beforeAll(async () => {
     orgId = (
-      await prisma.organization.create({ data: { name: 'ITEST Fiado Dividido', email: `itest-fiado-div-${sello}@test.com`, phone: '5550000000' } })
+      await prisma.organization.create({
+        data: { name: 'ITEST Fiado Dividido', email: `itest-fiado-div-${sello}@test.com`, phone: '5550000000' },
+      })
     ).id
     venueId = (
       await prisma.venue.create({
-        data: { name: `itest-fiado-div-${sello}`, slug: `itest-fiado-div-${sello}`, organizationId: orgId, timezone: 'America/Mexico_City' },
+        data: {
+          name: `itest-fiado-div-${sello}`,
+          slug: `itest-fiado-div-${sello}`,
+          organizationId: orgId,
+          timezone: 'America/Mexico_City',
+        },
       })
     ).id
   })
@@ -205,11 +219,18 @@ describe('un fiado conserva a su cliente al dividir o juntar (integración)', ()
 
   beforeAll(async () => {
     orgId = (
-      await prisma.organization.create({ data: { name: 'ITEST Fiado Cliente', email: `itest-fiado-cli-${sello}@test.com`, phone: '5550000000' } })
+      await prisma.organization.create({
+        data: { name: 'ITEST Fiado Cliente', email: `itest-fiado-cli-${sello}@test.com`, phone: '5550000000' },
+      })
     ).id
     venueId = (
       await prisma.venue.create({
-        data: { name: `itest-fiado-cli-${sello}`, slug: `itest-fiado-cli-${sello}`, organizationId: orgId, timezone: 'America/Mexico_City' },
+        data: {
+          name: `itest-fiado-cli-${sello}`,
+          slug: `itest-fiado-cli-${sello}`,
+          organizationId: orgId,
+          timezone: 'America/Mexico_City',
+        },
       })
     ).id
   })
@@ -224,7 +245,8 @@ describe('un fiado conserva a su cliente al dividir o juntar (integración)', ()
     await prisma.organization.deleteMany({ where: { id: orgId } })
   })
 
-  const cliente = async (nombre: string) => (await prisma.customer.create({ data: { venueId: venueId!, firstName: nombre, lastName: sello } })).id
+  const cliente = async (nombre: string) =>
+    (await prisma.customer.create({ data: { venueId: venueId!, firstName: nombre, lastName: sello } })).id
 
   /**
    * Una cuenta con un renglón de $50 por asiento (1, 2, …). `dueno`: con «vinculo» lleva `customerId` y su `OrderCustomer`
@@ -315,7 +337,10 @@ describe('un fiado conserva a su cliente al dividir o juntar (integración)', ()
       const fiado = await cuenta(2, true, { id: ana, forma: 'vinculo' })
       const deBruno = await cuenta(1, null, { id: bruno, forma })
       await expect(mergeOrders(venueId!, deBruno.id, fiado.id)).rejects.toMatchObject({ code: 'MERGE_FIADO_DE_OTRO_CLIENTE' })
-      const origen = await prisma.order.findUniqueOrThrow({ where: { id: fiado.id }, select: { status: true, _count: { select: { items: true } } } })
+      const origen = await prisma.order.findUniqueOrThrow({
+        where: { id: fiado.id },
+        select: { status: true, _count: { select: { items: true } } },
+      })
       expect(origen).toMatchObject({ status: 'CONFIRMED', _count: { items: 2 } })
       expect(await deuda(ana)).toEqual({ cuentas: 1, saldo: 100 })
     },

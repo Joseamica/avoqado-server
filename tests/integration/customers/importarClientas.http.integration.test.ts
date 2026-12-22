@@ -173,7 +173,7 @@ describe('por el panel', () => {
 
 describe('por el conector de IA', () => {
   const conectar = async () => {
-    const scope = await resolveScope(duena, orgId)
+    const scope = { ...(await resolveScope(duena, orgId)), scopes: ['mcp:read', 'mcp:write'] }
     return conectarPorElCatalogo(s => registerImportCustomersTool(s, scope), scope)
   }
   const row = (extra = {}) => ({

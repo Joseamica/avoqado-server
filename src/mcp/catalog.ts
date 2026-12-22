@@ -98,6 +98,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   create_category: 'write',
   create_coupon: 'write',
   create_customer: 'write',
+  import_customers: 'write',
   create_discount: 'write',
   create_document_request: 'write',
   create_inter_venue_transfer: 'write',
