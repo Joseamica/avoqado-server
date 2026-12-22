@@ -650,6 +650,38 @@ describe('búsqueda por nombre completo del cliente (D2)', () => {
   })
 })
 
+// hz:77a5490e:D1: la mesa del POS guarda a su clienta en `Order.customerId`, sin fila en `OrderCustomer`.
+describe('búsqueda por la clienta de la cabecera (mesa del POS)', () => {
+  it('se encuentra por nombre, nombre completo y teléfono, igual en el listado y en su resumen, y la fila dice quién es', async () => {
+    const telefono = `99-${suffix.slice(-6)}`
+    const dora = await prisma.customer.create({
+      data: { venueId, firstName: 'Dorotea', lastName: 'Quiroz', phone: telefono },
+      select: { id: true },
+    })
+    await prisma.order.update({ where: { id: ordenDe.cash }, data: { customerId: dora.id } })
+    try {
+      for (const search of ['dorotea', 'QUIROZ', 'Dorotea Quiroz', 'quiroz dorotea', telefono]) {
+        const filtros: OrderFilters = { ...RANGE, search }
+        const lista = await getOrders(venueId, 1, 10, filtros)
+        expect({ search, ids: lista.data.map((o: any) => o.id), total: lista.meta.total }).toEqual({
+          search,
+          ids: [ordenDe.cash],
+          total: 1,
+        })
+        expect((await getOrdersSummary(venueId, filtros)).total).toBe(1)
+        expect((lista.data[0] as any).customer).toEqual({ id: dora.id, firstName: 'Dorotea', lastName: 'Quiroz', phone: telefono })
+      }
+      // Cada palabra en la MISMA persona: el nombre de una y el apellido de otra no encuentran nada.
+      const cruzada: OrderFilters = { ...RANGE, search: 'Dorotea Ortiz' }
+      expect((await getOrders(venueId, 1, 10, cruzada)).meta.total).toBe(0)
+      expect((await getOrdersSummary(venueId, cruzada)).total).toBe(0)
+    } finally {
+      await prisma.order.update({ where: { id: ordenDe.cash }, data: { customerId: null } })
+      await prisma.customer.delete({ where: { id: dora.id } })
+    }
+  })
+})
+
 // ─── 2. Bordes exactos del rango ───────────────────────────────────────────────
 describe('bordes del rango (fija >= / <= y el bind utcTs)', () => {
   it('el pago de exactamente `from` y el de exactamente `to` entran; ±1 ms quedan fuera', async () => {

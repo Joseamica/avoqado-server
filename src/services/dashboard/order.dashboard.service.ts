@@ -86,6 +86,15 @@ function flattenOrderModifiers(order: any): any {
   }
 }
 
+/**
+ * La clienta de la CABECERA (`Order.customerId`): ahí la guarda la mesa del POS, con la lista `orderCustomers` vacía (hz:77a5490e:D1).
+ * Aditivo: quién manda cuando están las dos lo decide `beneficiarioDeLaVenta`, y el panel la espeja en `clienteDeLaVenta.ts`.
+ */
+const CLIENTA_DE_LA_CABECERA = { id: true, firstName: true, lastName: true, phone: true } satisfies Prisma.CustomerSelect
+
+/** Una búsqueda por cliente mira la lista de clientes de la venta y su cabecera. Espejado en `ordersSqlScope`. */
+const porCliente = (customer: Prisma.CustomerWhereInput) => [{ orderCustomers: { some: { customer } } }, { customer }]
+
 /** Lo que el buscador de «Nueva factura» lee de cada venta. */
 function filaConFactura(
   facturas: Array<{ id: string; replacesCfdiId: string | null; status: string; cancelStatus: string | null }> | undefined,
@@ -145,6 +154,7 @@ export async function getOrders(
         createdBy: { select: STAFF_PUBLIC_SELECT }, // Quien creó la orden (equivale al mesero)
         servedBy: { select: STAFF_PUBLIC_SELECT }, // Quien atendió la orden
         table: true, // Para obtener el número de la mesa
+        customer: { select: CLIENTA_DE_LA_CABECERA },
         orderCustomers: {
           // Para identificar órdenes pay-later
           include: {
@@ -268,34 +278,24 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
     whereClause.OR = [
       { orderNumber: { contains: searchTerm, mode: 'insensitive' } },
       ...(isNaN(searchNumber) ? [] : [{ total: { gte: searchNumber, lt: searchNumber + 1 } }]),
-      {
-        orderCustomers: {
-          some: {
-            customer: {
-              OR: [
-                { firstName: { contains: searchTerm, mode: 'insensitive' } },
-                { lastName: { contains: searchTerm, mode: 'insensitive' } },
-                { phone: { contains: searchTerm, mode: 'insensitive' } },
-              ],
-            },
-          },
-        },
-      },
+      ...porCliente({
+        OR: [
+          { firstName: { contains: searchTerm, mode: 'insensitive' } },
+          { lastName: { contains: searchTerm, mode: 'insensitive' } },
+          { phone: { contains: searchTerm, mode: 'insensitive' } },
+        ],
+      }),
     ]
     // «Ana López» no cabe entero ni en el nombre ni en el apellido: con dos o más palabras, cada una debe estar en el nombre o en
     // el apellido del MISMO cliente (D2). Espejado en `ordersSqlScope` (orderSummary.dashboard.service.ts).
     if (palabras.length > 1) {
-      whereClause.OR.push({
-        orderCustomers: {
-          some: {
-            customer: {
-              AND: palabras.map(p => ({
-                OR: [{ firstName: { contains: p, mode: 'insensitive' } }, { lastName: { contains: p, mode: 'insensitive' } }],
-              })),
-            },
-          },
-        },
-      })
+      whereClause.OR.push(
+        ...porCliente({
+          AND: palabras.map(p => ({
+            OR: [{ firstName: { contains: p, mode: 'insensitive' } }, { lastName: { contains: p, mode: 'insensitive' } }],
+          })),
+        }),
+      )
     }
   }
   return whereClause
@@ -503,6 +503,7 @@ export async function getOrderById(venueId: string, orderId: string) {
         },
         orderBy: { createdAt: 'asc' },
       },
+      customer: { select: { ...CLIENTA_DE_LA_CABECERA, email: true } },
       orderCustomers: {
         include: {
           customer: {
