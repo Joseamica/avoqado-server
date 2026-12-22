@@ -500,11 +500,50 @@ describe('varias cajas · arranque: abrir caja con una app vieja pasa la ficha �
       venueId: s.venueId,
       terminalId: pos.id,
       destino: 'NINGUNA',
-      actor: { staffId: s.staffId, source: 'DASHBOARD' },
+      actor: { staffId: s.staffId, source: 'MCP' },
     })
     expect(r.cambio).toBe(false)
 
     await abrirDesde(s.venueId, s.staffId, uAbre, randomUUID())
+    expect(await fichaDe(pos.id)).toEqual({ cashRegisterId: null, sinCaja: true })
+  })
+
+  it('el DUEÑO confirma «Ninguna» mientras otro aparato abre la caja: la apertura espera su candado y la respeta (Opus r3 #1)', async () => {
+    const s = await conEquipo(await sucursal([]))
+    const uAbre = `uid-${randomUUID().slice(0, 8)}`
+    await s.aparato('POS_ANDROID', { deviceUid: uAbre })
+    const pos = await s.aparato('POS_ANDROID', { sinCaja: true, deviceUid: `uid-${randomUUID().slice(0, 8)}` })
+    let apertura: Promise<unknown> | undefined
+
+    await prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT id FROM "Terminal" WHERE id = ${pos.id} FOR UPDATE`
+        await tx.activityLog.create({
+          data: {
+            staffId: s.staffId,
+            venueId: s.venueId,
+            action: 'TERMINAL_CASH_REGISTER_CHANGED',
+            entity: 'Terminal',
+            entityId: pos.id,
+            data: { motivo: 'ELEGIDA' },
+          },
+        })
+        apertura = abrirDesde(s.venueId, s.staffId, uAbre, randomUUID())
+        apertura.catch(() => undefined) // si falla, lo dice el `await` de abajo
+        // La apertura tiene que estar DETENIDA en este aparato antes de confirmar; si no, la prueba no probaría el cruce.
+        for (let i = 0; ; i++) {
+          const [{ n }] = await prisma.$queryRaw<Array<{ n: number }>>`
+            SELECT count(*)::int AS n FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%"sinCaja"%NO KEY UPDATE%'`
+          if (n > 0) break
+          if (i > 60) throw new Error('La apertura nunca esperó el candado del aparato')
+          await new Promise(r => setTimeout(r, 50))
+        }
+      },
+      { timeout: 15_000 },
+    )
+    await apertura
+
     expect(await fichaDe(pos.id)).toEqual({ cashRegisterId: null, sinCaja: true })
   })
 

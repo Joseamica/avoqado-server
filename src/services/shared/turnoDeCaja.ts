@@ -591,26 +591,27 @@ async function nombreDeQuienCierra(
  * TODOS sus POS que nacieron en «Ninguna» pasan a la principal, no sólo el que la abrió (hz:fb02e3e1:D2: el efectivo de los demás
  * quedaba «Sin caja» y al corte le sobraba). Un reintento o una apertura ligada no crean gaveta y no mueven nada (Codex r2 #2).
  * La «Ninguna» que ELIGIÓ el DUEÑO no se toca: la del último `TERMINAL_CASH_REGISTER_CHANGED` con `motivo: 'ELEGIDA'` (I1 de la
- * revisión de la Task 11). Una sola sentencia; `NO KEY` deja pasar la llave foránea de los mensajes a los aparatos, que si no se
- * cruzaba con este candado (Codex r2 #5). La caché de cajas abiertas se olvida tras el commit.
+ * revisión de la Task 11). Primero el candado y DESPUÉS, en otra sentencia, la bitácora: en una sola no se vería la elección que se
+ * confirmó mientras esperaba (Opus r3 #1). `NO KEY` deja pasar la llave foránea de los mensajes a los aparatos (Codex r2 #5). La caché de cajas abiertas se olvida tras el commit.
  */
 async function fichasALaPrincipalAlAbrir(tx: Prisma.TransactionClient, venueId: string, staffId: string): Promise<void> {
+  const candidatas = await tx.$queryRaw<Array<{ id: string }>>(
+    Prisma.sql`SELECT id FROM "Terminal"
+                WHERE "venueId" = ${venueId} AND "sinCaja" AND "cashRegisterId" IS NULL AND type::text IN (${Prisma.join([...TIPOS_POS])})
+                ORDER BY id FOR NO KEY UPDATE`,
+  )
+  if (!candidatas?.length) return
   const pasaron = await tx.$queryRaw<Array<{ id: string; name: string }>>(
-    Prisma.sql`WITH fichas AS (
-                 SELECT t.id FROM "Terminal" t
-                  WHERE t."venueId" = ${venueId} AND t."sinCaja" AND t."cashRegisterId" IS NULL
-                    AND t.type::text IN (${Prisma.join([...TIPOS_POS])})
-                    AND 'ELEGIDA' IS DISTINCT FROM (
-                          SELECT a.data->>'motivo' FROM "ActivityLog" a
-                           WHERE a."venueId" = t."venueId" AND a.entity = 'Terminal' AND a."entityId" = t.id
-                             AND a.action = 'TERMINAL_CASH_REGISTER_CHANGED'
-                           ORDER BY a."createdAt" DESC, a.id DESC LIMIT 1)
-                  ORDER BY t.id FOR NO KEY UPDATE)
-               UPDATE "Terminal" t SET "sinCaja" = false, "updatedAt" = (NOW() AT TIME ZONE 'UTC')
-                 FROM fichas WHERE t.id = fichas.id
+    Prisma.sql`UPDATE "Terminal" t SET "sinCaja" = false, "updatedAt" = (NOW() AT TIME ZONE 'UTC')
+                WHERE t.id IN (${Prisma.join(candidatas.map(c => c.id))})
+                  AND 'ELEGIDA' IS DISTINCT FROM (
+                        SELECT a.data->>'motivo' FROM "ActivityLog" a
+                         WHERE a."venueId" = t."venueId" AND a.entity = 'Terminal' AND a."entityId" = t.id
+                           AND a.action = 'TERMINAL_CASH_REGISTER_CHANGED'
+                         ORDER BY a."createdAt" DESC, a.id DESC LIMIT 1)
                RETURNING t.id, t.name`,
   )
-  if (!pasaron?.length) return
+  if (pasaron.length === 0) return
   await tx.activityLog.createMany({
     data: pasaron.map(f => ({
       staffId,

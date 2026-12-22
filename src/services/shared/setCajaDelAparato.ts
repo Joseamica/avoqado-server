@@ -55,7 +55,7 @@ export type ResultadoDeCaja = {
   cajaNombre: string
   /** ¿El aparato ya cobra en esa caja? `false` = app vieja en «Ninguna»: aplica cuando actualice. */
   efectiva: boolean
-  /** `false` si ya estaba en esa caja (no se escribe ni se deja bitácora). */
+  /** `false` si ya estaba en esa caja (no se escribe; sólo confirmar «Ninguna» deja su «ELEGIDA» en la bitácora). */
   cambio: boolean
   /** El efectivo de hoy que ESTE aparato cobró en la caja que deja, si esa caja sigue abierta (para el aviso de media jornada). */
   efectivoHoyEnLaAnterior: { cents: number; cajaNombre: string } | null
