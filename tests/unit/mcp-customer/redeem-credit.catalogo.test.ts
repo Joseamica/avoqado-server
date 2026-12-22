@@ -6,6 +6,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { configureToolCatalog } from '@/mcp/catalog'
+import { issueConfirmation } from '@/mcp/confirmation'
 import type { McpScope } from '@/mcp/scope'
 import { registerCreditPackTools } from '@/mcp/tools/creditPacks'
 
@@ -119,6 +120,17 @@ describe('redeem_credit con el catálogo real: se confirma el paquete que se VIO
       confirmationToken: previa.confirmationToken,
     })
     expect(r.needsInput).toBe(true)
+    expect(mockRedeem).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex r3 #1: una vista previa de antes de publicar esto (firmada sin el paquete) pide otra: no elige por su cuenta', async () => {
+    const vieja = { venueId, search: 'ana', quantity: 1 }
+    const r = await call({ ...vieja, confirm: true, confirmationToken: issueConfirmation(scope, 'redeem_credit', vieja) })
+    expect(r).toEqual({
+      ok: false,
+      needsInput: true,
+      error: 'Esta confirmación es de una vista previa anterior: pide la vista previa otra vez.',
+    })
     expect(mockRedeem).not.toHaveBeenCalled()
   })
 

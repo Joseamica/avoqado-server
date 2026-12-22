@@ -180,6 +180,14 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
     async ({ venueId, search, product, quantity: cantidad = 1, reason, confirm, resolvedBalanceId }) => {
       const base = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('creditPacks:redeem', venueId) // permiso de MOSTRADOR, espejo de la ruta del POS (no el de catálogo)
+      // hz:b32ef103:D1: se confirma el paquete que se VIO. Una vista previa de antes de esta regla no lo trae, y sin él se elegiría otra vez.
+      if (confirm && !resolvedBalanceId) {
+        return text({
+          ok: false,
+          needsInput: true,
+          error: 'Esta confirmación es de una vista previa anterior: pide la vista previa otra vez.',
+        })
+      }
 
       const matches = await prisma.customer.findMany({
         where: {
@@ -204,7 +212,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       const name = `${c.firstName ?? ''} ${c.lastName ?? ''}`.trim() || '(sin nombre)'
 
       // Available = ACTIVE purchase that hasn't expired, credits remaining, optionally filtered to the named product.
-      // hz:b32ef103:D1: al confirmar, SÓLO el paquete que se vio; volver a elegir descontaría de otro si el primero cambió mientras tanto.
+      // Al confirmar, SÓLO el paquete que se vio: volver a elegir descontaría de otro si el primero cambió mientras tanto.
       const elVisto = confirm ? resolvedBalanceId : undefined
       const balances = await prisma.creditItemBalance.findMany({
         where: {
