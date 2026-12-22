@@ -13,6 +13,7 @@ import prisma from '../../utils/prismaClient'
 import { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
 import { fromZonedTime } from 'date-fns-tz'
+import { personSearchWhere } from '../../mcp/personSearch'
 import { normalizeLegacyActivityActor, preserveUnknownStaffId } from '../../lib/activityAuditActor'
 
 export interface LogActionParams {
@@ -143,6 +144,8 @@ export interface QueryActivityLogsParams {
   action?: string
   entity?: string
   search?: string
+  /** Claves de acción, separadas por coma, cuyo nombre EN PANTALLA contiene `search`: los nombres viven en el panel (hz:a9657299:D5). */
+  searchActions?: string
   startDate?: string
   endDate?: string
   page?: number
@@ -185,6 +188,19 @@ export function buildOrganizationActivityLogTenantScope(organizationId: string, 
   }
 }
 
+/** Lo que busca la caja «Buscar por acción, persona o dato…»: la clave, la entidad o su id, quién lo hizo y las acciones que el panel reconoció por su nombre. */
+function busquedaEnLaBitacora(search: string, searchActions?: string): Prisma.ActivityLogWhereInput[] {
+  // La ruta del exporte no valida su query: un parámetro repetido llega como arreglo y se ignora.
+  const acciones = typeof searchActions === 'string' ? searchActions.split(',').filter(Boolean) : []
+  return [
+    { action: { contains: search, mode: 'insensitive' } },
+    { entity: { contains: search, mode: 'insensitive' } },
+    { entityId: { contains: search, mode: 'insensitive' } },
+    { staff: personSearchWhere(search) },
+    ...(acciones.length > 0 ? [{ action: { in: acciones } }] : []),
+  ]
+}
+
 /** Build organization scope and user filters without allowing either OR to replace the other. */
 export function buildOrganizationActivityLogWhere(params: QueryActivityLogsParams, venueIds: string[]): Prisma.ActivityLogWhereInput {
   const and: Prisma.ActivityLogWhereInput[] = [buildOrganizationActivityLogTenantScope(params.organizationId, venueIds)]
@@ -200,13 +216,7 @@ export function buildOrganizationActivityLogWhere(params: QueryActivityLogsParam
   if (params.action) and.push({ action: params.action })
   if (params.entity) and.push({ entity: params.entity })
   if (params.search) {
-    and.push({
-      OR: [
-        { action: { contains: params.search, mode: 'insensitive' } },
-        { entity: { contains: params.search, mode: 'insensitive' } },
-        { entityId: { contains: params.search, mode: 'insensitive' } },
-      ],
-    })
+    and.push({ OR: busquedaEnLaBitacora(params.search, params.searchActions) })
   }
   if (params.startDate || params.endDate) {
     const createdAt: Prisma.DateTimeFilter = {}
@@ -314,6 +324,8 @@ export interface QueryVenueActivityLogsParams {
   action?: string
   entity?: string
   search?: string
+  /** Claves de acción, separadas por coma, cuyo nombre EN PANTALLA contiene `search`: los nombres viven en el panel (hz:a9657299:D5). */
+  searchActions?: string
   startDate?: string
   endDate?: string
   page?: number
@@ -331,11 +343,7 @@ export function buildVenueActivityLogWhere(params: QueryVenueActivityLogsParams,
   if (params.action) where.action = params.action
   if (params.entity) where.entity = params.entity
   if (params.search) {
-    where.OR = [
-      { action: { contains: params.search, mode: 'insensitive' } },
-      { entity: { contains: params.search, mode: 'insensitive' } },
-      { entityId: { contains: params.search, mode: 'insensitive' } },
-    ]
+    where.OR = busquedaEnLaBitacora(params.search, params.searchActions)
   }
   if (params.startDate || params.endDate) {
     // Parse the bare YYYY-MM-DD in the VENUE timezone (pass a STRING, not new Date()) so a

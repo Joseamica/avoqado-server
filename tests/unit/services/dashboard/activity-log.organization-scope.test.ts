@@ -13,6 +13,7 @@ import {
   logAction,
   queryActivityLogs,
 } from '@/services/dashboard/activity-log.service'
+import { personSearchWhere } from '@/mcp/personSearch'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 
@@ -76,6 +77,7 @@ describe('buildOrganizationActivityLogWhere', () => {
             { action: { contains: 'sku-001', mode: 'insensitive' } },
             { entity: { contains: 'sku-001', mode: 'insensitive' } },
             { entityId: { contains: 'sku-001', mode: 'insensitive' } },
+            { staff: personSearchWhere('sku-001') },
           ],
         },
         {
@@ -100,6 +102,17 @@ describe('buildOrganizationActivityLogWhere', () => {
 })
 
 describe('organization ActivityLog queries', () => {
+  it('la búsqueda por persona y por acción reconocida va dentro del candado de la organización (hz:a9657299:D5)', () => {
+    const where = buildOrganizationActivityLogWhere(
+      { organizationId: ORGANIZATION_ID, search: 'ana', searchActions: 'PRODUCT_UPDATED' },
+      [],
+    )
+    const [candado, busqueda] = where.AND as { OR: unknown[] }[]
+    expect(candado).toEqual({ OR: [{ organizationId: ORGANIZATION_ID }, { organizationId: null, venueId: { in: [] } }] })
+    expect(busqueda.OR).toContainEqual({ staff: personSearchWhere('ana') })
+    expect(busqueda.OR).toContainEqual({ action: { in: ['PRODUCT_UPDATED'] } })
+  })
+
   it('reuses one identical scoped where for count and page query with stable ordering', async () => {
     await queryActivityLogs({ organizationId: ORGANIZATION_ID, search: 'publish', page: 2, pageSize: 10 })
 

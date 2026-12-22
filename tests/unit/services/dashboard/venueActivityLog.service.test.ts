@@ -1,7 +1,8 @@
 // Override the global setup mock so we test the real implementation.
 jest.unmock('@/services/dashboard/activity-log.service')
 
-import { queryVenueActivityLogs } from '../../../../src/services/dashboard/activity-log.service'
+import { personSearchWhere } from '../../../../src/mcp/personSearch'
+import { buildVenueActivityLogWhere, queryVenueActivityLogs } from '../../../../src/services/dashboard/activity-log.service'
 import prisma from '../../../../src/utils/prismaClient'
 
 jest.mock('../../../../src/utils/prismaClient', () => ({
@@ -56,6 +57,39 @@ describe('queryVenueActivityLogs', () => {
     expect(whereArg.action).toBe('PAYMENT_COMPLETED')
     expect(whereArg.createdAt.gte).toBeInstanceOf(Date)
     expect(whereArg.createdAt.lte).toBeInstanceOf(Date)
+  })
+
+  // hz:a9657299:D5: la pantalla enseña «Precio anterior respetado» y el nombre de la persona; la búsqueda sólo miraba las claves en inglés.
+  it('busca también por las acciones que la pantalla reconoció y por la persona, sin salirse de la sucursal', async () => {
+    mockPrisma.venue.findUnique.mockResolvedValue({ id: 'v1', name: 'X' })
+    mockPrisma.activityLog.count.mockResolvedValue(0)
+    mockPrisma.activityLog.findMany.mockResolvedValue([])
+
+    await queryVenueActivityLogs({ venueId: 'v1', search: 'ana ruiz', searchActions: 'ORDER_PREVIOUS_PRICE_HONORED,PRODUCT_UPDATED' })
+
+    const where = mockPrisma.activityLog.findMany.mock.calls[0][0].where
+    expect(where.venueId).toBe('v1')
+    expect(where.OR).toEqual([
+      { action: { contains: 'ana ruiz', mode: 'insensitive' } },
+      { entity: { contains: 'ana ruiz', mode: 'insensitive' } },
+      { entityId: { contains: 'ana ruiz', mode: 'insensitive' } },
+      { staff: personSearchWhere('ana ruiz') },
+      { action: { in: ['ORDER_PREVIOUS_PRICE_HONORED', 'PRODUCT_UPDATED'] } },
+    ])
+    expect(mockPrisma.activityLog.count.mock.calls[0][0].where).toEqual(where)
+  })
+
+  it('el exporte usa el mismo filtro que la pantalla', () => {
+    const where = buildVenueActivityLogWhere({ venueId: 'v1', search: 'precio', searchActions: 'A' }) as { OR: unknown[] }
+    expect(where.OR).toContainEqual({ action: { in: ['A'] } })
+  })
+
+  it('searchActions sin texto buscado no filtra nada, y un parámetro repetido o vacío no truena', () => {
+    expect(buildVenueActivityLogWhere({ venueId: 'v1', searchActions: 'A' })).toEqual({ venueId: 'v1' })
+    for (const raro of ['', ',', ['A', 'B'] as unknown as string]) {
+      const where = buildVenueActivityLogWhere({ venueId: 'v1', search: 'x', searchActions: raro }) as { OR: unknown[] }
+      expect(where.OR).toHaveLength(4)
+    }
   })
 
   it('returns empty result when the venue does not exist', async () => {
