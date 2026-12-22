@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "ff32fac4e00eb6af5b2544452b60ec37a92fe9ae",
-  "version": "develop (sin publicar; hz:b32ef103:D3 y hz:b32ef103:D1)",
+  "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5",
+  "version": "develop (sin publicar; hz:b32ef103:D3 y hz:b32ef103:D1 y hz:c222f6db:D2)",
   "pasos": [
     {
       "paso": 1,
@@ -253,7 +253,7 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 165,
+      "linea": 181,
       "cita": "\"createSuccess\": \"Paquete de créditos creado exitosamente\","
     },
     {
@@ -305,6 +305,11 @@
       "permiso": "creditPacks:update",
       "archivo": "avoqado-server/src/routes/dashboard/creditPack.routes.ts",
       "linea": 80
+    },
+    {
+      "permiso": "creditPacks:update",
+      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 402
     }
   ],
   "plan": [],
@@ -353,7 +358,7 @@
     {
       "ruta": "Problema: texto por omisión",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 171
+      "linea": 187
     },
     {
       "ruta": "Problema: título del error",
@@ -388,42 +393,42 @@
     {
       "ruta": "Ilimitado: compras dicen «Ilimitado · vence el … · usó N»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 277
+      "linea": 290
     },
     {
       "ruta": "Ilimitado: compra reembolsada dice «Ilimitado · reembolsado»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 274
+      "linea": 287
     },
     {
       "ruta": "Ilimitado: texto de compras",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 207
+      "linea": 223
     },
     {
       "ruta": "Ilimitado: texto reembolsado",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 208
+      "linea": 224
     },
     {
       "ruta": "Ilimitado: ficha de la clienta con el mismo texto",
       "archivo": "src/pages/Customers/CustomerDetail.tsx",
-      "linea": 671
+      "linea": 685
     },
     {
       "ruta": "Ilimitado: faltas en la compra",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 311
+      "linea": 324
     },
     {
       "ruta": "Ilimitado: texto de faltas",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 212
+      "linea": 228
     },
     {
       "ruta": "Ilimitado: sin Ajustar Balance en un Ilimitado",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 296
+      "linea": 309
     },
     {
       "ruta": "Ilimitado: texto de Ajustar Balance",
@@ -518,7 +523,7 @@
     {
       "ruta": "Problema: texto «No se vende»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 242
+      "linea": 258
     },
     {
       "ruta": "Problema: debajo de «No se vende» dice qué la frena",
@@ -528,7 +533,7 @@
     {
       "ruta": "Problema: texto del detalle (incluye la clase borrada)",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 243
+      "linea": 259
     },
     {
       "ruta": "Problema: quien ya lo compró no puede usar ese saldo en esa clase (reservas filtra los saldos)",
@@ -553,12 +558,12 @@
     {
       "ruta": "Problema: texto «Sólo en caja»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 246
+      "linea": 262
     },
     {
       "ruta": "Problema: texto del detalle de «Sólo en caja»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 247
+      "linea": 263
     },
     {
       "ruta": "Máximo por Cliente: vacío al editar se guarda como sin tope (null)",
@@ -643,32 +648,32 @@
     {
       "ruta": "Desde la primera clase: en Compras, una compra sin estrenar dice «Empieza en su primera clase · N días»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 379
+      "linea": 392
     },
     {
       "ruta": "Desde la primera clase: el texto de la compra sin estrenar",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 198
+      "linea": 214
     },
     {
       "ruta": "Problema: «Ajustar Balance» también en una compra agotada que no ha vencido (hz:b32ef103:D3)",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 255
+      "linea": 268
     },
     {
       "ruta": "Redimir varios (hz:b32ef103:D1): botón «Redimir» con permiso creditPacks:redeem",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 288
+      "linea": 301
     },
     {
       "ruta": "Redimir varios (hz:b32ef103:D1): «Cantidad a redimir», sólo si no es Ilimitado",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 557
+      "linea": 580
     },
     {
       "ruta": "Redimir varios (hz:b32ef103:D1): texto del campo",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 137
+      "linea": 138
     },
     {
       "ruta": "Redimir varios (hz:b32ef103:D1): el SERVIDOR pide creditPacks:redeem",
@@ -683,37 +688,37 @@
     {
       "ruta": "«¿Es otro?» (hz:16b4e757:D3): la ventana",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 614
+      "linea": 637
     },
     {
       "ruta": "«¿Es otro?»: su título",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 152
+      "linea": 168
     },
     {
       "ruta": "«¿Es otro?»: quién, cuántos y a qué hora",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 153
+      "linea": 169
     },
     {
       "ruta": "«¿Es otro?»: «Fue en otro de sus paquetes.»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 156
+      "linea": 172
     },
     {
       "ruta": "«¿Es otro?»: «No, ya quedó»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 160
+      "linea": 176
     },
     {
       "ruta": "«¿Es otro?»: «Sí, redimir otro»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 161
+      "linea": 177
     },
     {
       "ruta": "«¿Es otro?»: «Sí, hacer otro ajuste»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 162
+      "linea": 178
     },
     {
       "ruta": "«¿Es otro?»: el SERVIDOR no mueve nada y pregunta",
@@ -733,22 +738,67 @@
     {
       "ruta": "«No supimos si quedó…» al redimir",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 140
+      "linea": 141
     },
     {
       "ruta": "«No supimos si quedó…» al ajustar",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 149
+      "linea": 150
     },
     {
       "ruta": "«No supimos si quedó…» y era el último crédito: ese servicio ya no trae «Redimir»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 266
+      "linea": 279
     },
     {
       "ruta": "«No supimos si quedó…»: «Transacciones» dice la fecha y «Realizado por»",
       "archivo": "src/pages/CreditPacks/CreditPackTransactions.tsx",
       "linea": 178
+    },
+    {
+      "ruta": "«Cambiar vencimiento» en ⋯ de Compras (activa, agotada o vencida; no reembolsada)",
+      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 402
+    },
+    {
+      "ruta": "«Cambiar vencimiento» en la ficha de la clienta › Créditos",
+      "archivo": "src/pages/Customers/CustomerDetail.tsx",
+      "linea": 655
+    },
+    {
+      "ruta": "«Cambiar vencimiento»: «Vence el», «Razón del cambio» y «Guardar»",
+      "archivo": "src/pages/CreditPacks/CambiarVencimiento.tsx",
+      "linea": 79
+    },
+    {
+      "ruta": "«Cambiar vencimiento»: de hoy a 5 años",
+      "archivo": "src/pages/CreditPacks/CambiarVencimiento.tsx",
+      "linea": 68
+    },
+    {
+      "ruta": "«Cambiar vencimiento»: «Sirve todo ese día.»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 155
+    },
+    {
+      "ruta": "«Cambiar vencimiento»: «Queda 1 reserva después de esa fecha. No se canceló.»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 163
+    },
+    {
+      "ruta": "«Cambiar vencimiento»: deja de contar desde la primera clase",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 157
+    },
+    {
+      "ruta": "«Cambiar vencimiento»: «No supimos si quedó»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 141
+    },
+    {
+      "ruta": "«Cambiar vencimiento»: otra persona la cambió, la ventana se cierra",
+      "archivo": "src/pages/CreditPacks/CambiarVencimiento.tsx",
+      "linea": 59
     }
   ],
   "aparato": {
