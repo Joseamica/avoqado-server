@@ -69,7 +69,7 @@ import { DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { TIPO_CIERRE_DE_LLAVE } from '../giftCards/giftCardPayKey'
 import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
-import { horaDeLaVenta } from './precioQueVioElCliente'
+import { cambiosDeOrdenExistente, horaDeLaVenta } from './precioQueVioElCliente'
 import { esLlaveDeRonda, llavesDeLaRonda, rondaDeLaLlave, rondaSegura } from './llaveDeRonda'
 import {
   CARGO_CON_ABONO_REPETIDO,
@@ -820,6 +820,8 @@ export async function processIntents(params: {
       continue
     }
 
+    ack = await conCambiosDePrecio(venueId, intent, ack)
+
     // 4. Cerrar la reserva con el ACK terminal. Si esta escritura cae después
     // del efecto, PROCESSING impide una segunda ejecución y fuerza revisión.
     try {
@@ -1069,6 +1071,38 @@ async function ackDesdeHuella(
     }
   }
   return { id: intent.id, status: 'ACKED', result: { orderId, version: orden?.version ?? undefined, total: Number(orden?.total ?? 0) } }
+}
+
+/**
+ * «Se cobra el precio que vio el cliente» (hz:nube0000:na04be1d): agrega al acuse de una ronda lo que se cobró distinto de lo que mostró la
+ * tableta. Va en UN punto, antes de guardar el acuse, para que lo digan todas las puertas que confirman una ronda: la nueva, la que ya
+ * estaba (con combo, o en una cuenta cobrada, juntada o cancelada), la de la cuenta aparte y la que se recupera con su huella (Codex código
+ * r1 #3). Sale de lo GUARDADO, en la cuenta que esté. Es sólo un aviso: si no se puede leer, el acuse sale sin él.
+ */
+async function conCambiosDePrecio(venueId: string, intent: SyncIntentInput, ack: SyncIntentAck): Promise<SyncIntentAck> {
+  if (intent.type !== 'ADD_ITEMS' || ack.status !== 'ACKED') return ack
+  try {
+    const productos = (intent.payload.items as any[]).filter(it => !it.promotionRef)
+    // Lo de cortesía no se cobra: su precio no se anuncia.
+    const vistos = llavesDeLaRonda(productos, intent.id).filter(it => it.displayedUnitPrice != null && !it.isCortesia)
+    if (vistos.length === 0) return ack
+    const guardados = await prisma.orderItem.findMany({
+      where: { externalId: { in: vistos.map(it => it.externalId) }, order: { venueId } },
+      select: {
+        externalId: true,
+        productId: true,
+        productName: true,
+        unitPrice: true,
+        modifiers: { select: { modifierId: true, price: true } },
+      },
+      take: vistos.length * 2,
+    })
+    const priceChanges = cambiosDeOrdenExistente(vistos, guardados)
+    return priceChanges.length > 0 ? { ...ack, result: { ...ack.result, priceChanges } } : ack
+  } catch (error) {
+    logger.warn(`[POS SYNC] La ronda ${intent.id} se confirma sin decir sus cambios de precio`, { venueId, error })
+    return ack
+  }
 }
 
 // ─── Reducers por tipo ───────────────────────────────────────────────────────
@@ -1824,7 +1858,6 @@ async function applyAddItems(
       orderId,
       version: (updated as any).version ?? current.version + 1,
       total: Number((updated as any).total ?? 0),
-      ...(updated.priceChanges ? { priceChanges: updated.priceChanges } : {}),
     },
   }
 }
@@ -2143,7 +2176,6 @@ async function aplicarRondaTardia(p: {
     status: 'ACKED',
     result: {
       ...pedida,
-      ...(updated.priceChanges ? { priceChanges: updated.priceChanges } : {}),
       cuentaAparte: {
         orderId: aparte.orderId,
         orderNumber: (updated as any).orderNumber ?? null,

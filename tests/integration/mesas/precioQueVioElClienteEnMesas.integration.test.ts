@@ -91,6 +91,48 @@ async function enviar(orderId: string, version: number, items: unknown[]) {
   return cuerpo
 }
 
+/** El SERVIDOR guardó la ronda con su huella y cayó antes de cerrar el acuse: así queda la reserva en la base. */
+const caidaConHuella = (orderId: string, ronda: ReturnType<typeof intent>) =>
+  prisma.posSyncIntent.create({
+    data: {
+      venueId,
+      deviceId: aparato,
+      staffId: mesero,
+      seq: ronda.seq,
+      type: 'ADD_ITEMS',
+      idempotencyKey: ronda.id,
+      status: 'PROCESSING',
+      createdAt: new Date(Date.now() - 120_000),
+      resultJson: { protocolo: 'huella-v1', retomable: true, huella: { orderId } },
+    },
+  })
+/** Un combo de un solo producto, como lo manda la tableta. */
+async function combo() {
+  const pan = await prisma.product.create({ data: { venueId, categoryId, name: 'Pan', sku: randomUUID(), price: 30 } })
+  const promo = await prisma.promotion.create({
+    data: {
+      venueId,
+      name: 'Combo pan',
+      type: 'BUNDLE',
+      pricingMode: 'FIXED_TOTAL',
+      priceCents: 2500,
+      status: 'PUBLISHED',
+      daysOfWeek: [],
+      groups: { create: [{ name: 'Pan', displayOrder: 0, options: { create: [{ productId: pan.id }] } }] },
+    },
+    include: { groups: { include: { options: true } } },
+  })
+  const [grupo] = promo.groups
+  return {
+    quantity: 1,
+    promotionRef: {
+      promotionId: promo.id,
+      promotionInstanceId: randomUUID(),
+      selections: [{ groupId: grupo.id, optionId: grupo.options[0].id }],
+    },
+  }
+}
+
 const cuentaDe = async (orderId: string) => {
   const o = await prisma.order.findUniqueOrThrow({
     where: { id: orderId },
@@ -300,6 +342,37 @@ describe('MESAS · «Enviar» con internet', () => {
     expect(await cuentaDe(orderId)).toMatchObject({ total: 30, renglones: [{ total: 30 }] })
   })
 
+  // La ronda se guardó y su respuesta se perdió: cuando la cola la reenvía, el SERVIDOR la reconoce por puertas distintas (Codex código r1 #3).
+  it.each([
+    {
+      cuando: 'la cuenta ya se cobró en otra caja',
+      pasa: (orderId: string) => payCashOrder(venueId, orderId, { amount: 3000, tip: 0, staffId: caja, idempotencyKey: `caja-${orderId}` }),
+    },
+    {
+      cuando: 'la cuenta se canceló',
+      pasa: (orderId: string) => prisma.order.update({ where: { id: orderId }, data: { status: 'CANCELLED' } }),
+    },
+    { cuando: 'el SERVIDOR cayó antes de guardar su acuse', pasa: caidaConHuella },
+    { cuando: 'llevaba un combo', pasa: async () => {}, conCombo: true },
+  ])('reenviada cuando $cuando: el acuse también dice lo que se cobró distinto', async ({ pasa, conCombo }) => {
+    const m = await menu(20)
+    const { orderId, version } = await cuentaAbierta()
+    await cambiarPrecios(m, 15)
+    const id = randomUUID()
+    const items = [visto(m, 2000, { externalId: `sync:${id}:0` }), ...(conCombo ? [await combo()] : [])]
+    const primera = await enviar(orderId, version, items)
+    expect(primera.body.data.priceChanges).toHaveLength(2)
+    const ronda = { ...intent('ADD_ITEMS', { orderId, items }), id }
+    await pasa(orderId, ronda)
+    const antes = await cuentaDe(orderId)
+
+    const [ack] = await replay([ronda])
+
+    expect(ack.status).toBe('ACKED')
+    expect((ack.result as any).priceChanges).toEqual(primera.body.data.priceChanges)
+    expect(await cuentaDe(orderId)).toEqual(antes)
+  })
+
   it('un catálogo de hace 4 días no se reconoce: entra al de hoy (nunca un 409) y la respuesta lo dice', async () => {
     const m = await menu(15)
     const { orderId, version } = await cuentaAbierta()
@@ -342,6 +415,20 @@ describe('MESAS · «Enviar» con internet', () => {
     await enviar(orderId, version, [visto(m, 1500, { isCortesia: true, cortesiaReason: 'Cumpleaños' })])
 
     expect(await cuentaDe(orderId)).toMatchObject({ total: 0, renglones: [{ producto: 15, extras: [15], total: 0, descuento: 30 }] })
+  })
+
+  it('de cortesía y el dueño lo bajó: no se anuncia (no se cobra), con red ni por la cola', async () => {
+    const m = await menu(20)
+    const { orderId, version } = await cuentaAbierta()
+    await cambiarPrecios(m, 15)
+    const regalado = visto(m, 2000, { isCortesia: true, cortesiaReason: 'Cumpleaños' })
+
+    const r = await enviar(orderId, version, [regalado])
+    const [ack] = await replay([intent('ADD_ITEMS', { orderId, items: [regalado] })])
+
+    expect(r.body.data).not.toHaveProperty('priceChanges')
+    expect(ack).toMatchObject({ status: 'ACKED', result: expect.not.objectContaining({ priceChanges: expect.anything() }) })
+    expect(await cuentaDe(orderId)).toMatchObject({ total: 0 })
   })
 })
 

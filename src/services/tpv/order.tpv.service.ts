@@ -3059,8 +3059,9 @@ export async function addItemsToOrder(
   // Construct table name for display in Android app
   const tableName = etiquetaDeCuenta(updatedOrder)
   // Lo que se cobró distinto de lo que mostró la tableta, contra lo GUARDADO: así lo dice también el reenvío de una ronda que ya entró
-  // (se perdió su respuesta). Ausente si nada cambió.
-  const priceChanges = precioMostrado ? cambiosDeOrdenExistente(normalizedItems, updatedOrder.items) : []
+  // (se perdió su respuesta). Lo de cortesía no se cobra: no se anuncia. Ausente si nada cambió.
+  const vistos = precioMostrado ? normalizedItems.filter(item => !item.isCortesia) : []
+  const priceChanges = cambiosDeOrdenExistente(vistos, updatedOrder.items)
 
   return {
     ...flattenOrderModifiers(updatedOrder),
