@@ -104,6 +104,7 @@ const LECTORES: Record<string, Decision> = {
   'services/crm/sweep.service.ts': 'NO-SUMA: fecha del primer cobro del negocio',
   'services/dashboard/cost-management.service.ts': 'NO-SUMA: sólo cuenta filas sin costo de cobro',
   'services/dashboard/exchange.dashboard.service.ts': 'NO-SUMA: nombre del medio del cobro de un Cambio, por id',
+  'services/dashboard/historialDeCocina.service.ts': 'NO-SUMA: sólo la hora de la tablet en el cobro que liquidó una venta de mostrador',
   'services/dashboard/payment.dashboard.service.ts': 'NO-SUMA: listado y exporte de renglones; los totales los da paymentSummary',
   'services/dashboard/paymentByAmount.dashboard.service.ts': 'NO-SUMA: busca cobros por monto exacto; no suma',
   'services/dashboard/paymentLink.service.ts': 'NO-SUMA: cobro de una sesión de liga de pago',
