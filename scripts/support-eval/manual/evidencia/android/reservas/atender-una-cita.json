@@ -1,7 +1,7 @@
 {
   "pagina": "android/reservas/atender-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "cc3d1e6982812d5f69d9f3c54b4e1c00276aec8e",
+  "sourceRef": "3eea5e2bf9a775758118f5815c3be182496e48cd",
   "version": "sin publicar; sale en 2.25.85 o después",
   "pasos": [
     {
@@ -382,7 +382,7 @@
     {
       "ruta": "Problema (hz:0fd37c8c:D1): ventana «No se pudo diferir el pago» con «Entendido»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2946
+      "linea": 2949
     },
     {
       "ruta": "Problema (hz:0fd37c8c:D1): texto exacto «Esta cita ya tiene su cuenta …: cóbrala ahí.»",
