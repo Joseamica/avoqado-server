@@ -220,13 +220,14 @@ describe('Discount Dashboard Service', () => {
 
       prismaMock.discount.findFirst.mockResolvedValue(mockDiscount)
       // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): el uso sale de un agregado por aplicación.
-      prismaMock.$queryRaw.mockResolvedValueOnce([{ total: 5, ligas: 0 }])
+      prismaMock.$queryRaw.mockResolvedValueOnce([{ total: 5, ligasPagadas: 2 }])
 
       const result = await getDiscountById('venue-123', 'discount-123')
 
       expect(result.id).toBe('discount-123')
       expect(result.value).toBe(10)
       expect(result.customerGroup?.name).toBe('VIP')
+      expect(result.usage).toEqual({ total: 5, pos: 3, ligasPagadas: 2 })
       expect(prismaMock.discount.findFirst).toHaveBeenCalledWith({
         where: { id: 'discount-123', venueId: 'venue-123' },
         include: expect.any(Object),

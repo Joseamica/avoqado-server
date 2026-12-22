@@ -77,7 +77,7 @@ describe('splitOrderItems — una promoción se mueve completa o no se mueve', (
       fuente([{ id: 'i1', orderPromotionId: 'op-1' }, { id: 'i2', orderPromotionId: 'op-1' }, { id: 'n1' }]),
     )
 
-    await expect(splitOrderItems('venue-1', 'order-1', ['i1'])).rejects.toThrow(/completa/i)
+    await expect(splitOrderItems('venue-1', 'order-1', ['i1'])).rejects.toThrow(/promoción se mueve completa/i)
     expect(prismaMock.order.create).not.toHaveBeenCalled()
   })
 

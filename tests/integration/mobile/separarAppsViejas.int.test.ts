@@ -242,7 +242,8 @@ describe('Las apps ya instaladas con «Separar cuenta»', () => {
         Number(a.amount),
       ])
 
-    // La terminal vieja cobra los Tacos con su parte: 247.50 × 120 / 250 = $118.80.
+    // La terminal cobra los Tacos con su parte: 247.50 × 120 / 250 = $118.80. Vale desde la TPV del 17-dic; antes mandaba $120, y el SERVIDOR
+    // lo registra igual.
     await cobrar(m, m.orderId, 11_880, 'PERPRODUCT', [m.tacos])
 
     expect(await asignado()).toEqual([[m.tacos, 120]]) // la asignación es el renglón completo, como hoy

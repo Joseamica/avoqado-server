@@ -148,7 +148,10 @@ describe('La cuenta del efectivo de una separación', () => {
     await rechazar(m, separar(m))
     expect(await subirUno(m, agregarCafe(m.llave))).toMatchObject({ status: 'REJECTED', errorCode: 'INVALID_PAYLOAD' })
     expect(await prisma.orderItem.count({ where: { order: { venueId: m.venueId }, productName: 'Café' } })).toBe(0)
-    expect(await subirUno(m, intento('CANCEL_ORDER', { localOrderId: m.llave }))).toMatchObject({ status: 'REJECTED' })
+    expect(await subirUno(m, intento('CANCEL_ORDER', { localOrderId: m.llave }))).toMatchObject({
+      status: 'REJECTED',
+      errorCode: 'INVALID_PAYLOAD',
+    })
     expect((await cuenta(m.orderId)).status).not.toBe('CANCELLED')
     expect(await subirUno(m, cobrar(m.llave))).toMatchObject({ status: 'ACKED', result: { orderId: m.orderId } })
     expect(await cobros(m)).toEqual([[m.orderId, 128.7]])

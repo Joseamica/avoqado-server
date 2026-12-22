@@ -722,7 +722,7 @@ describe('writer-specific fresh decisions', () => {
       ],
     })
 
-    await expect(splitOrderItems('venue', 'order', ['c1'], 'staff')).rejects.toThrow(/completa/)
+    await expect(splitOrderItems('venue', 'order', ['c1'], 'staff')).rejects.toThrow(/promoción se mueve completa/i)
     await splitOrderItems('venue', 'order', ['c1', 'c2'], 'staff')
 
     expect(tx.orderItem.updateMany).toHaveBeenCalledWith({
