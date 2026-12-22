@@ -9,6 +9,7 @@ import logger from '@/config/logger'
 import {
   esperaSuHora,
   esperasDeSalida,
+  notaDeSalida,
   textoParaLaBarra,
   tocaAlPagar,
   tocaPreparar,
@@ -45,6 +46,7 @@ const espera = async (c: Record<string, unknown>, v: Record<string, unknown> = {
   (await esperasDeSalida(base([clase(c)], [venta(v)]).db, [fila()])).get('f1')!
 
 const de = (empieza: string, salida: string) => ({ empieza: a(empieza), salida: a(salida) })
+const HORARIO_ROTO = semana({ enabled: true, ranges: [{ open: 'x', close: '21:00' }] })
 
 describe('esperasDeSalida', () => {
   beforeEach(() => jest.clearAllMocks())
@@ -128,7 +130,7 @@ describe('esperasDeSalida', () => {
   it.each<[string, Record<string, unknown>, AvisoDeSalida[]]>([
     ['la zona no sirve', { timezone: 'Marte/Olimpo' }, []],
     ['la zona no sirve y está cancelada', { timezone: 'Marte/Olimpo', enPie: false }, ['CLASE_CANCELADA']],
-    ['el horario está roto', { hours: semana({ enabled: true, ranges: [{ open: 'x', close: '21:00' }] }) }, []],
+    ['el horario está roto', { hours: HORARIO_ROTO }, []],
   ])('%s: su salida menos lo que tarda, y se registra', async (_caso, c, avisos) => {
     expect(await espera(c)).toMatchObject({
       sale: a('08:45'),
@@ -270,3 +272,42 @@ it.each<[string, AvisoDeSalida[], string | null]>([
   ],
   ['ninguno', [], null],
 ])('textoParaLaBarra · %s', (_caso, avisos, texto) => expect(textoParaLaBarra(avisos)).toBe(texto))
+
+describe('notaDeSalida', () => {
+  const NOTA = 'Sin nuez'
+  const CANCELADA = 'Clase cancelada: confirma antes de preparar'
+  const EN_PARTE = 'Tiene devolución: revisa qué se prepara'
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>, string]>([
+    ['nada que revisar: sólo la hora', {}, {}, 'Para la salida de las 09:00'],
+    ['cancelada: el aviso, y la hora que tenía', { enPie: false }, {}, `${CANCELADA} · Para la salida de las 09:00`],
+    [
+      'cancelada y con devolución: los dos avisos antes que la hora',
+      { enPie: false },
+      { conDevolucion: true },
+      `${CANCELADA} · ${EN_PARTE} · Para la salida de las 09:00`,
+    ],
+    ['en otra zona: la hora del negocio', { timezone: 'America/Cancun' }, {}, 'Para la salida de las 10:00'],
+    ['de noche: en 24 horas, como el horario de la tienda', de('19:00', '20:00'), {}, 'Para la salida de las 20:00'],
+    ['el horario está roto: su hora sí se sabe', { hours: HORARIO_ROTO }, {}, 'Para la salida de las 09:00'],
+    ['la zona no sirve: el aviso sin la hora', { timezone: 'Marte/Olimpo', enPie: false }, {}, CANCELADA],
+  ])('soltado a su hora · %s; su nota va al final, y sin nota no sobra nada', async (_caso, c, v, delante) => {
+    const e = await espera(c, v)
+    expect([NOTA, null].map(nota => notaDeSalida(e, e.sale, nota))).toEqual([`${delante} · ${NOTA}`, delante])
+  })
+
+  it('la hora sólo si se soltó a su hora: con «Preparar ya», un segundo antes, ella ya está ahí', async () => {
+    const e = await espera({ enPie: false })
+    expect([new Date(a('08:45').getTime() - 1000), null].map(solto => notaDeSalida(e, solto, NOTA))).toEqual([
+      `${CANCELADA} · ${NOTA}`,
+      `${CANCELADA} · ${NOTA}`,
+    ])
+    expect(notaDeSalida(await espera({}), a('07:55'), null)).toBeNull()
+  })
+
+  it('su reserva ya no existe, o no es de salida: la nota tal cual', async () => {
+    const yaNoExiste = (await esperasDeSalida(base([]).db, [fila()])).get('f1')
+    for (const e of [yaNoExiste, undefined]) expect([NOTA, null].map(nota => notaDeSalida(e, a('08:45'), nota))).toEqual([NOTA, null])
+    expect(notaDeSalida(undefined, a('08:45'), '')).toBe('') // la de un folio normal, ni un carácter distinta
+  })
+})

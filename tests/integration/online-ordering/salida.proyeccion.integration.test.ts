@@ -169,19 +169,25 @@ describe('Shake al salir: plazosDeSalida (integración, base real)', () => {
       const seCancelo = { avisos: ['CLASE_CANCELADA'], cancelada: true }
       const yaNoExiste = { ...nada, sale: null, hoy: undefined }
       expect(Object.fromEntries(esperas)).toEqual({
-        cambiada: { ...nada, sale: a('12:45'), hoy: { ...DE_9, empieza: a('12:00'), salida: a('13:00') } },
-        'no llegó': { ...nada, sale: a('08:45'), hoy: DE_9 },
-        'clase cancelada': { ...nada, sale: a('08:45'), hoy: DE_9, ...seCancelo },
-        'clase cancelada, ya había llegado': { ...nada, sale: a('08:45'), hoy: DE_9, ...seCancelo },
-        'ella canceló': { ...nada, sale: a('08:45'), hoy: DE_9, ...seCancelo },
-        movida: { ...nada, sale: a('10:45'), hoy: { ...DE_9, empieza: a('10:00'), salida: a('11:00') } },
+        cambiada: { ...nada, sale: a('12:45'), hoy: { ...DE_9, empieza: a('12:00'), salida: a('13:00') }, hora: '13:00' },
+        'no llegó': { ...nada, sale: a('08:45'), hoy: DE_9, hora: '09:00' },
+        'clase cancelada': { ...nada, sale: a('08:45'), hoy: DE_9, hora: '09:00', ...seCancelo },
+        'clase cancelada, ya había llegado': { ...nada, sale: a('08:45'), hoy: DE_9, hora: '09:00', ...seCancelo },
+        'ella canceló': { ...nada, sale: a('08:45'), hoy: DE_9, hora: '09:00', ...seCancelo },
+        movida: { ...nada, sale: a('10:45'), hoy: { ...DE_9, empieza: a('10:00'), salida: a('11:00') }, hora: '11:00' },
         'termina con la barra cerrada': {
           ...nada,
           sale: a('07:00', 1),
           hoy: expect.objectContaining({ salida: a('21:15'), sinBarra: true }),
+          hora: '21:15',
           avisos: ['BARRA_CERRADA'],
         },
-        allá: { ...nada, sale: a('08:55'), hoy: expect.objectContaining({ salida: a('09:00'), customerId: null }) },
+        allá: {
+          ...nada,
+          sale: a('08:55'),
+          hoy: expect.objectContaining({ salida: a('09:00'), customerId: null }),
+          hora: formatInTimeZone(a('09:00'), TIJUANA, 'HH:mm'),
+        },
         'ya no existe': yaNoExiste,
         'de otro negocio': yaNoExiste,
       })
@@ -202,7 +208,7 @@ describe('Shake al salir: plazosDeSalida (integración, base real)', () => {
         ]),
         await pagado('cancelada y $40', cancelada.id, [100, -40]),
       ])
-      const deSuClase = { sale: a('08:45'), hoy: DE_9, avisos: [], devuelta: false, cancelada: false }
+      const deSuClase = { sale: a('08:45'), hoy: DE_9, hora: '09:00', avisos: [], devuelta: false, cancelada: false }
       expect(Object.fromEntries(esperas)).toEqual({
         entero: deSuClase,
         '$40 de $100': { ...deSuClase, avisos: ['CON_DEVOLUCION'] },

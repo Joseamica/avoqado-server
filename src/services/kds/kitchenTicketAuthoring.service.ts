@@ -20,7 +20,7 @@ import { ConflictError } from '../../errors/AppError'
 import { parseServiceCourseSnapshot } from '../service-courses/serviceCourseContract'
 import { esRenglonDeVale } from '../shared/renglonDeVale'
 import { FOLIO_CERRADO, cobradoATiempoEnTx } from '../shared/cuentaCancelada'
-import { esperaSuHora } from '../online-ordering/salida/tocaPreparar'
+import { esperaSuHora, esperasDeSalida, notaDeSalida } from '../online-ordering/salida/tocaPreparar'
 
 export type KitchenTrigger = 'PAID' | 'ROUND' | 'LEGACY_POST' | 'SWEEP'
 export type KitchenMarkAction = 'BUMP' | 'FALLBACK_PRINTED'
@@ -168,6 +168,8 @@ export async function authorKitchenTickets(params: {
       }
     }
 
+    // Uno de salida ya suelto dice, en el primer renglón de cada comanda, qué hay que revisar y para qué salida es. Los demás no leen nada.
+    const espera = oo ? (await esperasDeSalida(tx, [{ ...oo, venueId, orderId }])).get(oo.id) : undefined
     let cursor: string | undefined
     let rondaSinComanda = false
     const ids = new Set<string>()
@@ -263,6 +265,7 @@ export async function authorKitchenTickets(params: {
         routing,
         screens: preparationScreens.length ? preparationScreens : [{ id: 'none', since: new Date(0) }],
         stampedAt: startedAt,
+        liberadoEn: oo?.arrivedAt ?? undefined,
         sinComanda,
       }
       const plans = planKitchenTickets({ ...entrada, soloSinEnviar })
@@ -298,12 +301,12 @@ export async function authorKitchenTickets(params: {
           if (!creadas.has(kdsOrderId)) throw new ConflictError('La comanda nueva ya existía.', 'KDS_FOLIO_CONFLICT')
         }
         await tx.kdsOrderItem.createMany({
-          data: plan.lines.map(l => ({
+          data: plan.lines.map((l, i) => ({
             kdsOrderId,
             productName: l.productName,
             quantity: l.quantity,
             modifiers: l.modifiers.length ? JSON.stringify(l.modifiers) : null,
-            notes: l.notes,
+            notes: i === 0 ? notaDeSalida(espera, oo?.arrivedAt ?? null, l.notes) : l.notes,
             orderItemId: l.id,
             productId: l.productId,
             categoryId: l.categoryId,

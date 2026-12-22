@@ -95,6 +95,8 @@ export const DATABASE_JOB_SCHEDULES = {
   // Pedidos en línea: vence lo que el restaurante no contestó en 10 min. Cada 30 s en :10/:40 — huecos libres
   // (:08/:38 watchdog de pagos, :11/:41 conciliador de Blumon, :13/:43 AngelPay); lectura barata por índice
   // (status, acceptDeadlineAt).
+  // 🔴 Shake al salir (hz:a5bfc2b4:D1): también sueltan lo que espera su hora, y las terminales ya instaladas despiertan a los 45 s de esa
+  // hora contando con que las dos pasadas ya corrieron: no se quitan ni se mueven después del segundo 40.
   onlineOrderAcceptanceExpiry: '10,40 * * * * *',
   // Pedidos en línea con tarjeta (fase 2): termina cobros, liberaciones y borradores en duda. Cada minuto en el segundo :00,
   // libre (ningún otro job de cada minuto lo usa); lectura por el índice (status, updatedAt), tope por estado.

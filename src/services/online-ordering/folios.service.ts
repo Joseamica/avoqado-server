@@ -21,6 +21,7 @@ import {
   EXPIRY_BATCH_SIZE,
   INBOX_PAGE_SIZE,
   OPEN_ORDER_STATUSES,
+  PROXIMA_SALIDA_VENCIDA_MS,
   SYNC_BATCH_SIZE,
   TO_PAY_FAST_POLL_SECONDS,
   TO_PAY_SLOW_POLL_SECONDS,
@@ -32,12 +33,13 @@ import {
 // hz:433063d4:D18: el estado de un folio pagado vive en `constants` (lo usan también la reapertura del cobro y la aceptación).
 export { estadoDeFolioPagado } from './constants'
 // Ciclo a propósito: `inbox.service` usa las sincronizaciones de aquí y esta lista usa su forma; todo se usa al llamar, nunca al cargar.
-import { INBOX_SELECT, fromActiveCursor, porPagarDeHoy, toActiveCursor, toInboxOrder } from './inbox.service'
+import { INBOX_SELECT, filaDeSalida, fromActiveCursor, porPagarDeHoy, toActiveCursor, toInboxOrder } from './inbox.service'
 import { GUARDADO_EN_LISTA_SELECT, buscarGuardadoWhere, guardadosEnListaWhere, guardadosParaCaja } from './alLlegar/listaDeLaCaja'
 import { guardadoVivoWhere } from './alLlegar/vivo'
 import { getSettings } from './settings.service'
 import { notifyOrderEvent } from './notifications.service'
-import { claimOnlineOrderPrint, comandasPorImprimirWhere } from './printClaim.service'
+import { claimOnlineOrderPrint, comandasPorImprimirWhere, salidasDeLaCajaWhere } from './printClaim.service'
+import { esperasDeSalida } from './salida/tocaPreparar'
 import {
   announceAccepted,
   bitacoraDeAceptar,
@@ -661,6 +663,8 @@ export interface ComandaPorImprimir {
  * en las pruebas. La respuesta lleva la hora de después de sincronizar.
  * Pedir sin caja prendida (§3.6): con `alLlegar`, además la sección de los pedidos guardados (`listaDeLaCaja.ts`): su página, sus conteos
  * y el mosaico salen de la MISMA foto y con el MISMO reloj que los folios. Sin `alLlegar` no hay ni una lectura ni un campo más.
+ * Shake al salir (hz:a5bfc2b4:D1): lo que se suelta solo también sale en `comandasPorImprimir`, y mientras uno espere, `proximaSalida` dice
+ * a qué hora sale el primero: con la pantalla apagada, el aparato que imprime despierta a esa hora.
  */
 export async function listFolios(p: { venueId: string; section?: FolioSection; cursor?: string; now?: Date; alLlegar?: { q?: string } }) {
   const fija = p.now
@@ -783,6 +787,21 @@ export async function listFolios(p: { venueId: string; section?: FolioSection; c
 
   const toPay = payRows.slice(0, INBOX_PAGE_SIZE)
   const toDeliver = deliverRows.slice(0, INBOX_PAGE_SIZE)
+  // Shake al salir (hz:a5bfc2b4:D1): DESPUÉS de la foto, para que lo que se suelte entre las dos lecturas no falte en ninguna lista.
+  const salidas = await prisma.onlineOrder.findMany({
+    where: salidasDeLaCajaWhere(p.venueId, now),
+    // Con el tope: primero lo soltado sin papel y, de lo que espera, lo de la clase que sale antes.
+    orderBy: [{ arrivedAt: { sort: 'asc', nulls: 'last' } }, { acceptDeadlineAt: 'asc' }, { id: 'asc' }],
+    take: 200, // ponytail: tope fijo; con más de 200 a la vez en una sucursal, el resto entra en las siguientes vueltas
+    select: { id: true, venueId: true, orderId: true, salidaDeReservaId: true, status: true, order: { select: { orderNumber: true } } },
+  })
+  const esperas = await esperasDeSalida(prisma, [...salidas, ...toDeliver.map(filaDeSalida(p.venueId))])
+  const esperando = salidas.filter(s => s.status === OnlineOrderStatus.AWAITING_ARRIVAL)
+  const soltadas = salidas.filter(s => s.status !== OnlineOrderStatus.AWAITING_ARRIVAL && !esperas.get(s.id)?.devuelta)
+  const horas = esperando
+    .map(s => esperas.get(s.id))
+    .flatMap(e => (e?.sale && !e.devuelta ? [e.sale.getTime()] : []))
+    .filter(hora => hora > now.getTime() - PROXIMA_SALIDA_VENCIDA_MS)
   const enabled = settings.enabled
   const requiresAcceptance = settings.requiresAcceptance
   // El mosaico sigue mientras haya folios vivos aunque se cambie a «Mi equipo» o se apague la tienda: se cobran o vencen. D661: y
@@ -796,10 +815,11 @@ export async function listFolios(p: { venueId: string; section?: FolioSection; c
   // tienda haya cambiado de modo o se haya apagado. Con la tienda encendida en «Nadie» ya es 30 s (y la tarjeta sólo se ofrece ahí):
   // la consulta sólo corre cuando haría falta. Pedir sin caja prendida: un guardado en la lista también deja el sondeo en 30 s, pero
   // NO enciende `showTile` (Codex plan2-r1 #7): ese campo es sólo de «Por pagar»/«Por entregar», y los paneles lo usan para mostrarlas;
-  // la sección «al llegar» se muestra por `alLlegar`/`counts.alLlegar`.
+  // la sección «al llegar» se muestra por `alLlegar`/`counts.alLlegar`. Lo mismo mientras uno de salida espere: su papel sale por aquí.
   const rapida =
     showTile ||
     guardados?.hayEnLista === true ||
+    esperando.length > 0 ||
     (await prisma.onlineOrderCharge.findFirst({ where: borradoresNadieWhere(p.venueId), select: { id: true } })) !== null
   const paginaGuardados = guardados?.pagina.slice(0, INBOX_PAGE_SIZE) ?? []
   const alLlegar = guardados ? await guardadosParaCaja(p.venueId, paginaGuardados, now) : null
@@ -816,7 +836,7 @@ export async function listFolios(p: { venueId: string; section?: FolioSection; c
       ...(guardados ? { alLlegar: guardados.vivos, alLlegarCoincidencias: guardados.coincidencias } : {}),
     },
     toPay: await porPagarDeHoy(p.venueId, toPay, now),
-    toDeliver: toDeliver.map(r => toInboxOrder(r, now)),
+    toDeliver: toDeliver.map(r => toInboxOrder(r, now, esperas.get(r.id))),
     /** D661 (3B): lo apartado que una caja actualizada abre (= cobra); nunca en `toPay`. Opcional para las apps viejas. */
     tarjetasPorAbrir: abrirRows.map(
       (r): TarjetaPorAbrir => ({
@@ -828,8 +848,12 @@ export async function listFolios(p: { venueId: string; section?: FolioSection; c
         cobrando: r.charge?.status === OnlineOrderChargeStatus.CAPTURING,
       }),
     ),
-    /** D661 (Ruling 2): lo cobrado cuya comanda falta, aunque el cierre del día ya lo haya sacado de «Por entregar». */
-    comandasPorImprimir: imprimirRows.map((r): ComandaPorImprimir => ({ orderId: r.orderId, orderNumber: r.order.orderNumber })),
+    /** D661 (Ruling 2): lo cobrado cuya comanda falta, aunque el cierre del día ya lo haya sacado de «Por entregar»; y lo de salida soltado. */
+    comandasPorImprimir: [...imprimirRows, ...soltadas].map(
+      (r): ComandaPorImprimir => ({ orderId: r.orderId, orderNumber: r.order.orderNumber }),
+    ),
+    /** Shake al salir (hz:a5bfc2b4:D1), ISO: a qué hora sale el primero de los que esperan. No viene si no hay ninguna por anunciar. */
+    ...(horas.length > 0 ? { proximaSalida: new Date(Math.min(...horas)).toISOString() } : {}),
     /** Pedir sin caja prendida: los pedidos guardados (vivos y los cerrados en las últimas 2 h). Sólo para quien pidió la sección. */
     ...(alLlegar ? { alLlegar } : {}),
     nextCursors: {

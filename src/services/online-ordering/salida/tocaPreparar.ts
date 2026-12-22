@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { formatInTimeZone } from 'date-fns-tz'
 import logger from '@/config/logger'
 import { isValidOrderingHours, isWithinHours, proximaApertura } from '../hours'
 import { clasesDeSalida, plazoDe, type ClaseDeSalida, type PlazosDeSalida } from './proyeccion'
@@ -25,12 +26,25 @@ export interface EsperaDeSalida {
   sale: Date | null
   /** Su clase de hoy; cancelada, con la hora que tenía. `undefined` sólo si la reserva o su clase ya no existen. */
   hoy: PlazosDeSalida | undefined
+  /** Esa salida como la lee la barra (`HH:mm`, en la zona del negocio); no viene si no hay clase o su zona no se entiende. */
+  hora?: string
   /** Primero el de su clase (cancelada o, si sigue en pie, barra cerrada) y luego el de la devolución; vacío si no hay nada que revisar. */
   avisos: AvisoDeSalida[]
   /** La venta se devolvió completa: ya no se prepara. */
   devuelta: boolean
   /** Su clase, o su lugar en ella, se canceló. */
   cancelada: boolean
+}
+
+/**
+ * La nota que leen el papel, la caja y la pantalla de cocina: lo que hay que revisar, para qué salida es y lo que pidió ella. La hora va
+ * sólo si salió a su hora: la barra lo recibe unos minutos antes y, sin ella, la llama y nadie contesta; el que salió antes («Preparar ya»)
+ * es de quien ya está ahí. Se arma al leer y no se guarda. Lo que no es de salida se queda con su nota tal cual.
+ */
+export function notaDeSalida(e: EsperaDeSalida | undefined, arrivedAt: Date | null, nota: string | null): string | null {
+  if (!e) return nota
+  const aSuHora = e.hora && e.sale && arrivedAt && arrivedAt >= e.sale
+  return [textoParaLaBarra(e.avisos), aSuHora && `Para la salida de las ${e.hora}`, nota].filter(Boolean).join(' · ') || null
 }
 
 /** ¿Ya toca el que se pagó antes y espera? */
@@ -86,16 +100,22 @@ export async function esperaSuHora(
 }
 
 /** Su `horaDePreparar`; con la barra cerrada a esa hora, cuando abra, aunque ella ya se haya ido. */
-function horaDeSalir(c: ClaseDeSalida, venueId: string, registrados: Set<string>): Pick<EsperaDeSalida, 'sale' | 'hoy' | 'avisos'> {
+function horaDeSalir(
+  c: ClaseDeSalida,
+  venueId: string,
+  registrados: Set<string>,
+): Pick<EsperaDeSalida, 'sale' | 'hoy' | 'hora' | 'avisos'> {
   const quiere = horaDePreparar(c)
   const cancelada: AvisoDeSalida[] = c.enPie ? [] : ['CLASE_CANCELADA']
+  let hora: string | undefined
   try {
+    hora = formatInTimeZone(c.salida, c.timezone, 'HH:mm')
     if (c.hours && !isValidOrderingHours(c.hours)) throw new Error('El horario de la tienda no se puede leer')
     // Sin horario no hay restricción: a su hora. Y si no abre en 7 días, a su salida: tarde o temprano sale.
     const sale =
       !c.hours || isWithinHours(c.hours, quiere, c.timezone) ? quiere : (proximaApertura(c.hours, quiere, c.timezone) ?? c.salida)
     const cerrada = c.enPie && !isWithinHours(c.hours, c.salida, c.timezone)
-    return { sale, hoy: plazoDe(c, ventanaDeSalida(c)), avisos: cerrada ? ['BARRA_CERRADA'] : cancelada }
+    return { sale, hoy: plazoDe(c, ventanaDeSalida(c)), hora, avisos: cerrada ? ['BARRA_CERRADA'] : cancelada }
   } catch (error) {
     // Una vez por negocio: todos sus pedidos comparten horario y zona.
     if (!registrados.has(venueId)) {
@@ -106,7 +126,7 @@ function horaDeSalir(c: ClaseDeSalida, venueId: string, registrados: Set<string>
         error: error instanceof Error ? error.message : String(error),
       })
     }
-    return { sale: quiere, hoy: plazoDe(c, null), avisos: cancelada }
+    return { sale: quiere, hoy: plazoDe(c, null), hora, avisos: cancelada }
   }
 }
 

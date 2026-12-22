@@ -24,6 +24,7 @@ import {
   horaDelPago,
 } from './beneficiosDeLaCuenta'
 import { plazosDeFolios, salidaALaVista, type SalidaALaVista } from './salida/proyeccion'
+import { esperasDeSalida, notaDeSalida, type EsperaDeSalida } from './salida/tocaPreparar'
 import { netoCobradoPorCuenta } from './transitions.service'
 import type { Reloj } from './types'
 
@@ -105,7 +106,7 @@ export interface InboxOrder {
 
 const PENDING = [OnlineOrderStatus.PENDING_ACCEPTANCE]
 const ACTIVE = [OnlineOrderStatus.ACCEPTED, OnlineOrderStatus.READY]
-const DONE = [
+const DONE: OnlineOrderStatus[] = [
   OnlineOrderStatus.COMPLETED,
   OnlineOrderStatus.REJECTED,
   OnlineOrderStatus.EXPIRED,
@@ -122,6 +123,7 @@ export const INBOX_SELECT = {
   requiresAcceptance: true,
   channel: true,
   salidaDeReservaId: true,
+  arrivedAt: true,
   acceptDeadlineAt: true,
   estimatedReadyAt: true,
   printClaimedAt: true,
@@ -189,7 +191,8 @@ type Row = Prisma.OnlineOrderGetPayload<{ select: typeof INBOX_SELECT }>
 
 const money = (d: Prisma.Decimal): number => Number(new Prisma.Decimal(d).toFixed(2))
 
-export function toInboxOrder(r: Row, now: Date): InboxOrder {
+/** `espera`: la de su salida (hz:a5bfc2b4:D1), si es de una y todavía no se entrega; de ella salen su nota y si aún le falta el papel. */
+export function toInboxOrder(r: Row, now: Date, espera?: EsperaDeSalida): InboxOrder {
   return {
     orderId: r.order.id,
     onlineOrderId: r.id,
@@ -198,7 +201,7 @@ export function toInboxOrder(r: Row, now: Date): InboxOrder {
     paymentMode: r.paymentMode,
     customerName: r.order.customerName ?? null,
     customerPhone: r.order.customerPhone ?? null,
-    note: r.order.specialRequests ?? null,
+    note: notaDeSalida(espera, r.arrivedAt, r.order.specialRequests ?? null),
     createdAt: r.createdAt.toISOString(),
     acceptDeadlineAt: r.acceptDeadlineAt.toISOString(),
     estimatedReadyAt: r.estimatedReadyAt ? r.estimatedReadyAt.toISOString() : null,
@@ -225,7 +228,7 @@ export function toInboxOrder(r: Row, now: Date): InboxOrder {
     refundRequestedAt: r.refundRequestedAt?.toISOString() ?? null,
     refundedAt: r.refundedAt?.toISOString() ?? null,
     refund: devolucionPublica(r.charge?.cardRefunds ?? []) ?? null,
-    needsPrint: onlineOrderNeedsPrint({ ...r, tienePreparables: tienePreparables(r.order.items) }, now),
+    needsPrint: !espera?.devuelta && onlineOrderNeedsPrint({ ...r, tienePreparables: tienePreparables(r.order.items) }, now),
     items: r.order.items.map(i => ({
       productId: i.productId ?? null,
       ...(i.creditPackId ? { creditPackId: i.creditPackId } : {}),
@@ -274,6 +277,20 @@ export async function porPagarDeHoy(venueId: string, rows: Row[], now: Date): Pr
   })
 }
 
+/** Lo que lee `esperasDeSalida` de cada renglón. */
+export const filaDeSalida = (venueId: string) => (r: Row) => ({
+  id: r.id,
+  venueId,
+  orderId: r.order.id,
+  salidaDeReservaId: r.salidaDeReservaId,
+})
+
+/** Los demás: los de salida sin entregar, con su nota de hoy. Sin ninguno, lo de siempre y sin una lectura más. */
+async function yaPagados(venueId: string, rows: Row[], now: Date): Promise<InboxOrder[]> {
+  const esperas = await esperasDeSalida(prisma, rows.filter(r => !DONE.includes(r.status)).map(filaDeSalida(venueId)))
+  return rows.map(r => toInboxOrder(r, now, esperas.get(r.id)))
+}
+
 /** A8: «<createdAt ISO>_<id>» del último activo de la página: la siguiente sigue DESPUÉS de él (createdAt desc, id desc). */
 export const toActiveCursor = (r: { createdAt: Date; id: string }): string => `${r.createdAt.toISOString()}_${r.id}`
 export function fromActiveCursor(cursor: string): { createdAt: Date; id: string } {
@@ -289,7 +306,9 @@ export function fromActiveCursor(cursor: string): { createdAt: Date; id: string 
  */
 export async function getInboxOrder(p: { venueId: string; orderId: string; now?: Date }): Promise<InboxOrder | null> {
   const row = await prisma.onlineOrder.findFirst({ where: { venueId: p.venueId, orderId: p.orderId }, select: INBOX_SELECT })
-  return row ? (await porPagarDeHoy(p.venueId, [row], p.now ?? new Date()))[0] : null
+  if (!row) return null
+  const comoSeVe = row.status === OnlineOrderStatus.PENDING_ACCEPTANCE ? porPagarDeHoy : yaPagados
+  return (await comoSeVe(p.venueId, [row], p.now ?? new Date()))[0]
 }
 
 /**
@@ -398,7 +417,7 @@ export async function listInbox(p: { venueId: string; filter?: InboxFilter; acti
   return {
     serverTime: now.toISOString(),
     counts,
-    orders: [...pending, ...active, ...done].map(r => toInboxOrder(r, now)),
+    orders: await yaPagados(p.venueId, [...pending, ...active, ...done], now),
     truncated,
     /** A8: si quedaron activos fuera, pásalo como `cursor` (con `status=active`) para la siguiente página; si no, `null`. */
     nextCursor: activeRows.length > INBOX_PAGE_SIZE ? toActiveCursor(active[active.length - 1]) : null,

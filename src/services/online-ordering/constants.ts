@@ -60,6 +60,12 @@ export const PRESENCE_WRITE_DEBOUNCE_MS = 30_000
 export const TO_PAY_FAST_POLL_SECONDS = 30
 export const TO_PAY_SLOW_POLL_SECONDS = 600
 /**
+ * Shake al salir (hz:a5bfc2b4:D1): cuánto se sigue anunciando en `proximaSalida` una hora que ya pasó: lo que tarda en sonar la alarma de
+ * la TPV, que espera a que corran las dos pasadas que sueltan (segundos 10 y 40). Quitarla antes apagaría esa alarma justo cuando va a
+ * sonar; dejarla más, si «aceptar» no logra soltar una, les taparía la alarma a las clases siguientes.
+ */
+export const PROXIMA_SALIDA_VENCIDA_MS = 45_000
+/**
  * D661 (Ruling 7): en «Nadie» la tarjeta sólo se ofrece si una caja capaz de avisar recibió una respuesta RÁPIDA de to-pay en este
  * plazo (tres sondeos de 30 s). Una caja en espera larga (600 s) no avisaría a tiempo.
  */
