@@ -11,7 +11,12 @@ export type PaseDelPos = { state: string; codeVerifier: string } | { code: strin
  * Entrar al POS con Google (hz:6bfcd3a1:D1). 🔴 El orden es el contrato de seguridad:
  * nada se escribe antes del paso 6 (ligar). No revisa `lockedUntil` ni contraseña: Google es otra prueba.
  */
-export async function entrarAlPosConGoogle(pase: PaseDelPos, rememberMe: boolean | undefined, deviceId: string | undefined) {
+export async function entrarAlPosConGoogle(
+  pase: PaseDelPos,
+  rememberMe: boolean | undefined,
+  deviceId: string | undefined,
+  puedeElegir = false,
+) {
   // 1-5. Leer el pase y saber qué cuenta puede abrir (regla compartida con el conector de IA).
   const google = 'state' in pase ? await leerPaseDeAndroid(pase) : await leerPaseDeEscritorio(pase)
   const staff = await cuentaDeGoogle(google, email => prisma.staff.findUnique({ where: { email }, select: STAFF_DEL_LOGIN_POS }))
@@ -30,5 +35,5 @@ export async function entrarAlPosConGoogle(pase: PaseDelPos, rememberMe: boolean
   if (!aplicada) throw new ConflictError('Vuelve a intentarlo.', 'GOOGLE_ACCOUNT_CHANGED')
 
   // 7. Sesión.
-  return emitirSesionDelPos(staff, 'google', rememberMe, deviceId)
+  return emitirSesionDelPos(staff, 'google', rememberMe, deviceId, puedeElegir)
 }

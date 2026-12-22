@@ -376,6 +376,7 @@ router.post('/auth/google', limiteDeGoogleLogin, validateRequest(googleLoginSche
  *       **When to use:**
  *       - When access token expires (401 response)
  *       - Proactively before expiration
+ *       - To switch venues (`venueId`), or to finish a login that answered `elegirSucursalEntre`
  *     requestBody:
  *       required: true
  *       content:
@@ -388,6 +389,9 @@ router.post('/auth/google', limiteDeGoogleLogin, validateRequest(googleLoginSche
  *               refreshToken:
  *                 type: string
  *                 description: The refresh token stored from login
+ *               venueId:
+ *                 type: string
+ *                 description: Venue to bind the session to (optional)
  *     responses:
  *       200:
  *         description: Token refreshed successfully

@@ -623,7 +623,7 @@ export type StaffDelLoginPos = Prisma.StaffGetPayload<{ select: typeof STAFF_DEL
  * @param rememberMe - Whether to extend token expiration (30 days vs 24 hours)
  * @returns Login result with tokens and user data
  */
-export async function loginWithEmail(email: string, password: string, rememberMe?: boolean, deviceId?: string) {
+export async function loginWithEmail(email: string, password: string, rememberMe?: boolean, deviceId?: string, puedeElegir = false) {
   logger.info(`🔐 [MOBILE AUTH] Login attempt for: ${email}`)
 
   // 1. Find staff with all active venues
@@ -675,22 +675,29 @@ export async function loginWithEmail(email: string, password: string, rememberMe
     throw new ForbiddenError('Por favor verifica tu correo electrónico antes de iniciar sesión.')
   }
 
-  return emitirSesionDelPos(staff, 'password', rememberMe, deviceId)
+  return emitirSesionDelPos(staff, 'password', rememberMe, deviceId, puedeElegir)
 }
 
 /**
  * Pasos 5–9 del login del POS: venue operativo, Session, tokens, primer RefreshGrant, última entrada,
  * bitácora y respuesta. `metodo` decide AuthMethod y lo que se limpia (hz:6bfcd3a1:D1).
+ *
+ * [puedeElegir]: la app sabe preguntar a qué sucursal entrar (hz:23ae0a89:D3). Con dos o más y un aparato donde nadie ha entrado a
+ * ninguna de ellas, la respuesta trae `elegirSucursalEntre` (la sugerida primero) y la entrada queda a medias: ni se anota el aparato ni
+ * va a la bitácora hasta que la app renueve con la elegida (`refreshAccessToken`, `entrando`).
  */
 export async function emitirSesionDelPos(
   cuenta: StaffDelLoginPos,
   metodo: 'password' | 'google',
   rememberMe: boolean | undefined,
   deviceId: string | undefined,
+  puedeElegir = false,
 ) {
   // 5. Check venue access
   const staff = { ...cuenta, venues: await ordenarSucursalesParaEntrar(cuenta.id, cuenta.venues, deviceId) }
   const selectedVenue = pickOperationalVenueForLogin(staff.venues, 'NO_VENUE_ACCESS')
+  const operativas = staff.venues.filter(sv => puedeEntrarALaApp(sv.venue)).map(sv => sv.venueId)
+  const preguntar = puedeElegir && operativas.length > 1 && !(await ultimaSucursalDelAparato(deviceId, operativas))
 
   // 5.1. Crear la Session ANTES de los tokens — su id viaja como `sid` en ambos, que es lo
   // que hace que revocarla (cerrar sesión desde otro lado) signifique algo de verdad.
@@ -730,14 +737,16 @@ export async function emitirSesionDelPos(
   })
 
   // 7.1. Owner-facing access log — see the note on the passkey sign-in above.
-  void logAction({
-    staffId: staff.id,
-    venueId: selectedVenue.venueId,
-    action: 'STAFF_LOGIN',
-    entity: 'Staff',
-    entityId: staff.id,
-    data: { source: 'mobile', method: metodo, role: selectedVenue.role },
-  })
+  if (!preguntar) {
+    void logAction({
+      staffId: staff.id,
+      venueId: selectedVenue.venueId,
+      action: 'STAFF_LOGIN',
+      entity: 'Staff',
+      entityId: staff.id,
+      data: { source: 'mobile', method: metodo, role: selectedVenue.role },
+    })
+  }
 
   // 8. Fetch custom role permissions
   const venueIds = staff.venues.map(sv => sv.venueId)
@@ -794,6 +803,7 @@ export async function emitirSesionDelPos(
     // La sucursal a la que quedó atada la sesión — la MISMA variable que ya eligió el
     // token, nunca recalculada. Aditivo: `staff.venues[]` sigue completo salvo los negocios a medio alta (D7).
     selectedVenueId: selectedVenue.venueId,
+    ...(preguntar && { elegirSucursalEntre: operativas }),
   }
 }
 
@@ -840,7 +850,7 @@ async function ultimaSucursalDelAparato(deviceId: string | undefined, venueIds: 
  * `Session.venueId` es donde ENTRÓ y nunca se mueve; a dónde se cambió después queda, en orden, en `venuesConLlave`. Un relevo por
  * PIN que nunca se usó (`pendienteDeUso`) no cuenta.
  * ponytail: dónde ENTRÓ la última vez, no dónde trabajó al último (una sesión más vieja que sigue abierta en otro aparato no cuenta);
- * sólo decide la PRIMERA entrada en un aparato. Si hiciera falta exacto, la app pregunta a cuál entrar (hz:23ae0a89:D3).
+ * sólo es la sugerencia para la PRIMERA entrada en un aparato: ahí la app nueva pregunta (hz:23ae0a89:D3) y la vieja entra a ésta.
  */
 async function ultimaSucursalDeLaPersona(staffId: string, venueIds: string[]): Promise<string | undefined> {
   const sesion = await prisma.session.findFirst({
@@ -903,7 +913,7 @@ export function pickOperationalVenueForLogin<T extends { venue: VenueConAlta }>(
  *   traía el refresh token.
  * @returns New access token and optionally new refresh token
  */
-export async function refreshAccessToken(refreshToken: string, requestedVenueId?: string) {
+export async function refreshAccessToken(refreshToken: string, requestedVenueId?: string, entrando = false) {
   logger.info('🔐 [MOBILE AUTH] Token refresh attempt')
 
   // 1. Verify refresh token
@@ -1129,6 +1139,18 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
   }
 
   logger.info(`🔐 [MOBILE AUTH] Token refreshed for: ${staff.email}`)
+
+  // hz:23ae0a89:D3: aquí termina la entrada de quien eligió sucursal; en la bitácora va la elegida, no la sugerida.
+  if (entrando && requested) {
+    void logAction({
+      staffId: staff.id,
+      venueId: requested.venueId,
+      action: 'STAFF_LOGIN',
+      entity: 'Staff',
+      entityId: staff.id,
+      data: { source: 'mobile', method: session?.authMethod.toLowerCase() ?? 'password', role: requested.role },
+    })
+  }
 
   return {
     accessToken: newAccessToken,
