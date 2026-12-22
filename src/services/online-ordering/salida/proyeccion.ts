@@ -52,7 +52,7 @@ export interface ClaseDeSalida {
  * la clase; la de una reserva cancelada, la que la reserva tenía: si el estudio mueve después esa clase, ya no la mueve a ella. No está
  * quien ya no tiene reserva.
  */
-export function clasesDeSalida(db: Prisma.TransactionClient, filas: FilaDeSalida[]): Promise<ClaseDeSalida[]> {
+export function clasesDeSalida(db: Pick<Prisma.TransactionClient, '$queryRaw'>, filas: FilaDeSalida[]): Promise<ClaseDeSalida[]> {
   return db.$queryRaw<ClaseDeSalida[]>(Prisma.sql`
     WITH RECURSIVE cadena AS (
       SELECT f.id, r."venueId", r."changedToReservationId", r.status, r."classSessionId", r."customerId", r."startsAt", r."endsAt"

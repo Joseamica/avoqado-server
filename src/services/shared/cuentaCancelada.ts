@@ -18,6 +18,7 @@ import {
   tienePreparables,
   type FolioCambiado,
 } from '@/services/online-ordering/constants'
+import { esperaSuHora } from '@/services/online-ordering/salida/tocaPreparar'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { CON_PAQUETE } from './baseSinPaqueteTx'
 import { FOLIO_PAID_STATUSES, claseDeEstado, estadoAlRecibirDinero, impuestoQueSeCobraAparte } from './orderBalance'
@@ -220,7 +221,8 @@ const LO_QUE_LEE_LA_CONCILIACION = {
   contratoDePrecio: true,
   taxAmount: true,
   // Tienda híbrida (T9): un folio (`requiresAcceptance:false`) saldado tarde va a «Por entregar», no a «Entregado».
-  onlineOrder: { select: { id: true, status: true, requiresAcceptance: true } },
+  // Shake al salir (hz:a5bfc2b4:D1): con su salida y si ya se soltó, para no adelantarlo.
+  onlineOrder: { select: { id: true, status: true, requiresAcceptance: true, salidaDeReservaId: true, arrivedAt: true } },
   // hz:433063d4:D18: ¿trae paquete? En esta misma consulta; sus renglones sólo los lee `conciliarPedidoEnLinea` si trae.
   _count: CON_PAQUETE,
   // S9 (P2-5): la cortesía que dejó la anulación de un folio (su beneficio ya regresó a la clienta), para el aviso al gerente. Son las
@@ -271,7 +273,7 @@ async function citaQueYaTieneOtraCuenta(
 export async function reabrirSiRecibeDinero(
   tx: Pick<
     Prisma.TransactionClient,
-    'order' | 'orderItem' | 'activityLog' | 'onlineOrder' | 'staffVenue' | 'notification' | 'moneyAnomaly'
+    '$queryRaw' | 'order' | 'orderItem' | 'activityLog' | 'onlineOrder' | 'staffVenue' | 'notification' | 'moneyAnomaly'
   >,
   a: {
     venueId: string
@@ -361,14 +363,20 @@ export async function reabrirSiRecibeDinero(
  * llega uno con IVA aparte, «cubre como cancelada» no prueba que cubra viva y el pedido no se completa (se reporta igual).
  */
 async function conciliarPedidoEnLinea(
-  tx: Pick<Prisma.TransactionClient, 'activityLog' | 'onlineOrder' | 'orderItem' | 'staffVenue' | 'notification'>,
+  tx: Pick<Prisma.TransactionClient, '$queryRaw' | 'activityLog' | 'onlineOrder' | 'orderItem' | 'staffVenue' | 'notification'>,
   a: Parameters<typeof reabrirSiRecibeDinero>[1],
   estado: OrderStatus,
   cuenta: {
     orderNumber: string
     contratoDePrecio: string
     taxAmount: Prisma.Decimal | null
-    onlineOrder: { id: string; status: OnlineOrderStatus; requiresAcceptance?: boolean } | null
+    onlineOrder: {
+      id: string
+      status: OnlineOrderStatus
+      requiresAcceptance?: boolean
+      salidaDeReservaId: string | null
+      arrivedAt: Date | null
+    } | null
     orderDiscounts?: Array<{ amount: Prisma.Decimal }>
     _count: { items: number }
   },
@@ -398,11 +406,16 @@ async function conciliarPedidoEnLinea(
       ? await tx.orderItem.findMany({ where: { orderId: a.orderId }, select: { creditPackId: true }, take: 2 * MAX_CART_LINES })
       : []
   const estadoDelFolio = estadoDeFolioPagado(items)
+  // Shake al salir (hz:a5bfc2b4:D1): sólo «aceptar» suelta al que espera, toque o no; y el que todavía no toca se queda por aceptar:
+  // `syncPaidFolios` lo pone a esperar.
+  const espera = saldada && (await esperaSuHora(tx, { ...pedido, venueId: a.venueId, orderId: a.orderId }, ahora))
   const NO_LO_MUEVE_EL_DINERO: OnlineOrderStatus[] = [
     OnlineOrderStatus.ACCEPTED,
     OnlineOrderStatus.READY,
     OnlineOrderStatus.COMPLETED,
     ...FOLIO_CERRADO,
+    ...(pedido.salidaDeReservaId ? [OnlineOrderStatus.AWAITING_ARRIVAL] : []),
+    ...(espera ? [OnlineOrderStatus.PENDING_ACCEPTANCE] : []),
   ]
   const destino: {
     puedeSalirDe: (s: OnlineOrderStatus) => boolean
@@ -676,9 +689,10 @@ export async function cobradoATiempoEnTx(
  * Regla C (founder, 10-nov): si la caja lo cobró antes de cerrarse (`cobradoATiempoEnTx`) y `marcarCocina` (hay pantalla), marca la
  * cocina en esta misma transacción y devuelve `cocina: true` para que quien llama arme la comanda después del commit; el armado no la
  * suprime (S9 B4 la deja pasar con la misma regla). Si no, como hoy: revive sin cocina.
+ * Shake al salir (hz:a5bfc2b4:D1): el que espera su hora vuelve sólo a `PENDING_ACCEPTANCE`, sin fecha ni cocina; lo lleva «aceptar».
  */
 export async function revivirFolioSaldadoEnTx(
-  tx: Pick<Prisma.TransactionClient, 'onlineOrder' | 'order' | 'payment'>,
+  tx: Pick<Prisma.TransactionClient, '$queryRaw' | 'onlineOrder' | 'order' | 'payment'>,
   a: { venueId: string; orderId: string; ahora: Date; marcarCocina?: boolean },
 ): Promise<{
   onlineOrderId: string
@@ -697,19 +711,25 @@ export async function revivirFolioSaldadoEnTx(
       cancelledAt: true,
       cancelledBy: true,
       rejectedAt: true,
+      salidaDeReservaId: true,
+      arrivedAt: true,
       order: { select: { loyaltySaleAt: true, items: { take: 2 * MAX_CART_LINES, select: { creditPackId: true } } } },
     },
   })
   if (!pedido) return null
   // hz:433063d4:D18: «Por entregar» o, con un folio sólo de paquetes, «Entregado» (sin cocina). Sin renglón de paquete: como siempre.
   const items = pedido.order?.items ?? []
-  const estado = estadoDeFolioPagado(items)
+  const espera = await esperaSuHora(tx, { ...pedido, venueId: a.venueId, orderId: a.orderId }, a.ahora)
+  const estado = espera ? OnlineOrderStatus.PENDING_ACCEPTANCE : estadoDeFolioPagado(items)
   const cas = await tx.onlineOrder.updateMany({
     where: { id: pedido.id, status: pedido.status, requiresAcceptance: false, order: CUENTA_SALDADA },
-    data: { status: estado, acceptedAt: a.ahora, ...(tienePreparables(items) ? {} : { completedAt: a.ahora }) },
+    data: espera
+      ? { status: estado }
+      : { status: estado, acceptedAt: a.ahora, ...(tienePreparables(items) ? {} : { completedAt: a.ahora }) },
   })
   if (cas.count !== 1) return null
   const cocina =
+    !espera &&
     a.marcarCocina === true &&
     tienePreparables(items) &&
     (await cobradoATiempoEnTx(tx, { venueId: a.venueId, orderId: a.orderId, folio: pedido, horaDelCobro: pedido.order?.loyaltySaleAt }))

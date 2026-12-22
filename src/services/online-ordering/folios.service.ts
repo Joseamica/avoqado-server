@@ -401,6 +401,8 @@ export async function syncPaidClosedFolios(
         const acceptedAt = revivido.acceptedAt
         if (revivido.cocina) void armarComandasTrasCommit(row.venueId, row.orderId, 'ROUND')
         won += 1
+        // Shake al salir (hz:a5bfc2b4:D1): espera su hora; nada que publicar hasta que «aceptar» lo tome (`syncPaidFolios`).
+        if (revivido.estado === OnlineOrderStatus.PENDING_ACCEPTANCE) continue
         // hz:433063d4:D18: un folio sólo de paquetes revive «Entregado» y no avisa «Aceptado» (nada que preparar); el demás, como hoy.
         emitOnlineOrderUpdated({
           venueId: row.venueId,

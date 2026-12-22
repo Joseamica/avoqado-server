@@ -17,6 +17,9 @@ const PARA_LA_BARRA: Record<AvisoDeSalida, string> = {
 /** Lo que leen la caja, el papel y la pantalla de cocina; `null` si no hay nada que revisar. A la clienta no se le manda. */
 export const textoParaLaBarra = (avisos: AvisoDeSalida[]): string | null => avisos.map(a => PARA_LA_BARRA[a]).join(' · ') || null
 
+/** Le basta con leer: así la usan también las recuperaciones de dinero, que reciben sólo una parte de la transacción. */
+type SoloLee = Pick<Prisma.TransactionClient, '$queryRaw'>
+
 export interface EsperaDeSalida {
   /** A qué hora sale a la cocina; `null` sólo si la reserva o su clase ya no existen: toca ya. */
   sale: Date | null
@@ -41,7 +44,7 @@ export const tocaAlPagar = (e: EsperaDeSalida, ahora: Date): boolean => tocaPrep
  * (quien llama reintenta). Lo que no es de salida no está en el mapa.
  */
 export async function esperasDeSalida(
-  db: Prisma.TransactionClient,
+  db: SoloLee,
   filas: Array<{ id: string; venueId: string; orderId: string; salidaDeReservaId: string | null }>,
 ): Promise<Map<string, EsperaDeSalida>> {
   const deSalida = filas.filter(f => f.salidaDeReservaId)
@@ -59,6 +62,16 @@ export async function esperasDeSalida(
       return [f.id, { ...deSuClase, avisos: devuelta ? [] : [...deSuClase.avisos, ...deLaVenta], devuelta }]
     }),
   )
+}
+
+/** ¿Este pedido de salida, ya pagado y sin soltar, espera su hora (`tocaAlPagar`)? El que no es de salida no lee nada. */
+export async function esperaSuHora(
+  db: SoloLee,
+  p: { id: string; venueId: string; orderId: string; salidaDeReservaId: string | null; arrivedAt: Date | null },
+  ahora: Date,
+): Promise<boolean> {
+  if (!p.salidaDeReservaId || p.arrivedAt) return false
+  return !tocaAlPagar((await esperasDeSalida(db, [p])).get(p.id)!, ahora)
 }
 
 /** Su `horaDePreparar`; con la barra cerrada a esa hora, cuando abra, aunque ella ya se haya ido. */
@@ -87,7 +100,7 @@ function horaDeSalir(c: ClaseDeSalida, venueId: string, registrados: Set<string>
 }
 
 /** De la venta de cada pedido: si se devolvió completa y si tiene alguna devolución. */
-const leerDevoluciones = (db: Prisma.TransactionClient, filas: Array<{ venueId: string; orderId: string }>) =>
+const leerDevoluciones = (db: SoloLee, filas: Array<{ venueId: string; orderId: string }>) =>
   db.$queryRaw<Array<{ orderId: string; devuelta: boolean; conDevolucion: boolean }>>(Prisma.sql`
     SELECT o.id AS "orderId", (${ventaDevuelta}) AS devuelta, ${algunaDevolucion} AS "conDevolucion"
     FROM unnest(${filas.map(f => f.orderId)}::text[], ${filas.map(f => f.venueId)}::text[]) AS f("orderId", "venueId")

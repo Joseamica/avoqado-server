@@ -42,6 +42,7 @@ const RENGLON = {
 
 type Folio = {
   requiresAcceptance: boolean
+  arrivedAt?: Date | null
   createdAt?: Date
   expiredAt?: Date | null
   cancelledAt?: Date | null
@@ -119,6 +120,13 @@ describe('authorKitchenTickets · folio sellado (S9 v5, U7)', () => {
     },
   )
 
+  it('sellado con hora de llegada pero sin ser de salida (tarjeta en línea): la supresión sigue', async () => {
+    prismaMock.orderItem.findFirst.mockReset()
+    base({ folio: { requiresAcceptance: false, expiredAt: T, arrivedAt: new Date('2026-11-10T12:10:00.000Z') } })
+    await expect(authorKitchenTickets({ venueId: VENUE, orderId: ORDER, trigger: 'ROUND' })).resolves.toEqual({ ticketIds: [] })
+    expect(planKitchenTickets).not.toHaveBeenCalled()
+  })
+
   it('sellado y un renglón creado o tocado desde T − 5 s: arma exactamente como sin sello', async () => {
     prismaMock.orderItem.findFirst.mockReset()
     base({ tocado: true })
@@ -194,9 +202,11 @@ describe('authorKitchenTickets · folio sellado (S9 v5, U7)', () => {
       loyaltySaleAt: true,
       onlineOrder: {
         select: {
-          // hz:a5bfc2b4:D1: uno de salida que «aceptar» todavía no suelta no se arma.
+          // hz:a5bfc2b4:D1: uno de salida que «aceptar» todavía no suelta no se arma; al que soltó no le toca lo del dinero tardío.
+          id: true,
           status: true,
           salidaDeReservaId: true,
+          arrivedAt: true,
           requiresAcceptance: true,
           createdAt: true,
           expiredAt: true,
