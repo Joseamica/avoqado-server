@@ -23,7 +23,6 @@ const mockVenueFindUnique = jest.fn()
 const mockPackFindMany = jest.fn()
 const mockSell = jest.fn()
 const mockPurchaseCount = jest.fn()
-const mockUltimoCanje = jest.fn()
 const mockCanjeGuardado = jest.fn()
 
 jest.mock('@/services/dashboard/creditPack.dashboard.service', () => ({
@@ -57,9 +56,8 @@ jest.mock('@/utils/prismaClient', () => ({
     creditPack: { findMany: (...a: unknown[]) => mockPackFindMany(...(a as [])) },
     creditPackPurchase: { count: (...a: unknown[]) => mockPurchaseCount(...(a as [])) },
     creditTransaction: {
-      findFirst: (...a: unknown[]) => mockUltimoCanje(...(a as [])),
+      findMany: async () => [],
       findUnique: (...a: unknown[]) => mockCanjeGuardado(...(a as [])),
-      groupBy: async () => [],
     },
   },
 }))

@@ -312,7 +312,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         const usado = await yaMovido(prisma, { venueId, customerId: c.id, creditItemBalance: delServicio }, -1)
         const yaUsado =
           usado &&
-          (await ultimoMovimiento(prisma, { ...usado.ultimo.creditItemBalance, creditPackPurchase: { venueId, customerId: c.id } }, -1))
+          (await ultimoMovimiento(prisma, { ...usado.cuentan[0].creditItemBalance, creditPackPurchase: { venueId, customerId: c.id } }, -1))
         return text({
           ok: false,
           error:
@@ -357,14 +357,16 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
             { ...target, product: { name: productName }, creditPackPurchase: { venueId, customerId: c.id } },
             -cantidad,
           )
-      if (!confirm && target.remainingQuantity < cantidad) {
-        const quedan = target.remainingQuantity === 1 ? 'le queda 1' : `le quedan ${target.remainingQuantity}`
+      // Leído junto con lo descontado: el de arriba es de antes, y una reserva que quedó en medio lo desmentía.
+      const saldo = previo?.remaining ?? target.remainingQuantity
+      if (!confirm && saldo < cantidad) {
+        const quedan = saldo === 1 ? 'le queda 1' : `le quedan ${saldo}`
         return text({
           ok: false,
           error: `${previo ? `${previo.texto} ` : ''}Al paquete "${packName}" de ${name} sólo ${quedan} de "${productName}": no alcanza para canjear ${cantidad}.`,
         })
       }
-      const restante = target.remainingQuantity - cantidad
+      const restante = saldo - cantidad
       // hz:79185340:D6 (Codex código r1 H8, revisión final M2): sin estrenar, este canje es el que pone la fecha.
       const { expiresAt, daysFromFirstClass } = target.creditPackPurchase
       const estrena =
@@ -410,10 +412,10 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
             product: productName,
             pack: packName,
             expiresAt: target.creditPackPurchase.expiresAt?.toISOString() ?? null,
-            remaining: target.remainingQuantity,
+            remaining: saldo,
             after: restante,
           },
-          message: `${aviso}Esto CANJEARÁ ${cantidad} ${cantidad === 1 ? 'crédito' : 'créditos'} de "${productName}" (paquete "${packName}") de ${name}: ${target.remainingQuantity} → ${restante}.${estrena} Vuelve a llamar con confirm:true para aplicar.`,
+          message: `${aviso}Esto CANJEARÁ ${cantidad} ${cantidad === 1 ? 'crédito' : 'créditos'} de "${productName}" (paquete "${packName}") de ${name}: ${saldo} → ${restante}.${estrena} Vuelve a llamar con confirm:true para aplicar.`,
         })
       }
 

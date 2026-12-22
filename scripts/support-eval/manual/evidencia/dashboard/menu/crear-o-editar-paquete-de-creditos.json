@@ -718,7 +718,7 @@
     {
       "ruta": "«¿Es otro?»: el SERVIDOR no mueve nada y pregunta",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
-      "linea": 204
+      "linea": 216
     },
     {
       "ruta": "«¿Es otro?»: las últimas 12 horas",
@@ -727,6 +727,11 @@
     },
     {
       "ruta": "«¿Es otro?»: también la reserva de hoy que ya descontó",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 173
+    },
+    {
+      "ruta": "«¿Es otro?»: «Antes ya se habían descontado … más.»",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
       "linea": 169
     },

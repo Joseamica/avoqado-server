@@ -157,8 +157,8 @@ const movimientos = (id: string) => prisma.creditTransaction.count({ where: { cr
 
 /** Esa hora de HOY en la zona de la sucursal. */
 const hoyA = (hora: number, zona = 'America/Mexico_City') => new Date(venueStartOfDay(zona).getTime() + hora * 3_600_000)
-/** Reserva y canjea por el camino real, hace 3 días (fuera de las 12 h de lo hecho a mano). */
-const reservar = async (
+/** Una reserva y, aparte, su canje por el camino real: para dejarlo a medias o pagarla con otro saldo. */
+const apartar = async (
   saldo: string,
   { startsAt = hoyA(10), lugares = 1, classSessionId }: { startsAt?: Date; lugares?: number; classSessionId?: string } = {},
 ) => {
@@ -180,19 +180,24 @@ const reservar = async (
       classSessionId,
     },
   })
-  await prisma.$transaction(tx =>
+  const descontar = (tx: Prisma.TransactionClient, conEl = saldo) =>
     redeemCreditsForReservation(tx, {
       venueId,
       reservationId: reserva.id,
       confirmationCode,
-      balanceIds: [saldo],
+      balanceIds: [conEl],
       creditsPerBalance: lugares,
       customerId,
-    }),
-  )
+    })
+  return { id: reserva.id, startsAt, descontar }
+}
+/** Reservada y descontada hace 3 días (fuera de las 12 h de lo hecho a mano). */
+const reservar = async (...args: Parameters<typeof apartar>) => {
+  const reserva = await apartar(...args)
+  await prisma.$transaction(tx => reserva.descontar(tx))
   const fila = await prisma.creditTransaction.findFirstOrThrow({ where: { reservationId: reserva.id } })
   await prisma.creditTransaction.update({ where: { id: fila.id }, data: { createdAt: new Date(Date.now() - 3 * 86_400_000) } })
-  return { id: reserva.id, startsAt, movimiento: fila.id }
+  return { ...reserva, movimiento: fila.id }
 }
 
 type Opciones = { llave?: string; token?: string; quien?: 'KITCHEN' | 'MANAGER' }
@@ -539,6 +544,32 @@ describe('«¿Es otro?»', () => {
     expect(await movimientos(id)).toBe(2)
   })
 
+  // Codex D4 r1 #4: decía sólo la última, y a quien repite la primera le parecía otra.
+  it('con varias a mano dice la última y cuántas más hubo antes, al descontar y al sumar', async () => {
+    const id = await saldoNuevo(9, await otraClienta())
+    const otraMas = async (tocar: Tocar) => {
+      const { body } = await tocar(id, null)
+      expect((await tocar(id, body.details.lastTransactionId)).status).toBe(200)
+      return body
+    }
+    expect((await canjear(id, null)).status).toBe(200)
+    expect((await otraMas(canjear)).details).not.toHaveProperty('earlierQuantity')
+    const tercera = await otraMas(ajustar(-3))
+    expect(tercera.message).toMatch(
+      /^MANAGER D3 ya descontó 1 de Yoga a las \S+\s[ap]\.\s?m\. Antes ya se había descontado 1 más\. Quedan 7\.$/,
+    )
+    expect(tercera.details).toMatchObject({ quantity: -1, earlierQuantity: -1 })
+    expect((await otraMas(redimir)).message).toMatch(/ ya descontó 3 de Yoga .+ Antes ya se habían descontado 2 más\. Quedan 4\.$/)
+    await reservar(id)
+    expect((await redimir(id, null)).body.message).toMatch(
+      / ya descontó 1 de Yoga .+ Antes ya se habían descontado 5 más\. Su reserva de Yoga .+ ya descontó 1\. Quedan 2\.$/,
+    )
+
+    expect((await ajustar(2)(id, null)).status).toBe(200)
+    await otraMas(ajustar(1))
+    expect((await ajustar(1)(id, null)).body.message).toMatch(/ ya agregó 1 de Yoga .+ Antes ya se habían agregado 2 más\. Quedan 5\.$/)
+  })
+
   it('«Redimir» y «Ajustar −1» son lo mismo para la clienta; regresar uno después de canjear, no', async () => {
     const id = await saldoNuevo(5, await otraClienta())
     expect((await redimir(id, null)).status).toBe(200)
@@ -720,6 +751,42 @@ describe('«¿Es otro?»', () => {
       expect((await canjear(id, pregunta.body.details.lastTransactionId)).status).toBe(200)
     })
 
+    it('una reserva pagada con cada paquete: no dice que fue en otro, y sí cuántos le quedan a éste', async () => {
+      for (const primero of [0, 1]) {
+        const customerId = await otraClienta()
+        const suyos = [await saldoNuevo(5, customerId), await saldoNuevo(5, customerId)]
+        await reservar(suyos[primero], { startsAt: hoyA(7) })
+        await reservar(suyos[1 - primero], { startsAt: hoyA(18) })
+        const r = await redimir(suyos[0], null)
+        expect(r.body.message).toBe('Sus 2 reservas de Yoga de hoy ya descontaron 2. Quedan 4.')
+        expect(r.body.details).toMatchObject({ remaining: 4, otherPack: false })
+        expect((await redimir(await saldoNuevo(2, customerId), null)).body.message).toBe(
+          'Sus 2 reservas de Yoga de hoy ya descontaron 2. Fue en otro de sus paquetes.',
+        )
+      }
+      // Se devolvió y se pagó con el otro: cuenta donde se quedó descontada.
+      const customerId = await otraClienta()
+      const [antes, ahora] = [await saldoNuevo(5, customerId), await saldoNuevo(5, customerId)]
+      const cambiada = await reservar(antes)
+      await devolver(cambiada, 100)
+      await prisma.$transaction(tx => cambiada.descontar(tx, ahora))
+      expect((await redimir(antes, null)).body.message).toMatch(/ ya descontó 1\. Fue en otro de sus paquetes\.$/)
+      expect((await redimir(ahora, null)).body.message).toMatch(/ ya descontó 1\. Quedan 4\.$/)
+    })
+
+    // Codex D4 r1 #1: sin esperarla, las dos descontaban y nadie preguntaba.
+    it.each(['el mismo paquete', 'otro de sus paquetes'])(
+      'la reserva que está descontando en ese instante de %s también cuenta: la espera y pregunta',
+      async cual => {
+        const customerId = await otraClienta()
+        const suyo = await saldoNuevo(5, customerId)
+        const { descontar } = await apartar(cual === 'el mismo paquete' ? suyo : await saldoNuevo(5, customerId))
+        const [r] = await enFila(descontar, [async () => await redimir(suyo, null)])
+        expect(r.status).toBe(409)
+        expect(r.body.details.reservations).toMatchObject({ count: 1, quantity: -1 })
+      },
+    )
+
     it('el nombre es el de la clase reservada', async () => {
       const id = await saldoNuevo(5, await otraClienta())
       const { id: productId } = await prisma.product.create({
@@ -732,7 +799,7 @@ describe('«¿Es otro?»', () => {
       expect((await redimir(id, null)).body.message).toMatch(/^Su reserva de Yoga nidra de hoy /)
     })
 
-    describe('«Sí» es una marca de agua: ni lo mismo ni algo más viejo', () => {
+    describe('«Sí» vale para lo que enseñó la pregunta, y sólo para eso', () => {
       it.each([
         ['el canje a mano es lo último', 60_000],
         ['la reserva es lo último', 11 * 3_600_000],
@@ -747,15 +814,36 @@ describe('«¿Es otro?»', () => {
           /^MANAGER D3 ya descontó 1 de Yoga a las \S+\s[ap]\.\s?m\. Su reserva de Yoga de hoy a las 10:00\sa\.\s?m\. ya descontó 2\. Quedan 2\.$/,
         )
         expect(pregunta.body.details).toMatchObject({
-          lastTransactionId: hace < 3_600_000 ? aMano : reserva.movimiento,
           quantity: -1,
           createdByName: 'MANAGER D3',
           reservations: { count: 1, quantity: -2, only: false },
         })
+        for (const visto of [aMano, reserva.movimiento]) expect((await redimir(id, visto)).status).toBe(409) // enseñó las dos
         expect((await redimir(id, pregunta.body.details.lastTransactionId)).status).toBe(200)
       })
 
-      it('tampoco si lo que enseñó deja de contar mientras la pregunta sigue abierta', async () => {
+      // Codex D4 r1 #2: el «Sí» cubría todo lo anterior a una hora, aunque la pregunta no lo hubiera dicho.
+      it('lo que empezó a contar después no lo enseñó, aunque sea más viejo: vuelve a preguntar', async () => {
+        // Otra caja lo canjeó antes que la reserva, y quedó guardado después.
+        const una = await saldoNuevo(5, await otraClienta())
+        await moverHora((await reservar(una)).movimiento, 3_600_000)
+        const visto = (await redimir(una, null)).body.details.lastTransactionId
+        await moverHora((await redimir(una, visto)).body.id, 2 * 3_600_000)
+        const r = await redimir(una, visto)
+        expect(r.status).toBe(409)
+        expect(r.body.message).toMatch(/^MANAGER D3 ya descontó 1 de Yoga a las /)
+
+        // El estudio pasó a hoy la clase de mañana.
+        const otra = await saldoNuevo(5, await otraClienta())
+        const deManana = await reservar(otra, { startsAt: hoyA(34) })
+        expect((await redimir(otra, null)).status).toBe(200)
+        const { details } = (await redimir(otra, null)).body
+        expect(details).not.toHaveProperty('reservations')
+        await prisma.reservation.update({ where: { id: deManana.id }, data: { startsAt: hoyA(10) } })
+        expect((await redimir(otra, details.lastTransactionId)).body.message).toMatch(/ Su reserva de Yoga de hoy a las 10:00/)
+      })
+
+      it('no se vuelve a preguntar si lo que enseñó deja de contar mientras la pregunta sigue abierta', async () => {
         // La reserva se cancela, y queda un canje a mano de antes.
         const una = await saldoNuevo(5, await otraClienta())
         const { id: aMano } = (await redimir(una, null)).body
@@ -763,13 +851,12 @@ describe('«¿Es otro?»', () => {
         await moverHora(aMano, 11 * 3_600_000)
         await moverHora(reserva.movimiento, 3_600_000)
         const visto = (await redimir(una, null)).body.details.lastTransactionId
-        expect(visto).toBe(reserva.movimiento)
         await pasarA(reserva.id, 'CANCELLED')
         // …pero si entretanto reservó otra, por ésa sí.
         const nueva = await reservar(una, { startsAt: hoyA(18) })
         await moverHora(nueva.movimiento, 60_000)
         const porLaNueva = await redimir(una, visto)
-        expect(porLaNueva.body.details).toMatchObject({ lastTransactionId: nueva.movimiento, reservations: { count: 1, quantity: -1 } })
+        expect(porLaNueva.body.details).toMatchObject({ quantity: -1, reservations: { count: 1, quantity: -1, only: false } })
         await pasarA(nueva.id, 'CANCELLED')
         expect((await redimir(una, visto)).status).toBe(200)
 
@@ -777,8 +864,16 @@ describe('«¿Es otro?»', () => {
         const otra = await saldoNuevo(5, await otraClienta())
         const { id: deAyer } = (await redimir(otra, null)).body
         await reservar(otra)
+        const { lastTransactionId } = (await redimir(otra, null)).body.details
         await moverHora(deAyer, 13 * 3_600_000)
-        expect((await redimir(otra, deAyer)).status).toBe(200)
+        expect((await redimir(otra, lastTransactionId)).status).toBe(200)
+
+        // Se quita un lugar: su devolución no es algo que se le haya descontado.
+        const deTres = await saldoNuevo(5, await otraClienta())
+        const conTres = await reservar(deTres, { lugares: 3 })
+        const { details } = (await redimir(deTres, null)).body
+        await devolver(conTres, 34)
+        expect((await redimir(deTres, details.lastTransactionId)).status).toBe(200)
       })
 
       it('un id que no es de esa clienta no apaga la pregunta', async () => {
@@ -1019,6 +1114,21 @@ describe('El asistente (`redeem_credit`, con el catálogo real)', () => {
     expect(await movimientos(id)).toBe(1)
   })
 
+  it('sin decir de qué servicio y ya sin créditos, cuenta el que se usó al final', async () => {
+    const customerId = await clienta('Sara')
+    const remo = await prisma.product.create({
+      data: { venueId, sku: `CJ-remo-${RUN}`, name: 'Remo', type: 'CLASS', categoryId: categoriaId, price: new Prisma.Decimal(200) },
+    })
+    const [deYoga, deRemo] = [await saldoNuevo(1, customerId), await saldoNuevo(1, customerId)]
+    await prisma.creditItemBalance.update({ where: { id: deRemo }, data: { productId: remo.id } })
+    for (const id of [deYoga, deRemo]) {
+      expect((await mandar(enElPos(id), { lastSeenTransactionId: null }, { llave: randomUUID() })).status).toBe(200)
+    }
+    expect((await llamar('Sara', {})).error).toMatch(
+      / ya descontó 1 de Remo a las .+ Sara no tiene créditos activos disponibles para canjear\.$/,
+    )
+  })
+
   // Codex código r10 #5 y r11 #1: «Yoga» también encuentra «Yoga prenatal». Si la clienta tiene o tuvo uno que se llama justo así, es ése.
   it('con dos servicios parecidos, va el que se pide: ni ofrece el otro ni cuenta quién usó el otro', async () => {
     const customerId = await clienta('Ximena')
@@ -1072,6 +1182,18 @@ describe('El asistente (`redeem_credit`, con el catálogo real)', () => {
     const r = await confirmar('Carla', antes)
     expect(r).toMatchObject({ ok: false, needsInput: true })
     expect(r.question).toMatch(/^Su reserva de Yoga de hoy .+ ya descontó 1\. Quedan 4\. ¿Es otro\? /)
+
+    // Codex D4 r1 #5: la reserva quedó entre que leyó el saldo y buscó lo descontado. Decía «5 → 4», y ya iban 4.
+    const { descontar } = await apartar(await saldoNuevo(5, await clienta('Emma')))
+    const [aMedias] = await enFila(
+      async tx => {
+        await descontar(tx)
+        await tx.$executeRaw`LOCK TABLE "CreditTransaction" IN ACCESS EXCLUSIVE MODE`
+      },
+      [() => llamar('Emma', {})],
+    )
+    expect(aMedias).toMatchObject({ requiresConfirmation: true, preview: { remaining: 4, after: 3 } })
+    expect(aMedias.message).toMatch(/^Su reserva de Yoga .+ ya descontó 1\. ¿Es otro\? .+ de Emma: 4 → 3\./)
 
     await reservar(await saldoNuevo(1, ultimo))
     expect((await llamar('Dora', {})).error).toMatch(
