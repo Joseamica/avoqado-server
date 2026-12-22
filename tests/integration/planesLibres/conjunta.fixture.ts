@@ -3,22 +3,30 @@
  * listas del editor; se compra cotizando, aceptando, pagando la factura y con el aviso de Stripe. Sólo Stripe es de mentira
  * (`conjunta.stripe.ts`), y cada archivo lo monta en lugar del paquete.
  */
-import type { StaffRole } from '@prisma/client'
+import type { Prisma, StaffRole } from '@prisma/client'
 import type Stripe from 'stripe'
 import prisma from '@/utils/prismaClient'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
+import { STANDARD_PLAN_GROSS_CENTS } from '@/services/access/planPricing.constants'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { olvidarRepartos } from '@/services/access/repartosDeLaOferta'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import { datosDeLaLista, idsQueYaExistieron, listasDe } from '@/services/billing/planOfferPreview'
+import { sembrarVersionUno } from '@/services/billing/planOfferSeed'
 import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import { definicionDesdeEntradaV2, problemasDeLaOfertaV2, type PlanOfferInputV2 } from '@/services/billing/problemasDeLaOfertaV2'
-import { finalizarListaDelPlanEn, prepararListaDelPlan, saveListPrice } from '@/services/launchCampaigns/hybridListPrice.service'
+import { createHybridCampaign, publishHybridCampaign, setHybridCampaignStatus } from '@/services/launchCampaigns/hybridCampaign.service'
+import {
+  finalizarListaDelPlanEn,
+  prepararListaDelPlan,
+  saveListPrice,
+  seedPlanList,
+} from '@/services/launchCampaigns/hybridListPrice.service'
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
 import { acceptHybridQuote, createHybridQuote } from '@/services/launchCampaigns/hybridPurchase.service'
 import { cotizarPlan } from '@/services/planesLibres/compraDePlan.service'
 import { handleStripeWebhookEvent } from '@/services/stripe.webhook.service'
-import { cobrar, suscripciones } from './conjunta.stripe'
+import { cobrar, stripe, suscripciones } from './conjunta.stripe'
 
 process.env.HYBRID_BILLING_ENABLED = 'true'
 
@@ -34,9 +42,23 @@ const ids = { orgs: [] as string[], venues: [] as string[], versiones: [] as str
 /** Quien publica las ofertas. */
 let quien: string
 let punteroDeAntes: { currentVersionId: string | null } | null
+/** Los planes de hoy como estaban en el catálogo antes de ponerles su producto de Stripe (`null` = no estaban). */
+const planesDeAntes: Array<{ code: string; antes: Prisma.FeatureUpdateInput | null }> = []
+/** Las listas de planes que ya había: se apartan mientras corre la suite, que pone las suyas. */
+let listasDeAntes: Array<{ id: string; listProductKey: string | null; code: string; slug: string }> = []
 
 export async function abrir() {
   punteroDeAntes = await prisma.planOfferPointer.findUnique({ where: { id: 'vigente' }, select: { currentVersionId: true } })
+  listasDeAntes = await prisma.hybridCampaign.findMany({
+    where: { listProductKey: { startsWith: 'PLAN:' } },
+    select: { id: true, listProductKey: true, code: true, slug: true },
+    take: 100,
+  })
+  for (const { id } of listasDeAntes)
+    await prisma.hybridCampaign.update({
+      where: { id },
+      data: { listProductKey: `FEATURE:PARKED_${id}`, code: `PARKED_${id}`, slug: `parked-${id}` },
+    })
   quien = await persona()
 }
 
@@ -52,11 +74,13 @@ export async function limpiar() {
     await tx.hybridPaymentPeriod.deleteMany({ where: { venueId } })
     await tx.hybridBillingOperation.deleteMany({ where: { purchase: { venueId } } })
     await tx.hybridCreditAllocation.deleteMany({ where: { purchase: { venueId } } })
+    await tx.hybridRedemption.deleteMany({ where: { purchase: { venueId } } })
     await tx.hybridContract.deleteMany({ where: { venueId } })
     await tx.hybridPurchase.deleteMany({ where: { venueId } })
     await tx.hybridOfferPublication.deleteMany({ where: { createdById: quien } })
     await tx.hybridCampaign.deleteMany({ where: { createdById: quien } })
   })
+  for (const { id, ...antes } of listasDeAntes) await prisma.hybridCampaign.update({ where: { id }, data: antes })
   if (punteroDeAntes) await prisma.planOfferPointer.update({ where: { id: 'vigente' }, data: punteroDeAntes })
   else await prisma.planOfferPointer.deleteMany({ where: { currentVersionId: { in: ids.versiones } } })
   await prisma.planOfferVersion.deleteMany({ where: { id: { in: ids.versiones } } })
@@ -70,6 +94,8 @@ export async function limpiar() {
   await prisma.cobroAlVencer.deleteMany({ where: { venueId } })
   await prisma.contratoLocal.deleteMany({ where: { venueId } })
   await prisma.venueFeature.deleteMany({ where: { venueId } })
+  for (const { code, antes } of planesDeAntes)
+    await (antes ? prisma.feature.update({ where: { code }, data: antes }) : prisma.feature.delete({ where: { code } }))
   await prisma.payment.deleteMany({ where: { venueId } })
   await prisma.order.deleteMany({ where: { venueId } })
   await prisma.invitation.deleteMany({ where: { organizationId } })
@@ -112,11 +138,11 @@ async function vender(venueId: string) {
   })
 }
 
-/** Un negocio que terminó su alta por la landing y ya vende, con su equipo; la primera es la dueña. */
-export async function negocio(equipo: StaffRole[] = ['OWNER', 'WAITER', 'WAITER']): Promise<Negocio> {
+/** Un negocio que llegó por la landing y ya vende, con su equipo; la primera es la dueña. Su alta terminó, o le falta elegir plan. */
+export async function negocio(equipo: StaffRole[] = ['OWNER', 'WAITER', 'WAITER'], { enElAlta = false } = {}): Promise<Negocio> {
   const clave = unico('neg')
   const org = await prisma.organization.create({
-    data: { name: `Org ${clave}`, email: `${clave}@correo.mx`, phone: '5550000000', onboardingCompletedAt: new Date() },
+    data: { name: `Org ${clave}`, email: `${clave}@correo.mx`, phone: '5550000000', onboardingCompletedAt: enElAlta ? null : new Date() },
   })
   ids.orgs.push(org.id)
   await prisma.onboardingProgress.create({
@@ -125,11 +151,14 @@ export async function negocio(equipo: StaffRole[] = ['OWNER', 'WAITER', 'WAITER'
       completedSteps: [],
       acquisitionSource: 'landing_oferta',
       startedAt: org.createdAt,
-      completedAt: org.createdAt,
+      termsAcceptedAt: org.createdAt,
+      completedAt: enElAlta ? null : org.createdAt,
+      wizardVersion: 2,
+      v2SetupData: {},
     },
   })
   const venue = await prisma.venue.create({
-    data: { organizationId: org.id, name: `Negocio ${clave}`, slug: clave, status: 'ACTIVE' },
+    data: { organizationId: org.id, name: `Negocio ${clave}`, slug: clave, status: enElAlta ? 'ONBOARDING' : 'ACTIVE' },
   })
   ids.venues.push(venue.id)
   const staff: string[] = []
@@ -138,6 +167,7 @@ export async function negocio(equipo: StaffRole[] = ['OWNER', 'WAITER', 'WAITER'
     staff.push(staffId)
     await prisma.staffVenue.create({ data: { venueId: venue.id, staffId, role } })
   }
+  await prisma.staffOrganization.create({ data: { organizationId: org.id, staffId: staff[0], role: 'OWNER', isPrimary: true } })
   await vender(venue.id)
   return { venueId: venue.id, organizationId: org.id, duena: staff[0] }
 }
@@ -186,6 +216,42 @@ export async function publicar(entrada: PlanOfferInputV2): Promise<{ numero: num
   return { numero, oferta }
 }
 
+/** Pone la oferta de hoy como el script que la sembró en producción: los precios de Stripe por su llave, las dos listas y la versión 1. */
+export async function publicarLaDeHoy() {
+  for (const [tier, name, monthlyPrice] of [
+    ['PRO', 'Pro', 999],
+    ['PREMIUM', 'Premium', 1699],
+  ] as const) {
+    const code = `PLAN_${tier}`
+    const stripeProductId = unico('prod')
+    planesDeAntes.push({
+      code,
+      antes: await prisma.feature.findUnique({ where: { code }, select: { stripeProductId: true, monthlyPrice: true } }),
+    })
+    await prisma.feature.upsert({
+      where: { code },
+      create: { code, name, category: 'OPERATIONS', monthlyPrice, stripeProductId },
+      update: { monthlyPrice, stripeProductId },
+    })
+    for (const [periodicidad, interval] of [
+      ['monthly', 'month'],
+      ['annual', 'year'],
+    ] as const)
+      await stripe.prices.create({
+        product: stripeProductId,
+        lookup_key: `plan_${tier.toLowerCase()}_${periodicidad}`,
+        unit_amount: STANDARD_PLAN_GROSS_CENTS[tier][periodicidad],
+        currency: 'mxn',
+        tax_behavior: 'inclusive',
+        recurring: { interval },
+      })
+    expect(await seedPlanList(tier, STANDARD_PLAN_GROSS_CENTS[tier].monthly / 100, quien)).toMatchObject({ outcome: 'CREATE' })
+  }
+  const { resultado, versionId } = await sembrarVersionUno(quien)
+  expect(resultado).toBe('CREATE')
+  ids.versiones.push(versionId!)
+}
+
 /** Stripe avisa por su webhook. Con el mismo `id`, es el mismo aviso otra vez. */
 export async function avisar(type: string, object: unknown, id = unico('evt')) {
   ids.eventos.push(id)
@@ -219,8 +285,41 @@ export async function ponerEnLista(code: string, precio: number): Promise<string
   return (await prisma.hybridCampaign.findUniqueOrThrow({ where: { id: campaignId! } })).currentPublicationId!
 }
 
-/** Compra una función suelta con tarjeta, por su precio de lista. */
-export const comprarSuelta = async (quienCompra: Negocio, publicationId: string) =>
+/** Pone a la venta una campaña de un plan de hoy, más barata que su lista, como el SUPERADMIN. Devuelve su publicación. */
+export async function ponerEnCampana(planTier: 'PRO' | 'PREMIUM', precio: number): Promise<string> {
+  const clave = unico('camp')
+  const { id } = await createHybridCampaign(
+    {
+      code: clave,
+      slug: clave,
+      name: `Campaña ${clave}`,
+      startsAt: new Date(Date.now() - DIA).toISOString(),
+      endsAt: new Date(Date.now() + DIA).toISOString(),
+      capacity: 10,
+      audience: 'ALL',
+      definition: {
+        schemaVersion: 1,
+        kind: 'PLAN',
+        planTier,
+        terms: {
+          currency: 'MXN',
+          interval: 'MONTHLY',
+          price: precio,
+          taxIncluded: true,
+          promotionCycles: null,
+          renewal: { kind: 'SAME_PRICE' },
+        },
+      },
+    },
+    quien,
+  )
+  const { id: publicationId } = await publishHybridCampaign(id, 1, quien)
+  await setHybridCampaignStatus(id, { status: 'ACTIVE', expectedRevision: 2, publicationId }, quien)
+  return publicationId
+}
+
+/** Compra con tarjeta lo que está a la venta en esa publicación: una función suelta o una campaña. */
+export const comprarPublicacion = async (quienCompra: Negocio, publicationId: string) =>
   pagar(
     quienCompra,
     await createHybridQuote(quienCompra.venueId, quienCompra.duena, { lines: [{ publicationId, selectedFeatureCodes: [] }] }),

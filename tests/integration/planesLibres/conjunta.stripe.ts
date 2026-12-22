@@ -16,6 +16,7 @@ const copia = <T>(x: T): T => structuredClone(x)
 const precios = new Map<string, any>()
 const clientes = new Map<string, any>()
 const intentos = new Map<string, any>()
+const sesiones = new Map<string, any>()
 const porLlave = new Map<string, string>()
 export const suscripciones = new Map<string, any>()
 export const facturas = new Map<string, any>()
@@ -53,18 +54,18 @@ const verSuscripcion = (id: string, expand: string[] = []) => {
   })
 }
 
-/** La factura del periodo que trae la suscripción, sin pagar. */
+/** La factura del periodo que trae la suscripción, sin pagar. La de una prueba es de $0 y nace pagada. */
 function facturar(sub: any, billing_reason: 'subscription_create' | 'subscription_cycle') {
   const id = llave()
   const [item] = sub.items.data
-  const centavos = item.price.unit_amount
+  const centavos = sub.status === 'trialing' ? 0 : item.price.unit_amount
   const factura = {
     id: `in_${id}`,
     customer: sub.customer,
     billing_reason,
     created: segundos(),
     parent: { subscription_details: { subscription: sub.id, metadata: sub.metadata } },
-    status: 'open',
+    status: centavos ? 'open' : 'paid',
     attempted: false,
     currency: 'mxn',
     total: centavos,
@@ -172,11 +173,14 @@ export const stripe = {
       const id = llave()
       const precio = leer(precios, params.items[0].price)
       const desde = segundos()
-      const hasta = desde + (precio.recurring.interval === 'year' ? 365 : 30) * 86400
+      const finDePrueba = params.trial_period_days ? desde + params.trial_period_days * 86400 : null
+      const hasta = finDePrueba ?? desde + (precio.recurring.interval === 'year' ? 365 : 30) * 86400
       const sub = {
         id: `sub_${id}`,
         customer: params.customer,
-        status: 'incomplete',
+        status: finDePrueba ? 'trialing' : 'incomplete',
+        trial_start: finDePrueba && desde,
+        trial_end: finDePrueba,
         created: desde,
         metadata: params.metadata ?? {},
         schedule: null,
@@ -253,5 +257,29 @@ export const stripe = {
   charges: { retrieve: async (id: string) => ({ id, payment_intent: id.replace('ch_', 'pi_') }) },
   creditNotes: { list: async () => lista([]) },
   disputes: { list: async () => lista([]) },
-  checkout: { sessions: { list: async () => lista([]) } },
+  checkout: {
+    sessions: {
+      create: async (params: any) => {
+        const id = `cs_${llave()}`
+        const nueva = { id, status: 'open', payment_status: 'unpaid', subscription: null, url: `https://pagar.test/${id}`, ...params }
+        sesiones.set(id, nueva)
+        return copia(nueva)
+      },
+      list: async ({ customer, status }: any) => lista([...sesiones.values()].filter(s => s.customer === customer && s.status === status)),
+      retrieve: async (id: string) => copia(leer(sesiones, id)),
+      expire: async (id: string) => copia(Object.assign(leer(sesiones, id), { status: 'expired' })),
+    },
+  },
+}
+
+/** Ella paga en la página de Stripe: ahí nace su suscripción y se le cobra. Devuelve la sesión como llega en el aviso. */
+export async function pagarEnSuPagina(url: string, tarjeta: string) {
+  const sesion = leer(sesiones, url.split('/').pop()!)
+  const { id, latest_invoice } = await stripe.subscriptions.create({
+    customer: sesion.customer,
+    items: sesion.line_items,
+    ...sesion.subscription_data,
+  })
+  cobrar(latest_invoice, tarjeta)
+  return copia(Object.assign(sesion, { status: 'complete', payment_status: 'paid', subscription: id }))
 }

@@ -20,7 +20,7 @@ import { entradaV2Valida } from '../../__helpers__/planOfferFixtures'
 import {
   abrir,
   comprar,
-  comprarSuelta,
+  comprarPublicacion,
   DIA,
   enElMomento,
   finDe,
@@ -127,7 +127,7 @@ it('antes: usa Básico con su suelta, y se le cobran las dos', async () => {
     ;({ oferta, numero } = await publicar(entradaV2Valida()))
     cfdi = await ponerEnLista(SUELTA, 199)
     const quien = await negocio()
-    a = { ...quien, basico: await comprar(quien, MENSUAL), suelta: await comprarSuelta(quien, cfdi) }
+    a = { ...quien, basico: await comprar(quien, MENSUAL), suelta: await comprarPublicacion(quien, cfdi) }
     expect(await loQueSeVe(a)).toEqual(conSuBasico(a))
   })
 })
@@ -150,7 +150,7 @@ it('durante la cortesía: usa Premium entero, y se le siguen cobrando las mismas
       }),
     )
     const quien = await negocio()
-    const suelta = await comprarSuelta(quien, cfdi)
+    const suelta = await comprarPublicacion(quien, cfdi)
     await darCortesia(quien.venueId, quien.duena, cortesia)
     b = { ...quien, suelta, basico: await comprar(quien, MENSUAL) }
   })
