@@ -1,7 +1,8 @@
-import type { CreditTransaction } from '@prisma/client'
+import type { CreditItemBalance, CreditTransaction, Prisma } from '@prisma/client'
 import type { Request } from 'express'
 import logger from '@/config/logger'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
+import { zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 
 /** La llave del toque (`Idempotency-Key`), opcional: las apps viejas y iOS no la mandan. */
@@ -50,4 +51,77 @@ async function yaHecho(pedido: Pedido, llave: string): Promise<CreditTransaction
   }
   logger.info('[CREDITOS] Llave ya aplicada: se contesta el mismo movimiento', { transactionId: hecho.id, venueId: pedido.venueId })
   return hecho
+}
+
+/** Medio día: cubre «regístralo tú al rato». Con 24 h también le preguntaría a la clienta que viene diario (medido en producción, 22-dic). */
+const HORAS_PARA_PREGUNTAR = 12
+
+type Saldo = Pick<CreditItemBalance, 'id' | 'productId' | 'unlimited'> & {
+  product: { name: string }
+  creditPackPurchase: { venueId: string; customerId: string }
+}
+
+/**
+ * Lo último que alguien le movió A MANO a esa clienta en ese servicio, en el mismo sentido (usar o sumar) y en cualquiera de sus
+ * paquetes, si fue hace menos de 12 h. Con el texto que lo cuenta: quién, cuántos, a qué hora y cuántos quedan.
+ */
+export async function ultimoAMano(db: Prisma.TransactionClient, saldo: Saldo, quantity: number) {
+  const { venueId, customerId } = saldo.creditPackPurchase
+  const ultimo = await db.creditTransaction.findFirst({
+    where: {
+      venueId,
+      customerId,
+      creditItemBalance: { productId: saldo.productId },
+      type: { in: ['REDEEM', 'ADJUST'] },
+      quantity: quantity < 0 ? { lt: 0 } : { gt: 0 },
+      reservationId: null,
+      createdAt: { gt: new Date(Date.now() - HORAS_PARA_PREGUNTAR * 3_600_000) },
+    },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: {
+      id: true,
+      quantity: true,
+      createdAt: true,
+      venue: { select: { timezone: true } },
+      createdBy: { select: { staff: { select: { firstName: true, lastName: true } } } },
+    },
+  })
+  if (!ultimo) return null
+  const { remainingQuantity } = await db.creditItemBalance.findUniqueOrThrow({
+    where: { id: saldo.id },
+    select: { remainingQuantity: true },
+  })
+  const createdByName = [ultimo.createdBy?.staff.firstName, ultimo.createdBy?.staff.lastName].filter(Boolean).join(' ') || null
+  const hora = ultimo.createdAt.toLocaleTimeString('es-MX', { timeStyle: 'short', timeZone: zonaValida(ultimo.venue.timezone) })
+  let quedan = ` Quedan ${remainingQuantity}.`
+  if (remainingQuantity === 1) quedan = ' Queda 1.'
+  if (remainingQuantity <= 0) quedan = ' Ya no queda ninguno.'
+  // Un Ilimitado no tiene saldo que enseñar (por dentro es 99,999; D679).
+  if (saldo.unlimited) quedan = ''
+  return {
+    texto: `${createdByName ?? 'Alguien'} ya ${quantity < 0 ? 'descontó' : 'agregó'} ${Math.abs(ultimo.quantity)} de ${saldo.product.name} a las ${hora}${quedan}`,
+    lastTransactionId: ultimo.id,
+    quantity: ultimo.quantity,
+    createdAt: ultimo.createdAt.toISOString(),
+    createdByName,
+    remaining: saldo.unlimited ? null : remainingQuantity,
+  }
+}
+
+/**
+ * hz:16b4e757:D3 · «¿Es otro?», la misma regla que compras y producción (founder, 7 y 8-dic): quien repite desde otra pestaña, otro aparato o
+ * tras cerrar la app no trae la llave. Si ya se le movió a mano, no se mueve nada y la pantalla pregunta. `visto` = el último que la ventana ya
+ * enseñó (`null`: ninguno): el «Sí» vale para ése, y si entretanto hubo uno más se vuelve a preguntar. Sin `visto` (iOS y las versiones viejas) no se
+ * pregunta: no sabrían contestar.
+ *
+ * Va al principio de la transacción, con un candado por clienta y servicio: dos cajas con dos paquetes distintos de la misma clienta tampoco se cruzan.
+ */
+export async function preguntarSiEsOtro(tx: Prisma.TransactionClient, saldo: Saldo, quantity: number, visto: string | null | undefined) {
+  const { venueId, customerId } = saldo.creditPackPurchase
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`creditos-a-mano:${venueId}:${customerId}:${saldo.productId}`}, 0))`
+  if (visto === undefined) return
+  const ultimo = await ultimoAMano(tx, saldo, quantity)
+  if (!ultimo || ultimo.lastTransactionId === visto) return
+  const { texto, ...details } = ultimo
+  throw new ConflictError(texto, 'CREDIT_LOOKS_REPEATED', details)
 }

@@ -188,15 +188,12 @@ export const customerIdParamsSchema = z.object({
   }),
 })
 
-/** hz:16b4e757:D3: cuántos enseñaba la pantalla. Si ya son otros, no se mueve nada (409). Las versiones viejas no lo mandan. */
-const expectedRemaining = z
-  .number({ invalid_type_error: 'El saldo que se vio debe ser un número' })
-  .int('El saldo que se vio debe ser un número entero')
-  .optional()
+/** hz:16b4e757:D3: el último movimiento que la ventana ya enseñó (`null`: ninguno). Las versiones viejas no lo mandan: no saben preguntar «¿Es otro?». */
+const lastSeenTransactionId = z.string().nullable().optional()
 
 export const redeemBodySchema = z.object({
   body: z.object({
-    expectedRemaining,
+    lastSeenTransactionId,
     // hz:b32ef103:D1: sin cantidad es 1 (el POS y iOS no la mandan).
     quantity: z
       .number({ invalid_type_error: 'La cantidad debe ser un número' })
@@ -210,7 +207,7 @@ export const redeemBodySchema = z.object({
 
 export const adjustBodySchema = z.object({
   body: z.object({
-    expectedRemaining,
+    lastSeenTransactionId,
     quantity: z
       .number({ required_error: 'Escribe la cantidad', invalid_type_error: 'La cantidad debe ser un número' })
       .int('La cantidad debe ser un número entero')

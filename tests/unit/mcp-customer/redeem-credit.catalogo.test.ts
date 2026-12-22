@@ -33,18 +33,46 @@ const mockBuscar = jest.fn(async ({ where }: any) => {
     .filter(s => s.quedan > 0 && (!where.id || where.id === s.id) && (!desde || new Date(s.vence) >= desde))
     .map(s => ({
       id: s.id,
+      productId: 'yoga',
       remainingQuantity: s.quedan,
       unlimited: false,
       product: { name: s.servicio ?? 'Yoga' },
       creditPackPurchase: { expiresAt: new Date(s.vence), daysFromFirstClass: null, creditPack: { name: `Paquete ${s.id}` } },
     }))
 })
+/** El último canje a mano de la clienta, si hubo (lo de las 12 horas y a quién cuenta se prueba contra Postgres). */
+let ultimo: string | null = null
+const mockUltimo = jest.fn(
+  async () =>
+    ultimo && {
+      id: ultimo,
+      quantity: -1,
+      createdAt: new Date('2026-12-22T15:55:00Z'),
+      venue: { timezone: 'America/Mexico_City' },
+      createdBy: { staff: { firstName: 'Lupita', lastName: null } },
+    },
+)
+/** Por llave: nadie ha confirmado antes. Por id: el que se acaba de hacer. */
+const mockGuardado = jest.fn(async ({ where }: any) =>
+  where.id
+    ? {
+        id: where.id,
+        quantity: -3,
+        customer: { firstName: 'Ana', lastName: 'P' },
+        creditItemBalance: { remainingQuantity: 0, unlimited: false, product: { name: 'Yoga' } },
+        creditPackPurchase: { creditPack: { name: 'Paquete A' } },
+      }
+    : null,
+)
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     customer: { findMany: jest.fn().mockResolvedValue([{ id: 'c1', firstName: 'Ana', lastName: 'P' }]) },
-    creditItemBalance: { findMany: (a: unknown) => mockBuscar(a) },
-    creditTransaction: { findUnique: jest.fn().mockResolvedValue(null) },
+    creditItemBalance: {
+      findMany: (a: unknown) => mockBuscar(a),
+      findUniqueOrThrow: async ({ where }: any) => ({ remainingQuantity: saldos.find(s => s.id === where.id)!.quedan }),
+    },
+    creditTransaction: { findUnique: (a: unknown) => mockGuardado(a), findFirst: () => mockUltimo() },
     staffVenue: { findFirst: jest.fn().mockResolvedValue({ id: 'sv1' }) },
     venue: { findUnique: jest.fn().mockResolvedValue({ timezone: 'America/Mexico_City' }) },
   },
@@ -70,6 +98,7 @@ const confirma = (previa: any) => call({ ...previa.confirmationArguments, confir
 beforeEach(async () => {
   jest.clearAllMocks()
   mockRedeem.mockResolvedValue({ id: 'txn1' })
+  ultimo = null
   saldos = [
     { id: 'A', quedan: 3, vence: '2099-01-10T00:00:00Z' },
     { id: 'B', quedan: 5, vence: '2099-06-10T00:00:00Z' },
@@ -90,11 +119,41 @@ describe('redeem_credit con el catálogo real: se confirma el paquete que se VIO
   it('camino normal: la vista previa dice cuál, y la confirmación descuenta de ése', async () => {
     const previa = await call({ quantity: 3 })
     expect(previa).toMatchObject({ requiresConfirmation: true, preview: { pack: 'Paquete A', remaining: 3, after: 0 } })
-    expect(previa.confirmationArguments).toMatchObject({ quantity: 3, resolvedBalanceId: 'A', expectedRemaining: 3 })
+    expect(previa.confirmationArguments).toMatchObject({ quantity: 3, resolvedBalanceId: 'A' })
+    expect(previa.confirmationArguments).not.toHaveProperty('lastSeenTransactionId')
     expect(await confirma(previa)).toMatchObject({ ok: true, redeemed: { pack: 'Paquete A', quantity: 3 } })
     // Con la llave de ESTA vista previa: repetirla no hace otro canje (contra Postgres, en llaveDeCanjeYAjuste.http.integration.test.ts).
-    expect(mockRedeem.mock.calls).toEqual([[venueId, 'A', 'sv1', undefined, previa.idempotencyKey, 3, 3]])
+    expect(mockRedeem.mock.calls).toEqual([[venueId, 'A', 'sv1', undefined, previa.idempotencyKey, 3, null]])
     expect(previa.idempotencyKey).toMatch(/^mcp-[0-9a-f-]{36}$/)
+  })
+
+  // hz:16b4e757:D3: que sea OTRO lo dice la persona, viendo quién y a qué hora. El asistente no lo puede dar por hecho.
+  it('ya se le canjeó hace rato: la vista previa lo cuenta y la confirmación queda atada a ESE canje', async () => {
+    ultimo = 'canje-de-lupita'
+    const previa = await call({ quantity: 3 })
+    expect(previa.message).toMatch(
+      /^Lupita ya descontó 1 de Yoga a las 9:55\sa\.\s?m\. Quedan 3\. ¿Es otro\? Pregúntaselo a la persona antes de confirmar\. Esto CANJEARÁ 3/,
+    )
+    expect(previa.confirmationArguments).toMatchObject({ lastSeenTransactionId: 'canje-de-lupita' })
+    expect(await confirma(previa)).toMatchObject({ ok: true })
+    expect(mockRedeem.mock.calls).toEqual([[venueId, 'A', 'sv1', undefined, previa.idempotencyKey, 3, 'canje-de-lupita']])
+  })
+
+  it.each([
+    ['inventar uno que la vista previa no enseñó', null, 'canje-de-lupita'],
+    ['cambiarlo por otro', 'canje-de-lupita', 'uno-mas-nuevo'],
+    ['quitarlo', 'canje-de-lupita', undefined],
+  ])('%s al confirmar no pasa: pide otra vista previa', async (_n, visto, mandado) => {
+    ultimo = visto
+    const previa = await call({ quantity: 3 })
+    const r = await call({
+      ...previa.confirmationArguments,
+      lastSeenTransactionId: mandado,
+      confirm: true,
+      confirmationToken: previa.confirmationToken,
+    })
+    expect(r.needsInput).toBe(true)
+    expect(mockRedeem).not.toHaveBeenCalled()
   })
 
   it('🔴 Codex r2 #1: otra persona usó 1 del A antes de confirmar ⇒ no toca el B: dice que no alcanza', async () => {

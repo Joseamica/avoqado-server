@@ -703,8 +703,8 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             'resolvedOrderItemId',
             // «Canjear crédito» (`redeem_credit`, hz:b32ef103:D1): se descuenta del paquete que se VIO, no de otro de la misma clienta.
             'resolvedBalanceId',
-            // …y con los créditos que se VIERON (hz:16b4e757:D3): si otra persona usó uno mientras tanto, no se descuenta.
-            'expectedRemaining',
+            // …y con el último canje que se VIO (hz:16b4e757:D3): si hay uno más nuevo, no se descuenta y se pregunta «¿Es otro?».
+            'lastSeenTransactionId',
             // Apagador del SDK propio (`set_terminal_in_house_sdk`): se prende la terminal con la serie que se VIO; si cambió, 409.
             'expectedSerialNumber',
             // …y al ESTADO que se VIO (negocio, serie, tipo, marca y el ajuste, R2-2): si cambió cualquiera, 409.

@@ -129,7 +129,7 @@ export async function redeemItem(req: Request, res: Response, next: NextFunction
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     const { balanceId } = req.params
-    const { reason, quantity, expectedRemaining } = req.body || {}
+    const { reason, quantity, lastSeenTransactionId } = req.body || {}
 
     // Get staffVenueId for createdBy
     const staffVenueId = await getStaffVenueId(venueId, userId)
@@ -141,7 +141,7 @@ export async function redeemItem(req: Request, res: Response, next: NextFunction
       reason,
       llaveDeLaPeticion(req),
       quantity,
-      expectedRemaining,
+      lastSeenTransactionId,
     )
     res.json(result)
   } catch (error) {
@@ -154,7 +154,7 @@ export async function adjustBalance(req: Request, res: Response, next: NextFunct
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     const { balanceId } = req.params
-    const { quantity, reason, expectedRemaining } = req.body
+    const { quantity, reason, lastSeenTransactionId } = req.body
 
     const staffVenueId = await getStaffVenueId(venueId, userId)
 
@@ -165,7 +165,7 @@ export async function adjustBalance(req: Request, res: Response, next: NextFunct
       reason,
       staffVenueId,
       llaveDeLaPeticion(req),
-      expectedRemaining,
+      lastSeenTransactionId,
     )
     res.json(result)
   } catch (error) {
