@@ -15,6 +15,7 @@ import prisma from '@/utils/prismaClient'
 
 const PIN = { OWNER: '9173645201', MANAGER: '9173645202', WAITER: '9173645203' } as const
 type Puesto = keyof typeof PIN
+const PIN_DE_BAJA = '9173645209'
 const suf = randomUUID().slice(0, 8)
 const serie = `AVQD-SINPIN${suf.toUpperCase()}`
 const staffIds: Partial<Record<StaffRole, string>> = {}
@@ -26,8 +27,8 @@ const alta = async (role: StaffRole, pin: string | null, active = true) => {
   const { id } = await prisma.staff.create({
     data: { email: `${role}-${active}-${suf}@staff.test`.toLowerCase(), firstName: role, lastName: 'Prueba', active: true },
   })
+  staffIds[role] = id // antes de ligarla: si lo que sigue falla, la limpieza ya sabe a quién borrar
   await prisma.staffVenue.create({ data: { staffId: id, venueId: venueId!, role, pin, active } })
-  return id
 }
 
 beforeAll(async () => {
@@ -37,9 +38,9 @@ beforeAll(async () => {
   venueId = (
     await prisma.venue.create({ data: { organizationId: orgId, name: 'Sucursal de prueba', slug: `sin-pin-${suf}`, status: 'ACTIVE' } })
   ).id
-  for (const role of Object.keys(PIN) as Puesto[]) staffIds[role] = await alta(role, PIN[role])
-  staffIds.CASHIER = await alta('CASHIER', null) // sin PIN: ya salía en null
-  staffIds.KITCHEN = await alta('KITCHEN', '9173645209', false) // dada de baja: no sale en la ficha
+  for (const role of Object.keys(PIN) as Puesto[]) await alta(role, PIN[role])
+  await alta('CASHIER', null) // sin PIN: ya salía en null
+  await alta('KITCHEN', PIN_DE_BAJA, false) // dada de baja: no sale en la ficha
   await prisma.terminal.create({
     data: {
       venueId,
@@ -56,12 +57,14 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await new Promise(listo => (server ? server.close(listo) : listo(undefined)))
-  if (!venueId) return
-  await prisma.activityLog.deleteMany({ where: { venueId } })
-  await prisma.terminal.deleteMany({ where: { venueId } })
-  await prisma.staffVenue.deleteMany({ where: { venueId } })
-  await prisma.staff.deleteMany({ where: { id: { in: Object.values(staffIds) } } })
-  await prisma.venue.deleteMany({ where: { id: venueId } })
+  if (!orgId) return
+  if (venueId) {
+    await prisma.activityLog.deleteMany({ where: { venueId } })
+    await prisma.terminal.deleteMany({ where: { venueId } })
+    await prisma.staffVenue.deleteMany({ where: { venueId } })
+    await prisma.staff.deleteMany({ where: { id: { in: Object.values(staffIds) } } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+  }
   await prisma.organization.deleteMany({ where: { id: orgId } })
 })
 
@@ -69,7 +72,7 @@ const entrar = (pin: string) => request(server).post(`/api/v1/tpv/venues/${venue
 const ficha = (token: string) => request(server).get(`/api/v1/tpv/venues/${venueId}`).set('Authorization', `Bearer ${token}`)
 const sinPinDeNadie = (r: request.Response) => {
   expect(r.status).toBe(200)
-  for (const pin of Object.values(PIN)) expect(r.text).not.toContain(pin)
+  for (const pin of [...Object.values(PIN), PIN_DE_BAJA]) expect(r.text).not.toContain(pin)
   expect(r.body.staff.map((s: { role: string }) => s.role).sort()).toEqual(['CASHIER', 'MANAGER', 'OWNER', 'WAITER'])
   for (const fila of r.body.staff) {
     expect(fila).toEqual({
