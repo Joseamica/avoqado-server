@@ -149,7 +149,8 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           const faltas = (p as { faltas?: { noLlego: number; cancelTarde: number } }).faltas
           return {
             pack: (p as { creditPack?: { name?: string } }).creditPack?.name ?? null,
-            status: p.status, // ACTIVE | EXHAUSTED | EXPIRED | REFUNDED
+            // ACTIVE | EXHAUSTED | EXPIRED | REFUNDED. hz:c222f6db:D4: en la base una vencida sigue ACTIVE; aquí se dice EXPIRED, como en el panel.
+            status: p.displayStatus,
             purchasedAt: p.purchasedAt.toISOString(),
             expiresAt: p.expiresAt?.toISOString() ?? null,
             // hz:79185340:D6: sin estrenar (expiresAt null) sus días corren desde su primera clase; sólo viene en esa compra.
