@@ -1,5 +1,6 @@
 // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
 import { repartirProporcional } from '@/services/fiscal/ivaMath'
+import { sigueSiendoLoSuyo } from '@/services/shared/cargoPorRenglones'
 import { aCentavos, leerReparto, porcentajeEnCentavos, type RepartoDescuento } from '@/services/shared/repartoDescuento'
 
 /**
@@ -170,9 +171,10 @@ export function partirDescuento<F extends FilaDescuento>(
 
 /**
  * Parte un cargo por servicio entre lo que se queda y lo que se va. Copia ENTERA de la fila (`type`, `value`, `taxable`, `appliedById`,
- * `serviceChargeId`, `isAutomatic`, `name`, `aplicacionId`); sólo cambian `amount` y `renglones`. Los centavos que un renglón ya tenía
- * guardados se parten tal cual; lo demás del importe es de los que todavía no los tienen (todos la primera vez; después, los agregados a un
- * %) y se les reparte en proporción de `baseCents` (`baseDelCargo`: lo que cada renglón pone como base, en el orden de la original).
+ * `serviceChargeId`, `isAutomatic`, `name`, `aplicacionId`); sólo cambian `amount` y `renglones`. Los centavos guardados que siguen siendo
+ * lo suyo se parten tal cual; lo demás del importe es de los demás renglones (todos la primera vez; después, en un %, los agregados y los
+ * que ya no valen lo mismo) y se les reparte y guarda en proporción de `baseCents` (`baseDelCargo`: lo que cada renglón pone como base, en
+ * el orden de la original).
  *
  * `vivos` (fix round 1): los renglones que hoy cobran (no en cortesía). `renglones` guarda TODOS los centavos de cada renglón, también
  * los de uno en cortesía (si se la quitan, vuelven); `amount` es la suma de los vivos (`guardarCargoPorRenglonesEnTx`). Sin `vivos`,
@@ -196,13 +198,16 @@ export function partirCargo<F extends FilaCargo>(
     throw new Error('partirCargo: los renglones guardados del cargo no se pueden leer')
   }
   const porRenglon = { ...(guardado as Record<string, number> | null) }
+  for (const [id, base] of Object.entries(baseCents)) {
+    if (tiene(porRenglon, id) && !sigueSiendoLoSuyo(cargo, porRenglon[id], base)) delete porRenglon[id]
+  }
   const nuevos = Object.keys(baseCents).filter(id => !tiene(porRenglon, id))
   const pesos = nuevos.map(id => baseCents[id])
   const resto = importeCents - cobra(porRenglon)
   if (guardado == null && resto !== 0 && nuevos.length === 0) {
     throw new Error('partirCargo: el cargo no tiene renglones guardados y no hay base para repartirlo')
   }
-  // Ya partido, lo que no está guardado es exactamente el % de los agregados (`centavosDelCargoPartido`); un fijo no crece.
+  // Ya partido, lo demás es exactamente el % de `nuevos` (la misma cuenta que `centavosDelCargoPartido`); un fijo no crece.
   const agregado =
     cargo.type === 'PERCENTAGE'
       ? porcentajeEnCentavos(

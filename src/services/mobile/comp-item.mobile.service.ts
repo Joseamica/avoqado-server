@@ -346,7 +346,7 @@ export async function recalculateOrderTotals(
   const serviceCharges = await db.orderServiceCharge.findMany({ where: { orderId } })
   // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
   // Una parte de un cargo separado (trae `renglones`) cobra lo guardado de sus renglones (sin anulados ni cortesías) y, si es un %, lo de
-  // los que llegaron después; y lo guarda.
+  // los que llegaron después o ya no valen lo mismo; y lo guarda.
   const basePorRenglon = serviceCharges.some(sc => sc.renglones != null) ? baseDelCargo(items, sincronizado.repartos.values()) : {}
   let cargosDec = new Prisma.Decimal(0)
   for (const sc of serviceCharges) {

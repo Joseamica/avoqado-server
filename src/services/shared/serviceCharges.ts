@@ -114,8 +114,8 @@ export async function recalcularCargosPorServicio(db: ClienteDeCargos, orderId: 
 
   let total = new Prisma.Decimal(0)
   // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
-  // Una parte de un cargo separado (trae `renglones`, sea un % o un fijo) cobra lo guardado de sus renglones y, si es un %, lo suyo de lo
-  // que llegó después (`guardarCargoPorRenglonesEnTx`).
+  // Una parte de un cargo separado (trae `renglones`, sea un % o un fijo) cobra lo guardado de sus renglones y, si es un %, el suyo de lo
+  // que llegó después o ya no vale lo mismo (`guardarCargoPorRenglonesEnTx`).
   const basePorRenglon = charges.some(c => c.renglones != null) ? await baseDeLosCargosPartidos(db, orderId) : {}
   for (const charge of charges) {
     if (charge.renglones != null) {

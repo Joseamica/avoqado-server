@@ -23,8 +23,17 @@ export function baseDelCargo(
 }
 
 /**
- * El importe de un cargo partido: los centavos guardados de los renglones que hoy cobran más, si es un %, el % de los que llegaron después
- * de separar (los que no tienen centavos guardados), con un solo redondeo. Un monto fijo no crece.
+ * ¿Los centavos guardados de un renglón siguen siendo lo suyo? Un monto fijo, siempre. Un %, mientras sean el % de lo que el renglón vale
+ * HOY: si después de separar le pusieron o le quitaron un descuento, su servicio se calcula otra vez, como en una cuenta sin separar. El
+ * margen es el del reparto: a cada renglón le toca a menos de 1¢ de su parte del total, y el total queda a ½¢ del % exacto. Un 0 guardado
+ * es a propósito (lo que una cuenta ya tenía cuando le juntaron otra, `fundirPartesEnTx`): ese renglón no lo lleva.
+ */
+export const sigueSiendoLoSuyo = (cargo: { type: unknown; value: unknown }, guardado: number, base: number): boolean =>
+  cargo.type !== 'PERCENTAGE' || guardado === 0 || (base > 0 && Math.abs(guardado - (base * Number(cargo.value)) / 100) <= 1.5)
+
+/**
+ * El importe de un cargo partido: los centavos guardados de los renglones que hoy cobran más, si es un %, el % de los demás (los que
+ * llegaron después de separar y los que ya no valen lo mismo, `sigueSiendoLoSuyo`), con un solo redondeo. Un monto fijo no crece.
  */
 export function centavosDelCargoPartido(
   cargo: { type: unknown; value: unknown; renglones: Record<string, unknown> },
@@ -34,8 +43,9 @@ export function centavosDelCargoPartido(
   let agregado = 0
   for (const [id, cents] of Object.entries(base)) {
     const suyo = cargo.renglones[id]
-    if (suyo === undefined) agregado += cents
-    else if (typeof suyo === 'number' && Number.isInteger(suyo) && suyo > 0) guardado += suyo
+    const seLee = typeof suyo === 'number' && Number.isInteger(suyo) && suyo > 0
+    if (suyo === undefined || (seLee && !sigueSiendoLoSuyo(cargo, suyo, cents))) agregado += cents
+    else if (seLee) guardado += suyo
   }
   return guardado + (cargo.type === 'PERCENTAGE' ? porcentajeEnCentavos(agregado, cargo.value) : 0)
 }
@@ -43,10 +53,11 @@ export function centavosDelCargoPartido(
 /**
  * El importe de un cargo por servicio que ya guarda sus centavos por renglón (`centavosDelCargoPartido`). Si cambió, se escribe en la fila,
  * para que quien lee `amount` (el IVA del cargo en la factura, las comisiones) vea lo mismo que el total. Un cargo sin renglones (los de
- * siempre) no se toca: se devuelve su importe. `renglones` no se reescribe aquí: es el techo de cada renglón. Los centavos de un renglón
- * nunca pasan a otro; los de uno en cortesía se quedan guardados y vuelven si le quitan la cortesía; uno anulado o movido ya no está en la
- * cuenta, así que no cobra (y al separar otra vez, sólo viaja lo de los renglones de cada cuenta). `base`: `baseDelCargo` de TODA la cuenta.
- * Corre en la transacción y bajo el candado de la cuenta de quien llama.
+ * siempre) no se toca: se devuelve su importe. `renglones` no se reescribe aquí: si le quitan el descuento que había cambiado un renglón,
+ * sus centavos guardados vuelven a valer, exactos. Los de un renglón nunca pasan a otro; los de uno en cortesía se quedan guardados y
+ * vuelven si le quitan la cortesía; uno anulado o movido ya no está en la cuenta, así que no cobra (y al separar otra vez, sólo viaja lo de
+ * los renglones de cada cuenta). `base`: `baseDelCargo` de TODA la cuenta. Corre en la transacción y bajo el candado de la cuenta de quien
+ * llama.
  */
 export async function guardarCargoPorRenglonesEnTx(
   tx: Pick<Prisma.TransactionClient, 'orderServiceCharge'>,

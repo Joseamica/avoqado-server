@@ -4,6 +4,8 @@
  * hz:cf2c4372:D4, Task 6c, 500 cuentas al azar (semilla fija). Separar una cuenta y agregarle algo a cualquiera de las dos da lo mismo que
  * la cuenta sin separar con esos productos, ± 2¢ de descuento y ± 2¢ de servicio (cada cuenta redondea lo suyo); quitar lo agregado
  * regresa al centavo y repetir el recálculo no cambia nada. Puro: las funciones que usan `recalculateOrderTotals` y separar.
+ *
+ * Y 300 más con un descuento de cuenta puesto DESPUÉS de separar: el servicio de cada parte sigue a lo que hoy vale cada producto.
  */
 import {
   capacidadRestante,
@@ -72,53 +74,64 @@ const azar = (semilla: number) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296
 }
 
+/** Una fila de descuento de cuenta, sin separar. `segundo`: cuándo se puso (la cascada de los % va por fecha). */
+const fila = (id: string, type: string, value: number, amount: number, segundo: number) => ({
+  id,
+  type,
+  value,
+  amount,
+  createdAt: new Date(Date.UTC(2026, 11, 21, 12, 0, segundo)),
+  appliedToItemIds: [],
+  taxReduction: 0,
+  usoContado: false,
+  aplicacionId: null,
+  nacioEnOrderId: null,
+  beneficiarioCustomerId: null,
+  reparto: nuevoRepartoDeCuenta({ conPromociones: false }),
+})
+
+/** Cuentas al azar: 2 a 6 productos, uno o dos % de cuenta, a veces un fijo, y su servicio %. */
+function alAzar(semilla: number) {
+  const r = azar(semilla)
+  const entero = (min: number, max: number) => min + Math.floor(r() * (max - min + 1))
+  const uno = <T>(xs: T[]) => xs[entero(0, xs.length - 1)]
+  /** De centavos a $300; uno de cada cinco es un combo (no lleva el % y sí el servicio). */
+  const productos = (cuantos: number, prefijo: string): RenglonParaReparto[] =>
+    Array.from({ length: cuantos }, (_, i) => ({
+      id: `${prefijo}${i}`,
+      total: (r() < 0.2 ? entero(1, 60) : entero(100, 30000)) / 100,
+      discountAmount: 0,
+      orderPromotionId: r() < 0.2 ? `combo-${prefijo}${i}` : null,
+    }))
+  /** Unos sí y otros no: nunca todos ni ninguno. */
+  const algunos = (c: Cuenta) => {
+    const ids = c.renglones.map(x => x.id).sort(() => r() - 0.5)
+    return new Set(ids.slice(0, entero(1, ids.length - 1)))
+  }
+  const cuenta = (): Cuenta => {
+    const renglones = productos(entero(2, 6), 'a')
+    const sinCombos = renglones.filter(x => !x.orderPromotionId).reduce((s, x) => s + centavos(x.total), 0)
+    const filas = [fila('z', 'PERCENTAGE', uno([5, 10, 12.5, 15]), 0, 1)]
+    if (r() < 0.5) filas.push(fila('y', 'PERCENTAGE', uno([5, 10, 20]), 0, 2))
+    if (r() < 0.25) filas.push(fila('x', 'FIXED_AMOUNT', 0, Math.floor(sinCombos / 10) / 100, 3))
+    return recalcular({ renglones, filas, cargo: { type: 'PERCENTAGE', value: uno([10, 12, 15]), amount: 0, renglones: null } })
+  }
+  return { entero, productos, algunos, cuenta }
+}
+const nombreDe = (n: number, c: Cuenta) => `cuenta ${n}: ${JSON.stringify(c.renglones.map(x => [x.total, !!x.orderPromotionId]))}`
+
 describe('Agregar después de separar = la cuenta sin separar (Task 6c)', () => {
   it('500 cuentas al azar: ± 2¢ de descuento y ± 2¢ de servicio; quitar lo agregado regresa al centavo; repetir no cambia nada', () => {
-    const r = azar(20261221)
-    const entero = (min: number, max: number) => min + Math.floor(r() * (max - min + 1))
-    const uno = <T>(xs: T[]) => xs[entero(0, xs.length - 1)]
-    /** De centavos a $300; uno de cada cinco es un combo (no lleva el % y sí el servicio). */
-    const productos = (cuantos: number, prefijo: string): RenglonParaReparto[] =>
-      Array.from({ length: cuantos }, (_, i) => ({
-        id: `${prefijo}${i}`,
-        total: (r() < 0.2 ? entero(1, 60) : entero(100, 30000)) / 100,
-        discountAmount: 0,
-        orderPromotionId: r() < 0.2 ? `combo-${prefijo}${i}` : null,
-      }))
-    /** Unos sí y otros no: nunca todos ni ninguno. */
-    const algunos = (c: Cuenta) => {
-      const ids = c.renglones.map(x => x.id).sort(() => r() - 0.5)
-      return new Set(ids.slice(0, entero(1, ids.length - 1)))
-    }
+    const { entero, productos, algunos, cuenta } = alAzar(20261221)
     let conDescuentoNuevo = 0
     for (let n = 0; n < 500; n++) {
-      const renglones = productos(entero(2, 6), 'a')
-      const sinCombos = renglones.filter(x => !x.orderPromotionId).reduce((s, x) => s + centavos(x.total), 0)
-      const fila = (id: string, type: string, value: number, amount: number, i: number) => ({
-        id,
-        type,
-        value,
-        amount,
-        createdAt: new Date(Date.UTC(2026, 11, 21, 12, 0, i)),
-        appliedToItemIds: [],
-        taxReduction: 0,
-        usoContado: false,
-        aplicacionId: null,
-        nacioEnOrderId: null,
-        beneficiarioCustomerId: null,
-        reparto: nuevoRepartoDeCuenta({ conPromociones: false }),
-      })
-      const filas = [fila('z', 'PERCENTAGE', uno([5, 10, 12.5, 15]), 0, 1)]
-      if (r() < 0.5) filas.push(fila('y', 'PERCENTAGE', uno([5, 10, 20]), 0, 2))
-      if (r() < 0.25) filas.push(fila('x', 'FIXED_AMOUNT', 0, Math.floor(sinCombos / 10) / 100, 3))
-      const original = recalcular({ renglones, filas, cargo: { type: 'PERCENTAGE', value: uno([10, 12, 15]), amount: 0, renglones: null } })
-
-      const caso = `cuenta ${n}: ${JSON.stringify(renglones.map(x => [x.total, !!x.orderPromotionId]))}`
+      const original = cuenta()
+      const caso = nombreDe(n, original)
       const dos = separar(original, algunos(original), caso)
       const nuevos = productos(entero(1, 3), 'b')
       const donde = entero(0, 1)
       const agregada = recalcular({ ...dos[donde], renglones: [...dos[donde].renglones, ...nuevos] })
-      const junta = recalcular({ ...original, renglones: [...renglones, ...nuevos] })
+      const junta = recalcular({ ...original, renglones: [...original.renglones, ...nuevos] })
 
       const [descuento, servicio] = [
         descuentoDe(agregada, dos[1 - donde]) - descuentoDe(junta),
@@ -132,5 +145,29 @@ describe('Agregar después de separar = la cuenta sin separar (Task 6c)', () => 
       if (descuentoDe(agregada) > descuentoDe(dos[donde])) conDescuentoNuevo++
     }
     expect(conDescuentoNuevo).toBeGreaterThan(300) // el azar sí ejercita lo nuevo
+  })
+})
+
+describe('Un descuento puesto después de separar: el servicio sigue a lo que hoy vale cada producto', () => {
+  it('300 cuentas al azar, un % de 5 a 100 en cada parte: como sin separar, ± 1.5¢ por renglón; quitarlo regresa al centavo', () => {
+    const { entero, algunos, cuenta } = alAzar(20261222)
+    for (let n = 0; n < 300; n++) {
+      const original = cuenta()
+      for (const parte of separar(original, algunos(original), nombreDe(n, original))) {
+        const valor = n % 10 === 0 ? 100 : entero(5, 100)
+        const caso = `${nombreDe(n, parte)}, ${valor} %`
+        const rebajada = recalcular({ ...parte, filas: [...parte.filas, fila('n', 'PERCENTAGE', valor, 0, 9)] })
+
+        // Los mismos productos con los mismos descuentos, y el servicio sin partir.
+        const sinSeparar = recalcular({ ...rebajada, cargo: { ...rebajada.cargo, renglones: null } })
+        const diferencia = Math.abs(servicioDe(rebajada) - servicioDe(sinSeparar))
+        expect([caso, diferencia, diferencia <= 1.5 * parte.renglones.length]).toEqual([caso, diferencia, true])
+        if (valor === 100 && !parte.renglones.some(x => x.orderPromotionId)) expect([caso, servicioDe(rebajada)]).toEqual([caso, 0])
+
+        expect([caso, guardado(recalcular(rebajada))]).toEqual([caso, guardado(rebajada)])
+        expect([caso, guardado(recalcular({ ...rebajada, filas: rebajada.filas.slice(0, -1) }))]).toEqual([caso, guardado(parte)])
+        if (parte.renglones.length > 1) separar(rebajada, algunos(rebajada), `${caso}, otra vez`)
+      }
+    }
   })
 })

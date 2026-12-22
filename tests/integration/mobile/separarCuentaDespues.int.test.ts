@@ -90,21 +90,10 @@ describe('Después de separar: los centavos de cada producto mandan y se guardan
     expect(Number(original.taxReduction)).toBe(1.93)
   })
 
-  it('cortesía de $85.50 al Pozole (le quedan $4.50 de lugar): su parte baja de 900 a 450 y su servicio sigue 8.10 hasta recalcular', async () => {
+  it('cortesía de $85.50 al Pozole (le quedan $4.50 de lugar): su parte baja de 900 a 450 y su servicio sigue a lo que vale hoy; al quitarla, todo vuelve', async () => {
     const m = await mesa4()
     const nueva = await separarRefrescoYPozole(m)
-    // Un descuento propio de $85.50 al Pozole (su fila espejo, como la escribe el POS): al Pozole le quedan $4.50 de lugar.
-    await prisma.orderItem.update({ where: { id: m.pozole }, data: { discountAmount: 85.5 } })
-    await prisma.orderDiscount.create({
-      data: buildItemDiscountRow({
-        orderId: nueva,
-        itemId: m.pozole,
-        discount: { id: null, type: 'FIXED_AMOUNT', name: 'Cortesía parcial', value: 85.5 },
-        discountAmountPesos: 85.5,
-        appliedById: null,
-      }),
-    })
-    await recalcular(nueva)
+    const propio = await descuentoPropio(nueva, m.pozole, 85.5)
 
     const parte = await parteDeDescuento(nueva)
     const renglones = (parte.reparto as { renglones: Record<string, number> }).renglones
@@ -112,11 +101,17 @@ describe('Después de separar: los centavos de cada producto mandan y se guardan
     expect(renglones[m.refresco]).toBe(400) // no recibe lo que al Pozole ya no le cupo
     expect(Number(parte.amount)).toBe(8.5)
     const cargo = await parteDeCargo(nueva)
-    expect((cargo.renglones as Record<string, number>)[m.pozole]).toBe(810)
-    expect(Number(cargo.amount)).toBe(11.7)
+    expect((cargo.renglones as Record<string, number>)[m.pozole]).toBe(810) // lo guardado no se reescribe
+    expect(Number(cargo.amount)).toBe(3.6) // el Pozole hoy vale $0: sólo cobra el del Refresco
     // Una segunda pasada da lo mismo (los centavos guardados mandan).
     await recalcular(nueva)
     expect(Number((await parteDeDescuento(nueva)).amount)).toBe(8.5)
+    // Sin ese descuento, lo guardado vuelve a valer.
+    await prisma.orderDiscount.delete({ where: { id: propio } })
+    await prisma.orderItem.update({ where: { id: m.pozole }, data: { discountAmount: 0 } })
+    await recalcular(nueva)
+    expect(Number((await parteDeDescuento(nueva)).amount)).toBe(13)
+    expect(Number((await parteDeCargo(nueva)).amount)).toBe(11.7)
   })
 
   it('anular el Pozole en «Mesa 4 - 2» queda $39.60 y su fila de servicio guarda amount 3.60', async () => {
