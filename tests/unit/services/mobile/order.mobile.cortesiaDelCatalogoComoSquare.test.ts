@@ -609,7 +609,7 @@ describe('D15 (Codex r1 #4) · la cortesía CON tope que llega de la cola no des
     await desdeLaCola(tx, ['r-cafe', 'sync:i-7:0'])
     expect(Number(create.mock.calls[0][0].data.amount)).toBe(120)
     // Codex r2 #1: se reparte SÓLO sobre lo que veía la caja (si anulan lo visto, no pasa a la ronda nueva).
-    expect(create.mock.calls[0][0].data.reparto).toMatchObject({ base: ['r-cafe', 'r-pan'], guardaLoQueCabe: true })
+    expect(create.mock.calls[0][0].data.reparto).toMatchObject({ base: ['r-cafe', 'r-pan'], guardaLoQueCabe: true, tope: 120 })
     expect(tx.orderItem.findMany.mock.calls[0][0].where).toEqual({
       orderId: 'o1',
       isCortesia: false,

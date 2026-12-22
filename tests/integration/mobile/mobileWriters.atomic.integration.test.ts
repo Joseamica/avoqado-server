@@ -872,6 +872,45 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
     expect(await snapshot(o.id)).toMatchObject({ total: 70 })
   })
 
+  // Codex r2 #2: dos cajas dan la MISMA cortesía sin red viendo cosas distintas. La segunda veía además la ronda: antes salía «ya está» y la
+  // ronda se cobraba sin que nadie lo supiera.
+  it('🔴 D15: otra caja dio la misma cortesía sin tope viendo también la ronda ⇒ la ronda se regala (dos toques, dos usos); repetirla no', async () => {
+    const o = await newOrder()
+    const antes = await usos()
+    expect((await replay(o.id, randomUUID(), compId, o.items))[0]).toMatchObject({ status: 'ACKED' })
+    await ronda(o.id)
+    expect(await snapshot(o.id)).toMatchObject({ total: 70 })
+    const todo = (await prisma.orderItem.findMany({ where: { orderId: o.id }, select: { id: true } })).map(i => i.id)
+    expect((await replay(o.id, randomUUID(), compId, todo))[0]).toMatchObject({ status: 'ACKED' })
+    expect(await snapshot(o.id)).toMatchObject({ discounts: [], total: 0 })
+    expect(await usos()).toBe(antes + 2)
+    expect((await replay(o.id, randomUUID(), compId, todo))[0]).toMatchObject({ status: 'ACKED' })
+    expect(await usos()).toBe(antes + 2)
+  })
+
+  it('🔴 D15: con tope, la segunda que veía además la ronda queda «por revisar» (nunca «ya está»); el reenvío de lo mismo sí es «ya está»', async () => {
+    const o = await newOrder()
+    const antes = await usos(topadaId)
+    expect((await replay(o.id, randomUUID(), topadaId, o.items))[0]).toMatchObject({ status: 'ACKED' })
+    await ronda(o.id)
+    const todo = (await prisma.orderItem.findMany({ where: { orderId: o.id }, select: { id: true } })).map(i => i.id)
+    expect((await replay(o.id, randomUUID(), topadaId, todo))[0]).toMatchObject({
+      status: 'REJECTED',
+      message: 'Ese descuento ya está aplicado a otros productos de la cuenta',
+    })
+    expect((await replay(o.id, randomUUID(), topadaId, o.items))[0]).toMatchObject({ status: 'ACKED' })
+    expect(await snapshot(o.id)).toMatchObject({ discount: 40, total: 180 })
+    expect(await usos(topadaId)).toBe(antes + 1)
+  })
+
+  it('🔴 D15: con un abono de por medio, tampoco sale «ya está» si la lista trae algo que se sigue cobrando', async () => {
+    const o = await newOrder()
+    expect((await replay(o.id, randomUUID(), compId, [o.items[0]]))[0]).toMatchObject({ status: 'ACKED' })
+    await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PARTIAL', paidAmount: 20 } })
+    expect((await replay(o.id, randomUUID(), compId, o.items))[0]).toMatchObject({ status: 'REJECTED' })
+    expect((await replay(o.id, randomUUID(), compId, [o.items[0]]))[0]).toMatchObject({ status: 'ACKED' })
+  })
+
   it('🔴 la segunda cortesía EN LÍNEA sobre la ronda nueva sigue regalándola (como dejó #857), sin chocar con la constancia', async () => {
     const o = await newOrder()
     const antes = await usos()

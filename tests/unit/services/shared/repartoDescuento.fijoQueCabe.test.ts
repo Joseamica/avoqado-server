@@ -200,7 +200,7 @@ describe('D15 · una fila de cuenta con base y la marca no se pasa a lo que no v
     value: 100,
     amount: 40,
     appliedToItemIds: [],
-    reparto: nuevoRepartoDeCuenta({ conPromociones: true, base: ['A'], ...(marca ? { guardaLoQueCabe: true } : {}) }),
+    reparto: nuevoRepartoDeCuenta({ conPromociones: true, base: ['A'], ...(marca ? { guardaLoQueCabe: true, tope: 40 } : {}) }),
     createdAt: new Date('2026-12-21T10:00:00Z'),
   })
 
@@ -214,8 +214,41 @@ describe('D15 · una fila de cuenta con base y la marca no se pasa a lo que no v
 
   it('anulan una parte ⇒ baja a lo que queda de lo visto', () => {
     const otraVista = rp('A2', 15, 'pA', 'X')
-    const f = { ...cortesia(true), reparto: nuevoRepartoDeCuenta({ conPromociones: true, base: ['A', 'A2'], guardaLoQueCabe: true }) }
+    const f = {
+      ...cortesia(true),
+      reparto: nuevoRepartoDeCuenta({ conPromociones: true, base: ['A', 'A2'], guardaLoQueCabe: true, tope: 40 }),
+    }
     expect(guardado([otraVista, nueva], [f]).descuento).toBe(15)
+  })
+
+  // Codex r2 #1: bajaba y ya no volvía. MESERO · POS SOLO sin red: hasta $70 de cortesía sobre A ($100); otra caja tiene B y C ($50 c/u) y
+  // un fijo de $60 de toda la cuenta puesto antes. Anula C, lo vuelve a agregar: los mismos productos deben lo mismo que al principio.
+  it('🔴 Codex r2 #1: si el lugar regresa, la cortesía vuelve a lo que dio la mesa (los mismos productos deben lo mismo)', () => {
+    const [a, b, c, otraVezC] = [rp('A', 100, 'pA', 'X'), rp('B', 50, 'pB', 'X'), rp('C', 50, 'pC', 'X'), rp('C2', 50, 'pC', 'X')]
+    const fijoDeCuenta: FilaParaReparto = {
+      id: 'fijo60',
+      type: 'FIXED_AMOUNT',
+      value: 60,
+      amount: 60,
+      appliedToItemIds: [],
+      reparto: nuevoRepartoDeCuenta({ conPromociones: true }),
+      createdAt: new Date('2026-12-21T09:59:00Z'),
+    }
+    const dada: FilaParaReparto = {
+      ...cortesia(true),
+      amount: 70,
+      reparto: nuevoRepartoDeCuenta({ conPromociones: true, base: ['A'], guardaLoQueCabe: true, tope: 70 }),
+    }
+    const alLlegar = guardado([a, b, c], [fijoDeCuenta, dada])
+    expect(alLlegar.descuento).toBe(130)
+    // Sin C, el fijo ocupa $40 de A: la cortesía cubre los $60 que A todavía debía (A queda gratis y B debe $30).
+    const sinC = guardado([a, b], alLlegar.filas)
+    expect(sinC.descuento).toBe(120)
+    const deRegreso = guardado([a, b, otraVezC], sinC.filas)
+    expect(deRegreso.descuento).toBe(130)
+    for (const r of [alLlegar, sinC, deRegreso]) for (const f of r.filas) expect(suma(f.reparto)).toBe(aCentavos(f.amount))
+    // Nunca pasa de lo que dio la mesa, aunque quede lugar de sobra.
+    expect(guardado([a, b, otraVezC], [deRegreso.filas[1]]).descuento).toBe(70)
   })
 
   it('control: una fila de cuenta sin la marca conserva su importe, como siempre', () => {
