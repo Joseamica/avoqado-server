@@ -472,6 +472,30 @@ describe('«Juntar cuentas»: las partes de una separación se funden con sus ce
     expect([await foto(otra.id), await foto(nueva)]).toEqual(antes)
   })
 
+  // Leer de menos sin avisar dejaría productos del destino sin su 0 guardado: empezarían a llevar el % y el servicio.
+  it.each(['productos', 'descuentos', 'cargos'] as const)('una cuenta que pasa de 2,000 %s rechaza y no escribe nada', async que => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    const { id: orderId } = await tercera(m, 100)
+    // Con el Postre (o con la parte de «Mesa 4 - 2») son 2,001.
+    const filas = Array.from({ length: 2000 }, () => ({ orderId, name: 'Relleno', type: 'FIXED_AMOUNT' as const, value: 0, amount: 0 }))
+    if (que === 'productos')
+      await prisma.orderItem.createMany({
+        data: filas.map(() => ({ orderId, productName: 'Dulce', quantity: 1, unitPrice: 0, total: 0, taxAmount: 0 })),
+      })
+    if (que === 'descuentos') await prisma.orderDiscount.createMany({ data: filas })
+    if (que === 'cargos') await prisma.orderServiceCharge.createMany({ data: filas })
+    const todo = async () => [
+      // La fila entera: `version` y `updatedAt` delatan cualquier escritura.
+      await prisma.order.findMany({ where: { id: { in: [orderId, nueva] } }, orderBy: { id: 'asc' }, take: 2 }),
+      await filasQueQuedan(orderId),
+      await foto(nueva),
+    ]
+    const antes = await todo()
+    await expect(juntar(m, orderId, nueva)).rejects.toMatchObject({ statusCode: 400, code: 'CUENTA_DEMASIADO_GRANDE' })
+    expect(await todo()).toEqual(antes)
+  })
+
   it('la cortesía de un producto viaja con él; otro descuento puesto después de separar rechaza', async () => {
     const m = await mesa4()
     const nueva = await separarRefrescoYPozole(m)

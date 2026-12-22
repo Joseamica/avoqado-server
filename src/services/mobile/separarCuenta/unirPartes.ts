@@ -165,14 +165,17 @@ export async function partesQueSeJuntanEnTx(tx: TxConReintento, venueId: string,
   const where = { orderId: { in: [destinoId, origenId] } }
   const descuentos = await tx.orderDiscount.findMany({ where, orderBy: { id: 'asc' }, take: TOPE_DE_FILAS_AL_SEPARAR })
   const cargos = await tx.orderServiceCharge.findMany({ where, orderBy: { id: 'asc' }, take: TOPE_DE_FILAS_AL_SEPARAR })
-  if (Math.max(descuentos.length, cargos.length) >= TOPE_DE_FILAS_AL_SEPARAR) {
+  const yaTenia = await tx.orderItem.findMany({ where: { orderId: destinoId }, select: { id: true }, take: TOPE_DE_FILAS_AL_SEPARAR })
+  // Leer de menos sin avisar dejaría productos del destino sin su 0 guardado: empezarían a llevar el % y el servicio.
+  if (Math.max(descuentos.length, cargos.length, yaTenia.length) >= TOPE_DE_FILAS_AL_SEPARAR) {
     throw new BadRequestError('Estas cuentas son demasiado grandes para juntarlas.', 'CUENTA_DEMASIADO_GRANDE')
   }
   const de = (orderId: string) => ({
     descuentos: descuentos.filter(f => f.orderId === orderId),
     cargos: cargos.filter(f => f.orderId === orderId),
   })
-  const partes = { origen: de(origenId), destino: de(destinoId) }
+  const enCero: Centavos = Object.fromEntries(yaTenia.map(i => [i.id, 0] as const))
+  const partes = { origen: de(origenId), destino: de(destinoId), enCero }
   if (!compatibilidadDeLaUnion(partes.origen, partes.destino)) {
     throw new BadRequestError('Las dos cuentas tienen descuentos o cargos distintos: quita uno antes de juntarlas.')
   }
@@ -192,11 +195,8 @@ const unir = (a?: Centavos, b?: Centavos): Centavos | undefined => (a || b ? { .
 export async function fundirPartesEnTx(
   tx: TxConReintento,
   destinoId: string,
-  { origen, destino }: { origen: FilasDeLaCuenta; destino: FilasDeLaCuenta },
+  { origen, destino, enCero }: { origen: FilasDeLaCuenta; destino: FilasDeLaCuenta; enCero: Centavos },
 ) {
-  const { items } = await tx.order.findUniqueOrThrow({ where: { id: destinoId }, select: { items: { select: { id: true } } } })
-  const enCero: Centavos = Object.fromEntries(items.map(i => [i.id, 0] as const))
-
   for (const f of origen.descuentos) {
     const reparto = leerReparto(f.reparto)
     if (!reparto) throw new Error(`fundirPartesEnTx: el reparto de la parte ${f.id} no se puede leer`)
