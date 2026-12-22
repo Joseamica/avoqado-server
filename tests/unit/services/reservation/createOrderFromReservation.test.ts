@@ -9,7 +9,7 @@ jest.mock('@/services/venueSalesGuard', () => ({
 import { Prisma } from '@prisma/client'
 import { createOrderFromReservation, textoDeCuentaUnida } from '@/services/reservation/createOrderFromReservation'
 import { MAX_BOOKED_PRODUCTS } from '@/services/reservation/resolveAppointmentWindow'
-import { whereTraeLoReservado } from '@/services/reservation/reservationPrepaymentPredicates'
+import { marcasDeLaLlegada } from '@/services/reservation/reservationPrepaymentPredicates'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 function reservation(assignedStaffId: string | null) {
@@ -81,8 +81,8 @@ describe('createOrderFromReservation staff prefill', () => {
 
     const marcas = prismaMock.orderItem.create.mock.calls.map(([{ data }]: any) => data.externalId)
     expect(new Set(marcas).size).toBe(2 * MAX_BOOKED_PRODUCTS)
-    expect(whereTraeLoReservado('reservation-1').items.some.externalId.in).toEqual(expect.arrayContaining(marcas))
-    expect(whereTraeLoReservado('reservation-10').items.some.externalId.in).not.toContain(marcas[0])
+    expect(marcasDeLaLlegada('reservation-1')).toEqual(expect.arrayContaining(marcas))
+    expect(marcasDeLaLlegada('reservation-10')).not.toContain(marcas[0])
   })
 
   it('omits servedById when the reservation has no assigned professional', async () => {

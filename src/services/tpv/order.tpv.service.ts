@@ -804,7 +804,7 @@ export async function llavesAnuladasEnElNegocio(
  */
 export function consultaDeLapidasDelNegocio(venueId: string, pedidas: string[]): Prisma.Sql {
   return Prisma.sql`
-    SELECT anulada.llaves
+    SELECT anulada.llaves, anulada."orderId"
     FROM (
       SELECT oa."orderId", oa."metadata" -> 'externalIds' AS llaves
       FROM "OrderAction" oa

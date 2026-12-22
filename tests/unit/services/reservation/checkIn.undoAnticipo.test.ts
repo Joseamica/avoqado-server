@@ -178,7 +178,9 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
       }),
     )
     // hz:nube0000:na59c6c6: la etiqueta con la que la llegada siguiente sabe que esa cuenta no es la suya, y lo que se avisa al guardar.
-    expect(tx.order.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { tags: { push: 'llegada-deshecha' } } }))
+    expect(tx.order.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { tags: { push: ['llegada-deshecha', 'llegada-deshecha:res-1'] } } }),
+    )
     expect(res.cuentaCancelada).toMatchObject({ orderId: 'ord-1', orderNumber: 'RES-1', hadBoundTable: false })
     expect(reconcileTableAfterOrderRemovedInTransaction).toHaveBeenCalledWith(tx, expect.anything(), 'ord-1')
     expect(retirarComandasDeVentaAnulada).toHaveBeenCalledWith(tx, 'venue-1', 'ord-1', expect.anything())
@@ -208,8 +210,8 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
 
     await undoCheckIn(tx, cmd(), tx)
 
-    const candados = (tx.$queryRaw.mock.calls as [string[], ...unknown[]][]).map(([trozos, ...valores]) => ({
-      sql: trozos.join('?'),
+    const candados = (tx.$queryRaw.mock.calls as [string[] | Prisma.Sql, ...unknown[]][]).map(([trozos, ...valores]) => ({
+      sql: ('strings' in trozos ? trozos.strings : trozos).join('?'),
       valores,
     }))
     const i = candados.findIndex(c => /FROM "Reservation" WHERE id = \? AND "venueId" = \? FOR UPDATE/.test(c.sql))
@@ -264,7 +266,7 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
       [
         {
           where: { id: 'ord-1', venueId: 'venue-1' },
-          data: { reservationId: null, tags: { push: 'llegada-deshecha' } },
+          data: { reservationId: null, tags: { push: ['llegada-deshecha', 'llegada-deshecha:res-1'] } },
           select: { id: true },
         },
       ],
