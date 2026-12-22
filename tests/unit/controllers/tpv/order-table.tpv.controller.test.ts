@@ -318,6 +318,21 @@ describe('order-table.tpv.controller — mergeOrders · porCuenta (fichas de bar
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'INVALID_PAYLOAD' }))
     expect(mergeOrdersMock).not.toHaveBeenCalled()
   })
+
+  // «Deshacer separación» (hz:cf2c4372:D4): sólo `true`; otra cosa nunca se vuelve un «Juntar» que nadie pidió.
+  it('con deshacerSeparacion: true ⇒ la fusión lo recibe', async () => {
+    mergeOrdersMock.mockResolvedValue({ data: {}, tpvTableFreed: false })
+    await controller.mergeOrders(req({ deshacerSeparacion: true }), mockRes())
+    expect(mergeOrdersMock.mock.calls[0][5]).toEqual({ porCuenta: false, deshacerSeparacion: true })
+  })
+
+  it.each([['true'], [false], [null], [1]])('con deshacerSeparacion: %p ⇒ 400 INVALID_PAYLOAD y no une', async deshacerSeparacion => {
+    const res = mockRes()
+    await controller.mergeOrders(req({ deshacerSeparacion }), res)
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'INVALID_PAYLOAD' }))
+    expect(mergeOrdersMock).not.toHaveBeenCalled()
+  })
 })
 
 describe('order-table.tpv.controller — cancelOrder', () => {

@@ -19,7 +19,10 @@ import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
 import { nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
 import {
   borrarLasMesas,
+  cerveza,
+  combo,
   dinero,
+  linea,
   mesa4,
   mesaConIvaAparte,
   negocio,
@@ -27,6 +30,7 @@ import {
   parteDeDescuento,
   recalcular,
   renglon,
+  ronda,
   separarRefrescoYPozole,
 } from '@tests/__helpers__/mesaSeparada'
 
@@ -51,23 +55,6 @@ type Mapas = { renglones: Record<string, number>; guardadoPorRenglon: Record<str
 >
 const mapasDe = (fila: { reparto: unknown }) => fila.reparto as Mapas
 const total = async (orderId: string) => Number((await dinero(orderId)).total)
-const linea = (customName: string, pesos: number) => ({ customName, customUnitPriceCents: Math.round(pesos * 100), quantity: 1 })
-
-/** Una ronda del POS (la tablet manda sólo lo nuevo). Devuelve los ids de sus renglones, en su orden. */
-async function ronda(venueId: string, orderId: string, ...productos: Array<[nombre: string, pesos: number]>) {
-  const antes = await prisma.orderItem.findMany({ where: { orderId }, select: { id: true }, take: 50 })
-  const lineas = productos.map(([nombre, pesos]) => linea(nombre, pesos))
-  const { version } = await dinero(orderId)
-  await addItemsToOrder(venueId, orderId, lineas, version, true, undefined, undefined, { sincronizarCargosAutomaticos: true })
-  const nuevos = await prisma.orderItem.findMany({
-    where: { orderId, id: { notIn: antes.map(r => r.id) } },
-    select: { id: true },
-    orderBy: { id: 'asc' },
-    take: 50,
-  })
-  return nuevos.map(r => r.id)
-}
-const cerveza = async (venueId: string, orderId: string) => (await ronda(venueId, orderId, ['Cerveza', 100]))[0]
 
 /** La versión de cada fila de descuento y de cargo en Postgres: cambia con cualquier UPDATE, aunque escriba lo mismo. */
 const sellos = (orderId: string) => prisma.$queryRaw<Array<{ id: string; xmin: string }>>`
@@ -84,30 +71,6 @@ const porciento = (value: number, segundo: number, extra: { id?: string; tope?: 
   createdAt: new Date(Date.UTC(2026, 11, 21, 12, 5, segundo)),
   reparto: nuevoRepartoDeCuenta({ conPromociones: false, tope: extra.tope }) as unknown as Prisma.InputJsonValue,
 })
-
-/** Un combo de `pesos` ya resuelto en la cuenta (su instancia y su renglón). */
-async function combo(venueId: string, orderId: string, pesos: number) {
-  const promocion = await prisma.promotion.create({
-    data: { venueId, name: 'Combo', type: 'BUNDLE', pricingMode: 'FIXED_TOTAL' },
-    select: { id: true },
-  })
-  const cents = Math.round(pesos * 100)
-  const instancia = await prisma.orderPromotion.create({
-    data: {
-      orderId,
-      promotionId: promocion.id,
-      instanceId: randomUUID(),
-      snapshotJson: { name: 'Combo' },
-      grossCents: cents,
-      discountCents: 0,
-      netCents: cents,
-    },
-    select: { id: true },
-  })
-  const id = await renglon(orderId, 'Combo', pesos, 0, 30, { orderPromotionId: instancia.id })
-  await recalcular(orderId)
-  return id
-}
 
 const anular = async (m: { venueId: string; staffId: string }, orderId: string, itemIds: string[]) =>
   voidItems(m.venueId, orderId, {

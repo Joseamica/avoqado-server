@@ -1,0 +1,255 @@
+// Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+import { Prisma, type OrderDiscount, type OrderServiceCharge, type SeparacionDeCuenta } from '@prisma/client'
+import { BadRequestError, ConflictError } from '@/errors/AppError'
+import type { EsperadoDeUnir } from '@/services/shared/lugarEsperado'
+import { aCentavos, comoJson, esParteDePorcentaje, leerReparto, type RepartoDescuento } from '@/services/shared/repartoDescuento'
+import { tomarFilas } from '@/services/shared/usoDelDescuento'
+import type { TxConReintento } from '@/utils/serializableRetry'
+import { huellaDeLaCuentaEnTx } from './huellaDeLaCuenta'
+import { TOPE_DE_FILAS_AL_SEPARAR } from './separacionCuadra'
+
+/**
+ * El camino de regreso de «Separar cuenta», sobre la unión de siempre (`mergeOrdersInTransaction`, que tiene los candados):
+ *
+ * - «Deshacer separación» (`deshacerSeparacion: true`): la pareja exacta, una vez y sólo si nada cambió. Se repone lo de antes tal cual
+ *   (el %, el cargo, el canje y el uso); nada se recalcula.
+ * - «Juntar cuentas» (sin el campo): las partes de una misma aplicación se funden en una fila con la suma por renglón. Ningún producto
+ *   cambia de precio: la parte que llega a una cuenta que no la tenía guarda en 0 los renglones que esa cuenta ya tenía.
+ */
+
+/** Lo que piden las rutas de unir (POS, TPV) y su cola. */
+export type PedidoDeUnir = { porCuenta: boolean; esperado?: EsperadoDeUnir; deshacerSeparacion?: true }
+
+/** `deshacerSeparacion` del cuerpo: ausente ⇒ «Juntar»; `true` ⇒ «Deshacer»; otra cosa ⇒ 400 (nunca un «Juntar» que nadie pidió). */
+export function leerDeshacerSeparacion(valor: unknown): true | undefined {
+  if (valor === undefined || valor === true) return valor
+  throw new BadRequestError('`deshacerSeparacion` mal formado', 'INVALID_PAYLOAD')
+}
+
+/** Los rechazos de «Deshacer» deciden una vez: su recibo queda guardado y la cola no los reintenta. */
+export const RECHAZOS_DE_DESHACER: ReadonlySet<string> = new Set([
+  'SEPARACION_NO_ES_ESTA_PAREJA',
+  'SEPARACION_YA_DESHECHA',
+  'SEPARACION_CAMBIO',
+])
+
+/** Bajo el candado de las dos cuentas: la separación que hizo nacer `origenId` de `destinoId`, si todavía no se deshace. */
+export async function laParejaSeparadaEnTx(
+  tx: TxConReintento,
+  venueId: string,
+  destinoId: string,
+  origenId: string,
+): Promise<SeparacionDeCuenta> {
+  const separacion = await tx.separacionDeCuenta.findFirst({ where: { newOrderId: origenId, venueId } })
+  if (separacion?.sourceOrderId !== destinoId) {
+    throw new ConflictError('Estas dos cuentas no salieron de la misma separación.', 'SEPARACION_NO_ES_ESTA_PAREJA')
+  }
+  if (separacion.deshechaAt) throw new ConflictError('Esta separación ya se deshizo.', 'SEPARACION_YA_DESHECHA')
+  return separacion
+}
+
+type LoDeAntes = {
+  cuenta: Record<'subtotal' | 'discountAmount' | 'serviceChargeAmount' | 'taxAmount' | 'total' | 'remainingBalance', string>
+  descuentos: OrderDiscount[]
+  cargos: OrderServiceCharge[]
+}
+const loDeAntes = (s: SeparacionDeCuenta) => s.antes as unknown as LoDeAntes
+
+/**
+ * Las filas `Discount` de las dos cuentas en una sola pasada (cuentas → `Discount`, el orden de siempre), antes de leer sus filas: otra
+ * mesa con una parte de la misma aplicación mueve su marca de uso bajo ese candado.
+ */
+async function tomarSusDescuentosEnTx(tx: TxConReintento, venueId: string, orderIds: string[]) {
+  const filas = await tx.orderDiscount.findMany({
+    where: { orderId: { in: orderIds }, discountId: { not: null } },
+    select: { discountId: true },
+    take: TOPE_DE_FILAS_AL_SEPARAR,
+  })
+  await tomarFilas(tx, venueId, [...new Set(filas.map(f => f.discountId as string))])
+}
+
+/** «Deshacer», antes de escribir nada: las dos cuentas siguen exactamente como quedaron al separar, y juntas son la de antes. */
+export async function exigirQueNadaCambioEnTx(tx: TxConReintento, venueId: string, separacion: SeparacionDeCuenta) {
+  const { sourceOrderId, newOrderId } = separacion
+  await tomarSusDescuentosEnTx(tx, venueId, [sourceOrderId, newOrderId])
+  const cuentas = await tx.order.findMany({ where: { id: { in: [sourceOrderId, newOrderId] }, venueId }, select: { total: true }, take: 2 })
+  if (
+    (await huellaDeLaCuentaEnTx(tx, sourceOrderId)) !== separacion.huellaOrigen ||
+    (await huellaDeLaCuentaEnTx(tx, newOrderId)) !== separacion.huellaNueva ||
+    cuentas.reduce((s, c) => s + aCentavos(c.total), 0) !== aCentavos(loDeAntes(separacion).cuenta.total)
+  ) {
+    throw new ConflictError(
+      'La cuenta cambió después de separar. Para unirlas usa «Juntar cuentas»: se quedan los importes de ahora.',
+      'SEPARACION_CAMBIO',
+    )
+  }
+}
+
+/**
+ * «Deshacer», con los productos ya de regreso: cada descuento y cada cargo vuelve a su fila de antes (las de la original son las mismas:
+ * separar sólo les cambia estas columnas), las partes de la nueva se van y la cabecera es la de antes. El canje que ESTA separación ligó
+ * a la aplicación se suelta; el que ya la tenía se queda.
+ */
+export async function reponerLoDeAntesEnTx(tx: TxConReintento, separacion: SeparacionDeCuenta) {
+  const { sourceOrderId, newOrderId } = separacion
+  const { cuenta, descuentos, cargos } = loDeAntes(separacion)
+  await tx.orderDiscount.deleteMany({ where: { orderId: newOrderId } }) // sus cargos ya se fueron con la unión
+  for (const d of descuentos) {
+    await tx.orderDiscount.update({
+      where: { id: d.id },
+      data: {
+        amount: d.amount,
+        taxReduction: d.taxReduction,
+        appliedToItemIds: d.appliedToItemIds,
+        usoContado: d.usoContado,
+        reparto: d.reparto ?? Prisma.DbNull,
+        aplicacionId: d.aplicacionId,
+        nacioEnOrderId: d.nacioEnOrderId,
+        beneficiarioCustomerId: d.beneficiarioCustomerId,
+      },
+    })
+    if (d.couponCodeId && !d.aplicacionId) {
+      await tx.couponRedemption.updateMany({ where: { orderId: sourceOrderId, aplicacionId: d.id }, data: { aplicacionId: null } })
+    }
+  }
+  for (const c of cargos) {
+    await tx.orderServiceCharge.update({
+      where: { id: c.id },
+      data: { amount: c.amount, renglones: c.renglones ?? Prisma.DbNull, aplicacionId: c.aplicacionId },
+    })
+  }
+  await tx.separacionDeCuenta.update({ where: { id: separacion.id }, data: { deshechaAt: new Date() } })
+  const { total, version } = await tx.order.update({
+    where: { id: sourceOrderId },
+    data: {
+      subtotal: cuenta.subtotal,
+      discountAmount: cuenta.discountAmount,
+      serviceChargeAmount: cuenta.serviceChargeAmount,
+      taxAmount: cuenta.taxAmount,
+      total: cuenta.total,
+      remainingBalance: cuenta.remainingBalance,
+      version: { increment: 1 },
+    },
+    select: { total: true, version: true },
+  })
+  return { total: Number(total), version }
+}
+
+type FilasDeLaCuenta = { descuentos: OrderDiscount[]; cargos: OrderServiceCharge[] }
+
+/** ¿Esta fila de la cuenta que queda le daría algo a los productos que llegan? (lo dirigido a sus propios productos, no) */
+const alcanzaALoQueLlega = (f: OrderDiscount) => {
+  const reparto = leerReparto(f.reparto)
+  return reparto?.alcance !== 'DIRIGIDO' || !!reparto.ambito || esParteDePorcentaje(f)
+}
+
+/**
+ * ¿Se pueden juntar sin que ningún producto cambie de precio? Todo descuento y cargo del origen es una parte de una aplicación (el cargo
+ * AUTOMÁTICO que nunca se separó no cuenta: se va con el origen, como siempre), y el destino no trae otro descuento de cuenta ni otro
+ * cargo de la misma regla fuera de esas aplicaciones.
+ */
+export function compatibilidadDeLaUnion(origen: FilasDeLaCuenta, destino: FilasDeLaCuenta): boolean {
+  const cargos = origen.cargos.filter(c => c.aplicacionId || !c.isAutomatic)
+  if ([...origen.descuentos, ...cargos].some(f => !f.aplicacionId)) return false
+  const aplicaciones = new Set([...origen.descuentos, ...cargos].map(f => f.aplicacionId))
+  const suyas = (f: { aplicacionId: string | null }) => f.aplicacionId !== null && aplicaciones.has(f.aplicacionId)
+  return (
+    !destino.descuentos.some(f => !suyas(f) && alcanzaALoQueLlega(f)) &&
+    !destino.cargos.some(f => !suyas(f) && f.serviceChargeId && cargos.some(c => c.serviceChargeId === f.serviceChargeId))
+  )
+}
+
+/** «Juntar» con partes en el origen, bajo el candado de las dos cuentas: sus filas completas, o el rechazo si no son compatibles. */
+export async function partesQueSeJuntanEnTx(tx: TxConReintento, venueId: string, destinoId: string, origenId: string) {
+  await tomarSusDescuentosEnTx(tx, venueId, [destinoId, origenId])
+  const where = { orderId: { in: [destinoId, origenId] } }
+  const descuentos = await tx.orderDiscount.findMany({ where, orderBy: { id: 'asc' }, take: TOPE_DE_FILAS_AL_SEPARAR })
+  const cargos = await tx.orderServiceCharge.findMany({ where, orderBy: { id: 'asc' }, take: TOPE_DE_FILAS_AL_SEPARAR })
+  if (Math.max(descuentos.length, cargos.length) >= TOPE_DE_FILAS_AL_SEPARAR) {
+    throw new BadRequestError('Estas cuentas son demasiado grandes para juntarlas.', 'CUENTA_DEMASIADO_GRANDE')
+  }
+  const de = (orderId: string) => ({
+    descuentos: descuentos.filter(f => f.orderId === orderId),
+    cargos: cargos.filter(f => f.orderId === orderId),
+  })
+  const partes = { origen: de(origenId), destino: de(destinoId) }
+  if (!compatibilidadDeLaUnion(partes.origen, partes.destino)) {
+    throw new BadRequestError('Las dos cuentas tienen descuentos o cargos distintos: quita uno antes de juntarlas.')
+  }
+  return partes
+}
+
+type Centavos = Record<string, number>
+/** Los dos mapas por renglón en uno (ningún renglón está en las dos cuentas); ausente en las dos = ausente. */
+const unir = (a?: Centavos, b?: Centavos): Centavos | undefined => (a || b ? { ...a, ...b } : undefined)
+
+/**
+ * «Juntar»: las partes del origen pasan al destino ANTES que sus productos (`enCero` son los renglones que el destino ya tenía). Con su
+ * pareja allá, se funden: Σ por renglón, el tope sumado y la marca del uso si cualquiera la tenía. Sin pareja, la fila cambia de cuenta y
+ * lo que el destino ya tenía (también lo que está en cortesía) se guarda en 0: sigue a su precio, y sólo lo que se agregue después lleva
+ * el %. Lo agregado después de separar sigue sin guardarse: el recálculo le da lo suyo. El origen se queda sin partes.
+ */
+export async function fundirPartesEnTx(
+  tx: TxConReintento,
+  destinoId: string,
+  { origen, destino }: { origen: FilasDeLaCuenta; destino: FilasDeLaCuenta },
+) {
+  const { items } = await tx.order.findUniqueOrThrow({ where: { id: destinoId }, select: { items: { select: { id: true } } } })
+  const enCero: Centavos = Object.fromEntries(items.map(i => [i.id, 0] as const))
+
+  for (const f of origen.descuentos) {
+    const reparto = leerReparto(f.reparto)
+    if (!reparto) throw new Error(`fundirPartesEnTx: el reparto de la parte ${f.id} no se puede leer`)
+    const pareja = destino.descuentos.find(d => d.aplicacionId === f.aplicacionId)
+    if (!pareja) {
+      const suyo: RepartoDescuento = esParteDePorcentaje(f)
+        ? {
+            ...reparto,
+            renglones: { ...enCero, ...reparto.renglones },
+            guardadoPorRenglon: { ...enCero, ...reparto.guardadoPorRenglon },
+          }
+        : reparto
+      await tx.orderDiscount.update({ where: { id: f.id }, data: { orderId: destinoId, reparto: comoJson(suyo) } })
+      continue
+    }
+    const deAlla = leerReparto(pareja.reparto)
+    if (!deAlla) throw new Error(`fundirPartesEnTx: el reparto de la parte ${pareja.id} no se puede leer`)
+    const reduccionPorRenglon = unir(deAlla.reduccionPorRenglon, reparto.reduccionPorRenglon)
+    const reduccionGuardadaPorRenglon = unir(deAlla.reduccionGuardadaPorRenglon, reparto.reduccionGuardadaPorRenglon)
+    const usoContado = pareja.usoContado || f.usoContado
+    await tx.orderDiscount.update({
+      where: { id: pareja.id },
+      data: {
+        amount: pareja.amount.plus(f.amount),
+        taxReduction: pareja.taxReduction.plus(f.taxReduction),
+        appliedToItemIds: [...new Set([...pareja.appliedToItemIds, ...f.appliedToItemIds])],
+        usoContado,
+        usoDevueltoAlAnular: !usoContado && (pareja.usoDevueltoAlAnular || f.usoDevueltoAlAnular),
+        reparto: comoJson({
+          ...deAlla,
+          renglones: { ...deAlla.renglones, ...reparto.renglones },
+          guardadoPorRenglon: { ...deAlla.guardadoPorRenglon, ...reparto.guardadoPorRenglon },
+          ...(deAlla.tope === undefined ? {} : { tope: (aCentavos(deAlla.tope) + aCentavos(reparto.tope ?? 0)) / 100 }),
+          ...(reduccionPorRenglon ? { reduccionPorRenglon } : {}),
+          ...(reduccionGuardadaPorRenglon ? { reduccionGuardadaPorRenglon } : {}),
+        }),
+      },
+    })
+    await tx.orderDiscount.delete({ where: { id: f.id } })
+  }
+
+  for (const c of origen.cargos) {
+    if (!c.aplicacionId) continue // el automático que nunca se separó: se va con el origen
+    const suyos = c.renglones as Centavos
+    const pareja = destino.cargos.find(d => d.aplicacionId === c.aplicacionId)
+    if (!pareja) {
+      await tx.orderServiceCharge.update({ where: { id: c.id }, data: { orderId: destinoId, renglones: { ...enCero, ...suyos } } })
+      continue
+    }
+    await tx.orderServiceCharge.update({
+      where: { id: pareja.id },
+      data: { amount: pareja.amount.plus(c.amount), renglones: { ...(pareja.renglones as Centavos), ...suyos } },
+    })
+    await tx.orderServiceCharge.delete({ where: { id: c.id } })
+  }
+}

@@ -1,7 +1,8 @@
 /**
  * La Mesa 4 de «Separar cuenta» (hz:cf2c4372:D4), contra PostgreSQL real: 6 comensales, Tacos $120 + Refresco $40 + Pozole $90 = $250, un
  * descuento de cuenta (el cupón de 10 %, −12/−4/−9) y el servicio automático de 10 % (+10.80/+3.60/+8.10). Al separar Refresco y Pozole,
- * «Mesa 4» queda en $118.80 y «Mesa 4 - 2» en $128.70. Lo comparten `separarCuentaDespues` y `agregarDespuesDeSeparar`.
+ * «Mesa 4» queda en $118.80 y «Mesa 4 - 2» en $128.70. Lo comparten `separarCuentaDespues`, `agregarDespuesDeSeparar`
+ * y `deshacerSeparacion`.
  *
  * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
  */
@@ -10,6 +11,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
+import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
 import { nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
 
 const venues: string[] = []
@@ -179,6 +181,48 @@ export const parteDeDescuento = (orderId: string) =>
 export const parteDeCargo = (orderId: string) =>
   prisma.orderServiceCharge.findFirstOrThrow({ where: { orderId }, select: { amount: true, renglones: true, aplicacionId: true } })
 
+export const linea = (customName: string, pesos: number) => ({ customName, customUnitPriceCents: Math.round(pesos * 100), quantity: 1 })
+
+/** Una ronda del POS (la tablet manda sólo lo nuevo). Devuelve los ids de sus renglones, en su orden. */
+export async function ronda(venueId: string, orderId: string, ...productos: Array<[nombre: string, pesos: number]>) {
+  const antes = await prisma.orderItem.findMany({ where: { orderId }, select: { id: true }, take: 50 })
+  const lineas = productos.map(([nombre, pesos]) => linea(nombre, pesos))
+  const { version } = await dinero(orderId)
+  await addItemsToOrder(venueId, orderId, lineas, version, true, undefined, undefined, { sincronizarCargosAutomaticos: true })
+  const nuevos = await prisma.orderItem.findMany({
+    where: { orderId, id: { notIn: antes.map(r => r.id) } },
+    select: { id: true },
+    orderBy: { id: 'asc' },
+    take: 50,
+  })
+  return nuevos.map(r => r.id)
+}
+export const cerveza = async (venueId: string, orderId: string) => (await ronda(venueId, orderId, ['Cerveza', 100]))[0]
+
+/** Un combo de `pesos` ya resuelto en la cuenta (su instancia y su renglón). */
+export async function combo(venueId: string, orderId: string, pesos: number) {
+  const promocion = await prisma.promotion.create({
+    data: { venueId, name: 'Combo', type: 'BUNDLE', pricingMode: 'FIXED_TOTAL' },
+    select: { id: true },
+  })
+  const cents = Math.round(pesos * 100)
+  const instancia = await prisma.orderPromotion.create({
+    data: {
+      orderId,
+      promotionId: promocion.id,
+      instanceId: randomUUID(),
+      snapshotJson: { name: 'Combo' },
+      grossCents: cents,
+      discountCents: 0,
+      netCents: cents,
+    },
+    select: { id: true },
+  })
+  const id = await renglon(orderId, 'Combo', pesos, 0, 30, { orderPromotionId: instancia.id })
+  await recalcular(orderId)
+  return id
+}
+
 /** El `afterAll` de quien usa estas mesas. */
 export async function borrarLasMesas() {
   if (venues.length === 0) return
@@ -189,6 +233,6 @@ export async function borrarLasMesas() {
   await prisma.orderServiceCharge.deleteMany({ where: { orderId: { in: ordenes } } })
   await prisma.orderItem.deleteMany({ where: { orderId: { in: ordenes } } })
   await prisma.table.updateMany({ where: { venueId: { in: venues } }, data: { currentOrderId: null } })
-  await prisma.order.deleteMany({ where: { id: { in: ordenes } } })
+  await prisma.order.deleteMany({ where: { id: { in: ordenes }, payments: { none: {} } } }) // la cobrada se queda como evidencia
   await prisma.$disconnect()
 }

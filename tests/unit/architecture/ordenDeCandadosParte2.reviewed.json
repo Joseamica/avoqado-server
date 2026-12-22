@@ -321,6 +321,11 @@
       "etiqueta": "splitOrderItemsInTransaction",
       "nota": "hz:cf2c4372:D4 (T-S): sólo le escribe aplicacionId al canje que la original ya tenía de su cupón (CouponRedemption), dentro de la transacción de separar (withDeadlockRetry), con la llave de la separación, la mesa y las filas Discount ya tomadas."
     },
+    "src/services/mobile/separarCuenta/unirPartes.ts#reponerLoDeAntesEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "mergeOrders",
+      "nota": "hz:cf2c4372:D4 (T-S), «Deshacer separación»: sólo le quita al canje del cupón (CouponRedemption) la aplicación que ESTA separación le puso, dentro de la transacción de juntar (withDeadlockRetry), con las dos cuentas, la mesa y las filas Discount ya tomadas."
+    },
     "src/services/onboarding/demoCleanup.service.ts#cleanDemoData": {
       "clase": "EN_TX",
       "etiqueta": "cleanDemoData"

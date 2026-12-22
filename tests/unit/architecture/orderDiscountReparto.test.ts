@@ -145,6 +145,16 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
     clase: 'ESCRIBE',
     marcas: ['partirDescuento(', 'recalculateOrderTotals('],
   },
+  // hz:cf2c4372:D4 (T-S): «Juntar» funde las partes de una misma aplicación (Σ por renglón, sin volver a repartir); recalcula mergeOrders.
+  'src/services/mobile/separarCuenta/unirPartes.ts#fundirPartesEnTx': {
+    clase: 'ESCRIBE',
+    marcas: ['guardadoPorRenglon: {', 'esParteDePorcentaje(', 'comoJson('],
+  },
+  // hz:cf2c4372:D4 (T-S): «Deshacer separación» repone cada fila tal como estaba antes de separar (`antes`): nada se recalcula.
+  'src/services/mobile/separarCuenta/unirPartes.ts#reponerLoDeAntesEnTx': {
+    clase: 'ESCRIBE',
+    marcas: ['loDeAntes(separacion)', 'reparto: d.reparto ??', 'deshechaAt: new Date()'],
+  },
   // B2c T3 (R7-1): conserva el resto histórico de la cabecera antes de quitar la fila (el recálculo es Σ filas).
   'src/services/mobile/order.mobile.service.ts#removeOrderDiscountInTransaction': {
     clase: 'QUITA',
@@ -398,7 +408,11 @@ const ORIGEN_DE_LA_CABECERA: Record<string, Origen> = {
   },
   'src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction': {
     origen: 'CERO',
-    nota: 'la cuenta origen fusionada queda en 0; el destino lo recalcula recalculateOrderTotals',
+    nota: 'la cuenta origen fusionada queda en 0; el destino lo recalcula recalculateOrderTotals (o lo repone reponerLoDeAntesEnTx)',
+  },
+  'src/services/mobile/separarCuenta/unirPartes.ts#reponerLoDeAntesEnTx': {
+    origen: 'FILAS',
+    nota: 'T-S, «Deshacer»: la cabecera guardada antes de separar vuelve junto con sus filas, sólo si ninguna de las dos cuentas cambió',
   },
   'src/services/tpv/order.tpv.service.ts#compItems': {
     origen: 'RECALCULO',
@@ -594,8 +608,8 @@ const MUTADORES_DE_RENGLONES: Record<string, Mutador> = {
   },
   'src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction': {
     clase: 'SINCRONIZA',
-    marcas: [GUARDA, RECALC, 'Quita los descuentos'],
-    nota: 'la cuenta origen no puede traer descuentos; su IVA pasa al destino (B2b v6) y el destino se recalcula',
+    marcas: [GUARDA, RECALC, 'Quita los descuentos', 'fundirPartesEnTx(', 'reponerLoDeAntesEnTx('],
+    nota: 'la cuenta origen no puede traer descuentos, salvo las partes de una separación (T-S: se funden o se deshace); su IVA pasa al destino (B2b v6) y el destino se recalcula',
   },
   'src/services/mobile/order.mobile.service.ts#splitOrderItemsInTransaction': {
     clase: 'SINCRONIZA',

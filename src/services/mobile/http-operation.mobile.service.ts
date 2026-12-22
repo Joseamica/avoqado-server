@@ -2,6 +2,7 @@ import { createHash } from 'crypto'
 import { Prisma, OrderType, type PosSyncIntent } from '@prisma/client'
 import { z } from 'zod'
 import { llaveDeSepararSchema } from './separarCuenta/desenlaceDeLaLlave'
+import { RECHAZOS_DE_DESHACER } from './separarCuenta/unirPartes'
 import AppError, { BadRequestError, NotFoundError, ForbiddenError, ConflictError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { isDeadlockError, withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
@@ -62,7 +63,14 @@ export const manifestSchema = z.discriminatedUnion('action', [
   manifestShape(
     'mergeOrders',
     orderRefs.extend({ sourceOrderId: idSchema }),
-    z.object({ porCuenta: z.literal(true).optional(), esperado: esperadoDeUnirSchema.optional() }).strict(),
+    z
+      .object({
+        porCuenta: z.literal(true).optional(),
+        esperado: esperadoDeUnirSchema.optional(),
+        // T-S, «Deshacer separación»: otra petición que «Juntar», aunque lleve la misma llave.
+        deshacerSeparacion: z.literal(true).optional(),
+      })
+      .strict(),
   ),
   manifestShape('splitOrderBySeat', orderRefs, emptyPayload),
   manifestShape('applyOrderDiscount', orderRefs.extend({ discountId: idSchema }), emptyPayload),
@@ -616,6 +624,10 @@ function candidateRejection(error: unknown): HttpRejection | undefined {
     return { status: 409, code: 'ORDER_MOVED', message: error.message, details: error.details as { orderIds: string[] } }
   // hz:b7db38c8:D1 (Codex r4 #3): unir una ficha con dos cuentas sin `porCuenta` (la TPV) también se decide una sola vez.
   if (error instanceof ConflictError && error.code === 'TAB_SLOT_MERGE_NEEDS_UPDATE')
+    return { status: 409, code: error.code, message: error.message }
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // «Deshacer separación» también decide una sola vez: no era la pareja, ya se deshizo o la cuenta cambió.
+  if (error instanceof ConflictError && error.code && RECHAZOS_DE_DESHACER.has(error.code))
     return { status: 409, code: error.code, message: error.message }
   // hz:ddfcd1d0:D5 (Codex r4 #6): «la sucursal no vende» (candado del código o de la base) también es definitivo.
   if (error instanceof AppError && error.statusCode === 403 && error.code === 'VENUE_SALES_DISABLED')

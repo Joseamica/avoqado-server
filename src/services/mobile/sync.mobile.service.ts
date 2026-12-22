@@ -55,6 +55,7 @@ import {
 import * as tableService from '../tpv/table.tpv.service'
 import { nombreDeCuentaDe } from '../tpv/fichas.service'
 import { esperadoDeAnular, exigirQueNombreAlOrigen, formaDeEsperadoDeUnir } from '../shared/lugarEsperado'
+import { leerDeshacerSeparacion } from './separarCuenta/unirPartes'
 import type { OperationReply } from './http-operation.mobile.service'
 import * as orderTpvService from '../tpv/order.tpv.service'
 import * as orderMobileService from './order.mobile.service'
@@ -3038,6 +3039,7 @@ async function applySplitBySeat(
  *   sourceOrderId | sourceLocalOrderId,        // cheque ORIGEN (se absorbe)
  *   porCuenta?,                                // true: el POS nuevo une cuenta por cuenta (fichas de barra)
  *   esperado?: { destino: { tableId }, origenes: [{ orderId | id local del origen, tableId }] }, // Ola 4 (409 ORDER_MOVED)
+ *   deshacerSeparacion?: true,                 // «Deshacer separación» de esa pareja (T-S); otra cosa ⇒ REJECTED INVALID_PAYLOAD
  * }
  *
  * Ambos lados aceptan id local porque offline se pueden fusionar dos cheques
@@ -3100,7 +3102,7 @@ async function applyMergeOrders(
     orderId: targetOrderId,
     sourceOrderId,
     staffId,
-    unir: { porCuenta: p.porCuenta === true, esperado },
+    unir: { porCuenta: p.porCuenta === true, esperado, deshacerSeparacion: leerDeshacerSeparacion(p.deshacerSeparacion) },
     operation: { version: 1, id: llaveDelIntent(intent.id), deviceId: aparatoDeLaLlave(deviceId) },
     cola: { soloSusMesas: await soloPuedeTocarSusMesas(venueId, staffId) },
   })

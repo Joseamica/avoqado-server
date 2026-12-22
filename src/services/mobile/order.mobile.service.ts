@@ -58,6 +58,14 @@ import { huellaDeLaCuentaEnTx } from './separarCuenta/huellaDeLaCuenta'
 import { partirCargo, partirDescuento } from './separarCuenta/partirAplicacion'
 import { baseDelCargo } from '../shared/cargoPorRenglones'
 import { exigirQueLaSeparacionCuadre, TOPE_DE_FILAS_AL_SEPARAR } from './separarCuenta/separacionCuadra'
+import {
+  exigirQueNadaCambioEnTx,
+  fundirPartesEnTx,
+  laParejaSeparadaEnTx,
+  partesQueSeJuntanEnTx,
+  reponerLoDeAntesEnTx,
+  type PedidoDeUnir,
+} from './separarCuenta/unirPartes'
 import { leerCobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { tasaDelRenglon } from '../fiscal/ivaDeOrden'
 import AppError, {
@@ -208,7 +216,7 @@ import {
 import { llaveDeLaCuentaConSaldo } from './llaveDeLaCuentaConSaldo'
 import { membresiaDeQuienLlama } from '../tpv/discount.tpv.service'
 import { FICHA_SOLO_SE_ABRE, nombreDeFicha, rechazarSiEsFicha, rechazarUnionDePosViejo } from '../tpv/fichas.service'
-import { exigirLugarEsperado, juzgarFalloDelCandado, type EsperadoDeAnular, type EsperadoDeUnir } from '../shared/lugarEsperado'
+import { exigirLugarEsperado, juzgarFalloDelCandado, type EsperadoDeAnular } from '../shared/lugarEsperado'
 import {
   apartarClientesDelFiado,
   clienteDelFiado,
@@ -6097,6 +6105,9 @@ export async function splitOrderBySeat(venueId: string, orderId: string, staffId
  * cambiaría el cobro en silencio, y descartarlos regalaría (o cobraría de más).
  * Se pide quitarlos primero, con el motivo explícito. Los cobros AUTOMÁTICOS por
  * comensales se re-aplican solos en el destino, así que esos no estorban.
+ *
+ * La excepción son las partes de una cuenta separada (T-S): ya son centavos de cada producto, así que se juntan con ellos
+ * (`fundirPartesEnTx`) y, con `deshacerSeparacion`, vuelve la cuenta de antes (`reponerLoDeAntesEnTx`).
  */
 export async function mergeOrdersInTransaction(
   tx: TxConReintento,
@@ -6106,9 +6117,10 @@ export async function mergeOrdersInTransaction(
   staffId?: string,
   /**
    * Rutas de unir del POS (y su cola) y de la TPV: `porCuenta` = el cliente une cuenta por cuenta (`rechazarUnionDePosViejo`);
-   * `esperado` (Ola 4) = dónde vio el destino y el origen (`exigirLugarEsperado`). El MCP no lo pasa.
+   * `esperado` (Ola 4) = dónde vio el destino y el origen (`exigirLugarEsperado`); `deshacerSeparacion` = la pareja exacta que se separó.
+   * El MCP no lo pasa.
    */
-  unir?: { porCuenta: boolean; esperado?: EsperadoDeUnir },
+  unir?: PedidoDeUnir,
 ) {
   if (targetOrderId === sourceOrderId) {
     throw new BadRequestError('No se puede fusionar una cuenta consigo misma')
@@ -6139,6 +6151,9 @@ export async function mergeOrdersInTransaction(
     }
     throw error
   }
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // «Deshacer»: la pareja se contesta antes que el lugar o una cuenta ya cancelada (la repetición sin recibo dice que ya se deshizo).
+  const separacion = unir?.deshacerSeparacion ? await laParejaSeparadaEnTx(tx, venueId, targetOrderId, sourceOrderId) : null
   // Ola 4: bajo ese mismo candado y antes de escribir, el destino y el origen siguen vivos donde el POS los vio (409 ORDER_MOVED).
   if (esperados) await exigirLugarEsperado(tx, venueId, esperados)
   await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId: targetOrderId, additionalOrderIds: [sourceOrderId] })
@@ -6190,8 +6205,8 @@ export async function mergeOrdersInTransaction(
         customerName: true,
         table: { select: { isTabSlot: true } },
         _count: { select: { items: true } },
-        orderDiscounts: { select: { id: true }, take: 1 },
-        serviceCharges: { where: { isAutomatic: false }, select: { id: true, isAutomatic: true }, take: 1 },
+        orderDiscounts: { select: { aplicacionId: true } },
+        serviceCharges: { select: { isAutomatic: true, aplicacionId: true } },
         ...valesDeLaCuenta,
       },
     }),
@@ -6217,18 +6232,24 @@ export async function mergeOrdersInTransaction(
   // otra cuenta se junta en ella (decisión de esta ronda: la sesión y su saldo lo soportarían, pero la cuenta con vales no se junta).
   rechazarSiLaCuentaTieneVales(target, source)
 
+  if (separacion) await exigirQueNadaCambioEnTx(tx, venueId, separacion)
   if (source._count.items === 0) {
     throw new BadRequestError('La cuenta origen no tiene productos')
   }
-  if (source.orderDiscounts.length > 0) {
-    throw new BadRequestError(
-      'Quita los descuentos (o la recompensa) de la cuenta origen antes de fusionarla: su monto se calculó sobre esa cuenta.',
-    )
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Una sola vez: con la cuenta tomada (`FOR UPDATE`) nadie le inserta un descuento ni un cargo a media unión (su llave foránea espera).
+  const conPartes = [...source.orderDiscounts, ...source.serviceCharges].some(f => f.aplicacionId)
+  if (!separacion && !conPartes) {
+    if (source.orderDiscounts.length > 0) {
+      throw new BadRequestError(
+        'Quita los descuentos (o la recompensa) de la cuenta origen antes de fusionarla: su monto se calculó sobre esa cuenta.',
+      )
+    }
+    if (source.serviceCharges.some(sc => !sc.isAutomatic)) {
+      throw new BadRequestError('Quita los cobros por servicio de la cuenta origen antes de fusionarla.')
+    }
   }
-  const manualCharges = source.serviceCharges.filter(sc => !sc.isAutomatic)
-  if (manualCharges.length > 0) {
-    throw new BadRequestError('Quita los cobros por servicio de la cuenta origen antes de fusionarla.')
-  }
+  const partes = !separacion && conPartes ? await partesQueSeJuntanEnTx(tx, venueId, target.id, source.id) : null
 
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
   const freshSource = await tx.order.findFirst({
@@ -6253,8 +6274,6 @@ export async function mergeOrdersInTransaction(
       rondaTardiaDeId: true,
       rondaTardiaAparato: true,
       _count: { select: { items: true } },
-      orderDiscounts: { select: { id: true }, take: 1 },
-      serviceCharges: { where: { isAutomatic: false }, select: { id: true, isAutomatic: true }, take: 1 },
     },
   })
   const freshTarget = await tx.order.findFirst({
@@ -6292,9 +6311,6 @@ export async function mergeOrdersInTransaction(
   await rechazarSiEsCuentaDeTarjetas(tx, targetOrderId, 'uniones con otra cuenta')
   if (freshSource._count.items === 0) {
     throw new BadRequestError('La cuenta origen no tiene productos')
-  }
-  if (freshSource.orderDiscounts.length > 0 || freshSource.serviceCharges.some(sc => !sc.isAutomatic)) {
-    throw new BadRequestError('La cuenta origen recibió descuentos o cobros durante la fusión — vuelve a intentar')
   }
   // 🔴 Un fiado no se pierde al juntar (hz:01185fe7:D2): la cuenta que queda, si es fiado, queda a nombre de su cliente y con
   // su vínculo. Si una de las dos es fiado y son de clientes DISTINTOS no se juntan, en cualquier sentido (founder 27-oct,
@@ -6380,6 +6396,7 @@ export async function mergeOrdersInTransaction(
     }
   }
   const priorTargetCharges = await targetChargeAmounts()
+  if (partes) await fundirPartesEnTx(tx, target.id, partes)
   // D25: primero lo del origen que está en comandas ajenas vuelve a las suyas (una cuenta ya dividida antes, Codex r1 #5); después de
   // mover los renglones, sus comandas pendientes pasan al destino, que es donde viven ahora (el origen se cancela abajo).
   await ponerComandasConSuCuenta(tx, venueId, source.id)
@@ -6388,8 +6405,17 @@ export async function mergeOrdersInTransaction(
     data: { orderId: target.id },
   })
   await ponerComandasConSuCuenta(tx, venueId, source.id)
+  // La INSTANCIA de cada combo sigue a sus productos, como al separar: si se quedaba en el origen cancelado, «Quitar combo» no la
+  // encontraba en la cuenta que queda. La que el destino ya tiene (una ronda repetida) se queda: es única por cuenta.
+  if (promotionIds.size > 0) {
+    const yaEsta = await tx.orderPromotion.findMany({ where: { orderId: target.id }, select: { instanceId: true }, take: 2000 })
+    await tx.orderPromotion.updateMany({
+      where: { id: { in: [...promotionIds] }, orderId: source.id, instanceId: { notIn: yaEsta.map(p => p.instanceId) } },
+      data: { orderId: target.id },
+    })
+  }
   // Los cobros automáticos del origen se van con él: el destino re-evalúa
-  // los suyos por comensales en el recálculo.
+  // los suyos por comensales en el recálculo. Las partes de un cargo separado ya pasaron al destino (`fundirPartesEnTx`).
   await tx.orderServiceCharge.deleteMany({ where: { orderId: source.id } })
 
   // Codex r5 #3: el IVA aparte del origen viaja con sus renglones; el origen cancelado queda fiscalmente no cobrable. Sólo el
@@ -6459,10 +6485,15 @@ export async function mergeOrdersInTransaction(
     select: { tableId: true },
   })
 
-  const totals = await recalculateOrderTotals(target.id, 0, Number(freshTarget.paidAmount || 0), tx)
-  const { syncAutomaticServiceChargesInTransaction } = await import('./service-charge.mobile.service')
   const chargeCapture: AutomaticServiceChargeCapture = { createdIds: [], deletedIds: [], recalculatedIds: [] }
-  const finalTotals = (await syncAutomaticServiceChargesInTransaction(tx, venueId, target.id, chargeCapture, false)) ?? totals
+  let finalTotals: { total: number; version: number }
+  if (separacion) {
+    finalTotals = await reponerLoDeAntesEnTx(tx, separacion)
+  } else {
+    const totals = await recalculateOrderTotals(target.id, 0, Number(freshTarget.paidAmount || 0), tx)
+    const { syncAutomaticServiceChargesInTransaction } = await import('./service-charge.mobile.service')
+    finalTotals = (await syncAutomaticServiceChargesInTransaction(tx, venueId, target.id, chargeCapture, false)) ?? totals
+  }
   // D3 «D» (Codex r7 #1): UNA comparación del total FINAL del destino contra el de antes de juntar (sin propina), no contra el
   // intermedio: si baja con la terminal cobrándolo, espera; si sube (un cargo automático viejo que se va), entra.
   await alBajarElTotalEnTx(tx, {
@@ -6508,6 +6539,7 @@ export async function mergeOrdersInTransaction(
     hadBoundTable: Boolean(boundTable),
     tpvTableFreed,
     affectedRefs,
+    separacionId: separacion?.id,
   }
 }
 
@@ -6545,17 +6577,16 @@ export async function publishMergedOrders(
     entityId: target.id,
     staffId,
     venueId,
-    data: { sourceOrderId: source.id, sourceOrderNumber: source.orderNumber, items: itemsCount },
+    data: {
+      sourceOrderId: source.id,
+      sourceOrderNumber: source.orderNumber,
+      items: itemsCount,
+      ...(result.separacionId ? { deshacerSeparacion: true, separacionId: result.separacionId } : {}),
+    },
   })
 }
 
-export async function mergeOrders(
-  venueId: string,
-  targetOrderId: string,
-  sourceOrderId: string,
-  staffId?: string,
-  unir?: { porCuenta: boolean; esperado?: EsperadoDeUnir },
-) {
+export async function mergeOrders(venueId: string, targetOrderId: string, sourceOrderId: string, staffId?: string, unir?: PedidoDeUnir) {
   const result = await withDeadlockRetry(tx => mergeOrdersInTransaction(tx, venueId, targetOrderId, sourceOrderId, staffId, unir), {
     etiqueta: 'mergeOrders',
     ...ORDER_LOCK_WAIT_BUDGET,

@@ -343,6 +343,12 @@
   "services/mobile/service-charge.mobile.service.ts#syncAutomaticServiceChargesInTransaction": {
     "clase": "AYUDANTE"
   },
+  "services/mobile/separarCuenta/unirPartes.ts#fundirPartesEnTx": {
+    "clase": "AYUDANTE_HISTORICO"
+  },
+  "services/mobile/separarCuenta/unirPartes.ts#reponerLoDeAntesEnTx": {
+    "clase": "AYUDANTE_HISTORICO"
+  },
   "services/onboarding/demoCleanup.service.ts#cleanDemoData": {
     "clase": "EXCEPCION",
     "categoria": "ADMIN",

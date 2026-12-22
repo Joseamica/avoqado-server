@@ -1,0 +1,578 @@
+/**
+ * 🔴 DINERO, contra PostgreSQL real — hz:cf2c4372:D4, Task 7: el camino de regreso de «Separar cuenta».
+ *
+ * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+ *
+ * - «Deshacer separación» (`deshacerSeparacion: true`): la pareja exacta, una vez y sólo si nada cambió. Vuelve la cuenta de antes, tal cual.
+ * - «Juntar cuentas» (sin el campo): las partes de una aplicación se funden con sus centavos; ningún producto cambia de precio.
+ *
+ * La mesa es la Mesa 4 de `mesaSeparada`: $247.50 sin separar; separada, «Mesa 4» $118.80 y «Mesa 4 - 2» $128.70.
+ */
+import { randomUUID } from 'crypto'
+import { Prisma } from '@prisma/client'
+import type { Request, Response } from 'express'
+import prisma from '@/utils/prismaClient'
+import { mergeOrders as unirEnElPos } from '@/controllers/mobile/order.mobile.controller'
+import { mergeOrders as unirEnLaTpv } from '@/controllers/tpv/order-table.tpv.controller'
+import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
+import { mergeOrders, payCashOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { processIntents } from '@/services/mobile/sync.mobile.service'
+import { removePromotionFromOrder } from '@/services/promotions/promotion.service'
+import { apartadosDeCupones } from '@/services/shared/aplicacionDelDescuento'
+import { nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
+import * as activityLog from '@/services/dashboard/activity-log.service'
+import {
+  borrarLasMesas,
+  cerveza,
+  combo,
+  dinero,
+  mesa4,
+  mesaConIvaAparte,
+  parteDeCargo,
+  parteDeDescuento,
+  recalcular,
+  renglon,
+  separarRefrescoYPozole,
+} from '@tests/__helpers__/mesaSeparada'
+
+jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
+jest.mock('@/communication/sockets/managers/socketManager', () => {
+  const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() }
+  return { __esModule: true, default: sm, socketManager: sm }
+})
+jest.mock('@/communication/sockets/terminal-registry', () => ({
+  normalizeTerminalId: (id: string) => jest.requireActual('@/utils/terminalSerial').terminalIdentityKey(id),
+  terminalRegistry: { getTerminal: jest.fn(), getAllTerminalIds: jest.fn(() => []) },
+}))
+jest.mock('@/services/alerts/opsAlert.service', () => ({ sendOpsAlert: jest.fn() }))
+jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomerPassUpdated: jest.fn() }))
+
+jest.setTimeout(180_000)
+afterAll(borrarLasMesas)
+
+type Mesa = { venueId: string; staffId: string; tableId: string; orderId: string }
+const DESHACER = { porCuenta: true, deshacerSeparacion: true as const }
+const DISTINTOS = 'Las dos cuentas tienen descuentos o cargos distintos: quita uno antes de juntarlas.'
+const CAMBIO = {
+  statusCode: 409,
+  code: 'SEPARACION_CAMBIO',
+  message: 'La cuenta cambió después de separar. Para unirlas usa «Juntar cuentas»: se quedan los importes de ahora.',
+}
+
+const deshacer = (m: Mesa, nueva: string, original = m.orderId) => mergeOrders(m.venueId, original, nueva, m.staffId, DESHACER)
+const juntar = (m: Mesa, destino: string, origen: string) => mergeOrders(m.venueId, destino, origen, m.staffId)
+const separar = async (m: Mesa, orderId: string, itemIds: string[]) =>
+  (await splitOrderItems(m.venueId, orderId, itemIds, m.staffId, { newLocalOrderId: `llave-${randomUUID()}` })).created.id
+const total = async (orderId: string) => Number((await dinero(orderId)).total)
+type Mapas = { renglones: Record<string, number>; guardadoPorRenglon?: Record<string, number>; tope?: number }
+const mapasDe = (fila: { reparto: unknown }) => fila.reparto as Mapas
+
+/** Todo lo de dinero de una cuenta: cabecera (sin la versión), renglones, descuentos, cargos, combos y canjes. */
+async function foto(orderId: string) {
+  const cabecera = await prisma.order.findUniqueOrThrow({
+    where: { id: orderId },
+    select: {
+      subtotal: true,
+      discountAmount: true,
+      serviceChargeAmount: true,
+      taxAmount: true,
+      total: true,
+      remainingBalance: true,
+      status: true,
+    },
+  })
+  const de = { where: { orderId }, orderBy: { id: 'asc' as const }, take: 50 }
+  return JSON.parse(
+    JSON.stringify({
+      cabecera,
+      renglones: (await prisma.orderItem.findMany(de)).map(r => ({ ...r, updatedAt: null })),
+      descuentos: await prisma.orderDiscount.findMany(de),
+      cargos: await prisma.orderServiceCharge.findMany(de),
+      combos: await prisma.orderPromotion.findMany(de),
+      canjes: await prisma.couponRedemption.findMany(de),
+    }),
+  )
+}
+const filasQueQuedan = async (orderId: string) => ({
+  descuentos: await prisma.orderDiscount.count({ where: { orderId } }),
+  cargos: await prisma.orderServiceCharge.count({ where: { orderId } }),
+  renglones: await prisma.orderItem.count({ where: { orderId } }),
+  combos: await prisma.orderPromotion.count({ where: { orderId } }),
+})
+const NADA = { descuentos: 0, cargos: 0, renglones: 0, combos: 0 }
+
+/** Otra cuenta de la misma mesa, sin descuento ni servicio, con un Postre de `pesos` (y una galleta de cortesía si se pide). */
+async function tercera(m: Mesa, pesos: number, { covers = 2, cortesia = false } = {}) {
+  const { id } = await prisma.order.create({
+    data: {
+      venueId: m.venueId,
+      tableId: m.tableId,
+      orderNumber: randomUUID(),
+      servedById: m.staffId,
+      covers,
+      subtotal: 0,
+      taxAmount: 0,
+      total: 0,
+      contratoDePrecio: 'IVA_INCLUIDO',
+    },
+    select: { id: true },
+  })
+  const postre = await renglon(id, 'Postre', pesos, 0, 40)
+  const galleta = cortesia ? await renglon(id, 'Galleta', 0, 0, 41, { isCortesia: true, unitPrice: 30 }) : null
+  await recalcular(id)
+  return { id, postre, galleta }
+}
+
+/** La ruta real (POS o TPV), con o sin la llave del toque. */
+async function post(ruta: typeof unirEnElPos | typeof unirEnLaTpv, m: Mesa, destino: string, body: Record<string, unknown>) {
+  let status = 200
+  let cuerpo: any
+  const res: any = { status: (c: number) => ((status = c), res), json: (b: unknown) => ((cuerpo = b), res) }
+  const req = { params: { venueId: m.venueId, orderId: destino }, body, authContext: { userId: m.staffId } }
+  let error: any
+  await ruta(req as unknown as Request, res as Response, (e: unknown) => {
+    error = e
+  })
+  return error ? { status: error.statusCode, body: { code: error.code, message: error.message } } : { status, body: cuerpo }
+}
+const llaveDelToque = () => ({ version: 1, id: randomUUID(), deviceId: randomUUID() })
+
+describe('«Deshacer separación»: la pareja exacta, una vez', () => {
+  it('deshacer justo después: vuelve el 10 % y el servicio %, $247.50, una cuenta, cupón 49/50 con 1 apartado', async () => {
+    const m = await mesa4()
+    const antes = await foto(m.orderId)
+    const nueva = await separarRefrescoYPozole(m)
+    const { version } = await dinero(m.orderId)
+    const audit = jest.spyOn(activityLog, 'logAction')
+
+    const r = await deshacer(m, nueva)
+
+    // La cuenta de antes, fila por fila: el 10 % vivo (sin aplicación ni centavos guardados), el servicio % y el uso como estaban.
+    expect(await foto(m.orderId)).toEqual(antes)
+    expect(r.target).toMatchObject({ id: m.orderId, total: 247.5, version: version + 1 })
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: nueva } })).toMatchObject({
+      status: 'CANCELLED',
+      mergedIntoOrderId: m.orderId,
+    })
+    expect(await filasQueQuedan(nueva)).toEqual(NADA)
+    expect(await prisma.order.count({ where: { venueId: m.venueId, tableId: m.tableId, status: { not: 'CANCELLED' } } })).toBe(1)
+    expect((await prisma.table.findUniqueOrThrow({ where: { id: m.tableId } })).currentOrderId).toBe(m.orderId)
+    const cupon = await prisma.couponCode.findFirstOrThrow({ where: { discount: { venueId: m.venueId } } })
+    expect([cupon.currentUses, cupon.maxUses]).toEqual([49, 50])
+    expect(await apartadosDeCupones(prisma, m.venueId, { couponCodeId: cupon.id })).toBe(1)
+    const separacion = await prisma.separacionDeCuenta.findUniqueOrThrow({ where: { newOrderId: nueva } })
+    expect(separacion.deshechaAt).not.toBeNull()
+    // 7-h: la bitácora de siempre dice que fue un «deshacer» y cuál.
+    expect(audit.mock.calls.map(([a]) => a).find(a => a.action === 'ORDERS_MERGED' && a.entityId === m.orderId)?.data).toMatchObject({
+      sourceOrderId: nueva,
+      deshacerSeparacion: true,
+      separacionId: separacion.id,
+    })
+    audit.mockRestore()
+
+    // Y sigue siendo la cuenta de siempre: lo que llega después lleva su 10 % y su servicio.
+    await cerveza(m.venueId, m.orderId)
+    expect(await total(m.orderId)).toBe(346.5)
+  })
+
+  it('el canje que esta separación ligó vuelve a quedar como estaba; el que ya tenía su aplicación, se queda (7-e)', async () => {
+    const m = await mesa4()
+    const cupon = await prisma.couponCode.findFirstOrThrow({ where: { discount: { venueId: m.venueId } } })
+    await prisma.couponRedemption.create({ data: { couponCodeId: cupon.id, orderId: m.orderId, amountSaved: 25 } })
+    const antes = await foto(m.orderId)
+    const canje = () => prisma.couponRedemption.findUniqueOrThrow({ where: { orderId: m.orderId } })
+
+    const primera = await separarRefrescoYPozole(m)
+    const ligado = (await canje()).aplicacionId
+    expect(ligado).not.toBeNull()
+    const segunda = await separar(m, primera, [m.pozole])
+    await deshacer(m, segunda, primera)
+    expect((await canje()).aplicacionId).toBe(ligado)
+    await deshacer(m, primera)
+    expect(await foto(m.orderId)).toEqual(antes)
+  })
+
+  it('con IVA aparte vuelve el IVA de antes, sin tocar un centavo', async () => {
+    const m = await mesaConIvaAparte()
+    const antes = await foto(m.orderId)
+    await deshacer(m, await separar(m, m.orderId, [m.pozole]))
+    expect(await foto(m.orderId)).toEqual(antes)
+    expect(Number((await dinero(m.orderId)).taxAmount)).toBe(34.65)
+  })
+
+  it('un servicio automático que un gerente quitó antes de separar no reaparece al deshacer (7-b)', async () => {
+    const m = await mesa4()
+    await prisma.orderServiceCharge.deleteMany({ where: { orderId: m.orderId } })
+    await recalcular(m.orderId)
+    const antes = await foto(m.orderId)
+    await deshacer(m, await separarRefrescoYPozole(m))
+    expect(await foto(m.orderId)).toEqual(antes)
+  })
+
+  it('deshacer con el mismo recibo dos veces devuelve la misma respuesta', async () => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    const body = { sourceOrderId: nueva, porCuenta: true, deshacerSeparacion: true, httpOperation: llaveDelToque() }
+    const primera = await post(unirEnElPos, m, m.orderId, body)
+    expect(primera).toMatchObject({ status: 200, body: { data: { target: { total: 247.5 } }, httpOperation: { outcome: 'APPLIED' } } })
+    const despues = await foto(m.orderId)
+    expect(await post(unirEnElPos, m, m.orderId, body)).toEqual(primera)
+    expect(await foto(m.orderId)).toEqual(despues)
+    // La misma llave para «juntar» es otra petición: el recibo no la confunde con el deshacer.
+    expect((await post(unirEnElPos, m, m.orderId, { ...body, deshacerSeparacion: undefined })).status).toBe(409)
+  })
+
+  it('deshacer otra vez sin recibo (TPV) contesta 409 SEPARACION_YA_DESHECHA', async () => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    const body = {
+      sourceOrderId: nueva,
+      deshacerSeparacion: true,
+      esperado: { destino: { tableId: m.tableId }, origenes: [{ orderId: nueva, tableId: m.tableId }] },
+    }
+    expect(await post(unirEnLaTpv, m, m.orderId, body)).toMatchObject({ status: 200, body: { data: { target: { total: 247.5 } } } })
+    // 7-a: la pareja se contesta antes que «esa cuenta cambió de lugar» o «esta cuenta está cancelada».
+    expect(await post(unirEnLaTpv, m, m.orderId, body)).toMatchObject({
+      status: 409,
+      body: { code: 'SEPARACION_YA_DESHECHA', message: 'Esta separación ya se deshizo.' },
+    })
+    expect(await total(m.orderId)).toBe(247.5)
+  })
+
+  it('deshacer «Mesa 4 - 2» contra otra cuenta de la mesa contesta 409 SEPARACION_NO_ES_ESTA_PAREJA', async () => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    const otra = await tercera(m, 100)
+    const NO_ES = {
+      statusCode: 409,
+      code: 'SEPARACION_NO_ES_ESTA_PAREJA',
+      message: 'Estas dos cuentas no salieron de la misma separación.',
+    }
+    await expect(deshacer(m, nueva, otra.id)).rejects.toMatchObject(NO_ES)
+    await expect(deshacer(m, otra.id)).rejects.toMatchObject(NO_ES)
+    expect(await total(nueva)).toBe(128.7)
+    expect(await total(otra.id)).toBe(100)
+  })
+
+  it('deshacer la primera separación cuando la nueva se volvió a separar contesta 409 SEPARACION_CAMBIO', async () => {
+    const m = await mesa4()
+    const antes = await foto(m.orderId)
+    const nueva = await separarRefrescoYPozole(m)
+    const segunda = await separar(m, nueva, [m.pozole])
+    await expect(deshacer(m, nueva)).rejects.toMatchObject(CAMBIO)
+    // En orden inverso, sí: cada una regresa exactamente a lo de antes.
+    await deshacer(m, segunda, nueva)
+    expect(await total(nueva)).toBe(128.7)
+    await deshacer(m, nueva)
+    expect(await foto(m.orderId)).toEqual(antes)
+  })
+
+  it('deshacer tras agregar un producto o borrar el descuento en el catálogo contesta 409 y no borra nada', async () => {
+    const cambios: Record<string, (m: Mesa, nueva: string) => Promise<unknown>> = {
+      'un producto en la nueva': (m, nueva) => cerveza(m.venueId, nueva),
+      'un producto en la original': m => cerveza(m.venueId, m.orderId),
+      'el descuento borrado del catálogo': m => prisma.discount.deleteMany({ where: { venueId: m.venueId } }),
+      'los comensales': (_m, nueva) => prisma.order.update({ where: { id: nueva }, data: { covers: 3 } }),
+    }
+    for (const [caso, cambiar] of Object.entries(cambios)) {
+      const m = await mesa4()
+      const nueva = await separarRefrescoYPozole(m)
+      await cambiar(m, nueva)
+      const antes = [await foto(m.orderId), await foto(nueva)]
+      await expect(deshacer(m, nueva)).rejects.toMatchObject(CAMBIO)
+      expect({ caso, fotos: [await foto(m.orderId), await foto(nueva)] }).toEqual({ caso, fotos: antes })
+      expect((await prisma.separacionDeCuenta.findUniqueOrThrow({ where: { newOrderId: nueva } })).deshechaAt).toBeNull()
+    }
+  })
+
+  it('deshacer con un pago en la nueva rechaza con el texto de abono de hoy', async () => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    await payCashOrder(m.venueId, nueva, { amount: 5000, tip: 0, staffId: m.staffId, idempotencyKey: randomUUID() })
+    await expect(deshacer(m, nueva)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'La cuenta origen ya tiene pagos; no se puede fusionar',
+    })
+  })
+
+  it('deshacer con un combo en la nueva lo regresa a la original', async () => {
+    const m = await mesa4()
+    const suCombo = await combo(m.venueId, m.orderId, 200)
+    const antes = await foto(m.orderId)
+    const nueva = await separar(m, m.orderId, [m.pozole, suCombo])
+    expect((await filasQueQuedan(nueva)).combos).toBe(1)
+    await deshacer(m, nueva)
+    expect(await foto(m.orderId)).toEqual(antes)
+    expect(await filasQueQuedan(nueva)).toEqual(NADA)
+  })
+
+  it('por la cola sin red: deshace; repetirlo con otra llave o tras un cambio es REJECTED con su código, nunca RETRY (7-i, 7-j)', async () => {
+    const m = await mesa4()
+    await prisma.venue.update({ where: { id: m.venueId }, data: { seatCapExempt: true } }) // «Mesas» es de plan
+    const nueva = await separarRefrescoYPozole(m)
+    const subir = async (deshacerSeparacion: unknown, origen = nueva) =>
+      (
+        await processIntents({
+          venueId: m.venueId,
+          staffId: m.staffId,
+          deviceId: 'caja-1',
+          intents: [
+            {
+              id: randomUUID(),
+              type: 'MERGE_ORDERS',
+              payload: { orderId: m.orderId, sourceOrderId: origen, porCuenta: true, deshacerSeparacion },
+            },
+          ],
+          authorizeIntent: () => true,
+        })
+      )[0]
+    // Un «deshacer» mal formado nunca se vuelve un «juntar».
+    expect(await subir('true')).toMatchObject({ status: 'REJECTED', errorCode: 'INVALID_PAYLOAD' })
+    expect(await total(nueva)).toBe(128.7)
+    expect(await subir(true)).toMatchObject({ status: 'ACKED', result: { orderId: m.orderId, mergedFromOrderId: nueva } })
+    expect(await total(m.orderId)).toBe(247.5)
+    expect(await subir(true)).toMatchObject({ status: 'REJECTED', errorCode: 'SEPARACION_YA_DESHECHA' })
+    const otra = await separarRefrescoYPozole(m as Awaited<ReturnType<typeof mesa4>>)
+    await cerveza(m.venueId, otra)
+    expect(await subir(true, otra)).toMatchObject({ status: 'REJECTED', errorCode: 'SEPARACION_CAMBIO', message: CAMBIO.message })
+    expect(await subir(true, (await tercera(m, 10)).id)).toMatchObject({ status: 'REJECTED', errorCode: 'SEPARACION_NO_ES_ESTA_PAREJA' })
+  })
+})
+
+describe('«Juntar cuentas»: las partes de una separación se funden con sus centavos', () => {
+  it('juntar tras agregar $100 a la nueva da $346.50, lo mismo que sin separar', async () => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    const id = await cerveza(m.venueId, nueva)
+    const r = await juntar(m, m.orderId, nueva)
+
+    expect(r.target.total).toBe(346.5)
+    expect(await filasQueQuedan(nueva)).toEqual(NADA)
+    const parte = await parteDeDescuento(m.orderId)
+    expect(Number(parte.amount)).toBe(35)
+    expect(mapasDe(parte).renglones).toEqual({ [m.tacos]: 1200, [m.refresco]: 400, [m.pozole]: 900, [id]: 1000 })
+    // Lo agregado sigue sin guardarse: se recalcula solo.
+    expect(mapasDe(parte).guardadoPorRenglon).toEqual({ [m.tacos]: 1200, [m.refresco]: 400, [m.pozole]: 900 })
+    // La marca del uso no se pierde ni se duplica (7-f).
+    const filas = await prisma.orderDiscount.findMany({ where: { orderId: m.orderId }, select: { usoContado: true }, take: 5 })
+    expect(filas).toEqual([{ usoContado: true }])
+    await cerveza(m.venueId, m.orderId)
+    expect(await total(m.orderId)).toBe(445.5)
+  })
+
+  it('al revés («Mesa 4» dentro de «Mesa 4 - 2») da lo mismo y la marca del uso viaja', async () => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    expect((await juntar(m, nueva, m.orderId)).target.total).toBe(247.5)
+    const filas = await prisma.orderDiscount.findMany({ where: { orderId: nueva }, select: { usoContado: true, amount: true }, take: 5 })
+    expect(filas.map(f => [f.usoContado, Number(f.amount)])).toEqual([[true, 25]])
+    expect(await filasQueQuedan(m.orderId)).toEqual(NADA)
+  })
+
+  it('juntar conserva el servicio: 10.80 + 11.70 = 22.50 en una fila con 3 renglones', async () => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    await juntar(m, m.orderId, nueva)
+    // 7-l: 6 comensales, y aun así un solo servicio.
+    expect(await prisma.orderServiceCharge.count({ where: { orderId: m.orderId } })).toBe(1)
+    const cargo = await parteDeCargo(m.orderId)
+    expect(Number(cargo.amount)).toBe(22.5)
+    expect(cargo.renglones).toEqual({ [m.tacos]: 1080, [m.refresco]: 360, [m.pozole]: 810 })
+    expect(await total(m.orderId)).toBe(247.5)
+  })
+
+  it('juntar con IVA aparte vuelve a 3.85 y 34.65', async () => {
+    const m = await mesaConIvaAparte()
+    const antes = await dinero(m.orderId)
+    const nueva = await separar(m, m.orderId, [m.pozole])
+    await juntar(m, m.orderId, nueva)
+    expect(Number((await parteDeDescuento(m.orderId)).taxReduction)).toBe(3.85)
+    const cuenta = await dinero(m.orderId)
+    expect(Number(cuenta.taxAmount)).toBe(34.65)
+    expect(Number(cuenta.total)).toBe(Number(antes.total))
+    // Otra pasada del recálculo no mueve el IVA.
+    await recalcular(m.orderId)
+    expect(Number((await dinero(m.orderId)).taxAmount)).toBe(34.65)
+  })
+
+  it('el tope del catálogo se suma: con 10 % y tope de $30, separar, agregar y juntar respeta los $30', async () => {
+    const conTope = {
+      type: 'PERCENTAGE' as const,
+      name: '10 % hasta $30',
+      value: 10,
+      amount: 25,
+      reparto: nuevoRepartoDeCuenta({ conPromociones: false, tope: 30 }) as unknown as Prisma.InputJsonValue,
+    }
+    const m = await mesa4({ conCupon: false, descuentos: [conTope], total: 247.5 })
+    const nueva = await separarRefrescoYPozole(m)
+    await juntar(m, m.orderId, nueva)
+    expect(mapasDe(await parteDeDescuento(m.orderId)).tope).toBe(30)
+    await cerveza(m.venueId, m.orderId)
+    expect(Number((await dinero(m.orderId)).discountAmount)).toBe(30)
+  })
+
+  it('juntar «Mesa 4 - 2» con una tercera cuenta sin descuento pasa la parte tal cual: $128.70 + lo de la tercera', async () => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    const otra = await tercera(m, 100, { covers: 6 })
+    expect((await juntar(m, otra.id, nueva)).target.total).toBe(228.7)
+    expect(Number((await parteDeDescuento(otra.id)).amount)).toBe(13)
+    expect(Number((await parteDeCargo(otra.id)).amount)).toBe(11.7)
+    // 7-l: la tercera es de 6 personas; no se le pone otro servicio.
+    expect(await prisma.orderServiceCharge.count({ where: { orderId: otra.id } })).toBe(1)
+    expect(await filasQueQuedan(nueva)).toEqual(NADA)
+    // «Mesa 4» no se mueve y la aplicación sigue siendo una.
+    expect(await total(m.orderId)).toBe(118.8)
+    const cupon = await prisma.couponCode.findFirstOrThrow({ where: { discount: { venueId: m.venueId } } })
+    expect(await apartadosDeCupones(prisma, m.venueId, { couponCodeId: cupon.id })).toBe(1)
+  })
+
+  it('después de juntar con la tercera cuenta, sus productos siguen a su precio también tras un recálculo', async () => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    const otra = await tercera(m, 100, { cortesia: true })
+    await juntar(m, otra.id, nueva)
+    await recalcular(otra.id)
+    expect(await total(otra.id)).toBe(228.7)
+    const { guardadoPorRenglon, renglones } = mapasDe(await parteDeDescuento(otra.id))
+    expect([guardadoPorRenglon?.[otra.postre], renglones[otra.postre]]).toEqual([0, 0])
+    // También los de cortesía: si se la quitan, vuelve a su precio, sin el % ni el servicio.
+    await prisma.orderItem.update({ where: { id: otra.galleta! }, data: { isCortesia: false, total: 30 } })
+    await recalcular(otra.id)
+    expect(await total(otra.id)).toBe(258.7)
+    // Lo que se agrega DESPUÉS sí lleva el % y el servicio: ya es una cuenta con ese descuento.
+    await cerveza(m.venueId, otra.id)
+    expect(await total(otra.id)).toBe(357.7)
+  })
+
+  it('juntar una cuenta sin descuento DENTRO de «Mesa 4 - 2»: sus productos llevan el 10 % y el servicio', async () => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    const otra = await tercera(m, 100)
+    expect((await juntar(m, nueva, otra.id)).target.total).toBe(227.7)
+  })
+
+  it('juntar con una tercera cuenta que trae otro descuento rechaza con «Las dos cuentas tienen descuentos o cargos distintos…»', async () => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    const otra = await tercera(m, 100)
+    await prisma.orderDiscount.create({
+      data: {
+        orderId: otra.id,
+        type: 'PERCENTAGE',
+        name: '5 %',
+        value: 5,
+        amount: 5,
+        reparto: nuevoRepartoDeCuenta({ conPromociones: false }) as unknown as Prisma.InputJsonValue,
+      },
+    })
+    await recalcular(otra.id)
+    const antes = [await foto(otra.id), await foto(nueva)]
+    await expect(juntar(m, otra.id, nueva)).rejects.toMatchObject({ statusCode: 400, message: DISTINTOS })
+    expect([await foto(otra.id), await foto(nueva)]).toEqual(antes)
+  })
+
+  it('la cortesía de un producto viaja con él; otro descuento puesto después de separar rechaza', async () => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    const otra = await tercera(m, 100)
+    const cafe = await renglon(otra.id, 'Café', 50, 0, 42)
+    await recalcular(otra.id)
+    await compOrderItem({ venueId: m.venueId, orderId: otra.id, itemId: cafe, reason: 'Tardó la cocina', staffId: m.staffId })
+    expect(await total(otra.id)).toBe(100)
+    expect((await juntar(m, otra.id, nueva)).target.total).toBe(228.7)
+
+    // El Refresco en cortesía dentro de «Mesa 4 - 2»: $247.50 menos sus $39.60.
+    const b = await mesa4()
+    const separada = await separarRefrescoYPozole(b)
+    await compOrderItem({ venueId: b.venueId, orderId: separada, itemId: b.refresco, reason: 'Tardó la cocina', staffId: b.staffId })
+    expect((await juntar(b, b.orderId, separada)).target.total).toBe(207.9)
+
+    // Otro descuento que «Mesa 4 - 2» recibió después no viene de la separación.
+    const c = await mesa4()
+    const conOtro = await separarRefrescoYPozole(c)
+    await prisma.orderDiscount.create({
+      data: {
+        orderId: conOtro,
+        type: 'FIXED_AMOUNT',
+        name: '$5 menos',
+        value: 5,
+        amount: 5,
+        reparto: nuevoRepartoDeCuenta({ conPromociones: false }) as unknown as Prisma.InputJsonValue,
+      },
+    })
+    await recalcular(conOtro)
+    await expect(juntar(c, c.orderId, conOtro)).rejects.toMatchObject({ statusCode: 400, message: DISTINTOS })
+  })
+
+  it('separar sólo un combo de una cuenta con 10 % y otro descuento fijo, y juntarla (o deshacerla): todo como antes', async () => {
+    const fijo = {
+      type: 'FIXED_AMOUNT' as const,
+      name: '$20 menos',
+      value: 20,
+      amount: 20,
+      reparto: nuevoRepartoDeCuenta({ conPromociones: false }) as unknown as Prisma.InputJsonValue,
+    }
+    for (const descuentos of [[], [fijo]]) {
+      const armar = async () => {
+        const m = await mesa4(descuentos.length ? { descuentos, total: 225.5 } : {})
+        const suCombo = await combo(m.venueId, m.orderId, 200)
+        const antes = await foto(m.orderId)
+        const nueva = await separar(m, m.orderId, [suCombo])
+        // La parte del 10 % nace en $0: el combo no lo lleva.
+        expect(Number((await parteDeDescuento(nueva)).amount)).toBe(0)
+        return { m, antes, nueva }
+      }
+      const a = await armar()
+      expect((await juntar(a.m, a.m.orderId, a.nueva)).target.total).toBe(Number(a.antes.cabecera.total))
+      expect(await filasQueQuedan(a.nueva)).toEqual(NADA)
+      expect(Number((await dinero(a.m.orderId)).discountAmount)).toBe(Number(a.antes.cabecera.discountAmount))
+
+      const b = await armar()
+      await deshacer(b.m, b.nueva)
+      expect(await foto(b.m.orderId)).toEqual(b.antes)
+    }
+  })
+
+  it('juntar mueve el combo con sus productos: «Quitar combo» funciona en la cuenta que queda (7-c)', async () => {
+    const m = await mesa4()
+    const otra = await tercera(m, 100)
+    await combo(m.venueId, otra.id, 200)
+    const { id } = await prisma.orderPromotion.findFirstOrThrow({ where: { orderId: otra.id } })
+    await juntar(m, m.orderId, otra.id)
+    expect(await filasQueQuedan(otra.id)).toEqual(NADA)
+    const conCombo = await total(m.orderId)
+    await removePromotionFromOrder({ venueId: m.venueId, orderId: m.orderId, orderPromotionId: id })
+    // El combo de $200 y su 10 % de servicio.
+    expect(conCombo - (await total(m.orderId))).toBeCloseTo(220, 2)
+  })
+})
+
+describe('sin el campo, lo de siempre', () => {
+  it('sin deshacerSeparacion, la unión de siempre y su manifiesto no cambian', async () => {
+    const m = await mesa4({ conCupon: false })
+    const [a, b] = [await tercera(m, 100), await tercera(m, 50)]
+    const operation = llaveDelToque()
+    const r = await post(unirEnElPos, m, a.id, { sourceOrderId: b.id, porCuenta: true, httpOperation: operation })
+    expect(r.status).toBe(200)
+    expect(Object.keys(r.body.data).sort()).toEqual(['merged', 'tableFreed', 'target'])
+    expect(r.body.data).toMatchObject({ target: { id: a.id, total: 150 }, merged: { id: b.id, items: 1 }, tableFreed: false })
+
+    // Los textos de hoy, cuando ninguna de las dos se ha separado.
+    const conDescuento = await mesa4()
+    const limpia = await tercera(conDescuento, 100)
+    await expect(juntar(conDescuento, limpia.id, conDescuento.orderId)).rejects.toMatchObject({
+      message: 'Quita los descuentos (o la recompensa) de la cuenta origen antes de fusionarla: su monto se calculó sobre esa cuenta.',
+    })
+    // Un servicio automático sin partir de la origen no estorba, como hoy (7-d): se va y el destino pone el suyo si le toca.
+    const c = await tercera(m, 100)
+    expect((await juntar(m, c.id, m.orderId)).target.total).toBe(350)
+    // Un cargo puesto a mano, sí.
+    await prisma.orderServiceCharge.create({
+      data: { orderId: a.id, name: 'Descorche', type: 'FIXED_AMOUNT', value: 50, amount: 50, taxable: true, isAutomatic: false },
+    })
+    await expect(juntar(m, c.id, a.id)).rejects.toMatchObject({
+      message: 'Quita los cobros por servicio de la cuenta origen antes de fusionarla.',
+    })
+  })
+})

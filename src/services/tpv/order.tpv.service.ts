@@ -856,7 +856,7 @@ export function consultaDeLlavesEnOtraCuenta(venueId: string, orderId: string, p
 
 /**
  * D34: las INSTANCIAS de combo pedidas que viven en OTRA cuenta del negocio. Separar mueve la instancia (`OrderPromotion`) con sus
- * renglones; juntar deja la instancia en la cuenta cancelada y lleva los renglones al destino. La instancia es el UUID de UNA venta
+ * renglones, y juntar la lleva con ellos al destino (hz:cf2c4372:D4). La instancia es el UUID de UNA venta
  * del POS y no se repite entre cuentas (D7 ya se apoya en eso en `rondaYaEnAlgunaCuenta`). Misma regla que
  * `llavesEnOtraCuentaDelNegocio` (D29) para los productos sueltos.
  */

@@ -18,6 +18,7 @@ import { customerAttributionActor } from '../../middlewares/customerAttribution.
 import logger from '../../config/logger'
 import * as orderMobileService from '../../services/mobile/order.mobile.service'
 import { leerLlaveDeSeparar } from '../../services/mobile/separarCuenta/desenlaceDeLaLlave'
+import { leerDeshacerSeparacion } from '../../services/mobile/separarCuenta/unirPartes'
 import { esperadoDeAnular, esperadoDeUnir } from '../../services/shared/lugarEsperado'
 import { liberarLlaveDePagarDespues } from '../../services/mobile/pagarDespuesLlave'
 import * as orderTpvService from '../../services/tpv/order.tpv.service'
@@ -1447,7 +1448,7 @@ export const applyManualOrderDiscount = async (req: Request, res: Response, next
 
 /**
  * POST /mobile/venues/:venueId/orders/:orderId/merge
- * "Fusionar cuentas": vuelca los artículos de sourceOrderId en esta cuenta.
+ * "Fusionar cuentas": vuelca los artículos de sourceOrderId en esta cuenta. Con `deshacerSeparacion: true`, «Deshacer separación».
  */
 export const mergeOrders = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -1459,7 +1460,13 @@ export const mergeOrders = async (req: Request, res: Response, next: NextFunctio
       return res.status(400).json({ success: false, message: 'sourceOrderId is required' })
     }
     // Ola 4: `esperado` = dónde vio el POS el destino y el origen (409 ORDER_MOVED si cambiaron).
-    const unir = { porCuenta: req.body?.porCuenta === true, esperado: esperadoDeUnir(req.body?.esperado, sourceOrderId) }
+    // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+    // `deshacerSeparacion: true` = «Deshacer separación» de esa pareja; sin el campo, «Juntar» de siempre.
+    const unir = {
+      porCuenta: req.body?.porCuenta === true,
+      esperado: esperadoDeUnir(req.body?.esperado, sourceOrderId),
+      deshacerSeparacion: leerDeshacerSeparacion(req.body?.deshacerSeparacion),
+    }
     const operation = parseHttpOperation(req.body)
     if (!operation) {
       const result = await orderMobileService.mergeOrders(venueId, orderId, sourceOrderId, staffId, unir)
@@ -1469,7 +1476,11 @@ export const mergeOrders = async (req: Request, res: Response, next: NextFunctio
     const parsed = manifestSchema.safeParse({
       action: 'mergeOrders',
       refs: { orderId, sourceOrderId },
-      payload: { ...(unir.porCuenta ? { porCuenta: true } : {}), ...(unir.esperado ? { esperado: unir.esperado } : {}) },
+      payload: {
+        ...(unir.porCuenta ? { porCuenta: true } : {}),
+        ...(unir.esperado ? { esperado: unir.esperado } : {}),
+        ...(unir.deshacerSeparacion ? { deshacerSeparacion: true } : {}),
+      },
     })
     if (!parsed.success || parsed.data.action !== 'mergeOrders')
       throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')

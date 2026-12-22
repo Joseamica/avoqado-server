@@ -5195,8 +5195,8 @@ describe('Task8 native guard controls and observed rollback TDD', () => {
                   row.updatedAt.getTime(),
                 )
               }
-              // Baseline algorithm retains the historical parent; item associations move, snapshots do not.
-              expect(after.promotions).toEqual(before.promotions)
+              // hz:cf2c4372:D4: la instancia del combo sigue a sus productos (antes se quedaba en la cuenta cancelada); nada más cambia.
+              expect(after.promotions).toEqual(before.promotions.map(row => ({ ...row, orderId: target.id })))
               expect(after.charges.filter(row => row.id !== newCharge.id)).toEqual(
                 expectedSurvivors.sort((a, b) => a.id.localeCompare(b.id)),
               )
@@ -6405,7 +6405,8 @@ test.each(task9UniqueCells)('Task9 I1 $action $ordering: real callback behind ob
         )
         expect(after.items.filter(row => row.orderId === source.id)).toHaveLength(0)
         expect(after.items.filter(row => row.orderId === target.id)).toHaveLength(6)
-        expect(after.promotions).toEqual(before.promotions)
+        // hz:cf2c4372:D4: la instancia del combo sigue a sus productos; nada más cambia.
+        expect(after.promotions).toEqual(before.promotions.map(row => ({ ...row, orderId: target.id })))
         const created = after.charges.find(row => row.serviceChargeId === mergeFixture.createdRule.id)!
         expect(after.charges.filter(row => row.orderId === source.id || row.id === removed.id)).toHaveLength(0)
         expect(after.charges).toHaveLength(expectedSurvivors.length + 1)
