@@ -44,7 +44,7 @@ interface OnlineOrderAcceptanceExpiryDependencies {
   syncPaidPickups: (now: Date, readEntry: ReadCandidates) => Promise<number>
   /** Tienda híbrida (decisión 18): folios pagados a «Por entregar», después de `syncPaidPickups` y antes de vencer. */
   syncPaidFolios: (reloj: Reloj, readEntry: ReadCandidates) => Promise<number>
-  /** Tabla 7b, regla 2: folios cerrados que otro cobro terminó de saldar, de vuelta en «Por entregar». */
+  /** Tabla 7b, regla 2: folios cerrados que otro cobro saldó, de vuelta en «Por entregar»; el de salida puede volver a esperar su hora. */
   syncPaidClosedFolios: (reloj: Reloj, readEntry: ReadCandidates) => Promise<number>
   /** Shake al salir (hz:a5bfc2b4:D1): lo ya pagado para la salida de una clase que esperaba y ya toca preparar. */
   soltarSalidas: (reloj: Reloj, readEntry: ReadCandidates) => Promise<number>
@@ -65,7 +65,7 @@ interface ExpiryResult {
   errors: number
   synced: number
   collected: number
-  /** Folios que esta pasada dejó en «Por entregar» (pagados y cerrados ya saldados). */
+  /** Folios pagados que esta pasada movió: a «Por entregar» o, el de salida que todavía no toca, a esperar su hora. */
   porEntregar: number
   skipped?: true
 }

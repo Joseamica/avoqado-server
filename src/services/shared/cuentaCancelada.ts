@@ -397,7 +397,8 @@ async function conciliarPedidoEnLinea(
   // si el pedido sigue ABIERTO (el panel canceló y nadie leyó la bandeja, Codex plan r2 #4) se cierra como lo cierra la bandeja al leer
   // (`cancelledOrderSync.ts`, mismos valores). Así el resultado no depende de esa lectura, y el pedido no queda «En preparación»,
   // cobrable ni imprimible en la cocina (`printClaim.service.ts`). Si ya estaba cancelado, no se toca. Un folio que sólo abona sigue
-  // cerrado: cuando otro cobro salde la cuenta, `syncPaidClosedFolios` lo pasa a «Por entregar».
+  // cerrado: cuando otro cobro salde la cuenta, `syncPaidClosedFolios` lo pasa a «Por entregar». El de salida que todavía no toca sólo
+  // se reabre: «aceptar» lo pone a esperar su hora.
   const esFolio = pedido.requiresAcceptance === false
   // hz:433063d4:D18: «Por entregar» o, si nada se prepara (sólo paquetes), «Entregado». Sin renglón de paquete: `ACCEPTED`, como siempre, y
   // sin leer sus renglones.

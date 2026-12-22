@@ -34,11 +34,11 @@ function archivos(dir: string): string[] {
 const ESCRIBE_ENUM = /\b(?:status|to):\s*(?:\{\s*set:\s*)?OnlineOrderStatus\.COMPLETED\b/
 const ESCRIBE_TEXTO = /\b(?:status|to):\s*(?:\{\s*set:\s*)?(?:'COMPLETED'|"COMPLETED")/
 /**
- * Y el que se le pone a una variable (`to`, `estado` o `status`), directo o por una rama de su ternario, también partido por prettier (el
- * renglón termina en `=`, `&&` o `||`, o el de abajo empieza con `?` o `:`). Compararlo no es ponerlo.
+ * Y el que se le pone a una variable, se llame como se llame, directo o por una rama de su ternario, también partido por prettier (el
+ * renglón termina en `=`, `&&` o `||`, o el de abajo empieza con `?` o `:`). Compararlo o listarlo no es ponerlo.
  */
 const ASIGNA_ENUM =
-  /\b(?:to|estado|status)(?::\s*\w+)?\s*=(?![=>])(?:.|(?<=[=&|])\n|\n\s*[?:])*?(?<![=!]=\s*)OnlineOrderStatus\.COMPLETED\b/g
+  /\b\w+(?::[^=;\n]+)?\s*=(?![=>])(?!\s*(?:new Set\(\s*)?\[)(?:.|(?<=[=&|])\n|\n\s*[?:])*?(?<![=!]=\s*)OnlineOrderStatus\.COMPLETED\b/g
 const ESCRITURA_DE_PEDIDO = /onlineOrder\.(?:update|updateMany|upsert|create|createMany)\b/
 const SQL_CRUDO = /UPDATE\s+(?:public\.)?"OnlineOrder"/i
 function lineasQueEscribenCompleted(texto: string): number[] {
@@ -81,6 +81,10 @@ describe('autoprueba del detector (un escritor nuevo SÍ lo hace fallar)', () =>
     [
       'una variable, por una rama del ternario',
       '  const to = devuelto ? OnlineOrderStatus.COMPLETED : espera ? OnlineOrderStatus.READY : pagado\n',
+    ],
+    [
+      'una variable con otro nombre y tipo unión',
+      '  const estadoDelFolio: OnlineOrderStatus | null = devuelto ? OnlineOrderStatus.COMPLETED : null\n',
     ],
     [
       'una variable, partida por prettier',
