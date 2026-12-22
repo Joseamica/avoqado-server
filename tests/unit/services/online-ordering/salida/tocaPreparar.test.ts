@@ -305,6 +305,15 @@ describe('notaDeSalida', () => {
     expect(notaDeSalida(await espera({}), a('07:55'), null)).toBeNull()
   })
 
+  it('devuelta completa: si ya se había soltado, el aviso como en la parcial; mientras espera no se prepara y no hay nada que revisar', async () => {
+    const e = await espera({}, { conDevolucion: true, devuelta: true })
+    expect([a('08:45'), a('07:55'), null].map(solto => notaDeSalida(e, solto, NOTA))).toEqual([
+      `${EN_PARTE} · Para la salida de las 09:00 · ${NOTA}`,
+      `${EN_PARTE} · ${NOTA}`,
+      NOTA,
+    ])
+  })
+
   it('su reserva ya no existe, o no es de salida: la nota tal cual', async () => {
     const yaNoExiste = (await esperasDeSalida(base([]).db, [fila()])).get('f1')
     for (const e of [yaNoExiste, undefined]) expect([NOTA, null].map(nota => notaDeSalida(e, a('08:45'), nota))).toEqual([NOTA, null])

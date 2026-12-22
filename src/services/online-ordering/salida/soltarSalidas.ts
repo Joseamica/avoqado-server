@@ -18,9 +18,19 @@ export async function soltarSalidas(reloj: Reloj, readCandidates: ReadCandidates
     leer: leerEsperando,
     llave: f => f.createdAt,
     proyectar: filas => esperasDeSalida(prisma, filas),
-    ajustar: async (f, espera) =>
-      (espera!.devuelta || tocaPreparar(espera!, reloj())) &&
-      (await prepararFolioPagado({ venueId: f.venueId, orderId: f.orderId, staffId: null, reloj })).outcome === 'OK',
+    ajustar: async (f, espera) => {
+      if (!espera!.devuelta && !tocaPreparar(espera!, reloj())) return false
+      const { outcome } = await prepararFolioPagado({ venueId: f.venueId, orderId: f.orderId, staffId: null, reloj })
+      // `STALE` es que otro lo soltó antes. Cualquier otro desenlace se repite en cada pasada: que deje rastro.
+      if (outcome !== 'OK' && outcome !== 'STALE') {
+        logger.warn('[OnlineOrdering] no se pudo soltar un pedido de salida que ya tocaba (la siguiente pasada lo vuelve a intentar)', {
+          onlineOrderId: f.id,
+          venueId: f.venueId,
+          outcome,
+        })
+      }
+      return outcome === 'OK'
+    },
   })
   if (soltados > 0) logger.info('[OnlineOrdering] pedidos de salida que dejaron de esperar', { count: soltados })
   return soltados

@@ -26,12 +26,12 @@ function archivos(dir: string): string[] {
 
 /**
  * Detector: líneas (0-based) donde un texto pone `COMPLETED` en el `status` de un pedido en línea, en cualquier forma que lo escriba:
- * `data: { status: … }`, `status:` en su propia línea (prettier), otro orden de llaves, `update:` de un upsert, `status: { set: … }`
- * y `to:` (la tabla de transiciones). El enum `OnlineOrderStatus.COMPLETED` siempre es del pedido; el texto `'COMPLETED'` (que también
+ * `data: { status: … }`, `status:` en su propia línea (prettier), otro orden de llaves, `update:` de un upsert, `status: { set: … }`,
+ * una rama del ternario puesto directo en el objeto y `to:` (la tabla de transiciones). El enum `OnlineOrderStatus.COMPLETED` siempre es del pedido; el texto `'COMPLETED'` (que también
  * usan Order y Payment) sólo cuenta si una escritura de `onlineOrder` está a ±20 líneas. Se ignoran los `return { outcome: … }` de
  * `transitions.service.ts` (devuelven el estado, no lo escriben). SQL crudo: `UPDATE (public.)?"OnlineOrder"` con COMPLETED.
  */
-const ESCRIBE_ENUM = /\b(?:status|to):\s*(?:\{\s*set:\s*)?OnlineOrderStatus\.COMPLETED\b/
+const ESCRIBE_ENUM = /\b(?:status|to):\s*(?:\{\s*set:\s*)?(?:[^,\n{]*\?(?:[^,\n{]*:)?\s*)?OnlineOrderStatus\.COMPLETED\b/
 const ESCRIBE_TEXTO = /\b(?:status|to):\s*(?:\{\s*set:\s*)?(?:'COMPLETED'|"COMPLETED")/
 /**
  * Y el que se le pone a una variable, se llame como se llame, directo o por una rama de su ternario, también partido por prettier (el
@@ -90,6 +90,9 @@ describe('autoprueba del detector (un escritor nuevo SÍ lo hace fallar)', () =>
       'una variable, partida por prettier',
       '  let estado: OnlineOrderStatus =\n    deSalida &&\n    devuelto\n      ? OnlineOrderStatus.COMPLETED\n      : pagado\n',
     ],
+    ['un ternario puesto directo en el objeto', pedido('{ status: devuelto ? OnlineOrderStatus.COMPLETED : pagado }')],
+    ['un ternario directo, por su rama de «no»', pedido('{ status: espera ? pagado : OnlineOrderStatus.COMPLETED }')],
+    ['un ternario directo dentro de `set`', pedido('{ status: { set: devuelto ? OnlineOrderStatus.COMPLETED : pagado } }')],
   ])('%s', (_n, texto) => {
     expect(lineasQueEscribenCompleted(texto).length).toBe(1)
   })
@@ -100,6 +103,7 @@ describe('autoprueba del detector (un escritor nuevo SÍ lo hace fallar)', () =>
   })
   it('no marca una comparación, aunque su resultado se guarde en un `status`', () => {
     expect(lineasQueEscribenCompleted("const status = fila.status === OnlineOrderStatus.COMPLETED ? 'YA' : 'NO'\n")).toEqual([])
+    expect(lineasQueEscribenCompleted("res.json({ status: fila.status === OnlineOrderStatus.COMPLETED ? 'YA' : 'NO' })\n")).toEqual([])
   })
 })
 

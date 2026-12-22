@@ -540,7 +540,11 @@ describe('Shake al salir: «aceptar» espera o suelta (integración, base real)'
       const cuenta = await cuentaDe(orderId)
       jest.mocked(logAction).mockClear()
 
-      expect(await aceptar(orderId, '08:00', yaMismo)).toEqual({ outcome: 'OK', status: 'COMPLETED' })
+      expect(await aceptar(orderId, '08:00', yaMismo)).toEqual({
+        outcome: 'OK',
+        status: 'COMPLETED',
+        refundedAt: a('08:00').toISOString(),
+      })
       const cerrado = await pedidoDe(orderId)
       expect(cerrado).toMatchObject({
         status: 'COMPLETED',
@@ -639,8 +643,11 @@ describe('Shake al salir: «aceptar» espera o suelta (integración, base real)'
     )
 
     it('un abono la reabre y otro cobro la salda antes de su hora: arma «PAID» y no se prepara; espera y sale una vez', async () => {
-      const [deSalida, deHoy] = [await folio(), await normal()]
-      for (const orderId of [deSalida, deHoy]) {
+      const creados: string[] = []
+      for (const crea of [folio, normal]) {
+        // Recién creado y se cancela: con más de 5 s entre una cosa y otra (`HOLGURA_DE_RELOJ_MS`), el de hoy ya no arma su comanda.
+        const orderId = await crea()
+        creados.push(orderId)
         await cancelaOtraCaja(orderId)
         await colaSinRed(orderId, CIEN / 2)
         expect((await cuentaDe(orderId)).paymentStatus).toBe('PARTIAL')
@@ -648,6 +655,7 @@ describe('Shake al salir: «aceptar» espera o suelta (integración, base real)'
         await asentar()
         expect(armarComandasTrasCommit).toHaveBeenCalledWith(m.venueId, orderId, 'PAID')
       }
+      const [deSalida, deHoy] = creados
       expect([await comandas(deSalida), await comandas(deHoy)]).toEqual([0, 1])
 
       expect(await cerrados(deSalida)).toBe(1)
@@ -986,7 +994,7 @@ describe('Shake al salir: «aceptar» espera o suelta (integración, base real)'
         () => suelta(orderId),
         ORDEN,
       )
-      expect(r).toEqual({ outcome: 'OK', status: 'COMPLETED' })
+      expect(r).toEqual({ outcome: 'OK', status: 'COMPLETED', refundedAt: a('08:45').toISOString() })
       await asentar()
       expect(await pedidoDe(orderId)).toMatchObject({ status: 'COMPLETED', refundedAt: a('08:45'), arrivedAt: null })
       expect([await comandas(orderId), avisos(orderId)]).toEqual([0, []])

@@ -65,6 +65,9 @@ const CUENTA_VIVA: Prisma.OrderWhereInput = { status: { notIn: [OrderStatus.CANC
 /** R13 (S9 v5): páginas de `SYNC_BATCH_SIZE` que `syncPaidClosedFolios` lee por pasada, con su cursor por `id`. */
 const PAGINAS_DE_CERRADOS = 10
 
+/** Shake al salir (hz:a5bfc2b4:D1): cuántos pedidos de salida (esperando, o soltados sin papel) lee de una vez la lista de la caja. */
+const TOPE_DE_SALIDAS = 200
+
 /**
  * Decisión 18: el ÚNICO paso de pagado a «Por entregar». Bajo el candado de la orden (`casTransitionInTx`, `kind: 'ACCEPT'`): CAS
  * `PENDING_ACCEPTANCE → ACCEPTED` con su hora estimada y la cuenta `PENDING → CONFIRMED` (nunca reabre una cerrada; así una cuenta
@@ -253,7 +256,7 @@ export async function prepararFolioPagado(i: {
       })
       // Permisos 4e-1 (hz:1c2e2347:D7): sólo si ESTA transacción lo pasó a «Por entregar»; si el PIN no sirve, lanza y no queda nada.
       if (cas.r === 'OK') {
-        const { action, data } = bitacoraDeAceptar(cas, minutes)
+        const { action, data } = bitacoraDeAceptar(cas, minutes, i.yaMismo)
         await pinYBitacoraEnTx(tx, i, action, cas, data)
       }
       return cas
@@ -271,7 +274,15 @@ export async function prepararFolioPagado(i: {
   if (r.releaseChargeId) void releaseCharge(r.releaseChargeId)
   // Con OK la cuenta quedó marcada (en su escritura o aparte): se arma aquí, también cuando la cuenta no se escribió.
   const result = announceAccepted(
-    { venueId: i.venueId, orderId: i.orderId, staffId: i.staffId, minutes, marcarCocina: false, bitacoraEnTx: i.autorizacion?.requerido },
+    {
+      venueId: i.venueId,
+      orderId: i.orderId,
+      staffId: i.staffId,
+      minutes,
+      marcarCocina: false,
+      bitacoraEnTx: i.autorizacion?.requerido,
+      yaMismo: i.yaMismo,
+    },
     r,
   )
   if (marcarCocina && r.onlineStatus === OnlineOrderStatus.ACCEPTED) void armarComandasTrasCommit(i.venueId, i.orderId, 'ROUND')
@@ -792,9 +803,15 @@ export async function listFolios(p: { venueId: string; section?: FolioSection; c
     where: salidasDeLaCajaWhere(p.venueId, now),
     // Con el tope: primero lo soltado sin papel y, de lo que espera, lo de la clase que sale antes.
     orderBy: [{ arrivedAt: { sort: 'asc', nulls: 'last' } }, { acceptDeadlineAt: 'asc' }, { id: 'asc' }],
-    take: 200, // ponytail: tope fijo; con más de 200 a la vez en una sucursal, el resto entra en las siguientes vueltas
+    take: TOPE_DE_SALIDAS, // ponytail: tope fijo; con más a la vez en una sucursal, el resto entra en las siguientes vueltas
     select: { id: true, venueId: true, orderId: true, salidaDeReservaId: true, status: true, order: { select: { orderNumber: true } } },
   })
+  if (salidas.length === TOPE_DE_SALIDAS) {
+    logger.warn('[OnlineOrdering] la lectura de los pedidos de salida llegó a su tope: alguno puede faltar en esta vuelta', {
+      venueId: p.venueId,
+      tope: TOPE_DE_SALIDAS,
+    })
+  }
   const esperas = await esperasDeSalida(prisma, [...salidas, ...toDeliver.map(filaDeSalida(p.venueId))])
   const esperando = salidas.filter(s => s.status === OnlineOrderStatus.AWAITING_ARRIVAL)
   const soltadas = salidas.filter(s => s.status !== OnlineOrderStatus.AWAITING_ARRIVAL && !esperas.get(s.id)?.devuelta)

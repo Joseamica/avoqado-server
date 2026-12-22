@@ -39,12 +39,14 @@ export interface EsperaDeSalida {
 /**
  * La nota que leen el papel, la caja y la pantalla de cocina: lo que hay que revisar, para qué salida es y lo que pidió ella. La hora va
  * sólo si salió a su hora: la barra lo recibe unos minutos antes y, sin ella, la llama y nadie contesta; el que salió antes («Preparar ya»)
- * es de quien ya está ahí. Se arma al leer y no se guarda. Lo que no es de salida se queda con su nota tal cual.
+ * es de quien ya está ahí. Devuelta completa cuando ya se había soltado, lo dice igual que la parcial: la barra puede tenerlo en la mano. Se
+ * arma al leer y no se guarda. Lo que no es de salida se queda con su nota tal cual.
  */
 export function notaDeSalida(e: EsperaDeSalida | undefined, arrivedAt: Date | null, nota: string | null): string | null {
   if (!e) return nota
   const aSuHora = e.hora && e.sale && arrivedAt && arrivedAt >= e.sale
-  return [textoParaLaBarra(e.avisos), aSuHora && `Para la salida de las ${e.hora}`, nota].filter(Boolean).join(' · ') || null
+  const avisos: AvisoDeSalida[] = e.devuelta && arrivedAt ? ['CON_DEVOLUCION'] : e.avisos
+  return [textoParaLaBarra(avisos), aSuHora && `Para la salida de las ${e.hora}`, nota].filter(Boolean).join(' · ') || null
 }
 
 /** ¿Ya toca el que se pagó antes y espera? */

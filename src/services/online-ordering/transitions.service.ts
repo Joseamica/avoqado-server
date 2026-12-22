@@ -45,7 +45,16 @@ export type TransitionResult =
   /** `unchanged`: ya estaba en ese estado y no se escribió nada (A12: entregar lo ya entregado). */
   /** `aplicadoAqui` (permisos 4d-2): el reenvío del MISMO PIN tras una respuesta perdida; ese PIN ya lo había hecho. */
   /** `sale` (hz:a5bfc2b4:D1): ya pagado, espera a esa hora para prepararse; por eso no trae `estimatedReadyAt`. */
-  | { outcome: 'OK'; status: OnlineOrderStatus; estimatedReadyAt?: string | null; sale?: string; unchanged?: true; aplicadoAqui?: true }
+  /** `refundedAt` (hz:a5bfc2b4:D1): se lo devolvieron completo antes de prepararlo; su `COMPLETED` es «Devuelto», no «Entregado». */
+  | {
+      outcome: 'OK'
+      status: OnlineOrderStatus
+      estimatedReadyAt?: string | null
+      sale?: string
+      refundedAt?: string
+      unchanged?: true
+      aplicadoAqui?: true
+    }
   /** D661 (Task 4): al entregar, las marcas ISO del estado real (opcionales: una app vieja sólo lee `status`). */
   | ({ outcome: 'STALE'; status: OnlineOrderStatus | null } & MarcasDeCierre<string>)
   | { outcome: 'NOT_FOUND' }
@@ -450,13 +459,21 @@ async function casTransition(a: CasArgs, afterCas?: AfterCasInTx, alConfirmar?: 
  */
 const haciaAfuera = (s: OnlineOrderStatus): OnlineOrderStatus => (s === OnlineOrderStatus.AWAITING_ARRIVAL ? OnlineOrderStatus.ACCEPTED : s)
 
-/** Lo que anota una aceptación: la que queda esperando dice a qué hora sale, y la que encontró la venta devuelta, desde dónde se cerró. */
-export const bitacoraDeAceptar = (r: Extract<CasResult, { r: 'OK' }>, minutes: number) =>
+/**
+ * Lo que anota una aceptación: la que queda esperando dice a qué hora sale; «Preparar ya», que alguien no esperó esa hora; y la que encontró
+ * la venta devuelta, desde dónde se cerró.
+ */
+export const bitacoraDeAceptar = (r: Extract<CasResult, { r: 'OK' }>, minutes: number, yaMismo?: true) =>
   r.devueltoDesde
     ? { action: 'ONLINE_ORDER_CLOSED_AS_REFUNDED', data: { orderNumber: r.orderNumber, desde: r.devueltoDesde } }
     : {
         action: 'ONLINE_ORDER_ACCEPTED',
-        data: { orderNumber: r.orderNumber, estimatedMinutes: minutes, ...(r.sale ? { sale: r.sale.toISOString() } : {}) },
+        data: {
+          orderNumber: r.orderNumber,
+          estimatedMinutes: minutes,
+          ...(r.sale ? { sale: r.sale.toISOString() } : {}),
+          ...(yaMismo ? { yaMismo } : {}),
+        },
       }
 
 export function settled(r: Exclude<CasResult, { r: 'OK' }>): TransitionResult {
@@ -619,6 +636,8 @@ export function announceAccepted(
     marcarCocina: boolean
     /** Permisos 4e-1 (hz:1c2e2347:D7): con el PIN de un gerente la bitácora ya se escribió en la transacción (con quién autorizó). */
     bitacoraEnTx?: boolean
+    /** Shake al salir (hz:a5bfc2b4:D1): fue «Preparar ya». */
+    yaMismo?: true
   },
   r: Extract<CasResult, { r: 'OK' }>,
 ): TransitionResult {
@@ -643,10 +662,10 @@ export function announceAccepted(
       venueId: i.venueId,
       entity: 'OnlineOrder',
       entityId: r.onlineOrderId,
-      ...bitacoraDeAceptar(r, i.minutes),
+      ...bitacoraDeAceptar(r, i.minutes, i.yaMismo),
     })
   if (r.sale) return { outcome: 'OK', status: haciaAfuera(estado), sale: r.sale.toISOString() }
-  if (r.devueltoDesde) return { outcome: 'OK', status: estado }
+  if (r.devueltoDesde) return { outcome: 'OK', status: estado, refundedAt: r.now.toISOString() }
   return {
     outcome: 'OK',
     status: estado,

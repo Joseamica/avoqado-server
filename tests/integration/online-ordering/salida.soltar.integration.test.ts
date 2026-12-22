@@ -315,6 +315,19 @@ describe('Shake al salir: quién suelta lo que espera (integración, base real)'
       expect(await enLaBarra(orderId)).toEqual(['COMPLETED', 0, []])
     })
 
+    it('uno que ya toca y «aceptar» no puede soltar (su cuenta dejó de decir pagada): sigue esperando, con su aviso, y el otro sale', async () => {
+      const [atorado, sano] = [await esperando(), await esperando()]
+      await prisma.order.update({ where: { id: atorado.orderId }, data: { paymentStatus: 'PARTIAL' } })
+      const avisosDelRegistro = jest.spyOn(logger, 'warn')
+      expect(await pasada('08:44')).toEqual([])
+      expect(avisosDelRegistro).not.toHaveBeenCalled()
+      expect(await pasada('08:45')).toEqual([sano.orderId])
+      const { id: onlineOrderId } = await pedidoDe(atorado.orderId)
+      expect(avisosDelRegistro.mock.calls).toEqual([
+        [expect.stringContaining('no se pudo soltar'), { onlineOrderId, venueId: m.venueId, outcome: 'PAYMENT_REQUIRED' }],
+      ])
+    })
+
     it('150 esperando y sólo la última toca: sale en esa pasada y las demás no abren transacción; se leen todas, una vez', async () => {
       await deLaTarde(149)
       const { orderId } = await esperando()
@@ -487,10 +500,14 @@ describe('Shake al salir: quién suelta lo que espera (integración, base real)'
       ['la TPV', '/tpv'],
       ['el POS', '/pos'],
     ])('en %s', (_caja, base) => {
-      const preparaYa = async (orderId: string, o: { staffId?: string; venueId?: string; autorizacion?: string } = {}) => {
+      const toca = async (
+        accion: 'preparar-ya' | 'accept',
+        orderId: string,
+        o: { staffId?: string; venueId?: string; autorizacion?: string } = {},
+      ) => {
         const venueId = o.venueId ?? m.venueId
         const r = await request(cajas)
-          .post(`${base}/venues/${venueId}/online-orders/${orderId}/preparar-ya`)
+          .post(`${base}/venues/${venueId}/online-orders/${orderId}/${accion}`)
           .set('x-test-staff', o.staffId ?? m.staffId!)
           .set('x-test-venue', venueId)
           .send(o.autorizacion ? { autorizacion: o.autorizacion } : {})
@@ -498,6 +515,8 @@ describe('Shake al salir: quién suelta lo que espera (integración, base real)'
         expect(r.text).not.toContain('AWAITING_ARRIVAL')
         return [r.status, r.body]
       }
+      const preparaYa = (orderId: string, o: { staffId?: string; venueId?: string; autorizacion?: string } = {}) =>
+        toca('preparar-ya', orderId, o)
       const SALE_YA = [200, { success: true, data: { status: 'ACCEPTED', estimatedReadyAt: expect.any(String) } }]
       const NO_EXISTE = [404, expect.objectContaining({ code: 'ORDER_NOT_FOUND' })]
 
@@ -507,9 +526,40 @@ describe('Shake al salir: quién suelta lo que espera (integración, base real)'
         expect(await pedidoDe(orderId)).toMatchObject({ arrivedAt: expect.any(Date), acceptedAt: expect.any(Date) })
         expect(await enLaBarra(orderId)).toEqual(SALIO)
         expect(logAction).toHaveBeenLastCalledWith(
-          expect.objectContaining({ action: 'ONLINE_ORDER_ACCEPTED', entityId: (await pedidoDe(orderId)).id, staffId: m.staffId }),
+          expect.objectContaining({
+            action: 'ONLINE_ORDER_ACCEPTED',
+            entityId: (await pedidoDe(orderId)).id,
+            staffId: m.staffId,
+            data: expect.objectContaining({ yaMismo: true }),
+          }),
         )
       })
+
+      it('«Aceptar» y la pasada también la sueltan, y su bitácora no dice que fue «Preparar ya»', async () => {
+        const [deLaCaja, deLaPasada] = [await pagado(), await esperando()]
+        expect(await toca('accept', deLaCaja.orderId)).toEqual([
+          200,
+          { success: true, data: { status: 'ACCEPTED', sale: a('08:45').toISOString() } },
+        ])
+        expect(await pasada('08:45')).toEqual(expect.arrayContaining([deLaCaja.orderId, deLaPasada.orderId]))
+        const aceptadas = jest.mocked(logAction).mock.calls.filter(([x]) => x.action === 'ONLINE_ORDER_ACCEPTED')
+        expect(aceptadas.length).toBeGreaterThanOrEqual(3)
+        expect(JSON.stringify(aceptadas)).not.toContain('yaMismo')
+      })
+
+      it.each(['preparar-ya', 'accept'] as const)(
+        'se la devolvieron completa y tocan «%s»: contesta que está devuelta, no «Entregado» a secas; sin comanda ni aviso',
+        async accion => {
+          for (const { orderId } of [await esperando(), await pagado()]) {
+            const { id: paymentId } = await prisma.payment.findFirstOrThrow({ where: { orderId }, select: { id: true } })
+            await issueRefund({ venueId: m.venueId, paymentId, amount: CIEN, reason: 'RETURNED_GOODS', staffId: m.staffId! })
+            const respuesta = await toca(accion, orderId)
+            const { refundedAt } = await pedidoDe(orderId)
+            expect(respuesta).toEqual([200, { success: true, data: { status: 'COMPLETED', refundedAt: refundedAt!.toISOString() } }])
+            expect(await enLaBarra(orderId)).toEqual(['COMPLETED', 0, []])
+          }
+        },
+      )
 
       it('recién pagado, antes de que ninguna pasada lo viera: sale ya, sin esperar', async () => {
         const { orderId } = await pagado()
@@ -569,7 +619,11 @@ describe('Shake al salir: quién suelta lo que espera (integración, base real)'
         expect(await preparaYa(orderId, { staffId: soloCobra.id, autorizacion })).toEqual(SALE_YA)
         expect(await gastadoEn(autorizacion)).toBe(`pedido-en-linea:preparar:${orderId}`)
         const quien = [
-          { action: 'ONLINE_ORDER_ACCEPTED', staffId: soloCobra.id, data: expect.objectContaining({ autorizadoPor: gerenteSV }) },
+          {
+            action: 'ONLINE_ORDER_ACCEPTED',
+            staffId: soloCobra.id,
+            data: expect.objectContaining({ autorizadoPor: gerenteSV, yaMismo: true }),
+          },
         ]
         expect(await conPin(orderId)).toEqual(quien)
 
