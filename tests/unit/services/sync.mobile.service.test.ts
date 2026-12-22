@@ -70,6 +70,7 @@ jest.mock('@/services/tpv/order.tpv.service', () => ({
 jest.mock('@/services/mobile/order.mobile.service', () => ({
   payCashOrder: jest.fn(),
   applyOrderDiscount: jest.fn(),
+  descuentoYaRebaja: jest.fn(),
   updateOrderDetails: jest.fn(),
   cancelOrder: jest.fn(),
   splitOrderItems: jest.fn(),

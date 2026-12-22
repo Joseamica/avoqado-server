@@ -4530,7 +4530,7 @@ export type OpcionesDelDescuentoDeMesa = {
  * y una fila puede ganar o perder su `discountId` sin el candado de la cuenta. Sin tope de filas a propósito (Codex r6 #1). Se llama
  * bajo el candado de la cuenta, dentro de la transacción del descuento.
  */
-async function descuentoYaRebaja(tx: Prisma.TransactionClient, orderId: string, discountId: string): Promise<boolean> {
+export async function descuentoYaRebaja(tx: Prisma.TransactionClient, orderId: string, discountId: string): Promise<boolean> {
   const [fila] = await tx.$queryRaw<{ rebaja: boolean }[]>`
     SELECT EXISTS (
       SELECT 1 FROM "OrderDiscount"
@@ -4595,23 +4595,17 @@ export async function applyOrderDiscountInTransaction(
   // D13-B (Codex de publicación r8 #1, r10 #1, r11 #2): en la COLA, si la cuenta ya está cancelada, la constancia de la cortesía sin
   // tope que ya regaló esta cuenta contesta «ya está» (el POST entró y se perdió la respuesta), no un rechazo. Se pregunta DESPUÉS de
   // esperar el candado: lo que el POST en línea confirmó mientras tanto ya se ve.
-  // 🔴 Codex r4 #3 (D23): con la lista de lo que veía la caja no manda la constancia (pudo ser de otro toque), sino si eso se sigue
-  // debiendo: al juntar cuentas, los productos siguen vivos en la otra.
-  const siYaEstaEnLaColaTrasCancelar = async () => {
-    if (!opciones.enLaCola || typeof discountId !== 'string') return
-    const cobertura = await coberturaDeLaCortesiaEnTx(tx, { venueId, orderId, discountId, vistos: opciones.baseDeLaCola })
-    const aviso = avisoDeLaCobertura(cobertura)
-    if (aviso) throw new BadRequestError(aviso)
-    if (cobertura ? cobertura === 'YA_ESTA' : await cortesiaYaDadaEnTx(tx, venueId, orderId, discountId))
-      throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
-  }
+  // D23: con la lista de lo que veía la caja, este «ya está» (como cualquier «no») lo revisa la cola antes de creerlo.
+  const yaDadaEnLaCola = async () =>
+    opciones.enLaCola && typeof discountId === 'string' && (await cortesiaYaDadaEnTx(tx, venueId, orderId, discountId))
   // 🔴 Candado de la orden (Plan3b) ANTES de leer: estado, subtotal, descuentos ya aplicados y la regla del catálogo
   // se leen bajo él, y la fila del descuento y los totales se escriben en la MISMA transacción.
   let existe: boolean
   try {
     existe = await bloquearCuentaParaEditar(tx, { venueId, orderId })
   } catch (error) {
-    if ((error as { code?: string })?.code === 'ORDER_CANCELLED_NO_EDIT') await siYaEstaEnLaColaTrasCancelar()
+    if ((error as { code?: string })?.code === 'ORDER_CANCELLED_NO_EDIT' && (await yaDadaEnLaCola()))
+      throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
     throw error
   }
   if (!existe) throw new NotFoundError('Order not found')
@@ -4689,14 +4683,12 @@ export async function applyOrderDiscountInTransaction(
     // decide aquí, bajo el mismo candado y en esta transacción, sin consulta aparte. En línea y para lo que no está, como siempre.
     // D13-B (Codex de publicación r8 #1): también la cortesía sin tope que ya regaló esta cuenta (su constancia), ANTES de la lectura
     // con tope de 200 ms (que deja ese tope en el resto de la transacción).
-    // D23: con la lista de lo que veía la caja, una cortesía es «ya está» sólo si no le falta nada de eso.
-    if (opciones.enLaCola && typeof discountId === 'string') {
-      const cobertura = await coberturaDeLaCortesiaEnTx(tx, { venueId, orderId, discountId, vistos: opciones.baseDeLaCola })
-      const yaEsta = cobertura
-        ? cobertura === 'YA_ESTA'
-        : (await cortesiaYaDadaEnTx(tx, venueId, orderId, discountId)) || (await yaRebajaSinDetenerLaCola(tx, orderId, discountId))
-      if (yaEsta) throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
-    }
+    if (
+      opciones.enLaCola &&
+      typeof discountId === 'string' &&
+      ((await cortesiaYaDadaEnTx(tx, venueId, orderId, discountId)) || (await yaRebajaSinDetenerLaCola(tx, orderId, discountId)))
+    )
+      throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
     // D1 «como Square»: con un abono el texto dice qué hacer (antes de cobrar, o devolver el pago); pagada completa, como siempre.
     if (order.paymentStatus === 'PAID') throw new BadRequestError('No se puede descontar una orden ya pagada')
     if (conAbono) throw new BadRequestError(textoDeCuentaConAbono(conAbono, CUENTA_CON_ABONO_SIN_DESCUENTOS), CUENTA_CON_ABONO)

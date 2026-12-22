@@ -1101,6 +1101,10 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
         expect(await cola(o.id, toque, topadaId, o.items)).toMatchObject({ status: 'ACKED' })
         expect(await cola(o.id, randomUUID(), compId, o.items)).toMatchObject({ status: 'REJECTED', errorCode: 'TABLE_OWNED_BY_OTHER' })
         expect(await snapshot(o.id)).toEqual(antes)
+        // Ni aunque ya no se deba nada: quién puede tocar la mesa se dice siempre (founder, 7-dic).
+        await prisma.orderItem.updateMany({ where: { orderId: o.id }, data: { isCortesia: true, total: 0 } })
+        await prisma.$transaction(tx => recalculateOrderTotals(o.id, 0, 0, tx))
+        expect(await cola(o.id, randomUUID(), compId, o.items)).toMatchObject({ status: 'REJECTED', errorCode: 'TABLE_OWNED_BY_OTHER' })
       } finally {
         jest.mocked(tableOwnership.staffCanManageAllTables).mockRestore()
         await prisma.order.update({ where: { id: o.id }, data: { tableId: null, servedById: null } })
@@ -1291,6 +1295,170 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
       expect((await snapshot(created.id)).total).toBe(0)
       expect(await cola(o.id, randomUUID(), topadaId, o.items)).toMatchObject({ status: 'ACKED' })
       expect(await snapshot(o.id)).toMatchObject({ discount: 40, total: 60 })
+    })
+
+    // Codex r5: un «no» (de ahora o guardado por el POST) no decide solo; se mira si algo de lo que veía la caja se sigue debiendo.
+    const conDescuento = async (data: Prisma.DiscountUncheckedCreateInput, run: (id: string) => Promise<void>) => {
+      const { id } = await prisma.discount.create({ data })
+      try {
+        await run(id)
+      } finally {
+        await prisma.orderDiscount.deleteMany({ where: { discountId: id } })
+        await prisma.discount.deleteMany({ where: { id } })
+      }
+    }
+    const cobrar = (orderId: string, pesos: number) =>
+      payCashOrder(venueId, orderId, { amount: pesos * 100, tip: 0, staffId, idempotencyKey: randomUUID(), isOfflineReplay: true })
+    const todoGratis = { venueId: '', name: 'Todo gratis', type: 'PERCENTAGE' as const, value: 100, scope: 'ORDER' as const }
+
+    it('🔴 Codex r5 #1: un 100 % cubría lo que veía, se perdió el acuse y el GERENTE quitó el 100 % ⇒ a la vista, no «ya está»', async () => {
+      await conDescuento({ ...todoGratis, venueId }, async cien => {
+        const o = await newOrder('promotion') // el combo ($90) no entra en el 100 %: la cuenta sí debe algo
+        await applyOrderDiscount(venueId, o.id, cien, staffId)
+        expect((await snapshot(o.id)).total).toBe(90)
+        const toque = randomUUID()
+        expect(await cola(o.id, toque, topadaId, o.items)).toMatchObject({ status: 'ACKED' }) // nada que rebajar: hecho
+        await prisma.posSyncIntent.deleteMany({ where: { venueId, idempotencyKey: toque } }) // se perdió el acuse; queda el recibo
+        expect(await cola(o.id, toque, topadaId, o.items)).toMatchObject({ status: 'ACKED' })
+        await prisma.posSyncIntent.deleteMany({ where: { venueId, idempotencyKey: toque } })
+        await removeOrderDiscount(venueId, o.id, (await fila(o.id, cien)).id, staffId)
+        const antes = await snapshot(o.id)
+        expect(antes.total).toBe(240)
+        expect(await cola(o.id, toque, topadaId, o.items)).toMatchObject({ status: 'REJECTED', message: CORTESIA_NO_CUBRE_LO_VISTO })
+        expect(await snapshot(o.id)).toEqual(antes)
+      })
+    })
+
+    it.each([
+      ['sin tope', () => compId, 0],
+      ['con tope', () => topadaId, 200],
+    ])(
+      '🔴 Codex r5 #2: %s, un combo enviado sin red en la misma ráfaga se regala con la llave de cada pieza (`…:g:<grupo>`), como la manda la tablet',
+      async (_, cual, tope) => {
+        if (tope) await prisma.discount.update({ where: { id: topadaId }, data: { maxDiscountAmount: tope } })
+        try {
+          const o = await newOrder()
+          await prisma.orderItem.updateMany({ where: { orderId: o.id }, data: { isCortesia: true, total: 0 } }) // otra caja ya regaló lo demás
+          await prisma.$transaction(tx => recalculateOrderTotals(o.id, 0, 0, tx))
+          const envio = randomUUID()
+          const [ronda1, cortesia] = await processIntents({
+            venueId,
+            staffId,
+            deviceId: aparato,
+            authorizeIntent: () => true,
+            intents: [
+              {
+                id: envio,
+                type: 'ADD_ITEMS',
+                payload: {
+                  orderId: o.id,
+                  items: [{ quantity: 1, promotionRef: { promotionId, promotionInstanceId: randomUUID(), selections } }],
+                },
+              },
+              {
+                id: randomUUID(),
+                type: 'APPLY_DISCOUNT',
+                payload: {
+                  orderId: o.id,
+                  discountId: cual(),
+                  baseItemIds: [...o.items, ...selections.map(s => `sync:${envio}:0:g:${s.groupId}`)],
+                },
+              },
+            ],
+          })
+          expect([ronda1, cortesia]).toMatchObject([{ status: 'ACKED' }, { status: 'ACKED' }])
+          expect((await snapshot(o.id)).total).toBe(0)
+        } finally {
+          await prisma.discount.update({ where: { id: topadaId }, data: { maxDiscountAmount: 40 } })
+        }
+      },
+    )
+
+    it.each([
+      ['la cortesía con tope', () => topadaId],
+      ['un 10 %', () => discountId],
+    ])(
+      '🔴 Codex r5 #3: otra caja ya puso %s y cobró un abono; el POST contestó «ya tiene un pago» y se perdió ⇒ «ya está», no «devuelve el pago»; igual pagada',
+      async (_, cual) => {
+        const o = await newOrder()
+        await applyOrderDiscount(venueId, o.id, cual(), staffId, true)
+        await cobrar(o.id, 20)
+        const conAbono = await post(o.id, cual(), randomUUID(), 'REJECTED')
+        const usosAntes = await usos(cual())
+        const antes = await snapshot(o.id)
+        expect(antes.paymentStatus).toBe('PARTIAL')
+        expect(await cola(o.id, conAbono, cual(), o.items)).toMatchObject({ status: 'ACKED' })
+        expect(await cola(o.id, randomUUID(), cual(), o.items)).toMatchObject({ status: 'ACKED' })
+        expect(await snapshot(o.id)).toEqual(antes)
+        await cobrar(o.id, antes.remaining)
+        const pagada = await post(o.id, cual(), randomUUID(), 'REJECTED')
+        expect((await snapshot(o.id)).paymentStatus).toBe('PAID')
+        expect(await cola(o.id, pagada, cual(), o.items)).toMatchObject({ status: 'ACKED' })
+        expect(await usos(cual())).toBe(usosAntes)
+      },
+    )
+
+    it('🔴 Codex r5 #3, al revés: con el abono y algo de lo que veía todavía por cobrar, el «no» guardado sigue a la vista con su texto', async () => {
+      const o = await newOrder()
+      await cobrar(o.id, 20)
+      const toque = await post(o.id, topadaId, randomUUID(), 'REJECTED')
+      const antes = await snapshot(o.id)
+      expect(await cola(o.id, toque, topadaId, o.items)).toMatchObject({ status: 'REJECTED', errorCode: 'CUENTA_CON_ABONO' })
+      expect(await snapshot(o.id)).toEqual(antes)
+    })
+
+    it('🔴 Codex r5 #4: dos meseros dan la misma; al anular la ronda, un fijo de $100 deja la primera en $0 ⇒ la segunda es «ya está»; si quitan el fijo, vuelve', async () => {
+      await conDescuento({ venueId, name: 'Cien pesos', type: 'FIXED_AMOUNT', value: 100, scope: 'ORDER' }, async cien => {
+        const o = await newOrder() // Plato $100, Bebida $50
+        await applyOrderDiscount(venueId, o.id, cien, staffId)
+        expect(await cola(o.id, randomUUID(), topadaId, [o.items[0]])).toMatchObject({ status: 'ACKED' })
+        await prisma.orderItem.delete({ where: { id: o.items[1] } })
+        await prisma.$transaction(tx => recalculateOrderTotals(o.id, 0, 0, tx))
+        const antes = await snapshot(o.id)
+        expect(antes.total).toBe(0)
+        const usosAntes = await usos(topadaId)
+        expect(await cola(o.id, randomUUID(), topadaId, [o.items[0]])).toMatchObject({ status: 'ACKED' })
+        expect(await snapshot(o.id)).toEqual(antes)
+        expect(await usos(topadaId)).toBe(usosAntes)
+        await removeOrderDiscount(venueId, o.id, (await fila(o.id, cien)).id, staffId)
+        expect((await snapshot(o.id)).discount).toBeGreaterThan(0)
+      })
+    })
+
+    it.each([
+      ['y la cuenta quedó en $0', 'plain', 0],
+      ['y la cuenta ya tiene un abono', 'promotion', 20],
+    ] as const)(
+      '🔴 otro descuento ya cubría lo que veía (%s): una cortesía con tope no sale «por revisar»; no se debe nada, sin fila ni uso',
+      async (_, kind, abono) => {
+        await conDescuento({ ...todoGratis, venueId }, async cien => {
+          const o = await newOrder(kind)
+          await applyOrderDiscount(venueId, o.id, cien, staffId)
+          if (abono) await cobrar(o.id, abono)
+          const antes = await snapshot(o.id)
+          const usosAntes = await usos(topadaId)
+          expect(await cola(o.id, randomUUID(), topadaId, o.items)).toMatchObject({ status: 'ACKED' })
+          expect(await snapshot(o.id)).toEqual(antes)
+          expect(await usos(topadaId)).toBe(usosAntes)
+        })
+      },
+    )
+
+    it('🔴 sin permiso para dar cortesías se dice siempre, también si otro descuento ya dejó todo en $0', async () => {
+      await conDescuento({ ...todoGratis, venueId }, async cien => {
+        const o = await newOrder()
+        await applyOrderDiscount(venueId, o.id, cien, staffId)
+        const antes = await snapshot(o.id)
+        const [ack] = await processIntents({
+          venueId,
+          staffId,
+          deviceId: aparato,
+          authorizeIntent: () => false,
+          intents: [{ id: randomUUID(), type: 'APPLY_DISCOUNT', payload: { orderId: o.id, discountId: compId, baseItemIds: o.items } }],
+        })
+        expect(ack).toMatchObject({ status: 'REJECTED', errorCode: 'PERMISSION_DENIED' })
+        expect(await snapshot(o.id)).toEqual(antes)
+      })
     })
 
     it('un descuento borrado del catálogo ⇒ REJECTED visible (nunca RETRY, que frenaría la cola)', async () => {

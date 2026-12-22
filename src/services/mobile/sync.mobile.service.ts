@@ -2633,14 +2633,22 @@ async function applyOrderMutation(
         const noAplicado = ackDelReciboNoAplicado(intent, reply)
         if (!noAplicado) break
         const codigo = noAplicado.errorCode ?? ''
-        if (!DESCUENTO_QUE_YA_ESTA.has(codigo) && codigo !== CUENTA_YA_DE_CORTESIA) return noAplicado
-        // 🔴 Codex r4 #1: ese «ya está» pudo decirlo el POST, que no traía lo que veía la caja (otra la dio antes por menos). Antes de dar
-        // el toque por hecho se mira si algo de eso se sigue debiendo; entonces sale a la vista, nunca un «ya está» que lo cobre.
+        // Quién puede darla se dice siempre, se deba algo o no: la mesa de otro mesero (founder, 7-dic: se queda rechazada) y el permiso.
+        if (noAplicado.status === 'RETRY' || codigo === 'TABLE_OWNED_BY_OTHER' || codigo === 'PERMISSION_DENIED') return noAplicado
+        // 🔴 Este toque NO se aplicó: ahora, o lo contestó su POST (que no trae lo que veía la caja) y se perdió la respuesta. El motivo no
+        // basta para saber si quedó algo pendiente (Codex r4 #1, r5 #1 y #3): se mira UNA cosa, si algo de lo que veía se sigue debiendo.
+        const dijoYaEsta = DESCUENTO_QUE_YA_ESTA.has(codigo) || codigo === CUENTA_YA_DE_CORTESIA
         const cobertura = await coberturaDeLaCortesiaEnTx(prisma, { venueId, orderId, discountId, vistos: base })
-        const aviso =
-          avisoDeLaCobertura(cobertura) ?? (cobertura === 'FALTA' && codigo === DESCUENTO_YA_APLICADO ? CORTESIA_NO_CUBRE_LO_VISTO : null)
-        if (aviso) return { id: intent.id, status: 'REJECTED', errorCode: 'BUSINESS_RULE', message: aviso }
-        break
+        // No se debe nada ⇒ hecho, diga lo que diga el «no» (p. ej. otra caja la dio y luego cobró un abono).
+        if (cobertura === 'YA_ESTA' || cobertura === 'NADA_SE_DEBE') break
+        // Un % o un fijo no se mide por renglones: basta con que ya rebaje la cuenta, como sin lista.
+        if (!cobertura && (dijoYaEsta || (await orderMobileService.descuentoYaRebaja(prisma, orderId, discountId)))) break
+        if (dijoYaEsta && cobertura === 'YA_NO_ESTAN') break
+        // «Ya está» o «cuenta cancelada» no le dicen al mesero qué falta; los demás (un abono, la compra mínima…), sí.
+        const aviso = cobertura === 'FALTA' ? CORTESIA_NO_CUBRE_LO_VISTO : avisoDeLaCobertura(cobertura)
+        if (aviso && (dijoYaEsta || codigo === 'ORDER_CANCELLED_NO_EDIT'))
+          return { id: intent.id, status: 'REJECTED', errorCode: 'BUSINESS_RULE', message: aviso }
+        return noAplicado
       }
       try {
         await orderMobileService.applyOrderDiscount(
@@ -2947,8 +2955,10 @@ export const TOPE_BASE_DE_LA_COLA = 500
 
 /**
  * hz:a3cf9914:D15: `baseItemIds` del intent `APPLY_DISCOUNT` = los renglones que la caja veía al aplicar la cortesía sin red, cada uno
- * con su id del SERVIDOR o el `externalId` (`sync:<intentId>:<idx>`) de lo enviado sin red. Ausente o null ⇒ sin lista (como hoy). Presente
- * pero mal formado (no lista, un renglón vacío o que no es texto, más del tope) ⇒ `'INVALIDO'`. `[]` vale: la caja no veía nada.
+ * con su id del SERVIDOR o, si lo envió sin red, con su llave EXACTA de renglón: `sync:<ronda>:<n>`, y la de cada pieza de un combo,
+ * `sync:<ronda>:<n>:g:<grupo>` (la que ya estampa la tablet; `sync:<ronda>:<n>` a secas no nombra sus piezas: Codex r5 #2). Ausente o
+ * null ⇒ sin lista (como hoy). Presente pero mal formado (no lista, un renglón vacío o que no es texto, más del tope) ⇒ `'INVALIDO'`.
+ * `[]` vale: la caja no veía nada.
  */
 export function baseDeLaCola(raw: unknown): string[] | null | 'INVALIDO' {
   if (raw === undefined || raw === null) return null

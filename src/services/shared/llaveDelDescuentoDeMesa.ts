@@ -204,20 +204,21 @@ export async function anotarCortesiaEnTx(
 }
 
 /**
- * hz:a3cf9914:D23 · un toque de cortesía (con o sin tope) que trae los renglones que veía su caja: ¿le falta algo por regalar? Con la
- * lista, ésta es la ÚNICA pieza que dice «ya está» (Codex r4 #1, #3 y #4: la constancia, un rechazo guardado o el tope gastado lo decían
- * sin mirar si se seguía debiendo). Un reenvío cuyo toque SÍ entró no llega aquí: lo contesta su recibo.
+ * hz:a3cf9914:D23 · un toque de cortesía (con o sin tope) que trae los renglones que veía su caja: ¿algo de eso se sigue debiendo? Con la
+ * lista, ésta es la ÚNICA pieza que dice «ya está» (Codex r4 #1, #3 y #4, r5 #1, #3 y #4: la constancia, un rechazo guardado o el tope
+ * gastado lo decían sin mirarlo). Un reenvío cuyo toque SÍ entró no llega aquí: lo contesta su recibo.
  *  - `null`: no aplica (sin lista, o el descuento de hoy no es una cortesía): decide lo de siempre.
- *  - `YA_ESTA`: nada de lo que veía se sigue debiendo, o la rebaja de ese descuento ya llegó a su tope.
- *  - `FALTA`: queda algo y ese descuento no tiene rebaja en la cuenta (o lo que veía ya no está): sigue el camino de siempre.
- *  - `FALTA_CON_REBAJA`: queda algo y ya hay una rebaja de ese descuento (va una por cuenta) que no lo cubre.
- *  - `EN_OTRA_CUENTA`: algo de lo que veía se debe en otra cuenta (la separaron o la juntaron). Un paquete nunca es cortesía
- *    (hz:433063d4:D18).
+ *  - `YA_ESTA`: no se debe nada y esta cortesía ya está puesta (o todo es cortesía), o su rebaja ya llegó a su tope.
+ *  - `NADA_SE_DEBE`: no se debe nada, pero por otro descuento. Sin tope, la cortesía todavía marca los platillos.
+ *  - `YA_NO_ESTAN`: ninguno de esos renglones sigue en una cuenta viva.
+ *  - `FALTA`: se debe algo y ese descuento no tiene rebaja en la cuenta: se da.
+ *  - `FALTA_CON_REBAJA`: se debe algo y ya hay una rebaja de ese descuento (va una por cuenta) que no lo cubre.
+ *  - `EN_OTRA_CUENTA`: se debe algo en otra cuenta (la separaron o la juntaron). Un paquete nunca es cortesía (hz:433063d4:D18).
  */
 export async function coberturaDeLaCortesiaEnTx(
   tx: Prisma.TransactionClient,
   p: { venueId: string; orderId: string; discountId: string; vistos?: string[] },
-): Promise<null | 'YA_ESTA' | 'FALTA' | 'FALTA_CON_REBAJA' | 'EN_OTRA_CUENTA'> {
+): Promise<null | 'YA_ESTA' | 'NADA_SE_DEBE' | 'YA_NO_ESTAN' | 'FALTA' | 'FALTA_CON_REBAJA' | 'EN_OTRA_CUENTA'> {
   const { venueId, orderId, discountId, vistos } = p
   if (!vistos) return null
   const hoy = await tx.discount.findFirst({ where: { id: discountId, venueId }, select: { type: true, maxDiscountAmount: true } })
@@ -232,8 +233,9 @@ export async function coberturaDeLaCortesiaEnTx(
     select: { id: true, orderId: true, total: true, discountAmount: true, orderPromotionId: true, isCortesia: true },
     take: 2_000, // la lista trae ≤ 500 y un `externalId` es único por cuenta
   })
+  if (renglones.length === 0) return 'YA_NO_ESTAN'
   const seDeben = renglones.filter(r => aportacionCents(r) > 0)
-  if (seDeben.length === 0) return renglones.some(r => r.isCortesia) ? 'YA_ESTA' : 'FALTA'
+  if (seDeben.length === 0) return renglones.some(r => r.isCortesia) ? 'YA_ESTA' : 'NADA_SE_DEBE'
 
   // Lo que cada fila le rebaja a cada renglón, en su cuenta de hoy. Fuera la marca de reporte de un cobro de vales V7 (como
   // `descuentoYaRebaja`) y las espejo: duplican el descuento propio del renglón, que `aportacionCents` ya restó.
@@ -252,8 +254,9 @@ export async function coberturaDeLaCortesiaEnTx(
   // en otra, sólo lo que le dio a lo que esta caja veía (allá pudo gastarse en otra cosa).
   const aLoVisto = (f: (typeof filas)[number]) => seDeben.reduce((suma, r) => suma + Number(f.renglones?.[r.id] ?? 0), 0)
   const dado = rebajas.reduce((suma, f) => suma + (f.orderId === orderId && !enOtra ? aCentavos(f.amount) : aLoVisto(f)), 0)
-  const topeGastado = hoy.maxDiscountAmount != null && dado >= aCentavos(hoy.maxDiscountAmount)
-  if (dado > 0 && (topeGastado || faltan.length === 0)) return 'YA_ESTA'
+  if (hoy.maxDiscountAmount != null && dado > 0 && dado >= aCentavos(hoy.maxDiscountAmount)) return 'YA_ESTA'
+  // Codex r5 #4: su rebaja cuenta aunque hoy valga $0 (un fijo cubre todo): si quitan el otro, vuelve.
+  if (faltan.length === 0) return rebajas.length > 0 ? 'YA_ESTA' : 'NADA_SE_DEBE'
   if (enOtra) return 'EN_OTRA_CUENTA'
   return rebajas.some(f => f.orderId === orderId) ? 'FALTA_CON_REBAJA' : 'FALTA'
 }
