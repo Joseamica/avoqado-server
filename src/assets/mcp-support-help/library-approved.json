@@ -148,7 +148,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "4941e467100ed2565fda31e69868c94779dae503de0da9c9383c6c829956d2fd",
+      "sha256": "edf24d36bc53d5616b55d1b00d73aca8956a359361b4fecee4a0f1f6171823ba",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -249,7 +249,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/recibir-traslado": {
-      "sha256": "dce4bcdce42f8f18c2dfaec467e3c072e00de3f680e3593cf7675ddc355d5665",
+      "sha256": "43f20a455e40c48d4172a7072e0dac776dd4706e5367e515b446dc322c81589a",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:receive",
@@ -333,7 +333,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "197811f086547fd49f5689ec982bbc587bdfa8f08ee9e2f7565120944730e67b",
+      "sha256": "42084b2e44a867dfd00d2ebdd4bebeea62e757543593fe05a5a35651e663e19f",
       "requiredPermissions": [
         "tables:read",
         "menu:read",
@@ -1004,7 +1004,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/recibir-traslado": {
-      "sha256": "28439bfe29b2242990e22ecc749316ee74f4d0c1ba55b70540807f49e1387e4a",
+      "sha256": "d5183fa06e650e72cf5e91e823f915242ff4d799c7a0573c1702cab1e2eef541",
       "requiredPermissions": [
         "inventory:read",
         "inventory-transfers:read",
@@ -1857,7 +1857,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "e22534337e3d23c0a704be604279e592884d48798a036e75d9bb975706b667a3",
+      "sha256": "1709514d383c40016c559fffcd1360f1f1e20895186da44ec448684102989236",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1958,7 +1958,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/recibir-traslado": {
-      "sha256": "a7e710fca42a6d93f85192778111a405e11fdf1a98fe1cf7e5e2112519204343",
+      "sha256": "07f523a1760a0b4acb5b7cc757e65bb0e5c5cac5560e141a03f03d98ccf13e39",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:receive",
@@ -2058,7 +2058,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "2847f31496cf0d3c0297ae32889b14007b6c4606c88dc56193a0042de1752092",
+      "sha256": "f27af999484deeb693800e40208cb0031db6eb809abab79a515803c511184204",
       "requiredPermissions": [
         "orders:create"
       ],
