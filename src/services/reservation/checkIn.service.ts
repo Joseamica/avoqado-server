@@ -643,14 +643,27 @@ export async function undoCheckIn(
     )
   }
   // Cerrada y sin dinero adentro (en $0, o devuelta completa): no se cancela, se suelta. Si ya no es la de lo reservado, se niega TODO.
+  // Su código dice qué hacer: una abierta se revisa o se cancela; una cerrada ya no (los clientes enseñan entonces este texto).
   const cerrada = !!cuenta && !anticipo && esVentaCerrada(cuenta.paymentStatus)
   if (cuenta && !(await traeSoloLoReservado(tx, { venueId: cmd.venueId, orderId: cuenta.id, yaCerrada: cerrada }))) {
     throw new ConflictError(
       cerrada
         ? `Su cuenta ${cuenta.orderNumber} ya se cerró y le separaron parte de la reserva: esta llegada ya no se puede deshacer.`
         : `Su cuenta ${cuenta.orderNumber} ya no trae sólo lo de la reserva: revísala o cancélala, y vuelve a intentar.`,
-      CHECK_IN_UNDO_ORDER_HAS_ITEMS,
+      cerrada ? CHECK_IN_UNDO_NOT_APPLICABLE : CHECK_IN_UNDO_ORDER_HAS_ITEMS,
       { orderId: cuenta.id, orderNumber: cuenta.orderNumber },
+    )
+  }
+  // Una tarjeta que la terminal todavía cobra es de ESTA cuenta: ni se cancela ni se suelta de la reserva hasta que termine.
+  if (cuenta) {
+    const { assertNoLiveTerminalCharge } = await import('@/services/shared/orderCancelGuard')
+    await assertNoLiveTerminalCharge(
+      tx,
+      { venueId: cmd.venueId, orderId: cuenta.id },
+      {
+        mensaje: `La terminal está cobrando su cuenta ${cuenta.orderNumber}. Espera a que termine y vuelve a intentar.`,
+        detallesExtra: { orderId: cuenta.id },
+      },
     )
   }
   if (cmd.sinPermisoDeCancelar && cmd.actor.type === 'HUMAN') {
@@ -764,8 +777,8 @@ type AnticipoDeLaLlegada = { orderId: string; paymentId: string }
  * - El anticipo «Pagado en línea» con algo por anular es `anticipos`; uno ya anulado (un reintento) ya no cuenta.
  */
 async function cobrosDeLaLlegada(
-  tx: Prisma.TransactionClient,
-  cmd: UndoCheckInCommand,
+  tx: Pick<Prisma.TransactionClient, 'order'>,
+  cmd: Pick<UndoCheckInCommand, 'reservationId' | 'venueId'>,
 ): Promise<{ cobroVivo?: string; anticipos: AnticipoDeLaLlegada[] }> {
   const orders = await tx.order.findMany({
     where: { reservationId: cmd.reservationId, venueId: cmd.venueId, orderNumber: { startsWith: FOLIO_DE_LA_LLEGADA } },
@@ -1013,11 +1026,12 @@ export async function undoCheckInConSello(tx: TxConReintento, cmd: UndoCheckInCo
  * hz:nube0000:na59c6c6 (Codex r1 #4) · ¿Deshacer esta llegada borra una cuenta por cobrar que abrió OTRA persona, o la clienta en el
  * kiosco? Entonces pide además el permiso de siempre para cancelar cuentas sin cobrar (`orders:cancel-unpaid`, o el PIN de un gerente).
  * La que marcó uno mismo es corregir su propio toque: basta el de la llegada (D16). Con anticipo en línea no cambia (hz:fa9494ad:D14,
- * 14-dic): ese dinero sigue pagado en la reserva.
+ * 14-dic): ese dinero sigue pagado en la reserva. Un abono devuelto completo la deja PARTIAL debiéndolo todo (Codex código r2 #1); con el
+ * abono adentro no se pide: deshacer se niega por el cobro.
  */
 export async function deshacerCancelaCuentaAjena(
   a: { venueId: string; reservationId: string; staffId: string },
-  db: Pick<Prisma.TransactionClient, 'reservation'> = prisma,
+  db: Pick<Prisma.TransactionClient, 'reservation' | 'order'> = prisma,
 ): Promise<boolean> {
   const ajena = await db.reservation.findFirst({
     where: {
@@ -1029,14 +1043,16 @@ export async function deshacerCancelaCuentaAjena(
         some: {
           orderNumber: { startsWith: FOLIO_DE_LA_LLEGADA },
           status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES },
-          paymentStatus: 'PENDING',
+          paymentStatus: { in: ['PENDING', 'PARTIAL'] },
           total: { gt: 0 },
         },
       },
     },
     select: { id: true },
   })
-  return ajena !== null
+  if (!ajena) return false
+  const { cobroVivo, anticipos } = await cobrosDeLaLlegada(db, a)
+  return !cobroVivo && anticipos.length === 0
 }
 
 /**

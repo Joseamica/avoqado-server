@@ -127,6 +127,18 @@ describe('S8 · undo_check_in del MCP pasa por el mismo «Deshacer llegada» que
     expect(mockDeshacer).not.toHaveBeenCalled()
   })
 
+  it('🔴 la vista previa dijo «sin cuenta» y su cuenta se abrió después: el token no cancela una cuenta que el operador no vio', async () => {
+    mockCuenta.mockResolvedValue(null)
+    const previa = await llamar()
+    expect(previa).toMatchObject({ requiresConfirmation: true, preview: { order: null } })
+    mockCuenta.mockResolvedValue({ id: 'o1', orderNumber: 'RES-1', paymentStatus: 'PENDING', total: 200 })
+    expect(await llamar({ confirmationToken: previa.confirmationToken })).toMatchObject({
+      ok: false,
+      code: 'CHECK_IN_UNDO_CONFIRMATION_INVALID',
+    })
+    expect(mockDeshacer).not.toHaveBeenCalled()
+  })
+
   it('un token de otro motivo, o inventado, tampoco sirve', async () => {
     const { confirmationToken } = await llamar({ reason: 'Me equivoqué' })
     for (const args of [{ confirmationToken }, { reason: 'Me equivoqué', confirmationToken: 'inventado' }])
@@ -139,6 +151,8 @@ describe('S8 · undo_check_in del MCP pasa por el mismo «Deshacer llegada» que
     mockFindFirst.mockResolvedValue({ ...LLEGO, status: 'CONFIRMED', checkedInAt: null })
     mockDeshacer.mockResolvedValue({ outcome: 'ALREADY_UNDONE', reservation: { id: 'r1' }, cancelledOrder: null })
     expect(await llamar({ confirmationToken })).toMatchObject({ ok: true, outcome: 'ALREADY_UNDONE' })
+    // Leyó «sin llegada»: si alguien la marca en ese instante, el servicio se niega en vez de deshacer la nueva.
+    expect(mockDeshacer).toHaveBeenCalledWith(expect.objectContaining({ llegadaVista: new Date(0) }))
   })
 
   it('con el premio en una cuenta abierta devuelve ok:false con el texto del freno y no audita nada', async () => {

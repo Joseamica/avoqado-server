@@ -23,8 +23,8 @@ import { cancelOrder, createOrderWithItems, mergeOrders, payCashOrder, splitOrde
 import { compWholeOrder } from '@/services/mobile/comp-item.mobile.service'
 import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
-import { updateReservation } from '@/services/dashboard/reservation.dashboard.service'
-import { cuentaUnidaDeLaLlegada } from '@/services/reservation/createOrderFromReservation'
+import { rescheduleClassReservation, updateReservation } from '@/services/dashboard/reservation.dashboard.service'
+import { abrirCuentaDeLaLlegadaEnTx, cuentaUnidaDeLaLlegada } from '@/services/reservation/createOrderFromReservation'
 import { traeSoloLoReservado } from '@/services/reservation/loYaPagadoDeLaReserva'
 import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
 import { socketManager } from '@/communication/sockets/managers/socketManager'
@@ -39,7 +39,11 @@ jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAnd
 // Los de verdad; una prueba de «dos a la vez» mete aquí a la otra persona, justo entre dos pasos.
 jest.mock('@/services/reservation/createOrderFromReservation', () => {
   const real = jest.requireActual('@/services/reservation/createOrderFromReservation')
-  return { ...real, cuentaUnidaDeLaLlegada: jest.fn(real.cuentaUnidaDeLaLlegada) }
+  return {
+    ...real,
+    cuentaUnidaDeLaLlegada: jest.fn(real.cuentaUnidaDeLaLlegada),
+    abrirCuentaDeLaLlegadaEnTx: jest.fn(real.abrirCuentaDeLaLlegadaEnTx),
+  }
 })
 jest.mock('@/services/reservation/loYaPagadoDeLaReserva', () => {
   const real = jest.requireActual('@/services/reservation/loYaPagadoDeLaReserva')
@@ -113,6 +117,50 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
   const mientrasTanto = async (otra: Promise<unknown>, ms = 1500) => {
     await Promise.race([otra.catch(() => {}), new Promise(ok => setTimeout(ok, ms))])
   }
+
+  /** La base dice cuántos están formados esperando un candado; no se adivina con un reloj. */
+  const esperarFormados = async (cuantos: number) => {
+    const limite = Date.now() + 10_000
+    for (;;) {
+      const [{ n }] = await prisma.$queryRaw<Array<{ n: number }>>`
+        SELECT count(DISTINCT pid)::int AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`
+      if (n >= cuantos) return
+      if (Date.now() > limite) throw new Error(`Se esperaban ${cuantos} formados y hay ${n}`)
+      await new Promise(ok => setTimeout(ok, 25))
+    }
+  }
+
+  /** «deshecha», o el código (o el texto) con que se negó. */
+  const comoSalio = (p: Promise<unknown>) =>
+    p.then(
+      () => 'deshecha',
+      e => e.code ?? e.message,
+    )
+
+  /** La llegada fue hace rato: su cuenta y sus renglones nacieron juntos, hace 10 minutos. */
+  const haceRato = async (orderId: string) => {
+    const DIEZ_MIN = 10 * 60_000
+    const { createdAt, items } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: true } })
+    for (const i of items)
+      await prisma.orderItem.update({ where: { id: i.id }, data: { createdAt: new Date(i.createdAt.getTime() - DIEZ_MIN) } })
+    await prisma.order.update({ where: { id: orderId }, data: { createdAt: new Date(createdAt.getTime() - DIEZ_MIN) } })
+  }
+
+  /** La caja mandó el cobro de esa cuenta a la terminal y todavía no contesta. */
+  const terminalCobrando = (orderId: string) =>
+    prisma.terminalPaymentRequest.create({
+      data: {
+        requestId: randomUUID(),
+        venueId: venueId!,
+        terminalId: `t-${RUN}-${++k}`,
+        orderId,
+        amountCents: 20000,
+        status: 'PENDING',
+        expiresAt: new Date(Date.now() + 60_000),
+        deliveryProvenance: { deliveries: [] },
+      },
+    })
 
   /** «Inscribir y cobrar» en la caja: la venta queda ligada a la reserva, que sigue «Confirmada». */
   const ventaEnLaCaja = (reservationId: string) =>
@@ -213,6 +261,7 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
     // 🔴 Sin fixture no se limpia NADA.
     if (!venueId) return
     await step(() => prisma.moneyAnomaly.deleteMany({ where: { venueId } }))
+    await step(() => prisma.terminalPaymentRequest.deleteMany({ where: { venueId } }))
     await step(() => prisma.paymentEffect.deleteMany({ where: { venueId } }))
     await step(() => prisma.paymentAllocation.deleteMany({ where: { order: { venueId } } }))
     await step(() => prisma.payment.deleteMany({ where: { venueId } }))
@@ -378,6 +427,33 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
     expect(Number((await cuentaDe(segunda.orderId!)).total)).toBe(200)
   })
 
+  it.each([
+    ['sin cobrar', false],
+    ['ya cerrada y devuelta', true],
+  ])('🔴 la terminal está cobrando su cuenta (%s): espera a que termine; si se aprueba, es de esta cuenta', async (_, devuelta) => {
+    const r = await cita()
+    const { orderId } = await llegada(r.id)
+    if (devuelta) {
+      await cobrarEnEfectivo(orderId!, 200)
+      await reembolsarTodo(orderId!)
+    }
+    const { orderNumber } = await cuentaDe(orderId!)
+    const enLaTerminal = await terminalCobrando(orderId!)
+
+    const intento = deshacer(r.id)
+    await expect(intento).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE',
+      details: { requestId: enLaTerminal.requestId, orderId },
+    })
+    await expect(intento).rejects.toThrow(`La terminal está cobrando su cuenta ${orderNumber}.`)
+    expect((await reservaDe(r.id)).status).toBe('CHECKED_IN')
+    expect((await cuentaDe(orderId!)).reservationId).toBe(r.id)
+
+    await prisma.terminalPaymentRequest.delete({ where: { id: enLaTerminal.id } })
+    expect((await deshacer(r.id)).outcome).toBe('UNDONE')
+  })
+
   describe('lo que lo frena: no cambia NADA', () => {
     const nadaCambio = async (reservationId: string, orderId: string, antes: { status: string; version: number }) => {
       expect(await reservaDe(reservationId)).toMatchObject({ status: 'CHECKED_IN' })
@@ -445,6 +521,30 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
       await nadaCambio(r.id, orderId!, antes)
     })
 
+    it.each([
+      ['sigue abierta', false, 'CHECK_IN_UNDO_ORDER_HAS_ITEMS'],
+      ['ya se cerró en $0', true, 'CHECK_IN_UNDO_NOT_APPLICABLE'],
+    ])(
+      '🔴 le separaron un servicio y le volvieron a poner el mismo (%s): las piezas cuadran, pero ese no es el suyo',
+      async (_, cerrar, code) => {
+        const r = await cita({ productId: null, productIds: [corteId, shampooId] })
+        const { orderId } = await llegada(r.id)
+        await haceRato(orderId!)
+        const shampoo = await prisma.orderItem.findFirstOrThrow({ where: { orderId: orderId!, productId: shampooId } })
+        await splitOrderItems(venueId!, orderId!, [shampoo.id], staffId!)
+        await agregar(orderId!, shampooId)
+        if (cerrar) {
+          await compWholeOrder({ venueId: venueId!, orderId: orderId!, reason: 'Cortesía', staffId: staffId! })
+          await cobrarEnEfectivo(orderId!, 0)
+        }
+        const antes = await cuentaDe(orderId!)
+        avisos.mockReset()
+
+        await expect(deshacer(r.id)).rejects.toMatchObject({ statusCode: 409, code, details: { orderId } })
+        await nadaCambio(r.id, orderId!, antes)
+      },
+    )
+
     it('🔴 le separaron un servicio y lo demás se cerró en $0 por cortesía: tampoco, y dice que ya se cerró', async () => {
       const r = await cita({ productId: null, productIds: [corteId, shampooId] })
       const { orderId } = await llegada(r.id)
@@ -456,8 +556,9 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
       expect(antes.paymentStatus).toBe('PAID')
       avisos.mockReset()
 
+      // Sin el código de «revísala o cancélala»: una cuenta cerrada ya no se cancela (Codex código r2 #5).
       const intento = deshacer(r.id)
-      await expect(intento).rejects.toMatchObject({ statusCode: 409, code: 'CHECK_IN_UNDO_ORDER_HAS_ITEMS', details: { orderId } })
+      await expect(intento).rejects.toMatchObject({ statusCode: 409, code: 'CHECK_IN_UNDO_NOT_APPLICABLE', details: { orderId } })
       await expect(intento).rejects.toThrow('ya se cerró')
       await nadaCambio(r.id, orderId!, antes)
     })
@@ -519,12 +620,37 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
       for (let vuelta = 0; vuelta < 5; vuelta += 1) {
         const r = await cita()
         await llegadaSinCuenta(r.id)
-        await Promise.allSettled([llegada(r.id), deshacer(r.id)])
+        const [otraVez, deshecho] = await Promise.all([llegada(r.id), comoSalio(deshacer(r.id))])
         const { status } = await reservaDe(r.id)
-        expect({ status, vivas: (await vivas(r.id)).length }).toEqual(
-          status === 'CHECKED_IN' ? { status: 'CHECKED_IN', vivas: 1 } : { status: 'CONFIRMED', vivas: 0 },
+        expect(deshecho).toBe('deshecha') // nada lo frena: a esa cuenta nadie le cobró ni le agregó
+        expect({ status, vivas: (await vivas(r.id)).map(o => o.id) }).toEqual(
+          status === 'CHECKED_IN' ? { status: 'CHECKED_IN', vivas: [otraVez.orderId] } : { status: 'CONFIRMED', vivas: [] },
         )
       }
+    })
+
+    /** La cuenta de la llegada ya se escribió pero no se guarda hasta que `otra` se formó detrás de la reserva. */
+    const mientrasSeAbre = async (reservationId: string, otra: () => Promise<string>) => {
+      const { abrirCuentaDeLaLlegadaEnTx: real } = jest.requireActual('@/services/reservation/createOrderFromReservation')
+      let resultado!: Promise<string>
+      ;(abrirCuentaDeLaLlegadaEnTx as jest.Mock).mockImplementationOnce(async (...a) => {
+        const cuenta = await real(...a)
+        resultado = otra()
+        await esperarFormados(1)
+        return cuenta
+      })
+      const { orderId } = await llegada(reservationId)
+      return { orderId: orderId!, resultado: await resultado }
+    }
+
+    it('🔴 su cuenta se está abriendo cuando otro la deshace: espera a que nazca y se la lleva', async () => {
+      const r = await cita()
+      const { orderId, resultado } = await mientrasSeAbre(r.id, () => comoSalio(deshacer(r.id)))
+      expect({ resultado, reserva: (await reservaDe(r.id)).status, cuenta: (await cuentaDe(orderId)).status }).toEqual({
+        resultado: 'deshecha',
+        reserva: 'CONFIRMED',
+        cuenta: 'CANCELLED',
+      })
     })
 
     it('🔴 la caja cobra mientras otro deshace: gana uno, y nunca queda un cobro en una cuenta cancelada', async () => {
@@ -535,8 +661,20 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
         const cuenta = await cuentaDe(orderId!)
         const cobrado = await prisma.payment.count({ where: { orderId: orderId!, status: 'COMPLETED' } })
         expect(cobrado).toBe(cobro.status === 'fulfilled' ? 1 : 0)
-        if (cobrado) expect(cuenta).toMatchObject({ paymentStatus: 'PAID', status: 'COMPLETED' })
-        else expect({ deshecho: deshecho.status, cuenta: cuenta.status }).toEqual({ deshecho: 'fulfilled', cuenta: 'CANCELLED' })
+        const reserva = (await reservaDe(r.id)).status
+        if (cobrado) {
+          expect(cuenta).toMatchObject({ paymentStatus: 'PAID', status: 'COMPLETED' })
+          expect({ deshecho: (deshecho as PromiseRejectedResult).reason?.code, reserva }).toEqual({
+            deshecho: 'CHECK_IN_UNDO_HAS_PAYMENT',
+            reserva: 'CHECKED_IN',
+          })
+        } else {
+          expect({ deshecho: deshecho.status, cuenta: cuenta.status, reserva }).toEqual({
+            deshecho: 'fulfilled',
+            cuenta: 'CANCELLED',
+            reserva: 'CONFIRMED',
+          })
+        }
       }
     })
 
@@ -547,25 +685,21 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
       let cobro!: Promise<unknown>
       ;(cuentaUnidaDeLaLlegada as jest.Mock).mockImplementationOnce(async (...a) => {
         cobro = cobrarEnEfectivo(orderId!, 200)
-        await mientrasTanto(cobro)
+        cobro.catch(() => {})
+        await esperarFormados(1) // ya va por la cuenta y se quedó formado detrás del deshacer
         return real(...a)
       })
 
-      const deshecho = await deshacer(r.id).then(
-        () => 'deshecha',
-        e => e.code,
-      )
-      const cobrado = await cobro.then(
-        () => true,
-        () => false,
-      )
+      const deshecho = await comoSalio(deshacer(r.id))
+      // El efectivo se niega porque la cuenta ya se canceló, no por un error cualquiera.
+      await expect(cobro).rejects.toMatchObject({ code: 'ORDER_CANCELLED_NO_NEW_CHARGE' })
 
-      expect({ deshecho, cobrado, reserva: (await reservaDe(r.id)).status, cuenta: (await cuentaDe(orderId!)).status }).toEqual({
+      expect({ deshecho, reserva: (await reservaDe(r.id)).status, cuenta: (await cuentaDe(orderId!)).status }).toEqual({
         deshecho: 'deshecha',
-        cobrado: false,
         reserva: 'CONFIRMED',
         cuenta: 'CANCELLED',
       })
+      expect(await prisma.payment.count({ where: { orderId: orderId! } })).toBe(0)
     })
 
     it('🔴 el cobro va primero y el deshacer lo espera: contesta que ya tiene un cobro, no un error raro', async () => {
@@ -573,20 +707,21 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
       const { orderId } = await llegada(r.id)
       let soltar!: () => void
       const compuerta = new Promise<void>(ok => (soltar = ok))
+      let laTomo!: () => void
+      const tomada = new Promise<void>(ok => (laTomo = ok))
       const candado = prisma.$transaction(
         async tx => {
           await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`
+          laTomo()
           await compuerta
         },
         { timeout: 15_000 },
       )
+      await tomada
       const cobro = cobrarEnEfectivo(orderId!, 200)
-      await new Promise(ok => setTimeout(ok, 700)) // el cobro ya está formado; el deshacer se forma detrás
-      const deshecho = deshacer(r.id).then(
-        () => 'deshecha',
-        e => e.code ?? e.message,
-      )
-      await new Promise(ok => setTimeout(ok, 700))
+      await esperarFormados(1) // el cobro ya está formado; el deshacer se forma detrás
+      const deshecho = comoSalio(deshacer(r.id))
+      await esperarFormados(2)
       soltar()
       await candado
       await cobro
@@ -598,12 +733,17 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
 
     it('🔴 sin permiso de cancelar cuentas y la cuenta ajena aparece después de comprobarlo: no se cancela, se vuelve a intentar', async () => {
       const r = await cita()
-      const { orderId } = await llegada(r.id)
       const otra = { actor: { type: 'HUMAN', staffId: 'otra-persona' } as CheckInActor, sinPermisoDeCancelar: true }
+      let loVioAntes: boolean | undefined
+      const { orderId, resultado } = await mientrasSeAbre(r.id, async () => {
+        // Lo que hace la ruta: pregunta por el permiso (la cuenta aún no se guarda: no la ve) y sólo entonces deshace.
+        loVioAntes = await deshacerCancelaCuentaAjena({ venueId: venueId!, reservationId: r.id, staffId: 'otra-persona' })
+        return comoSalio(deshacer(r.id, otra))
+      })
 
-      await expect(deshacer(r.id, otra)).rejects.toMatchObject({ statusCode: 409, code: 'CHECK_IN_UNDO_NOT_APPLICABLE' })
+      expect({ loVioAntes, resultado }).toEqual({ loVioAntes: false, resultado: 'CHECK_IN_UNDO_NOT_APPLICABLE' })
       expect((await reservaDe(r.id)).status).toBe('CHECKED_IN')
-      expect((await cuentaDe(orderId!)).status).not.toBe('CANCELLED')
+      expect((await cuentaDe(orderId)).status).not.toBe('CANCELLED')
 
       // La suya, sí: corregir su propio toque no pide más.
       expect((await deshacer(r.id, { sinPermisoDeCancelar: true })).outcome).toBe('UNDONE')
@@ -744,6 +884,22 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
       expect(await pide(r.id, staffId!)).toBe(true)
     })
 
+    it('🔴 le dieron un abono y se devolvió completo: vuelve a deberse entera, así que también lo pide', async () => {
+      const r = await cita()
+      const { orderId } = await llegada(r.id)
+      await cobrarEnEfectivo(orderId!, 50)
+      // Con el abono adentro no se pide un permiso que no serviría: deshacer contesta que ya tiene un cobro.
+      expect(await pide(r.id, 'otra-persona')).toBe(false)
+      await reembolsarTodo(orderId!)
+      expect((await cuentaDe(orderId!)).paymentStatus).toBe('PARTIAL')
+
+      expect(await pide(r.id, 'otra-persona')).toBe(true)
+      expect(await pide(r.id, staffId!)).toBe(false)
+      const otra = { actor: { type: 'HUMAN', staffId: 'otra-persona' } as CheckInActor, sinPermisoDeCancelar: true }
+      await expect(deshacer(r.id, otra)).rejects.toMatchObject({ statusCode: 409, code: 'CHECK_IN_UNDO_NOT_APPLICABLE' })
+      expect((await cuentaDe(orderId!)).status).not.toBe('CANCELLED')
+    })
+
     it('sin nada por cobrar no lo pide: clase de paquete, anticipo en línea (D14), llegada sin cuenta o ya deshecha', async () => {
       const { r: dePaquete } = await citaDePaquete()
       const deAnticipo = await conAnticipo(80)
@@ -785,6 +941,12 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
       ['la edición se suelta', 300],
       ['el cobro se suelta', 1500],
     ])('🔴 el efectivo entra mientras recepción guarda el cambio a dos personas (%s): nunca paga dos lugares con uno', async (_, ms) => {
+      const trabas = async () =>
+        Number(
+          (await prisma.$queryRaw<Array<{ n: bigint }>>`SELECT deadlocks AS n FROM pg_stat_database WHERE datname = current_database()`)[0]
+            .n,
+        )
+      const antes = await trabas()
       const r = await cita()
       const { orderId } = await llegada(r.id)
       await deshacer(r.id)
@@ -802,6 +964,7 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
 
       await cobrarEnEfectivo(orderId!, 200, { isOfflineReplay: true })
       const edito = await edicion
+      expect(await trabas()).toBeGreaterThan(antes) // sí se cruzaron: esto prueba el reintento, no el orden feliz
 
       const cuenta = await cuentaDe(orderId!)
       expect(cuenta.paymentStatus).toBe('PAID')
@@ -813,7 +976,33 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
       )
     })
 
-    it('🔴 la reserva se cambió a otra clase: la cuenta pagada no se queda en el folio viejo sin que nadie lo sepa', async () => {
+    it('🔴 la cambiaron de clase y luego llega el efectivo: la cuenta se fue con ella, y la llegada nueva la usa ya pagada', async () => {
+      const clases: string[] = []
+      for (const horas of [2, 26]) {
+        const startsAt = new Date(Date.now() + horas * 3600_000)
+        const endsAt = new Date(startsAt.getTime() + 3600_000)
+        const datos = { venueId: venueId!, productId: corteId, startsAt, endsAt, duration: 60, capacity: 10 }
+        clases.push((await prisma.classSession.create({ data: datos, select: { id: true } })).id)
+      }
+      const r = await cita({ classSessionId: clases[0] })
+      const { orderId } = await llegada(r.id)
+      await deshacer(r.id)
+      await rescheduleClassReservation({
+        venueId: venueId!,
+        reservationId: r.id,
+        newClassSessionId: clases[1],
+        rescheduledBy: staffId!,
+        audiencia: 'PERSONAL',
+      })
+      const { changedToReservationId } = await reservaDe(r.id)
+
+      await cobrarEnEfectivo(orderId!, 200, { isOfflineReplay: true })
+
+      expect(await cuentaDe(orderId!)).toMatchObject({ paymentStatus: 'PAID', reservationId: changedToReservationId })
+      expect((await llegada(changedToReservationId!)).orderId).toBe(orderId)
+    })
+
+    it('🔴 la cuenta se quedó en un folio que ya se cambió de clase: pagada, no se queda ahí sin que nadie lo sepa', async () => {
       const otra = await cita()
       const { r, orderId } = await cobroTardio({ status: 'CANCELLED', changedToReservationId: otra.id })
 
@@ -832,6 +1021,15 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
     expect(await cuentaDe(orderId!)).toMatchObject({ paymentStatus: 'PAID', reservationId: r.id })
     // Ya pagada, la llegada de verdad usa esa cuenta: no se cobra dos veces.
     expect((await llegada(r.id)).orderId).toBe(orderId)
+  })
+
+  it('🔴 quien leyó la reserva sin llegada no deshace la que se marcó un instante después', async () => {
+    const r = await cita()
+    const sinLlegada = { llegadaVista: new Date(0) }
+    expect((await deshacer(r.id, sinLlegada)).outcome).toBe('ALREADY_UNDONE')
+    await llegada(r.id)
+    await expect(deshacer(r.id, sinLlegada)).rejects.toMatchObject({ statusCode: 409, code: 'CHECK_IN_UNDO_NOT_APPLICABLE' })
+    expect((await reservaDe(r.id)).status).toBe('CHECKED_IN')
   })
 
   it('si el aviso en vivo falla, la llegada ya quedó deshecha y así se contesta', async () => {

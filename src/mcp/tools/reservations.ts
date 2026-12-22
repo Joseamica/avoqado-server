@@ -783,10 +783,17 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       try {
         const cleanReason = reason?.trim() || undefined
         // Ya no está «Llegó»: no hay nada que confirmar, el servicio contesta «ya estaba deshecha» o por qué no se puede.
-        if (reservation.status === 'CHECKED_IN') {
-          const binding = { venueId, confirmationCode, reason: cleanReason ?? null, checkedInAt: reservation.checkedInAt }
+        const llego = reservation.status === 'CHECKED_IN'
+        if (llego) {
+          const cuenta = await cuentaQueAbrioLaLlegada(prisma, llegada)
+          const binding = {
+            venueId,
+            confirmationCode,
+            reason: cleanReason ?? null,
+            checkedInAt: reservation.checkedInAt,
+            orderId: cuenta?.id ?? null,
+          }
           if (!confirmationToken?.trim()) {
-            const cuenta = await cuentaQueAbrioLaLlegada(prisma, llegada)
             const total = Number(cuenta?.total ?? 0)
             const marcada =
               reservation.checkedInAt && formatInTimeZone(reservation.checkedInAt, reservation.venue.timezone, 'yyyy-MM-dd HH:mm')
@@ -814,7 +821,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
             return text({
               ok: false,
               code: 'CHECK_IN_UNDO_CONFIRMATION_INVALID',
-              error: `La confirmación venció (dura ${CONFIRMATION_TTL / 60} minutos) o ya no corresponde: cambió la llegada, la reserva o el motivo. Pide una vista previa nueva llamando sin confirmationToken y confírmala tal cual.`,
+              error: `La confirmación venció (dura ${CONFIRMATION_TTL / 60} minutos) o ya no corresponde: cambió la llegada, su cuenta, la reserva o el motivo. Pide una vista previa nueva llamando sin confirmationToken y confírmala tal cual.`,
             })
           }
         }
@@ -826,7 +833,8 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           source: 'MCP',
           now: new Date(),
           reason: cleanReason,
-          llegadaVista: reservation.checkedInAt ?? undefined,
+          // Leída sin llegada: una que se marque en este instante no es la que se pidió deshacer (Codex código r2 #4).
+          llegadaVista: llego ? (reservation.checkedInAt ?? undefined) : new Date(0),
           sinPermisoDeCancelar,
         })
         await auditMcpWrite(scope, {

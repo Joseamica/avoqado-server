@@ -20,6 +20,7 @@
  * no como precio rebajado (perdería extras y comisiones a precio de lista; Codex 0-r1 #1, #7, #14). Va a la deuda.
  */
 import { Prisma } from '@prisma/client'
+import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 
 export const NOTA_PAGADA_CON_PAQUETE = 'Pagada con paquete'
 
@@ -72,7 +73,8 @@ export function productIdsDeLaReserva(r: { productIds: string[] | null; productI
 /**
  * hz:nube0000:na59c6c6 · ¿La cuenta trae EXACTAMENTE lo que hoy reserva su cita (cada servicio, por sus lugares)? Ni de más (un producto
  * agregado) ni de menos (se separó o se quitó algo, o la reserva ya es para más personas). La de un folio que se cambió de clase, no; ni
- * la que recibió otra cuenta: lo que llegó puede tapar lo que se separó (Codex código r1 #3).
+ * la que recibió otra cuenta: lo que llegó puede tapar lo que se separó (Codex código r1 #3). Por lo mismo, un renglón que no nació con la
+ * cuenta no es de la reserva aunque sea el mismo servicio (r2 #2).
  *
  * `yaCerrada`: la cuenta se cerró y no le queda dinero; lo de más ya no importa, sólo que no le hayan separado nada (lo anulado sigue
  * siendo suyo).
@@ -84,8 +86,9 @@ export async function traeSoloLoReservado(
   const cuenta = await tx.order.findFirst({
     where: { id: a.orderId, venueId: a.venueId },
     select: {
+      createdAt: true,
       reservation: { select: { productId: true, productIds: true, partySize: true, changedToReservationId: true } },
-      items: { where: a.yaCerrada ? {} : { removedAt: null }, select: { productId: true, quantity: true } },
+      items: { where: a.yaCerrada ? {} : { removedAt: null }, select: { productId: true, quantity: true, createdAt: true } },
     },
   })
   if (!cuenta?.reservation || cuenta.reservation.changedToReservationId) return false
@@ -93,7 +96,13 @@ export async function traeSoloLoReservado(
   const diferencia = new Map<string | null, number>()
   const suma = (id: string | null, n: number) => diferencia.set(id, (diferencia.get(id) ?? 0) + n)
   for (const id of productIdsDeLaReserva(cuenta.reservation)) suma(id, cuenta.reservation.partySize ?? 1)
-  for (const renglon of cuenta.items) suma(renglon.productId, -renglon.quantity)
+  // La cuenta y sus renglones se guardan en la misma transacción, que no dura más que esto; lo que se agrega a mano llega después.
+  const nacioConElla = (r: { createdAt: Date }) =>
+    Math.abs(r.createdAt.getTime() - cuenta.createdAt.getTime()) <= ORDER_LOCK_WAIT_BUDGET.timeout
+  for (const renglon of cuenta.items) {
+    if (nacioConElla(renglon)) suma(renglon.productId, -renglon.quantity)
+    else if (!a.yaCerrada) return false
+  }
   return [...diferencia.values()].every(n => (a.yaCerrada ? n <= 0 : n === 0))
 }
 

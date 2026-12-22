@@ -77,7 +77,8 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
   const cuenta = (payments: unknown[], status = 'COMPLETED') => [{ id: 'ord-1', orderNumber: 'RES-1', status, payments }]
 
   const loReservado = { productId: 'corte', productIds: [], partySize: 1, changedToReservationId: null }
-  const cuentaConLoReservado = { reservation: loReservado, items: [{ productId: 'corte', quantity: 1 }] }
+  const createdAt = new Date('2026-12-14T16:00:00.000Z') // la cuenta y su renglón nacen juntos
+  const cuentaConLoReservado = { createdAt, reservation: loReservado, items: [{ productId: 'corte', quantity: 1, createdAt }] }
   /** `viva`: la cuenta que abrió la llegada. Las otras lecturas (¿la unieron?) no encuentran ninguna. */
   const lecturas = (viva: object | null, contenido = cuentaConLoReservado) =>
     jest.fn().mockImplementation(async ({ select }: any) => (select?.items ? contenido : select?.total ? viva : null))
@@ -337,7 +338,7 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
   it('🔴 otro producto en la cuenta frena antes de escribir nada (hz:nube0000:na59c6c6)', async () => {
     tx.order.findFirst = lecturas(viva, {
       ...cuentaConLoReservado,
-      items: [...cuentaConLoReservado.items, { productId: 'shampoo', quantity: 1 }],
+      items: [...cuentaConLoReservado.items, { productId: 'shampoo', quantity: 1, createdAt }],
     })
     const { undoCheckIn, CHECK_IN_UNDO_ORDER_HAS_ITEMS } = await import('@/services/reservation/checkIn.service')
 
