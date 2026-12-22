@@ -186,8 +186,15 @@ export class ReservaPerdida extends Error {
   }
 }
 
+/**
+ * hz:a3cf9914:D23: el descuento del catálogo con la lista de lo que veía la caja (`baseItemIds`) lleva recibo por toque, como el cargo por
+ * servicio: se retoma tras un reinicio y revisa la mesa dentro de su recibo. El manual tiene su propia llave; sin lista, como siempre.
+ */
+const llevaReciboPorToque = (intent: SyncIntentInput): boolean =>
+  intent.type === 'APPLY_DISCOUNT' && intent.payload?.manual === undefined && Array.isArray(intent.payload?.baseItemIds)
+
 function marcaInicial(intent: SyncIntentInput): MarcaDeReserva | null {
-  if (!RETOMABLES.has(intent.type)) return null
+  if (!RETOMABLES.has(intent.type) && !llevaReciboPorToque(intent)) return null
   return { protocolo: PROTOCOLO_HUELLA, retomable: true }
 }
 
@@ -746,7 +753,7 @@ export async function processIntents(params: {
     let ack: SyncIntentAck
     // KDS_TICKET_MARK queda exento: la tablet de cocina cambia de persona cada turno y la marca no mueve dinero.
     if (intent.staffId && intent.staffId !== staffId && intent.type !== 'KDS_TICKET_MARK') {
-      ack = (await ackDeLaUnionYaHecha(venueId, deviceId, intent)) ?? {
+      ack = (await ackDelToqueYaHecho(venueId, deviceId, intent)) ?? {
         id: intent.id,
         status: 'REJECTED',
         errorCode: 'ACTOR_MISMATCH',
@@ -755,7 +762,7 @@ export async function processIntents(params: {
     } else {
       const requiredPermissions = permisosParaReproducir(intent, authorizeIntent)
       const missingPermission = requiredPermissions.find(permission => !authorizeIntent(intent, permission))
-      const yaUnida = missingPermission ? await ackDeLaUnionYaHecha(venueId, deviceId, intent) : null
+      const yaUnida = missingPermission ? await ackDelToqueYaHecho(venueId, deviceId, intent) : null
       if (yaUnida) {
         ack = yaUnida
       } else if (missingPermission) {
@@ -887,7 +894,7 @@ async function intentarRetomar(p: {
     : undefined
   if (!mismoDueño || sinPermiso) {
     // D20: antes de rechazar, ¿la huella ya prueba el cobro? Entonces el dinero está registrado y se contesta con él.
-    const yaHecho = (await ackDelCobroYaRegistrado({ ...p, marca })) ?? (await ackDeLaUnionYaHecha(p.venueId, p.deviceId, intent))
+    const yaHecho = (await ackDelCobroYaRegistrado({ ...p, marca })) ?? (await ackDelToqueYaHecho(p.venueId, p.deviceId, intent))
     if (yaHecho) return { tipo: 'contestar', ack: yaHecho }
   }
   if (!mismoDueño) {
@@ -2546,7 +2553,8 @@ async function applyOrderMutation(
       return { id: intent.id, status: 'ACKED', result: { orderId, version: cuentaHoy.version } }
   }
   // El cargo revisa la mesa con la cuenta apartada, dentro de su recibo (`aplicarCargoConRecibo`, Codex r6 #2).
-  if (intent.type !== 'APPLY_SERVICE_CHARGE') await assertOwnership(venueId, staffId, orderId)
+  // También el descuento con recibo (`aplicarDescuentoConRecibo`, hz:a3cf9914:D23).
+  if (intent.type !== 'APPLY_SERVICE_CHARGE' && !llevaReciboPorToque(intent)) await assertOwnership(venueId, staffId, orderId)
   const p = intent.payload
 
   switch (intent.type) {
@@ -2585,19 +2593,52 @@ async function applyOrderMutation(
       // `requiredPermissionsForIntent`.
       // D4 (hz:f34960c5:D4): lo mismo para un % o fijo con «Requiere aprobación»: entra si la sesión que lo sube tiene
       // `tpv-orders:discount`; si no, 403 PERMISSION_DENIED ⇒ REJECTED visible (sin red no hay PIN). Una caída de base sigue en RETRY.
+      const puedeRegalar = authorizeIntent?.(intent, 'orders:comp') === true
+      const aprobacion = authorizeIntent?.(intent, 'tpv-orders:discount') === true ? {} : undefined
+      // Encargo f998c8: el motivo viaja en el payload (opcional; uno viejo no lo trae y entra «Sin motivo», nunca REJECTED).
+      const motivo = motivoDelDescuento(p.reason, p.reasonComment)
+      // 🔴 hz:a3cf9914:D23 · un registro por toque: la app que manda la lista de lo que veía mandó en su POST la llave de ESE toque (el id
+      // de este intent). Quien llega primero decide y guarda; el otro recibe lo mismo: ni revive lo que quitaron ni regala lo que llegó
+      // después. Un descuento que ya no existe no puede probar su recibo (RETRY para siempre): se rechaza antes de apartar nada, salvo
+      // que ese toque ya haya entrado.
+      if (base) {
+        if (!(await prisma.discount.findFirst({ where: { id: discountId, venueId }, select: { id: true } })))
+          return (
+            (await ackDelToqueYaHecho(venueId, deviceId, intent)) ?? {
+              id: intent.id,
+              status: 'REJECTED',
+              errorCode: 'BUSINESS_RULE',
+              message: 'Descuento no encontrado',
+            }
+          )
+        const { aplicarDescuentoConRecibo } = await import('./descuentoConRecibo.mobile.service')
+        const reply = await aplicarDescuentoConRecibo({
+          venueId,
+          orderId,
+          discountId,
+          staffId,
+          operation: { version: 1, id: llaveDelIntent(intent.id), deviceId: aparatoDeLaLlave(deviceId) },
+          puedeRegalar,
+          aprobacion,
+          motivo,
+          opciones: { enLaCola: true, horaDelToque, baseDeLaCola: base },
+          cola: { soloSusMesas: await soloPuedeTocarSusMesas(venueId, staffId) },
+        })
+        const noAplicado = ackDelReciboNoAplicado(intent, reply)
+        if (noAplicado && !DESCUENTO_QUE_YA_ESTA.has(noAplicado.errorCode ?? '')) return noAplicado
+        break
+      }
       try {
         await orderMobileService.applyOrderDiscount(
           venueId,
           orderId,
           discountId,
           staffId,
-          authorizeIntent?.(intent, 'orders:comp') === true,
-          authorizeIntent?.(intent, 'tpv-orders:discount') === true ? {} : undefined,
-          // Encargo f998c8: el motivo viaja en el payload (opcional; uno viejo no lo trae y entra «Sin motivo», nunca REJECTED).
-          motivoDelDescuento(p.reason, p.reasonComment),
+          puedeRegalar,
+          aprobacion,
+          motivo,
           // D19 (encargo 01765a): la mesa ya dio el descuento sin red; si el tope se llenó mientras tanto, no se rechaza (el uso cuenta).
-          // D15: una cortesía con `baseDeLaCola` cubre sólo esos renglones (los que siguen vivos), no lo que haya al llegar.
-          { enLaCola: true, horaDelToque, ...(base ? { baseDeLaCola: base } : {}) },
+          { enLaCola: true, horaDelToque },
         )
       } catch (error) {
         // 🔴 hz:6d7988af:D3: ese descuento ya está en la cuenta (casi siempre: el POST entró y se perdió la respuesta). Lo que pedía el
@@ -2605,8 +2646,7 @@ async function applyOrderMutation(
         // 🔴 hz:a3cf9914:D18 (publicación, apps viejas #2): al reproducirse no había nada que descontar (un % sobre puros combos). Es un
         // desenlace, no un error: el servicio ya deshizo su transacción (sin fila ni uso) y la app relee la cuenta con el ACK. REJECTED
         // trababa «Pagar» en ANDROID 2.25.32+, WINDOWS 2.25.39+ e iOS 1.15.12. En línea sigue el 400 con su texto.
-        const code = (error as { code?: unknown })?.code
-        if (code !== DESCUENTO_YA_APLICADO && code !== 'DESCUENTO_SIN_IMPORTE') throw error
+        if (!DESCUENTO_QUE_YA_ESTA.has(String((error as { code?: unknown })?.code))) throw error
       }
       break
     }
@@ -2885,6 +2925,9 @@ async function cuentaAparteDelAparatoSaldada(venueId: string, tableId: string, d
   return (await nadaSuyoQueLiberar(venueId, tableId, nota.entityId)) ? nota.entityId : null
 }
 
+/** Lo que pedía el toque ya es cierto (o no había nada que rebajar) y no se escribió nada: la cola lo contesta hecho, sin «por revisar». */
+const DESCUENTO_QUE_YA_ESTA: ReadonlySet<string> = new Set([DESCUENTO_YA_APLICADO, 'DESCUENTO_SIN_IMPORTE', 'CUENTA_YA_DE_CORTESIA'])
+
 /** Tope de renglones de `baseItemIds` (una cuenta real trae decenas; esto sólo acota un payload hostil). */
 export const TOPE_BASE_DE_LA_COLA = 500
 
@@ -3139,9 +3182,10 @@ async function ackDeUnion(venueId: string, intent: SyncIntentInput, orderId: str
  * hz:b7db38c8:D1 (Codex r3 #4): la unión entró por su POST, se perdió la respuesta y la cola la reenvía con otra persona en sesión o
  * sin el permiso de hoy. Rechazarla decía «1 operación necesita revisión» de algo que sí pasó. Si el recibo de ESE toque, del mismo
  * aparato, dice APLICADA, se contesta con él: no une nada. Sin recibo aplicado, null: el rechazo de siempre.
+ * hz:a3cf9914:D23: igual con un descuento del catálogo que ya entró: no se aplica otra vez.
  */
-async function ackDeLaUnionYaHecha(venueId: string, deviceId: string, intent: SyncIntentInput): Promise<SyncIntentAck | null> {
-  if (intent.type !== 'MERGE_ORDERS') return null
+async function ackDelToqueYaHecho(venueId: string, deviceId: string, intent: SyncIntentInput): Promise<SyncIntentAck | null> {
+  if (intent.type !== 'MERGE_ORDERS' && intent.type !== 'APPLY_DISCOUNT') return null
   const { envelopeSchema, HTTP_PREFIX } = await import('./http-operation.mobile.service')
   const recibo = await prisma.posSyncIntent.findUnique({
     where: { venueId_idempotencyKey: { venueId, idempotencyKey: HTTP_PREFIX + llaveDelIntent(intent.id) } },
@@ -3149,9 +3193,15 @@ async function ackDeLaUnionYaHecha(venueId: string, deviceId: string, intent: Sy
   })
   if (recibo?.deviceId !== aparatoDeLaLlave(deviceId)) return null
   const sobre = envelopeSchema.safeParse(recibo.resultJson)
-  if (!sobre.success || sobre.data.action !== 'mergeOrders' || sobre.data.outcome !== 'APPLIED') return null
-  const { orderId, sourceOrderId } = sobre.data.request.refs
-  return ackDeUnion(venueId, intent, orderId, sourceOrderId)
+  if (!sobre.success || sobre.data.outcome !== 'APPLIED') return null
+  if (intent.type === 'MERGE_ORDERS' && sobre.data.action === 'mergeOrders')
+    return ackDeUnion(venueId, intent, sobre.data.request.refs.orderId, sobre.data.request.refs.sourceOrderId)
+  if (intent.type === 'APPLY_DISCOUNT' && sobre.data.action === 'applyOrderDiscount') {
+    const { orderId } = sobre.data.request.refs
+    const cuenta = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { version: true } })
+    return { id: intent.id, status: 'ACKED', result: { orderId, version: cuenta?.version ?? undefined } }
+  }
+  return null
 }
 
 function invalid(intent: SyncIntentInput, message: string): SyncIntentAck {

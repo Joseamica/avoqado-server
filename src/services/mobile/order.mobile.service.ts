@@ -126,6 +126,9 @@ import {
 } from '../shared/usoDelDescuento'
 import {
   anotarCortesiaEnTx,
+  coberturaDeLaCortesiaEnTx,
+  CORTESIA_EN_OTRA_CUENTA,
+  CORTESIA_NO_CUBRE_LO_VISTO,
   anotarEnvioEnTx,
   cortesiaYaDadaEnTx,
   DESCUENTO_YA_APLICADO,
@@ -4514,7 +4517,7 @@ export async function updateOrderDetails(
 
 const SOLO_DESCUENTOS_DE_ORDEN = 'Solo descuentos de orden aplican a la cuenta completa'
 
-type OpcionesDelDescuentoDeMesa = {
+export type OpcionesDelDescuentoDeMesa = {
   enLaCola?: boolean
   autorizadoPor?: string
   horaDelToque?: Date
@@ -4583,7 +4586,8 @@ export async function applyOrderDiscountInTransaction(
    * D17 (hz:a3cf9914:D17): `horaDelToque` = cuándo lo dio la mesa sin red (sólo con `enLaCola`): el vencimiento se mide ahí, como Mostrador.
    * D21 (Codex r3 #3): `sinAplicarDescuentos` = la guardia de la ruta no pidió `discounts:apply` porque ESE descuento pedía aprobación o
    * regalaba (`mesaSinAplicarDescuentos`); aquí se vuelve a juzgar con lo leído bajo el candado.
-   * D15 (hz:a3cf9914:D15): `baseDeLaCola` = los renglones que la caja veía al darla sin red; una cortesía cubre sólo esos.
+   * D15 (hz:a3cf9914:D15): `baseDeLaCola` = los renglones que la caja veía al darla sin red; una cortesía cubre sólo esos. D23: con ella
+   * el reenvío del MISMO toque ya lo contestó su recibo (`aplicarDescuentoConRecibo`): si llega aquí es OTRO toque.
    */
   opciones: OpcionesDelDescuentoDeMesa = {},
 ) {
@@ -4679,12 +4683,14 @@ export async function applyOrderDiscountInTransaction(
     // decide aquí, bajo el mismo candado y en esta transacción, sin consulta aparte. En línea y para lo que no está, como siempre.
     // D13-B (Codex de publicación r8 #1): también la cortesía sin tope que ya regaló esta cuenta (su constancia), ANTES de la lectura
     // con tope de 200 ms (que deja ese tope en el resto de la transacción).
-    if (
-      opciones.enLaCola &&
-      typeof discountId === 'string' &&
-      ((await cortesiaYaDadaEnTx(tx, venueId, orderId, discountId)) || (await yaRebajaSinDetenerLaCola(tx, orderId, discountId)))
-    )
-      throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
+    // D23: con la lista de lo que veía la caja, una cortesía es «ya está» sólo si no le falta nada de eso.
+    if (opciones.enLaCola && typeof discountId === 'string') {
+      const cobertura = await coberturaDeLaCortesiaEnTx(tx, { venueId, orderId, discountId, vistos: opciones.baseDeLaCola })
+      const yaEsta = cobertura
+        ? cobertura === 'YA_ESTA'
+        : (await cortesiaYaDadaEnTx(tx, venueId, orderId, discountId)) || (await yaRebajaSinDetenerLaCola(tx, orderId, discountId))
+      if (yaEsta) throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
+    }
     // D1 «como Square»: con un abono el texto dice qué hacer (antes de cobrar, o devolver el pago); pagada completa, como siempre.
     if (order.paymentStatus === 'PAID') throw new BadRequestError('No se puede descontar una orden ya pagada')
     if (conAbono) throw new BadRequestError(textoDeCuentaConAbono(conAbono, CUENTA_CON_ABONO_SIN_DESCUENTOS), CUENTA_CON_ABONO)
@@ -4793,6 +4799,14 @@ export async function applyOrderDiscountInTransaction(
   }
   // «Ya está»: lo que ya rebaja esta cuenta no se vuelve a escribir (D3). Sin límite de tiempo (corre en el camino que sí escribe).
   const rechazarSiYaAplicado = async (id: string) => {
+    // 🔴 hz:a3cf9914:D23: OTRO toque de la misma cortesía (otra caja, o una ronda después), con la lista de lo que veía esa caja. Si ya no
+    // le falta nada, «ya está». Si nadie la ha puesto como rebaja, sigue y regala lo que falta. Si ya hay una rebaja de ese descuento (va
+    // una por cuenta, como en línea) y no cubre lo que veía, rechazo a la vista: nunca un «ya está» que cobre lo que el mesero regaló.
+    const cobertura = await coberturaDeLaCortesiaEnTx(tx, { venueId, orderId, discountId: id, vistos: opciones.baseDeLaCola })
+    if (cobertura === 'YA_ESTA') throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
+    if (cobertura === 'FALTA_CON_REBAJA') throw new BadRequestError(CORTESIA_NO_CUBRE_LO_VISTO)
+    if (cobertura === 'EN_OTRA_CUENTA') throw new BadRequestError(CORTESIA_EN_OTRA_CUENTA)
+    if (cobertura) return
     // D13-B (Codex de publicación r8 #1): la cortesía sin tope no deja fila; en la COLA su constancia es el «ya está» (el POST entró y se
     // perdió la respuesta): ACKED, sin regalar la ronda que llegó después ni gastar otro uso. En línea, aplicarla otra vez regala lo
     // nuevo (#857). Límite aceptado (extremadamente raro): ver `cortesiaYaDadaEnTx`.

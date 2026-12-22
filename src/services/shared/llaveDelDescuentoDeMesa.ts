@@ -1,6 +1,7 @@
 import { createHash } from 'crypto'
 import type { Prisma } from '@prisma/client'
 import { ConflictError } from '../../errors/AppError'
+import { aCentavos, aportacionCents } from './repartoDescuento'
 
 /**
  * Encargo 7133e3 (hz:0555ee15:D2): llave por envío del DESCUENTO MANUAL de una cuenta de MESAS (POS de ANDROID y WINDOWS).
@@ -21,6 +22,12 @@ import { ConflictError } from '../../errors/AppError'
 
 /** El rechazo «Ese descuento ya está aplicado a la cuenta» (catálogo): la cola lo toma como hecho (hz:6d7988af:D3). */
 export const DESCUENTO_YA_APLICADO = 'DESCUENTO_YA_APLICADO'
+
+/** hz:a3cf9914:D23: lo que lee quien revisa una cortesía sin red que chocó con otra igual y dejó algo de lo que veía sin regalar. */
+export const CORTESIA_NO_CUBRE_LO_VISTO =
+  'Esa cortesía ya estaba en la cuenta y no cubre todo lo que veías. Revisa la cuenta antes de cobrar.'
+/** hz:a3cf9914:D23: otra caja separó la cuenta mientras tanto: no se regala una parte en silencio. */
+export const CORTESIA_EN_OTRA_CUENTA = 'Una parte de los productos de la cortesía pasó a otra cuenta. Revisa las dos antes de cobrar.'
 
 /**
  * Un año (Codex r1 #3 y r2 #3): la cola sin red de una mesa puede subir días o semanas después, y una constancia vencida volvería a
@@ -124,13 +131,11 @@ export async function anotarEnvioEnTx(
  * otro uso. Esta constancia (una por descuento y cuenta, en la misma tabla y con el mismo actor que la llave del manual) dice que esa
  * cortesía ya regaló esta cuenta; la cola la lee y contesta «ya está» (ACKED).
  *
- * 🔴 Límite aceptado: ningún POS manda una llave por toque en el POST de un descuento del catálogo (ANDROID y WINDOWS 2.25.58 a
- * `develop`, TPV, iOS); el intent de la cola nace DESPUÉS del intento en línea. Por eso la constancia es por descuento + cuenta: si el
- * GERENTE da la misma cortesía sin tope dos veces en una cuenta (llega una ronda en medio) y la SEGUNDA vez no hay red, ese segundo
- * toque sale ACKED sin regalar la ronda nueva; la ronda se ve cobrada en la cuenta y se puede volver a dar con red. Extremadamente raro
- * (estimado: la misma cortesía sin tope dos veces en una cuenta y la segunda justo sin red); el mismo límite que tenía la fila de
- * descuento antes de #857. Lo cierra el recibo por toque (hz:a3cf9914:D23). La lista de lo que veía la caja (hz:a3cf9914:D15)
- * NO lo cierra ni debe intentarlo: con ella no se distingue un reenvío de otro toque (dirección de Codex, 21-dic).
+ * 🔴 Es la salida de las apps SIN llave por toque (ANDROID y WINDOWS hasta la versión que manda `baseItemIds`, TPV, iOS): con ellas un
+ * reenvío y otro toque se ven iguales. Límite aceptado para ellas: si la misma cortesía sin tope se da dos veces en una cuenta (llega una
+ * ronda en medio) y la SEGUNDA vez no hay red, ese toque sale ACKED sin regalar la ronda; se ve cobrada en la cuenta y se puede volver a
+ * dar con red. La app que manda la lista de lo que veía (hz:a3cf9914:D15) manda también la llave de su toque (hz:a3cf9914:D23): el
+ * reenvío lo contesta su recibo (`aplicarDescuentoConRecibo`) y otro toque lo decide `coberturaDeLaCortesiaEnTx`.
  */
 // 🔴 `customerPortal.public.service.ts` (`cteDeDescuentos`) arma este mismo texto en SQL: si cambia aquí, cambia allá.
 export const endpointDeLaCortesiaDeMesa = (discountId: string) => `POST /mobile/discounts/${discountId}/cortesia-de-mesa`
@@ -196,4 +201,50 @@ export async function anotarCortesiaEnTx(
     },
     update: { expiresAt },
   })
+}
+
+/**
+ * hz:a3cf9914:D23 · OTRO toque de una cortesía (con o sin tope) que trae los renglones que veía su caja: ¿le falta algo por regalar?
+ * El reenvío del MISMO toque no llega aquí: lo contesta su recibo.
+ *  - `null`: no aplica (sin lista, o el descuento de hoy no es una cortesía): decide lo de siempre.
+ *  - `YA_ESTA`: nada de lo que veía se sigue debiendo, o la rebaja de ese descuento ya llegó a su tope.
+ *  - `FALTA`: queda algo y ese descuento no tiene rebaja en la cuenta (o lo que veía ya no está): sigue el camino de siempre.
+ *  - `FALTA_CON_REBAJA`: queda algo y ya hay una rebaja de ese descuento (va una por cuenta) que no lo cubre.
+ *  - `EN_OTRA_CUENTA`: algo de lo que veía se debe en otra cuenta (la separaron). Un paquete nunca es cortesía (hz:433063d4:D18).
+ */
+export async function coberturaDeLaCortesiaEnTx(
+  tx: Prisma.TransactionClient,
+  p: { venueId: string; orderId: string; discountId: string; vistos?: string[] },
+): Promise<null | 'YA_ESTA' | 'FALTA' | 'FALTA_CON_REBAJA' | 'EN_OTRA_CUENTA'> {
+  const { venueId, orderId, discountId, vistos } = p
+  if (!vistos) return null
+  const hoy = await tx.discount.findFirst({ where: { id: discountId, venueId }, select: { type: true, maxDiscountAmount: true } })
+  if (hoy?.type !== 'COMP') return null
+
+  const renglones = await tx.orderItem.findMany({
+    where: {
+      creditPackId: null,
+      order: { venueId, status: { notIn: ['CANCELLED', 'DELETED'] } },
+      OR: [{ id: { in: vistos } }, { externalId: { in: vistos } }],
+    },
+    select: { id: true, orderId: true, total: true, discountAmount: true, orderPromotionId: true, isCortesia: true },
+    take: 2_000, // la lista trae ≤ 500 y un `externalId` es único por cuenta
+  })
+  const seDeben = renglones.filter(r => aportacionCents(r) > 0)
+  if (seDeben.length === 0) return renglones.some(r => r.isCortesia) ? 'YA_ESTA' : 'FALTA'
+
+  // Lo que cada fila le rebaja a cada renglón, sin la marca de reporte de un cobro de vales V7 (como `descuentoYaRebaja`).
+  const filas = await tx.$queryRaw<{ discountId: string | null; amount: Prisma.Decimal; renglones: Record<string, number> | null }[]>`
+    SELECT "discountId", amount, reparto->'renglones' AS renglones FROM "OrderDiscount"
+    WHERE "orderId" = ${orderId} AND (reparto IS NULL OR NOT (reparto @> '{"deValeV7": true}'::jsonb))`
+  const rebajas = filas.filter(f => f.discountId === discountId)
+  if (rebajas.length > 0) {
+    const dado = rebajas.reduce((s, r) => s + aCentavos(r.amount), 0)
+    if (hoy.maxDiscountAmount != null && dado > 0 && dado >= aCentavos(hoy.maxDiscountAmount)) return 'YA_ESTA'
+    const cubierto = (r: (typeof seDeben)[number]) =>
+      r.orderId === orderId && filas.reduce((s, f) => s + Number(f.renglones?.[r.id] ?? 0), 0) >= aportacionCents(r)
+    if (dado > 0 && seDeben.every(cubierto)) return 'YA_ESTA'
+  }
+  if (seDeben.some(r => r.orderId !== orderId)) return 'EN_OTRA_CUENTA'
+  return rebajas.length > 0 ? 'FALTA_CON_REBAJA' : 'FALTA'
 }

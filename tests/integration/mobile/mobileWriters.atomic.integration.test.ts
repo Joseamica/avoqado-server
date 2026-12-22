@@ -33,7 +33,7 @@ import { getCustomerDiscounts, getEligibleDiscounts } from '@/services/dashboard
 import { listarMisDescuentos } from '@/services/public/customerPortal.public.service'
 import { applyServiceCharge, removeServiceCharge } from '@/services/mobile/service-charge.mobile.service'
 import { aplicarCargoConLlave } from '@/controllers/mobile/service-charge.mobile.controller'
-import { mergeOrders as unirEnElPos } from '@/controllers/mobile/order.mobile.controller'
+import { applyOrderDiscount as descuentoPorLaRuta, mergeOrders as unirEnElPos } from '@/controllers/mobile/order.mobile.controller'
 import { mergeOrders as unirEnLaTpv } from '@/controllers/tpv/order-table.tpv.controller'
 import { bloquearCuentaParaEditar } from '@/services/shared/cuentaCancelada'
 import { CUENTA_CON_COBRO_SIN_SEPARAR } from '@/services/shared/cuentaConAbono'
@@ -42,6 +42,8 @@ import { buildAreaTicketCode } from '@/lib/areaTicketCode'
 import * as featureAccess from '@/middlewares/checkFeatureAccess.middleware'
 import * as basePlan from '@/services/access/basePlan.service'
 import * as tableOwnership from '@/middlewares/checkTableOwnership.middleware'
+import * as guardiaDeCortesia from '@/middlewares/cortesiaPidePermiso.middleware'
+import { CORTESIA_EN_OTRA_CUENTA, CORTESIA_NO_CUBRE_LO_VISTO } from '@/services/shared/llaveDelDescuentoDeMesa'
 import * as activityLog from '@/services/dashboard/activity-log.service'
 import * as receiptService from '@/services/dashboard/receipt.dashboard.service'
 
@@ -889,22 +891,309 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
     }
   })
 
-  // Límite declarado (hz:a3cf9914:D23, igual que sin la lista): dos cajas dan la MISMA cortesía sin red. La segunda sale «ya está» y lo que
-  // sólo ella veía se cobra. No se adivina con la lista: un reenvío trae lo mismo que otro toque, y acusarlo daba «por revisar» falsos.
-  it.each([
-    ['sin tope', () => compId, 70],
-    ['con tope', () => topadaId, 180],
-  ])('D15 %s: la misma cortesía de otra caja que veía más es «ya está», un solo uso; también con un abono', async (_, cual, total) => {
-    const o = await newOrder()
-    const antes = await usos(cual())
-    expect((await replay(o.id, randomUUID(), cual(), o.items))[0]).toMatchObject({ status: 'ACKED' })
-    await ronda(o.id)
-    const todo = (await prisma.orderItem.findMany({ where: { orderId: o.id }, select: { id: true } })).map(i => i.id)
-    expect((await replay(o.id, randomUUID(), cual(), todo))[0]).toMatchObject({ status: 'ACKED' })
-    await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PARTIAL', paidAmount: 20 } })
-    expect((await replay(o.id, randomUUID(), cual(), todo))[0]).toMatchObject({ status: 'ACKED' })
-    expect(await snapshot(o.id)).toMatchObject({ total })
-    expect(await usos(cual())).toBe(antes + 1)
+  /**
+   * 🔴 hz:a3cf9914:D23 · un registro por toque (founder, 21-dic: que los huecos que queden sean extremadamente raros), como el cargo por
+   * servicio (hz:6d7988af:D4). La app que manda `baseItemIds` mandó en su POST `httpOperation.id` = el id del intent: el MISMO toque
+   * recibe lo que ya quedó guardado; OTRO toque se decide por lo que falta regalar de lo que veía esa caja.
+   */
+  describe('hz:a3cf9914:D23 · una cortesía por toque', () => {
+    const aparato = randomUUID()
+    beforeEach(() => {
+      jest.spyOn(guardiaDeCortesia, 'tieneCortesiaAutorizada').mockReturnValue(true)
+    })
+    /** El POST de la tablet, por el controlador real; la respuesta «se pierde» (nadie la usa). */
+    const post = async (orderId: string, discount: string, id = randomUUID(), outcome: 'APPLIED' | 'REJECTED' = 'APPLIED') => {
+      let status = 200
+      let body: any
+      const res: any = { status: (c: number) => ((status = c), res), json: (b: unknown) => ((body = b), res) }
+      const req: any = {
+        params: { venueId, orderId },
+        authContext: { userId: staffId },
+        body: { discountId: discount, httpOperation: { version: 1, id, deviceId: aparato } },
+      }
+      let error: unknown
+      await descuentoPorLaRuta(req, res, ((e: unknown) => (error = e)) as any)
+      expect(error).toBeUndefined()
+      expect({ outcome: body?.httpOperation?.outcome, status }).toEqual({ outcome, status: outcome === 'APPLIED' ? 200 : 400 })
+      return id
+    }
+    const cola = (orderId: string, id: string, discount: string, baseItemIds: string[], extra: { staffId?: string; de?: string } = {}) =>
+      processIntents({
+        venueId,
+        staffId: extra.staffId ?? staffId,
+        deviceId: aparato,
+        authorizeIntent: () => true,
+        intents: [
+          {
+            id,
+            type: 'APPLY_DISCOUNT',
+            ...(extra.de ? { staffId: extra.de } : {}),
+            payload: { orderId, discountId: discount, baseItemIds },
+          },
+        ],
+      }).then(acks => acks[0])
+    const todos = async (orderId: string) => (await prisma.orderItem.findMany({ where: { orderId }, select: { id: true } })).map(i => i.id)
+    const fila = (orderId: string, discount: string) =>
+      prisma.orderDiscount.findFirstOrThrow({ where: { orderId, discountId: discount }, select: { id: true } })
+    const recibos = (id: string) => prisma.posSyncIntent.count({ where: { venueId, idempotencyKey: `http:v1:${id}` } })
+
+    it.each([
+      ['10 %', () => discountId],
+      ['cortesía con tope', () => topadaId],
+    ])(
+      '🔴 %s: el POST entró, el GERENTE lo quitó y llega el reenvío de ESE toque ⇒ ACKED y no revive; otro toque sí lo pone',
+      async (_, cual) => {
+        const o = await newOrder()
+        const toque = await post(o.id, cual())
+        await removeOrderDiscount(venueId, o.id, (await fila(o.id, cual())).id, staffId)
+        const antes = await snapshot(o.id)
+        const usosAntes = await usos(cual())
+
+        expect(await cola(o.id, toque, cual(), o.items)).toMatchObject({ status: 'ACKED', result: { orderId: o.id } })
+        expect(await snapshot(o.id)).toEqual(antes)
+        expect(await usos(cual())).toBe(usosAntes)
+        expect(await recibos(toque)).toBe(1)
+
+        expect(await cola(o.id, randomUUID(), cual(), o.items)).toMatchObject({ status: 'ACKED' })
+        expect((await snapshot(o.id)).discounts).toHaveLength(1)
+        expect(await usos(cual())).toBe(usosAntes + 1)
+      },
+    )
+
+    it('🔴 la cola la dio primero, la quitaron y llega tarde el POST de ese toque ⇒ no revive', async () => {
+      const o = await newOrder()
+      const toque = randomUUID()
+      expect(await cola(o.id, toque, topadaId, o.items)).toMatchObject({ status: 'ACKED' })
+      await removeOrderDiscount(venueId, o.id, (await fila(o.id, topadaId)).id, staffId)
+      await post(o.id, topadaId, toque)
+      expect(await snapshot(o.id)).toMatchObject({ discounts: [], total: 150 })
+    })
+
+    it('🔴 el POST y el reenvío del MISMO toque llegan a la vez ⇒ una cortesía, un uso, un recibo y una bitácora', async () => {
+      const o = await newOrder()
+      const toque = randomUUID()
+      const antes = await usos()
+      const audit = jest.spyOn(activityLog, 'logAction')
+      const desde = audit.mock.calls.length
+      const [, ack] = await Promise.all([post(o.id, compId, toque), cola(o.id, toque, compId, o.items)])
+      expect(ack).toMatchObject({ status: 'ACKED' })
+      expect(await snapshot(o.id)).toMatchObject({ total: 0 })
+      expect(await usos()).toBe(antes + 1)
+      expect(await recibos(toque)).toBe(1)
+      expect(audit.mock.calls.slice(desde).filter(([a]) => (a as any)?.action === 'ORDER_COMPED')).toHaveLength(1)
+    })
+
+    it('🔴 mismo toque: lo que llegó o volvió a la cuenta después del POST se cobra, aunque venga en la lista', async () => {
+      const o = await newOrder()
+      const antes = await usos()
+      const toque = await post(o.id, compId)
+      await ronda(o.id)
+      expect(await cola(o.id, toque, compId, await todos(o.id))).toMatchObject({ status: 'ACKED' })
+      expect(await snapshot(o.id)).toMatchObject({ total: 70 })
+      expect(await usos()).toBe(antes + 1)
+    })
+
+    it('🔴 OTRO toque sin tope, que veía además la ronda ⇒ la regala también (como un segundo toque en línea)', async () => {
+      const o = await newOrder()
+      const antes = await usos()
+      expect(await cola(o.id, randomUUID(), compId, o.items)).toMatchObject({ status: 'ACKED' })
+      await ronda(o.id)
+      const deLaOtraCaja = await todos(o.id)
+      await ronda(o.id) // ésta no la vio nadie
+      expect(await cola(o.id, randomUUID(), compId, deLaOtraCaja)).toMatchObject({ status: 'ACKED' })
+      expect(await snapshot(o.id)).toMatchObject({ discounts: [], total: 70 })
+      expect(await usos()).toBe(antes + 2)
+    })
+
+    it.each([
+      ['sin tope', () => compId],
+      ['con tope ya gastado', () => topadaId],
+    ])(
+      '🔴 OTRO toque %s que veía lo mismo (dos cajas, o el mesero tocó dos veces) ⇒ «ya está», sin aviso ni otro uso; también con un abono',
+      async (_, cual) => {
+        const o = await newOrder()
+        const antes = await usos(cual())
+        expect(await cola(o.id, randomUUID(), cual(), o.items)).toMatchObject({ status: 'ACKED' })
+        const quedo = await snapshot(o.id)
+        expect(await cola(o.id, randomUUID(), cual(), o.items)).toMatchObject({ status: 'ACKED' })
+        await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PARTIAL', paidAmount: 20 } })
+        expect(await cola(o.id, randomUUID(), cual(), o.items)).toMatchObject({ status: 'ACKED' })
+        expect(await snapshot(o.id)).toMatchObject({ discounts: quedo.discounts, total: quedo.total })
+        expect(await usos(cual())).toBe(antes + 1)
+      },
+    )
+
+    it('🔴 OTRO toque con tope que todavía alcanzaba para la ronda ⇒ REJECTED visible: nadie cree que quedó', async () => {
+      const o = await newOrder()
+      await prisma.discount.update({ where: { id: topadaId }, data: { maxDiscountAmount: 200 } })
+      try {
+        expect(await cola(o.id, randomUUID(), topadaId, o.items)).toMatchObject({ status: 'ACKED' })
+        await ronda(o.id)
+        const antes = await snapshot(o.id)
+        const usosAntes = await usos(topadaId)
+        expect(await cola(o.id, randomUUID(), topadaId, await todos(o.id))).toMatchObject({
+          status: 'REJECTED',
+          message: CORTESIA_NO_CUBRE_LO_VISTO,
+        })
+        expect(await snapshot(o.id)).toEqual(antes)
+        expect(await usos(topadaId)).toBe(usosAntes)
+      } finally {
+        await prisma.discount.update({ where: { id: topadaId }, data: { maxDiscountAmount: 40 } })
+      }
+    })
+
+    it('🔴 OTRO toque sin tope con un abono y la ronda sin regalar ⇒ REJECTED visible, no un «ya está» falso', async () => {
+      const o = await newOrder()
+      expect(await cola(o.id, randomUUID(), compId, [o.items[0]])).toMatchObject({ status: 'ACKED' })
+      await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PARTIAL', paidAmount: 20 } })
+      const antes = await snapshot(o.id)
+      expect(await cola(o.id, randomUUID(), compId, o.items)).toMatchObject({ status: 'REJECTED' })
+      expect(await snapshot(o.id)).toEqual(antes)
+    })
+
+    it('🔴 una rebaja vieja de esa cortesía (servidor anterior o TPV) no la da por hecha: REJECTED visible, sin escribir', async () => {
+      const o = await newOrder()
+      await prisma.orderDiscount.create({
+        data: { orderId: o.id, discountId: compId, type: 'COMP', name: 'Cortesía', value: 100, amount: 10 },
+      })
+      await prisma.$transaction(tx => recalculateOrderTotals(o.id, 0, 0, tx))
+      const antes = await snapshot(o.id)
+      expect(await cola(o.id, randomUUID(), compId, o.items)).toMatchObject({ status: 'REJECTED', message: CORTESIA_NO_CUBRE_LO_VISTO })
+      expect(await snapshot(o.id)).toEqual(antes)
+    })
+
+    it.each([
+      ['el 10 % ya estaba', () => discountId],
+      ['todo ya era cortesía', () => compId],
+    ])('el POST contestó que no (%s) y se perdió la respuesta ⇒ el reenvío es «ya está», como hoy', async (_, cual) => {
+      const o = await newOrder()
+      await post(o.id, cual())
+      const antes = await snapshot(o.id)
+      const toque = await post(o.id, cual(), randomUUID(), 'REJECTED')
+      expect(await cola(o.id, toque, cual(), o.items)).toMatchObject({ status: 'ACKED' })
+      expect(await snapshot(o.id)).toEqual(antes)
+    })
+
+    it('🔴 el POST entró y la cola lo sube con OTRA persona en sesión, o con la mesa ya de otro mesero ⇒ ACKED: ya quedó', async () => {
+      const o = await newOrder()
+      const otra = (await prisma.staff.create({ data: { email: `${randomUUID()}@staff.test`, firstName: 'Otra', lastName: 'Sesion' } })).id
+      const toque = await post(o.id, topadaId)
+      const antes = await snapshot(o.id)
+      expect(await cola(o.id, toque, topadaId, o.items, { staffId: otra, de: staffId })).toMatchObject({ status: 'ACKED' })
+      expect(await snapshot(o.id)).toEqual(antes)
+      // Lo que nunca entró sigue siendo de quien lo tocó.
+      expect(await cola(o.id, randomUUID(), topadaId, o.items, { staffId: otra, de: staffId })).toMatchObject({
+        errorCode: 'ACTOR_MISMATCH',
+      })
+    })
+
+    it('🔴 la mesa es de otro mesero ⇒ TABLE_OWNED_BY_OTHER sin tocarla; si el POST ya había entrado, ACKED', async () => {
+      const o = await newOrder()
+      const toque = await post(o.id, topadaId)
+      const mesa = await prisma.table.create({ data: { venueId, number: `d23-${randomUUID()}`, capacity: 4, qrCode: randomUUID() } })
+      const otra = await prisma.staff.create({ data: { email: `${randomUUID()}@staff.test`, firstName: 'Otra', lastName: 'Mesera' } })
+      await prisma.order.update({ where: { id: o.id }, data: { tableId: mesa.id, servedById: otra.id } })
+      jest.mocked(tableOwnership.isTableOwnershipEnforced).mockResolvedValue(true)
+      jest.spyOn(tableOwnership, 'staffCanManageAllTables').mockResolvedValue(false)
+      try {
+        const antes = await snapshot(o.id)
+        expect(await cola(o.id, toque, topadaId, o.items)).toMatchObject({ status: 'ACKED' })
+        expect(await cola(o.id, randomUUID(), compId, o.items)).toMatchObject({ status: 'REJECTED', errorCode: 'TABLE_OWNED_BY_OTHER' })
+        expect(await snapshot(o.id)).toEqual(antes)
+      } finally {
+        jest.mocked(tableOwnership.staffCanManageAllTables).mockRestore()
+        await prisma.order.update({ where: { id: o.id }, data: { tableId: null, servedById: null } })
+        await prisma.table.delete({ where: { id: mesa.id } })
+        await prisma.staff.delete({ where: { id: otra.id } })
+      }
+    })
+
+    it('🔴 el SERVIDOR la dio y se reinició antes del acuse ⇒ se retoma y es ACKED, sin «necesita revisión» ni otro uso', async () => {
+      const o = await newOrder()
+      const antes = await usos()
+      const toque = randomUUID()
+      expect(await cola(o.id, toque, compId, o.items)).toMatchObject({ status: 'ACKED' })
+      const reserva = await prisma.posSyncIntent.findUniqueOrThrow({
+        where: { venueId_idempotencyKey: { venueId, idempotencyKey: toque } },
+        select: { id: true },
+      })
+      await prisma.posSyncIntent.update({
+        where: { id: reserva.id },
+        data: {
+          status: 'PROCESSING',
+          errorCode: null,
+          createdAt: new Date(Date.now() - 6 * 60 * 1000),
+          resultJson: { protocolo: 'huella-v1', retomable: true },
+        },
+      })
+      await ronda(o.id)
+      expect(await cola(o.id, toque, compId, o.items)).toMatchObject({ status: 'ACKED' })
+      expect(await snapshot(o.id)).toMatchObject({ total: 70 })
+      expect(await usos()).toBe(antes + 1)
+    })
+
+    it.each([
+      ['sin tope', () => compId],
+      ['con tope', () => topadaId],
+    ])(
+      '🔴 %s: otra caja separó un platillo mientras tanto ⇒ REJECTED visible, sin regalar sólo una parte; el mismo toque ya entrado es ACKED',
+      async (_, cual) => {
+        const o = await newOrder()
+        await splitOrderItems(venueId, o.id, [o.items[1]], staffId)
+        const antes = await snapshot(o.id)
+        const usosAntes = await usos(cual())
+        expect(await cola(o.id, randomUUID(), cual(), o.items)).toMatchObject({ status: 'REJECTED', message: CORTESIA_EN_OTRA_CUENTA })
+        expect(await snapshot(o.id)).toEqual(antes)
+        expect(await usos(cual())).toBe(usosAntes)
+        const toque = await post(o.id, cual())
+        expect(await cola(o.id, toque, cual(), o.items)).toMatchObject({ status: 'ACKED' })
+        expect(await usos(cual())).toBe(usosAntes + 1)
+      },
+    )
+
+    it('🔴 mismo toque: lo que estaba en otra cuenta al darla y luego volvió (separar y juntar) se sigue cobrando', async () => {
+      const o = await newOrder()
+      const { created } = await splitOrderItems(venueId, o.id, [o.items[1]], staffId)
+      const toque = await post(o.id, compId)
+      await mergeOrders(venueId, o.id, created.id, staffId)
+      const antes = await snapshot(o.id)
+      expect(antes.total).toBeGreaterThan(0)
+      expect(await cola(o.id, toque, compId, o.items)).toMatchObject({ status: 'ACKED' })
+      expect(await snapshot(o.id)).toEqual(antes)
+    })
+
+    it('🔴 mismo toque: el DUEÑO cambió la cortesía a 10 % antes del reenvío ⇒ ACKED con lo que ya quedó, sin poner el 10 %', async () => {
+      const editable = (
+        await prisma.discount.create({ data: { venueId, name: 'Cortesía editada', type: 'COMP', value: 100, scope: 'ORDER' } })
+      ).id
+      try {
+        const o = await newOrder()
+        const toque = await post(o.id, editable)
+        await prisma.discount.update({ where: { id: editable }, data: { type: 'PERCENTAGE', value: 10 } })
+        await ronda(o.id)
+        expect(await cola(o.id, toque, editable, await todos(o.id))).toMatchObject({ status: 'ACKED' })
+        expect(await snapshot(o.id)).toMatchObject({ discounts: [], total: 70 })
+      } finally {
+        await prisma.orderDiscount.deleteMany({ where: { discountId: editable } })
+        await prisma.discount.deleteMany({ where: { id: editable } })
+      }
+    })
+
+    it('🔴 la cuenta ya se pagó completa: la que ya había entrado es ACKED; la que nunca entró, REJECTED visible', async () => {
+      const o = await newOrder()
+      const toque = await post(o.id, topadaId)
+      const pagada = await prisma.order.findUniqueOrThrow({ where: { id: o.id }, select: { total: true } })
+      await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PAID', paidAmount: pagada.total } })
+      const antes = await snapshot(o.id)
+      expect(await cola(o.id, toque, topadaId, o.items)).toMatchObject({ status: 'ACKED' })
+      expect(await cola(o.id, randomUUID(), compId, o.items)).toMatchObject({ status: 'REJECTED' })
+      expect(await snapshot(o.id)).toEqual(antes)
+    })
+
+    it('un descuento borrado del catálogo ⇒ REJECTED visible (nunca RETRY, que frenaría la cola)', async () => {
+      const o = await newOrder()
+      expect(await cola(o.id, randomUUID(), 'no-existe', o.items)).toMatchObject({ status: 'REJECTED', message: 'Descuento no encontrado' })
+    })
   })
 
   it('🔴 la segunda cortesía EN LÍNEA sobre la ronda nueva sigue regalándola (como dejó #857), sin chocar con la constancia', async () => {
