@@ -139,6 +139,13 @@ describe('S8 · undo_check_in del MCP pasa por el mismo «Deshacer llegada» que
     expect(mockDeshacer).not.toHaveBeenCalled()
   })
 
+  it('🔴 confirmada sin cuenta: así se le dice al servicio, por si nace mientras espera', async () => {
+    mockCuenta.mockResolvedValue(null)
+    mockDeshacer.mockResolvedValue({ outcome: 'UNDONE', reservation: { id: 'r1' }, cancelledOrder: null })
+    await confirmar()
+    expect(mockDeshacer).toHaveBeenCalledWith(expect.objectContaining({ cuentaVista: null }))
+  })
+
   it('un token de otro motivo, o inventado, tampoco sirve', async () => {
     const { confirmationToken } = await llamar({ reason: 'Me equivoqué' })
     for (const args of [{ confirmationToken }, { reason: 'Me equivoqué', confirmationToken: 'inventado' }])
@@ -161,7 +168,8 @@ describe('S8 · undo_check_in del MCP pasa por el mismo «Deshacer llegada» que
     )
     expect(await confirmar()).toEqual({ ok: false, error: 'Quita el premio de la cuenta antes de deshacer la llegada.' })
     expect(mockDeshacer).toHaveBeenCalledWith(
-      expect.objectContaining({ reservationId: 'r1', venueId: 'v1', source: 'MCP', llegadaVista: LLEGO.checkedInAt }),
+      // La cuenta que se enseñó viaja con el sí: si al deshacer ya es otra, el servicio se niega (Codex código r3 #2).
+      expect.objectContaining({ reservationId: 'r1', venueId: 'v1', source: 'MCP', llegadaVista: LLEGO.checkedInAt, cuentaVista: 'o1' }),
     )
     expect(mockAudit).not.toHaveBeenCalled()
   })

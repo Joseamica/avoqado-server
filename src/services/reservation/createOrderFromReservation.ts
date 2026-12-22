@@ -419,8 +419,12 @@ export async function createOrderFromReservation(
   // Con el cliente de la transacción; opcional, sin turno abierto el check-in ocurre igual.
   const currentShift = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDeLaPeticion(tx, venueId))
 
+  // hz:nube0000:na59c6c6: la cuenta y sus renglones nacen con la MISMA hora, que nada agregado después tiene: así se sabe cuáles son los de
+  // la reserva (`traeSoloLoReservado`).
+  const createdAt = new Date()
   const created = await tx.order.create({
     data: {
+      createdAt,
       venueId,
       shiftId: currentShift?.id ?? null,
       orderNumber,
@@ -451,6 +455,7 @@ export async function createOrderFromReservation(
     const line = lines[i]
     const item = await tx.orderItem.create({
       data: {
+        createdAt,
         orderId: created.id,
         productId: line.productId,
         productName: line.productName,

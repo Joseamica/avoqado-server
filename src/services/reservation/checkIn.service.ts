@@ -551,6 +551,8 @@ export interface UndoCheckInCommand {
   reason?: string
   /** La `checkedInAt` que enseñaba la pantalla: si la reserva ya trae OTRA llegada, no se toca (Codex r1 #7). Sin ella, la vigente. */
   llegadaVista?: Date
+  /** La cuenta que se enseñó antes de confirmar (`null` = ninguna): si al tomarla ya es otra, no se cancela lo que nadie vio (r3 #2). */
+  cuentaVista?: string | null
   /** Pasó sin el permiso de cancelar cuentas porque no lo necesitaba: con su cuenta ya tomada se vuelve a preguntar (Codex código r1 #2). */
   sinPermisoDeCancelar?: boolean
 }
@@ -621,6 +623,8 @@ export async function undoCheckIn(
   // Su cuenta se toma ANTES de leerla: su dinero, su unión y sus productos ya no cambian hasta guardar (Codex código r1 #7). Sin
   // transacción con reintento (el rechazo de un pase) no hay cuenta que cancelar: la llegada de un pase no abre ninguna.
   const cuenta = conReintento ? await tomarCuentaDeLaLlegadaEnTx(conReintento, cmd) : null
+  if (cmd.cuentaVista !== undefined && cmd.cuentaVista !== (cuenta?.id ?? null))
+    throw new ConflictError('La cuenta de esta llegada cambió. Revísala y vuelve a intentar.', CHECK_IN_UNDO_NOT_APPLICABLE)
 
   // 🔴 Dinero primero: si la orden del check-in ya cobró, esto no se deshace. hz:fa9494ad:D14: el anticipo «Pagado en línea» no es
   // un cobro de la llegada (se anula abajo, sin mover dinero), y un cobro real ya devuelto completo tampoco frena.
@@ -654,14 +658,14 @@ export async function undoCheckIn(
       { orderId: cuenta.id, orderNumber: cuenta.orderNumber },
     )
   }
-  // Una tarjeta que la terminal todavía cobra es de ESTA cuenta: ni se cancela ni se suelta de la reserva hasta que termine.
+  // Una tarjeta que la terminal todavía cobra (o aprobó y falta registrar) es de ESTA cuenta: ni se cancela ni se suelta de la reserva.
   if (cuenta) {
     const { assertNoLiveTerminalCharge } = await import('@/services/shared/orderCancelGuard')
     await assertNoLiveTerminalCharge(
       tx,
       { venueId: cmd.venueId, orderId: cuenta.id },
       {
-        mensaje: `La terminal está cobrando su cuenta ${cuenta.orderNumber}. Espera a que termine y vuelve a intentar.`,
+        mensaje: `Su cuenta ${cuenta.orderNumber} tiene un cobro en la terminal que todavía no termina. Espera y vuelve a intentar.`,
         detallesExtra: { orderId: cuenta.id },
       },
     )
@@ -1025,7 +1029,8 @@ export async function undoCheckInConSello(tx: TxConReintento, cmd: UndoCheckInCo
 /**
  * hz:nube0000:na59c6c6 (Codex r1 #4) · ¿Deshacer esta llegada borra una cuenta por cobrar que abrió OTRA persona, o la clienta en el
  * kiosco? Entonces pide además el permiso de siempre para cancelar cuentas sin cobrar (`orders:cancel-unpaid`, o el PIN de un gerente).
- * La que marcó uno mismo es corregir su propio toque: basta el de la llegada (D16). Con anticipo en línea no cambia (hz:fa9494ad:D14,
+ * La que marcó uno mismo es corregir su propio toque: basta el de la llegada (D16); la de la lista del kiosco, aunque lleve el nombre de la
+ * sesión de ese aparato, la tocó la clienta (r3 #3). Con anticipo en línea no cambia (hz:fa9494ad:D14,
  * 14-dic): ese dinero sigue pagado en la reserva. Un abono devuelto completo la deja PARTIAL debiéndolo todo (Codex código r2 #1); con el
  * abono adentro no se pide: deshacer se niega por el cobro.
  */
@@ -1038,7 +1043,7 @@ export async function deshacerCancelaCuentaAjena(
       id: a.reservationId,
       venueId: a.venueId,
       status: 'CHECKED_IN',
-      OR: [{ checkedInByStaffId: null }, { checkedInByStaffId: { not: a.staffId } }],
+      OR: [{ checkedInByStaffId: null }, { checkedInByStaffId: { not: a.staffId } }, { checkInMethod: 'KIOSK_LIST' }],
       orders: {
         some: {
           orderNumber: { startsWith: FOLIO_DE_LA_LLEGADA },

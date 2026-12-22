@@ -784,8 +784,8 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         const cleanReason = reason?.trim() || undefined
         // Ya no está «Llegó»: no hay nada que confirmar, el servicio contesta «ya estaba deshecha» o por qué no se puede.
         const llego = reservation.status === 'CHECKED_IN'
+        const cuenta = llego ? await cuentaQueAbrioLaLlegada(prisma, llegada) : null
         if (llego) {
-          const cuenta = await cuentaQueAbrioLaLlegada(prisma, llegada)
           const binding = {
             venueId,
             confirmationCode,
@@ -835,6 +835,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           reason: cleanReason,
           // Leída sin llegada: una que se marque en este instante no es la que se pidió deshacer (Codex código r2 #4).
           llegadaVista: llego ? (reservation.checkedInAt ?? undefined) : new Date(0),
+          cuentaVista: llego ? (cuenta?.id ?? null) : undefined,
           sinPermisoDeCancelar,
         })
         await auditMcpWrite(scope, {
