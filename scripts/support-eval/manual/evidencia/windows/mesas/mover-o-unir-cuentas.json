@@ -69,7 +69,7 @@
     {
       "permiso": "tables:read",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 2855
+      "linea": 3333
     },
     {
       "permiso": "tables:read",
@@ -79,7 +79,7 @@
     {
       "permiso": "tables:update",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 2954
+      "linea": 3441
     },
     {
       "permiso": "tables:update",
@@ -89,7 +89,7 @@
     {
       "permiso": "orders:merge",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3364
+      "linea": 3872
     },
     {
       "permiso": "orders:merge",
@@ -106,7 +106,7 @@
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 2917
+      "linea": 3440
     }
   ],
   "sinInternet": [
@@ -213,9 +213,19 @@
       "linea": 189
     },
     {
+      "ruta": "Problema: si el cobro por servicio se quita en la cuenta que se queda, el que llega no cubre lo que ya tenía (guarda 0)",
+      "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
+      "linea": 255
+    },
+    {
+      "ruta": "Problema: la cuenta que se queda se recalcula completa: lo que pasó toma su % y su servicio",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 6393
+    },
+    {
       "ruta": "Problema: la cuenta origen trae un descuento",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 6257
+      "linea": 6145
     },
     {
       "ruta": "Problema: si después de quitarlo en una vuelve a salir, la otra cuenta trae uno que ésta no tiene",

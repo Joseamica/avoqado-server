@@ -2504,7 +2504,7 @@ describe('Task7 complete native split receipts', () => {
       i = operationInput<SplitAction>({ action: 'splitOrder', refs: { orderId: f.order.id }, payload: { itemIds: ids } })
     const r = await callHttp(i, 'post', path(i), { itemIds: ids })
     expect(r.status).toBe(400)
-    expect(r.body.message).toMatch(/completa/)
+    expect(r.body.message).toMatch(/promoción se mueve completa/i)
     expect(await snapshot(f)).toEqual(before)
   })
   test.each(actions)(
