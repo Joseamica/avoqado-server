@@ -1147,7 +1147,7 @@
       ]
     },
     "dashboard/plan/cancelar-o-reanudar-plan": {
-      "sha256": "749e820d28d42e09d8e86544f92687ace36b434efe19adb142df2fb1182d686a",
+      "sha256": "65f62bfb117fb75cf2c9284b0cb631142bd849b20719876310271d7b1866e473",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",

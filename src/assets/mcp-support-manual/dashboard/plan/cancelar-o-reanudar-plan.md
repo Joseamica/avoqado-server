@@ -10,7 +10,7 @@ requiredPermissions:
   - billing:subscriptions:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9
+sourceRef: 054b82e6a214b6996e1cde043f93373a43319180
 browserTested: 2026-12-14
 keywords:
   - cancelar plan
@@ -19,6 +19,8 @@ keywords:
   - dar de baja
   - bajar a gratis
   - reanudar plan
+  - pausar mi plan
+  - cierro una temporada
 ---
 
 ## Antes de empezar
@@ -37,7 +39,8 @@ keywords:
 - Con *Cancelar renovación* no sale *Reanudar* después.
 - Si tu plan tiene un cobro pendiente y tocas *Cancelar plan*, Avoqado ya no intenta cobrarlo. Conservas el plan los días que te queden para pagar; si ya estaba suspendido, te quedas en Gratis. *Reanudar* no sale mientras debas: paga la factura pendiente en *Actualizar método de pago* y después toca *Reanudar* para que se siga renovando.
 - Con el plan suspendido no puedes elegir otro plan hasta pagar o hasta que se cancele solo.
-- Si eliges «Es muy caro» o «Cierre o pausa temporal», puede salir una oferta para quedarte, con *Aceptar y quedarme* o *Pausar mi plan 2 meses*. Tócala sólo si la quieres.
+- El plan no se puede pausar. Si vas a cerrar una temporada, cancélalo: en Gratis no se borra nada y puedes seguir cobrando. Cuando regreses, vuelve a contratar tu plan ahí mismo.
+- Si eliges «Es muy caro», puede salir una oferta para quedarte. Toca *Aceptar y quedarme* sólo si la quieres.
 - Los usuarios que no conservas no se borran: se desactivan. Si vuelves a un plan de pago no regresan solos: en *Equipo* sale «N personas están apagadas por el límite de tu plan». Si tu plan tiene lugar, toca *Volver a activarlas*: vuelven las que caben (hasta 20 por toque: si tenías más, las que faltan siguen en el aviso y tocas otra vez) y, si alguna no vuelve, sale una ventana que dice quiénes volvieron y por qué las demás no (ya no caben, tienen un puesto mayor al tuyo, ya habían vuelto o alguien más las cambió); toca *Entendido*. Si tu plan ya está lleno, en lugar de ese botón sale *Mejora tu plan*. Si no ves el aviso, o ves que el plan está lleno pero no el botón *Mejora tu plan*, pídeselo a quien administra el negocio: el aviso sólo le sale a quien puede editar el equipo, y *Mejora tu plan* sólo a quien además maneja la facturación. Si sale «No supimos si volvieron», revisa la lista en un momento: quienes volvieron ya no salen como apagadas; si sigue igual, recarga la página. Si tocas *Volver a activarlas* otra vez no pasa nada malo: nadie vuelve dos veces.
 - Si dice que tu plan es de cortesía o que tu negocio es fundador, no hay botón para cancelar.
 - Si sale un aviso en rojo al cancelar o al reanudar, no lo repitas: el cambio pudo haber quedado aunque *Plan* no lo muestre. Pide que lo revise una persona del equipo de Avoqado.

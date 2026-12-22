@@ -2544,11 +2544,10 @@ router.post(
  *     tags: [Venues]
  *     summary: Apply a cancellation-retention offer to the base plan
  *     description: >-
- *       Applies a retention offer to the venue's base-plan Stripe subscription so a
- *       merchant about to cancel stays: 'discount' (default) applies a 30%-off-3-months
- *       coupon (RETENTION_30_3M); 'pause' pauses collection for ~2 months. Requires an
- *       active base plan. Anti-abuse: refused (400) if the subscription already carries a
- *       discount.
+ *       Applies the retention discount to the venue's base-plan Stripe subscription so a
+ *       merchant about to cancel stays: a 30%-off-3-months coupon (RETENTION_30_3M).
+ *       Requires an active base plan. Anti-abuse: refused (400) if the subscription already
+ *       carries a discount. 'pause' was retired: it answers 400 PAUSE_OFFER_RETIRED.
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - { name: venueId, in: path, required: true, schema: { type: string } }
@@ -2560,7 +2559,7 @@ router.post(
  *             properties:
  *               offer:
  *                 type: string
- *                 enum: [discount, pause]
+ *                 enum: [discount]
  *                 default: discount
  *     responses:
  *       200: { description: Updated PlanState }

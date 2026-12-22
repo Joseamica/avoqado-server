@@ -63,9 +63,8 @@ export function summarizeSubscriptions(rows: SuperadminVenueSubscription[]): Sub
 //
 // CAPABILITY NOTE (MCP sync): the backend also exposes a cancellation-retention action —
 // POST /api/v1/dashboard/venues/:venueId/plan/retention-offer (controller
-// venueDashboardService → planStateService.applyRetentionOffer). It accepts
-// { offer: 'discount' | 'pause' } and either applies the RETENTION_30_3M coupon (30% off,
-// 3 months) to the live base-plan subscription or pauses collection for ~2 months. Like
+// venueDashboardService → planStateService.applyRetentionOffer). It applies the
+// RETENTION_30_3M coupon (30% off, 3 months) to the live base-plan subscription. Like
 // plan/checkout it is intentionally NOT exposed as an MCP tool yet: it is a billing WRITE
 // that mutates a live Stripe subscription's price/collection and is gated by anti-abuse
 // eligibility (the DISCOUNT offer requires a live Stripe sub, ≥30-day subscription tenure, and

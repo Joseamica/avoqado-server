@@ -126,7 +126,7 @@ it("a MANAGER with billing:subscriptions:read is refused (supportDataNoPermissio
   expect(read).toHaveBeenCalledTimes(2)
 })
 
-it('with skipPauseOffer, an active classic plan without discount or pause reads no ActivityLog and the plan rows once; without the option the panel still reads both (case 22)', async () => {
+it('an active classic plan reads no ActivityLog and the plan rows once, for the panel and for the bot (case 22)', async () => {
   const now = new Date()
   await seedPlanRow(f.northId, { stripeSubscriptionId: subId() })
   stripeAnswers(stripeSub(now))
@@ -140,18 +140,12 @@ it('with skipPauseOffer, an active classic plan without discount or pause reads 
       spy.restore()
     }
   }
-  expect(await reads(() => getPlanState(f.northId, { skipPauseOffer: true }))).toEqual({
-    pauseOfferEligible: false,
-    ActivityLog: 0,
-    VenueFeature: 1,
-  })
-  // La lectura de la capacidad, igual
-  expect(await reads(() => planStatus.read(scopeFor(), {}))).toEqual({ pauseOfferEligible: false, ActivityLog: 0, VenueFeature: 1 })
-  // El panel, sin la opción: la oferta de pausa sigue leyendo el plan base (otra vez las filas del plan) y la pausa anterior
-  expect(await reads(() => getPlanState(f.northId))).toEqual({ pauseOfferEligible: true, ActivityLog: 1, VenueFeature: 2 })
+  const once = { pauseOfferEligible: false, ActivityLog: 0, VenueFeature: 1 }
+  expect(await reads(() => getPlanState(f.northId))).toEqual(once)
+  expect(await reads(() => planStatus.read(scopeFor(), {}))).toEqual(once)
 })
 
-it('parity: read gives what GET /plan gives the panel, without the pause offer; only the B asks Stripe with its bound; the fields it receives are a closed list', async () => {
+it('parity: read gives what GET /plan gives the panel; only the B asks Stripe with its bound; the fields it receives are a closed list', async () => {
   const now = new Date()
   const id = subId()
   await seedPlanRow(f.northId, { stripeSubscriptionId: id, monthlyPrice: 999 })
@@ -163,7 +157,7 @@ it('parity: read gives what GET /plan gives the panel, without the pause offer; 
   const panel = (res.json.mock.calls[0][0] as { data: PlanState }).data
   const b = await planStatus.read(scopeFor(), {})
   // B4: la lectura suma el nombre de cada plan (por el servicio del panel); sin versión del editor, los de hoy
-  expect(b).toEqual({ ...panel, pauseOfferEligible: false, nombres: { FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' } })
+  expect(b).toEqual({ ...panel, nombres: { FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' } })
   expect(panel.state).toBe('canceling')
   expect(stripe.mock.calls).toEqual([[id], [id, { timeoutMs: 3000 }]])
   // Lista cerrada: un campo nuevo de «Tu plan» (una tarjeta, otro precio) truena aquí y se revisa antes de que llegue a la capacidad

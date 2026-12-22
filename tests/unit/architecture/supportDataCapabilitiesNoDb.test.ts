@@ -1302,7 +1302,7 @@ it.each<[string, Sources]>([
   [
     'C5: the plan',
     planCapability(
-      'read: async scope => getPlanState(scope.venueId, { skipPauseOffer: true, stripeTimeoutMs: 3_000 })',
+      'read: async scope => getPlanState(scope.venueId, { stripeTimeoutMs: 3_000 })',
       "import { getPlanState } from '@/services/dashboard/planState.service'",
     ),
   ],
