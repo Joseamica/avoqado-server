@@ -1368,6 +1368,12 @@
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
     },
+    "dashboard/sucursal/suspender-o-reactivar-sucursal": {
+      "sha256": "eb522b90db0c011718a671526117cf03385b1cafb8c3659f44e6b3526430a3b1",
+      "requiredPermissions": [
+        "venues:manage"
+      ]
+    },
     "dashboard/tarjetas-de-regalo/ajustar-bloquear-o-reponer-tarjeta-de-regalo": {
       "sha256": "3593815b9fceb0cf2f5e4a912a9c81dacdd197f7a626574d6d033f9070655a50",
       "requiredPermissions": [
