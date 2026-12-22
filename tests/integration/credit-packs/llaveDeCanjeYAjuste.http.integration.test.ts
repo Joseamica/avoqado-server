@@ -149,7 +149,7 @@ function mandar(ruta: string, cuerpo: object, { llave, token, quien = 'MANAGER' 
     { expiresIn: '15m' },
   )
   let r = request(server).post(`/api/v1${ruta}`).set('Authorization', `Bearer ${sesion}`)
-  if (llave) r = r.set('Idempotency-Key', llave)
+  if (llave !== undefined) r = r.set('Idempotency-Key', llave)
   if (token) r = r.set('X-Permission-Override', token)
   return r.send(cuerpo)
 }
@@ -195,6 +195,15 @@ describe.each([
     expect(await quedan(id)).toBe(5 + 3 * cambio)
   })
 
+  it('dos toques de verdad a la vez (dos cajas), cada uno con su llave: dos movimientos', async () => {
+    const id = await saldoNuevo(5)
+    const respuestas = await Promise.all([randomUUID(), randomUUID()].map(llave => mandar(ruta(id), cuerpo, { llave })))
+    expect(respuestas.map(r => r.status)).toEqual([200, 200])
+    expect(respuestas[0].body).not.toEqual(respuestas[1].body)
+    expect(await movimientos(id)).toBe(2)
+    expect(await quedan(id)).toBe(5 + 2 * cambio)
+  })
+
   it('un «no» no gasta la llave: cuando ya se puede, la misma llave sí lo aplica', async () => {
     const id = await saldoNuevo(5)
     const compra = { itemBalances: { some: { id } } }
@@ -217,7 +226,9 @@ describe.each([
 
   it('una llave vacía o larguísima se rechaza sin mover nada', async () => {
     const id = await saldoNuevo(5)
-    expect((await mandar(ruta(id), cuerpo, { llave: 'x'.repeat(65) })).status).toBe(400)
+    for (const llave of ['', '   ', 'x'.repeat(65)]) {
+      expect((await mandar(ruta(id), cuerpo, { llave })).status).toBe(400)
+    }
     expect(await movimientos(id)).toBe(0)
   })
 })
