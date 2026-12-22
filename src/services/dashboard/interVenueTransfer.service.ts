@@ -14,15 +14,16 @@ import AppError from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { utcTs } from '@/utils/sqlDates'
-import { parseDbDateRange, zonaValida } from '@/utils/datetime'
+import { parseDbDateRange, venueStartOfDay, zonaValida } from '@/utils/datetime'
+import logger from '@/config/logger'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { costoPromedioAlEntrar, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
+import { costoPromedioAlEntrar, markExpiredBatches, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
 import { recalcularRecetasDeInsumosSinEsperar } from '@/services/dashboard/costRecalculationTrigger.service'
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
 import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
 import { rechazarSiExcedeLaPrecision } from '@/services/inventory/precisionDelInventario'
-import { centavos, importeInicial, repartirEntrada, tomarDelLote, valorAcumulado } from '@/services/inventory/importeDelLote'
+import { centavos, importeInicial, tomarDelLote, valorAcumulado } from '@/services/inventory/importeDelLote'
 import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 import {
   allocateDispatchFIFO,
@@ -1098,9 +1099,9 @@ export async function receiveInterVenueTransfer(
   await assertTransferContextFeatureAccess(destinationVenueId, transferId, 'destination')
   const hash = requestHash({ items: input.items, notes: input.notes ?? null })
   // El cuerpo se puede repetir (40001, 55P03, 40P01): lo que se usa afuera sale de su RETORNO, nunca de una variable de afuera.
-  // `null` = una repetición de la misma recepción; si no, los insumos del destino cuyo costo se movió.
-  const insumosRecibidos = await withSerializableRetry(
-    async (tx): Promise<string[] | null> => {
+  // `insumosRecibidos` null = una repetición de la misma recepción; si no, los insumos del destino cuyo costo se movió.
+  const { recibo, insumosRecibidos } = await withSerializableRetry(
+    async tx => {
       // Lotes con importe (hz:77bc0e80:D41): una sola lectura para toda la recepción. Apagado, la consulta, el `data` y los números
       // de hoy.
       const { prendido } = await modoDeLotesEnTx(tx)
@@ -1113,7 +1114,7 @@ export async function receiveInterVenueTransfer(
           throw llaveYaUsada(
             'Esta recepción ya se había registrado con otras cantidades. Revisa cómo quedó el traslado antes de registrar otra.',
           )
-        return null
+        return { recibo: prior, insumosRecibidos: null }
       }
       // Sin versión (apps viejas, iOS, MCP) no hay aviso de «cambió» que anteponer: los decimales se rechazan antes de leer el
       // traslado, como en develop (hz:77bc0e80:D41). Con versión van después de ella (Codex r3 #5).
@@ -1264,13 +1265,9 @@ export async function receiveInterVenueTransfer(
 
         for (const receiptLine of receiptLines) {
           const allocation = item.allocations.find(candidate => candidate.id === receiptLine.allocationId)!
+          const conImporte = allocation as typeof allocation & { valueDispatched?: Decimal | null }
           const previousStock = insumo.stock
-          const entrada = tramoDeLaAsignacion(
-            allocation as typeof allocation & { valueDispatched?: Decimal | null },
-            receiptLine.desde,
-            receiptLine.quantity,
-            prendido,
-          )
+          const entrada = tramoDeLaAsignacion(conImporte, receiptLine.desde, receiptLine.quantity, prendido)
           // Apagado, el costo de la asignación (hoy); prendido, su tarifa.
           const tarifa = entrada ? entrada.tarifa : new Decimal(allocation.costPerUnit)
           const loteConCosto = tarifa.greaterThan(0)
@@ -1278,29 +1275,25 @@ export async function receiveInterVenueTransfer(
           let destinationBatchId = allocation.destinationBatchId
           // Lote destino RETENIDO o CADUCADO (hz:a66e7173:D2): lo recibido se queda con él, fuera de la venta.
           let fueraDeLaVenta: { batchNumber: string; estado: 'retenido' | 'caducado' } | null = null
-          // 🔴 Sólo revive un lote ACTIVE o AGOTADO vigente. Uno RETENIDO o CADUCADO entre la 1.ª y la 2.ª recepción salió del
-          // disponible a propósito: ponerlo ACTIVE regresaba a la venta todo lo retenido. Lo que llega es del mismo lote de origen
-          // (misma caducidad): se suma a él y se queda fuera hasta que alguien lo libere. Un lote AGOTADO con la fecha vencida
-          // queda CADUCADO (el cron no lo vería). El estado se leyó con el lote ya bloqueado arriba.
+          // 🔴 Un lote RETENIDO o CADUCADO entre la 1.ª y la 2.ª recepción salió del disponible a propósito: ponerlo ACTIVE regresaba a
+          // la venta todo lo retenido. Lo que llega es del mismo lote de origen (misma caducidad): se suma a él y se queda fuera hasta
+          // que alguien lo libere. El estado se leyó con el lote ya bloqueado arriba.
+          // Uno AGOTADO que ya venció NO va aquí (hz:nube0000:na8087e3): la parte anterior se fue entera a lo ya vendido sin existencia,
+          // y ésta sigue pagando esa deuda. Lo que sobre sale en la baja del final, igual que si todo hubiera llegado junto.
           const lote = destinationBatchId ? estadoDelLoteDestino.get(destinationBatchId) : undefined
-          const destino = lote ? destinoDeLoDevuelto(lote) : 'A_LA_VENTA'
 
-          if (destinationBatchId && destino !== 'A_LA_VENTA') {
+          if (destinationBatchId && lote && destinoDeLoDevuelto(lote) === 'SE_QUEDA_FUERA') {
             // Fuera de la venta: no sube el disponible ni paga la deuda de un saldo negativo (lo retenido no se puede vender).
             await tx.stockBatch.update({
               where: { id: destinationBatchId },
               data: {
                 initialQuantity: { increment: receiptLine.quantity },
                 remainingQuantity: { increment: receiptLine.quantity },
-                ...(destino === 'CADUCA_AHORA' ? { status: BatchStatus.EXPIRED, depletedAt: null } : {}),
                 // Prendido: el tramo entero, sin deuda (fuera de la venta no paga la de un saldo negativo); al liberarlo regresa todo.
                 ...(entrada ? { remainingValue: importeDelLoteDestino(lote).add(entrada.valor) } : {}),
               },
             })
-            fueraDeLaVenta = {
-              batchNumber: lote!.batchNumber,
-              estado: destino === 'CADUCA_AHORA' || lote!.status === BatchStatus.EXPIRED ? 'caducado' : 'retenido',
-            }
+            fueraDeLaVenta = { batchNumber: lote.batchNumber, estado: lote.status === BatchStatus.EXPIRED ? 'caducado' : 'retenido' }
           } else {
             insumo.stock = insumo.stock.add(receiptLine.quantity)
             // D14: con el destino en negativo (ventas que restaron sin lote), lo recibido paga primero esa deuda. `previousStock`
@@ -1309,8 +1302,9 @@ export async function receiveInterVenueTransfer(
             insumo.valorQueQueda = insumo.valorQueQueda.add(quedaEnLote.mul(tarifa))
             if (!loteConCosto) insumo.sinCostoQueQueda = insumo.sinCostoQueQueda.add(quedaEnLote)
             else if (entrada && quedaEnLote.greaterThan(0)) insumo.entroConPrecio = true
-            // R2: lo que pagó la deuda ya salió en una venta; al lote, sólo el resto (el movimiento lleva el tramo entero).
-            const valorDelLote = entrada ? repartirEntrada(entrada.valor, receiptLine.quantity, pagado).valorDelLote : null
+            // R2: lo que pagó la deuda ya salió en una venta; al lote, sólo el resto (el movimiento lleva el tramo entero). Ese resto se
+            // valúa con el envío completo, no con este tramo ya redondeado: recibir en partes deja los mismos centavos que recibir junto.
+            const valorDelLote = tramoDeLaAsignacion(conImporte, receiptLine.desde.add(pagado), quedaEnLote, prendido)?.valor
             if (destinationBatchId) {
               await tx.stockBatch.update({
                 where: { id: destinationBatchId },
@@ -1452,7 +1446,7 @@ export async function receiveInterVenueTransfer(
           version: { increment: 1 },
         },
       })
-      return [...insumosConCostoNuevo]
+      return { recibo: receipt, insumosRecibidos: [...insumosConCostoNuevo] }
     },
     { reintentarInterbloqueo: true, etiqueta: 'receiveInterVenueTransfer' },
   )
@@ -1470,7 +1464,22 @@ export async function receiveInterVenueTransfer(
       data: { idempotencyKey: input.idempotencyKey },
     })
   }
-  return transferById(transferId)
+  // 🔴 Lo que caducó en camino no se queda a la venta hasta la madrugada (hz:nube0000:na8087e3): la MISMA pasada, ya, sobre los lotes de
+  // ESTA recepción. Sólo lo vencido ANTES del día en que se recibió, con el reloj de la madrugada (hora de México): lo que caduca hoy se
+  // vende el resto del día, como lo del anaquel. Va ya confirmada y después de leer la respuesta, se haya podido leer o no: si la baja
+  // falla, lo recibido vale y la termina repetir la misma recepción o la madrugada.
+  try {
+    return await transferById(transferId)
+  } finally {
+    const antesDe = venueStartOfDay(undefined, recibo.receivedAt)
+    await markExpiredBatches(destinationVenueId, { receiptId: recibo.id, antesDe }).catch(error =>
+      logger.warn('Traslado recibido: no se pudo dar de baja lo que llegó caducado; lo hará la pasada de la madrugada', {
+        venueId: destinationVenueId,
+        transferId,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    )
+  }
 }
 
 export async function resolveInterVenueTransferVariance(
