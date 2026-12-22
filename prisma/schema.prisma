@@ -21253,7 +21253,7 @@ model PosSyncIntent {
   @@unique([venueId, idempotencyKey])
   @@unique([venueId, deviceId, seq])
   @@index([venueId, localRef])
-  // Este índice se crea con CREATE INDEX CONCURRENTLY en la migración 20261222120100 (la tabla es de las más escritas); aquí sólo se declara.
+  // Este índice se crea con CREATE INDEX CONCURRENTLY en la migración 20261222230100 (la tabla es de las más escritas); aquí sólo se declara.
   @@index([venueId, localRefCreado])
   @@index([venueId, deviceId, createdAt])
 }

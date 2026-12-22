@@ -81,11 +81,7 @@ import { loSuyoYaHecho } from '../services/credits/llaveDelMovimiento'
 import * as giftCardMobileController from '../controllers/mobile/giftCard.mobile.controller'
 import * as giftCardSaleController from '../controllers/shared/giftCardSale.controller'
 import * as giftCardMobileSchemas from '../schemas/mobile/giftCard.mobile.schema'
-import {
-  liberarCancelacionSchema as giftCardLiberarCancelacionSchema,
-  operationKeyOnOrderSchema as giftCardOperationKeyOnOrderSchema,
-  soloVenueSchema as giftCardVenueSchema,
-} from '../schemas/common/giftCard.common.schema'
+import { soloVenueSchema as giftCardVenueSchema } from '../schemas/common/giftCard.common.schema'
 import { exigirPlanDeTarjetas } from '../middlewares/giftCardsPlan.middleware'
 import {
   giftCardLookupRateLimiters,
@@ -121,6 +117,13 @@ import onlineOrdersMobileRoutes from './mobile/onlineOrders.mobile.routes'
 import { checkAnyPermission, checkPermission } from '../middlewares/checkPermission.middleware'
 import { conAutorizacionAtada } from '../middlewares/conAutorizacionAtada.middleware'
 import { llaveDeCancelarCuenta, llaveDeRegresarSaldo } from '../lib/llavesDeCuenta'
+import {
+  centavosDeLaVenta,
+  llaveDeCancelarVentaDeTarjetas,
+  llaveDeLiberarCancelacionDeTarjetas,
+  llaveDeVenderTarjetas,
+} from '../lib/llavesDeTarjetas'
+import { llaveDeLaVentaDeTarjetas } from '../services/giftCards/giftCardCuenta.service'
 import { BadRequestError } from '../errors/AppError'
 import { z } from 'zod'
 import { marcarPermiso, PERMISO_VER_ESPERADO } from '../middlewares/permissionFlag.middleware'
@@ -2168,7 +2171,9 @@ router.post(
   '/venues/:venueId/gift-cards/orders',
   authenticateTokenMiddleware,
   validateRequest(giftCardMobileSchemas.createGiftCardOrderSchema),
-  checkPermission('giftCards:sell'),
+  // Permisos 4e-3 (hz:1c2e2347:D7): sin `giftCards:sell`, el PIN del gerente atado a ESTA venta y a su total (después de validar: la
+  // llave lee `sobres`). El servicio lo gasta en la transacción que crea la venta. Sin `autorizacion`, la cadena de hoy.
+  conAutorizacionAtada(['giftCards:sell'], req => llaveDeVenderTarjetas(req.body.idempotencyKey, centavosDeLaVenta(req.body.sobres))),
   exigirPlanDeTarjetas,
   giftCardMobileController.createOrder,
 )
@@ -2240,16 +2245,19 @@ router.post(
 router.post(
   '/venues/:venueId/gift-cards/orders/:orderId/cancel-sale',
   authenticateTokenMiddleware,
-  validateRequest(giftCardOperationKeyOnOrderSchema),
-  checkPermission('giftCards:manage'),
+  validateRequest(giftCardMobileSchemas.operationKeyOnOrderConAutorizacionSchema),
+  // Permisos 4e-3 (hz:1c2e2347:D7): sin `giftCards:manage`, el PIN del gerente atado a ESTA venta y a la `operationKey` de la ventana. El
+  // servicio lo gasta sólo si bloquea algo. Sin `autorizacion`, el `checkPermission` de hoy.
+  conAutorizacionAtada(['giftCards:manage'], req => llaveDeCancelarVentaDeTarjetas(req.params.orderId, req.body.operationKey)),
   giftCardSaleController.cancelSale,
 )
 // F6: liberar exige `confirmacionNoDevuelto: true`; un timeout de la terminal no prueba que el dinero no salió.
 router.post(
   '/venues/:venueId/gift-cards/orders/:orderId/release-cancel',
   authenticateTokenMiddleware,
-  validateRequest(giftCardLiberarCancelacionSchema),
-  checkPermission('giftCards:manage'),
+  validateRequest(giftCardMobileSchemas.liberarCancelacionConAutorizacionSchema),
+  // Permisos 4e-3 (hz:1c2e2347:D7): igual que `cancel-sale`, con su propia llave: el PIN de cancelar no libera, ni al revés.
+  conAutorizacionAtada(['giftCards:manage'], req => llaveDeLiberarCancelacionDeTarjetas(req.params.orderId, req.body.operationKey)),
   giftCardSaleController.releaseCancel,
 )
 // 1b S4: el detalle de la cuenta (sin códigos; su GET es la patada de la entrega, Q17/Q36), reenviar al mismo destino y mostrar el
@@ -2266,8 +2274,10 @@ router.get(
 router.post(
   '/venues/:venueId/gift-cards/orders/:orderId/reveal',
   authenticateTokenMiddleware,
-  validateRequest(giftCardOperationKeyOnOrderSchema),
-  checkPermission('giftCards:sell'),
+  validateRequest(giftCardMobileSchemas.operationKeyOnOrderConAutorizacionSchema),
+  // Permisos 4e-3 (hz:1c2e2347:D7): sin `giftCards:sell`, el PIN que YA se gastó en vender ESTA cuenta (la llave la arma el servidor desde
+  // la orden); aquí nunca se gasta. Sin `autorizacion`, el `checkPermission` de hoy.
+  conAutorizacionAtada(['giftCards:sell'], req => llaveDeLaVentaDeTarjetas(req.params.venueId, req.params.orderId), { soloAplicada: true }),
   ...giftCardRevealRateLimiters,
   giftCardMobileController.revealCuenta,
 )
