@@ -422,7 +422,7 @@ const AVISO_DEL_ESTADO = { FALLO: 'COBRO_FALLIDO', REVISAR: 'IMPORTE_CAMBIO' } a
 /** El correo del estado: sólo FALLO y REVISAR llevan uno. */
 const avisoDe = (estado: EstadoDelApunte) => (estado === 'FALLO' || estado === 'REVISAR' ? AVISO_DEL_ESTADO[estado] : null)
 
-/** El importe de una factura expandida (el del correo IMPORTE_CAMBIO). */
+/** El importe de una factura expandida (el que guarda la fila de IMPORTE_CAMBIO). */
 const importeDe = (invoice: Stripe.Invoice | string | null) => (invoice && typeof invoice === 'object' ? invoice.amount_due : undefined)
 
 /** Lo que se anota del paso que cobra: siempre con la tarjeta del apunte y `off_session` (la dueña no está). */

@@ -56,7 +56,7 @@ export function casoDeFacturaSinEntregar(
     expectedState: { texto: 'Una factura pagada respalda un plan', ...de },
     observedState: {
       texto:
-        'Stripe cobró esta factura y hoy no respalda un plan: no se pudo entregar, o lo perdió por una devolución, una disputa o un crédito. Revisa en Stripe cuánto sigue con Avoqado: devuélvelo o entrégale el plan. Si lo devuelves, cancela también su suscripción.',
+        'Stripe cobró esta factura y hoy no respalda un plan: no se pudo entregar, o lo perdió por una devolución, una disputa o un crédito. Revisa en Stripe cuánto sigue con Avoqado: devuélvelo o entrégale el plan. Si lo devuelves, cancela también su suscripción, de inmediato.',
       factura,
       problema,
     },

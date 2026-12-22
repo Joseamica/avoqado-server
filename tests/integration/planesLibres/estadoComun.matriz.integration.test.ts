@@ -18,8 +18,16 @@ import { resolvePlanNotificationTarget } from '@/services/access/planNotificatio
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { getPlanState } from '@/services/dashboard/planState.service'
 import { setVenueDefaultPaymentMethod } from '@/services/dashboard/venue.dashboard.service'
-import { crearContratoLocal } from '@/services/planesLibres/contratoLocal.service'
-import { avisarRenovacionFallida, diaLocal, mandarAviso, registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
+import { crearContratoLocal, moverFinDelContratoLocal } from '@/services/planesLibres/contratoLocal.service'
+import {
+  avisarRenovacionFallida,
+  diaLocal,
+  diasHastaElFin,
+  mandarAviso,
+  mandarAvisosDelDia,
+  registrarAviso,
+  registrarAvisoDelDia,
+} from '@/services/planesLibres/avisosDelPlan.service'
 import { barrerNegocio } from '@/services/planesLibres/barrido.service'
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
 import { avisarSiStripeLaRechazo, cerrarIntentoEnLaBase } from '@/services/launchCampaigns/hybridLifecycle.service'
@@ -876,6 +884,119 @@ describe('ola r5 · A: suscripción impagada, cancelada por ella, cancelada por 
     expect(v.bot).toContain('No pudimos cobrar tu tarjeta')
     // El reintento del correo del rechazo no se descarta.
     expect(await mandarAviso(venueId, 'COBRO_FALLIDO', diaLocal(prueba.endsAt, ZONA))).toBe(true)
+  }, 60_000)
+
+  it.each([
+    [
+      'COBRO_FALLIDO' as const,
+      'FALLO',
+      'No pudimos cobrar tu tarjeta',
+      (el: string, hasta: string) => `No pudimos cobrar tu tarjeta el ${el}. Tienes hasta el ${hasta}`,
+    ],
+    [
+      'IMPORTE_CAMBIO' as const,
+      'REVISAR',
+      'No se hizo el cobro de tu plan',
+      (el: string, hasta: string) => `No se hizo el cobro de tu plan del ${el}. Tienes hasta el ${hasta} para pagarlo`,
+    ],
+  ])(
+    'P6 T4 · %s (%s): «Tu plan», el bot y el correo dicen la misma frase con las mismas fechas; si algo cambió, el correo no sale',
+    async (tipo, estado, asunto, frase) => {
+      const correo = jest.spyOn(emailService, 'sendAvisoDelPlanEmail').mockResolvedValue(true)
+      /** Una prueba que terminó ayer con su tarjeta guardada, cuyo cobro no se hizo. */
+      const sinCobrar = async (termino = -1) => {
+        const venueId = await negocio()
+        const prueba = await local(venueId, 'PRUEBA', 'BASICO_2', -10, termino)
+        const { id } = await tarjetaDelBasico(venueId)
+        await prisma.cobroAlVencer.update({ where: { id }, data: { estado } })
+        return { venueId, apunteId: id, prueba, fin: prueba.endsAt, dia: diaLocal(prueba.endsAt, ZONA) }
+      }
+      const { venueId, fin, dia } = await sinCobrar()
+      const hasta = new Date(fin.getTime() + 3 * DIA)
+      const dicho = frase(fechaCorta(fin, ZONA), fechaCorta(hasta, ZONA))
+      expect(await getPlanState(venueId, { degradar: true, conBotones: true })).toMatchObject({
+        mensajeDelCobro: dicho,
+        cobroFallido: { el: fin.toISOString(), hasta: hasta.toISOString() },
+        obligacion: { estado },
+      })
+      const v = await ver(venueId)
+      expect(v.bot).toContain(`${frase(fmtDate(fin, ZONA), fmtDate(hasta, ZONA))}.`)
+      expect(v.botones).toEqual(expect.arrayContaining(['PAGAR_AHORA', 'QUITAR_TARJETA']))
+      correo.mockClear()
+      // Sin importe en la fila: ya no se lo pide.
+      expect(await mandarAviso(venueId, tipo, dia)).toBe(true)
+      expect(correo.mock.calls[0][1]).toMatchObject({ subject: asunto, lineas: [dicho], botones: [{ label: 'Ver mi plan' }] })
+
+      const cambios: [string, number, (n: Awaited<ReturnType<typeof sinCobrar>>) => Promise<unknown>][] = [
+        ['le dieron una cortesía encima', -1, n => local(n.venueId, 'CORTESIA', 'PREMIUM', 0, 20)],
+        [
+          'le extendieron la prueba',
+          -1,
+          n => prisma.$transaction(tx => moverFinDelContratoLocal(tx, n.prueba.id, enDias(10), n.prueba.revision)),
+        ],
+        [
+          'guardó otra tarjeta',
+          -1,
+          async n => {
+            await prisma.cobroAlVencer.update({ where: { id: n.apunteId }, data: { estado: 'REEMPLAZADO' } })
+            await tarjetaDelBasico(n.venueId)
+          },
+        ],
+        ['pagó', -1, n => prisma.cobroAlVencer.update({ where: { id: n.apunteId }, data: { estado: 'HECHO' } })],
+        ['ya pasaron sus 3 días', -3.1, async () => undefined],
+      ]
+      correo.mockClear()
+      for (const [caso, termino, cambio] of cambios) {
+        const n = await sinCobrar(termino)
+        await registrarAviso(n.venueId, tipo, n.dia)
+        await cambio(n)
+        expect([caso, await mandarAviso(n.venueId, tipo, n.dia)]).toEqual([caso, false])
+        expect(await prisma.avisoDelPlan.findFirstOrThrow({ where: { venueId: n.venueId, tipo } })).toMatchObject({ estado: 'DESCARTADO' })
+      }
+      expect(correo).not.toHaveBeenCalled()
+    },
+    60_000,
+  )
+
+  it('P6 T4 · quitó su tarjeta con el plan ya pagado: la pasada del día le registra los tres «vence»; con ella viva, sólo el de 7 días', async () => {
+    const correo = jest.spyOn(emailService, 'sendAvisoDelPlanEmail').mockResolvedValue(true)
+    const casos = []
+    for (const fin of [enDias(7), enDias(1), new Date(Date.now() + 60_000)]) {
+      const [sinTarjeta, conTarjeta] = [await negocio(), await negocio()]
+      await suscripcionDelBasico(sinTarjeta, fin, fin)
+      await suscripcionDelBasico(conTarjeta, fin)
+      casos.push({ sinTarjeta, conTarjeta, fin })
+    }
+    // Quitada en sus 3 días, el mismo día en que terminó: su suscripción ya está cancelada y sigue con acceso.
+    const enLaGracia = await negocio()
+    const finDeHoy = new Date(Date.now() - 1_000)
+    const sub = await suscripcionDelBasico(enLaGracia, finDeHoy)
+    expect(await renovacionRechazada(sub)).toBe(true)
+    await quitarTarjeta(enLaGracia, ids.staff)
+    expect(mockCanceladas.has(sub)).toBe(true)
+
+    await mandarAvisosDelDia(new Date())
+    const vences = async (venueId: string) => (await avisos(venueId)).filter(a => a.tipo.startsWith('VENCE'))
+    /** A menos de un minuto de la medianoche, «hoy» ya es mañana o ayer: el día lo dice la misma cuenta del aviso. */
+    const vence = (tipo: string, fin: Date) => [{ tipo, paraFecha: diaLocal(fin, ZONA) }]
+    const [siete, uno, hoy] = casos
+    expect(await vences(siete.sinTarjeta)).toEqual(vence('VENCE_7D', siete.fin))
+    expect(await vences(uno.sinTarjeta)).toEqual(vence('VENCE_1D', uno.fin))
+    if (diasHastaElFin(new Date(), hoy.fin, ZONA) === 0) expect(await vences(hoy.sinTarjeta)).toEqual(vence('VENCE_HOY', hoy.fin))
+    if (diasHastaElFin(new Date(), finDeHoy, ZONA) === 0) expect(await vences(enLaGracia)).toEqual(vence('VENCE_HOY', finDeHoy))
+    expect(await vences(siete.conTarjeta)).toEqual(vence('VENCE_7D', siete.fin))
+    expect(await vences(uno.conTarjeta)).toEqual([])
+    expect(await vences(hoy.conTarjeta)).toEqual([])
+    // El texto y los botones, los de hoy de un plan que vence; con la tarjeta viva, sólo la fecha del cobro.
+    const mandado = async (venueId: string, tipo: 'VENCE_7D', fin: Date) => {
+      correo.mockClear()
+      await prisma.avisoDelPlan.updateMany({ where: { venueId }, data: { estado: 'PENDIENTE', reclamadoEn: null } })
+      expect(await mandarAviso(venueId, tipo, diaLocal(fin, ZONA))).toBe(true)
+      return [correo.mock.calls[0][1].subject, correo.mock.calls[0][1].botones[0].label]
+    }
+    const el = fechaCorta(siete.fin, ZONA)
+    expect(await mandado(siete.sinTarjeta, 'VENCE_7D', siete.fin)).toEqual([`Tu plan vence el ${el}`, 'Pagar con tarjeta'])
+    expect(await mandado(siete.conTarjeta, 'VENCE_7D', siete.fin)).toEqual([`Tu tarjeta se cobrará el ${el}`, 'Ver mi plan'])
   }, 60_000)
 
   it('A2 · cancelada por ella en sus 3 días: sigue con acceso hasta el fin de la gracia, sin cobro ni renovación pendiente', async () => {

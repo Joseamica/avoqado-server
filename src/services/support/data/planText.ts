@@ -1,5 +1,6 @@
 import type { NombresDeLosPlanes } from '@/services/billing/nombresDeLosPlanes'
 import type { PlanOrigin, PlanState } from '@/services/dashboard/planState.service'
+import { fraseDelCobroSinHacer } from '@/services/planesLibres/cobroQueNoSeHizo'
 import type { DataScope } from './catalog'
 import { checkRendered, template, type Rendered } from './check'
 
@@ -96,10 +97,10 @@ function planText(scope: DataScope, state: PlanData): Rendered {
   // Coherencia #4: un plan local de planes libres que manda (el fundador va antes): su nombre y hasta cuándo, como «Tu plan» y el MCP.
   const local = state.planesLibres && !state.grandfathered ? state.planLocal : null
   const hasta = local ? HASTA_DEL_LOCAL[local.tipo] : undefined
-  // Ola r3 #8: una renovación con tarjeta que no se pudo cobrar se dice como «Tu plan» (sus mismas fechas), antes que sus fechas de fin.
+  // Ola r3 #8: un cobro de su plan que no se hizo se dice como «Tu plan» (sus mismas fechas y su misma frase), antes que sus fechas de fin.
   const fallo = state.planesLibres && !state.grandfathered ? state.cobroFallido : null
-  const noPudimos = (f: { el: string; hasta: string }) =>
-    `No pudimos cobrar tu tarjeta el ${t.date(f.el)}. Tienes hasta el ${t.date(f.hasta)}.`
+  const noSeHizo = (f: { el: string; hasta: string }) =>
+    `${fraseDelCobroSinHacer(state.obligacion?.estado === 'REVISAR' ? 'REVISAR' : 'FALLO', t.date(f.el), t.date(f.hasta))}.`
   // Ola r5 (D): lo que ella paga y cuándo (sin precio: el bot no los dice), aparte de lo que usa hoy (una cortesía o una prueba).
   // Ola r6 (E): cada frase anota sus huecos cuando se escribe, en el orden del texto (checkRendered los coteja en ese orden).
   const ob = state.planesLibres && !state.grandfathered && !fallo ? state.obligacion : null
@@ -113,7 +114,7 @@ function planText(scope: DataScope, state: PlanData): Rendered {
   if (local && hasta) {
     const plan = () => t.text(local.planName)
     const line = `Plan de ${t.text(scope.venueName)} (corte ${t.time(scope.now)}): ${plan()}.`
-    const cuando = fallo ? noPudimos(fallo) : hasta(plan, () => t.date(local.hasta))
+    const cuando = fallo ? noSeHizo(fallo) : hasta(plan, () => t.date(local.hasta))
     return listo(line, cuando, paga())
   }
   // Un plan v2 pagado con tarjeta (CONTRACT con su `planId`, sólo con el interruptor prendido): su nombre, aunque no tenga tier clásico.
@@ -131,7 +132,7 @@ function planText(scope: DataScope, state: PlanData): Rendered {
     const where = `${t.text(scope.venueName)} (corte ${t.time(scope.now)}):`
     if (state.grandfathered) return listo(where, 'Tu negocio es fundador: tienes todas las funciones sin costo.')
     // B4 P6: en Gratis, si su suscripción sigue viva (se le devolvió el último cobro), también lo que ella paga.
-    return listo(where, `Tu negocio está en el plan ${t.text(nombres.FREE)}.`, fallo ? noPudimos(fallo) : paga())
+    return listo(where, `Tu negocio está en el plan ${t.text(nombres.FREE)}.`, fallo ? noSeHizo(fallo) : paga())
   }
   const tier: Nombre = () => t.text(v2 ? (state.planName ?? v2) : nombres[origin.tier as 'PRO' | 'PREMIUM'])
   const free: Nombre = () => t.text(nombres.FREE)
@@ -148,7 +149,7 @@ function planText(scope: DataScope, state: PlanData): Rendered {
     state.finDeGracia
       ? `Tu plan ${tier()} sigue hasta el ${t.date(state.finDeGracia)}.`
       : null
-  return listo(line, fallo ? noPudimos(fallo) : (sinRenovar() ?? planSentence(t, state, origin, tier, free, scope.now) ?? paga()))
+  return listo(line, fallo ? noSeHizo(fallo) : (sinRenovar() ?? planSentence(t, state, origin, tier, free, scope.now) ?? paga()))
 }
 
 /**

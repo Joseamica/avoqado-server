@@ -973,6 +973,15 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     expect(e.cobroAlVencer).toMatchObject({ estado: 'FALLO', seCobraEl: FIN.toISOString() })
   })
 
+  it('B4 P6: Avoqado no hizo el cobro (REVISAR): las mismas fechas y botones, sin echarle la culpa a su tarjeta', async () => {
+    jest.setSystemTime(TRAS_EL_FIN)
+    conApunte(apunte({ estado: 'REVISAR', updatedAt: new Date(FIN.getTime() + 2 * MIN) }))
+    const e = await estado()
+    expect(e.mensajeDelCobro).toBe('No se hizo el cobro de tu plan del 4-ene. Tienes hasta el 7-ene para pagarlo')
+    expect(e.cobroFallido).toEqual({ el: FIN.toISOString(), hasta: new Date(FIN.getTime() + 3 * DAY_MS).toISOString() })
+    expect(e.botones).toEqual(['PAGAR_AHORA', 'TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR', 'QUITAR_TARJETA'])
+  })
+
   it('un FALLO de un ciclo anterior no se paga aquí: en la gracia, Pagar con tarjeta', async () => {
     jest.setSystemTime(TRAS_EL_FIN)
     // Su compra es de un ciclo anterior: el estado común no lo cuenta como obligación de hoy.

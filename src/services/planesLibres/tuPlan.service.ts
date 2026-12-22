@@ -15,6 +15,7 @@ import { aV2, planDe } from '@/services/billing/planOfferV2'
 import { fechaCorta, registroEstrenado } from '@/services/depositos/depositos.service'
 import type { PlanOrigin } from '@/services/dashboard/planState.service'
 import { listaDelApunte } from './cobroAlVencer/tarjeta.service'
+import { fraseDelCobroSinHacer } from './cobroQueNoSeHizo'
 import { cuentaParaTransferir, misIntentos, type IntentoParaLaDuena } from './pagoManual/intentos.service'
 import { sugerenciaDeSubida } from './toques.service'
 import { estadoDelPlan, type ObligacionDeCobro, type PlanQueManda } from './planQueManda'
@@ -75,8 +76,8 @@ export interface LoDeLaTarjeta {
   subeA: { planId: string; planName: string } | null
   mensajeDelCobro: string | null
   /**
-   * Ola r3 #8: la renovación con tarjeta que no se pudo cobrar (las dos fechas de «No pudimos cobrar tu tarjeta el … Tienes hasta el
-   * …», ISO), o null. El bot la lee de aquí, sin calcularla otra vez.
+   * Ola r3 #8: el cobro de su plan que no se hizo (`obligacion.estado` FALLO o REVISAR): las dos fechas de la frase de
+   * `mensajeDelCobro`, ISO; o null. El bot las lee de aquí, sin calcularlas otra vez.
    */
   cobroFallido: { el: string; hasta: string } | null
   /**
@@ -208,7 +209,6 @@ export async function loDeLaTarjeta(
           return null
         })
       : null
-  let noPudimosCobrar = false
   let tarjetaAutomatica = false
   let conTarjetaAutomatica: string | null = null
   let planDeLaTarjeta: { planId: string; planName: string } | null = null
@@ -236,7 +236,6 @@ export async function loDeLaTarjeta(
     } else {
       // FALLO o REVISAR de este ciclo: «Pagar ahora» (con la dueña presente) y quitarla.
       primero = 'PAGAR_AHORA'
-      noPudimosCobrar = ob.estado === 'FALLO'
       despues.push('QUITAR_TARJETA')
     }
   } else {
@@ -264,7 +263,6 @@ export async function loDeLaTarjeta(
         // anula la factura y cancela la suscripción (como el corte); hasta entonces la transferencia no se mezcla con la tarjeta.
         // Ola r5 (A, revisión r4 Important 1): «No pudimos cobrar» sale de la obligación (la base ya dice que su periodo terminó sin
         // renovarse), también si Stripe no contesta a tiempo o si su cobranza ya la canceló; Stripe sólo decide los botones.
-        noPudimosCobrar = true
         const viva = await renovacionViva(venueId, ob.stripeSubscriptionId as string, o.stripeHasta)
         if (viva === true) {
           primero = 'PAGAR_AHORA'
@@ -312,11 +310,12 @@ export async function loDeLaTarjeta(
   let mensajeDelCobro: string | null = null
   let cobroFallido: LoDeLaTarjeta['cobroFallido'] = null
   const el = ob?.seCobraEl ?? null
-  const tz = (el && (noPudimosCobrar || (conApunte && ob?.estado === 'AL_DIA'))) || pagadoSinRenovar ? await zonaDe(venueId) : undefined
-  if (el && ob?.hasta && noPudimosCobrar) {
-    // Las fechas del cobro que no pasó: las de la obligación (su periodo, aunque una cortesía dé acceso).
+  const sinHacer = ob?.estado === 'FALLO' || ob?.estado === 'REVISAR' ? ob.estado : null
+  const tz = (el && (sinHacer || (conApunte && ob?.estado === 'AL_DIA'))) || pagadoSinRenovar ? await zonaDe(venueId) : undefined
+  if (el && ob?.hasta && sinHacer) {
+    // Las fechas del cobro que no se hizo: las de la obligación (su periodo, aunque una cortesía dé acceso).
     cobroFallido = { el: el.toISOString(), hasta: ob.hasta.toISOString() }
-    mensajeDelCobro = `No pudimos cobrar tu tarjeta el ${fechaCorta(el, tz)}. Tienes hasta el ${fechaCorta(ob.hasta, tz)}`
+    mensajeDelCobro = fraseDelCobroSinHacer(sinHacer, fechaCorta(el, tz), fechaCorta(ob.hasta, tz))
   } else if (el && conApunte && ob?.estado === 'AL_DIA')
     mensajeDelCobro = `Tu tarjeta${conApunte.tarjetaUltimos4 ? ` ••${conApunte.tarjetaUltimos4}` : ''} se cobrará al terminar tu plan, el ${fechaCorta(el, tz)}`
   else if (pagadoSinRenovar)

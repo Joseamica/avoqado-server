@@ -57,7 +57,7 @@ describe('casoDeFacturaSinEntregar: el mismo caso lo abra quien lo abra', () => 
   const textos = {
     esperado: 'Una factura pagada respalda un plan',
     visto:
-      'Stripe cobró esta factura y hoy no respalda un plan: no se pudo entregar, o lo perdió por una devolución, una disputa o un crédito. Revisa en Stripe cuánto sigue con Avoqado: devuélvelo o entrégale el plan. Si lo devuelves, cancela también su suscripción.',
+      'Stripe cobró esta factura y hoy no respalda un plan: no se pudo entregar, o lo perdió por una devolución, una disputa o un crédito. Revisa en Stripe cuánto sigue con Avoqado: devuélvelo o entrégale el plan. Si lo devuelves, cancela también su suscripción, de inmediato.',
   }
 
   it('el de la entrega: su contrato, su llave y lo que pagó la factura', () => {

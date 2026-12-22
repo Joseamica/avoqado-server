@@ -551,6 +551,24 @@ describe('coherencia #4: el plan nuevo que manda', () => {
     )
   })
 
+  // B4 P6 T4: si Avoqado no lo intentó (ya no era lo que autorizó), no se le echa la culpa a su tarjeta. El estado, el de la obligación.
+  it('(B4 P6) un cobro que no se hizo (REVISAR): con un plan v2, uno local o en Gratis, sus dos fechas y sin inventar la causa', () => {
+    const revisar = {
+      planesLibres: true as const,
+      cobroFallido: { el: D('2026-12-03'), hasta: D('2026-12-06') },
+      obligacion: { tipo: 'APUNTE', planId: 'BASICO_2', planName: 'Básico', estado: 'REVISAR', seCobraEl: D('2026-12-03') },
+    }
+    const frase = 'No se hizo el cobro de tu plan del 3-dic-2026. Tienes hasta el 6-dic-2026 para pagarlo.'
+    const local = { tipo: 'PRUEBA', planId: 'PLUS_2', planName: 'Plus', hasta: D('2026-12-03') }
+    const conLocal = base({ state: 'none', planId: 'PLUS_2', planName: 'Plus', planLocal: local }, { kind: 'NONE', tier: null })
+    const conPlan = `Plan de Café de Prueba (corte 14:32): Plus. ${frase}`
+    expect(text({ ...v2({ currentPeriodEnd: D('2026-12-03') }), ...revisar } as unknown as PlanState)).toBe(conPlan)
+    expect(text({ ...conLocal, ...revisar } as unknown as PlanState)).toBe(conPlan)
+    expect(text({ ...base({ state: 'none' }, { kind: 'NONE', tier: null }), ...revisar } as unknown as PlanState)).toBe(
+      `Café de Prueba (corte 14:32): Tu negocio está en el plan Gratis. ${frase}`,
+    )
+  })
+
   it('(ola r3 #8) read pide a «Tu plan» lo de la tarjeta sólo con el interruptor prendido (apagado, la llamada de hoy)', async () => {
     ;(getPlanState as jest.Mock).mockResolvedValue(base())
     await planStatus.read(scope, {})

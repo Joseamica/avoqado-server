@@ -305,8 +305,8 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
     porque: 'duplicar una tienda: la copia nace sin el plan nuevo de la modelo',
   },
   'services/planesLibres/avisosDelPlan.service.ts': {
-    usa: { contratos: 6 },
-    porque: 'a quién avisar y por qué compra o cobro; lo que dice el correo sale del estado común',
+    usa: { contratos: 4 },
+    porque: 'a quién avisar y qué compra conciliar antes; lo que dice el correo, también de un cobro que no se hizo, sale del estado común',
   },
   'services/planesLibres/barrido.service.ts': { usa: { contratos: 21 }, porque: DINERO },
   'services/planesLibres/cobroAlVencer/cobrar.service.ts': { usa: { contratos: 12 }, porque: COBRA_AL_VENCER },
