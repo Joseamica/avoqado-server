@@ -57,8 +57,8 @@ export function validarCambioDeDescuento(guardado: Guardado | null, cambio: Reco
 
   if (guardado?.type === 'COMP') {
     const dejaDeSerloSinNumero = type !== undefined && type !== 'COMP' && (value === undefined || value === null)
-    // Sólo un número: quien lo manda abrió el descuento antes de que fuera cortesía (Codex r2 #1).
-    const soloUnNumero = type === undefined && value !== undefined && Number(value) !== 100
+    // Sólo un número: quien lo manda abrió el descuento antes de que fuera cortesía (Codex r2 #1 y r3 #1, también con 100).
+    const soloUnNumero = type === undefined && value !== undefined
     if (dejaDeSerloSinNumero || soloUnNumero) return FALTA_EL_VALOR
   }
 

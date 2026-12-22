@@ -330,18 +330,20 @@ describe('hz:ca356e9f:D1 · «Cortesía» siempre guarda 100, también al editar
     expect(await guardado(puerta, fijo, { type: 'COMP' })).toEqual({ type: 'COMP', value: 100 })
   })
 
-  // Codex r2 #1: el panel esconde el número de una cortesía; quien manda sólo un número abrió el descuento antes de que lo fuera.
-  it('🔴 mandar sólo un número a una cortesía → 400, no un «guardado» que regala todo; con 100 pasa', async () => {
+  // Codex r2 #1 y r3 #1: el panel esconde el número de una cortesía; quien manda sólo un número abrió el descuento antes de que lo
+  // fuera. También con 100: quien escribió $100 fijos no pidió regalar la cuenta.
+  it.each([30, 100])('🔴 mandar sólo un número (%s) a una cortesía → 400, no un «guardado» que regala todo', async value => {
     prismaMock.discount.findFirst.mockResolvedValue(cortesia)
-    await expect(updateDiscount('v1', 'd1', { value: 30 } as any)).rejects.toThrow(FALTA_EL_VALOR)
+    await expect(updateDiscount('v1', 'd1', { value } as any)).rejects.toThrow(FALTA_EL_VALOR)
     const res = respuesta()
-    await movilDescuentos.updateDiscount(pedido({ value: 30 }, editar), res)
+    await movilDescuentos.updateDiscount(pedido({ value }, editar), res)
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ message: FALTA_EL_VALOR }))
     expect(prismaMock.discount.update).not.toHaveBeenCalled()
-    for (const [, puerta] of puertas) {
-      prismaMock.discount.update.mockClear()
-      expect(await guardado(puerta, cortesia, { value: 100 })).toEqual({ value: 100 })
-    }
+  })
+  it.each(puertas)('%s: a una cortesía, el tipo con su número sí pasa', async (_n, puerta) => {
+    expect(await guardado(puerta, cortesia, { type: 'COMP', value: 100 })).toEqual({ type: 'COMP', value: 100 })
+    prismaMock.discount.update.mockClear()
+    expect(await guardado(puerta, cortesia, { type: 'FIXED_AMOUNT', value: 100 })).toEqual({ type: 'FIXED_AMOUNT', value: 100 })
   })
 
   it.each(puertas)('%s: de «Cortesía» a fijo guarda el número nuevo', async (_n, puerta) => {
