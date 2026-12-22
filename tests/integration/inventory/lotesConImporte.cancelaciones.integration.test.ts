@@ -3,7 +3,8 @@
  * interruptor apagado (hoy) y prendido:
  *
  * - E19, cancelar una venta (`reverseSalePosting`): prendido regresa lo que se llevaron sus salidas (I). R2 lo reparte con lo que
- *   paga deuda con el saldo de ANTES y sólo lo demás va a un lote; el movimiento lleva I entero; el costo del insumo promedia.
+ *   paga deuda con el saldo de ANTES y sólo lo demás va a un lote; el movimiento lleva I entero; el costo del insumo no se mueve
+ *   (hz:nube0000:na8087e3: sólo lo mueven recibir mercancía con precio y editarlo a mano).
  * - E20, cancelar un vale por área que ya consumió (`cancelAreaTicket`): prendido el lote nuevo vale Σ lo que salió (`costImpact`),
  *   aunque R1 ya no cuadre con «cantidad × costo del lote».
  *
@@ -278,8 +279,8 @@ describe('lotes con importe · cancelaciones (T8a)', () => {
       expect((await devolucion(orden)).map(m => [txt(m.quantity), txt(m.costImpact), m.batchId])).toEqual([
         ['1', prendido ? '3.33' : null, a],
       ])
-      // Prendido el costo promedia lo que había (2 a $3.3333) con lo que regresó ($3.33): 9.9966 ÷ 3 = 3.3322. Apagado, no se toca.
-      expect(await insumoDe(rm)).toEqual({ saldo: '3', costo: prendido ? '3.3322' : '3.3333' })
+      // El costo del insumo no se mueve: nada entró ni se compró (hz:nube0000:na8087e3; antes pasaba a 3.3322 por el centavo).
+      expect(await insumoDe(rm)).toEqual({ saldo: '3', costo: '3.3333' })
       if (prendido) expect(await pagoDeDeuda(a, '10.00')).toBe('0.00')
     })
 
@@ -371,40 +372,55 @@ describe('lotes con importe · cancelaciones (T8a)', () => {
       expect(await insumoDe(rm)).toEqual({ saldo: '0', costo: '10' })
     })
 
-    it('el costo promedia y las recetas se recalculan: 2 kg a $10 vendidos, compra 2 kg a $20, cancelar → $15', async () => {
+    // 🔴 hz:nube0000:na8087e3: del 9 al 21-dic, prendido, cancelar promediaba el costo del insumo con lo que valía el LOTE que
+    // regresaba. La venta no había movido ese costo, así que regresarla tampoco puede: aquí daba $40 sin que nada cambiara.
+    it('🔴 vender y cancelar deja el costo como estaba con dos lotes a distinto costo ($60, no $40)', async () => {
+      const rm = await insumo('4', '60')
+      const barato = await lote(rm, '2', '20', '40.00', prendido, 120)
+      await lote(rm, '2', '100', '200.00', prendido, 60)
+      const orden = await vender(await platillo(rm, '2')) // se lleva entero el lote de $20
+
+      await cancelarVenta(orden)
+
+      const [l] = await lotesDe(rm)
+      expect([l.id, txt(l.remainingQuantity), l.status, txt(l.remainingValue)]).toEqual([
+        barato,
+        '2',
+        BatchStatus.ACTIVE,
+        prendido ? '40' : null,
+      ])
+      expect(await insumoDe(rm)).toEqual({ saldo: '4', costo: '60' })
+    })
+
+    // Corregir a mano el costo del insumo no toca sus lotes: guardan lo que costaron. Aquí daba $52 por kilo y sus recetas subían igual.
+    it('🔴 cancelar no trae de regreso el costo que el dueño ya corrigió a mano ($2.50, con su lote a $250)', async () => {
+      const rm = await insumo('100', '2.5')
+      await lote(rm, '100', '250', '25000.00', prendido)
+      const producto = await platillo(rm, '20')
+      const orden = await vender(producto)
+
+      await cancelarVenta(orden)
+
+      expect(await insumoDe(rm)).toEqual({ saldo: '100', costo: '2.5' })
+      expect(txt((await prisma.recipe.findUniqueOrThrow({ where: { productId: producto } })).totalCost)).toBe('1') // no se recalculó
+    })
+
+    // El límite aceptado: con una compra a otro precio entre la venta y su cancelación, el costo se queda en el que dejó la compra.
+    it('con una compra en medio, el costo se queda en el de la compra ($20) y cada lote conserva su dinero', async () => {
       const rm = await insumo('2', '10')
       const a = await lote(rm, '2', '10', '20.00', prendido, 120)
-      const producto = await platillo(rm, '2')
-      const orden = await vender(producto) // lote A agotado: se llevó sus $20
+      const orden = await vender(await platillo(rm, '2')) // lote A agotado: se llevó sus $20
       // La compra (T6) ya la prueba su suite: aquí se siembra lo que deja, un lote de 2 kg a $20 y el insumo a $20.
       await lote(rm, '2', '20', '40.00', prendido, 60)
       await prisma.rawMaterial.update({ where: { id: rm }, data: { currentStock: N(2), costPerUnit: N(20), avgCostPerUnit: N(20) } })
 
       await cancelarVenta(orden)
 
-      const [la] = await lotesDe(rm)
-      expect([la.id, txt(la.remainingQuantity), la.status, txt(la.remainingValue)]).toEqual([
-        a,
-        '2',
-        BatchStatus.ACTIVE,
-        prendido ? '20' : null,
-      ])
-      // Prendido: (2 × $20 + $20) ÷ 4 = $15. Apagado: hoy la cancelación no toca el costo.
-      expect(await insumoDe(rm)).toEqual({ saldo: '4', costo: prendido ? '15' : '20' })
-      const receta = async () =>
-        txt((await prisma.recipe.findUniqueOrThrow({ where: { productId: producto }, select: { totalCost: true } })).totalCost)
-      if (prendido) {
-        expect(await pagoDeDeuda(a, '20.00')).toBe('0.00')
-        // La receta (2 kg) se recalcula después de confirmar, sin esperar: 2 × $15 = $30.
-        let total = await receta()
-        for (let i = 0; i < 50 && total !== '30'; i++) {
-          await new Promise(r => setTimeout(r, 100))
-          total = await receta()
-        }
-        expect(total).toBe('30')
-      } else {
-        expect(await receta()).toBe('1')
-      }
+      const [la, lb] = await lotesDe(rm)
+      expect([la.id, txt(la.remainingQuantity), la.status]).toEqual([a, '2', BatchStatus.ACTIVE])
+      expect([txt(la.remainingValue), txt(lb.remainingValue)]).toEqual(prendido ? ['20', '40'] : [null, null])
+      expect(await insumoDe(rm)).toEqual({ saldo: '4', costo: '20' })
+      if (prendido) expect(await pagoDeDeuda(a, '20.00')).toBe('0.00')
     })
 
     it('lote RETENIDO (sobrante de T4): suma lo que regresa a su importe y liberarlo regresa TODO su valor', async () => {

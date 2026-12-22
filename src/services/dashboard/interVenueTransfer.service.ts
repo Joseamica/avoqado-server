@@ -14,10 +14,11 @@ import AppError from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { utcTs } from '@/utils/sqlDates'
-import { parseDbDateRange, zonaValida } from '@/utils/datetime'
+import { parseDbDateRange, venueStartOfDay, zonaValida } from '@/utils/datetime'
+import logger from '@/config/logger'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { costoPromedioAlEntrar, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
+import { costoPromedioAlEntrar, markExpiredBatches, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
 import { recalcularRecetasDeInsumosSinEsperar } from '@/services/dashboard/costRecalculationTrigger.service'
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
 import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
@@ -1470,6 +1471,17 @@ export async function receiveInterVenueTransfer(
       data: { idempotencyKey: input.idempotencyKey },
     })
   }
+  // 🔴 Lo que caducó en camino no se queda a la venta hasta la madrugada (hz:nube0000:na8087e3): la MISMA pasada, ya, sobre los lotes de este
+  // traslado. Sólo lo vencido ANTES de hoy, con el reloj de la madrugada (hora de México): lo que caduca hoy se vende el resto del día,
+  // como lo del anaquel. Va después de confirmar y también en una repetición: si falla o el proceso muere, lo recibido vale y la
+  // baja la termina la repetición o la madrugada.
+  await markExpiredBatches(destinationVenueId, { transferId, hasta: venueStartOfDay() }).catch(error =>
+    logger.warn('Traslado recibido: no se pudo dar de baja lo que llegó caducado; lo hará la pasada de la madrugada', {
+      venueId: destinationVenueId,
+      transferId,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  )
   return transferById(transferId)
 }
 

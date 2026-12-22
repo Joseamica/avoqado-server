@@ -12,7 +12,9 @@
 import { Decimal } from '@prisma/client/runtime/library'
 import { BatchStatus, InterVenueTransferVarianceReason, Prisma } from '@prisma/client'
 
+import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
+import { venueStartOfDay } from '@/utils/datetime'
 import { tramosFIFO } from '@/services/dashboard/interVenueTransfer.domain'
 import {
   dispatchInterVenueTransfer,
@@ -37,7 +39,7 @@ const tx = {
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
-  default: { interVenueTransfer: { findFirst: jest.fn(), findUnique: jest.fn() } },
+  default: { interVenueTransfer: { findFirst: jest.fn(), findUnique: jest.fn() }, stockBatch: { findMany: jest.fn() } },
 }))
 jest.mock('@/utils/serializableRetry', () => ({ withSerializableRetry: (fn: (t: unknown) => unknown) => fn(tx) }))
 jest.mock('@/services/access/basePlan.service', () => ({ venueHasFeatureAccess: jest.fn().mockResolvedValue(true) }))
@@ -68,6 +70,7 @@ beforeEach(() => {
   insumo = { id: RM, currentStock: D(0), costPerUnit: D(10), avgCostPerUnit: D(10), unit: 'KILOGRAM', producedInHouse: false }
   ;(prisma.interVenueTransfer.findFirst as jest.Mock).mockResolvedValue({ sourceVenueId: ORIGEN, destinationVenueId: DESTINO })
   ;(prisma.interVenueTransfer.findUnique as jest.Mock).mockResolvedValue({ id: T })
+  ;(prisma.stockBatch.findMany as jest.Mock).mockResolvedValue([])
   tx.$queryRaw.mockImplementation(async (...call: unknown[]) => {
     const sql = sqlDe(call)
     if (sql.includes('FROM "InterVenueTransfer"')) return [{ id: T }]
@@ -259,6 +262,35 @@ describe('E12 · recepción (receiveInterVenueTransfer), apagado = hoy', () => {
     await recibir(3)
 
     expect(insumoGuardado()).toEqual({ currentStock: D(3) })
+  })
+})
+
+// La baja misma es la de la madrugada (`markExpiredBatches`): su recorrido completo está en la prueba de integración de la cabecera.
+describe('E12 · lo que caducó en camino sale de la venta al recibirlo (hz:nube0000:na8087e3)', () => {
+  const buscarVencidos = prisma.stockBatch.findMany as jest.Mock
+  beforeEach(() => tx.interVenueTransfer.findFirst.mockResolvedValue(traslado()))
+
+  it('corre esa baja sólo sobre los lotes de ESTE traslado y con lo vencido antes de hoy', async () => {
+    await recibir(3)
+
+    expect(buscarVencidos.mock.calls.map(([{ where }]) => where)).toEqual([
+      {
+        venueId: DESTINO,
+        transferAllocationsIn: { some: { item: { transferId: T } } },
+        status: BatchStatus.ACTIVE,
+        expirationDate: { lte: venueStartOfDay() },
+      },
+    ])
+  })
+
+  it('si la baja falla, lo recibido vale: contesta igual y queda dicho en el log', async () => {
+    buscarVencidos.mockRejectedValue(new Error('se cayó la base'))
+
+    await expect(recibir(3)).resolves.toMatchObject({ id: T })
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('lo que llegó caducado'),
+      expect.objectContaining({ transferId: T, error: 'se cayó la base' }),
+    )
   })
 })
 
