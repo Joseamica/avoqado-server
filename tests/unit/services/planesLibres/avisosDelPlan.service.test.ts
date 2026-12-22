@@ -34,17 +34,10 @@ jest.mock('@/services/billing/planesLibresListos', () => ({
     return mockListos
   },
 }))
-// Ola r6 (G): el botón del cobro fallido sale de los botones de «Tu plan» (por omisión, «Pagar ahora»).
-const mockTuPlan = jest.fn()
-let mockPrendidos = true
-jest.mock('@/services/dashboard/planState.service', () => ({
-  getPlanState: (...a: unknown[]) => mockTuPlan(...a),
-  planesLibresPrendidos: async () => mockPrendidos,
-}))
-// Ola r10 (B): «Pagar ahora» sale sólo si `pagarAhora` lo aceptaría (su condición se prueba en su suite y en `entregaV2`); por omisión, sí.
-const mockAcepta = jest.fn()
-jest.mock('@/services/planesLibres/cobroAlVencer/pagarAhora.service', () => ({
-  pagarAhoraLoAceptaria: (...a: unknown[]) => mockAcepta(...a),
+// (B4 P5 T5) Antes de «No pudimos cobrar» de una suscripción se concilia su compra con Stripe; por omisión, sigue sin pagarse.
+const mockConciliar = jest.fn()
+jest.mock('@/services/launchCampaigns/hybridLifecycle.service', () => ({
+  reconcileHybridPurchase: (...a: unknown[]) => mockConciliar(...a),
 }))
 
 import logger from '@/config/logger'
@@ -321,8 +314,7 @@ beforeEach(() => {
   manda()
   jest.setSystemTime(alas920('2026-12-28'))
   envio.mockResolvedValue(true)
-  mockTuPlan.mockResolvedValue({ botones: ['PAGAR_AHORA', 'HABLAR', 'QUITAR_TARJETA'] })
-  mockAcepta.mockResolvedValue(true)
+  mockConciliar.mockReset().mockResolvedValue({ status: 'RENEWAL_PENDING' })
   ;(cuentaParaTransferir as jest.Mock).mockReturnValue({ beneficiario: 'b', clabe: 'c', rfc: 'r', banco: 'x' })
   mockEstrenado = { estrenadoEn: new Date('2026-12-01T00:00:00Z') }
   ;(sugerenciaDeSubida as jest.Mock).mockResolvedValue(null)
@@ -1152,18 +1144,22 @@ describe('IMPORTE_CAMBIO (E6: el cobro sin la dueña no se hizo porque el import
   })
 })
 
+/** El botón de todo COBRO_FALLIDO: «Tu plan», sin abrir ninguna ventana (B4 P5 T5). Allí está el botón que toca. */
+const VER_MI_PLAN = { label: 'Ver mi plan', url: expect.stringMatching(/negocio-cdmx[^?]*$/) }
+
 describe('COBRO_FALLIDO (E5: la tarjeta guardada no se pudo cobrar al terminar el plan)', () => {
   /** 23:03 de CDMX del 4-ene: la tarjeta no se pudo cobrar y el negocio está en sus 3 días. */
   const TRAS_EL_FIN = new Date(FIN.getTime() + 4 * MIN)
   const ultimoApunte = (estado: string | null) =>
     prismaMock.cobroAlVencer.findFirst.mockResolvedValue((estado ? { estado } : null) as never)
 
-  it('dice el día que no se pudo y hasta cuándo tiene, con «Pagar ahora» a «Tu plan»', async () => {
+  it('dice el día que no se pudo y hasta cuándo tiene, con «Ver mi plan» a «Tu plan»; un apunte no tiene qué conciliar', async () => {
     ultimoApunte('FALLO')
     expect(await avisar('COBRO_FALLIDO', PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(true)
     expect(enviado().subject).toBe('No pudimos cobrar tu tarjeta')
     expect(enviado().lineas).toEqual(['No pudimos cobrar tu tarjeta el 4-ene. Tienes hasta el 7-ene'])
-    expect(enviado().botones).toEqual([{ label: 'Pagar ahora', url: expect.stringMatching(/negocio-cdmx.*\?accion=pagar-ahora$/) }])
+    expect(enviado().botones).toEqual([VER_MI_PLAN])
+    expect(mockConciliar).not.toHaveBeenCalled()
     expect(avisos).toEqual([expect.objectContaining({ tipo: 'COBRO_FALLIDO', paraFecha: PARA_EL_4_ENE, estado: 'ENVIADO' })])
     // El más reciente del negocio decide: el apunte que falló.
     expect(prismaMock.cobroAlVencer.findFirst).toHaveBeenCalledWith(
@@ -1203,48 +1199,10 @@ describe('COBRO_FALLIDO (E5: la tarjeta guardada no se pudo cobrar al terminar e
   })
 })
 
-describe('(ola r6 G, ola r10 B) el botón del cobro fallido es el que la dueña puede usar hoy', () => {
-  const TRAS_EL_FIN = new Date(FIN.getTime() + 4 * MIN)
-  beforeEach(() => prismaMock.cobroAlVencer.findFirst.mockResolvedValue({ estado: 'FALLO' } as never))
-  afterEach(() => {
-    mockPrendidos = true
-  })
-  const PAGAR_AHORA = ['Pagar ahora', /\?accion=pagar-ahora$/] as const
-  const CON_TARJETA = ['Pagar con tarjeta', /\?accion=tarjeta$/] as const
-  const VER_MI_PLAN = ['Ver mi plan', /negocio-cdmx[^?]*$/] as const
-
-  // Interruptor × ¿«Pagar ahora» lo acepta? (renovación abierta o cerrada) × lo que ofrece «Tu plan».
-  it.each([
-    [false, true, undefined, ...PAGAR_AHORA],
-    [false, false, undefined, ...VER_MI_PLAN],
-    [true, true, ['PAGAR_CON_TARJETA', 'HABLAR'], ...PAGAR_AHORA],
-    [true, false, ['PAGAR_CON_TARJETA', 'YA_TE_PAGUE', 'HABLAR'], ...CON_TARJETA],
-    [true, false, ['PAGAR_AHORA', 'HABLAR', 'QUITAR_TARJETA'], ...VER_MI_PLAN],
-    [true, false, ['HABLAR'], ...VER_MI_PLAN],
-    [true, false, undefined, ...VER_MI_PLAN],
-  ])('interruptor %s, «Pagar ahora» lo acepta %s, «Tu plan» %j: «%s»', async (prendido, acepta, botones, label, url) => {
-    mockPrendidos = prendido
-    mockAcepta.mockResolvedValue(acepta)
-    mockTuPlan.mockResolvedValue({ botones })
-    expect(await avisar('COBRO_FALLIDO', PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(true)
-    expect(enviado().botones).toEqual([{ label, url: expect.stringMatching(url) }])
-    expect(mockAcepta).toHaveBeenCalledWith(V, TRAS_EL_FIN)
-    // «Tu plan» sólo se lee si «Pagar ahora» no lo acepta y el interruptor está prendido.
-    if (!acepta && prendido) expect(mockTuPlan).toHaveBeenCalledWith(V, { skipPauseOffer: true, degradar: true, conBotones: true })
-    else expect(mockTuPlan).not.toHaveBeenCalled()
-  })
-
-  it('si no se puede revisar «Pagar ahora» o «Tu plan», el correo sale igual, con «Ver mi plan»', async () => {
-    mockAcepta.mockRejectedValue(new Error('base caída'))
-    mockTuPlan.mockRejectedValue(new Error('base caída'))
-    expect(await avisar('COBRO_FALLIDO', PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(true)
-    expect(enviado().botones).toEqual([{ label: VER_MI_PLAN[0], url: expect.stringMatching(VER_MI_PLAN[1]) }])
-  })
-})
-
 describe('COBRO_FALLIDO de la renovación de un plan v2 (E9: invoice.payment_failed de su suscripción)', () => {
   const TRAS_EL_FIN = new Date(FIN.getTime() + 64 * MIN)
   const CONTRATO = 'chibrido0000000000000001'
+  const COMPRA = 'ccompra00000000000000001'
   const hibrido = (o: Fila = {}) =>
     manda({ fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: CONTRATO, planName: 'Pro', planId: 'PRO', ...o })
   const renovacion = (ahora: Date) => {
@@ -1259,7 +1217,12 @@ describe('COBRO_FALLIDO de la renovación de un plan v2 (E9: invoice.payment_fai
   beforeEach(() => {
     hibrido()
     fallo()
-    prismaMock.hybridContract.findFirst.mockResolvedValue({ id: CONTRATO, venueId: V, venue: { timezone: CDMX } } as never)
+    prismaMock.hybridContract.findFirst.mockResolvedValue({
+      id: CONTRATO,
+      venueId: V,
+      purchaseId: COMPRA,
+      venue: { timezone: CDMX },
+    } as never)
     prismaMock.cobroAlVencer.findFirst.mockResolvedValue(null as never)
   })
   afterEach(() => {
@@ -1267,13 +1230,14 @@ describe('COBRO_FALLIDO de la renovación de un plan v2 (E9: invoice.payment_fai
     prismaMock.cobroAlVencer.findFirst.mockReset()
   })
 
-  it('un solo correo aunque el aviso de Stripe llegue dos veces, con «Pagar ahora» a «Tu plan»', async () => {
+  it('concilia una vez su compra y sale un solo correo aunque el aviso de Stripe llegue dos veces, con «Ver mi plan»', async () => {
     expect(await renovacion(TRAS_EL_FIN)).toBe(true)
     expect(await renovacion(new Date(TRAS_EL_FIN.getTime() + 5 * MIN))).toBe(false)
     expect(envio).toHaveBeenCalledTimes(1)
     expect(enviado().subject).toBe('No pudimos cobrar tu tarjeta')
     expect(enviado().lineas).toEqual(['No pudimos cobrar tu tarjeta el 4-ene. Tienes hasta el 7-ene'])
-    expect(enviado().botones).toEqual([{ label: 'Pagar ahora', url: expect.stringMatching(/negocio-cdmx.*\?accion=pagar-ahora$/) }])
+    expect(enviado().botones).toEqual([VER_MI_PLAN])
+    expect(mockConciliar.mock.calls).toEqual([[V, COMPRA]])
     expect(avisos).toEqual([expect.objectContaining({ tipo: 'COBRO_FALLIDO', paraFecha: PARA_EL_4_ENE, estado: 'ENVIADO' })])
     expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { stripeSubscriptionId: 'sub_v2', endedAt: null, planId: { not: null } } }),
@@ -1353,15 +1317,32 @@ describe('COBRO_FALLIDO de la renovación de un plan v2 (E9: invoice.payment_fai
     expect(avisos[0].estado).toBe('DESCARTADO')
   })
 
-  it('🔴 ola r11 (B, coherencia r9 #2): si al decidir el botón se concilia una renovación ya cobrada, no sale «No pudimos cobrar»', async () => {
-    // «Pagar ahora» concilia la renovación: Stripe la cobró en otro intento y se entrega el periodo pagado mientras se arma el correo.
-    mockAcepta.mockImplementation(async () => {
-      fallo({ estado: 'AL_DIA', seCobraEl: new Date(FIN.getTime() + 31 * DIA) })
-      return false
+  it('🔴 si al conciliar resulta que Stripe ya la cobró en otro intento, no sale «No pudimos cobrar»: DESCARTADO', async () => {
+    mockConciliar.mockImplementation(async () => {
+      fallo({ estado: 'AL_DIA', seCobraEl: new Date(FIN.getTime() + 31 * DIA) }) // se entregó el periodo pagado
+      return { status: 'ACTIVE' }
     })
     expect(await renovacion(TRAS_EL_FIN)).toBe(false)
-    expect(mockAcepta).toHaveBeenCalled()
+    expect(mockConciliar).toHaveBeenCalledTimes(1)
     expect(envio).not.toHaveBeenCalled()
     expect(avisos).toEqual([expect.objectContaining({ tipo: 'COBRO_FALLIDO', paraFecha: PARA_EL_4_ENE, estado: 'DESCARTADO' })])
+  })
+
+  it('🔴 si no se puede conciliar, se queda PENDIENTE sin correo los intentos 1 a 4; en el 5.º sale igual, con logger.warn', async () => {
+    mockConciliar.mockRejectedValue(new Error('Stripe no contesta'))
+    expect(await renovacion(TRAS_EL_FIN)).toBe(false)
+    for (let intento = 1; intento <= 4; intento++) {
+      expect(avisos).toEqual([
+        expect.objectContaining({ tipo: 'COBRO_FALLIDO', estado: 'PENDIENTE', intentos: intento, reclamadoEn: null }),
+      ])
+      expect(mockConciliar).toHaveBeenCalledTimes(intento)
+      expect(envio).not.toHaveBeenCalled()
+      expect(logger.warn).not.toHaveBeenCalled()
+      expect(await reintentar(new Date(TRAS_EL_FIN.getTime() + intento * 5 * MIN))).toBe(intento === 4 ? 1 : 0)
+    }
+    expect(avisos[0].estado).toBe('ENVIADO')
+    expect(envio).toHaveBeenCalledTimes(1)
+    expect(enviado().subject).toBe('No pudimos cobrar tu tarjeta')
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Avisos del plan'), expect.objectContaining({ venueId: V }))
   })
 })

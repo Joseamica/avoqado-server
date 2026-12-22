@@ -1232,7 +1232,7 @@ export async function hayObligacionLocal(venueId: string, ahora: Date, db: Db = 
 
 /** E10 (B4): el código del 409 cuando un camino clásico quiere vender o dar un plan encima de una obligación local. */
 export const PLAN_LOCAL_VIGENTE = 'PLAN_LOCAL_VIGENTE'
-/** E10 (B4): el mismo 409, con el texto para el dueño (Checkout, cambio clásico y, C14, reactivar la renovación clásica). */
+/** E10 (B4): el mismo 409, con el texto para el dueño (Checkout y cambio clásico). */
 export const MENSAJE_PLAN_LOCAL_PARA_EL_DUENO = 'Este negocio ya tiene un plan vigente. Para cambiarlo, espera a que termine o escríbenos.'
 export const MENSAJE_PLAN_LOCAL_EN_EL_SUPERADMIN =
   'Este negocio tiene un plan nuevo vigente. Termínalo o espera a que venza antes de activar un plan clásico.'

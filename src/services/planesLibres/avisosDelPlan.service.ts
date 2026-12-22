@@ -14,7 +14,7 @@
  *     plan de la fila del corte, nunca el de los contratos.
  *   - COBRO_FALLIDO (E5): la tarjeta guardada no se pudo cobrar al terminar el plan. Lo registra el cobro al vencer en su
  *     transacción, para el día en que terminó la cobertura, y sale mientras ese apunte sea el último del negocio, el fin no se haya
- *     movido y siga en sus 3 días.
+ *     movido y siga en sus 3 días. También la renovación rechazada de una suscripción v2 (E9), conciliada con Stripe antes de mandar.
  *   - IMPORTE_CAMBIO (E6): el cobro sin la dueña no se hizo porque la factura pasaba del tope o ya no era la cotizada. Lo registra el
  *     cobro en la transacción que deja el apunte en REVISAR, con su importe en la fila (`importeCents`), para el día en que terminó la
  *     cobertura, y sale mientras el último apunte del negocio siga en REVISAR.
@@ -174,28 +174,28 @@ interface Correo {
 }
 
 /**
- * Ola r6 (G): el botón del correo de un cobro fallido es el que la dueña puede usar hoy. Ola r10 (B, Codex b1e r8 #2): «Pagar ahora» sólo
- * si `pagarAhora` lo aceptaría (`pagarAhoraLoAceptaria`, la MISMA condición), con el interruptor prendido o apagado. Si no, con el
- * interruptor prendido, «Pagar con tarjeta» si «Tu plan» lo ofrece (la cobranza de Stripe ya canceló la suscripción); si no, «Ver mi plan».
+ * Antes de decir «No pudimos cobrar» de una suscripción se concilia SU compra: si Stripe la cobró en otro intento, eso entrega el periodo
+ * pagado. Si no se puede, lanza y el aviso espera al reintento de cada 5 min; en el último intento sale sin comprobarlo: callarlo dejaría
+ * a la dueña perder su plan al tercer día sin saber que no se pudo cobrar.
  */
-async function loQuePuedeHacer(venueId: string, liga: (accion?: string) => string, ahora: Date): Promise<Boton> {
-  const { pagarAhoraLoAceptaria } = await import('./cobroAlVencer/pagarAhora.service')
-  const acepta = await pagarAhoraLoAceptaria(venueId, ahora).catch(error => {
-    logger.warn('Avisos del plan: no se pudo revisar si «Pagar ahora» acepta el cobro; el correo no lo ofrece', { venueId, error })
-    return false
+async function conciliarLaRenovacion(venueId: string, contratoId: string, ultimoIntento: boolean): Promise<void> {
+  const contrato = await prisma.hybridContract.findFirst({
+    where: { id: contratoId, venueId, endedAt: null, planId: { not: null }, purchase: { status: 'COMPLETED' } },
+    select: { purchaseId: true },
   })
-  if (acepta) return { label: 'Pagar ahora', url: liga('pagar-ahora') }
-  const { getPlanState, planesLibresPrendidos } = await import('@/services/dashboard/planState.service')
-  const botones: readonly string[] = !(await planesLibresPrendidos())
-    ? []
-    : await getPlanState(venueId, { skipPauseOffer: true, degradar: true, conBotones: true })
-        .then(e => e.botones ?? [])
-        .catch(error => {
-          logger.warn('Avisos del plan: el cobro fallido sale con «Ver mi plan» (no se pudo leer «Tu plan»)', { venueId, error })
-          return []
-        })
-  if (botones.includes('PAGAR_CON_TARJETA')) return { label: 'Pagar con tarjeta', url: liga('tarjeta') }
-  return { label: 'Ver mi plan', url: liga() }
+  if (!contrato) return
+  try {
+    // Import dinámico: el conciliador importa la entrega, y la entrega a este archivo.
+    const { reconcileHybridPurchase } = await import('@/services/launchCampaigns/hybridLifecycle.service')
+    await reconcileHybridPurchase(venueId, contrato.purchaseId)
+  } catch (error) {
+    if (!ultimoIntento) throw error
+    logger.warn('Avisos del plan: último intento sin poder conciliar la renovación; «No pudimos cobrar» sale sin comprobarlo', {
+      venueId,
+      contratoId,
+      error,
+    })
+  }
 }
 
 /** El correo de ese aviso, o null si ya no aplica (pagó entre medio, el fin se movió, volvió a tener plan). */
@@ -205,6 +205,7 @@ async function armarCorreo(
   dia: Date,
   venue: { slug: string | null; zona: string },
   ahora: Date,
+  ultimoIntento: boolean,
   importeCents: number | null = null,
 ): Promise<Correo | null> {
   const liga = (accion?: string) => billingPageUrl(venue.slug, accion ? `?accion=${accion}` : '')
@@ -239,13 +240,14 @@ async function armarCorreo(
     // Sigue aplicando mientras el cobro que falló sea de ESE día (pagar lo mueve) y siga en sus 3 días (ola E r4, de la obligación):
     // la renovación de una suscripción, por SU periodo aunque una cortesía dé acceso; o el apunte más reciente del negocio, si es el que
     // falló (otra tarjeta guardada lo reemplaza), por el fin de la cobertura.
-    const sigueSinPagar = async (): Promise<{ fin: Date; hasta: Date } | null> => {
+    const sigueSinPagar = async (): Promise<{ fin: Date; hasta: Date; contratoId: string | null } | null> => {
       const { fin: finDeLaCobertura, obligacion } = await estadoDelPlan(venueId, ahora)
-      const fin = obligacion?.tipo === 'SUSCRIPCION' ? (obligacion.estado === 'FALLO' ? obligacion.seCobraEl : null) : finDeLaCobertura
+      const suscripcion = obligacion?.tipo === 'SUSCRIPCION' ? obligacion : null
+      const fin = suscripcion ? (suscripcion.estado === 'FALLO' ? suscripcion.seCobraEl : null) : finDeLaCobertura
       if (!fin || diaLocal(fin, venue.zona).getTime() !== dia.getTime()) return null
       const hasta = new Date(fin.getTime() + GRACIA_DIAS * DIA_MS)
       if (ahora >= hasta) return null
-      if (obligacion?.tipo !== 'SUSCRIPCION') {
+      if (!suscripcion) {
         const ultimo = await prisma.cobroAlVencer.findFirst({
           where: { venueId },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -253,21 +255,22 @@ async function armarCorreo(
         })
         if (ultimo?.estado !== 'FALLO') return null
       }
-      return { fin, hasta }
+      return { fin, hasta, contratoId: suscripcion?.id ?? null }
     }
-    if (!(await sigueSinPagar())) return null
-    // Ola r11 (B, coherencia r9 #2): el botón lo decide lo mismo que «Pagar ahora», que concilia la renovación y puede entregar el periodo
-    // que Stripe ya cobró en otro intento. Una lectura sin efectos no decide igual (la gracia de una suscripción cancelada, una compra que
-    // no cuadra), así que el texto sale de lo que se lee DESPUÉS: ya pagado, no sale «No pudimos cobrar».
-    const boton = await loQuePuedeHacer(venueId, liga, ahora)
-    const sigue = await sigueSinPagar()
+    let sigue = await sigueSinPagar()
+    // Lo que falló es la renovación de una suscripción: el texto sale de lo que se lee DESPUÉS de conciliarla. Ya pagada, no sale.
+    if (sigue?.contratoId) {
+      await conciliarLaRenovacion(venueId, sigue.contratoId, ultimoIntento)
+      sigue = await sigueSinPagar()
+    }
     if (!sigue) return null
+    // B4 P5: el correo no decide si se puede pagar; abre «Tu plan», donde está el botón que toca hoy.
     return {
       subject: 'No pudimos cobrar tu tarjeta',
       lineas: [
         `No pudimos cobrar tu tarjeta el ${fechaCorta(sigue.fin, venue.zona)}. Tienes hasta el ${fechaCorta(sigue.hasta, venue.zona)}`,
       ],
-      botones: [boton],
+      botones: [{ label: 'Ver mi plan', url: liga() }],
     }
   }
 
@@ -398,6 +401,7 @@ export async function mandarAviso(
       llave.paraFecha,
       { slug: venue?.slug ?? null, zona: zonaValida(venue?.timezone) },
       new Date(Math.max(ahora.getTime(), reloj.getTime())),
+      fila.intentos + 1 >= MAX_INTENTOS,
       fila.importeCents,
     )
     if (!correo) {
@@ -435,7 +439,7 @@ export async function mandarAviso(
 }
 
 /**
- * E9: la renovación de un plan v2 (`invoice.payment_failed` de su suscripción) no se pudo cobrar: COBRO_FALLIDO con «Pagar ahora», UNA
+ * E9: la renovación de un plan v2 (`invoice.payment_failed` de su suscripción) no se pudo cobrar: COBRO_FALLIDO con «Ver mi plan», UNA
  * vez por renovación aunque Stripe mande el aviso dos veces (la fila única del día del fin). Sólo si esa suscripción es la obligación
  * del negocio y su periodo ya terminó y sigue en sus 3 días (ola E r4: aunque una cortesía dé acceso). 🔴 Estricto: con una lectura incompleta del plan
  * lanza y no registra nada (el aviso de Stripe se reintenta). `true` sólo si esta llamada lo mandó. `ciclo` (ola r7, B; obligatorio desde la
