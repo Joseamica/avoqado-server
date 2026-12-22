@@ -429,6 +429,19 @@ describe('Lo que enseñaba la pantalla (`expectedRemaining`)', () => {
     },
   )
 
+  // El «no alcanza» se contesta antes de comparar lo que se vio (la compra pudo quedar agotada): su ventana también se pone al día.
+  it.each([
+    [2, 3, 'Sólo quedan 2 créditos: no alcanzan para canjear 3'],
+    [0, 1, 'No hay creditos disponibles para canjear'],
+  ])('ya no alcanza (quedan %i y pide %i): el «no» también trae cuántos quedan', async (hay, pide, texto) => {
+    const id = await saldoNuevo(5)
+    expect((await mandar(enElPanel(id, 'redeem'), { quantity: 5 - hay })).status).toBe(200)
+    const r = await mandar(enElPanel(id, 'redeem'), { quantity: pide, expectedRemaining: 5 }, { llave: randomUUID() })
+    expect(r.status).toBe(400)
+    expect(r.body).toMatchObject({ message: texto, details: { remaining: hay } })
+    expect(await quedan(id)).toBe(hay)
+  })
+
   it('con el número de hoy el siguiente sí pasa, también desde 0', async () => {
     const id = await saldoNuevo(2)
     expect((await redimir(id, 2)).status).toBe(200)
