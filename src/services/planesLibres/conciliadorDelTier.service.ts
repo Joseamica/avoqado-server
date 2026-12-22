@@ -17,6 +17,9 @@
  * - Sólo escribe la copia: nunca termina contratos, cancela, recorta equipo, audita una baja, registra `AvisoDelPlan` ni manda correos.
  *   El «pasó a Gratis» y su auditoría los decide el corte del barrido, nunca una diferencia de `planTier`.
  *
+ * Cada página se lee en UN instante (`leerPagina`, Codex P5 r4 #1): con la hora del inicio de la pasada, o en consultas sueltas, quien
+ * cambiaba de contrato a media lectura salía sin el viejo y sin el nuevo, o sea «Gratis» sin haber dejado de pagar.
+ *
  * B4 (P5 T1): con la misma lectura de cada página (el estado común, `estadosDelPlanPorLote`) escribe además `FotoDelPlan`, y es su ÚNICO
  * escritor. Ningún escritor de contratos la toca: lo que cambió se ve en la siguiente pasada, y lo que nadie volvió a leer se vence
  * (`VIGENCIA_DE_LA_FOTO_MS`).
@@ -55,8 +58,11 @@ export interface ResultadoDelConciliador {
   fotosSinGuardar: number
 }
 
-/** Una pasada completa: todas las páginas de negocios con la marca. Un negocio que falla no detiene a los demás. */
-export async function conciliarTiers(ahora: Date = new Date(), o: { lote?: number } = {}): Promise<ResultadoDelConciliador> {
+/**
+ * Una pasada completa: todas las páginas de negocios con la marca. Un negocio que falla no detiene a los demás. Sin `reloj`, cada página
+ * se decide con la hora en que se leyó; con él (las pruebas), todas con ésa.
+ */
+export async function conciliarTiers(reloj?: Date, o: { lote?: number } = {}): Promise<ResultadoDelConciliador> {
   const lote = o.lote ?? LOTE_DEL_CONCILIADOR
   const r: ResultadoDelConciliador = { revisados: 0, reparados: [], pendientes: [], fotosSinGuardar: 0 }
   let despuesDe: string | null = null
@@ -73,9 +79,10 @@ export async function conciliarTiers(ahora: Date = new Date(), o: { lote?: numbe
       { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'conciliador-del-tier.findMany' },
     )
     r.revisados += pagina.length
-    const leido = await estadosDelPlanPorLote(
+    if (!pagina.length) break
+    const { leido, ahora } = await leerPagina(
       pagina.map(v => v.id),
-      ahora,
+      reloj,
     )
     await guardarFotos(leido, ahora, r)
     for (const { venueId, debe } of await diferenciasDe(pagina, leido, ahora, r)) {
@@ -107,6 +114,36 @@ export async function ponerAlDiaLasFotos(): Promise<void> {
   })
   if (!r || r.fotosSinGuardar > 0)
     throw new ServiceUnavailableError('No pudimos revisar el plan de cada negocio. Intenta de nuevo en un momento.', 'PLANES_SIN_REVISAR')
+}
+
+/**
+ * El plan de cada negocio de la página, de una sola foto de la base, y la hora con que se decidió. La hora se toma DESPUÉS de fijar la
+ * foto (en REPEATABLE READ la fija la primera consulta, no el BEGIN): así todo contrato que la página ve ya había empezado.
+ *
+ * Si la transacción falla, la página se lee sin ella y con la hora de ese momento: un error de Postgres deja inservible la transacción
+ * entera, y partir el lote para aislar al negocio que truena sólo sirve con consultas sueltas. Si lo que no contesta es la base, esa
+ * segunda lectura lanza y la pasada termina, como siempre.
+ */
+async function leerPagina(venueIds: string[], reloj?: Date): Promise<{ leido: LoteLeido; ahora: Date }> {
+  const leer = async (db?: Prisma.TransactionClient) => {
+    const ahora = reloj ?? new Date()
+    return { leido: await estadosDelPlanPorLote(venueIds, ahora, db), ahora }
+  }
+  try {
+    return await prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT 1 FROM "Venue" LIMIT 1`
+        return leer(tx)
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 15_000 },
+    )
+  } catch (error) {
+    logger.warn('Conciliador del tier: la página no se pudo leer en una sola foto de la base; se lee sin transacción', {
+      negocios: venueIds.length,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return leer()
+  }
 }
 
 /** Las columnas de {@link Foto} con su tipo en Postgres: la lista de lo que se escribe, una sola vez. */

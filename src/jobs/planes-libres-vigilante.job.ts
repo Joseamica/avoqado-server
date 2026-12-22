@@ -98,7 +98,7 @@ export class PlanesLibresVigilanteJob {
     let r: ResultadoDelConciliador | null = null
     try {
       await this.paso('el conciliador del tier', async () => {
-        r = await conciliarTiers(new Date())
+        r = await conciliarTiers()
       })
     } finally {
       this.conciliando = false

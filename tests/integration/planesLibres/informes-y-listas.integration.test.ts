@@ -11,7 +11,7 @@ import { getVenuePlanInfo } from '@/services/access/basePlan.service'
 import { entradaDesdeDefinicion, ofertaVigente } from '@/services/billing/planOffer'
 import { precioDeLaRanura, vistaPreviaDeLaOferta } from '@/services/billing/planOfferPreview'
 import { sinPlanNuevoSql, sinPlanNuevoWhere } from '@/services/crm/clientFacts'
-import { crearContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
+import { crearContratoLocal, terminarContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { FOTO_ILEGIBLE, type Foto } from '@/services/planesLibres/fotoDelPlan'
 import * as interruptor from '@/services/billing/planesLibresListos'
 import * as nombres from '@/services/billing/nombresDeLosPlanes'
@@ -90,7 +90,7 @@ async function contratar(venueId: string, o: Pick<NuevoContratoLocal, 'startsAt'
       data: { status: 'SUPERSEDED', number: OFERTA, definition: definicionV2DePrueba() as object, createdById: CLAVE },
     })
   ).id
-  await prisma.$transaction(tx =>
+  return prisma.$transaction(tx =>
     crearContratoLocal(tx, {
       venueId,
       tipo: 'CORTESIA',
@@ -273,8 +273,32 @@ describe('anuncios a «Gratis»', () => {
     expect(await leLlego(id)).toEqual([gratis])
   })
 
+  // Codex P5 r4 #1: la pasada leía con la hora en que empezó, y el contrato nuevo empieza después.
+  it('🔴 si cambia de un prepago a otro mientras se revisan los planes, tampoco lo recibe', async () => {
+    const [gratis, paga] = [await conDuena({ foto: {} }), await conDuena({ foto: {} })]
+    const { id: elViejo } = await contratar(paga, { tipo: 'PREPAGO', startsAt: hoyMas(-1), endsAt: hoyMas(10) })
+    const id = await anuncio([gratis, paga], ['GRATIS'])
+    const negocios = prisma.venue.findMany.bind(prisma.venue)
+    jest.spyOn(prisma.venue, 'findMany').mockImplementationOnce((async (q: never) => {
+      const pagina = await negocios(q)
+      await prisma.$transaction(tx => terminarContratoLocal(tx, elViejo, new Date()))
+      await new Promise(r => setTimeout(r, 5))
+      await contratar(paga, { tipo: 'PREPAGO', startsAt: new Date(), endsAt: hoyMas(30) })
+      return pagina
+    }) as never)
+    await expect(publishAnnouncement(id)).resolves.toEqual({ delivered: 1, alreadyPublished: false })
+    expect(await leLlego(id)).toEqual([gratis])
+  })
+
   it.each<[string, () => unknown]>([
-    ['la base no contesta', () => jest.spyOn(lector, 'estadosDelPlanPorLote').mockRejectedValueOnce(new Error('base caída'))],
+    [
+      'la base no contesta',
+      () => {
+        // Ni la foto de la página ni su segunda lectura, sin transacción.
+        const caida = new Error('base caída')
+        jest.spyOn(lector, 'estadosDelPlanPorLote').mockRejectedValueOnce(caida).mockRejectedValueOnce(caida)
+      },
+    ],
     [
       'una foto no se pudo guardar',
       () => jest.spyOn(prisma, '$executeRaw').mockImplementationOnce((() => Promise.reject(new Error('base caída'))) as never),

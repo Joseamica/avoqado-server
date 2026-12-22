@@ -6,6 +6,7 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { conciliarTiers } from '@/services/planesLibres/conciliadorDelTier.service'
 import { crearContratoLocal, terminarContratoLocal } from '@/services/planesLibres/contratoLocal.service'
+import { enCadaCliente } from '../../__helpers__/cadaCliente'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 
 const stamp = `${Date.now()}${process.pid}`
@@ -293,7 +294,12 @@ describe('ola 9 · el conciliador del tier (tabla de Astra §5③)', () => {
     await copia(a, 'PREMIUM')
     await copia(b, 'PREMIUM')
 
-    const espia = jest.spyOn(prisma, '$transaction').mockImplementationOnce((() => Promise.reject(new Error('base caída'))) as never)
+    // La primera transacción es la lectura de la página; la segunda, la primera reparación.
+    const deVerdad = prisma.$transaction.bind(prisma)
+    const espia = jest
+      .spyOn(prisma, '$transaction')
+      .mockImplementationOnce(deVerdad as never)
+      .mockImplementationOnce((() => Promise.reject(new Error('base caída'))) as never)
     const r = await conciliarTiers().finally(() => espia.mockRestore())
     expect(r.pendientes.filter(p => p.motivo === 'ERROR')).toHaveLength(1)
 
@@ -378,15 +384,17 @@ describe('ola 10 · el conciliador no repara con un contrato vivo que no puede l
       orderBy: { id: 'asc' },
       take: venueIds.length,
     })
-    const espias = [prisma.contratoLocal, prisma.hybridContract, prisma.venueFeature, prisma.planOfferVersion].map(tabla =>
-      jest.spyOn(tabla as typeof prisma.contratoLocal, 'findMany'),
-    )
+    const espias: jest.SpyInstance[] = []
+    const transacciones = enCadaCliente(db => {
+      for (const tabla of [db.contratoLocal, db.hybridContract, db.venueFeature, db.planOfferVersion])
+        espias.push(jest.spyOn(tabla as typeof db.contratoLocal, 'findMany'))
+    })
     const venues = jest.spyOn(prisma.venue, 'findMany').mockImplementationOnce((async () => pagina) as never)
     try {
       const r = await conciliarTiers()
       return { r, consultas: espias.reduce((suma, e) => suma + e.mock.calls.length, 0) }
     } finally {
-      for (const espia of [venues, ...espias]) espia.mockRestore()
+      for (const espia of [venues, transacciones, ...espias]) espia.mockRestore()
     }
   }
   /** Ilegible para la foto (un contrato FUTURO sin su versión), pero qué plan manda hoy sí se puede leer. */
@@ -407,11 +415,13 @@ describe('ola 10 · el conciliador no repara con un contrato vivo que no puede l
   }
   /** En la siguiente `pasadaDe`, truena toda lectura que incluya a `venueId`, como con un dato corrupto; las demás van a la base. */
   function truenaAlLeer(venueId: string) {
-    const deVerdad = prisma.contratoLocal.findMany.bind(prisma.contratoLocal)
-    return jest
-      .spyOn(prisma.contratoLocal, 'findMany')
-      .mockImplementation(((q: { where: { venueId: { in: string[] } } }) =>
-        q.where.venueId.in.includes(venueId) ? Promise.reject(new Error('dato corrupto')) : deVerdad(q as never)) as never)
+    return enCadaCliente(db => {
+      const deVerdad = db.contratoLocal.findMany.bind(db.contratoLocal)
+      jest
+        .spyOn(db.contratoLocal, 'findMany')
+        .mockImplementation(((q: { where: { venueId: { in: string[] } } }) =>
+          q.where.venueId.in.includes(venueId) ? Promise.reject(new Error('dato corrupto')) : deVerdad(q as never)) as never)
+    })
   }
 
   it('muchos ilegibles en la página se releen juntos: las consultas no crecen con cuántos sean', async () => {
@@ -460,12 +470,10 @@ describe('ola 10 · el conciliador no repara con un contrato vivo que no puede l
   it('si en la relectura lo que no contesta es la base, la pasada termina ahí y lo dice: nunca «pendiente» negocio por negocio', async () => {
     const [futuro, sano] = [await conFuturoIlegible(), await negocio('terminado')]
     await copia(sano, 'PREMIUM')
-    const deVerdad = prisma.contratoLocal.findMany.bind(prisma.contratoLocal)
-    // La primera lectura es la del estado común; de la segunda en adelante, la base ya no contesta.
+    // La lectura de la página va en su transacción; la relectura, fuera, y ahí la base ya no contesta.
     jest
       .spyOn(prisma.contratoLocal, 'findMany')
       .mockImplementation((() => Promise.reject(Object.assign(new Error('sin conexión'), { code: 'P1001' }))) as never)
-      .mockImplementationOnce(((q: never) => deVerdad(q)) as never)
 
     await expect(pasadaDe([futuro, sano])).rejects.toMatchObject({ code: 'P1001' })
     expect([await tier(futuro), await tier(sano)]).toEqual(['PREMIUM', 'PREMIUM'])
@@ -604,6 +612,101 @@ describe('B4 P5 · la foto del plan la escribe la pasada', () => {
 
     expect((await conciliarTiers()).fotosSinGuardar).toBe(0)
     expect(await fotoDelPlan(venueId)).toMatchObject({ legible: true, nivel: null })
+  })
+})
+
+// Codex P5 r4 #1: la página se leía con la hora del INICIO de la pasada y en varias consultas sueltas. Un cambio de contrato en medio
+// dejaba fuera al viejo (ya terminado) y al nuevo (empieza después de esa hora): «Gratis», legible, de quien nunca dejó de pagar.
+describe('B4 P5 · cada página se lee en un solo instante, con la hora de ese instante', () => {
+  const fotoDelPlan = (venueId: string) => prisma.fotoDelPlan.findUniqueOrThrow({ where: { venueId } })
+  const prepago = (venueId: string, planId: 'BASICO_2' | 'PRO') =>
+    prisma.$transaction(tx =>
+      crearContratoLocal(tx, {
+        venueId,
+        tipo: 'PREPAGO',
+        ofertaNumero: OFERTA,
+        ...BASICO,
+        planId,
+        startsAt: new Date(),
+        endsAt: new Date(Date.now() + 30 * DIA),
+      }),
+    )
+  async function conPrepagoBasico() {
+    const venueId = await negocio()
+    const { id } = await prepago(venueId, 'BASICO_2')
+    /** Lo que hace SOPORTE: termina el prepago de Básico y en el mismo momento empieza el de Pro. */
+    const cambiarAPro = async () => {
+      await prisma.$transaction(tx => terminarContratoLocal(tx, id, new Date()))
+      await new Promise(r => setTimeout(r, 5)) // el nuevo empieza, sin duda, después de cualquier hora tomada antes del cambio
+      await prepago(venueId, 'PRO')
+    }
+    return { venueId, cambiarAPro }
+  }
+  /** Corre `cambio` una vez, cuando la pasada ya empezó y tiene su página de negocios, pero todavía no lee sus planes. */
+  function conLaPasadaEnMarcha(cambio: () => Promise<unknown>) {
+    const deVerdad = prisma.venue.findMany.bind(prisma.venue)
+    jest.spyOn(prisma.venue, 'findMany').mockImplementationOnce((async (q: never) => {
+      const pagina = await deVerdad(q)
+      await cambio()
+      return pagina
+    }) as never)
+  }
+
+  afterEach(() => jest.restoreAllMocks())
+
+  it('🔴 cambia de un prepago a otro entre el inicio de la pasada y la lectura de su página: nunca «sin plan»', async () => {
+    const { venueId, cambiarAPro } = await conPrepagoBasico()
+    conLaPasadaEnMarcha(cambiarAPro)
+    await conciliarTiers()
+    expect(await fotoDelPlan(venueId)).toMatchObject({ legible: true, planId: 'PRO', yaPago: true })
+  })
+
+  it('🔴 cambia justo antes de la consulta que fija la foto de la base: la hora se toma después, y el nuevo ya empezó', async () => {
+    const { venueId, cambiarAPro } = await conPrepagoBasico()
+    let yaCambio = false
+    enCadaCliente(db => {
+      const deVerdad = db.$queryRaw.bind(db) as (...a: unknown[]) => Promise<unknown>
+      jest.spyOn(db, '$queryRaw').mockImplementation((async (...a: unknown[]) => {
+        if (!yaCambio) {
+          yaCambio = true
+          await cambiarAPro()
+        }
+        return deVerdad(...a)
+      }) as never)
+    })
+    await conciliarTiers()
+    expect(yaCambio).toBe(true)
+    expect(await fotoDelPlan(venueId)).toMatchObject({ legible: true, planId: 'PRO', yaPago: true })
+  })
+
+  it('🔴 dos pasadas cruzadas: gana la que LEYÓ después, aunque haya empezado antes', async () => {
+    const { venueId, cambiarAPro } = await conPrepagoBasico()
+    conLaPasadaEnMarcha(async () => {
+      await conciliarTiers()
+      expect(await fotoDelPlan(venueId)).toMatchObject({ planId: 'BASICO_2' })
+      await cambiarAPro()
+    })
+    await conciliarTiers()
+    expect(await fotoDelPlan(venueId)).toMatchObject({ legible: true, planId: 'PRO' })
+  })
+
+  it('un dato que Postgres rechaza deja la transacción inservible: la página se lee como antes, y sólo ese negocio queda por confirmar', async () => {
+    const [roto, sano] = [await negocio('vivo'), await negocio('vivo')]
+    await conciliarTiers()
+    const antes = await fotoDelPlan(sano)
+    enCadaCliente(db => {
+      const deVerdad = db.contratoLocal.findMany.bind(db.contratoLocal)
+      jest
+        .spyOn(db.contratoLocal, 'findMany')
+        .mockImplementation(((q: { where: { venueId: { in: string[] } } }) =>
+          q.where.venueId.in.includes(roto) ? db.$queryRaw`SELECT 1 / 0` : deVerdad(q as never)) as never)
+    })
+    const r = await conciliarTiers()
+    expect(r.fotosSinGuardar).toBe(0)
+    expect(await fotoDelPlan(roto)).toMatchObject({ legible: false, planId: null })
+    const despues = await fotoDelPlan(sano)
+    expect(despues).toMatchObject({ legible: true, planId: 'BASICO_2' })
+    expect(despues.leidaEn.getTime()).toBeGreaterThan(antes.leidaEn.getTime())
   })
 })
 

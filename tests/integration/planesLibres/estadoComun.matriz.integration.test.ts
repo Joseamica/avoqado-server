@@ -14,7 +14,7 @@ import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import emailService from '@/services/email.service'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import { getPlanState } from '@/services/dashboard/planState.service'
-import { crearContratoLocal } from '@/services/planesLibres/contratoLocal.service'
+import { crearContratoLocal, terminarContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { avisarRenovacionFallida, diaLocal, mandarAviso, registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
 import { avisarSiStripeLaRechazo, cerrarIntentoEnLaBase } from '@/services/launchCampaigns/hybridLifecycle.service'
@@ -36,6 +36,7 @@ import { getVenueSubscriptions } from '@/services/superadmin/subscription.servic
 import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
 import { checkRendered } from '@/services/support/data/check'
 import { fechaCorta } from '@/services/depositos/depositos.service'
+import { enCadaCliente } from '../../__helpers__/cadaCliente'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 import { avisarPlanTerminado } from '@/services/billing/avisosDelBasico'
 
@@ -1441,4 +1442,50 @@ describe('ola r8 · D: «Tu Pro terminó» decide con el estado común', () => {
     await expect(avisarPlanTerminado(caso.terminada)).resolves.toBe(false)
     expect(enviados()).toEqual([])
   }, 60_000)
+})
+
+// Codex P5 r4 #1: la foto lee primero los contratos locales y luego las suscripciones, en consultas sueltas.
+describe('B4 P5 · la foto de quien cambia de forma de pago entre dos consultas de su página', () => {
+  /** Corre `cambio` una vez: ya se leyeron sus contratos locales y todavía no sus suscripciones. */
+  function entreLasDosConsultas(venueId: string, cambio: () => Promise<unknown>) {
+    let yaCambio = false
+    enCadaCliente(db => {
+      const deVerdad = db.hybridContract.findMany.bind(db.hybridContract)
+      jest.spyOn(db.hybridContract, 'findMany').mockImplementation((async (q: { where: { venueId: { in: string[] } } }) => {
+        if (!yaCambio && q.where.venueId.in.includes(venueId)) {
+          yaCambio = true
+          await cambio()
+        }
+        return deVerdad(q as never)
+      }) as never)
+    })
+    return () => yaCambio
+  }
+  const foto = (venueId: string) => prisma.fotoDelPlan.findUniqueOrThrow({ where: { venueId } })
+
+  it('🔴 de la tarjeta a un prepago: el plan de antes o el de ahora, nunca «sin plan»', async () => {
+    const venueId = await negocio()
+    const sub = await suscripcionDelBasico(venueId, enDias(20))
+    const cambio = entreLasDosConsultas(venueId, async () => {
+      await prisma.hybridContract.updateMany({ where: { venueId, stripeSubscriptionId: sub }, data: { endedAt: new Date() } })
+      await local(venueId, 'PREPAGO', 'PREMIUM', 0, 30)
+    })
+    await conciliarTiers()
+    expect(cambio()).toBe(true)
+    const { planId, yaPago } = await foto(venueId)
+    expect({ planId, yaPago }).toEqual({ planId: expect.stringMatching(/^(BASICO_2|PREMIUM)$/), yaPago: true })
+  })
+
+  it('de un prepago a la tarjeta: igual', async () => {
+    const venueId = await negocio()
+    const { id } = await local(venueId, 'PREPAGO', 'PREMIUM', -1, 20)
+    const cambio = entreLasDosConsultas(venueId, async () => {
+      await prisma.$transaction(tx => terminarContratoLocal(tx, id, new Date()))
+      await suscripcionDelBasico(venueId, enDias(30))
+    })
+    await conciliarTiers()
+    expect(cambio()).toBe(true)
+    const { planId, yaPago } = await foto(venueId)
+    expect({ planId, yaPago }).toEqual({ planId: expect.stringMatching(/^(BASICO_2|PREMIUM)$/), yaPago: true })
+  })
 })

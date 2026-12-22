@@ -135,7 +135,14 @@ async function sigueEnBorrador(id: string) {
 }
 
 const FALLAS: Array<[string, () => unknown]> = [
-  ['la base no contesta', () => jest.spyOn(lector, 'estadosDelPlanPorLote').mockRejectedValueOnce(new Error('base caída'))],
+  [
+    'la base no contesta',
+    () => {
+      // Ni la foto de la página ni su segunda lectura, sin transacción.
+      const caida = new Error('base caída')
+      jest.spyOn(lector, 'estadosDelPlanPorLote').mockRejectedValueOnce(caida).mockRejectedValueOnce(caida)
+    },
+  ],
   [
     'una foto no se pudo guardar',
     () => jest.spyOn(prisma, '$executeRaw').mockImplementationOnce((() => Promise.reject(new Error('base caída'))) as never),
