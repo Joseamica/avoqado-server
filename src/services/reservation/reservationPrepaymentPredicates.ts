@@ -68,6 +68,9 @@ export const whereTraeLoReservado = (reservationId: string) => ({
  * manda la reserva al vender; el día que lo haga, esta cuenta necesita su propia marca (Codex código r6 #2).
  */
 export const whereCuentaDeLaLlegada = (reservationId: string) => ({ reservationId, source: 'TPV' as const })
+/** Lo mismo con la cuenta ya leída, sea de la reserva que sea. Con mesa no: ésa la lleva Mesas. */
+export const esCuentaDeUnaLlegada = (o: { reservationId: string | null; source: string | null; tableId: string | null }) =>
+  !!o.reservationId && o.source === 'TPV' && !o.tableId
 
 export const MENSAJE_LA_RESERVA_TRAE_ANTICIPO =
   'Esta reservación ya trae un anticipo pagado en línea. Marca su llegada («Llegó») y cobra su cuenta: ahí ya viene descontado.'

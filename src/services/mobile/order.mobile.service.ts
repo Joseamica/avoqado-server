@@ -1,4 +1,5 @@
 import {
+  esCuentaDeUnaLlegada,
   isReservationPrepaymentTenderKind,
   sinReversoDelAnticipo,
   MENSAJE_LA_RESERVA_TRAE_ANTICIPO,
@@ -910,6 +911,11 @@ export interface OrderDetailResponse {
   esDeMesa?: boolean
   /** D39 (aditivo): `Order.payLater` — la cuenta se mandó a «Pagar después» a propósito; null = no se sabe. */
   payLater?: boolean | null
+  /**
+   * hz:nube0000:na59c6c6 (aditivo): el POS puede agregarle productos desde «Cuentas» y cobrar su resto aunque ya traiga un abono. Sólo la
+   * cuenta abierta que nació al llegar a una cita: la venta de una caja puede tener su resto en el carrito de otra (Q67).
+   */
+  aceptaProductos?: boolean
   /**
    * hz:a5bfa5e4:D6 (aditivo): `Order.externalId`. Una venta que nació de un abono con saldo trae `giftpay:<llave>`: la caja que la deja
    * pagada manda su comanda con el folio que arma este SERVIDOR al liquidar (`sale:<externalId>`).
@@ -4345,6 +4351,10 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     // D39 (Codex r1 #1): «Pagar después» elegido a propósito (`Order.payLater`). Sin mesa no basta: una importada o de plataforma tampoco
     // tiene. El POS ofrece «Recompensas» en Pedidos sólo con `true`. Aditivo: una app vieja lo ignora; null = no se sabe.
     payLater: flattenedOrder.payLater ?? null,
+    aceptaProductos:
+      esCuentaDeUnaLlegada(flattenedOrder) &&
+      !esVentaCerrada(flattenedOrder.paymentStatus) &&
+      !ALIVE_ORDER_EXCLUDED_STATUSES.includes(flattenedOrder.status),
     externalId: flattenedOrder.externalId ?? null,
   }
 }
