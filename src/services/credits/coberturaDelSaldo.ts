@@ -61,16 +61,18 @@ const { ListFormat } = Intl as unknown as {
 }
 const enLista = (nombres: string[], type: Union) => new ListFormat('es', { type }).format(nombres)
 const porNombre = (a: string, b: string) => a.localeCompare(b, 'es')
+/** Dos clases con el mismo nombre se dicen una sola vez. */
+const enOrden = (nombres: string[]) => [...new Set(nombres)].sort(porNombre)
 
 /** «Hatha» · «Hatha o Yin» · «Hatha, Vinyasa o Yin» · «Ashtanga, Hatha y 4 más». */
 export function nombreJunto(nombres: string[]): string {
-  const orden = [...nombres].sort(porNombre)
+  const orden = enOrden(nombres)
   return orden.length > 3 ? `${orden[0]}, ${orden[1]} y ${orden.length - 2} más` : enLista(orden, 'disjunction')
 }
 
 /** Completa: «Hatha, Vinyasa y Yin». */
 export function listaDeNombres(nombres: string[]): string {
-  return enLista([...nombres].sort(porNombre), 'conjunction')
+  return enLista(enOrden(nombres), 'conjunction')
 }
 
 // Las tres formas quitan `alsoCovers`, y lo de UNA sola clase sale idéntico a como salía antes de que existiera.
@@ -101,9 +103,11 @@ function lasQue(sirve: (p: ClaseConBanderas) => boolean, primera: ClaseConBander
 export function comoSeOfrece<T extends { product: ClaseConBanderas; alsoCovers: Otra[] }>(
   x: T,
   sirve: (p: ClaseConBanderas) => boolean,
-): Omit<T, 'alsoCovers'> & { alsoProductIds?: string[]; covers?: Clase[] } {
-  const { alsoCovers, ...resto } = x
-  const { allowCreditRedemption, active, deletedAt, ...product } = x.product
+): Omit<T, 'alsoCovers' | 'product'> & { product: Omit<T['product'], keyof Banderas>; alsoProductIds?: string[]; covers?: Clase[] } {
+  const { alsoCovers, ...leido } = x
+  // `leido` trae `product` para que la respuesta conserve el orden de sus llaves; los dos `return` lo reemplazan, y TypeScript no lo ve.
+  const resto = leido as unknown as Omit<T, 'alsoCovers' | 'product'>
+  const { allowCreditRedemption, active, deletedAt, ...product } = x.product as T['product']
   if (!alsoCovers?.length) return { ...resto, product }
   const usables = lasQue(sirve, x.product, alsoCovers)
   return {

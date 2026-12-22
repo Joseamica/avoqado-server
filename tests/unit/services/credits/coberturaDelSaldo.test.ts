@@ -119,11 +119,16 @@ describe('D5 · un renglón o un saldo para varias clases', () => {
     [['Hatha'], 'Hatha'],
     [['Hatha', 'Yin'], 'Hatha o Yin'],
     [['Hatha', 'Ola'], 'Hatha u Ola'],
+    [['Yin', 'Hatha', 'Vinyasa', 'Ashtanga'], 'Ashtanga, Hatha y 2 más'],
     [['Yin', 'Hatha', 'Vinyasa', 'Ashtanga', 'Prenatal', 'Restaurativo'], 'Ashtanga, Hatha y 4 más'],
+    // Dos clases con el mismo nombre: se dice una vez, y «y N más» cuenta las distintas.
+    [['Yoga', 'Yoga'], 'Yoga'],
+    [['Yoga', 'Yin', 'Hatha', 'Yoga', 'Vinyasa'], 'Hatha, Vinyasa y 2 más'],
   ])('nombreJunto(%j)', (n, s) => expect(nombreJunto(n)).toBe(s))
 
-  it('listaDeNombres ordena y pone «e»', () => {
+  it('listaDeNombres ordena, pone «e» y no repite', () => {
     expect(listaDeNombres(['Yin', 'Ánanda', 'Hatha'])).toBe('Ánanda, Hatha y Yin')
     expect(listaDeNombres(['Iyengar', 'Hatha'])).toBe('Hatha e Iyengar')
+    expect(listaDeNombres(['Yoga', 'Hatha', 'Yoga'])).toBe('Hatha y Yoga')
   })
 })
