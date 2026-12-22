@@ -235,21 +235,23 @@ export async function coberturaDeLaCortesiaEnTx(
   const seDeben = renglones.filter(r => aportacionCents(r) > 0)
   if (seDeben.length === 0) return renglones.some(r => r.isCortesia) ? 'YA_ESTA' : 'FALTA'
 
-  // Lo que cada fila le rebaja a cada renglón, en su cuenta de hoy, sin la marca de reporte de un cobro de vales V7 (`descuentoYaRebaja`).
+  // Lo que cada fila le rebaja a cada renglón, en su cuenta de hoy. Fuera la marca de reporte de un cobro de vales V7 (como
+  // `descuentoYaRebaja`) y las espejo: duplican el descuento propio del renglón, que `aportacionCents` ya restó.
   const cuentas = [...new Set([orderId, ...seDeben.map(r => r.orderId)])]
   const filas = await tx.$queryRaw<
     { orderId: string; discountId: string | null; amount: Prisma.Decimal; renglones: Record<string, number> | null }[]
   >`
     SELECT "orderId", "discountId", amount, reparto->'renglones' AS renglones FROM "OrderDiscount"
-    WHERE "orderId" IN (${Prisma.join(cuentas)}) AND (reparto IS NULL OR NOT (reparto @> '{"deValeV7": true}'::jsonb))`
-  const delRenglon = (fs: typeof filas, id: string) => fs.reduce((suma, f) => suma + Number(f.renglones?.[id] ?? 0), 0)
+    WHERE "orderId" IN (${Prisma.join(cuentas)})
+      AND (reparto IS NULL OR NOT (reparto @> '{"deValeV7": true}'::jsonb OR reparto @> '{"espejo": true}'::jsonb))`
+  const delRenglon = (id: string) => filas.reduce((suma, f) => suma + Number(f.renglones?.[id] ?? 0), 0)
   const rebajas = filas.filter(f => f.discountId === discountId)
-  const faltan = seDeben.filter(r => delRenglon(filas, r.id) < aportacionCents(r))
+  const faltan = seDeben.filter(r => delRenglon(r.id) < aportacionCents(r))
   const enOtra = faltan.some(r => r.orderId !== orderId)
-  // Si parte está en otra cuenta, sólo cuenta lo que esa rebaja le dio a lo que esta caja veía (el tope pudo gastarse en otra cosa).
-  const dado = enOtra
-    ? seDeben.reduce((suma, r) => suma + delRenglon(rebajas, r.id), 0)
-    : rebajas.reduce((suma, f) => suma + aCentavos(f.amount), 0)
+  // El tope ya gastado: en esta cuenta, el importe de su rebaja (una por cuenta, como en línea); de otra cuenta, o si lo que falta está
+  // en otra, sólo lo que le dio a lo que esta caja veía (allá pudo gastarse en otra cosa).
+  const aLoVisto = (f: (typeof filas)[number]) => seDeben.reduce((suma, r) => suma + Number(f.renglones?.[r.id] ?? 0), 0)
+  const dado = rebajas.reduce((suma, f) => suma + (f.orderId === orderId && !enOtra ? aCentavos(f.amount) : aLoVisto(f)), 0)
   const topeGastado = hoy.maxDiscountAmount != null && dado >= aCentavos(hoy.maxDiscountAmount)
   if (dado > 0 && (topeGastado || faltan.length === 0)) return 'YA_ESTA'
   if (enOtra) return 'EN_OTRA_CUENTA'

@@ -44,6 +44,7 @@ import * as basePlan from '@/services/access/basePlan.service'
 import * as tableOwnership from '@/middlewares/checkTableOwnership.middleware'
 import * as guardiaDeCortesia from '@/middlewares/cortesiaPidePermiso.middleware'
 import { CORTESIA_EN_OTRA_CUENTA, CORTESIA_NO_CUBRE_LO_VISTO } from '@/services/shared/llaveDelDescuentoDeMesa'
+import { buildItemDiscountRow } from '@/services/shared/discount.service'
 import * as activityLog from '@/services/dashboard/activity-log.service'
 import * as receiptService from '@/services/dashboard/receipt.dashboard.service'
 
@@ -1258,6 +1259,38 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
       const antes = await snapshot(o.id)
       expect(await cola(o.id, randomUUID(), topadaId, o.items)).toMatchObject({ status: 'ACKED' })
       expect(await snapshot(o.id)).toEqual(antes)
+    })
+
+    it('🔴 un producto con descuento propio: lo que todavía debe no cuenta como cubierto por la cortesía de otra caja ⇒ a la vista', async () => {
+      const o = await newOrder()
+      await prisma.orderItem.update({ where: { id: o.items[0] }, data: { discountAmount: 50 } })
+      const propio = { id: null, type: 'FIXED_AMOUNT' as const, name: 'Ajuste de precio', value: 50 }
+      await prisma.orderDiscount.create({
+        data: buildItemDiscountRow({ orderId: o.id, itemId: o.items[0], discount: propio, discountAmountPesos: 50, appliedById: null }),
+      })
+      await prisma.$transaction(tx => recalculateOrderTotals(o.id, 0, 0, tx))
+      await prisma.discount.update({ where: { id: topadaId }, data: { maxDiscountAmount: 200 } })
+      try {
+        expect(await cola(o.id, randomUUID(), topadaId, [o.items[1]])).toMatchObject({ status: 'ACKED' })
+        const antes = await snapshot(o.id)
+        expect(antes.total).toBe(50) // el Plato todavía debe la mitad
+        expect(await cola(o.id, randomUUID(), topadaId, o.items)).toMatchObject({ status: 'REJECTED', message: CORTESIA_NO_CUBRE_LO_VISTO })
+        expect(await snapshot(o.id)).toEqual(antes)
+      } finally {
+        await prisma.discount.update({ where: { id: topadaId }, data: { maxDiscountAmount: 40 } })
+      }
+    })
+
+    it('🔴 separaron la cuenta y el tope se gastó allá, en algo que esta caja no veía ⇒ aquí la cortesía sí se da', async () => {
+      const o = await newOrder()
+      const { created } = await splitOrderItems(venueId, o.id, [o.items[1]], staffId)
+      await ronda(created.id)
+      const deLaRonda = (await todos(created.id)).filter(id => !o.items.includes(id))
+      expect(await cola(created.id, randomUUID(), topadaId, deLaRonda)).toMatchObject({ status: 'ACKED' })
+      await applyOrderDiscount(venueId, created.id, fixedDiscountId, staffId) // la otra cuenta queda en $0 por otro descuento
+      expect((await snapshot(created.id)).total).toBe(0)
+      expect(await cola(o.id, randomUUID(), topadaId, o.items)).toMatchObject({ status: 'ACKED' })
+      expect(await snapshot(o.id)).toMatchObject({ discount: 40, total: 60 })
     })
 
     it('un descuento borrado del catálogo ⇒ REJECTED visible (nunca RETRY, que frenaría la cola)', async () => {
