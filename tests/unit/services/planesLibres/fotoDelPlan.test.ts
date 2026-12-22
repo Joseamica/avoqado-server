@@ -36,8 +36,8 @@ const cobra = (tipo: ObligacionDeCobro['tipo'], estado: ObligacionDeCobro['estad
     ...o,
   }) as ObligacionDeCobro
 const suNombre = { nombre: 'Básico (el que autorizó)', nivel: 'OTRO' as const }
-const foto = (manda: PlanQueManda, obligacion: ObligacionDeCobro | null, ahora = ANTES, yaPago = false) =>
-  fotoDe({ manda, obligacion, yaPago }, obligacion ? suNombre : undefined, ahora)
+const foto = (manda: PlanQueManda, obligacion: ObligacionDeCobro | null, ahora = ANTES, yaPago = false, porCortar: string | null = null) =>
+  fotoDe({ manda, obligacion, porCortar, yaPago }, obligacion ? suNombre : undefined, ahora)
 
 describe('B4 P5 T1 · fotoDe: lo que dice la foto del plan', () => {
   type Tipo = NonNullable<PlanQueManda['tipo']>
@@ -139,6 +139,12 @@ describe('B4 P5 T1 · fotoDe: lo que dice la foto del plan', () => {
       })
   })
 
+  // Codex P5 r4 #2: vencidos sus 3 días ya no hay cobro que anunciar, pero hasta que el barrido la corta Stripe todavía la puede cobrar.
+  it('🔴 una suscripción por cortar sigue siendo de quien paga, aunque ya no use nada ni se le anuncie un cobro', () => {
+    expect(foto(NADA, null, ANTES, false, 'sub_1')).toEqual({ ...foto(NADA, null), yaPago: true })
+    expect(foto(NADA, null)).toMatchObject({ legible: true, yaPago: false })
+  })
+
   it('el importe o el intervalo de un cobro que no se saben salen vacíos (nunca 0)', () => {
     expect(foto(usa(), cobra('SUSCRIPCION', 'AL_DIA', { importeCents: null, intervalo: null }))).toMatchObject({
       legible: true,
@@ -153,7 +159,9 @@ describe('B4 P5 T1 · fotoDe: lo que dice la foto del plan', () => {
     ['sólo se supo su id', { nombre: 'BASICO_2', nivel: null }],
   ])('un cobro cuyo nivel no se pudo leer (%s) deja la foto por confirmar: sin nivel es sólo «no se le cobra nada»', (_, delCobro) => {
     for (const manda of [usa(), NADA])
-      expect(fotoDe({ manda, obligacion: cobra('SUSCRIPCION', 'AL_DIA'), yaPago: true }, delCobro, ANTES)).toEqual(FOTO_ILEGIBLE)
+      expect(fotoDe({ manda, obligacion: cobra('SUSCRIPCION', 'AL_DIA'), porCortar: null, yaPago: true }, delCobro, ANTES)).toEqual(
+        FOTO_ILEGIBLE,
+      )
   })
 
   it('un tipo de contrato que no se conoce no recibe una condición por descarte: queda por confirmar', () => {

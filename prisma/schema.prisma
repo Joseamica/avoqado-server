@@ -7447,7 +7447,7 @@ model FotoDelPlan {
   planId         String?
   nombre         String?
   condicion      String? // PAGADO | POR_RENOVAR | PRUEBA_CON_TARJETA | PRUEBA_SIN_TARJETA | CORTESIA | PRORROGA
-  yaPago         Boolean
+  yaPago         Boolean // corre algo pagado, o su suscripción sigue viva (se le cobra, o está por cortarse)
   /// Lo que se le cobra (`ObligacionDeCobro`), aunque use otro plan; todo null sin cobro.
   cobroTipo      String? // SUSCRIPCION | APUNTE
   cobroPlanId    String?

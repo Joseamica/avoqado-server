@@ -23,6 +23,7 @@ import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.ser
 import { cotizarPlan, exigirQueSeCobreHoy } from '@/services/planesLibres/compraDePlan.service'
 import * as compraHibrida from '@/services/launchCampaigns/hybridPurchase.service'
 import { estadoDelPlan, estadosDelPlanPorLote, planQueManda } from '@/services/planesLibres/planQueManda'
+import { sinPlanNuevoSql, sinPlanNuevoWhere } from '@/services/crm/clientFacts'
 import { conciliarTiers } from '@/services/planesLibres/conciliadorDelTier.service'
 import { planStatus } from '@/services/support/data/capabilities/planStatus'
 import { renderPlan } from '@/services/support/data/planText'
@@ -371,7 +372,7 @@ async function ver(venueId: string): Promise<Visto> {
   expect(estados.get(venueId)).toEqual(await estadoDelPlan(venueId, ahora))
   // B4 (P5): y la foto que leen las listas del equipo de Avoqado dice lo mismo que el lector.
   await conciliarTiers(ahora)
-  const { manda, obligacion, yaPago } = estados.get(venueId)!
+  const { manda, obligacion, porCortar, yaPago } = estados.get(venueId)!
   const usaUnoNuevo = manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO'
   expect(await prisma.fotoDelPlan.findUnique({ where: { venueId } })).toMatchObject({
     leidaEn: ahora,
@@ -390,7 +391,7 @@ async function ver(venueId: string): Promise<Visto> {
             PRORROGA: 'PRORROGA',
             PRUEBA: obligacion ? 'PRUEBA_CON_TARJETA' : 'PRUEBA_SIN_TARJETA',
           }[manda.tipo!],
-    yaPago: yaPago || obligacion?.tipo === 'SUSCRIPCION',
+    yaPago: yaPago || obligacion?.tipo === 'SUSCRIPCION' || !!porCortar,
     cobroTipo: obligacion?.tipo ?? null,
     cobroPlanId: obligacion?.planId ?? null,
     cobroNombre: obligacion ? BASICO.displayName : null,
@@ -1487,5 +1488,28 @@ describe('B4 P5 · la foto de quien cambia de forma de pago entre dos consultas 
     expect(cambio()).toBe(true)
     const { planId, yaPago } = await foto(venueId)
     expect({ planId, yaPago }).toEqual({ planId: expect.stringMatching(/^(BASICO_2|PREMIUM)$/), yaPago: true })
+  })
+})
+
+// Codex P5 r4 #2: la foto tiraba `porCortar`, y a quien Stripe todavía le puede cobrar le llegaba «Pásate a Pro».
+describe('B4 P5 · una renovación que no se cobró, con sus 3 días vencidos', () => {
+  /** ¿Le tocan las campañas (SQL) y los anuncios (Prisma) de «Gratis»? */
+  async function leTocaGratis(venueId: string) {
+    await conciliarTiers()
+    const ahora = new Date()
+    const campanas = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT v."id" FROM "Venue" v WHERE v."id" = ${venueId} AND ${sinPlanNuevoSql(ahora)}`
+    const anuncios = await prisma.venue.count({ where: { id: venueId, ...sinPlanNuevoWhere(ahora) } })
+    return { campanas: campanas.length === 1, anuncios: anuncios === 1 }
+  }
+
+  it('🔴 mientras nadie la corta no es «Gratis»; ya cortada, sí', async () => {
+    const venueId = await negocio()
+    const sub = await suscripcionDelBasico(venueId, enDias(-4))
+    expect(await estadoDelPlan(venueId, new Date())).toMatchObject({ obligacion: null, porCortar: sub, yaPago: false })
+    expect(await leTocaGratis(venueId)).toEqual({ campanas: false, anuncios: false })
+
+    await prisma.hybridContract.updateMany({ where: { venueId, stripeSubscriptionId: sub }, data: { endedAt: new Date() } })
+    expect(await leTocaGratis(venueId)).toEqual({ campanas: true, anuncios: true })
   })
 })
