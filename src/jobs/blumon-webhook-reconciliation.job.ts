@@ -43,7 +43,7 @@ import { conciliarAvisosDelMotor } from '../services/tpv/avisoDelMotor'
  * 5. On its own, `conciliarAvisosDelMotor` handles the own-engine sales
  *    (hz:4583764e:D3): links each one by exact reference (the only writer of
  *    that link), opens a money case if nothing explains it after 30 min, and
- *    closes that case once the payment or the reversal shows up.
+ *    closes that case once a matching payment or the reversal shows up.
  *
  * Pattern matches the existing `AbandonedOrdersCleanupJob` / `tpvHealthMonitorJob`
  * structure used elsewhere in the codebase. Singleton, registered in

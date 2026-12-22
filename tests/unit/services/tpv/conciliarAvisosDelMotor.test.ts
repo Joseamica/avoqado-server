@@ -3,6 +3,7 @@
  * nunca: datos de la tarjeta, ni una sucursal que no venga del reporte de la terminal. Cuándo nace, contra Postgres real:
  * `tests/integration/payments/conciliarAvisosDelMotor.integration.test.ts`.
  */
+import { Prisma } from '@prisma/client'
 import { casoDelAviso, type AvisoSinCaso } from '@/services/tpv/avisoDelMotor'
 
 const FOLIO = '0123456789abcdef0123456789abcdef'
@@ -32,6 +33,7 @@ const aviso = ({ importe = '20.00', ...cambios }: Partial<AvisoSinCaso> & { impo
   repetido: false,
   operacionAnterior: null,
   pagos: 0,
+  registrado: null,
   reporteVenueId: 'sucursal1',
   posibles: 'Una (s1), Otra (s2)',
   ...cambios,
@@ -66,8 +68,8 @@ describe('casoDelAviso', () => {
     ['falta la primera', null, '7002', 'sin número y 7002'],
     ['falta la segunda', '7001', null, '7001 y sin número'],
   ])('el segundo aviso del mismo folio nombra las dos operaciones y queda marcado: %s', (_, operacionAnterior, operacion, dos) => {
-    // Gana aunque también haya dos pagos y sea un aprobado parcial.
-    const cambios = { repetido: true, operacionAnterior, operacion, pagos: 2, codigo: '10' }
+    // Gana aunque también haya dos pagos, sea un aprobado parcial o el pago sea por otro importe.
+    const cambios = { repetido: true, operacionAnterior, operacion, pagos: 2, codigo: '10', registrado: new Prisma.Decimal(15) }
 
     expect(motivo(cambios)).toBe(`Blumon aprobó dos veces el mismo folio: revisa las dos (operaciones ${dos})${PIDE}`)
     expect(casoDelAviso(aviso(cambios)).observedState).toMatchObject({ repetido: true })
@@ -86,6 +88,14 @@ describe('casoDelAviso', () => {
 
     expect(motivo(cambios)).toBe(`Blumon aprobó sólo una parte (Blumon dijo ${dicho}) y no consta su reverso${PIDE}`)
     expect(casoDelAviso(aviso(cambios)).amount).toBeNull()
+  })
+
+  it.each([
+    ['640.00', 600, 'Blumon cobró $640.00 y en Avoqado quedó registrado por $600.00'],
+    ['1,234.50', 1234.5, 'Blumon cobró $1,234.50 y en Avoqado quedó registrado por $1234.50'],
+    [null, 20, 'Blumon cobró $? y en Avoqado quedó registrado por $20.00'],
+  ])('el pago está por otro importe (Blumon dijo %s): los dos, el de Blumon tal como llegó', (importe, registrado, dicho) => {
+    expect(motivo({ importe, pagos: 1, registrado: new Prisma.Decimal(registrado) })).toBe(`${dicho}${PIDE}`)
   })
 
   it('un importe que no es un número limpio: sin monto y con su texto a la vista', () => {

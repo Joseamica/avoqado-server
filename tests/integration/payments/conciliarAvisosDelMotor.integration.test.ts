@@ -3,16 +3,16 @@
  * de 30 s (`conciliarAvisosDelMotor`), y sólo por su folio exacto. El receptor lo guarda y el barrido del SDK ni lo lee.
  *
  * Qué acredita un cobro y qué no (estado, reembolso, llave, dos cobros, la operación, un `10`); la ventana de 30 días y los avisos
- * que ya quedaron en error; el importe en centavos exactos, con propina; la afiliación virtual y la compartida; dos vueltas a la vez
- * y una que truena; el aviso que llega mientras `/fast` registra; y que lo del SDK, un reverso y AngelPay siguen como estaban.
- * Al final, `/fast` con un folio del motor como llave: un solo cobro.
+ * que ya quedaron en error; el importe en centavos exactos, con propina (el que no cuadra se liga igual, con su error); la afiliación
+ * virtual y la compartida; dos vueltas a la vez y una que truena; el aviso que llega mientras `/fast` registra; y que lo del SDK, un
+ * reverso y AngelPay siguen como estaban. Al final, `/fast` con un folio del motor como llave: un solo cobro.
  *
- * A los 30 min, el que no tiene pago ni reverso que lo explique abre UN caso en «Casos de dinero»: cuándo sí y cuándo no, de qué
- * sucursal, el segundo aviso del mismo folio, y que el detector de 24 h ya no toma los del motor.
+ * A los 30 min, el que no tiene reverso ni un pago por lo mismo que cobró Blumon abre UN caso en «Casos de dinero»: cuándo sí y cuándo
+ * no, de qué sucursal, el segundo aviso del mismo folio, y que el detector de 24 h ya no toma los del motor.
  *
- * Ese caso se cierra solo cuando llega el pago o consta el reverso, aunque pasen días: nunca el del segundo aviso de un folio, nunca
- * sobre lo que ya cerró una persona (tampoco si lo cierra en ese instante) y una sola vez con dos vueltas. Un paso que truena no
- * detiene a los otros dos.
+ * Ese caso se cierra solo cuando llega ese pago o consta el reverso, aunque pasen días: nunca con un pago por otro importe (el caso
+ * dice los dos), nunca el del segundo aviso de un folio, nunca sobre lo que ya cerró una persona (tampoco si lo cierra en ese instante)
+ * y una sola vez con dos vueltas. Un paso que truena no detiene a los otros dos.
  *
  * La base la comparten otras suites: cada prueba afirma por su folio o su llave; sólo «dos vueltas a la vez: un solo enlace», «dos
  * vueltas a la vez: un cierre» y «una persona cierra al mismo tiempo» miran los totales.
@@ -91,6 +91,14 @@ const enlace = (id: string) =>
   prisma.providerEventLog.findUniqueOrThrow({ where: { id }, select: { status: true, paymentId: true, errorReason: true } })
 const ligadoA = (paymentId: string) => ({ status: 'PROCESSED', paymentId, errorReason: null })
 const SIN_LIGAR = { status: 'PENDING', paymentId: null, errorReason: null }
+/** Ligado con el pago de su folio, que es por otro importe. */
+const ligadoConError = (paymentId: string) => ({ status: 'ERROR', paymentId, errorReason: 'AMOUNT_MISMATCH' })
+/** Lo que dice el caso de un pago por otro importe: igual si nace con él que si ya estaba abierto cuando se ligó. */
+const porOtroImporte = (deBlumon: string, enAvoqado: string) => ({
+  motivo:
+    `Blumon cobró $${deBlumon} y en Avoqado quedó registrado por $${enAvoqado}; ` +
+    'confirma en el portal de Blumon y revisa que siga abierto antes de hablar con el negocio.',
+})
 const mover = (id: string, haceMs: number) =>
   prisma.providerEventLog.update({ where: { id }, data: { createdAt: new Date(Date.now() - haceMs) } })
 /** Deja el aviso como lo dejaba el código de antes: en error, con su razón. */
@@ -220,19 +228,27 @@ describe('el aviso de una venta del motor se liga sólo por su folio', () => {
   })
 
   it.each([
-    ['20.00', 15, { blumonAmount: 20, recordedAmount: 15, difference: 5 }],
-    ['10.01', 10, { blumonAmount: 10.01, recordedAmount: 10 }],
-    ['10.00', 10.01, { blumonAmount: 10, recordedAmount: 10.01 }],
-    ['1,234.50', 1234.5, { blumonAmount: 1, recordedAmount: 1234.5 }],
-  ])('importe distinto: Blumon dice %s y el cobro es de %s', async (amount, delCobro, blumonDiscrepancy) => {
+    ['20.00', '15.00', { blumonAmount: 20, recordedAmount: 15, difference: 5 }],
+    ['10.01', '10.00', { blumonAmount: 10.01, recordedAmount: 10 }],
+    ['10.00', '10.01', { blumonAmount: 10, recordedAmount: 10.01 }],
+    ['1,234.50', '1234.50', { blumonAmount: 1, recordedAmount: 1234.5 }],
+  ])('importe distinto: Blumon dice %s y el cobro es de %s: se liga y abre su caso', async (amount, delCobro, blumonDiscrepancy) => {
     const folio = f.folio()
-    const aviso = await f.webhook({ reference: folio, amount })
-    const pago = await f.pago(folio, { amount: delCobro })
+    const aviso = await f.webhook({ reference: folio, amount }, 32 * MIN)
+    const pago = await f.pago(folio, { amount: Number(delCobro) })
+    const normal = await f.avisoDeVenta({ reference: f.folio(), haceMs: 31 * MIN })
 
     await vuelta()
 
-    expect(await enlace(aviso.id)).toEqual({ status: 'ERROR', paymentId: pago.id, errorReason: 'AMOUNT_MISMATCH' })
+    expect(await enlace(aviso.id)).toEqual(ligadoConError(pago.id))
     expect(await datos(pago.id)).toMatchObject({ blumonDiscrepancy })
+    const abierto = await caso(aviso.id)
+    expect(abierto).toMatchObject({ resolvedAt: null, expectedState: porOtroImporte(amount, delCobro) })
+    expect(await caso(normal.id)).not.toBeNull()
+
+    await vuelta()
+
+    expect(await caso(aviso.id)).toEqual(abierto)
   })
 
   it('la propina cuenta: 18 + 2 de propina es el 20 que cobró Blumon', async () => {
@@ -484,6 +500,7 @@ describe('a los 30 min, el aprobado que nada explica abre UN caso de dinero', ()
 
   it.each<[string, (folio: string) => Promise<unknown>]>([
     ['el pago', folio => f.pago(folio)],
+    ['el pago con su propina: 18 + 2 son los 20 que cobró Blumon', folio => f.pago(folio, { amount: 18, propina: 2 })],
     ['el reverso que reportó la terminal', folio => f.reporte(folio, { descripcion: 'REVERSADA' })],
     ['el reverso de Blumon de esa operación', folio => f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7001 })],
   ])('no abre si consta %s', async (_, llega) => {
@@ -796,6 +813,40 @@ describe('el caso se cierra solo cuando llega el pago o consta el reverso, sin p
     expect(await caso(id)).toMatchObject(CON_PAGO)
   })
 
+  it('llega un pago por otro importe: se liga, pero el caso sigue abierto y dice los dos; lo cierra su reverso', async () => {
+    const { folio, id } = await conCaso()
+    const pago = await f.pago(folio, { amount: 15 })
+
+    await vuelta()
+    await vuelta()
+
+    expect(await enlace(id)).toEqual(ligadoConError(pago.id))
+    expect(await caso(id)).toMatchObject({ ...ABIERTO, expectedState: porOtroImporte('20.00', '15.00') })
+
+    await f.reporte(folio, { descripcion: 'REVERSADA' })
+    await vuelta()
+
+    expect(await caso(id)).toMatchObject(CON_REVERSO)
+  })
+
+  it('el segundo aviso de un folio conserva su motivo aunque su pago sea por otro importe', async () => {
+    const folio = f.folio()
+    await f.avisoDeVenta({ reference: folio, haceMs: 40 * MIN, operationNumber: 7001 })
+    const segundo = await f.avisoDeVenta({ reference: folio, haceMs: 31 * MIN, operationNumber: 7002 })
+    await vuelta()
+    const abierto = await caso(segundo.id)
+    expect(abierto).toMatchObject({
+      ...ABIERTO,
+      expectedState: { motivo: expect.stringContaining('Blumon aprobó dos veces el mismo folio') },
+    })
+    const pago = await f.pago(folio, { amount: 15, operacion: 7002 })
+
+    await vuelta()
+
+    expect(await enlace(segundo.id)).toEqual(ligadoConError(pago.id))
+    expect(await caso(segundo.id)).toEqual(abierto)
+  })
+
   it.each<[string, (folio: string) => Promise<unknown>]>([
     ['el que reporta la terminal', folio => f.reporte(folio, { descripcion: 'REVERSADA' })],
     ['el de Blumon de esa operación', folio => f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7001 })],
@@ -864,16 +915,19 @@ describe('el caso se cierra solo cuando llega el pago o consta el reverso, sin p
     expect(await caso(normal.id)).toMatchObject(CON_REVERSO) // esa misma vuelta sí cerró el que le tocaba
   })
 
-  it('r1-5: cerrado a mano y el pago llega después: se liga, y el caso queda como lo dejó la persona', async () => {
+  it.each([
+    ['', 20, ligadoA],
+    [' por otro importe', 15, ligadoConError],
+  ])('r1-5: cerrado a mano y el pago llega después%s: se liga, y el caso queda como lo dejó la persona', async (_, amount, ligado) => {
     const { folio, id } = await conCaso()
     await cierraLaPersona(id)
     const comoLoDejo = await caso(id)
     expect(comoLoDejo).toMatchObject({ resolvedAt: expect.any(Date), resolvedBy: f.duenoId, resolutionKind: 'DEVUELTO' })
-    const pago = await f.pago(folio)
+    const pago = await f.pago(folio, { amount })
 
     await vuelta()
 
-    expect(await enlace(id)).toEqual(ligadoA(pago.id))
+    expect(await enlace(id)).toEqual(ligado(pago.id))
     expect(await caso(id)).toEqual(comoLoDejo)
   })
 
