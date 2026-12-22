@@ -268,3 +268,88 @@ describe('Lo que la llave en la fila cierra', () => {
     expect(await movimientos(id)).toBe(1)
   })
 })
+
+/** hz:b32ef103:D1: el panel pedía 3, el SERVIDOR descontaba 1 y contestaba que sí. */
+describe('«Cantidad a redimir» del panel', () => {
+  const redimir = (id: string, cuerpo: object, llave?: string) => mandar(enElPanel(id, 'redeem'), cuerpo, { llave })
+  const estadoDeSuCompra = async (id: string) =>
+    (
+      await prisma.creditItemBalance.findUniqueOrThrow({
+        where: { id },
+        select: { creditPackPurchase: { select: { status: true } } },
+      })
+    ).creditPackPurchase.status
+
+  it('pide 3 de 5: un solo movimiento de −3 y quedan 2; repetirlo con su llave no descuenta otra vez', async () => {
+    const id = await saldoNuevo(5)
+    const llave = randomUUID()
+    const primera = await redimir(id, { quantity: 3 }, llave)
+    expect(primera.status).toBe(200)
+    expect(primera.body).toMatchObject({ type: 'REDEEM', quantity: -3 })
+    const repetida = await redimir(id, { quantity: 3 }, llave)
+    expect(repetida.status).toBe(200)
+    expect(repetida.body).toEqual(primera.body)
+    expect(await quedan(id)).toBe(2)
+    expect(await movimientos(id)).toBe(1)
+  })
+
+  it('la misma llave con otra cantidad es otro canje: 409 y nada se mueve', async () => {
+    const id = await saldoNuevo(5)
+    const llave = randomUUID()
+    expect((await redimir(id, { quantity: 3 }, llave)).status).toBe(200)
+    expect((await redimir(id, { quantity: 1 }, llave)).status).toBe(409)
+    expect(await quedan(id)).toBe(2)
+  })
+
+  it.each([
+    [2, 'Sólo quedan 2 créditos: no alcanzan para canjear 3'],
+    [1, 'Sólo queda 1 crédito: no alcanza para canjear 3'],
+  ])('pide 3 y quedan %i: lo dice y no descuenta nada', async (habia, texto) => {
+    const id = await saldoNuevo(habia)
+    const r = await redimir(id, { quantity: 3 })
+    expect(r.status).toBe(400)
+    expect(r.body.message).toBe(texto)
+    expect(await quedan(id)).toBe(habia)
+    expect(await movimientos(id)).toBe(0)
+  })
+
+  it('dos personas piden 3 de 5 a la vez: una sí y la otra lee cuántos quedan', async () => {
+    const id = await saldoNuevo(5)
+    const respuestas = await Promise.all([redimir(id, { quantity: 3 }, randomUUID()), redimir(id, { quantity: 3 }, randomUUID())])
+    expect(respuestas.map(r => r.status).sort()).toEqual([200, 400])
+    expect(respuestas.find(r => r.status === 400)?.body.message).toBe('Sólo quedan 2 créditos: no alcanzan para canjear 3')
+    expect(await quedan(id)).toBe(2)
+    expect(await movimientos(id)).toBe(1)
+  })
+
+  it('pide todo lo que queda: la compra pasa a «Agotado»', async () => {
+    const id = await saldoNuevo(3)
+    expect((await redimir(id, { quantity: 3 })).status).toBe(200)
+    expect(await quedan(id)).toBe(0)
+    expect(await estadoDeSuCompra(id)).toBe('EXHAUSTED')
+  })
+
+  it('sin cantidad descuenta 1, como siempre', async () => {
+    const id = await saldoNuevo(5)
+    expect((await redimir(id, {})).status).toBe(200)
+    expect(await quedan(id)).toBe(4)
+  })
+
+  it.each([0, -2, 1.5, '3', null, 100_000, 7506195178195])('una cantidad que no sirve (%p) se rechaza sin mover nada', async quantity => {
+    const id = await saldoNuevo(5)
+    expect((await redimir(id, { quantity })).status).toBe(400)
+    expect(await quedan(id)).toBe(5)
+    expect(await movimientos(id)).toBe(0)
+  })
+
+  it('un Ilimitado se canjea de uno en uno: 3 se rechaza y 1 pasa', async () => {
+    const id = await saldoNuevo(99_999)
+    await prisma.creditItemBalance.update({ where: { id }, data: { unlimited: true, originalQuantity: 99_999 } })
+    const varios = await redimir(id, { quantity: 3 })
+    expect(varios.status).toBe(400)
+    expect(varios.body.code).toBe('CREDIT_UNLIMITED_ONE_AT_A_TIME')
+    expect((await redimir(id, { quantity: 1 })).status).toBe(200)
+    expect(await quedan(id)).toBe(99_998)
+    expect(await movimientos(id)).toBe(1)
+  })
+})

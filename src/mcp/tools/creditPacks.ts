@@ -161,7 +161,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'redeem_credit',
-    'Redeem ONE prepaid credit from a customer\'s pack in a venue you can access — e.g. mark that they used a class/session today ("redime una clase a Juan"). Find the customer by name/email/phone; if their pack covers several services pass `product` to pick which credit to use. Because it CONSUMES a prepaid credit (customer value, not trivially reversible), by DEFAULT it only PREVIEWS (remaining → remaining-1); call again with confirm:true to apply. This WRITES — requires creditPacks:redeem.',
+    'Redeem prepaid credits from a customer\'s pack in a venue you can access — ONE by default, or `quantity` of them at once — e.g. mark that they used a class/session today ("redime una clase a Juan", "redímele 3 shakes"). Find the customer by name/email/phone; if their pack covers several services pass `product` to pick which credit to use. Because it CONSUMES a prepaid credit (customer value, not trivially reversible), by DEFAULT it only PREVIEWS (remaining → remaining after); call again with confirm:true to apply. This WRITES — requires creditPacks:redeem.',
     {
       venueId: z.string().describe('Venue that owns the customer (must be in your scope)'),
       search: z.string().min(1).describe('Customer name, email or phone (partial, case-insensitive)'),
@@ -169,10 +169,11 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         .string()
         .optional()
         .describe('Which credit to redeem, by product/service name — required if the customer has credits for several'),
+      quantity: z.number().int().min(1).max(99_999).optional().describe('How many credits to redeem from that pack (default 1)'),
       reason: z.string().optional().describe('Optional note for the audit trail (e.g. "asistió a clase 7pm")'),
       confirm: z.boolean().optional().describe('Must be true to actually redeem; without it you get a preview'),
     },
-    async ({ venueId, search, product, reason, confirm }) => {
+    async ({ venueId, search, product, quantity: cantidad = 1, reason, confirm }) => {
       const base = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('creditPacks:redeem', venueId) // permiso de MOSTRADOR, espejo de la ruta del POS (no el de catálogo)
 
@@ -243,9 +244,22 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
 
       // D679: un Ilimitado no tiene «restante»: se registra un uso.
       const ilimitado = target.unlimited === true
+      // hz:b32ef103:D1: lo que el SERVIDOR va a rechazar se dice desde la vista previa, sin enseñar un saldo negativo.
+      if (ilimitado && cantidad > 1) return text({ ok: false, error: 'Un paquete Ilimitado se canjea de uno en uno.' })
+      if (target.remainingQuantity < cantidad) {
+        const quedan = target.remainingQuantity === 1 ? 'le queda 1' : `le quedan ${target.remainingQuantity}`
+        return text({
+          ok: false,
+          error: `Al paquete "${packName}" de ${name} sólo ${quedan} de "${productName}": no alcanza para canjear ${cantidad}.`,
+        })
+      }
+      const restante = target.remainingQuantity - cantidad
       // hz:79185340:D6 (Codex código r1 H8, revisión final M2): sin estrenar, este canje es el que pone la fecha.
       const { expiresAt, daysFromFirstClass } = target.creditPackPurchase
-      const estrena = daysFromFirstClass != null && !expiresAt ? ` Este uso empieza a contar sus ${dias(daysFromFirstClass)}.` : ''
+      const estrena =
+        daysFromFirstClass != null && !expiresAt
+          ? ` Este ${cantidad === 1 ? 'uso' : 'canje'} empieza a contar sus ${dias(daysFromFirstClass)}.`
+          : ''
       const vence =
         ilimitado && target.creditPackPurchase.expiresAt
           ? fechaDelNegocio(target.creditPackPurchase.expiresAt, await zonaDe(venueId))
@@ -261,7 +275,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
             pack: packName,
             expiresAt: target.creditPackPurchase.expiresAt?.toISOString() ?? null,
             remaining: target.remainingQuantity,
-            after: target.remainingQuantity - 1,
+            after: restante,
             unlimited: true,
           },
           message: `Esto REGISTRARÁ 1 uso de "${productName}" (Ilimitado${vence ? `, vence el ${vence}` : ''}) de ${name}.${estrena} Vuelve a llamar con confirm:true para aplicar.`,
@@ -278,9 +292,9 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
             pack: packName,
             expiresAt: target.creditPackPurchase.expiresAt?.toISOString() ?? null,
             remaining: target.remainingQuantity,
-            after: target.remainingQuantity - 1,
+            after: restante,
           },
-          message: `Esto CANJEARÁ 1 crédito de "${productName}" (paquete "${packName}") de ${name}: ${target.remainingQuantity} → ${target.remainingQuantity - 1}.${estrena} Vuelve a llamar con confirm:true para aplicar.`,
+          message: `Esto CANJEARÁ ${cantidad} ${cantidad === 1 ? 'crédito' : 'créditos'} de "${productName}" (paquete "${packName}") de ${name}: ${target.remainingQuantity} → ${restante}.${estrena} Vuelve a llamar con confirm:true para aplicar.`,
         })
       }
 
@@ -291,13 +305,13 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       if (!sv) return text({ ok: false, error: 'No pude resolver tu asignación a este local para registrar el canje.' })
 
       try {
-        const tx = await redeemItemManually(venueId, target.id, sv.id, reason) // service re-validates active/expiry/remaining
+        const tx = await redeemItemManually(venueId, target.id, sv.id, reason, undefined, cantidad) // service re-validates active/expiry/remaining
         await auditMcpWrite(scope, {
           action: 'CREDIT_REDEEMED',
           entity: 'CreditItemBalance',
           entityId: target.id,
           venueId,
-          data: { customer: name, product: productName, pack: packName, reason: reason ?? null },
+          data: { customer: name, product: productName, pack: packName, quantity: cantidad, reason: reason ?? null },
         })
         return text({
           ok: true,
@@ -305,7 +319,8 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
             customer: name,
             product: productName,
             pack: packName,
-            remaining: target.remainingQuantity - 1,
+            quantity: cantidad,
+            remaining: restante,
             ...(ilimitado ? { unlimited: true } : {}),
             transactionId: (tx as { id?: string })?.id ?? null,
           },

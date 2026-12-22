@@ -190,6 +190,13 @@ export const customerIdParamsSchema = z.object({
 
 export const redeemBodySchema = z.object({
   body: z.object({
+    // hz:b32ef103:D1: sin cantidad es 1 (el POS y iOS no la mandan).
+    quantity: z
+      .number({ invalid_type_error: 'La cantidad debe ser un número' })
+      .int('La cantidad debe ser un número entero')
+      .min(1, 'La cantidad debe ser 1 o más')
+      .max(99_999, 'La cantidad no puede pasar de 99,999')
+      .optional(),
     reason: z.string().optional(),
   }),
 })
