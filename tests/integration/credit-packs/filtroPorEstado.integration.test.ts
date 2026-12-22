@@ -91,8 +91,15 @@ describe('hz:c222f6db:D4 · el filtro «Estado» de las compras de paquetes (int
     expect(total).toBe(esperadas.length)
   })
 
-  it('la vencida sigue saliendo con status ACTIVE: las apps y «Cambiar vencimiento» dependen de esa columna', async () => {
-    const { purchases } = await getCustomerPurchases(venueId!, { status: 'EXPIRED' })
-    expect(purchases.find(p => nombrePorId.get(p.id) === 'vencida')?.status).toBe('ACTIVE')
+  it('cada compra trae el estado que se enseña; `status` no cambia: las apps y «Cambiar vencimiento» dependen de esa columna', async () => {
+    const { purchases } = await getCustomerPurchases(venueId!, {})
+    expect(Object.fromEntries(purchases.map(p => [nombrePorId.get(p.id), [p.status, p.displayStatus]]))).toEqual({
+      vigente: ['ACTIVE', 'ACTIVE'],
+      'sin vencimiento': ['ACTIVE', 'ACTIVE'],
+      vencida: ['ACTIVE', 'EXPIRED'],
+      'vencida con la marca': ['EXPIRED', 'EXPIRED'],
+      'agotada y con la fecha pasada': ['EXHAUSTED', 'EXHAUSTED'],
+      'reembolsada y con la fecha pasada': ['REFUNDED', 'REFUNDED'],
+    })
   })
 })

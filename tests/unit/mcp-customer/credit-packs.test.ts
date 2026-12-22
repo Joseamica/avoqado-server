@@ -223,8 +223,9 @@ describe('customer_credit_balance (read, creditPacks:read)', () => {
         {
           creditPack: { name: 'Paquete 10 clases' },
           status: 'ACTIVE',
+          displayStatus: 'ACTIVE',
           purchasedAt: new Date('2026-06-01T10:00:00Z'),
-          expiresAt: new Date('2099-12-01T10:00:00Z'),
+          expiresAt: new Date('2026-12-01T10:00:00Z'),
           amountPaid: 1500,
           itemBalances: [{ product: { name: 'Clase Yoga' }, remainingQuantity: 6, originalQuantity: 10 }],
         },
@@ -322,23 +323,24 @@ describe('customer_credit_balance (read, creditPacks:read)', () => {
   })
 
   // hz:c222f6db:D4: en la base una compra vencida sigue ACTIVE; aquí se dice EXPIRED, como en el panel.
-  it('una compra vencida sale como EXPIRED; agotada o reembolsada conserva su estado', async () => {
+  it('dice el estado que se enseña (`displayStatus`), no la columna', async () => {
     mockCustomerFindMany.mockResolvedValueOnce([{ id: 'cust1', firstName: 'Juan', lastName: 'Pérez' }])
-    const compra = (status: string, expiresAt: Date | null) => ({
-      creditPack: { name: 'P' },
-      status,
-      purchasedAt: new Date('2020-01-01T10:00:00Z'),
-      expiresAt,
-      amountPaid: 100,
-      itemBalances: [],
-    })
-    const pasada = new Date('2020-02-01T10:00:00Z')
     mockGetPurchases.mockResolvedValueOnce({
-      purchases: [compra('ACTIVE', pasada), compra('ACTIVE', null), compra('EXHAUSTED', pasada), compra('REFUNDED', pasada)],
-      total: 4,
+      purchases: [
+        {
+          creditPack: { name: 'P' },
+          status: 'ACTIVE',
+          displayStatus: 'EXPIRED',
+          purchasedAt: new Date('2020-01-01T10:00:00Z'),
+          expiresAt: new Date('2020-02-01T10:00:00Z'),
+          amountPaid: 100,
+          itemBalances: [],
+        },
+      ],
+      total: 1,
     })
     const out = parse(await call('customer_credit_balance', { venueId: 'v1', search: 'juan', includeInactive: true }))
-    expect(out.purchases.map((p: { status: string }) => p.status)).toEqual(['EXPIRED', 'ACTIVE', 'EXHAUSTED', 'REFUNDED'])
+    expect(out.purchases[0].status).toBe('EXPIRED')
   })
 
   it('returns ambiguous when several customers match (no balance leaked)', async () => {

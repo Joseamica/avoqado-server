@@ -408,10 +408,13 @@ export async function deactivateCreditPack(venueId: string, id: string) {
 
 /**
  * hz:c222f6db:D4: una compra vencida se queda ACTIVE en la base (nadie escribe EXPIRED: así, cambiarle el vencimiento la revive), así que
- * «Activo» y «Expirado» se deciden con su fecha. El panel pinta la etiqueta con la misma regla (`estadoVisible`).
+ * «Activo» y «Expirado» se deciden con su fecha. `displayStatus` es lo que se enseña, con el MISMO instante del filtro: el panel y el MCP no
+ * lo vuelven a calcular con su reloj. `status` no cambia: de él dependen los botones y las versiones viejas.
  */
-function dondeElEstado(status: CreditPurchaseStatus): Prisma.CreditPackPurchaseWhereInput {
-  const ahora = new Date()
+const estadoVisible = (p: { status: CreditPurchaseStatus; expiresAt: Date | null }, ahora: Date): CreditPurchaseStatus =>
+  p.status === CreditPurchaseStatus.ACTIVE && p.expiresAt && p.expiresAt <= ahora ? CreditPurchaseStatus.EXPIRED : p.status
+
+function dondeElEstado(status: CreditPurchaseStatus, ahora: Date): Prisma.CreditPackPurchaseWhereInput {
   if (status === CreditPurchaseStatus.ACTIVE) return { status, OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }] }
   if (status === CreditPurchaseStatus.EXPIRED)
     return { OR: [{ status }, { status: CreditPurchaseStatus.ACTIVE, expiresAt: { lte: ahora } }] }
@@ -433,14 +436,15 @@ export async function getCustomerPurchases(
   const page = filters.page || 1
   const limit = filters.limit || 20
   const skip = (page - 1) * limit
+  const ahora = new Date()
 
   const where: Prisma.CreditPackPurchaseWhereInput = {
     venueId,
     ...(filters.customerId && { customerId: filters.customerId }),
-    ...(filters.status && dondeElEstado(filters.status)),
+    ...(filters.status && dondeElEstado(filters.status, ahora)),
   }
 
-  const [purchases, total] = await Promise.all([
+  const [filas, total] = await Promise.all([
     prisma.creditPackPurchase.findMany({
       where,
       include: {
@@ -465,6 +469,7 @@ export async function getCustomerPurchases(
     }),
     prisma.creditPackPurchase.count({ where }),
   ])
+  const purchases = filas.map(p => ({ ...p, displayStatus: estadoVisible(p, ahora) }))
 
   // D679 (regla 8): las compras con un Ilimitado traen sus faltas, contadas por RESERVA (una cita de dos servicios es una falta).
   // Sólo se cuentan: no castigan. Dos agregados sobre las compras de ESTA página.
