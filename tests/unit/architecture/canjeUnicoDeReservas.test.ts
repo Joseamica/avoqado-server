@@ -165,11 +165,7 @@ describe('hz:cf6cbc51:D5 · un solo lugar crea los saldos de lo que se vende', (
     expect(CREA_SALDO_EN_SU_COMPRA.test('itemBalances: { select: { id: true } }')).toBe(false)
   })
 
-  it('sólo `crearSaldos`', () =>
-    expect(losQue(CREA_SALDO)).toEqual([
-      'services/credits/saldosDeLaCompra.ts',
-      'services/dashboard/creditPack.public.service.ts', // la compra en línea, hasta la Tarea 5
-    ]))
+  it('sólo `crearSaldos`', () => expect(losQue(CREA_SALDO)).toEqual(['services/credits/saldosDeLaCompra.ts']))
 
   it('dentro de su compra, sólo el retiro del folio, con `datosDelSaldo`', () => {
     expect(losQue(CREA_SALDO_EN_SU_COMPRA)).toEqual(['services/creditPacks/puertaDelPaquete.ts'])
