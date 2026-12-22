@@ -65,8 +65,7 @@ import { FOLIO_VALIDO } from '../kds/kitchenTicketPlanning'
 import { applyKitchenPreparation, preparationActionSchema, preparationCommandSchema } from '../kds/kitchenPreparation.service'
 import { preparationPermissions } from '../kds/kitchenPreparation'
 import { motivoDelDescuento } from '../shared/motivoDelDescuento'
-import { avisoDeLaCobertura, coberturaDeLaCortesiaEnTx, DESCUENTO_NO_QUEDO, DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
-import { hoyRebajariaAlgo } from '../shared/repartoDescuentoTx'
+import { DESCUENTO_SIN_PENDIENTE, DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { TIPO_CIERRE_DE_LLAVE } from '../giftCards/giftCardPayKey'
 import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
@@ -2603,8 +2602,7 @@ async function applyOrderMutation(
       // después. Un descuento que ya no existe no puede probar su recibo (RETRY para siempre): se rechaza antes de apartar nada, salvo
       // que ese toque ya haya entrado.
       if (base) {
-        const descuento = await prisma.discount.findFirst({ where: { id: discountId, venueId }, select: { type: true } })
-        if (!descuento)
+        if (!(await prisma.discount.findFirst({ where: { id: discountId, venueId }, select: { id: true } })))
           return (
             (await ackDelToqueYaHecho(venueId, deviceId, intent)) ?? {
               id: intent.id,
@@ -2614,7 +2612,6 @@ async function applyOrderMutation(
             }
           )
         const { aplicarDescuentoConRecibo } = await import('./descuentoConRecibo.mobile.service')
-        const { CUENTA_YA_DE_CORTESIA } = await import('./comp-item.mobile.service')
         const reply = await aplicarDescuentoConRecibo({
           venueId,
           orderId,
@@ -2627,29 +2624,12 @@ async function applyOrderMutation(
           opciones: { enLaCola: true, horaDelToque, baseDeLaCola: base },
           cola: { soloSusMesas: await soloPuedeTocarSusMesas(venueId, staffId) },
         })
+        // 🔴 Un «no» se dice siempre, también el que contestó su POST y cuya respuesta se perdió: en línea el mesero lo habría leído. Lo
+        // único que es «hecho» sin escribir es que no quedaba nada pendiente, y eso ya lo decidió la cola con la cuenta apartada. Aquí no
+        // se vuelve a juzgar nada: hacerlo con lecturas sueltas mezclaba dos momentos de la cuenta (Codex r4 #1, r5 #1 y #3, r6 #2 y #3).
         const noAplicado = ackDelReciboNoAplicado(intent, reply)
-        if (!noAplicado) break
-        const codigo = noAplicado.errorCode ?? ''
-        // Quién puede darla se dice siempre, se deba algo o no: la mesa de otro mesero (founder, 7-dic: se queda rechazada) y el permiso.
-        if (noAplicado.status === 'RETRY' || codigo === 'TABLE_OWNED_BY_OTHER' || codigo === 'PERMISSION_DENIED') return noAplicado
-        // 🔴 Este toque NO se aplicó: ahora, o lo contestó su POST (que no trae lo que veía la caja) y se perdió la respuesta. El motivo no
-        // basta para saber si quedó algo pendiente (Codex r4 #1, r5 #1 y #3): se mira UNA cosa, si algo de lo que veía se sigue debiendo.
-        const dijoYaEsta = DESCUENTO_QUE_YA_ESTA.has(codigo) || codigo === CUENTA_YA_DE_CORTESIA
-        const cobertura = await coberturaDeLaCortesiaEnTx(prisma, { venueId, orderId, discountId, vistos: base })
-        // No se debe nada ⇒ hecho, diga lo que diga el «no» (p. ej. otra caja la dio y luego cobró un abono).
-        if (cobertura === 'YA_ESTA' || cobertura === 'NADA_SE_DEBE') break
-        if (dijoYaEsta && cobertura === 'YA_NO_ESTAN') break
-        // Un % o un fijo no se mide por lo que veía: está hecho si rebaja la cuenta, si ya estaba al tocarlo (quitarlo después es decisión de
-        // otro), o si al tocarlo no rebajaba nada y hoy tampoco rebajaría.
-        if (!cobertura) {
-          if (codigo === DESCUENTO_YA_APLICADO || (await orderMobileService.descuentoYaRebaja(prisma, orderId, discountId))) break
-          if (dijoYaEsta && !(await hoyRebajariaAlgo(prisma, orderId, descuento.type))) break
-        }
-        // «Ya está» o «cuenta cancelada» no le dicen al mesero qué falta; los demás (un abono, la compra mínima…), sí.
-        const aviso = avisoDeLaCobertura(cobertura) ?? (dijoYaEsta ? DESCUENTO_NO_QUEDO : null)
-        if (aviso && (dijoYaEsta || codigo === 'ORDER_CANCELLED_NO_EDIT'))
-          return { id: intent.id, status: 'REJECTED', errorCode: 'BUSINESS_RULE', message: aviso }
-        return noAplicado
+        if (noAplicado && noAplicado.errorCode !== DESCUENTO_SIN_PENDIENTE) return noAplicado
+        break
       }
       try {
         await orderMobileService.applyOrderDiscount(

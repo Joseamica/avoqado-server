@@ -1,10 +1,11 @@
 /**
- * hz:a3cf9914:D15 y D23 · la cortesía dada sin red, AL AZAR (semilla fija). Dos meseros tocan cortesías y un 10 % con la lista de lo que
- * veían; mientras, la caja agrega, anula, regala, pone y quita descuentos (también a mano), cobra, separa, junta y cancela; y se pierden
- * respuestas (el POST sí llegó) y acuses (el SERVIDOR se reinició). Después de CADA subida, un oráculo mira sólo la base:
- *  - ACKED: de lo que veía esa caja no se debe nada, su cortesía ya llegó a su tope, o ese mismo toque ya había entrado.
- *  - REJECTED: no cambió nada, y sí hay algo que revisar.
- *  - Nunca RETRY; la cola nunca rebaja un renglón fuera de la lista; la cuenta guardada es la del recálculo; repetir no cambia nada.
+ * hz:a3cf9914:D15 y D23 · la cortesía dada sin red, AL AZAR (semilla fija). Dos meseros tocan cortesías, un %, un fijo y un 100 % con la lista
+ * de lo que veían; mientras, la caja agrega, anula, regala, pone y quita descuentos (también a mano), cobra, separa, junta y cancela; y se
+ * pierden respuestas (el POST sí llegó) y acuses (el SERVIDOR se reinició). Después de CADA subida, un oráculo mira sólo la base:
+ *  - Un toque que ya tenía recibo (de su POST o de la cola) contesta lo mismo, también su «no», y no cambia nada.
+ *  - Hecho sin escribir: de lo que veía esa caja no se debe nada, o su cortesía ya les dio a ESOS productos su tope (Codex r6 #4).
+ *  - «Por revisar»: no cambió nada y hay algo que revisar. En una cuenta abierta, sólo si pasó a otra cuenta o ya había una rebaja igual.
+ *  - Aplicado: sólo toca lo de la lista, y queda completo o topado. Nunca RETRY; la cuenta guardada es la del recálculo.
  * Las escenas sueltas viven en `mobileWriters.atomic`; esto busca la combinación que nadie pensó. Para buscar más:
  *   AZAR_CASOS=600 AZAR_SEMILLA=9 npx jest --selectProjects=integration --testPathPattern cortesiaSinRed.azar
  */
@@ -19,6 +20,8 @@ import {
   splitOrderItems,
 } from '@/services/mobile/order.mobile.service'
 import { compOrderItem, compWholeOrder, recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
+import { applyServiceCharge } from '@/services/mobile/service-charge.mobile.service'
+import { DESCUENTO_SIN_PENDIENTE } from '@/services/shared/llaveDelDescuentoDeMesa'
 import { voidOrderItem } from '@/services/mobile/void-item.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { applyOrderDiscount as descuentoPorLaRuta } from '@/controllers/mobile/order.mobile.controller'
@@ -46,12 +49,14 @@ const uno = <T>(xs: readonly T[]): T => xs[Math.floor(azar() * xs.length)]
 const cents = (n: unknown) => Math.round(Number(n ?? 0) * 100)
 
 const venueId = `cortesia-azar-${randomUUID()}`
-let staffId: string
+let staffId: string | undefined
 const productos: Array<{ id: string; precio: number }> = []
 let promotionId: string
+let cargoId: string
 let selections: Array<{ groupId: string; optionId: string }>
-/** Los descuentos del catálogo; `tope` en centavos (null = sin tope: regala los platillos). */
-const catalogo: Record<string, { id: string; tope: number | null; cortesia: boolean }> = {}
+type Tipo = 'COMP' | 'PERCENTAGE' | 'FIXED_AMOUNT'
+/** Los descuentos del catálogo; `tope` en centavos (null = sin tope: una cortesía regala los platillos). */
+const catalogo: Record<string, { id: string; type: Tipo; value: number; tope: number | null }> = {}
 
 beforeAll(async () => {
   await prisma.organization.create({ data: { id: venueId, name: venueId, email: `${venueId}@test.example`, phone: '5500000000' } })
@@ -59,7 +64,7 @@ beforeAll(async () => {
   staffId = (await prisma.staff.create({ data: { email: `${venueId}@staff.test`, firstName: 'Caja', lastName: 'Azar' } })).id
   await prisma.staffVenue.create({ data: { venueId, staffId, role: 'MANAGER' } })
   const categoria = await prisma.menuCategory.create({ data: { venueId, name: 'Catálogo', slug: 'catalogo' } })
-  for (const precio of [100, 50, 33.33, 7.77]) {
+  for (const precio of [100, 50, 33.33, 7.77, 0]) {
     const p = await prisma.product.create({
       data: { venueId, categoryId: categoria.id, name: `Producto ${precio}`, sku: `AZ-${precio}`, price: precio },
     })
@@ -85,9 +90,9 @@ beforeAll(async () => {
   })
   promotionId = combo.id
   selections = combo.groups.map(g => ({ groupId: g.id, optionId: g.options[0].id }))
-  const alta = async (clave: string, type: 'COMP' | 'PERCENTAGE' | 'FIXED_AMOUNT', value: number, tope: number | null = null) => {
+  const alta = async (clave: string, type: Tipo, value: number, tope: number | null = null) => {
     const { id } = await prisma.discount.create({ data: { venueId, name: clave, type, value, scope: 'ORDER', maxDiscountAmount: tope } })
-    catalogo[clave] = { id, tope: tope === null ? null : cents(tope), cortesia: type === 'COMP' }
+    catalogo[clave] = { id, type, value, tope: tope === null ? null : cents(tope) }
   }
   await alta('cortesía sin tope', 'COMP', 100)
   await alta('cortesía hasta $40', 'COMP', 100, 40)
@@ -95,6 +100,11 @@ beforeAll(async () => {
   await alta('10 %', 'PERCENTAGE', 10)
   await alta('100 %', 'PERCENTAGE', 100)
   await alta('$100 fijo', 'FIXED_AMOUNT', 100)
+  const deCategoria = await prisma.discount.create({
+    data: { venueId, name: '15 % de la categoría', type: 'PERCENTAGE', value: 15, scope: 'CATEGORY', targetCategoryIds: [categoria.id] },
+  })
+  catalogo['15 % de la categoría'] = { id: deCategoria.id, type: 'PERCENTAGE', value: 15, tope: null }
+  cargoId = (await prisma.serviceCharge.create({ data: { venueId, name: 'Servicio', type: 'PERCENTAGE', value: 10 } })).id
 })
 
 beforeEach(() => {
@@ -112,10 +122,11 @@ afterAll(async () => {
   await prisma.table.deleteMany({ where: { venueId } })
   await prisma.promotion.deleteMany({ where: { venueId } })
   await prisma.discount.deleteMany({ where: { venueId } })
+  await prisma.serviceCharge.deleteMany({ where: { venueId } })
   await prisma.product.deleteMany({ where: { venueId } })
   await prisma.menuCategory.deleteMany({ where: { venueId } })
   await prisma.staffVenue.deleteMany({ where: { venueId } })
-  await prisma.staff.deleteMany({ where: { id: staffId } })
+  if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } }) // sin él, `undefined` borraría a todos
   await prisma.venue.deleteMany({ where: { id: venueId } })
   await prisma.idempotencyRequest.deleteMany({ where: { organizationId: venueId } })
   await prisma.organization.deleteMany({ where: { id: venueId } })
@@ -150,7 +161,7 @@ async function caso(n: number) {
     (
       await processIntents({
         venueId,
-        staffId,
+        staffId: staffId!,
         deviceId: aparatos[quien],
         authorizeIntent: () => true,
         intents: [{ id, type, payload }],
@@ -160,7 +171,7 @@ async function caso(n: number) {
     Array.from({ length: 1 + Math.floor(azar() * 2) }, () => {
       if (azar() < 0.25) return { quantity: 1, promotionRef: { promotionId, promotionInstanceId: randomUUID(), selections } }
       const p = uno(productos)
-      return { productId: p.id, quantity: 1, unitPrice: cents(p.precio) }
+      return { productId: p.id, quantity: azar() < 0.2 ? 2 : 1, unitPrice: cents(p.precio) }
     })
   /** Las llaves de renglón que el aparato predice para una ronda suya (la de cada pieza en un combo). */
   const llaves = (id: string, items: ReturnType<typeof ronda>) =>
@@ -191,51 +202,53 @@ async function caso(n: number) {
       await cuentas(),
       await prisma.discount.findMany({ where: { venueId }, orderBy: { id: 'asc' }, select: { id: true, currentUses: true } }),
     ])
-  const aplicado = async (id: string) => {
+  /** Lo que ya quedó guardado de ese toque, lo haya escrito su POST o la cola. */
+  const reciboDe = async (id: string) => {
     const recibo = await prisma.posSyncIntent.findUnique({
       where: { venueId_idempotencyKey: { venueId, idempotencyKey: `http:v1:${id}` } },
       select: { resultJson: true },
     })
-    const { outcome, rejection } = (recibo?.resultJson ?? {}) as { outcome?: string; rejection?: { code: string } }
-    return { entro: outcome === 'APPLIED', yaEstaba: rejection?.code === 'DESCUENTO_YA_APLICADO' }
+    const { outcome, rejection } = (recibo?.resultJson ?? {}) as { outcome?: string; rejection?: { code: string; message: string } }
+    return { entro: outcome === 'APPLIED', no: outcome === 'REJECTED' ? rejection! : null }
   }
-  const rebajasDe = (fila: { reparto: unknown }) =>
-    ((fila.reparto as { renglones?: Record<string, number>; espejo?: boolean; deValeV7?: boolean } | null) ?? {}).renglones ?? {}
-
-  /** Lo que se debe hoy de un renglón: su precio sin su descuento propio (el de un combo ya viene neto), menos lo que le rebajan las filas. */
-  const debeDe = (c: Awaited<ReturnType<typeof cuentas>>[number], r: (typeof c)['items'][number]) => {
-    const aporta = r.isCortesia ? 0 : r.orderPromotionId ? cents(r.total) : cents(r.total) - cents(r.discountAmount)
-    return Math.max(0, aporta - c.orderDiscounts.reduce((s, f) => s + Number(rebajasDe(f)[r.id] ?? 0), 0))
+  type Reparto = { renglones?: Record<string, number>; espejo?: boolean; deValeV7?: boolean; guardaLoQueCabe?: boolean } | null
+  /** Lo que esa fila le quita a cada renglón. Una espejo duplica el descuento propio del renglón y la de un vale V7 es sólo reporte. */
+  const rebajasDe = (fila: { reparto: unknown }) => {
+    const r = fila.reparto as Reparto
+    return r?.espejo || r?.deValeV7 ? {} : (r?.renglones ?? {})
   }
+  type Cuenta = Awaited<ReturnType<typeof cuentas>>[number]
+  type Renglon = Cuenta['items'][number]
+  /** Lo que un renglón pone en su cuenta antes de las rebajas: su precio sin su descuento propio (el de un combo ya viene neto). */
+  const pone = (r: Renglon) => (r.isCortesia ? 0 : r.orderPromotionId ? cents(r.total) : cents(r.total) - cents(r.discountAmount))
+  /** Lo que se debe hoy de un renglón. */
+  const debeDe = (c: Cuenta, r: Renglon) => Math.max(0, pone(r) - c.orderDiscounts.reduce((s, f) => s + Number(rebajasDe(f)[r.id] ?? 0), 0))
 
-  /** Con la base y nada más: de lo que ese mesero veía, cuánto se debe hoy y cuánto ha dado ya ese descuento. */
+  /** Con la base y nada más: de lo que ese mesero veía, qué se debe hoy, qué le dio ya ese descuento y qué rebajaría todavía. */
   const loQueVeia = async (t: Toque) => {
     const lista = new Set(t.base)
     const vivas = await cuentas(true)
-    const { id, tope } = catalogo[t.cual!]
-    let vivos = 0
-    let seDebe = 0
-    let dadoALoVisto = 0
-    let dado = 0
-    for (const c of vivas) {
-      for (const f of c.orderDiscounts) if (f.discountId === id) dado += cents(f.amount)
-      for (const r of c.items) {
-        if (!lista.has(r.id) && !(r.externalId && lista.has(r.externalId))) continue
-        vivos++
-        seDebe += debeDe(c, r)
-        dadoALoVisto += c.orderDiscounts.reduce((s, f) => s + (f.discountId === id ? Number(rebajasDe(f)[r.id] ?? 0) : 0), 0)
-      }
-    }
+    const { id, type, value, tope } = catalogo[t.cual!]
     const original = vivas.find(c => c.id === t.orderId)
+    const suyas = original?.orderDiscounts.filter(f => f.discountId === id && !(f.reparto as Reparto)?.deValeV7) ?? []
+    const vistos = vivas.flatMap(c =>
+      c.items.filter(r => lista.has(r.id) || (r.externalId && lista.has(r.externalId))).map(r => ({ c, r })),
+    )
+    const aqui = vistos.filter(x => x.c.id === t.orderId)
+    const porCobrar = original?.items.reduce((s, r) => s + (type === 'PERCENTAGE' && r.orderPromotionId ? 0 : debeDe(original, r)), 0) ?? 0
     return {
-      vivos,
-      seDebe,
-      topeDado: tope !== null && dado >= tope,
-      topeEnLoVisto: tope !== null && dadoALoVisto >= tope,
-      yaRebaja: !!original?.orderDiscounts.some(f => f.discountId === id && cents(f.amount) > 0),
-      // Un % no toca los combos ni lo que ya es cortesía: sin otra cosa que cobrar, no hay nada que rebajar.
-      nadaQueDescontar: !original?.items.some(r => !r.orderPromotionId && debeDe(original, r) > 0),
       original,
+      // Sin pagos y viva: ahí un descuento todavía se puede poner.
+      abierta: !!original && original.paymentStatus !== 'PAID' && cents(original.paidAmount) === 0,
+      vivos: vistos.length,
+      seDebe: vistos.reduce((s, x) => s + debeDe(x.c, x.r), 0),
+      enOtra: vistos.some(x => x.c.id !== t.orderId && pone(x.r) > 0),
+      sinMarcar: aqui.some(x => !x.r.isCortesia && cents(x.r.total) > 0), // regalar $0 no regala nada
+      topo: tope !== null && aqui.reduce((s, x) => s + suyas.reduce((d, f) => d + Number(rebajasDe(f)[x.r.id] ?? 0), 0), 0) >= tope,
+      suyas: suyas.length,
+      rebaja: suyas.some(f => cents(f.amount) > 0),
+      // Lo más que rebajaría hoy: un % no toca promociones ni combos, y puede redondear a cero.
+      cabria: type === 'PERCENTAGE' ? Math.round((porCobrar * value) / 100) : Math.min(porCobrar, cents(value)),
     }
   }
 
@@ -247,8 +260,9 @@ async function caso(n: number) {
     for (const c of await cuentas(true)) {
       if (cents(c.paidAmount) > 0) continue
       for (const f of c.orderDiscounts) {
-        const falta = cents(f.amount) - Object.values(rebajasDe(f)).reduce((s, x) => s + Number(x), 0)
-        const cabe = (f.reparto as { guardaLoQueCabe?: boolean } | null)?.guardaLoQueCabe === true
+        const reparto = f.reparto as Reparto
+        const falta = cents(f.amount) - Object.values(reparto?.renglones ?? {}).reduce((s, x) => s + Number(x), 0)
+        const cabe = reparto?.guardaLoQueCabe === true
         expect({ fila: f.id, falta: cabe || c.items.some(r => debeDe(c, r) > 0) ? falta : 0 }).toEqual({ fila: f.id, falta: 0 })
       }
       const DESHACER = new Error('deshacer')
@@ -270,29 +284,50 @@ async function caso(n: number) {
     }
   }
 
-  const juzgar = async (t: Toque, status: string, antes: string, yaHabiaEntrado: boolean) => {
+  const juzgar = async (
+    t: Toque,
+    { status, message }: { status: string; message?: string },
+    antes: string,
+    previo: Awaited<ReturnType<typeof reciboDe>>,
+  ) => {
     const despues = await foto()
-    const { entro, yaEstaba } = await aplicado(t.id)
+    const { type, tope, id } = catalogo[t.cual!]
+    if (previo.entro || previo.no) {
+      expect(despues).toBe(antes)
+      const hecho = previo.entro || previo.no!.code === DESCUENTO_SIN_PENDIENTE
+      expect({ status, message }).toEqual(
+        hecho ? { status: 'ACKED', message: undefined } : { status: 'REJECTED', message: previo.no!.message },
+      )
+      return
+    }
+    const { entro } = await reciboDe(t.id)
     const v = await loQueVeia(t)
-    const { cortesia, id } = catalogo[t.cual!]
     if (status === 'REJECTED') {
       expect(despues).toBe(antes)
       expect(entro).toBe(false)
-      if (cortesia)
-        expect({ hayAlgoQueRevisar: v.vivos === 0 || (v.seDebe > 0 && !v.topeEnLoVisto), v }).toMatchObject({ hayAlgoQueRevisar: true })
-      else expect({ hayAlgoQueRevisar: !v.yaRebaja, v }).toMatchObject({ hayAlgoQueRevisar: true })
+      const hayQueRevisar =
+        type === 'COMP'
+          ? v.vivos === 0 || v.enOtra || (v.seDebe > 0 && !v.topo && (!v.abierta || v.suyas > 0))
+          : !v.rebaja && (!v.abierta || (type === 'FIXED_AMOUNT' && v.suyas > 0))
+      expect({ hayQueRevisar, v }).toMatchObject({ hayQueRevisar: true })
       return
     }
     expect(status).toBe('ACKED')
-    if (!entro || yaHabiaEntrado) expect(despues).toBe(antes)
     if (!entro) {
-      if (cortesia) expect({ nadaPendiente: v.seDebe === 0 || v.topeDado, v }).toMatchObject({ nadaPendiente: true })
-      // Un % que ya estaba al tocarlo está hecho aunque alguien lo haya quitado después.
-      else expect({ nadaPendiente: v.yaRebaja || v.nadaQueDescontar || yaEstaba, v }).toMatchObject({ nadaPendiente: true })
+      expect(despues).toBe(antes)
+      const nadaPendiente =
+        type === 'COMP'
+          ? v.topo || (v.seDebe === 0 && !v.enOtra && !(tope === null && v.abierta && v.suyas === 0 && v.sinMarcar))
+          : v.rebaja || (type === 'PERCENTAGE' && v.suyas > 0) || v.cabria === 0
+      expect({ nadaPendiente, v }).toMatchObject({ nadaPendiente: true })
+      return
     }
-    if (!entro || yaHabiaEntrado || !cortesia) return
-    // La aplicó la cola AHORA: sólo toca lo que esa caja veía, y nunca más que su tope.
-    const [cuentasAntes] = JSON.parse(antes) as [Awaited<ReturnType<typeof cuentas>>]
+    // La aplicó la cola AHORA.
+    if (type !== 'COMP') {
+      expect({ rebaja: v.rebaja, v }).toMatchObject({ rebaja: true })
+      return
+    }
+    const [cuentasAntes] = JSON.parse(antes) as [Cuenta[]]
     const eraCortesia = new Set(cuentasAntes.flatMap(c => c.items.filter(r => r.isCortesia).map(r => r.id)))
     const eranFilas = new Set(cuentasAntes.flatMap(c => c.orderDiscounts.map(f => f.id)))
     const lista = new Set(t.base)
@@ -304,9 +339,10 @@ async function caso(n: number) {
       ...v.original!.orderDiscounts.filter(f => f.discountId === id && !eranFilas.has(f.id)).flatMap(f => Object.keys(rebajasDe(f))),
     ]
     expect(tocados.filter(r => !enLista.has(r))).toEqual([])
-    expect(tocados.length).toBeGreaterThan(0)
-    // Quedó completa, o topó.
-    expect({ completa: v.seDebe === 0 || v.topeDado, v }).toMatchObject({ completa: true })
+    // Y nunca se aplica (ni gasta un uso) para regalar $0.
+    const valian = new Set(cuentasAntes.flatMap(c => c.items.filter(r => cents(r.total) > 0).map(r => r.id)))
+    expect({ regalaAlgo: tocados.some(r => valian.has(r)), v }).toMatchObject({ regalaAlgo: true })
+    expect({ completa: v.seDebe === 0 || v.topo, v }).toMatchObject({ completa: true })
   }
 
   /** La respuesta del POST se pierde: el mesero sólo sabe que lo tocó. */
@@ -341,7 +377,16 @@ async function caso(n: number) {
       vista.push(...llaves(id, items))
       pasos.push(`${quien} manda una ronda sin red (${llaves(id, items).length} renglones)`)
     }
-    const cual = uno(['cortesía sin tope', 'cortesía hasta $40', 'cortesía hasta $40', 'cortesía hasta $200', '10 %'])
+    const cual = uno([
+      'cortesía sin tope',
+      'cortesía sin tope',
+      'cortesía hasta $40',
+      'cortesía hasta $40',
+      'cortesía hasta $200',
+      '10 %',
+      '100 %',
+      '$100 fijo',
+    ])
     const id = randomUUID()
     const t: Toque = { id, orderId, cual, base: vista, payload: { orderId, discountId: catalogo[cual].id, baseItemIds: vista } }
     const conRed = colas[quien].length === 0 && azar() < 0.5
@@ -363,10 +408,10 @@ async function caso(n: number) {
       return
     }
     const antes = await foto()
-    const { entro: yaHabiaEntrado } = await aplicado(t.id)
+    const previo = await reciboDe(t.id)
     const ack = await mandar(quien, t.id, 'APPLY_DISCOUNT', t.payload)
     pasos.push(`${quien} sube «${t.cual}»: ${ack.status} ${ack.message ?? ''}`)
-    await juzgar(t, ack.status, antes, yaHabiaEntrado)
+    await juzgar(t, ack, antes, previo)
     if (azar() < 0.4) {
       await prisma.posSyncIntent.deleteMany({ where: { venueId, idempotencyKey: t.id } })
       if (azar() < 0.5) {
@@ -376,7 +421,7 @@ async function caso(n: number) {
       const quieto = await foto()
       const otra = await mandar(quien, t.id, 'APPLY_DISCOUNT', t.payload)
       pasos.push(`  · se perdió el acuse y lo sube otra vez: ${otra.status}`)
-      expect(otra.status).toBe(ack.status)
+      expect([otra.status, otra.message]).toEqual([ack.status, ack.message])
       expect(await foto()).toBe(quieto)
     }
     colas[quien].shift()
@@ -405,6 +450,7 @@ async function caso(n: number) {
     }
     for (const clave of Object.keys(catalogo))
       if (azar() < 0.4) acciones.push([`pone «${clave}»`, () => applyOrderDiscount(venueId, c.id, catalogo[clave].id, staffId, true, {})])
+    if (azar() < 0.2) acciones.push(['pone el cargo por servicio', () => applyServiceCharge(venueId, c.id, cargoId, staffId)])
     if (azar() < 0.2)
       acciones.push(['da «Cortesía en la cuenta»', () => compWholeOrder({ venueId, orderId: c.id, reason: 'Cortesía', staffId })])
     if (azar() < 0.3) {

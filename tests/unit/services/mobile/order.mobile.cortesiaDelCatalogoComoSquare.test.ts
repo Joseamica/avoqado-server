@@ -98,7 +98,12 @@ function cuenta(
       }),
     },
     discount: { findFirst: jest.fn().mockResolvedValue(descuento) },
-    orderDiscount: { findFirst: jest.fn().mockResolvedValue(null), count: jest.fn().mockResolvedValue(0), create },
+    orderDiscount: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      count: jest.fn().mockResolvedValue(0),
+      findMany: jest.fn().mockResolvedValue([]), // D23: las rebajas de la cuenta que lee `exigirAlgoPendienteEnTx`
+      create,
+    },
     // D6 · B v2: el gerente que firma se lee ACTIVO (`membresiasVivasEnTx`): FOR SHARE y luego las membresías vivas.
     staffVenue: {
       findFirst: jest.fn().mockResolvedValue({ id: 'sv-1' }),
@@ -545,7 +550,7 @@ describe('regresión: % y fijo del catálogo no cambian', () => {
   })
 })
 
-// D23: la cobertura de otro toque mira de quién es cada renglón y cuánto se debe; éste se debe en ESTA cuenta.
+// D23: la decisión de la cola mira de quién es cada renglón y cuánto se debe; éste se debe en ESTA cuenta.
 const seDebe = (id: string, total: number) => ({
   id,
   orderId: 'o1',
@@ -634,12 +639,15 @@ describe('D15 (Codex r1 #4) · la cortesía CON tope que llega de la cola no des
     expect(create.mock.calls[0][0].data.reparto).toMatchObject({ base: ['r-cafe'], tope: 60 })
   })
 
-  it('🔴 lo que veía la caja ya no está ⇒ 400 «nada por descontar» y no gasta uso', async () => {
-    const { tx, create } = cuenta(catalogo({ maxDiscountAmount: new Prisma.Decimal(150) }))
+  it.each([
+    ['con tope', new Prisma.Decimal(150)],
+    ['sin tope', null],
+  ])('🔴 %s: lo que veía la caja ya no está ⇒ se dice y no gasta uso', async (_n, maxDiscountAmount) => {
+    const { tx, create } = cuenta(catalogo({ maxDiscountAmount }))
     tx.orderItem = { findMany: jest.fn().mockResolvedValue([]) }
     await expect(desdeLaCola(tx, ['r-borrado'])).rejects.toMatchObject({
       statusCode: 400,
-      message: 'La cuenta ya no tiene nada por descontar',
+      message: 'Los productos de la cortesía ya no están en la cuenta',
     })
     expect(apartar).not.toHaveBeenCalled()
     expect(create).not.toHaveBeenCalled()

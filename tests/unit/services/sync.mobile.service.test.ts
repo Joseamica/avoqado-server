@@ -12,7 +12,6 @@ import prisma from '@/utils/prismaClient'
 import { BadRequestError, ConflictError, ForbiddenError } from '@/errors/AppError'
 import { cardOnlineOrderError } from '@/services/online-ordering/card/guards'
 import { MesaAjenaSoloRecuperacion } from '@/services/shared/cuentaCancelada'
-import { hoyRebajariaAlgo } from '@/services/shared/repartoDescuentoTx'
 import * as tableService from '@/services/tpv/table.tpv.service'
 import * as orderTpvService from '@/services/tpv/order.tpv.service'
 import * as orderMobileService from '@/services/mobile/order.mobile.service'
@@ -71,7 +70,6 @@ jest.mock('@/services/tpv/order.tpv.service', () => ({
 jest.mock('@/services/mobile/order.mobile.service', () => ({
   payCashOrder: jest.fn(),
   applyOrderDiscount: jest.fn(),
-  descuentoYaRebaja: jest.fn(),
   updateOrderDetails: jest.fn(),
   cancelOrder: jest.fn(),
   splitOrderItems: jest.fn(),
@@ -84,7 +82,6 @@ jest.mock('@/services/mobile/comp-item.mobile.service', () => ({
 }))
 jest.mock('@/services/mobile/service-charge.mobile.service', () => ({ applyServiceCharge: jest.fn(), aplicarCargoConRecibo: jest.fn() }))
 jest.mock('@/services/mobile/descuentoConRecibo.mobile.service', () => ({ aplicarDescuentoConRecibo: jest.fn() }))
-jest.mock('@/services/shared/repartoDescuentoTx', () => ({ hoyRebajariaAlgo: jest.fn() }))
 jest.mock('@/services/mobile/unirCuentas.mobile.service', () => jest.requireActual('../../__helpers__/unionSinRecibo'))
 jest.mock('@/services/promotions/promotion.service', () => ({ applyPromotionToOrder: jest.fn() }))
 jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({ hasFeatureAccess: jest.fn() }))
@@ -1235,31 +1232,29 @@ describe('sync.mobile.service processIntents', () => {
     expect((await cortesiaEncolada('i-d15-r'))[0]).toMatchObject({ id: 'i-d15-r', status: 'REJECTED', message })
   })
 
-  it.each(['DESCUENTO_YA_APLICADO', 'DESCUENTO_SIN_IMPORTE', 'CUENTA_YA_DE_CORTESIA'])(
-    '🔴 D23: el recibo dice «no» con %s (lo que pedía el toque ya es cierto) ⇒ ACKED, sin «por revisar»',
+  it('🔴 D23: la cola decidió que no quedaba nada pendiente ⇒ ACKED, sin «por revisar»: es lo único que da por hecho sin escribir', async () => {
+    reciboDelDescuento().mockResolvedValueOnce(reciboNo({ status: 400, code: 'DESCUENTO_SIN_PENDIENTE', message: 'x' }))
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 5 })
+    expect((await cortesiaEncolada('i-d23-ya'))[0]).toEqual({
+      id: 'i-d23-ya',
+      status: 'ACKED',
+      result: { orderId: 'order-10', version: 5 },
+    })
+  })
+
+  it.each(['DESCUENTO_YA_APLICADO', 'DESCUENTO_SIN_IMPORTE', 'CUENTA_YA_DE_CORTESIA', 'CUENTA_CON_ABONO', 'DESCUENTO_COMPRA_MINIMA'])(
+    '🔴 D23 (Codex r6 #2): el «no» que contestó su POST (%s) y se perdió ⇒ se dice tal cual, sin volver a mirar la cuenta',
     async code => {
-      reciboDelDescuento().mockResolvedValueOnce(reciboNo({ status: 400, code, message: 'x' }))
-      ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 5 })
-      expect((await cortesiaEncolada('i-d23-ya'))[0]).toEqual({
-        id: 'i-d23-ya',
-        status: 'ACKED',
-        result: { orderId: 'order-10', version: 5 },
+      reciboDelDescuento().mockResolvedValueOnce(reciboNo({ status: 400, code, message: 'lo que dijo el POST' }))
+      expect((await cortesiaEncolada('i-d23-no'))[0]).toEqual({
+        id: 'i-d23-no',
+        status: 'REJECTED',
+        errorCode: code,
+        message: 'lo que dijo el POST',
       })
+      expect(prisma.order.findFirst).not.toHaveBeenCalled()
     },
   )
-
-  it('🔴 D23: un 10 % que al tocarlo no rebajaba nada y hoy sí rebajaría ⇒ a la vista: no quedó en la cuenta', async () => {
-    reciboDelDescuento().mockResolvedValueOnce(reciboNo({ status: 400, code: 'DESCUENTO_SIN_IMPORTE', message: 'x' }))
-    ;(prisma.discount.findFirst as jest.Mock).mockResolvedValueOnce({ type: 'PERCENTAGE' })
-    ;(hoyRebajariaAlgo as jest.Mock).mockResolvedValueOnce(true)
-    expect((await cortesiaEncolada('i-d23-10'))[0]).toEqual({
-      id: 'i-d23-10',
-      status: 'REJECTED',
-      errorCode: 'BUSINESS_RULE',
-      message: 'Ese descuento no quedó en la cuenta. Si todavía va, ponlo otra vez antes de cobrar.',
-    })
-    expect(hoyRebajariaAlgo).toHaveBeenCalledWith(prisma, 'order-10', 'PERCENTAGE')
-  })
 
   it('🔴 D23: el recibo no puede decir todavía (sigue en curso o la base falló) ⇒ RETRY, nunca a revisión', async () => {
     reciboDelDescuento().mockResolvedValueOnce({ kind: 'RETRY', code: 'OPERATION_OUTCOME_PENDING' })
@@ -1274,7 +1269,7 @@ describe('sync.mobile.service processIntents', () => {
       errorCode: 'BUSINESS_RULE',
       message: 'Descuento no encontrado',
     })
-    expect(prisma.discount.findFirst).toHaveBeenCalledWith({ where: { id: 'cortesia-1', venueId: VENUE }, select: { type: true } })
+    expect(prisma.discount.findFirst).toHaveBeenCalledWith({ where: { id: 'cortesia-1', venueId: VENUE }, select: { id: true } })
     expect(reciboDelDescuento()).not.toHaveBeenCalled()
   })
 

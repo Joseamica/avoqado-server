@@ -2,7 +2,7 @@
  * IVA por producto, bloque B2: lecturas y la ÚNICA escritura de repartos, con la transacción de quien YA tiene el candado de
  * la orden (o la está creando en privado). Lecturas acotadas a UNA orden; inventariadas en `findManySinTopeGuard`.
  */
-import { Prisma, type DiscountType } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { BadRequestError } from '../../errors/AppError'
 import { buildItemDiscountRow } from './discount.service'
 import type { TxConReintento } from '@/utils/serializableRetry'
@@ -114,16 +114,6 @@ export async function medirCuentaSinEscribir(tx: Prisma.TransactionClient, order
   const renglones = await renglonesParaReparto(tx, orderId)
   const { descuento } = importesDeLasFilas(renglones, await filasDeLaOrden(tx, orderId))
   return { renglones, subtotal: renglones.reduce((s, r) => s + Number(r.total), 0), descuento }
-}
-
-/**
- * hz:a3cf9914:D23: un % o un fijo de cuenta que al tocarlo no rebajaba nada, ¿hoy sí rebajaría? Lo que cada renglón todavía puede recibir,
- * con la regla del recálculo: un % no toca promociones ni combos (D18), un fijo sí.
- */
-export async function hoyRebajariaAlgo(tx: Prisma.TransactionClient, orderId: string, type: DiscountType): Promise<boolean> {
-  const renglones = await renglonesParaReparto(tx, orderId)
-  const cabe = capacidadRestante(renglones, await filasDeLaOrden(tx, orderId))
-  return renglones.some(r => (cabe.get(r.id) ?? 0) > 0 && !(type === 'PERCENTAGE' && r.orderPromotionId))
 }
 
 /**

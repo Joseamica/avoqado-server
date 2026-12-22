@@ -1,7 +1,8 @@
 import { createHash } from 'crypto'
-import { Prisma } from '@prisma/client'
-import { ConflictError } from '../../errors/AppError'
-import { aCentavos, aportacionCents } from './repartoDescuento'
+import { Prisma, type Discount } from '@prisma/client'
+import { BadRequestError, ConflictError } from '../../errors/AppError'
+import { aCentavos, aportacionCents, esFilaDeValeV7, leerReparto, seRecalculaComoPorcentajeDeCuenta } from './repartoDescuento'
+import { filasDeLaOrden } from './repartoDescuentoTx'
 
 /**
  * Encargo 7133e3 (hz:0555ee15:D2): llave por envío del DESCUENTO MANUAL de una cuenta de MESAS (POS de ANDROID y WINDOWS).
@@ -26,10 +27,14 @@ export const DESCUENTO_YA_APLICADO = 'DESCUENTO_YA_APLICADO'
 /** hz:a3cf9914:D23: lo que lee quien revisa una cortesía sin red que chocó con otra igual y dejó algo de lo que veía sin regalar. */
 export const CORTESIA_NO_CUBRE_LO_VISTO =
   'Esa cortesía ya estaba en la cuenta y no cubre todo lo que veías. Revisa la cuenta antes de cobrar.'
-/** hz:a3cf9914:D23: ese descuento no se puso (al tocarlo no había nada que rebajar, o ya lo quitaron) y hoy sí rebajaría algo. */
-export const DESCUENTO_NO_QUEDO = 'Ese descuento no quedó en la cuenta. Si todavía va, ponlo otra vez antes de cobrar.'
 /** hz:a3cf9914:D23: otra caja separó la cuenta mientras tanto: no se regala una parte en silencio. */
 export const CORTESIA_EN_OTRA_CUENTA = 'Una parte de los productos de la cortesía pasó a otra cuenta. Revisa las dos antes de cobrar.'
+/**
+ * hz:a3cf9914:D23: de ese toque ya no queda nada por hacer. SÓLO lo contesta la cola con la lista de lo que veía la caja, con la cuenta
+ * apartada, y es lo único que da por hecho sin escribir. Un «no» de la ruta en línea lleva otro código y se dice siempre.
+ */
+export const DESCUENTO_SIN_PENDIENTE = 'DESCUENTO_SIN_PENDIENTE'
+export const nadaPendiente = () => new BadRequestError('No queda nada pendiente de ese descuento en la cuenta', DESCUENTO_SIN_PENDIENTE)
 
 /**
  * Un año (Codex r1 #3 y r2 #3): la cola sin red de una mesa puede subir días o semanas después, y una constancia vencida volvería a
@@ -137,7 +142,7 @@ export async function anotarEnvioEnTx(
  * reenvío y otro toque se ven iguales. Límite aceptado para ellas: si la misma cortesía sin tope se da dos veces en una cuenta (llega una
  * ronda en medio) y la SEGUNDA vez no hay red, ese toque sale ACKED sin regalar la ronda; se ve cobrada en la cuenta y se puede volver a
  * dar con red. La app que manda la lista de lo que veía (hz:a3cf9914:D15) manda también la llave de su toque (hz:a3cf9914:D23): el
- * reenvío lo contesta su recibo (`aplicarDescuentoConRecibo`) y otro toque lo decide `coberturaDeLaCortesiaEnTx`.
+ * reenvío lo contesta su recibo (`aplicarDescuentoConRecibo`) y otro toque lo decide `exigirAlgoPendienteEnTx`.
  */
 // 🔴 `customerPortal.public.service.ts` (`cteDeDescuentos`) arma este mismo texto en SQL: si cambia aquí, cambia allá.
 export const endpointDeLaCortesiaDeMesa = (discountId: string) => `POST /mobile/discounts/${discountId}/cortesia-de-mesa`
@@ -206,63 +211,63 @@ export async function anotarCortesiaEnTx(
 }
 
 /**
- * hz:a3cf9914:D23 · un toque de cortesía (con o sin tope) que trae los renglones que veía su caja: ¿algo de eso se sigue debiendo? Con la
- * lista, ésta es la ÚNICA pieza que dice «ya está» (Codex r4 #1, #3 y #4, r5 #1, #3 y #4: la constancia, un rechazo guardado o el tope
- * gastado lo decían sin mirarlo). Un reenvío cuyo toque SÍ entró no llega aquí: lo contesta su recibo.
- *  - `null`: no aplica (sin lista, o el descuento de hoy no es una cortesía): decide lo de siempre.
- *  - `YA_ESTA`: no se debe nada y esta cortesía ya está puesta (o todo es cortesía), o su rebaja ya llegó a su tope.
- *  - `NADA_SE_DEBE`: no se debe nada, pero por otro descuento. Sin tope, la cortesía todavía marca los platillos.
- *  - `YA_NO_ESTAN`: ninguno de esos renglones sigue en una cuenta viva.
- *  - `FALTA`: se debe algo y ese descuento no tiene rebaja en la cuenta: se da.
- *  - `FALTA_CON_REBAJA`: se debe algo y ya hay una rebaja de ese descuento (va una por cuenta) que no lo cubre.
- *  - `EN_OTRA_CUENTA`: se debe algo en otra cuenta (la separaron o la juntaron). Un paquete nunca es cortesía (hz:433063d4:D18).
+ * 🔴 hz:a3cf9914:D23 · la ÚNICA decisión de la cola sobre un toque que trae los renglones que veía su caja, con la cuenta y el descuento ya
+ * apartados. El reenvío de un toque que SÍ entró no llega aquí: lo contesta su recibo. Regresa si hay que dar el descuento; si no, lanza:
+ *  - `nadaPendiente()` ⇒ hecho: nada de lo que pedía se sigue debiendo, o esta rebaja ya les dio su tope a los productos que veía;
+ *  - cualquier otro ⇒ «por revisar», con lo que la mesa tiene que mirar.
+ * `noSePuede` = la cuenta ya no admite descuentos (cancelada, pagada o con un abono): se dice sólo si algo quedó pendiente.
  */
-export async function coberturaDeLaCortesiaEnTx(
+export async function exigirAlgoPendienteEnTx(
   tx: Prisma.TransactionClient,
-  p: { venueId: string; orderId: string; discountId: string; vistos?: string[] },
-): Promise<null | 'YA_ESTA' | 'NADA_SE_DEBE' | 'YA_NO_ESTAN' | 'FALTA' | 'FALTA_CON_REBAJA' | 'EN_OTRA_CUENTA'> {
-  const { venueId, orderId, discountId, vistos } = p
-  if (!vistos) return null
-  const hoy = await tx.discount.findFirst({ where: { id: discountId, venueId }, select: { type: true, maxDiscountAmount: true } })
-  if (hoy?.type !== 'COMP') return null
+  p: {
+    venueId: string
+    orderId: string
+    discount: Pick<Discount, 'id' | 'type' | 'maxDiscountAmount'>
+    vistos: string[]
+    noSePuede?: Error
+  },
+): Promise<void> {
+  const { venueId, orderId, discount, vistos, noSePuede } = p
+  // Las rebajas de ESTA cuenta y lo que cada una le puso a cada renglón. Fuera la marca de reporte de un cobro de vales V7. Una espejo no
+  // suma: duplica el descuento propio del renglón, que `aportacionCents` ya restó.
+  const filas = (await filasDeLaOrden(tx, orderId))
+    .filter(f => !esFilaDeValeV7(f.reparto))
+    .map(f => {
+      const reparto = leerReparto(f.reparto)
+      return { ...f, partes: reparto && !reparto.espejo ? reparto.renglones : {} }
+    })
+  const suyas = filas.filter(f => f.discountId === discount.id)
+
+  if (discount.type !== 'COMP') {
+    // Un % de cuenta en $0 sigue puesto y se recalcula solo; un fijo en $0 ya no rebaja: se dice, como siempre.
+    if (suyas.some(f => aCentavos(f.amount) > 0 || seRecalculaComoPorcentajeDeCuenta(f))) throw nadaPendiente()
+    if (suyas.length > 0) throw new BadRequestError('Ese descuento ya está aplicado a la cuenta')
+    if (noSePuede) throw noSePuede
+    return
+  }
 
   const renglones = await tx.orderItem.findMany({
     where: {
-      creditPackId: null,
+      creditPackId: null, // hz:433063d4:D18: un paquete nunca es cortesía
       order: { venueId, status: { notIn: ['CANCELLED', 'DELETED'] } },
       OR: [{ id: { in: vistos } }, { externalId: { in: vistos } }],
     },
     select: { id: true, orderId: true, total: true, discountAmount: true, orderPromotionId: true, isCortesia: true },
     take: 2_000, // la lista trae ≤ 500 y un `externalId` es único por cuenta
   })
-  if (renglones.length === 0) return 'YA_NO_ESTAN'
-  const seDeben = renglones.filter(r => aportacionCents(r) > 0)
-  if (seDeben.length === 0) return renglones.some(r => r.isCortesia) ? 'YA_ESTA' : 'NADA_SE_DEBE'
-
-  // Lo que cada fila le rebaja a cada renglón, en su cuenta de hoy. Fuera la marca de reporte de un cobro de vales V7 (como
-  // `descuentoYaRebaja`) y las espejo: duplican el descuento propio del renglón, que `aportacionCents` ya restó.
-  const cuentas = [...new Set([orderId, ...seDeben.map(r => r.orderId)])]
-  const filas = await tx.$queryRaw<
-    { orderId: string; discountId: string | null; amount: Prisma.Decimal; renglones: Record<string, number> | null }[]
-  >`
-    SELECT "orderId", "discountId", amount, reparto->'renglones' AS renglones FROM "OrderDiscount"
-    WHERE "orderId" IN (${Prisma.join(cuentas)})
-      AND (reparto IS NULL OR NOT (reparto @> '{"deValeV7": true}'::jsonb OR reparto @> '{"espejo": true}'::jsonb))`
-  const delRenglon = (id: string) => filas.reduce((suma, f) => suma + Number(f.renglones?.[id] ?? 0), 0)
-  const rebajas = filas.filter(f => f.discountId === discountId)
-  const faltan = seDeben.filter(r => delRenglon(r.id) < aportacionCents(r))
-  const enOtra = faltan.some(r => r.orderId !== orderId)
-  // El tope ya gastado: en esta cuenta, el importe de su rebaja (una por cuenta, como en línea); de otra cuenta, o si lo que falta está
-  // en otra, sólo lo que le dio a lo que esta caja veía (allá pudo gastarse en otra cosa).
-  const aLoVisto = (f: (typeof filas)[number]) => seDeben.reduce((suma, r) => suma + Number(f.renglones?.[r.id] ?? 0), 0)
-  const dado = rebajas.reduce((suma, f) => suma + (f.orderId === orderId && !enOtra ? aCentavos(f.amount) : aLoVisto(f)), 0)
-  if (hoy.maxDiscountAmount != null && dado > 0 && dado >= aCentavos(hoy.maxDiscountAmount)) return 'YA_ESTA'
-  // Codex r5 #4: su rebaja cuenta aunque hoy valga $0 (un fijo cubre todo): si quitan el otro, vuelve.
-  if (faltan.length === 0) return rebajas.length > 0 ? 'YA_ESTA' : 'NADA_SE_DEBE'
-  if (enOtra) return 'EN_OTRA_CUENTA'
-  return rebajas.some(f => f.orderId === orderId) ? 'FALTA_CON_REBAJA' : 'FALTA'
+  if (renglones.length === 0) throw noSePuede ?? new BadRequestError('Los productos de la cortesía ya no están en la cuenta')
+  const tope = discount.maxDiscountAmount
+  const dado = suyas.reduce((suma, f) => suma + renglones.reduce((s, r) => s + (f.partes[r.id] ?? 0), 0), 0)
+  if (tope != null && dado >= aCentavos(tope)) throw nadaPendiente()
+  // Lo que pasó a otra cuenta no se mide allá (Codex r6 #1): si no es cortesía, la mesa revisa las dos.
+  if (renglones.some(r => r.orderId !== orderId && aportacionCents(r) > 0)) throw new BadRequestError(CORTESIA_EN_OTRA_CUENTA)
+  const aqui = renglones.filter(r => r.orderId === orderId)
+  const seDebe = aqui.some(r => aportacionCents(r) > filas.reduce((suma, f) => suma + (f.partes[r.id] ?? 0), 0))
+  // Va una rebaja de ese descuento por cuenta, como en línea.
+  if (seDebe && suyas.length > 0) throw new BadRequestError(CORTESIA_NO_CUBRE_LO_VISTO)
+  // Sin tope y sin deberse nada, todavía marca los platillos que hoy cubre otro descuento, como en línea: si lo quitan, siguen regalados.
+  // Uno de $0 no cuenta: gastaría un uso para regalar nada.
+  const marcaAlgo = tope == null && suyas.length === 0 && !noSePuede && aqui.some(r => !r.isCortesia && aCentavos(r.total) > 0)
+  if (!seDebe && !marcaAlgo) throw nadaPendiente()
+  if (noSePuede) throw noSePuede
 }
-
-/** Lo que la mesa lee cuando su cortesía NO quedó completa, o null si la cobertura no lo impide. */
-export const avisoDeLaCobertura = (cobertura: Awaited<ReturnType<typeof coberturaDeLaCortesiaEnTx>>): string | null =>
-  cobertura === 'FALTA_CON_REBAJA' ? CORTESIA_NO_CUBRE_LO_VISTO : cobertura === 'EN_OTRA_CUENTA' ? CORTESIA_EN_OTRA_CUENTA : null
