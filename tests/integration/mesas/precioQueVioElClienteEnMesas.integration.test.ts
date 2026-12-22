@@ -15,6 +15,8 @@ import prisma from '@/utils/prismaClient'
 import { addItemsToOrder as rutaConRed } from '@/controllers/mobile/order.mobile.controller'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { payCashOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
+import * as precioVisto from '@/services/mobile/precioQueVioElCliente'
 import { assignTable, clearTable } from '@/services/tpv/table.tpv.service'
 import { addItemsToOrder, getOrder } from '@/services/tpv/order.tpv.service'
 import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
@@ -115,10 +117,13 @@ async function avisoAlGerente(action: string, orderId: string) {
   }
   return null
 }
+const elPrimero = async (orderId: string) =>
+  (await prisma.orderItem.findFirstOrThrow({ where: { orderId }, orderBy: { externalId: 'asc' }, select: { id: true } })).id
 /** Otra caja: «Separar en otra cuenta» con el primer renglón de la ronda. Mover conserva su llave. */
 async function separarElPrimero(orderId: string) {
-  const [primero] = await prisma.orderItem.findMany({ where: { orderId }, orderBy: { externalId: 'asc' }, select: { id: true } })
-  await splitOrderItems(venueId, orderId, [primero.id], caja)
+  const id = await elPrimero(orderId)
+  await splitOrderItems(venueId, orderId, [id], caja)
+  return (await prisma.orderItem.findUniqueOrThrow({ where: { id }, select: { orderId: true } })).orderId
 }
 /** Un combo de un solo producto, como lo manda la tableta. */
 async function combo() {
@@ -388,6 +393,57 @@ describe('MESAS · «Enviar» con internet', () => {
     expect(ack.status).toBe('ACKED')
     expect((ack.result as any).priceChanges).toEqual(primera.body.data.priceChanges)
     expect(await cuentaDe(orderId)).toEqual(antes)
+  })
+
+  // Lo que se regaló DESPUÉS tampoco se cobra: no se anuncia, siga en su cuenta o en la que otra caja separó (Codex código r4 #2).
+  it.each([
+    { donde: 'su cuenta', cuentaDelRegalo: async (orderId: string) => orderId },
+    { donde: 'la cuenta que otra caja separó', cuentaDelRegalo: separarElPrimero },
+  ])(
+    'reenviada cuando el gerente ya regaló uno de sus dos cafés en $donde: sólo se avisa del que sí se cobra',
+    async ({ cuentaDelRegalo }) => {
+      const m = await menu(20)
+      const { orderId, version } = await cuentaAbierta()
+      await cambiarPrecios(m, 15)
+      const id = randomUUID()
+      const items = [0, 1].map(n => visto(m, 2000, { externalId: `sync:${id}:${n}` }))
+      const primera = await enviar(orderId, version, items)
+      const regalo = await cuentaDelRegalo(orderId)
+      await compOrderItem({ venueId, orderId: regalo, itemId: await elPrimero(regalo), reason: 'Amigos y familia', staffId: caja })
+
+      const [ack] = await replay([{ ...intent('ADD_ITEMS', { orderId, items }), id }])
+
+      expect(ack.status).toBe('ACKED')
+      expect((ack.result as any).priceChanges).toEqual(
+        primera.body.data.priceChanges.filter((c: any) => c.externalId === items[1].externalId),
+      )
+    },
+  )
+
+  // Leer lo que otra caja separó sólo sirve para avisar: si esa lectura falla, ni la ronda ni el cobro que viene detrás esperan (r4 #1).
+  it('no se pudo leer el café que otra caja separó: la ronda se confirma con el aviso del que quedó y el cobro de atrás entra', async () => {
+    const m = await menu(20)
+    const { orderId, version } = await cuentaAbierta()
+    await cambiarPrecios(m, 15)
+    const id = randomUUID()
+    const items = [0, 1].map(n => visto(m, 2000, { externalId: `sync:${id}:${n}` }))
+    const primera = await enviar(orderId, version, items)
+    await separarElPrimero(orderId)
+    const lectura = jest.spyOn(precioVisto, 'renglonesPorLlave').mockRejectedValue(new Error('la base no contesta'))
+
+    const acks = await replay([
+      { ...intent('ADD_ITEMS', { orderId, items }), id },
+      intent('PAY_CASH', { orderId, amountCents: 3000, method: 'CASH', expectedBalanceBeforeCents: 3000 }),
+    ])
+    const lecturas = lectura.mock.calls.length
+    lectura.mockRestore()
+
+    expect(lecturas).toBe(1)
+    expect(acks.map(a => a.status)).toEqual(['ACKED', 'ACKED'])
+    expect((acks[0].result as any).priceChanges).toEqual(
+      primera.body.data.priceChanges.filter((c: any) => c.externalId === items[1].externalId),
+    )
+    expect(await cuentaDe(orderId)).toMatchObject({ total: 30, debe: 0, estado: 'PAID' })
   })
 
   // La escritura ya calculó qué cobró distinto: perder una lectura de después no puede borrar el aviso para siempre (Codex código r2 #2).

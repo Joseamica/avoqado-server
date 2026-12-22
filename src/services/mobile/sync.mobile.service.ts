@@ -1087,11 +1087,10 @@ async function conCambiosDePrecio(venueId: string, intent: SyncIntentInput, ack:
   if (Array.isArray(deLaEscritura)) return deLaEscritura.length > 0 ? ack : { ...ack, result }
   try {
     const productos = (intent.payload.items as any[]).filter(it => !it.promotionRef)
-    // Lo de cortesía no se cobra: su precio no se anuncia.
-    const vistos = llavesDeLaRonda(productos, intent.id).filter(it => it.displayedUnitPrice != null && !it.isCortesia)
+    const vistos = llavesDeLaRonda(productos, intent.id).filter(it => it.displayedUnitPrice != null)
     if (vistos.length === 0) return ack
     const llaves = vistos.map(it => it.externalId)
-    const guardados = await renglonesPorLlave(prisma, venueId, llaves)
+    const guardados = await renglonesPorLlave(venueId, llaves)
     const priceChanges = cambiosDeOrdenExistente(vistos, guardados)
     return priceChanges.length > 0 ? { ...ack, result: { ...ack.result, priceChanges } } : ack
   } catch (error) {

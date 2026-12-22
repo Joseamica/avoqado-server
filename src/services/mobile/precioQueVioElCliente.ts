@@ -381,16 +381,18 @@ export async function resolverPreciosDeLineas(
 
 /**
  * Lo GUARDADO de esos renglones de ronda, en la cuenta del negocio en que estén: separar y juntar los mueven con su llave, así que la
- * cuenta a la que se mandaron puede ya no traerlos.
+ * cuenta a la que se mandaron puede ya no traerlos. Sólo sirve para avisar: se lee con la ronda YA guardada, y quien llama sigue sin él
+ * si falla (dentro de la transacción detenía la ronda y el cobro que viene detrás; Codex código r4 #1).
  */
-export const renglonesPorLlave = (db: Pick<Prisma.TransactionClient, 'orderItem'>, venueId: string, llaves: string[]) =>
-  db.orderItem.findMany({
+export const renglonesPorLlave = (venueId: string, llaves: string[]) =>
+  prisma.orderItem.findMany({
     where: { externalId: { in: llaves }, order: { venueId } },
     select: {
       externalId: true,
       productId: true,
       productName: true,
       unitPrice: true,
+      isCortesia: true,
       modifiers: { select: { modifierId: true, price: true } },
     },
     take: llaves.length * 2,
@@ -400,7 +402,8 @@ export const renglonesPorLlave = (db: Pick<Prisma.TransactionClient, 'orderItem'
  * Reintento de una orden que ya existe (respuesta perdida), o una ronda de Mesas, nueva o reenviada: reconstruye `priceChanges`
  * comparando cada línea que trae precio mostrado con la línea guardada del MISMO `externalId`. Sin `externalId` o sin guardada ⇒
  * nada; nunca adivina por `productId` (el mismo producto puede venir en dos líneas con precios distintos). `catalogAt` = el de ESTE
- * reintento. Los extras, igual que en la creación: sólo con `catalogAt`, contra el `price` GUARDADO de ese extra en esa línea.
+ * reintento. Los extras, igual que en la creación: sólo con `catalogAt`, contra el `price` GUARDADO de ese extra en esa línea. Una
+ * línea guardada como cortesía (al mandarla o después) no se cobra: no se anuncia.
  */
 export function cambiosDeOrdenExistente(
   items: Array<{
@@ -416,6 +419,7 @@ export function cambiosDeOrdenExistente(
     productId: string | null
     productName: string | null
     unitPrice: number | Prisma.Decimal /* pesos */
+    isCortesia?: boolean
     modifiers?: Array<{ modifierId: string | null; price: number | Prisma.Decimal /* pesos */ }>
   }>,
 ): CambioDePrecio[] {
@@ -424,7 +428,7 @@ export function cambiosDeOrdenExistente(
   for (const item of items) {
     const guardado = item.externalId ? porLinea.get(item.externalId) : undefined
     // Sin producto guardado (importe libre) no es línea de catálogo; el productId del cliente no cuenta.
-    if (!guardado?.productId) continue
+    if (!guardado?.productId || guardado.isCortesia) continue
     const productId = guardado.productId
     const catalogAt = typeof item.catalogAt === 'string' ? item.catalogAt : null
     const cambio = (mostrado: number | null, pesos: number | Prisma.Decimal, modifierId?: string) => {
