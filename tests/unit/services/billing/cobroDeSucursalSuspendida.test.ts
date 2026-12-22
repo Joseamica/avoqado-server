@@ -170,14 +170,34 @@ describe('conciliarCobroDeLaSucursal', () => {
     expect(mockCancel).not.toHaveBeenCalled()
   })
 
+  it('quien ya debía ANTES de suspender no pierde su plan: su periodo empezó antes de la pausa', async () => {
+    alta('s_plan')
+    enStripe.set('s_plan', {
+      ...enStripe.get('s_plan'),
+      status: 'past_due',
+      latest_invoice: { id: 'in_deuda', status: 'open', amount_paid: 0 },
+    })
+    sucursal(VenueStatus.SUSPENDED)
+    await conciliarCobroDeLaSucursal(V)
+    await conciliarCobroDeLaSucursal(V) // el barrido de la hora siguiente
+    expect(mockCancel).not.toHaveBeenCalled()
+    sucursal(VenueStatus.ACTIVE, new Date('2027-01-10T18:30:00Z'))
+    await conciliarCobroDeLaSucursal(V)
+    expect(enStripe.get('s_plan')).toMatchObject({ status: 'past_due', pause_collection: null })
+    expect(mockCancel).not.toHaveBeenCalled()
+  })
+
   it('un periodo que SÍ se pagó no se cancela: al reactivar sigue', async () => {
     alta('s_plan')
     sucursal(VenueStatus.SUSPENDED)
     await conciliarCobroDeLaSucursal(V)
     pasaLaFecha('s_plan', { status: 'paid', amount_paid: 115884 })
-    sucursal(VenueStatus.ACTIVE)
+    await conciliarCobroDeLaSucursal(V)
+    expect(enStripe.get('s_plan')).toMatchObject({ status: 'active', pause_collection: { behavior: 'void' } })
+    sucursal(VenueStatus.ACTIVE, new Date('2027-01-15T12:30:00Z')) // reactivada DESPUÉS de la fecha: sólo la salva el pago
     await conciliarCobroDeLaSucursal(V)
     expect(enStripe.get('s_plan')).toMatchObject({ status: 'active', pause_collection: null })
+    expect(mockCancel).not.toHaveBeenCalled()
   })
 
   it('si se renovó estando suspendida (antes de este arreglo), la pausa y abre un caso con lo cobrado', async () => {
