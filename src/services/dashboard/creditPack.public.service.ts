@@ -1004,7 +1004,11 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
           const clases = [productId, ...alsoProductIds].map(id => productos.get(id))
           const unidad: RenglonDelRecibo['unidad'] = clases.every(c => c?.type === 'CLASS') ? 'clases' : 'créditos'
           return {
-            name: listaDeNombres(clases.map(c => c?.name ?? 'Servicio')),
+            // Con «o»: el kiosco ya publicado escribe «8 x <nombre>», y con «y» se lee como 8 de cada una.
+            name: listaDeNombres(
+              clases.map(c => c?.name ?? 'Servicio'),
+              'disjunction',
+            ),
             qty: quantity,
             unlimited: !!unlimited,
             ...(clases.length > 1 ? { unidad } : {}),
@@ -1107,7 +1111,7 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
       try {
         // Los nombres de la foto del recibo: el correo dice «5 sesiones de Yoga», no ids.
         const itemLines = receiptSnapshot.items.map(it => {
-          // hz:cf6cbc51:D5: el total que sirve para varias dice para cuáles: «8 clases para usar en Hatha, Vinyasa y Yin».
+          // hz:cf6cbc51:D5: el total que sirve para varias dice para cuáles: «8 clases para usar en Hatha, Vinyasa o Yin».
           if (it.unidad) {
             if (it.unlimited) return `Ilimitado en ${it.name}`
             return `${it.qty} ${it.qty === 1 ? it.unidad.slice(0, -1) : it.unidad} para usar en ${it.name}`

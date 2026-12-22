@@ -130,5 +130,7 @@ describe('D5 · un renglón o un saldo para varias clases', () => {
     expect(listaDeNombres(['Yin', 'Ánanda', 'Hatha'])).toBe('Ánanda, Hatha y Yin')
     expect(listaDeNombres(['Iyengar', 'Hatha'])).toBe('Hatha e Iyengar')
     expect(listaDeNombres(['Yoga', 'Hatha', 'Yoga'])).toBe('Hatha y Yoga')
+    // Con «o», completa: `nombreJunto` la cortaría en «Hatha, Ola y 2 más».
+    expect(listaDeNombres(['Yin', 'Vinyasa', 'Ola', 'Hatha'], 'disjunction')).toBe('Hatha, Ola, Vinyasa o Yin')
   })
 })

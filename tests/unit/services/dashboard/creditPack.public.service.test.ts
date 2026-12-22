@@ -1443,6 +1443,16 @@ describe('CreditPack Public Service', () => {
           ])
         })
 
+        it('sólo le queda una clase: el saldo es de ella y el recibo dice lo de siempre, sin `unidad`', async () => {
+          const metadata = await abrirPago(compartido())
+          // Las otras cinco se borraron de verdad.
+          await entregarCon(metadata, editado(), [{ ...enElNegocio(['prod-yin'])[0], name: 'Yin' }])
+
+          expect(nacieron()).toEqual([[['prod-yin'], 8]])
+          const { receiptSnapshot } = prismaMock.creditPackPurchase.create.mock.calls[0][0].data
+          expect(receiptSnapshot.items).toStrictEqual([{ name: 'Yin', qty: 8, unlimited: false }])
+        })
+
         it('(regresión) un paquete normal manda, entrega y guarda exactamente lo de siempre', async () => {
           const metadata = await abrirPago(createMockPack())
           const foto =
