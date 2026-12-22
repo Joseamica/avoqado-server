@@ -53,15 +53,16 @@ export interface LoDeLaTarjeta {
     /**
      * Con una suscripción de tarjeta viva (spec §3.4, «No se mezclan»): lo que dicen «Pagar por transferencia» y «Ya te pagué» en vez de
      * abrir su flujo; su acción es «Quitar tarjeta». Antes del fin del periodo, la baja al fin; en los 3 días tras un rechazo, con la
-     * renovación pendiente, «no volveremos a intentar el cobro» (E9, spec ~328). Null sin ella (un apunte no cuenta, R3, R21) y si Stripe
-     * no contesta a tiempo en la gracia (no se sabe si sigue viva: la ruta decide).
+     * renovación pendiente, o sin plan que mande (B4 P6), «no volveremos a intentar el cobro» (E9, spec ~328). Null sin ella (un apunte no
+     * cuenta, R3, R21) y si Stripe no contesta a tiempo en la gracia (no se sabe si sigue viva: la ruta decide).
      */
     conTarjetaAutomatica: string | null
   }
   botones: BotonDeTuPlan[]
   /**
-   * El plan de «Guardar tarjeta», «Cambiar tarjeta», «Pagar con tarjeta» (con un plan que vence) y «Paga 12 meses» sin apunte: el que
-   * TERMINA la cobertura (ruling #9; `/preparar` sólo acepta `loQueVence(...).alFin.planId`), o el de la mensual viva. Null desde Gratis.
+   * El plan de «Guardar tarjeta», «Cambiar tarjeta» (la guardada; la de una suscripción se cambia en «Métodos de pago»), «Pagar con
+   * tarjeta» (con un plan que vence) y «Paga 12 meses» sin apunte: el que TERMINA la cobertura (ruling #9; `/preparar` sólo acepta
+   * `loQueVence(...).alFin.planId`), o el de la mensual viva. Null desde Gratis.
    */
   planDeLaTarjeta: { planId: string; planName: string } | null
   /**
@@ -180,11 +181,12 @@ export async function loDeLaTarjeta(
   const enGracia = !!fin && fin <= ahora
   // Ola E r4: UNA lectura del estado común, degradando (sólo se muestra): el plan que TERMINA la cobertura (`alFin`) y lo que ella
   // autorizó pagar (`obligacion`: su suscripción o su tarjeta guardada, con la fecha y el estado de su cobro). Una cortesía nunca es
-  // obligación: sólo mueve la fecha del apunte. Sin plan nuevo (Gratis o sin la marca), nada que leer (D8).
-  // Ola r5: sin plan nuevo pero con la marca, sólo para `porCortar` (una suscripción pasada de sus 3 días que el barrido aún no corta).
+  // obligación: sólo mueve la fecha del apunte. Sin la marca, nada que leer (D8).
   const estado = nuevo || o.conContratosNuevos ? await estadoDelPlan(venueId, ahora, prisma, { degradar: true }) : null
-  const ob = nuevo ? (estado?.obligacion ?? null) : null
-  const alFin = estado?.alFin ?? nuevo ?? null
+  // B4 P6: su suscripción se enseña aunque hoy no mande ningún plan (se le devolvió el último cobro y Stripe le va a cobrar el siguiente).
+  // Una tarjeta guardada sin plan que la cubra, no: ni se cobra ni se puede cambiar, y el barrido la vence en minutos.
+  const ob = nuevo || estado?.obligacion?.tipo === 'SUSCRIPCION' ? (estado?.obligacion ?? null) : null
+  const alFin = nuevo ? (estado?.alFin ?? nuevo) : null
   const conApunte = ob?.tipo === 'APUNTE' ? (ob.apunte ?? null) : null
 
   const vigente = await vigenteV2ParaMostrar()
@@ -235,8 +237,6 @@ export async function loDeLaTarjeta(
       noPudimosCobrar = ob.estado === 'FALLO'
       despues.push('QUITAR_TARJETA')
     }
-  } else if (!nuevo) {
-    if (!sinBotonDeTarjeta) primero = 'PAGAR_CON_TARJETA' // Gratis: un plan con tarjeta, hoy
   } else {
     if (ob?.tipo === 'SUSCRIPCION') {
       tarjetaAutomatica = true
@@ -244,8 +244,11 @@ export async function loDeLaTarjeta(
         // Quitarla la detiene al fin del periodo (E4). Con su MENSUAL, «Paga 12 meses» es cotizar ese plan anual: reemplaza la
         // suscripción que cobra con crédito por lo no usado (spec r10 #3; ruling #3), también con una cortesía encima (coherencia r2 #9).
         despues.push('QUITAR_TARJETA')
-        conTarjetaAutomatica = MENSAJE_CON_TARJETA_AUTOMATICA
-        if (ob.intervalo === 'MONTHLY' && anual(ob.planId)) {
+        // B4 P6: sin plan que mande no hay «mes pagado» (se le devolvió): quitarla la cancela ya, y es lo único que se ofrece de su tarjeta.
+        conTarjetaAutomatica = nuevo ? MENSAJE_CON_TARJETA_AUTOMATICA : MENSAJE_CON_TARJETA_EN_LA_GRACIA
+        // Se cambia en «Métodos de pago»: «Predeterminado» mueve también esta suscripción (`setVenueDefaultPaymentMethod`).
+        if (nuevo) despues.push('CAMBIAR_TARJETA')
+        if (nuevo && ob.intervalo === 'MONTHLY' && anual(ob.planId)) {
           planDeLaTarjeta = { planId: ob.planId, planName: nuevo.contratoId === ob.id ? nuevo.planName : nombreDe(ob.planId) }
           pagaDoce = { via: 'COMPRA', ...planDeLaTarjeta, importeCents: null }
         }
@@ -269,9 +272,9 @@ export async function loDeLaTarjeta(
       }
     }
     if (!tarjetaAutomatica && !sinBotonDeTarjeta) {
-      // Sin tarjeta viva: se guarda para el fin (R34) o, vencido, se paga hoy. Del plan que TERMINA la cobertura (ruling #9, como los
-      // correos de D): con una cortesía sobre un prepago, el del prepago. Sólo se muestra: el lector degrada.
-      primero = enGracia ? 'PAGAR_CON_TARJETA' : 'GUARDAR_TARJETA'
+      // Sin tarjeta viva: se guarda para el fin (R34) o, vencido o en Gratis, se paga hoy. Del plan que TERMINA la cobertura (ruling #9,
+      // como los correos de D): con una cortesía sobre un prepago, el del prepago. Sólo se muestra: el lector degrada.
+      primero = nuevo && !enGracia ? 'GUARDAR_TARJETA' : 'PAGAR_CON_TARJETA'
       if (alFin?.planId) planDeLaTarjeta = { planId: alFin.planId, planName: alFin.planName }
       if (alFin?.planId && anual(alFin.planId))
         pagaDoce = { via: enGracia ? 'PAGAR_HOY' : 'GUARDAR', planId: alFin.planId, planName: alFin.planName, importeCents: null }
@@ -282,12 +285,16 @@ export async function loDeLaTarjeta(
   // programada) es cobertura sin obligación, no tarjeta automática.
   const pagadoSinRenovar = !ob && nuevo?.fuente === 'HIBRIDO' && !!fin && fin > ahora ? fin : null
   // Ola r7 (G; ronda 1, M3): otro plan no se compra sobre días pagados que la compra no reemplaza (409 PLAN_PAGADO_VIGENTE): lo decide
-  // la sugerencia con la regla de la compra. La compra de «Sube a…» reemplaza la suscripción que cobra (la obligación).
+  // la sugerencia con la regla de la compra. La compra de «Sube a…» reemplaza la suscripción que cobra (la obligación). B4 P6: sin plan que
+  // mande y con su suscripción por cobrarse, de tarjeta sólo «Quitar tarjeta».
   const reemplaza = ob?.tipo === 'SUSCRIPCION' && ob.stripeSubscriptionId ? [ob.stripeSubscriptionId] : []
-  const subeA = await sugerenciaDeSubida(venueId, ahora, reemplaza).catch(error => {
-    logger.warn('Tu plan: sin «Sube a…» (la sugerencia falló)', { venueId, error })
-    return null
-  })
+  const soloQuitar = !nuevo && !!ob && ob.estado !== 'FALLO'
+  const subeA = soloQuitar
+    ? null
+    : await sugerenciaDeSubida(venueId, ahora, reemplaza).catch(error => {
+        logger.warn('Tu plan: sin «Sube a…» (la sugerencia falló)', { venueId, error })
+        return null
+      })
   // Menor #9: mientras la tarjeta se cobra (la guardada o la renovación de su suscripción), ni transferencia ni «Ya te pagué».
   const cobrando = ob?.estado === 'COBRANDO'
   const botones: BotonDeTuPlan[] = [

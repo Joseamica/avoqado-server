@@ -594,6 +594,28 @@ describe('coherencia #4: el plan nuevo que manda', () => {
     )
   })
 
+  // B4 P6: se le devolvió su último cobro y la suscripción sigue viva: la línea de Gratis dice también lo que ella paga.
+  it('(B4 P6) Gratis con una suscripción viva: lo que su tarjeta le va a cobrar, sin precio; sin ella, la línea de hoy', () => {
+    const gratis = (extra: object, planesLibres?: true) =>
+      ({ ...base({ state: 'none' }, { kind: 'NONE', tier: null }), ...(planesLibres && { planesLibres }), ...extra }) as PlanState
+    const ob = (estado: string, seCobraEl: string) => ({
+      obligacion: { tipo: 'SUSCRIPCION', planId: 'BASICO_2', planName: 'Básico', estado, seCobraEl, importeCents: 57884 },
+    })
+    const enGratis = 'Café de Prueba (corte 14:32): Tu negocio está en el plan Gratis.'
+    expect(text(gratis(ob('AL_DIA', D('2026-12-05')), true))).toBe(`${enGratis} Tu tarjeta paga tu plan Básico el 5-dic-2026.`)
+    expect(text(gratis(ob('COBRANDO', D('2026-11-12')), true))).toBe(`${enGratis} Estamos cobrando tu plan Básico con tu tarjeta.`)
+    const cobroFallido = { el: D('2026-11-11'), hasta: D('2026-11-14') }
+    expect(text(gratis({ ...ob('FALLO', D('2026-11-11')), cobroFallido }, true))).toBe(
+      `${enGratis} No pudimos cobrar tu tarjeta el 11-nov-2026. Tienes hasta el 14-nov-2026.`,
+    )
+    // Con el mes anterior todavía en sus 3 días (la renovación se devolvió), su plan manda: también cuándo se le cobra.
+    const enSus3Dias = { ...v2({ currentPeriodEnd: D('2026-11-11') }), planesLibres: true as const, ...ob('AL_DIA', D('2026-12-11')) }
+    expect(text(enSus3Dias as PlanState)).toBe('Plan de Café de Prueba (corte 14:32): Plus. Tu tarjeta paga tu plan Básico el 11-dic-2026.')
+    // Sin nada que cobrarle, o con el interruptor apagado, letra por letra lo de hoy.
+    expect(text(gratis({ obligacion: null, cobroFallido: null }, true))).toBe(enGratis)
+    expect(text(gratis(ob('AL_DIA', D('2026-12-05'))))).toBe(enGratis)
+  })
+
   it('el fundador va primero, también con un plan nuevo', () => {
     expect(text({ ...v2(), grandfathered: true })).toBe(
       'Café de Prueba (corte 14:32): Tu negocio es fundador: tienes todas las funciones sin costo.',

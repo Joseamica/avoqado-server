@@ -111,7 +111,12 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
   // haya cancelado (R21). Una compra v2 que nunca se pagó, `incomplete_expired` y todo lo clásico terminan como hoy.
   const esV2 = purchase.contracts.every(contract => contract.planId)
   const sigueEnSuGracia = sub.status === 'canceled' && esV2 && (purchase.status === 'COMPLETED' || invoice.status === 'paid')
+  // B4 P6: si Stripe la canceló por algo que no es el rechazo de su cobro (una disputa, o alguien la canceló ahí), ya no cobra: se anota
+  // también cuando no se entrega nada. Con el rechazo, o sin motivo, sigue siendo «No pudimos cobrar»: sus 3 días y «Pagar ahora».
+  const motivo = sub.cancellation_details?.reason
+  const yaNoCobra = sigueEnSuGracia && !!motivo && motivo !== 'payment_failed'
   if (sigueEnSuGracia && invoice.status !== 'paid') {
+    if (yaNoCobra) await anotarObservada(prisma, purchaseId, 'CANCEL_AT_CUT', { subscriptionId: sub.id }, sub.id)
     // Ola r8 (B, Codex b1e r6 #2): la gracia la dan sus periodos pagados (el lector común), no sus concesiones: un plan que sólo sube el
     // tope de usuarios no tiene ninguna y salía ENDED sin recuperar el aviso del rechazo. Ola r9 (B, Codex r7 #2): siempre (sólo llega
     // aquí un contrato v2), con el interruptor apagado o prendido.
@@ -330,6 +335,7 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
           llave,
         ),
       ])
+    if (yaNoCobra) await anotarObservada(tx, purchaseId, 'CANCEL_AT_CUT', { subscriptionId: sub.id }, sub.id)
     if (invalid) {
       const revoked = await tx.capabilityGrant.updateMany({
         where: { venueId, paymentPeriodId: period.id, revokedAt: null },

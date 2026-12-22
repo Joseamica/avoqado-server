@@ -9,9 +9,10 @@
  *   ligada al cliente: `payment_method.attached` desliga la NUEVA si repite la huella de otra.
  * - `quitarTarjeta`: siempre sube la revisión, y se elige dentro del candado (R12): el apunte PENDIENTE se quita; la compra de un
  *   apunte (cobrando, o con su factura abierta en sus 3 días) se cierra con `cerrarCompraDeApunte` (R36); un periodo pagado con la
- *   tarjeta viva se cancela al fin, como hoy (`cancelHybridContract`). E9 (spec ~328): si ese periodo ya terminó (la renovación no se
- *   cobró: sus 3 días), se cierra como en el corte del barrido (`cerrarLaSuscripcion`: anula la factura y cancela con la misma llave
- *   `CANCEL_AT_CUT`, así que el corte después no cancela otra vez) y el plan sigue hasta el fin de la gracia (lo corta el barrido).
+ *   tarjeta viva se cancela al fin, como hoy (`cancelHybridContract`). E9 (spec ~328) y B4 P6: si hoy no corre ninguno (la renovación no
+ *   se cobró: sus 3 días; o se le devolvió), se cierra como en el corte del barrido (`cerrarLaSuscripcion`: anula la factura y cancela con
+ *   la misma llave `CANCEL_AT_CUT`, así que el corte después no cancela otra vez) y el plan sigue hasta el fin de la gracia (lo corta el
+ *   barrido).
  * - `cambiarIntervalo`: «Paga 12 meses» (o cada mes) con un apunte PENDIENTE: la misma fila, la misma tarjeta.
  *
  * Stripe nunca dentro de una transacción ni con un candado tomado; cada cambio deja su ActivityLog.
@@ -38,11 +39,13 @@ import { ofertaDelContrato } from '../pagoManual/cotizacion'
 import { pagosDelNegocio } from '../contratoLocal.service'
 import {
   cobroEnCursoSiVencio,
+  COMPRA_PAGADA,
   esDeEsteCiclo,
   estadoDelPlan,
   finDeCobertura,
   GRACIA_DIAS,
   loQueVence,
+  pagadoPorAdelantado,
   TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
   tomarCandadosDelPlan,
   type ComoLeer,
@@ -416,32 +419,37 @@ export async function quitarTarjeta(
       await tx.cobroAlVencer.update({ where: { id: apunte.id }, data: { estado: 'QUITADO', revision: { increment: 1 } } })
       camino = { tipo: 'APUNTE', tarjeta: apunte.stripePaymentMethodId }
     } else {
-      // Codex b2-s2 r1 #2: una ya cortada en sus 3 días (su `CANCEL_AT_CUT` observado) ya no cobra, como en `planQueManda`: un segundo
-      // toque no la vuelve a cortar ni guarda otra selección.
+      // La que enseña «Tu plan» (`decidirCobro`): la más nueva que ya se pagó. Codex b2-s2 r1 #2: una ya cortada en sus 3 días (su
+      // `CANCEL_AT_CUT` observado) ya no cobra, como en `planQueManda`: un segundo toque no la vuelve a cortar ni guarda otra selección.
       const contrato = await tx.hybridContract.findFirst({
         where: {
           venueId,
           planId: { not: null },
           endedAt: null,
           cancelAt: null,
-          purchase: { operations: { none: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' } } },
+          purchase: { status: { in: COMPRA_PAGADA }, operations: { none: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' } } },
         },
-        select: { id: true, revision: true, purchaseId: true, stripeSubscriptionId: true, paidThrough: true },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, revision: true, purchaseId: true, stripeSubscriptionId: true },
+        orderBy: { id: 'desc' },
       })
       laQueVio(contrato?.id, contrato?.revision)
-      // Su periodo ya terminó (la renovación no se cobró): `cancelHybridContract` no la cubre (HYBRID_RENEWAL_PENDING); se cierra como
-      // en el corte (E9, spec ~328).
-      camino = !contrato
-        ? { tipo: 'NADA' }
-        : contrato.paidThrough && contrato.paidThrough <= ahora
-          ? {
-              tipo: 'CONTRATO_EN_GRACIA',
-              id: contrato.id,
-              purchaseId: contrato.purchaseId,
-              stripeSubscriptionId: contrato.stripeSubscriptionId,
-            }
-          : { tipo: 'CONTRATO', contractId: contrato.id, revision: contrato.revision }
+      if (!contrato) camino = { tipo: 'NADA' }
+      else {
+        // B4 P6: con otra compra a medias (p. ej. su anual) no se quita nada: esa compra la cobraría igual (el 409 de `cancelHybridContract`).
+        const otraCompra = await tx.hybridPurchase.findFirst({
+          where: { venueId, id: { not: contrato.purchaseId }, status: { notIn: COMPRA_TERMINADA } },
+          select: { id: true },
+        })
+        if (otraCompra) throw new ConflictError('Resuelve primero la compra pendiente.', 'HYBRID_PROVIDER_UNKNOWN')
+        // Con un periodo pagado corriendo hoy se detiene al terminar. Sin él (la renovación no se cobró, o se le devolvió)
+        // `cancelHybridContract` no la cubre (HYBRID_RENEWAL_PENDING): se cierra como en el corte (E9, spec ~328). Nunca por `paidThrough`,
+        // que se queda adelante cuando se devuelve.
+        const { id, revision, purchaseId, stripeSubscriptionId } = contrato
+        const corre = (await pagadoPorAdelantado(venueId, ahora, tx)).some(p => p.stripeSubscriptionId === stripeSubscriptionId)
+        camino = corre
+          ? { tipo: 'CONTRATO', contractId: id, revision }
+          : { tipo: 'CONTRATO_EN_GRACIA', id, purchaseId, stripeSubscriptionId }
+      }
     }
     // B2-S2 (Codex d3 plan r3 H7, spec §3.3): «quién se queda» al pasar a Gratis, para el recorte al perder el plan, con cuántos pagos
     // llevaba el negocio al elegir: el recorte la ignora si ella pagó otra vez, así que no se deshace aunque la cancelación falle o se

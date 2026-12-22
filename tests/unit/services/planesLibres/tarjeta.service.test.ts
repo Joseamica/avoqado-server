@@ -17,8 +17,11 @@ const mockCubre = jest.fn()
 const mockVence = jest.fn()
 /** Ola E r4: lo que ella autorizó pagar en el estado común (null = nada; su cálculo se prueba en `planQueManda`). */
 const mockObligacion = jest.fn()
+/** B4 P6: las suscripciones con un periodo pagado y válido que corre hoy (su cálculo se prueba en `planQueManda`). */
+const mockPagado = jest.fn()
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  pagadoPorAdelantado: (...a: unknown[]) => mockPagado(...a),
   finDeCobertura: (...a: unknown[]) => mockFin(...a),
   loQueVence: async (...a: unknown[]) => ({ alFin: await mockCubre(...a), fin: await mockVence(...a) }),
   estadoDelPlan: async (...a: unknown[]) => ({
@@ -199,6 +202,7 @@ beforeEach(() => {
   mockVence.mockImplementation((...a: unknown[]) => mockFin(...a))
   mockCubre.mockResolvedValue({ fuente: 'LOCAL', tipo: 'PRUEBA', contratoId: 'cl_1', planId: 'PRO' })
   mockObligacion.mockReset()
+  mockPagado.mockReset().mockResolvedValue([])
   s.crearSetupIntent.mockResolvedValue('seti_1_secret')
   s.setupIntent.mockResolvedValue(siDe(meta()))
   s.pmRetrieve.mockImplementation(async (id: string) => tarjeta(id, `fp_${id}`))
@@ -443,6 +447,7 @@ describe('E4 · lo que se niega antes de abrir la ventana', () => {
       stripeSubscriptionId: 'sub_1',
       paidThrough: FIN,
     } as any)
+    mockPagado.mockResolvedValue([{ planId: 'PRO', stripeSubscriptionId: 'sub_1', hasta: FIN }])
     mockCancelar.mockResolvedValue({ contractId: 'hc_1', revision: 4, cancelAt: FIN.toISOString() })
     const r = await quitarTarjeta(VENUE, 'staff_1')
     expect(mockCancelar).toHaveBeenCalledWith(VENUE, 'hc_1', 'staff_1', { expectedRevision: 3 })
@@ -559,6 +564,46 @@ describe('E9 · quitar la tarjeta en los 3 días de una suscripción v2', () => 
   it('una renovación pagada que no se puede entregar: el error sigue (el caso de dinero lo abre el cierre del barrido)', async () => {
     mockCerrarSuscripcion.mockRejectedValue(Object.assign(new Error('no cuadra'), { code: 'HYBRID_DELIVERY_UNVERIFIED' }))
     await expect(quitarTarjeta(VENUE, 'staff_1')).rejects.toMatchObject({ code: 'HYBRID_DELIVERY_UNVERIFIED' })
+  })
+})
+
+// B4 P6: qué se hace con la suscripción lo decide si HOY corre un periodo pagado de ella, nunca `paidThrough` (se queda adelante cuando se
+// devuelve la renovación). Y con otra compra a medias no se quita nada: esa compra la cobraría igual.
+describe('(B4 P6) «Quitar tarjeta» de una suscripción: la decide su periodo, y antes se resuelve la compra a medias', () => {
+  const SU_MES = { planId: 'PRO', stripeSubscriptionId: 'sub_1', hasta: FIN }
+  const suscripcion = { id: 'hc_1', purchaseId: 'hp_1', stripeSubscriptionId: 'sub_1' }
+  beforeEach(() => {
+    prismaMock.hybridContract.findFirst.mockResolvedValue({ ...suscripcion, revision: 3, paidThrough: FIN } as any)
+    mockCancelar.mockResolvedValue({ contractId: 'hc_1', revision: 4, cancelAt: FIN.toISOString() })
+    mockCerrarSuscripcion.mockReset().mockResolvedValue('CANCELADA')
+  })
+
+  it('hoy no corre ningún periodo pagado de ESA suscripción (se le devolvió): se cancela ya, aunque `paidThrough` siga adelante', async () => {
+    mockPagado.mockResolvedValue([{ ...SU_MES, stripeSubscriptionId: 'sub_otra' }])
+    expect((await quitarTarjeta(VENUE, 'staff_1')).quitada).toBe(true)
+    expect(mockCerrarSuscripcion).toHaveBeenCalledWith(VENUE, expect.objectContaining(suscripcion))
+    expect(mockCancelar).not.toHaveBeenCalled()
+    // Leído dentro del candado.
+    expect(mockPagado).toHaveBeenCalledWith(VENUE, AHORA, prismaMock)
+  })
+
+  it.each([
+    ['con su mes corriendo', [SU_MES]],
+    ['en sus 3 días', []],
+  ])('%s y otra compra a medias: 409 «Resuelve primero la compra pendiente.» y no se quita nada', async (_, corre) => {
+    mockPagado.mockResolvedValue(corre)
+    // La compra de un apunte (`abierta`) no es ésta: la suya no se cuenta.
+    prismaMock.hybridPurchase.findFirst.mockImplementation((async ({ where }: any) =>
+      !where.cobroAlVencerId && where.id?.not === 'hp_1' ? { id: 'hp_anual' } : null) as any)
+    for (const confirmacion of [{}, { obligacionId: 'hc_1', revision: 3 }])
+      await expect(quitarTarjeta(VENUE, 'staff_1', confirmacion)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'HYBRID_PROVIDER_UNKNOWN',
+        message: 'Resuelve primero la compra pendiente.',
+      })
+    expect(mockCancelar).not.toHaveBeenCalled()
+    expect(mockCerrarSuscripcion).not.toHaveBeenCalled()
+    expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
   })
 })
 
@@ -707,9 +752,9 @@ describe('Codex b1e r1 #2 · quitar con un FALLO de otro ciclo o sin compra', ()
   it('un FALLO de hace meses (su compra se aceptó antes de este fin) no gana: se cierra la suscripción viva del plan de hoy', async () => {
     // Rechazado en octubre; después contrató otro plan con tarjeta y su renovación del 4-ene no se cobró.
     apuntes.push(apunte({ estado: 'FALLO', purchaseId: 'hp_viejo' }))
-    prismaMock.hybridPurchase.findFirst
-      .mockResolvedValueOnce(null)
-      .mockResolvedValue({ acceptedAt: new Date('2026-10-04T18:05:00.000Z') } as any)
+    // La suya, ya cerrada; ninguna otra a medias.
+    prismaMock.hybridPurchase.findFirst.mockImplementation((async ({ where }: any) =>
+      where.id === 'hp_viejo' ? { acceptedAt: new Date('2026-10-04T18:05:00.000Z') } : null) as any)
     prismaMock.hybridContract.findFirst.mockResolvedValue(CONTRATO as any)
     mockCerrarSuscripcion.mockResolvedValue('CANCELADA')
     const r = await quitarTarjeta(VENUE, 'staff_1')
@@ -885,6 +930,7 @@ describe('B2-S2 (Codex d3 plan r1 #2, r3 H3, H7) · «Quitar tarjeta» quita la 
       stripeSubscriptionId: 'sub_1',
       paidThrough: new Date('2099-01-01T00:00:00.000Z'),
     } as any)
+    mockPagado.mockResolvedValue([{ planId: 'PRO', stripeSubscriptionId: 'sub_1', hasta: FIN }])
     mockCancelar.mockResolvedValue({ contractId: 'hc_1', revision: 4, cancelAt: FIN.toISOString() })
     await expect(quitarTarjeta(VENUE, 'staff_1', { obligacionId: 'hc_1', revision: 2 })).rejects.toMatchObject(VIEJA)
     expect(mockCancelar).not.toHaveBeenCalled()

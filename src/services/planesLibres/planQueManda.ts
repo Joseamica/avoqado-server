@@ -856,7 +856,7 @@ const intervaloDe = (definition: unknown): ObligacionDeCobro['intervalo'] => {
 }
 
 /** Ola r5 (A): una compra que ya se pagó; las demás (su primera factura abierta o rechazada, o cerrada) no son una suscripción que cobre. */
-const COMPRA_PAGADA = ['PAID', 'DELIVERING', 'COMPLETED']
+export const COMPRA_PAGADA = ['PAID', 'DELIVERING', 'COMPLETED']
 
 /** La fecha de calendario de `instante` en `zona`, como medianoche UTC: la llave `paraFecha` de los avisos (`avisosDelPlan.diaLocal`). */
 const diaDelAviso = (instante: Date, zona: string | null | undefined) =>

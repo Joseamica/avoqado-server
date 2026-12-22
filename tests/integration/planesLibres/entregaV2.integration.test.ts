@@ -67,6 +67,7 @@ import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.ser
 import * as fundingGraph from '@/services/launchCampaigns/hybridFundingGraph'
 import { handleHybridStripeEvent, reconcileHybridBatch } from '@/services/launchCampaigns/hybridLifecycle.service'
 import * as avisosDelPlan from '@/services/planesLibres/avisosDelPlan.service'
+import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
 import { vigilarNegocio } from '@/services/planesLibres/vigilante.service'
 import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
@@ -75,6 +76,7 @@ import { crearContratoLocal, sincronizarTierDelNegocio, type NuevoContratoLocal 
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 import { abrirCasoDeCompraPagadaSinEntregar } from '@/services/planesLibres/barrido.service'
 import { closeMoneyCase } from '@/services/superadmin/moneyCases.service'
+import { getVenueSubscriptions } from '@/services/superadmin/subscription.service'
 import { handleStripeWebhookEvent, replayStripeWebhookEvent } from '@/services/stripe.webhook.service'
 
 const stamp = `${Date.now()}${process.pid}`
@@ -1052,7 +1054,7 @@ describe('(ola r10, A2) la factura pagada sin cubrir: una sola regla', () => {
   const cobradaHaceDosHoras = (invoiceId: string) =>
     Object.assign(invoices.get(invoiceId), { amount_paid: 57884, status_transitions: { paid_at: Math.floor(Date.now() / 1000) - 7200 } })
   /** Un Básico pagado y entregado (con `clasica`, una compra de campaña). `entregar` es otro aviso de su misma factura. */
-  async function basicoEntregado(venueId: string, o: { clasica?: boolean } = {}) {
+  async function basicoEntregado(venueId: string, o: { clasica?: boolean; inicio?: number; fin?: number } = {}) {
     const c = await compraDeBasico(venueId, o)
     cobradaHaceDosHoras(c.invoiceId)
     const contrato = await aprovisionar(venueId, c.purchaseId)
@@ -1343,6 +1345,81 @@ describe('(ola r10, A2) la factura pagada sin cubrir: una sola regla', () => {
     expect(await fila(deLaDisputa.stripeEventId)).toEqual(otro)
     expect(otro.resolvedAt).toBeNull()
   }, 60_000)
+
+  // B4 P6 (T3): Avoqado tiene prendido en Stripe «si hay una disputa, cancela la suscripción». La que Stripe ya canceló por algo que no es
+  // el rechazo de su cobro ya no cobra: se anota también en las tres salidas que no entregan nada. Con el rechazo (`payment_failed`), o sin
+  // motivo, todo sigue como hoy: «No pudimos cobrar», sus 3 días y «Pagar ahora».
+  describe('(B4 P6) una suscripción que Stripe ya canceló deja de contar como cobro', () => {
+    /** Stripe la canceló y lo avisa: se concilia con su última factura, como en la vida real. */
+    const stripeLaCancela = async (sub: object, reason: string | null) => {
+      Object.assign(sub, { status: 'canceled', cancellation_details: { reason } })
+      const aviso = { type: 'customer.subscription.deleted', data: { object: sub } }
+      await expect(handleHybridStripeEvent(aviso as never)).resolves.toBe(true)
+    }
+    const anotadas = (purchaseId: string) =>
+      prisma.hybridBillingOperation.count({ where: { purchaseId, step: 'CANCEL_AT_CUT', status: 'OBSERVED' } })
+    /** Lo que se le cobra según el lector, lo que suma al ingreso de «Suscripciones» del SUPERADMIN y si quedó anotada. */
+    const cobro = async (venueId: string, purchaseId: string) => [
+      (await estadoDelPlan(venueId, new Date())).obligacion?.estado ?? null,
+      (await getVenueSubscriptions([venueId]))[0].mrr,
+      await anotadas(purchaseId),
+    ]
+    const YA_NO_COBRA = [null, 0, 1]
+    const MOTIVOS: Array<[string | null, 'ya no cobra' | 'sigue como hoy']> = [
+      ['payment_disputed', 'ya no cobra'],
+      ['cancellation_requested', 'ya no cobra'],
+      ['payment_failed', 'sigue como hoy'],
+      [null, 'sigue como hoy'],
+    ]
+
+    it.each(MOTIVOS)(
+      'con su factura en disputa y el motivo «%s»: %s',
+      async (motivo, queda) => {
+        const venueId = await negocio()
+        const { c, entregar } = await basicoEntregado(venueId)
+        dinero.set(c.invoiceId, EN_DISPUTA)
+        await entregar()
+        const viva = ['AL_DIA', 578.84, 0]
+        expect(await cobro(venueId, c.purchaseId)).toEqual(viva)
+        await stripeLaCancela(c.sub, motivo)
+        expect(await cobro(venueId, c.purchaseId)).toEqual(queda === 'ya no cobra' ? YA_NO_COBRA : viva)
+      },
+      60_000,
+    )
+
+    it.each(MOTIVOS)(
+      'con la siguiente factura sin pagar y el motivo «%s»: %s',
+      async (motivo, queda) => {
+        const venueId = await negocio()
+        const ahora = Math.floor(Date.now() / 1000)
+        const { c, vivas } = await basicoEntregado(venueId, { inicio: ahora - 32 * 86400, fin: ahora - 2 * 86400 })
+        const renovacion = { ...invoices.get(c.invoiceId), id: `${c.invoiceId}_r`, status: 'open', amount_remaining: 57884 }
+        invoices.set(renovacion.id, renovacion)
+        c.sub.latest_invoice = renovacion
+        const viva = ['COBRANDO', 578.84, 0]
+        expect(await cobro(venueId, c.purchaseId)).toEqual(viva)
+        await stripeLaCancela(c.sub, motivo)
+        expect(await cobro(venueId, c.purchaseId)).toEqual(queda === 'ya no cobra' ? YA_NO_COBRA : viva)
+        // Su acceso no cambia: sigue hasta el fin de sus 3 días.
+        expect(await vivas()).toEqual(BASICO)
+      },
+      60_000,
+    )
+
+    it('sin cubrir (la devolución falló, pero ya manda otro plan que pagó): también se anota', async () => {
+      const venueId = await negocio()
+      const { c, cargo } = await basicoDevuelto(venueId)
+      const otro = await compraDeBasico(venueId)
+      await aprovisionar(venueId, otro.purchaseId)
+      await expect(reconcileHybridInvoice(venueId, otro.purchaseId, otro.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+      cargo.amount_refunded = 0
+      await stripeLaCancela(c.sub, 'payment_disputed')
+      expect(await prisma.hybridPaymentPeriod.findUniqueOrThrow({ where: { stripeInvoiceId: c.invoiceId } })).toMatchObject({
+        revertidoAt: expect.any(Date),
+      })
+      expect([await anotadas(c.purchaseId), await anotadas(otro.purchaseId)]).toEqual([1, 0])
+    }, 60_000)
+  })
 })
 
 // Ola r13 (A, Paso 1 de `direccion.md` «Tras la r11»): el webhook del endpoint de planes llega en 2020-03-02 (sin `parent`) y la

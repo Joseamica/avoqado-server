@@ -5,6 +5,7 @@
 // Cada uno se repite con una cortesía más corta, una confirmación vieja, un precio que cambió, una transferencia y una cancelación.
 // Stripe, la oferta vigente, la destinataria del correo y el conciliador de la compra se simulan; lo demás es el código de verdad.
 import type { Prisma } from '@prisma/client'
+import { formatInTimeZone } from 'date-fns-tz'
 import express from 'express'
 import jwt from 'jsonwebtoken'
 import request from 'supertest'
@@ -15,6 +16,7 @@ import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import emailService from '@/services/email.service'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import { getPlanState } from '@/services/dashboard/planState.service'
+import { setVenueDefaultPaymentMethod } from '@/services/dashboard/venue.dashboard.service'
 import { crearContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { avisarRenovacionFallida, diaLocal, mandarAviso, registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 import { barrerNegocio } from '@/services/planesLibres/barrido.service'
@@ -39,6 +41,7 @@ import { checkRendered } from '@/services/support/data/check'
 import { fechaCorta } from '@/services/depositos/depositos.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 import { avisarPlanTerminado } from '@/services/billing/avisosDelBasico'
+import { stripe } from '@/services/stripe.service'
 
 jest.mock('@/services/billing/planesLibresListos', () => ({
   ...jest.requireActual('@/services/billing/planesLibresListos'),
@@ -76,15 +79,20 @@ const mockDetach = jest.fn()
 const mockLigadas: string[] = []
 /** La renovación que Stripe no pudo cobrar: viva (past_due) y con su factura abierta. */
 const FACTURA = 'https://pagar.test/in_renovacion'
-/** Ola r5: las suscripciones que Stripe ya canceló (la cobranza en sus 3 días, o «Quitar tarjeta»). */
+/** Ola r5: las suscripciones que Stripe ya canceló (la cobranza en sus 3 días, con su motivo `payment_failed`, o «Quitar tarjeta»). */
 const mockCanceladas = new Set<string>()
 /** Ola r6 (A): lo que Stripe sabe de la factura de renovación (por default, ningún intento). */
 let mockFactura: Record<string, unknown> = {}
 /** Ola r5 (C): lo que hace Stripe al crear la suscripción de una compra (el cruce con la cancelación va aquí). */
 const mockCrearSuscripcion = jest.fn()
+/** B4 P6 (d): «Predeterminado» en «Métodos de pago», la del cliente y la de cada suscripción (las de verdad traen su propio Stripe). */
+const mockPredeterminada = jest.fn()
+const mockCobrarConLaPredeterminada = jest.fn()
 jest.mock('@/services/stripe.service', () => ({
   ...jest.requireActual('@/services/stripe.service'),
   createPlanSetupIntent: (...a: unknown[]) => mockCrearSetupIntent(...a),
+  setDefaultPaymentMethod: (...a: unknown[]) => mockPredeterminada(...a),
+  cobrarConLaPredeterminada: (...a: unknown[]) => mockCobrarConLaPredeterminada(...a),
   stripe: {
     setupIntents: { retrieve: (...a: unknown[]) => mockSetupIntent(...a) },
     paymentMethods: {
@@ -99,6 +107,7 @@ jest.mock('@/services/stripe.service', () => ({
       retrieve: async (id: string) => ({
         id,
         status: mockCanceladas.has(id) ? 'canceled' : 'past_due',
+        cancellation_details: { reason: mockCanceladas.has(id) ? 'payment_failed' : null },
         latest_invoice: { id: 'in_renovacion', status: 'open', hosted_invoice_url: 'https://pagar.test/in_renovacion', ...mockFactura },
       }),
       cancel: async (id: string) => {
@@ -222,6 +231,8 @@ beforeEach(() => {
   mockCrearSetupIntent.mockReset().mockResolvedValue('seti_secret')
   mockDetach.mockReset().mockResolvedValue({})
   mockConciliar.mockReset().mockResolvedValue({ status: 'RENEWAL_PENDING' })
+  mockPredeterminada.mockReset().mockResolvedValue(undefined)
+  mockCobrarConLaPredeterminada.mockReset().mockResolvedValue(undefined)
   mockFactura = {}
 })
 
@@ -758,24 +769,26 @@ describe('caso 2 · cortesía Premium y su Básico con tarjeta que se renueva so
 // Ola r5 · las tres suscripciones que no están al día, el plazo propio de cada factura y el cruce de aprovisionar con cancelar
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-/** La compra del cobro al vencer cuya PRIMERA factura no se pagó: su contrato ya existe, sin ningún periodo pagado. */
-async function compraSinPagar(venueId: string, apunteId: string, aceptadaEn: Date) {
+/**
+ * Una compra cuya PRIMERA factura no se ha pagado: su contrato ya existe, sin ningún periodo. La del cobro al vencer de su apunte (mensual)
+ * o, sin apunte, el anual que empezó a comprar ella.
+ */
+async function compraSinPagar(venueId: string, apunteId: string | null, aceptadaEn: Date) {
   const key = unico('sp').replace(/-/g, '')
+  const publicationId = apunteId ? ids.publication : ids.publicationAnual
   const compra = await prisma.hybridPurchase.create({
     data: {
       venueId,
       quotedById: ids.staff,
       // Ola r13 (C): la línea de su plan, de donde su contrato copia el `planId` (`hybridProvision`), como una compra real del apunte.
-      quote: { schemaVersion: 1, featureCodes: [], lines: [{ publicationId: ids.publication, planId: 'BASICO_2' }] },
+      quote: { schemaVersion: 1, featureCodes: [], lines: [{ publicationId, planId: 'BASICO_2' }] },
       quoteHash: key,
       quoteExpiresAt: enDias(1),
       status: 'PAYMENT_PENDING',
       acceptedAt: aceptadaEn,
       stripeSubscriptionId: `sub_${key}`,
       stripeCustomerId: 'cus_m',
-      cobroAlVencerId: apunteId,
-      cobroSinLaDuena: true,
-      importeMaximoCents: IMPORTE_VIEJO,
+      ...(apunteId ? { cobroAlVencerId: apunteId, cobroSinLaDuena: true, importeMaximoCents: IMPORTE_VIEJO } : {}),
     },
   })
   compras.push(compra.id)
@@ -783,7 +796,7 @@ async function compraSinPagar(venueId: string, apunteId: string, aceptadaEn: Dat
     data: {
       venueId,
       purchaseId: compra.id,
-      publicationId: ids.publication,
+      publicationId,
       stripeSubscriptionId: `sub_${key}`,
       stripeItemId: `si_${key}`,
       featureCodes: [...BASICO.features],
@@ -1493,5 +1506,187 @@ describe('P6 · la fecha del siguiente cobro es el fin del último periodo, devu
       origin: { kind: 'CONTRACT', currentPeriodEnd: daAcceso.toISOString() },
       obligacion: { tipo: 'SUSCRIPCION', estado: 'AL_DIA', seCobraEl: seCobraEl.toISOString() },
     })
+    expect((await ver(venueId)).bot).toContain(`Básico. Tu tarjeta paga tu plan Básico el ${fmtDate(seCobraEl, ZONA)}.`)
   }, 60_000)
+})
+
+/** La suscripción que «Tu plan» le enseña, y su id y revisión como los manda «Quitar tarjeta». */
+async function laQueVe(venueId: string) {
+  const { obligacion } = await getPlanState(venueId, { degradar: true, conBotones: true })
+  return { obligacion, confirmacion: { obligacionId: obligacion?.id, revision: obligacion?.revision } }
+}
+
+describe('P6 · lo que se le cobra se ve, y se puede quitar', () => {
+  it('4 · devuelta y viva: «Tu plan», el bot y el MCP dicen Gratis y lo que se le va a cobrar; «Quitar tarjeta» la cancela una sola vez', async () => {
+    const venueId = await negocio()
+    const el = enDias(20)
+    const sub = await suscripcionDelBasico(venueId, enDias(-10))
+    await renovacionDevuelta(sub, el)
+
+    const v = await ver(venueId)
+    expect(v).toMatchObject({
+      acceso: 'FREE',
+      cobro: { tipo: 'SUSCRIPCION', planId: 'BASICO_2', importeCents: 57_884, el: el.toISOString(), estado: 'AL_DIA' },
+      botones: ['HABLAR', 'QUITAR_TARJETA'],
+      planDeLaTarjeta: null,
+    })
+    expect(v.bot).toContain(`Tu negocio está en el plan Gratis. Tu tarjeta paga tu plan Básico el ${fmtDate(el, ZONA)}.`)
+    const mcp = JSON.parse((await tools.get('get_venue_plan_status')!({ venueId })).content[0].text)
+    expect(mcp).toMatchObject({
+      planId: 'FREE',
+      obligacion: {
+        tipo: 'SUSCRIPCION',
+        planId: 'BASICO_2',
+        planName: 'Básico',
+        importe: 578.84,
+        estado: 'AL_DIA',
+        seCobraEl: formatInTimeZone(el, ZONA, 'yyyy-MM-dd HH:mm'),
+      },
+      pagaDoce: null,
+    })
+
+    const { confirmacion } = await laQueVe(venueId)
+    const [cancelar, facturas] = [jest.spyOn(stripe.subscriptions, 'cancel'), jest.spyOn(stripe.invoices, 'list')]
+    expect((await quitarTarjeta(venueId, ids.staff, confirmacion)).quitada).toBe(true)
+    expect(cancelar.mock.calls.map(([id]) => id)).toEqual([sub])
+    // Se cerró en el momento: nada quedó programado para el fin del periodo.
+    expect(
+      await prisma.hybridContract.findFirstOrThrow({
+        where: { stripeSubscriptionId: sub },
+        select: { cancelAt: true, purchase: { select: { operations: { select: { step: true, status: true } } } } },
+      }),
+    ).toEqual({ cancelAt: null, purchase: { operations: [{ step: 'CANCEL_AT_CUT', status: 'OBSERVED' }] } })
+    expect(await ver(venueId)).toMatchObject({ acceso: 'FREE', cobro: null, botones: ['PAGAR_CON_TARJETA', 'HABLAR'], mcp: null })
+
+    // Otro toque (con la pantalla de antes, o desde una app que no manda qué vio) no llama a Stripe.
+    const lecturas = facturas.mock.calls.length
+    await expect(quitarTarjeta(venueId, ids.staff, confirmacion)).rejects.toMatchObject({ statusCode: 409, code: 'CONFIRMACION_VIEJA' })
+    expect((await quitarTarjeta(venueId, ids.staff)).quitada).toBe(false)
+    expect(cancelar).toHaveBeenCalledTimes(1)
+    expect(facturas).toHaveBeenCalledTimes(lecturas)
+  }, 60_000)
+
+  it('4b · sin plan y su siguiente cobro tampoco pasó: lo mismo que con plan («Pagar ahora» y «Quitar tarjeta», o «Pagar con tarjeta» si Stripe ya la canceló)', async () => {
+    const venueId = await negocio()
+    const sub = await suscripcionDelBasico(venueId, enDias(-31))
+    await renovacionDevuelta(sub, enDias(-1))
+    expect(await renovacionRechazada(sub)).toBe(true)
+
+    const v = await ver(venueId)
+    expect(v).toMatchObject({
+      acceso: 'FREE',
+      cobro: { tipo: 'SUSCRIPCION', estado: 'FALLO' },
+      botones: ['PAGAR_AHORA', 'HABLAR', 'QUITAR_TARJETA'],
+      mcp: { estado: 'FALLO' },
+    })
+    expect(v.bot).toContain(`Tu negocio está en el plan Gratis. No pudimos cobrar tu tarjeta el ${fmtDate(enDias(-1), ZONA)}.`)
+    expect(await pagarAhora(venueId, ids.staff, unico('llave'))).toEqual({ tipo: 'FACTURA', url: FACTURA })
+
+    mockCanceladas.add(sub)
+    expect(await ver(venueId)).toMatchObject({ cobro: { estado: 'FALLO' }, botones: ['PAGAR_CON_TARJETA', 'HABLAR'] })
+  }, 60_000)
+
+  it.each([
+    ['con su mes corriendo', 10, 'AL_DIA'],
+    ['en sus 3 días', -1, 'COBRANDO'],
+  ])(
+    '5 · mensual pagado, %s, y un anual a medias: la pantalla y «Quitar tarjeta» hablan del mensual, y primero se resuelve esa compra',
+    async (_, dias, estado) => {
+      const venueId = await negocio()
+      const sub = await suscripcionDelBasico(venueId, enDias(dias))
+      const anual = await compraSinPagar(venueId, null, new Date())
+      const { obligacion, confirmacion } = await laQueVe(venueId)
+      expect(obligacion).toMatchObject({ tipo: 'SUSCRIPCION', intervalo: 'MONTHLY', estado })
+
+      const revision = async () =>
+        (await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, select: { revisionDeTarjeta: true } })).revisionDeTarjeta
+      const antes = await revision()
+      for (const c of [confirmacion, {}])
+        await expect(quitarTarjeta(venueId, ids.staff, c)).rejects.toMatchObject({
+          statusCode: 409,
+          code: 'HYBRID_PROVIDER_UNKNOWN',
+          message: 'Resuelve primero la compra pendiente.',
+        })
+      expect(await revision()).toBe(antes)
+      expect(mockCanceladas.has(sub)).toBe(false)
+
+      // Resuelta esa compra, la misma confirmación sigue hablando del mensual (con su mes corriendo se programa en Stripe: otra suite).
+      await prisma.hybridPurchase.update({ where: { id: anual.id }, data: { status: 'CANCELLED' } })
+      expect((await laQueVe(venueId)).confirmacion).toEqual(confirmacion)
+      if (estado === 'AL_DIA') return
+      expect((await quitarTarjeta(venueId, ids.staff, confirmacion)).quitada).toBe(true)
+      expect(mockCanceladas.has(sub)).toBe(true)
+    },
+    60_000,
+  )
+
+  it('5b · dos suscripciones que cobran a la vez: «Quitar tarjeta» cierra la que enseña la pantalla (la más nueva), y otro toque la que queda', async () => {
+    const venueId = await negocio()
+    const subs = [await suscripcionDelBasico(venueId, enDias(-1)), await suscripcionDelBasico(venueId, enDias(-1))]
+    for (const cerradas of [[subs[1]], subs]) {
+      expect((await quitarTarjeta(venueId, ids.staff, (await laQueVe(venueId)).confirmacion)).quitada).toBe(true)
+      expect(subs.filter(sub => mockCanceladas.has(sub))).toEqual(cerradas)
+    }
+    expect((await laQueVe(venueId)).obligacion).toBeNull()
+  }, 60_000)
+
+  it('8 · Gratis sin deber nada, y con una tarjeta guardada que ya nada cubre: sin cobro y con los botones de hoy', async () => {
+    const [sinNada, conTarjeta] = [await negocio(), await negocio()]
+    await tarjetaDelBasico(conTarjeta)
+    for (const venueId of [sinNada, conTarjeta]) {
+      const v = await ver(venueId)
+      expect(v).toMatchObject({
+        acceso: 'FREE',
+        cobro: null,
+        botones: ['PAGAR_CON_TARJETA', 'HABLAR'],
+        planDeLaTarjeta: null,
+        mcp: null,
+      })
+      expect(v.bot).toMatch(/Tu negocio está en el plan Gratis\.$/)
+    }
+  }, 60_000)
+
+  it('9 · «Predeterminado»: la suscripción de su plan nuevo se cobra con esa tarjeta, una sola vez; las demás conservan la suya', async () => {
+    const venueId = await negocio()
+    const [stripeCustomerId, tarjeta] = [unico('cus'), unico('pm')]
+    await prisma.venue.update({ where: { id: venueId }, data: { stripeCustomerId } })
+    const delPlan = await suscripcionDelBasico(venueId, enDias(20))
+    // Dos contratos de plan en la misma suscripción: se mueve una vez.
+    const contrato = await prisma.hybridContract.findFirstOrThrow({
+      where: { stripeSubscriptionId: delPlan },
+      omit: { id: true, pendingFeatureCodes: true },
+    })
+    await prisma.hybridContract.create({ data: { ...contrato, publicationId: ids.publicationAnual, stripeItemId: unico('si') } })
+    // Un plan nuevo que ya terminó, una función suelta y una campaña (las dos, sin `planId`).
+    for (const data of [{ endedAt: new Date() }, { planId: null }, { planId: null, planTier: 'PRO' }]) {
+      const otra = await suscripcionDelBasico(venueId, enDias(20))
+      await prisma.hybridContract.updateMany({ where: { stripeSubscriptionId: otra }, data })
+    }
+
+    await setVenueDefaultPaymentMethod('', venueId, tarjeta, { skipOrgCheck: true })
+    expect(mockPredeterminada.mock.calls).toEqual([[stripeCustomerId, tarjeta]])
+    expect(mockCobrarConLaPredeterminada.mock.calls).toEqual([[delPlan]])
+
+    // Sin la marca, ni una lectura de contratos.
+    await prisma.venue.update({ where: { id: venueId }, data: { conContratosNuevos: false } })
+    const contratos = jest.spyOn(prisma.hybridContract, 'findMany')
+    await setVenueDefaultPaymentMethod('', venueId, tarjeta, { skipOrgCheck: true })
+    expect(contratos).not.toHaveBeenCalled()
+    expect(mockCobrarConLaPredeterminada).toHaveBeenCalledTimes(1)
+  }, 60_000)
+
+  it.each([
+    ['al día', 10, false, ['HABLAR', 'PAGA_12_MESES', 'QUITAR_TARJETA', 'CAMBIAR_TARJETA']],
+    ['cobrándose', -1, false, ['HABLAR', 'QUITAR_TARJETA']],
+    ['rechazada', -1, true, ['PAGAR_AHORA', 'HABLAR', 'QUITAR_TARJETA']],
+  ])(
+    '9b · su suscripción %s, con su plan mandando: los botones exactos',
+    async (_, dias, laRechazo, botones) => {
+      const venueId = await negocio()
+      const sub = await suscripcionDelBasico(venueId, enDias(dias))
+      if (laRechazo) expect(await renovacionRechazada(sub)).toBe(true)
+      expect((await ver(venueId)).botones).toEqual(botones)
+    },
+    60_000,
+  )
 })
