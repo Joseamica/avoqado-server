@@ -623,6 +623,16 @@ async function estadoDeLaCompraEnTx(tx: Prisma.TransactionClient, purchaseId: st
   return compra?.status
 }
 
+/** Sin ningún saldo, la compra ACTIVA pasa a EXHAUSTED: igual al canjear que al ajustar a la baja. Se llama ya con su candado. */
+async function agotarSiQuedoEnCero(tx: Prisma.TransactionClient, purchaseId: string) {
+  const remaining = await tx.creditItemBalance.findMany({
+    where: { creditPackPurchaseId: purchaseId, remainingQuantity: { gt: 0 } },
+  })
+  if (remaining.length === 0) {
+    await tx.creditPackPurchase.update({ where: { id: purchaseId }, data: { status: CreditPurchaseStatus.EXHAUSTED } })
+  }
+}
+
 /** Por qué no se pudo canjear esa cantidad. Es un «no» seguro (400): no se movió nada. */
 function errorNoAlcanza(quedan: number, cantidad: number) {
   if (quedan <= 0) return new BadRequestError('No hay creditos disponibles para canjear')
@@ -703,20 +713,7 @@ async function canjear(venueId: string, balanceId: string, staffId: string, cant
     // hz:79185340:D6: un canje a mano también estrena el paquete (cuenta desde ahora).
     await recalcularVigencia(tx, [balance.creditPackPurchase.id])
 
-    // Check if purchase is now exhausted
-    const remaining = await tx.creditItemBalance.findMany({
-      where: {
-        creditPackPurchaseId: balance.creditPackPurchase.id,
-        remainingQuantity: { gt: 0 },
-      },
-    })
-
-    if (remaining.length === 0) {
-      await tx.creditPackPurchase.update({
-        where: { id: balance.creditPackPurchase.id },
-        data: { status: CreditPurchaseStatus.EXHAUSTED },
-      })
-    }
+    await agotarSiQuedoEnCero(tx, balance.creditPackPurchase.id)
 
     return transaction
   })
@@ -802,6 +799,7 @@ async function ajustarSaldo(venueId: string, balanceId: string, quantity: number
         data: { status: CreditPurchaseStatus.ACTIVE },
       })
     }
+    if (quantity < 0 && status === CreditPurchaseStatus.ACTIVE) await agotarSiQuedoEnCero(tx, balance.creditPackPurchase.id)
 
     return transaction
   })
