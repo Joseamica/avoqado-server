@@ -282,10 +282,19 @@ function ackDeFilaCerrada(
 /** Dónde guarda la fila de un rechazo sus `details` (la tabla no tiene columna; `resultJson` se devuelve sin ella). */
 const DETALLES_DEL_RECHAZO = '__detallesDelRechazo'
 
-/** Lo que se guarda en `resultJson` al cerrar la reserva: el `result`, y en un rechazo también sus `details`. */
-function resultadoGuardado(ack: SyncIntentAck): Prisma.InputJsonValue | typeof Prisma.DbNull {
+/**
+ * Lo que se guarda en `resultJson` al cerrar la reserva: el `result`, y en un rechazo también sus `details`. Una ronda aceptada guarda
+ * además `horaDelAparato`, cuándo se mandó: su comanda nace con la hora en que llegó (`KdsOrder.createdAt` ordena la pantalla de
+ * cocina) y el historial de cocina la fecha con ésta.
+ */
+function resultadoGuardado(intent: SyncIntentInput, ack: SyncIntentAck): Prisma.InputJsonValue | typeof Prisma.DbNull {
   if (ack.status === 'REJECTED' && ack.details !== undefined)
     return { ...(ack.result ?? {}), [DETALLES_DEL_RECHAZO]: ack.details } as Prisma.InputJsonValue
+  const hora =
+    intent.type === 'ADD_ITEMS' && ack.status === 'ACKED'
+      ? horaRealDelAparato({ isOfflineReplay: true, createdAtLocal: intent.createdAtLocal }, llegadaDeLaPeticion())
+      : null
+  if (hora) return { ...(ack.result ?? {}), horaDelAparato: hora.toISOString() } as Prisma.InputJsonValue
   return ack.result ? (ack.result as Prisma.InputJsonValue) : Prisma.DbNull
 }
 
@@ -827,7 +836,7 @@ export async function processIntents(params: {
         data: {
           status: ack.status,
           errorCode: ack.errorCode ?? null,
-          resultJson: resultadoGuardado(ack),
+          resultJson: resultadoGuardado(intent, ack),
         },
       })
       if (count !== 1) {

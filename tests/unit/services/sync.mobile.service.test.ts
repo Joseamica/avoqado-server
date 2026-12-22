@@ -7,6 +7,7 @@
  * 5. Carrera de persistencia (P2002) → devuelve el ack del ganador.
  */
 
+import { Prisma } from '@prisma/client'
 import { processIntents, requiredPermissionForIntent, uuidDeLaTpv } from '@/services/mobile/sync.mobile.service'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError, ConflictError, ForbiddenError } from '@/errors/AppError'
@@ -2357,6 +2358,59 @@ describe('ADD_ITEMS — la cortesía y las cantidades no se cuelan por el replay
     const acks = await processIntents(addItems([{ productId: 'p1', quantity: 1, weightQuantity: 0.75 }]))
 
     expect(acks[0]).toMatchObject({ status: 'ACKED' })
+  })
+})
+
+// hz:nube0000:na45839e: la comanda de una ronda nace con la hora en que LLEGÓ; el historial de cocina la mide desde que se mandó.
+describe('ADD_ITEMS — el renglón de la cola guarda la hora en que se mandó la ronda', () => {
+  const LLEGADA = Date.parse('2026-12-20T20:40:00Z')
+  const hace = (minutos: number) => LLEGADA - minutos * 60_000
+  const ronda = { type: 'ADD_ITEMS', payload: { orderId: 'order-1', items: [{ productId: 'p1', quantity: 1 }] } }
+  const subir = async (intent: Record<string, unknown>) => {
+    const [ack] = await runWithContext({ correlationId: 'c', source: 'http', entrypoint: 'POST /x', llegadaAt: LLEGADA }, () =>
+      processIntents(baseParams([{ id: 'i-hora', ...intent }])),
+    )
+    return { ack, guardado: (prisma.posSyncIntent.updateMany as jest.Mock).mock.calls.at(-1)[0].data }
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    ;(prisma.posSyncIntent.findUnique as jest.Mock).mockResolvedValue(null)
+    ;(prisma.posSyncIntent.create as jest.Mock).mockResolvedValue({})
+    ;(featureAccess.hasFeatureAccess as jest.Mock).mockResolvedValue({ hasAccess: true })
+    ;(tableOwnership.isTableOwnershipEnforced as jest.Mock).mockResolvedValue(false)
+    ;(prisma.order.findFirst as jest.Mock).mockReset().mockResolvedValue({ version: 3, status: 'PENDING' })
+    ;(orderTpvService.addItemsToOrder as jest.Mock).mockReset().mockResolvedValue({ id: 'order-1', version: 4 })
+  })
+
+  it('de hace 35 minutos: la guarda, y el acuse que recibe el aparato no cambia', async () => {
+    const { ack, guardado } = await subir({ ...ronda, createdAtLocal: hace(35) })
+    expect(ack).toMatchObject({ status: 'ACKED', result: { orderId: 'order-1' } })
+    expect(ack.result).not.toHaveProperty('horaDelAparato')
+    expect(guardado.resultJson).toEqual({ ...ack.result, horaDelAparato: '2026-12-20T20:05:00.000Z' })
+  })
+
+  it.each([
+    ['sin hora (app vieja)', undefined],
+    ['del futuro (reloj adelantado)', hace(-5)],
+    ['de hace más de 24 h', hace(24 * 60 + 1)],
+  ])('%s: guarda sólo el resultado', async (_caso, createdAtLocal) => {
+    const { ack, guardado } = await subir({ ...ronda, createdAtLocal })
+    expect(ack.status).toBe('ACKED')
+    expect(guardado.resultJson).toEqual(ack.result)
+  })
+
+  it('rechazada: no guarda la hora', async () => {
+    const { ack, guardado } = await subir({ ...ronda, payload: { orderId: 'order-1', items: [] }, createdAtLocal: hace(35) })
+    expect(ack.status).toBe('REJECTED')
+    expect(guardado).toMatchObject({ status: 'REJECTED', resultJson: Prisma.DbNull })
+  })
+
+  it('abrir la mesa: guarda sólo el resultado', async () => {
+    ;(tableService.assignTable as jest.Mock).mockResolvedValue({ order: { id: 'order-1', version: 1 }, isNewOrder: true })
+    const { ack, guardado } = await subir({ type: 'OPEN_TABLE', payload: { tableId: 't1', covers: 2 }, createdAtLocal: hace(35) })
+    expect(ack.status).toBe('ACKED')
+    expect(guardado.resultJson).toEqual(ack.result)
   })
 })
 
