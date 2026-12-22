@@ -388,6 +388,62 @@ describe('🔴 hz:feb65e93:D1 — un % de TODA la cuenta va sobre lo ya rebajado
     expect(Object.values(renglonesDe(m, 'c1') ?? {}).reduce((x, c) => x + c, 0)).toBe(1500)
     expect(Object.values(renglonesDe(m, 'c2') ?? {}).reduce((x, c) => x + c, 0)).toBe(2700)
   })
+  // hz:39c8d06e:D4: el premio de sellos en % se guarda FIJO en pesos, pero nació de un % de la cuenta: entra a la cascada como los demás.
+  describe('🔴 D4 (hz:39c8d06e): el premio de sellos en % (fijo que nació de un %) entra a la cascada', () => {
+    const premio = (amount: number, s: number, o: { marca?: boolean } = {}) =>
+      fila('premio', amount, nuevoRepartoDeCuenta({ conPromociones: true, naceDePorcentaje: o.marca ?? true }), { createdAt: t(s) })
+    const a100 = rp('a', 100, 'pa', 'c1')
+    const combo = rp('k', 100, 'pk', 'c1', { orderPromotionId: 'op' })
+
+    it('🔴 la ficha: $100, premio del 20 % y luego 50 % de la cuenta ⇒ $20 y $40, cobra $40 (antes $50 y cobraba $30)', () => {
+      const res = importesDeLasFilas([a100], [premio(20, 1), pct('cta', 50, 50, 2)])
+      expect([res.montosRederivados.get('cta'), res.descuento]).toEqual([40, 60])
+      expect(res.montosRederivados.has('premio')).toBe(false) // el importe del premio no se re-deriva
+    })
+    it('en el otro orden (50 % y luego el premio: 20 % de los $50 que quedan) cobra lo mismo, $40, y el 50 % no se mueve', () => {
+      const res = importesDeLasFilas([a100], [pct('cta', 50, 50, 1), premio(10, 2)])
+      expect([res.montosRederivados.get('cta'), res.descuento]).toEqual([50, 60])
+    })
+    it('🔴 con un combo sólo cuenta la parte del premio que cayó fuera de él: $40 de premio ($20 y $20) y 50 % ⇒ $40, cobra $120 (antes $110)', () => {
+      const res = importesDeLasFilas([a100, combo], [premio(40, 1), pct('cta', 50, 50, 2)])
+      expect([res.montosRederivados.get('cta'), res.descuento]).toEqual([40, 80])
+    })
+    it('🔴 en medio de dos %: 10 %, premio y 50 % sobre $100 ⇒ $10, $18 y $36, cobra $36', () => {
+      const res = importesDeLasFilas([a100], [pct('c1', 10, 10, 1), premio(18, 2), pct('c2', 50, 50, 3)])
+      expect([res.montosRederivados.get('c1'), res.montosRederivados.get('c2'), res.descuento]).toEqual([10, 36, 64])
+    })
+    it('🔴 el reparto del % cuadra con su importe', () => {
+      const filas = [premio(40, 1), pct('cta', 50, 50, 2)]
+      const res = importesDeLasFilas([a100, combo], filas)
+      const m = repartosDeLaOrden(
+        [a100, combo],
+        filas.map(f => ({ ...f, amount: res.montosRederivados.get(f.id) ?? f.amount })),
+        { rederivadas: new Set(res.montosRederivados.keys()) },
+      )
+      expect(renglonesDe(m, 'cta')).toEqual({ a: 4000 })
+      expect(renglonesDe(m, 'premio')).toEqual({ a: 2000, k: 2000 })
+      expect(m.get('premio')?.naceDePorcentaje).toBe(true) // la marca sobrevive a cada re-reparto
+    })
+    it('control — sin la marca (premio en pesos, o uno canjeado antes de publicar) el 50 % sigue sobre toda la base: $50', () => {
+      const res = importesDeLasFilas([a100], [premio(20, 1, { marca: false }), pct('cta', 50, 50, 2)])
+      expect([res.montosRederivados.get('cta'), res.descuento]).toEqual([50, 70])
+    })
+    it('control — un % de cuenta de ANTES (sin la marca de D1) conserva su base aunque haya premio: $50', () => {
+      const viejo = pct('cta', 50, 50, 2, { v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones: {} })
+      expect(importesDeLasFilas([a100], [premio(20, 1), viejo]).montosRederivados.get('cta')).toBe(50)
+    })
+    it('leerReparto la conserva en una fila de CUENTA, la ignora (sin invalidar) en una DIRIGIDA o mal formada, y mismoReparto la distingue', () => {
+      const conMarca = nuevoRepartoDeCuenta({ conPromociones: true, naceDePorcentaje: true })
+      expect(leerReparto(JSON.parse(JSON.stringify(conMarca)))?.naceDePorcentaje).toBe(true)
+      expect(mismoReparto(conMarca, nuevoRepartoDeCuenta({ conPromociones: true }))).toBe(false)
+      const dirigida = leerReparto({ ...nuevoRepartoDirigido(10, { a: 10 }, { espejo: false }), naceDePorcentaje: true })
+      expect(dirigida).not.toBeNull()
+      expect(dirigida).not.toHaveProperty('naceDePorcentaje')
+      const malFormada = leerReparto({ ...conMarca, naceDePorcentaje: 'si' })
+      expect(malFormada).not.toBeNull()
+      expect(malFormada).not.toHaveProperty('naceDePorcentaje')
+    })
+  })
   it('control — el tope del catálogo (R6) sigue mandando sobre la base nueva: 50 % con tope de $20 ⇒ $20', () => {
     const conTope = pct('cta', 50, 20, 2, nuevoRepartoDeCuenta({ conPromociones: false, tope: 20 }))
     const res = importesDeLasFilas([pizza, cafe], [ochentaDeLaPizza(151.2, 1), conTope])

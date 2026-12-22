@@ -56,6 +56,8 @@ const serverOnlyOmit = {
     ...SIN_DOCUMENTOS_KYC,
   },
   terminal: { deviceDiagnostics: true },
+  // El PIN del personal (hz:d4e88578:D2): sólo sale para quien lo pide por su nombre (`select: { pin: true }` u `omit: { pin: false }`).
+  staffVenue: { pin: true },
   // Huella en lugar del PIN (hz:45c542ef:D1): la plantilla cifrada sólo la lee quien la pide por nombre (el reparto a las cajas).
   plantillaDactilar: { plantillasCifradas: true },
   stockBatch: { remainingValue: true },

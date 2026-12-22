@@ -610,6 +610,7 @@ router.get('/team', orgTeamAccess, async (req: Request, res: Response, next: Nex
               where: {
                 venue: { organizationId: orgId },
               },
+              omit: { pin: false },
               include: {
                 venue: {
                   select: { id: true, name: true, slug: true },
@@ -990,6 +991,7 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
                   where: { staffId_venueId: { staffId, venueId: addVenueId } },
                   update: { active: true, role: defaultRole },
                   create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
+                  omit: { pin: false },
                 }),
               )
             }
