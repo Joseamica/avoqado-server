@@ -1582,7 +1582,7 @@
       ]
     },
     "tpv/cobro/cobrar-sin-internet": {
-      "sha256": "52f1a44638a1405ea2cea7dab4a6f79b0ffa7c1a80d34ccf1ff6d76664719d05",
+      "sha256": "e1b28cb875e9143a8144faa34f0dc4088aa3e735617d3bece4c423598a6eb759",
       "requiredPermissions": [
         "payments:create"
       ]

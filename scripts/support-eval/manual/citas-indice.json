@@ -9276,7 +9276,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a92d40a8ef34c89875dfcfe7c0144db8fce686ff"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/AmountInputBottomSheet.kt": [
@@ -9500,7 +9500,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a92d40a8ef34c89875dfcfe7c0144db8fce686ff"
       },
       {
         "pagina": "tpv/cobro/no-sale-la-propina",
@@ -9598,7 +9598,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a92d40a8ef34c89875dfcfe7c0144db8fce686ff"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/printer/PrinterManager.kt": [
@@ -9896,7 +9896,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a92d40a8ef34c89875dfcfe7c0144db8fce686ff"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/repository/RefundQueueRepositoryImpl.kt": [
@@ -9916,7 +9916,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a92d40a8ef34c89875dfcfe7c0144db8fce686ff"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/PaymentState.kt": [
@@ -9926,7 +9926,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a92d40a8ef34c89875dfcfe7c0144db8fce686ff"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/model/TpvSettings.kt": [
@@ -9977,6 +9977,10 @@
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/CobroRemotoDelPos.kt": [
       {
+        "pagina": "tpv/cobro/cobrar-sin-internet",
+        "sourceRef": "a92d40a8ef34c89875dfcfe7c0144db8fce686ff"
+      },
+      {
         "pagina": "tpv/cobro/terminal-ocupada",
         "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
       }
@@ -10002,7 +10006,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a92d40a8ef34c89875dfcfe7c0144db8fce686ff"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/NoSeCobroDesdeElAviso.kt": [
@@ -10026,7 +10030,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a92d40a8ef34c89875dfcfe7c0144db8fce686ff"
       },
       {
         "pagina": "tpv/cobro/cobro-sin-confirmar-pax",
@@ -10070,6 +10074,10 @@
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PuertaDelLector.kt": [
+      {
+        "pagina": "tpv/cobro/cobrar-sin-internet",
+        "sourceRef": "a92d40a8ef34c89875dfcfe7c0144db8fce686ff"
+      },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
         "sourceRef": "a34a2409ddd726a37ba1433782b5e0908ac2f4c2"
@@ -10148,7 +10156,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a92d40a8ef34c89875dfcfe7c0144db8fce686ff"
       },
       {
         "pagina": "tpv/cobro/cobro-sin-confirmar-nexgo",
@@ -10734,7 +10742,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a92d40a8ef34c89875dfcfe7c0144db8fce686ff"
       },
       {
         "pagina": "tpv/cobro/no-sale-la-propina",
@@ -10826,7 +10834,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a92d40a8ef34c89875dfcfe7c0144db8fce686ff"
       },
       {
         "pagina": "tpv/cobro/tarjeta-no-pasa-nexgo",
