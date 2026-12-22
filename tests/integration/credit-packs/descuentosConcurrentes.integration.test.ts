@@ -166,6 +166,39 @@ describe('Descuentos de clases a la vez y devolución de un «No asistió» (int
     expect(await prisma.creditTransaction.count({ where: { creditItemBalanceId: balanceId, type: { in: ['REDEEM', 'ADJUST'] } } })).toBe(1)
   })
 
+  it('hz:b32ef103:D3: canjear la última clase agota la compra, «Ajustar» +1 la regresa a activa y −1 la vuelve a agotar', async () => {
+    const balanceId = await saldoConUnaClase()
+    const estado = async () =>
+      (await prisma.creditPackPurchase.findFirstOrThrow({ where: { itemBalances: { some: { id: balanceId } } }, select: { status: true } }))
+        .status
+
+    await redeemItemManually(venueId!, balanceId, staffVenueId, 'por error')
+    expect([await saldo(balanceId), await estado()]).toEqual([0, 'EXHAUSTED'])
+    await adjustItemBalance(venueId!, balanceId, 1, 'Canje equivocado', staffVenueId)
+    expect([await saldo(balanceId), await estado()]).toEqual([1, 'ACTIVE'])
+    // Repetir con la misma llave (se perdió la respuesta) contesta el mismo movimiento y no toca otra vez el estado.
+    const llave = `itest-${RUN}`
+    const primero = await adjustItemBalance(venueId!, balanceId, -1, 'Corrección', staffVenueId, llave)
+    const repetido = await adjustItemBalance(venueId!, balanceId, -1, 'Corrección', staffVenueId, llave)
+    expect(repetido.id).toBe(primero.id)
+    expect([await saldo(balanceId), await estado()]).toEqual([0, 'EXHAUSTED'])
+    expect(await prisma.creditTransaction.count({ where: { creditItemBalanceId: balanceId, type: 'ADJUST' } })).toBe(2)
+  })
+
+  it('hz:b32ef103:D3: ajustar un renglón a 0 no agota la compra si otro renglón todavía tiene saldo', async () => {
+    const balanceId = await saldoConUnaClase()
+    const { creditPackPurchaseId } = await prisma.creditItemBalance.findUniqueOrThrow({ where: { id: balanceId } })
+    const otro = await prisma.creditItemBalance.create({
+      data: { creditPackPurchaseId, productId: yoga.id, originalQuantity: 1, remainingQuantity: 1 },
+    })
+    const estado = async () => (await prisma.creditPackPurchase.findUniqueOrThrow({ where: { id: creditPackPurchaseId } })).status
+
+    await adjustItemBalance(venueId!, balanceId, -1, 'Corrección', staffVenueId)
+    expect(await estado()).toBe('ACTIVE')
+    await adjustItemBalance(venueId!, otro.id, -1, 'Corrección', staffVenueId)
+    expect(await estado()).toBe('EXHAUSTED')
+  })
+
   it('la devolución de un «No asistió» no escribe si la reserva ya es CHECKED_IN, y sí cuando sigue en NO_SHOW', async () => {
     const balanceId = await saldoConUnaClase()
     const startsAt = new Date(Date.now() - 3_600_000)
