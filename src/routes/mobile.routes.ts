@@ -5143,6 +5143,13 @@ router.delete(
   areaTicketV7MobileController.removeTicket,
 )
 
+router.patch(
+  '/venues/:venueId/area-ticket-checkouts/:sessionId/tickets/:ticketId/lines/:lineId',
+  authenticateTokenMiddleware,
+  checkPermission('area-tickets:checkout'),
+  areaTicketV7MobileController.setTicketLineQuantity,
+)
+
 router.post(
   '/venues/:venueId/area-ticket-checkouts/:sessionId/materialize-order',
   authenticateTokenMiddleware,
