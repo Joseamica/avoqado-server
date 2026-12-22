@@ -1147,6 +1147,11 @@
       "cantidad": 1,
       "nota": "hz:cf2c4372:D4: cierra la reserva de una separación con llave que no pasó por su escritor (rechazada antes, o interrumpida). Sólo toma la llave de la separación (el primer candado de separar) y su reserva; dentro usa un mapa desechable y el acuse que se contesta se arma después del commit."
     },
+    "src/services/mobile/sync.mobile.service.ts#cuentaDeLaLlave": {
+      "etiqueta": "cuentaDeLaLlave",
+      "cantidad": 1,
+      "nota": "hz:cf2c4372:D4: el efectivo tardío pregunta cómo terminó una separación. Sólo toma su llave (el primer candado de separar) y LEE; no escribe nada y la suelta antes de cobrar."
+    },
     "src/services/mobile/order.mobile.service.ts#terminarVentaDeMostrador": {
       "etiqueta": "terminarVentaDeMostrador",
       "cantidad": 2,

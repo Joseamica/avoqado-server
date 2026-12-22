@@ -58,7 +58,7 @@ import * as tableService from '../tpv/table.tpv.service'
 import { nombreDeCuentaDe } from '../tpv/fichas.service'
 import { esperadoDeAnular, exigirQueNombreAlOrigen, formaDeEsperadoDeUnir } from '../shared/lugarEsperado'
 import { leerDeshacerSeparacion } from './separarCuenta/unirPartes'
-import { leerLlaveDeSeparar } from './separarCuenta/desenlaceDeLaLlave'
+import { desenlaceDeLaLlave, leerLlaveDeSeparar } from './separarCuenta/desenlaceDeLaLlave'
 import {
   ackDeSeparar,
   itemsSinResolver,
@@ -1738,6 +1738,38 @@ async function resolveFromSplitResult(venueId: string, localRef: string): Promis
   return typeof match?.orderId === 'string' ? match.orderId : null
 }
 
+/**
+ * hz:cf2c4372:D4 (R6-8): de qué cuenta es el efectivo que sólo sabe la llave de una separación. Ya separada ⇒ la nueva; separándose ⇒ se
+ * espera; rechazada ⇒ la original, donde siguen esos productos. Si la original también iba a nacer de una separación rechazada, se sigue
+ * con la suya, hasta 5 seguidas. null = no viene de separar, o la cadena no llega a una cuenta: el rechazo visible de siempre.
+ *
+ * Con la llave tomada: si la llamada directa va a media transacción, se espera su resultado en vez de rechazar un cobro ya hecho.
+ */
+async function cuentaDeLaLlave(
+  venueId: string,
+  llaveDelCobro: string,
+  localRefMap: Map<string, string>,
+): Promise<{ orderId: string } | { enCurso: true } | null> {
+  let llave = llaveDelCobro
+  for (let salto = 0; salto < 5; salto += 1) {
+    const desenlace = await withDeadlockRetry(
+      async tx => {
+        await tomarLlaveDeSeparar(tx, venueId, llave)
+        return desenlaceDeLaLlave(tx, venueId, llave)
+      },
+      { etiqueta: 'cuentaDeLaLlave', ...ORDER_LOCK_WAIT_BUDGET },
+    )
+    if (!desenlace || 'enCurso' in desenlace) return desenlace
+    if ('aplicada' in desenlace) return { orderId: desenlace.aplicada.newOrderId }
+    const { origenOrderId, origenLocalRef } = desenlace.cerrada
+    const original = await resolveOrderId(venueId, { orderId: origenOrderId, localOrderId: origenLocalRef }, localRefMap)
+    if (original) return { orderId: original }
+    if (!origenLocalRef) return null
+    llave = origenLocalRef
+  }
+  return null
+}
+
 const OFFLINE_GRACE_MS = 24 * 60 * 60 * 1000
 
 /**
@@ -2373,7 +2405,19 @@ async function applyPayCash(
       }
     shiftIdDeLaVenta = shift.id
   }
-  const cuentaPedida = await resolveOrderId(venueId, intent.payload, localRefMap)
+  let cuentaPedida = await resolveOrderId(venueId, intent.payload, localRefMap)
+  if (!cuentaPedida && typeof intent.payload.localOrderId === 'string') {
+    const deLaLlave = await cuentaDeLaLlave(venueId, intent.payload.localOrderId, localRefMap)
+    if (deLaLlave && 'enCurso' in deLaLlave) {
+      return {
+        id: intent.id,
+        status: 'RETRY',
+        errorCode: 'SEPARACION_EN_CURSO',
+        message: 'La cuenta todavía se está separando. Se registra en unos segundos.',
+      }
+    }
+    cuentaPedida = deLaLlave?.orderId ?? null
+  }
   // D7: si una ronda tardía de este aparato ya cayó en una cuenta aparte de esta cuenta cobrada, su cobro va con ella.
   const cuentaAparte = cuentaPedida
     ? await cuentaAparteDelCobroTardio(venueId, cuentaPedida, aparatoDeLaRonda(deviceId, staffId), intent.id)
