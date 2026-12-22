@@ -34,10 +34,7 @@ jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBr
 jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomerPassUpdated: jest.fn() }))
 
 const database = new URL(process.env.TEST_DATABASE_URL ?? '')
-if (
-  !['localhost', '127.0.0.1'].includes(database.hostname) ||
-  !/^\/(codex_testarudo_test_|avoqado_(?:[a-z0-9]+|cambio_r5)_test_)/.test(database.pathname)
-) {
+if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/avoqado_[a-z0-9]+_test_/.test(database.pathname)) {
   throw new Error('This suite requires an explicitly selected isolated local test database.')
 }
 
