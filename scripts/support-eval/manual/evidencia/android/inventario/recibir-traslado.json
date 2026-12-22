@@ -171,6 +171,16 @@
       "ruta": "«Esta recepción ya se había registrado con otras cantidades…»",
       "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
       "linea": 762
+    },
+    {
+      "ruta": "Lo que caducó antes de hoy se da de baja al recibir el traslado; lo que caduca hoy sigue a la venta",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
+      "linea": 1478
+    },
+    {
+      "ruta": "«Lote … caducado» en el historial",
+      "archivo": "avoqado-server/src/services/dashboard/fifoBatch.service.ts",
+      "linea": 1156
     }
   ],
   "aparato": {

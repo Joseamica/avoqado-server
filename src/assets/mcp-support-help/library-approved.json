@@ -249,7 +249,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/recibir-traslado": {
-      "sha256": "dce4bcdce42f8f18c2dfaec467e3c072e00de3f680e3593cf7675ddc355d5665",
+      "sha256": "3983a5a914887fee9f91f493cd120fe8d2ebbeec4fa9cfbfe4e744c3d1e7e837",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:receive",
@@ -1004,7 +1004,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/recibir-traslado": {
-      "sha256": "28439bfe29b2242990e22ecc749316ee74f4d0c1ba55b70540807f49e1387e4a",
+      "sha256": "bb75faf6d178795ee78faebde75ec85307dd71a088343bdc704d4263921edfed",
       "requiredPermissions": [
         "inventory:read",
         "inventory-transfers:read",
@@ -1958,7 +1958,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/recibir-traslado": {
-      "sha256": "a7e710fca42a6d93f85192778111a405e11fdf1a98fe1cf7e5e2112519204343",
+      "sha256": "d3cff8edb88e8aef4a63db9868f6c64d51c24558a0771258ba250e9831d22ce9",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:receive",
