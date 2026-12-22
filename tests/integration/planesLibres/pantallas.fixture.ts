@@ -11,8 +11,14 @@ import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import { estadoDeLasCandidatas, resultadoDeHoySql } from '@/services/billing/planOfferVersionsReport'
 import type { CrmAccess } from '@/services/crm/access.service'
 import { listClients } from '@/services/crm/clients.service'
+import type { PlanState } from '@/services/dashboard/planState.service'
 import { conciliarTiers } from '@/services/planesLibres/conciliadorDelTier.service'
 import { getVenueSubscriptions } from '@/services/superadmin/subscription.service'
+import { planStatus } from '@/services/support/data/capabilities/planStatus'
+import type { DataScope } from '@/services/support/data/catalog'
+import { checkRendered } from '@/services/support/data/check'
+import { fmtDate } from '@/services/support/data/format'
+import { renderPlan } from '@/services/support/data/planText'
 
 type Corredor = (args: { venueId: string }) => Promise<{ content: Array<{ text: string }> }>
 
@@ -28,6 +34,16 @@ export async function herramienta(nombre: 'subscription_status' | 'get_venue_pla
   const server = { tool: (...a: unknown[]) => registradas.set(a[0] as string, a[a.length - 1] as Corredor) } as never
   for (const registrar of [registerPlanAdminTools, registerSubscriptionTools]) registrar(server, alcance)
   return JSON.parse((await registradas.get(nombre)!({ venueId })).content[0].text)
+}
+
+/** «Tu plan», como lo contesta su ruta: lo de `getPlanState` y el nombre de hoy de su plan. */
+export async function tuPlan(venueId: string): Promise<PlanState> {
+  // Import diferido: el controlador carga medio panel, y la matriz (que simula Stripe a medias) no lo necesita.
+  const { getVenuePlan } = await import('@/controllers/dashboard/venue.dashboard.controller')
+  return new Promise<PlanState>((ver, fallar) => {
+    const res = { status: () => ({ json: (cuerpo: { data: PlanState }) => ver(cuerpo.data) }) }
+    void getVenuePlan({ params: { venueId } } as never, res as never, fallar)
+  })
 }
 
 const EQUIPO = { staffId: 'cnadie0000000000000000001', isSuperadmin: true, ver: 'todos', configurar: true } as unknown as CrmAccess
@@ -64,17 +80,43 @@ export async function renglon(venueId: string, vigente: PlanOfferDefinitionV2) {
 
   return {
     usa: planV2 ? { planId: planV2.planId, planName: planV2.planName, origen: planV2.origen } : null,
-    cobro: obligacion && {
-      tipo: obligacion.tipo,
-      planId: obligacion.planId,
-      planName: obligacion.planName,
-      importe: obligacion.importe,
-      estado: obligacion.estado,
-      el: obligacion.seCobraEl,
-    },
+    cobro: obligacion
+      ? {
+          tipo: obligacion.tipo,
+          planId: obligacion.planId,
+          planName: obligacion.planName,
+          importe: obligacion.importe,
+          estado: obligacion.estado,
+          el: obligacion.seCobraEl,
+        }
+      : null,
     fin: currentPeriodEnd,
     ingreso: mrr,
     clientes: [plan.nivel, plan.condicion, ingreso.mensualidad],
     versiones: resultado,
   }
+}
+
+const ZONA = 'America/Mexico_City'
+/** Un día como lo escribe el bot. */
+export const fecha = (d: Date) => fmtDate(d, ZONA)
+
+/** El texto entero con que el bot contesta «¿qué plan tengo?», ya pasado por su propia revisión y sin la hora del corte. */
+export async function bot(venueId: string): Promise<string> {
+  const alcance = {
+    venueId,
+    organizationId: 'o',
+    venueName: 'Negocio de prueba',
+    timezone: ZONA,
+    day: '',
+    kycVerified: true,
+    now: new Date(),
+    rows: 5,
+    openOrdersDays: 7,
+    depositGroups: 2000,
+    depositTimeoutMs: 3000,
+  } as DataScope
+  const respuesta = renderPlan(alcance, await planStatus.read(alcance, {}))
+  expect(checkRendered(respuesta, ZONA)).toBe(true)
+  return respuesta.text.replace(/ \(corte [^)]*\)/, '')
 }
