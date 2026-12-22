@@ -839,6 +839,15 @@ describe('cancelOnlineOrderByStaff (R1: reutiliza la cancelación existente)', (
     expect(lanzoElGancho).toBeInstanceOf(Error)
     expect(notifyOrderEvent).not.toHaveBeenCalled()
   })
+
+  it('si mientras cancelaba pasó a esperar (`AWAITING_ARRIVAL`), a la caja le dice «Por entregar»', async () => {
+    ;(cancelOrder as jest.Mock).mockImplementation((_v, orderId, _r, _s, dentroDeLaTx) => dentroDeLaTx(prismaMock, { orderId }))
+    prismaMock.onlineOrder.updateMany.mockResolvedValue({ count: 0 })
+    prismaMock.onlineOrder.findFirst
+      .mockResolvedValueOnce({ id: 'oo1', status: 'PENDING_ACCEPTANCE', requiresAcceptance: false, order: { orderNumber: 'WABCD' } } as any)
+      .mockResolvedValueOnce({ status: 'AWAITING_ARRIVAL' } as any)
+    await expect(cancelOnlineOrderByStaff(base)).resolves.toEqual({ outcome: 'STALE', status: 'ACCEPTED' })
+  })
 })
 
 describe('cargo de tarjeta (fase 2): la máquina lo lee bajo el candado', () => {

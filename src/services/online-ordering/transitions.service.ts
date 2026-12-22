@@ -530,7 +530,8 @@ async function aceptarPorSuCamino(i: AcceptInput): Promise<TransitionResult> {
     const { acceptCardOnlineOrder } = await import('./card/capture.service')
     // D661 + D662: abrir un apartado de «Nadie» no es «el personal contestó»: esa marca y la pausa sola son sólo de «Mi equipo».
     const { porPersona: _toque, ...sinToque } = i
-    return acceptCardOnlineOrder(nadie ? sinToque : i)
+    const r = await acceptCardOnlineOrder(nadie ? sinToque : i)
+    return r.outcome === 'STALE' && r.status ? { ...r, status: haciaAfuera(r.status) } : r
   }
   // Tienda híbrida (decisión 18): aceptar un folio es pasarlo a «Por entregar» por el único camino (`prepararFolioPagado`).
   const folio = await prisma.onlineOrder.count({ where: { orderId: i.orderId, venueId: i.venueId, requiresAcceptance: false } })
@@ -799,7 +800,12 @@ async function siYaLoAplicoConElResultado(i: AccionDePersona, r: TransitionResul
 }
 
 /** Permisos 4e-1 (hz:1c2e2347:D7): lo que «aceptar» deja (o a donde sigue después sin dejar de haber sido aceptado). */
-const ESTADOS_DE_ACEPTADO: OnlineOrderStatus[] = [OnlineOrderStatus.ACCEPTED, OnlineOrderStatus.READY, OnlineOrderStatus.COMPLETED]
+const ESTADOS_DE_ACEPTADO: OnlineOrderStatus[] = [
+  OnlineOrderStatus.AWAITING_ARRIVAL,
+  OnlineOrderStatus.ACCEPTED,
+  OnlineOrderStatus.READY,
+  OnlineOrderStatus.COMPLETED,
+]
 
 /**
  * Permisos 4e-1 (hz:1c2e2347:D7): «Aceptar» y «Rechazar». No cambió nada (STALE) y el MISMO PIN ya gastó su llave: el éxito de la primera
@@ -814,7 +820,7 @@ async function siYaLoAplicoReleyendo(i: AccionDePersona, r: TransitionResult, es
   })
   if (!hoy || !estados.includes(hoy.status) || hoy.notPickedUpAt || hoy.refundRequestedAt || hoy.refundedAt) return r
   if (!(await pinGastadoEnSuLlave(prisma, i.venueId, i.autorizacion))) return r
-  return { outcome: 'OK', status: hoy.status, aplicadoAqui: true }
+  return { outcome: 'OK', status: haciaAfuera(hoy.status), aplicadoAqui: true }
 }
 
 export async function markOnlineOrderReady(i: AccionDePersona): Promise<TransitionResult> {
@@ -955,12 +961,14 @@ const STAFF_CANCELLABLE_WHERE = {
 export async function cancelOnlineOrderByStaff(i: AccionDePersona): Promise<TransitionResult> {
   const row = await prisma.onlineOrder.findFirst({
     where: { orderId: i.orderId, venueId: i.venueId },
-    select: { id: true, status: true, requiresAcceptance: true, order: { select: { orderNumber: true } } },
+    select: { id: true, status: true, requiresAcceptance: true, salidaDeReservaId: true, order: { select: { orderNumber: true } } },
   })
   if (!row) return { outcome: 'NOT_FOUND' }
+  // Shake al salir (hz:a5bfc2b4:D1): el que espera su hora ya se pagó: se reembolsa, no se cancela.
+  if (row.status === OnlineOrderStatus.AWAITING_ARRIVAL && row.salidaDeReservaId) return { outcome: 'HAS_PAYMENTS' }
   const cancellable =
     STAFF_CANCELLABLE.includes(row.status) || (row.status === OnlineOrderStatus.PENDING_ACCEPTANCE && row.requiresAcceptance === false)
-  if (!cancellable) return siYaLoAplicoConElResultado(i, { outcome: 'STALE', status: row.status })
+  if (!cancellable) return siYaLoAplicoConElResultado(i, { outcome: 'STALE', status: haciaAfuera(row.status) })
 
   const { cancelOrder } = await import('@/services/mobile/order.mobile.service')
   let cancelledAt = i.now ?? new Date()
@@ -978,7 +986,7 @@ export async function cancelOnlineOrderByStaff(i: AccionDePersona): Promise<Tran
   } catch (error) {
     if (error instanceof OnlineOrderChangedDuringCancel) {
       const current = await prisma.onlineOrder.findFirst({ where: { id: row.id }, select: { status: true } })
-      return siYaLoAplicoConElResultado(i, { outcome: 'STALE', status: current?.status ?? null })
+      return siYaLoAplicoConElResultado(i, { outcome: 'STALE', status: current && haciaAfuera(current.status) })
     }
     // La guarda existente responde 400 cuando la cuenta ya tiene dinero: el camino es reembolsar y luego cancelar.
     if (error instanceof BadRequestError) return { outcome: 'HAS_PAYMENTS' }

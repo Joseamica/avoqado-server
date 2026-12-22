@@ -62,6 +62,8 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { settleCustomerBalance } from '@/services/dashboard/customer.dashboard.service'
 import { updateOrder } from '@/services/dashboard/order.dashboard.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
+import { createExchange } from '@/services/exchanges/exchange.service'
+import { exchangeDetailFields } from '@/services/exchanges/exchangeDetail'
 import { armarComandasTrasCommit, authorKitchenTickets } from '@/services/kds/kitchenTicketAuthoring.service'
 import { createKdsOrder } from '@/services/mobile/kds.mobile.service'
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
@@ -69,10 +71,19 @@ import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
 import { cerrarCanceladasReleyendo } from '@/services/online-ordering/cancelledOrderSync'
 import { prepararFolioPagado, syncPaidClosedFolios, syncPaidFolios } from '@/services/online-ordering/folios.service'
+import { llaveDeFolio } from '@/services/online-ordering/llavesDeAutorizacion'
 import { notifyOrderEvent } from '@/services/online-ordering/notifications.service'
 import { claimOnlineOrderPrint } from '@/services/online-ordering/printClaim.service'
 import { piezasEnLaVentana } from '@/services/online-ordering/salida/lugarEnLaBarra'
-import { acceptOnlineOrder, cancelOnlineOrderByStaff } from '@/services/online-ordering/transitions.service'
+import {
+  acceptOnlineOrder,
+  cancelOnlineOrderByCustomer,
+  cancelOnlineOrderByStaff,
+  expireOnlineOrder,
+  markOnlineOrderDelivered,
+  markOnlineOrderReady,
+  rejectOnlineOrder,
+} from '@/services/online-ordering/transitions.service'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { terminalIdentityKey } from '@/utils/terminalSerial'
 import { cruzar } from '@tests/__helpers__/candadosDePostgres'
@@ -263,7 +274,11 @@ describe('Shake al salir: «aceptar» espera o suelta (integración, base real)'
     jest.clearAllMocks()
     ;(socketManager.getServer as jest.Mock).mockReturnValue({ sockets: { sockets: new Map() }, to: () => ({ emit: jest.fn() }) })
   })
-  afterEach(asentar)
+  afterEach(async () => {
+    await asentar()
+    // Lo que oyen las pantallas del negocio nunca nombra la espera, entre por donde entre.
+    expect(JSON.stringify(jest.mocked(socketManager.broadcastToVenue).mock.calls)).not.toContain('AWAITING_ARRIVAL')
+  })
 
   describe('esperar', () => {
     const PUERTAS: Array<[string, (orderId: string, quien: typeof ana) => Promise<unknown>]> = [
@@ -685,6 +700,191 @@ describe('Shake al salir: «aceptar» espera o suelta (integración, base real)'
         await authorKitchenTickets({ venueId: m.venueId, orderId, trigger: 'SWEEP' })
         expect(await comandas(orderId)).toBe(1)
       })
+    })
+  })
+
+  describe('lo que se contesta hacia afuera', () => {
+    /** El pedido y todo lo que una acción pudo escribirle. */
+    const foto = async (orderId: string) => [await pedidoDe(orderId), await cuentaDe(orderId), await comoQuedo(orderId)]
+    const deLaCaja = (orderId: string) => ({ venueId: m.venueId, orderId, staffId: m.staffId! })
+    const SIGUE_POR_ENTREGAR = { outcome: 'STALE', status: 'ACCEPTED' }
+    /** El PIN que un gerente ya tecleó para esa acción sobre ese pedido, a nombre de quien está en la caja. */
+    const pinPara = async (accion: 'aceptar' | 'cancelar', orderId: string) => {
+      const autorizacion = {
+        token: randomUUID(),
+        llave: llaveDeFolio(accion, orderId),
+        permisos: ['orders:update'],
+        pidio: enLaCajaSV,
+        requerido: true,
+      }
+      await prisma.permissionOverride.create({
+        data: {
+          venueId: m.venueId,
+          token: autorizacion.token,
+          permission: 'orders:update',
+          authorizedById: gerenteSV,
+          requestedById: enLaCajaSV,
+          operationKey: autorizacion.llave,
+          expiresAt: new Date(Date.now() + 3_600_000),
+        },
+      })
+      return autorizacion
+    }
+    const elPin = (token: string) => prisma.permissionOverride.findUniqueOrThrow({ where: { token } })
+    const correoDelGerente = `gerente-espera-${m.RUN}@test.com`
+    let gerenteSV = ''
+    let enLaCajaSV = ''
+    beforeAll(async () => {
+      const gerente = await prisma.staff.create({
+        data: {
+          email: correoDelGerente,
+          firstName: 'Gerente',
+          lastName: 'ITEST',
+          venues: { create: { venueId: m.venueId, role: 'MANAGER', active: true } },
+        },
+        select: { venues: { select: { id: true } } },
+      })
+      gerenteSV = gerente.venues[0].id
+      enLaCajaSV = (await prisma.staffVenue.findFirstOrThrow({ where: { venueId: m.venueId, staffId: m.staffId! } })).id
+      await prisma.venueSettings.upsert({
+        where: { venueId: m.venueId },
+        create: { venueId: m.venueId, managerPinOverrideEnabled: true },
+        update: { managerPinOverrideEnabled: true },
+      })
+    })
+    afterAll(() => prisma.staff.delete({ where: { email: correoDelGerente } }))
+
+    it('mientras espera, listo, entregado, rechazar, vencer y cancelar (la clienta o la caja) no la mueven, y nada escrito', async () => {
+      const orderId = await enEspera()
+      const { trackingToken } = await pedidoDe(orderId)
+      const autorizacion = await pinPara('cancelar', orderId)
+      const antes = await foto(orderId)
+      const intentos: Array<[string, () => Promise<unknown>, unknown]> = [
+        ['listo', () => markOnlineOrderReady(deLaCaja(orderId)), SIGUE_POR_ENTREGAR],
+        ['entregado', () => markOnlineOrderDelivered(deLaCaja(orderId)), SIGUE_POR_ENTREGAR],
+        ['rechazar', () => rejectOnlineOrder({ ...deLaCaja(orderId), reason: 'TOO_BUSY' }), SIGUE_POR_ENTREGAR],
+        ['vencer', () => expireOnlineOrder({ venueId: m.venueId, orderId, now: a('10:00') }), SIGUE_POR_ENTREGAR],
+        ['la clienta cancela', () => cancelOnlineOrderByCustomer({ venueId: m.venueId, trackingToken }), SIGUE_POR_ENTREGAR],
+        ['la caja cancela', () => cancelOnlineOrderByStaff(deLaCaja(orderId)), { outcome: 'HAS_PAYMENTS' }],
+        ['la caja cancela con PIN', () => cancelOnlineOrderByStaff({ ...deLaCaja(orderId), autorizacion }), { outcome: 'HAS_PAYMENTS' }],
+      ]
+      for (const [accion, intenta, contesta] of intentos) {
+        expect([accion, await intenta()]).toEqual([accion, contesta])
+        await asentar()
+        expect([accion, ...(await foto(orderId))]).toEqual([accion, ...antes])
+      }
+      expect((await elPin(autorizacion.token)).consumedAt).toBeNull()
+    })
+
+    it('uno con tarjeta en línea que espera a que llegue (sin clase): aceptar, listo, entregado y cancelar también lo dicen «Por entregar», y nada escrito', async () => {
+      const g = await m.apuntar(null, deElla())
+      const orderId = await m.llegar(g, { estado: 'AWAITING_ARRIVAL', cuenta: 'COMPLETED', cobro: 'PAID', pagos: [100] })
+      await prisma.onlineOrder.update({ where: { orderId }, data: { paymentMode: 'CARD_ONLINE' } })
+      const antes = await foto(orderId)
+      expect(await acceptOnlineOrder({ ...deLaCaja(orderId), abrirPagadoEnLinea: true })).toEqual(SIGUE_POR_ENTREGAR)
+      for (const accion of [markOnlineOrderReady, markOnlineOrderDelivered, cancelOnlineOrderByStaff]) {
+        expect(await accion(deLaCaja(orderId))).toEqual(SIGUE_POR_ENTREGAR)
+      }
+      expect(await foto(orderId)).toEqual(antes)
+    })
+
+    it('la caja la acepta con el PIN de un gerente y pierde la respuesta: el mismo PIN otra vez es éxito, espere o ya se haya soltado, y se gasta una vez', async () => {
+      const orderId = await pagado()
+      const autorizacion = await pinPara('aceptar', orderId)
+      const acepta = (hora: string, conPin = autorizacion) =>
+        acceptOnlineOrder({ ...deLaCaja(orderId), now: a(hora), autorizacion: conPin })
+      expect(await acepta('07:56')).toEqual({ outcome: 'OK', status: 'ACCEPTED', sale: a('08:45').toISOString() })
+      const gastado = await elPin(autorizacion.token)
+      expect(gastado).toMatchObject({ consumedAt: expect.any(Date), consumedRoute: autorizacion.llave })
+
+      const YA_LO_HIZO = { outcome: 'OK', status: 'ACCEPTED', aplicadoAqui: true }
+      expect(await acepta('07:57')).toEqual(YA_LO_HIZO)
+      const otroPin = await pinPara('aceptar', orderId)
+      expect(await acepta('07:58', otroPin)).toEqual(SIGUE_POR_ENTREGAR)
+      expect(await pedidoDe(orderId)).toMatchObject({ status: 'AWAITING_ARRIVAL', arrivedAt: null })
+      expect(await aceptar(orderId, '08:45')).toMatchObject({ outcome: 'OK' })
+      expect(await acepta('08:46')).toEqual(YA_LO_HIZO)
+
+      expect(await elPin(autorizacion.token)).toEqual(gastado)
+      expect((await elPin(otroPin.token)).consumedAt).toBeNull()
+      const { id: entityId } = await pedidoDe(orderId)
+      const conPin = await prisma.activityLog.findMany({ where: { venueId: m.venueId, entityId, action: 'ONLINE_ORDER_ACCEPTED' } })
+      expect(conPin.map(b => b.data)).toEqual([expect.objectContaining({ sale: a('08:45').toISOString(), autorizadoPor: gerenteSV })])
+    })
+  })
+
+  describe('«Cambio»', () => {
+    let mango = ''
+    beforeAll(async () => {
+      mango = await m.bebida('Shake de mango')
+      await prisma.venueSettings.upsert({
+        where: { venueId: m.venueId },
+        create: { venueId: m.venueId, exchangesEnabled: true },
+        update: { exchangesEnabled: true },
+      })
+    })
+    const suCobro = async (orderId: string) => (await prisma.payment.findFirstOrThrow({ where: { orderId }, select: { id: true } })).id
+    /** La caja le cambia su shake por uno de mango, parejo. */
+    const cambiaPorMango = async (orderId: string) =>
+      createExchange({
+        venueId: m.venueId,
+        actorStaffId: m.staffId!,
+        body: {
+          idempotencyKey: randomUUID(),
+          originalPaymentId: await suCobro(orderId),
+          returned: [
+            {
+              orderItemId: (await prisma.orderItem.findFirstOrThrow({ where: { orderId }, select: { id: true } })).id,
+              quantity: 1,
+              restock: false,
+              reason: 'TASTE',
+            },
+          ],
+          taken: [{ productId: mango, quantity: 1 }],
+          settlement: { kind: 'EVEN', method: null, expectedDifferenceCents: 0 },
+          staffId: m.staffId!,
+          deviceId: 'caja-itest',
+          createdAtLocal: new Date().toISOString(),
+        },
+      })
+    const seCambia = async (orderId: string) => {
+      const { fields } = await exchangeDetailFields(prisma, m.venueId, await suCobro(orderId))
+      return [fields.exchangeable, fields.notExchangeableReason]
+    }
+
+    it.each([
+      ['recién pagada', pagado],
+      ['mientras espera', enEspera],
+    ])('%s: todavía no se puede, con su motivo y su texto, y nada escrito', async (_caso, listo) => {
+      const orderId = await listo()
+      const todo = async () => [
+        await pedidoDe(orderId),
+        await cuentaDe(orderId),
+        await prisma.orderItem.findMany({ where: { orderId } }),
+        await prisma.payment.findMany({ where: { orderId } }),
+        await prisma.exchange.count({ where: { venueId: m.venueId, originalOrderId: orderId } }),
+      ]
+      const antes = await todo()
+      expect(await seCambia(orderId)).toEqual([false, 'EN_ESPERA'])
+      await expect(cambiaPorMango(orderId)).rejects.toMatchObject({
+        statusCode: 422,
+        code: 'EXCHANGE_ITEM_NOT_RETURNABLE',
+        message: 'Este pedido todavía no se prepara. Reembólsalo y cóbralo de nuevo con lo que quiere.',
+        details: { orderItemId: null, reason: 'EN_ESPERA' },
+      })
+      expect(await todo()).toEqual(antes)
+    })
+
+    it('ya soltada se cambia como hoy; un folio de hoy, también recién pagado', async () => {
+      const soltada = await enEspera()
+      await aceptar(soltada, '08:45')
+      const deHoy = await normal()
+      await cobrar(deHoy)
+      expect((await pedidoDe(deHoy)).status).toBe('PENDING_ACCEPTANCE')
+      for (const orderId of [soltada, deHoy]) {
+        expect(await seCambia(orderId)).toEqual([true, null])
+        expect((await cambiaPorMango(orderId)).exchange.status).toBe('COMPLETED')
+      }
     })
   })
 

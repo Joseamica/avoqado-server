@@ -304,6 +304,9 @@ export function mundoDeSalida(o: { clave: string }) {
       if (!id) continue
       const v = { where: { venueId: id } }
       await paso(() => prisma.idempotencyRequest.deleteMany({ where: { organizationId: `venue:${id}` } }))
+      await paso(() => prisma.permissionOverride.deleteMany(v))
+      await paso(() => prisma.exchangeCreditLink.deleteMany(v))
+      await paso(() => prisma.exchange.deleteMany(v))
       await paso(() => prisma.activityLog.deleteMany(v))
       await paso(() => prisma.onlineOrderGuardado.deleteMany(v))
       await paso(() => prisma.kdsOrder.deleteMany(v))
