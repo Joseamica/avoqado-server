@@ -41,7 +41,7 @@ Necesitas permiso para ver reportes. Viene con la pantalla de cocina, en el plan
 
 ## Problemas frecuentes
 
-- *Sin marcar*: cuando terminó el día no estaba marcada como lista en la cocina. La de hoy dice *En cocina*.
+- *Sin marcar*: cuando terminó el día no estaba marcada como lista en la cocina. Pasa también con un pedido que sólo se marcó *Listo* en *Pedidos en línea*. La de hoy dice *En cocina*.
 - Una estación que sólo imprime sale aquí si la pantalla de cocina enseña sus comandas; si nadie las marca ahí, quedan *Sin marcar*.
 - *Cancelada*: se cancelaron todos sus productos o la cuenta entera. Ábrela: lo ya marcado conserva su hora.
 - *De golpe*: 5 o más de la misma estación marcadas casi a la vez; su hora no dice cuánto tardó la cocina.

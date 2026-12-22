@@ -173,6 +173,16 @@
       "linea": 1728
     },
     {
+      "ruta": "Problema: el botón «Listo» de Pedidos en línea",
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 296
+    },
+    {
+      "ruta": "Problema: ese «Listo» cambia el pedido y su cuenta, no la comanda",
+      "archivo": "avoqado-server/src/services/online-ordering/transitions.service.ts",
+      "linea": 753
+    },
+    {
       "ruta": "Problema: En cocina es la de hoy pendiente",
       "archivo": "src/locales/es/reports.json",
       "linea": 1744

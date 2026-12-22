@@ -11947,6 +11947,12 @@
         "sourceRef": "f4e3180b42107eeb9e66a62174fa76fa21ffe9ad"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/transitions.service.ts": [
+      {
+        "pagina": "dashboard/reportes/historial-de-cocina",
+        "sourceRef": "6067e6bdc41eb2e0b0c6f18f8b4ecd8d8db45e41"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/checkIn.service.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -12951,6 +12957,10 @@
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
         "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+      },
+      {
+        "pagina": "dashboard/reportes/historial-de-cocina",
+        "sourceRef": "6067e6bdc41eb2e0b0c6f18f8b4ecd8d8db45e41"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/orders.json": [
