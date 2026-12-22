@@ -9,12 +9,12 @@
  * 3. CERRAR ese caso cuando llega un pago que cuadra o consta el reverso, aunque pasen días; nunca sobre lo que ya cerró una persona.
  *
  * Las definiciones viven sólo en `avisosDelMotorSql`. Pago acreditado: exactamente UN `Payment` COMPLETED, no reembolso, con ese
- * folio y sin otra operación (un `10`, aprobado en parte, nunca lo tiene); con él se liga. Pago que cuadra: el acreditado cuyo
- * importe + propina es, al centavo, lo que cobró Blumon; al abrir y al cerrar sólo ése explica el cobro. Con otro importe, el aviso
- * se liga y su caso queda abierto diciendo los dos. Reverso acreditado: el que la terminal reportó confirmado, o un `REVERSO`
- * aprobado de Blumon con ese folio; se busca sólo por folio, porque trae un número de operación propio (medido en producción el
- * 22-dic). Una `DEVOLUCION` o `CANCELACION` hecha a mano en su portal no cuenta: puede ser de una parte, y el caso lo cierra
- * quien la hizo.
+ * folio y sin otra operación (un `10`, aprobado en parte, nunca lo tiene); con él se liga. La operación del aviso es la que guarda
+ * el cobro (medido el 14-dic). Pago que cuadra: el acreditado cuyo importe + propina es, al centavo, lo que cobró Blumon; al abrir
+ * y al cerrar sólo ése explica el cobro. Con otro importe, el aviso se liga y su caso queda abierto diciendo los dos. Reverso
+ * acreditado: el que la terminal reportó confirmado, o un `REVERSO` aprobado de Blumon con ese folio; se busca sólo por folio,
+ * porque trae un número de operación propio (medido el 22-dic). Una `DEVOLUCION` o una `CANCELACION` no cuentan: pueden ser de una
+ * parte, y ninguna de las vistas en producción trae el folio de un cobro registrado; ese caso lo cierra Avoqado.
  *
  * El segundo aviso de un folio (Blumon aprobó dos veces) siempre abre caso y sólo lo cierra una persona: un pago o un reverso no
  * dice cuál de las dos operaciones explica (r3-6).

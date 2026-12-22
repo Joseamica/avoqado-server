@@ -220,11 +220,11 @@ export function buildBlumonEventId(payload: BlumonWebhookPayload): string | null
   const ref = payload.reference
   const opType = payload.operationType
 
-  // A reversal carries the SAME (operationNumber, reference) as the sale it
-  // reverses, so without a namespace the unique index treats it as a duplicate
-  // of its own sale. VENTA (and any legacy/absent operationType) MUST keep the
-  // exact historical shape — changing it would break dedup against every row
-  // already stored.
+  // A reversal carries the `reference` of the sale it reverses and its own
+  // operationNumber (measured 2026-12-22). The namespace keeps both events
+  // apart even with the same pair. VENTA (and any legacy/absent operationType)
+  // MUST keep the exact historical shape — changing it would break dedup
+  // against every row already stored.
   // `find` (not `includes`) so the result is narrowed to the literal union —
   // `operationType` is optional, so it may be undefined here.
   const reversalType = REVERSAL_OPERATION_TYPES.find(t => t === opType)
