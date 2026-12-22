@@ -224,11 +224,10 @@ export async function applyKitchenPreparation(
     })
     const vivenAqui = renglones.filter(r => r.orderId === orderId).map(r => r.id)
     const deLaCuenta: Prisma.KdsOrderItemWhereInput = {
-      kdsOrder: delNegocio,
       OR: [{ kdsOrder: { orderId } }, { orderItemId: { in: vivenAqui } }],
     }
     const selected = await tx.kdsOrderItem.findMany({
-      where: { AND: [deLaCuenta, { OR: selectors }] },
+      where: { kdsOrder: delNegocio, OR: selectors, AND: [deLaCuenta] },
       include: { kdsOrder: true },
       orderBy: { id: 'asc' },
       take: 101,
@@ -311,7 +310,7 @@ export async function applyKitchenPreparation(
         where: {
           orderItemId: { in: sourceIds },
           kdsOrder: { venueId, preparationVersion: PREPARATION_VERSION },
-          OR: deLaCuenta.OR,
+          AND: [deLaCuenta],
         },
         select: { id: true },
         orderBy: { id: 'asc' },
