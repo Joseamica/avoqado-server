@@ -373,6 +373,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   TpvShiftOperation: 'Orders, KDS & Cash',
   KdsOrder: 'Orders, KDS & Cash',
   KdsOrderItem: 'Orders, KDS & Cash',
+  KdsCancelledOrder: 'Orders, KDS & Cash',
   Printer: 'Orders, KDS & Cash',
   PrintGateway: 'Orders, KDS & Cash',
   PrintStation: 'Orders, KDS & Cash',
