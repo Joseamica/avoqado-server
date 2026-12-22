@@ -261,7 +261,13 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
 
     expect(res).toMatchObject({ outcome: 'UNDONE', cuentaCancelada: null })
     expect(tx.order.update.mock.calls).toEqual([
-      [{ where: { id: 'ord-1', venueId: 'venue-1' }, data: { reservationId: null }, select: { id: true } }],
+      [
+        {
+          where: { id: 'ord-1', venueId: 'venue-1' },
+          data: { reservationId: null, tags: { push: 'llegada-deshecha' } },
+          select: { id: true },
+        },
+      ],
     ])
     expect(tx.activityLog.create.mock.calls[0][0].data.data).toMatchObject({ releasedOrderId: 'ord-1', releasedOrderNumber: 'RES-1' })
     expect(lockTableOrderScope).not.toHaveBeenCalled()

@@ -29,7 +29,7 @@ import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { rescheduleClassReservation, updateReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { abrirCuentaDeLaLlegadaEnTx, cuentaUnidaDeLaLlegada } from '@/services/reservation/createOrderFromReservation'
 import { traeSoloLoReservado } from '@/services/reservation/loYaPagadoDeLaReserva'
-import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
+import { addItemsToOrder, removeOrderItem } from '@/services/tpv/order.tpv.service'
 import { checkInReservation as rutaDeLaLlegada } from '@/controllers/dashboard/reservation.dashboard.controller'
 import { socketManager } from '@/communication/sockets/managers/socketManager'
 
@@ -378,6 +378,8 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
     const segunda = await llegada(r.id)
     expect(segunda).toMatchObject({ orderCreated: true })
     expect(Number((await cuentaDe(segunda.orderId!)).total)).toBe(0)
+    // Y ésa también se puede deshacer: la que se soltó es historia de la primera, no algo que se le separó a ésta.
+    expect(await deshacer(r.id)).toMatchObject({ outcome: 'UNDONE', cancelledOrder: { id: segunda.orderId } })
   })
 
   it('🔴 le dieron un abono y se devolvió completo: la cuenta volvió a deberse entera, así que también se cancela', async () => {
@@ -513,7 +515,7 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
     })
   })
 
-  describe('su cuenta se separó o se juntó con otra: mientras siga así no se deshace, y el aviso no manda a devolver ni cancelar nada', () => {
+  describe('su cuenta se separó o se juntó con otra: no se deshace, quede como quede la otra, y el aviso no manda a devolver ni cancelar nada', () => {
     /** Ana reservó corte y shampoo; llegó, y la caja separó el shampoo a otra cuenta. */
     const conShampooAparte = async () => {
       const r = await cita({ productId: null, productIds: [corteId, shampooId] })
@@ -523,6 +525,11 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
       return { r, orderId: orderId!, shampooId: shampoo.id, aparte: created }
     }
     const cancelar = (orderId: string) => cancelOrder(venueId!, orderId, 'No se hizo', staffId!)
+    const regalar = async (orderId: string) => {
+      await compWholeOrder({ venueId: venueId!, orderId, reason: 'Cortesía', staffId: staffId! })
+      await cobrarEnEfectivo(orderId, 0)
+      expect((await cuentaDe(orderId)).paymentStatus).toBe('PAID')
+    }
     /** Se niega diciendo dónde quedó, sin más instrucciones, y la llegada sigue ahí. */
     const seNiega = async (reservationId: string, orderId: string) => {
       const { orderNumber } = await cuentaDe(orderId)
@@ -535,38 +542,59 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
       })
       expect((await reservaDe(reservationId)).status).toBe('CHECKED_IN')
     }
-    const laSiguienteTraeTodo = async (reservationId: string) => {
-      const { orderId, orderCreated } = await llegada(reservationId)
-      expect({ orderCreated, total: Number((await cuentaDe(orderId!)).total) }).toEqual({ orderCreated: true, total: 350 })
-    }
 
     it.each([
-      ['sigue por cobrar', async () => {}, cancelar],
-      ['ya se cobró', (id: string) => cobrarEnEfectivo(id, 150), reembolsarTodo],
-    ])(
-      '🔴 lo separado %s: se niega, aunque cancelen a mano el resto; ya sin nada aparte, la llegada siguiente trae todo',
-      async (_, antes, resolver) => {
-        const { r, orderId, aparte } = await conShampooAparte()
-        await antes(aparte.id)
-        const suya = await cuentaDe(orderId)
-        avisos.mockReset()
-        await seNiega(r.id, aparte.id)
-        expect(await cuentaDe(orderId)).toMatchObject({ status: suya.status, version: suya.version })
-        expect(avisos).not.toHaveBeenCalled()
-
-        await cancelar(orderId)
-        await seNiega(r.id, aparte.id)
-        await resolver(aparte.id)
-        expect((await deshacer(r.id)).outcome).toBe('UNDONE')
-        await laSiguienteTraeTodo(r.id)
-      },
-    )
-
-    it('🔴 a lo separado le devolvieron un abono: ya no se puede cancelar, así que el aviso no lo pide (Codex r5 #3)', async () => {
-      const { r, aparte } = await conShampooAparte()
-      await cobrarEnEfectivo(aparte.id, 50)
-      await reembolsarTodo(aparte.id)
+      ['sigue por cobrar', async () => {}],
+      ['ya se cobró', (id: string) => cobrarEnEfectivo(id, 150)],
+      [
+        'se cobró y se devolvió completo',
+        async (id: string) => {
+          await cobrarEnEfectivo(id, 150)
+          await reembolsarTodo(id)
+        },
+      ],
+      ['se regaló y se cerró en $0', (id: string) => regalar(id)],
+      ['se canceló', (id: string) => cancelar(id)],
+    ])('🔴 lo separado %s: se niega sin cambiar nada, también si cancelan a mano el resto', async (_, pasa) => {
+      const { r, orderId, aparte } = await conShampooAparte()
+      await pasa(aparte.id)
+      const suya = await cuentaDe(orderId)
+      avisos.mockReset()
       await seNiega(r.id, aparte.id)
+      expect(await cuentaDe(orderId)).toMatchObject({ status: suya.status, version: suya.version })
+      expect(avisos).not.toHaveBeenCalled()
+
+      await cancelar(orderId)
+      await seNiega(r.id, aparte.id)
+    })
+
+    it('la volvieron a juntar con la suya: otra vez trae todo lo de la reserva, y se deshace', async () => {
+      const { r, orderId, aparte } = await conShampooAparte()
+      await mergeOrders(venueId!, orderId, aparte.id, staffId!)
+      expect(await deshacer(r.id)).toMatchObject({ outcome: 'UNDONE', cancelledOrder: { id: orderId } })
+      const { orderId: nueva, orderCreated } = await llegada(r.id)
+      expect({ orderCreated, total: Number((await cuentaDe(nueva!)).total) }).toEqual({ orderCreated: true, total: 350 })
+    })
+
+    it('🔴 cancelaron las dos, pero una caja sin internet ya había cobrado lo separado: ese efectivo entra a su cuenta y nadie lo cobra otra vez (Codex r6 #1, r7 #5)', async () => {
+      const { r, orderId, aparte } = await conShampooAparte()
+      await cancelar(aparte.id)
+      await cancelar(orderId)
+      await seNiega(r.id, aparte.id)
+
+      await cobrarEnEfectivo(aparte.id, 150, { isOfflineReplay: true })
+      expect((await cuentaDe(aparte.id)).paymentStatus).toBe('PAID')
+      expect(await llegada(r.id)).toMatchObject({ orderId: null, orderCreated: false })
+      expect(await prisma.moneyAnomaly.count({ where: { venueId, reservationId: r.id } })).toBe(0)
+    })
+
+    it('🔴 lo separado se fue a la cuenta de otra reserva y cancelaron las dos: tampoco (Codex r7 #6)', async () => {
+      const { r, orderId, aparte } = await conShampooAparte()
+      const laOtra = (await llegada((await cita()).id)).orderId!
+      await mergeOrders(venueId!, laOtra, aparte.id, staffId!)
+      await cancelar(orderId)
+      await cancelar(laOtra)
+      await seNiega(r.id, laOtra)
     })
 
     it('🔴 lo separado se cobró junto con lo de otra persona: el aviso no manda a devolverle a ella, ni ya devuelto lo suyo (Codex r5 #2)', async () => {
@@ -593,72 +621,29 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
       const suya = (await llegada(r.id)).orderId!
       const laOtra = (await llegada((await cita()).id)).orderId!
       await mergeOrders(venueId!, suya, laOtra, staffId!)
-      await seNiega(r.id, suya)
+      await expect(deshacer(r.id)).rejects.toMatchObject({ code: 'CHECK_IN_UNDO_ORDER_HAS_ITEMS', details: { orderId: suya } })
 
       const suCorte = await prisma.orderItem.findFirstOrThrow({ where: { orderId: suya, externalId: { startsWith: `reserva:${r.id}:` } } })
       const { created } = await splitOrderItems(venueId!, suya, [suCorte.id], staffId!)
       await cancelar(created.id)
       // Queda un corte, igual que en la reserva; pero es el de la otra persona.
-      await seNiega(r.id, suya)
+      await seNiega(r.id, created.id)
       expect(await cuentaDe(suya)).toMatchObject({ status: expect.not.stringMatching('CANCELLED') })
-      await cobrarEnEfectivo(suya, 200)
-      await seNiega(r.id, suya)
     })
 
-    it('🔴 lo demás ya se cerró en $0 por cortesía: también se niega mientras lo separado siga por cobrar', async () => {
+    it('🔴 lo demás ya se cerró en $0 por cortesía: también se niega', async () => {
       const { r, orderId, aparte } = await conShampooAparte()
-      await compWholeOrder({ venueId: venueId!, orderId, reason: 'Cortesía', staffId: staffId! })
-      await cobrarEnEfectivo(orderId, 0)
-      expect((await cuentaDe(orderId)).paymentStatus).toBe('PAID')
+      await regalar(orderId)
       await seNiega(r.id, aparte.id)
-
-      await cancelar(aparte.id)
-      expect(await deshacer(r.id)).toMatchObject({ outcome: 'UNDONE', cancelledOrder: null })
-      await laSiguienteTraeTodo(r.id)
-    })
-
-    it('lo separado se regaló y se cerró en $0: ahí ya no hay dinero ni deuda, así que no frena', async () => {
-      const { r, orderId, aparte } = await conShampooAparte()
-      await compWholeOrder({ venueId: venueId!, orderId: aparte.id, reason: 'Cortesía', staffId: staffId! })
-      await cobrarEnEfectivo(aparte.id, 0)
-      await cancelar(orderId)
-      expect((await deshacer(r.id)).outcome).toBe('UNDONE')
-      await laSiguienteTraeTodo(r.id)
     })
 
     it('🔴 cancelaron la separada y le volvieron a poner el mismo servicio: las piezas cuadran, pero ésa es otra venta', async () => {
       const { r, orderId, aparte } = await conShampooAparte()
       await cancelar(aparte.id)
       await agregar(orderId, shampooId)
-
-      await expect(deshacer(r.id)).rejects.toMatchObject({ statusCode: 409, code: 'CHECK_IN_UNDO_ORDER_HAS_ITEMS', details: { orderId } })
+      await seNiega(r.id, aparte.id)
       expect((await cuentaDe(orderId)).status).not.toBe('CANCELLED')
     })
-
-    it.each([
-      ['antes de que vuelva a llegar', false],
-      ['cuando ya volvió a llegar', true],
-    ])(
-      '🔴 cancelaron las dos y el efectivo sin red de lo separado entra %s: queda un caso por revisar (Codex r6 #1)',
-      async (_, yaVolvio) => {
-        const { r, orderId, aparte } = await conShampooAparte()
-        await cancelar(aparte.id)
-        await cancelar(orderId)
-        await deshacer(r.id)
-        if (yaVolvio) await laSiguienteTraeTodo(r.id)
-
-        await cobrarEnEfectivo(aparte.id, 150, { isOfflineReplay: true })
-        if (!yaVolvio) await laSiguienteTraeTodo(r.id)
-
-        // El dinero exacto no deja sobrepago ni diferencia: sin el caso, nadie sabría que el shampoo ya se pagó.
-        expect((await cuentaDe(aparte.id)).paymentStatus).toBe('PAID')
-        const caso = await prisma.moneyAnomaly.findFirstOrThrow({ where: { venueId, reservationId: r.id } })
-        expect({ categoria: caso.category, monto: Number(caso.amount) }).toEqual({
-          categoria: 'MONEY_ON_APPOINTMENT_WITH_ANOTHER_ORDER',
-          monto: 150,
-        })
-      },
-    )
 
     it('regresión: se canceló sólo lo separado y la llegada sigue: ese efectivo es de siempre, sin caso', async () => {
       const { r, aparte } = await conShampooAparte()
@@ -673,7 +658,7 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
       const deOtraPersona = { venueId: venueId!, reservationId: r.id, staffId: 'otra-persona' }
       expect(await deshacerCancelaCuentaAjena(deOtraPersona)).toBe(false)
       await cancelar(aparte.id)
-      expect(await deshacerCancelaCuentaAjena(deOtraPersona)).toBe(true)
+      expect(await deshacerCancelaCuentaAjena(deOtraPersona)).toBe(false)
     })
   })
 
@@ -1182,8 +1167,8 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
       const suya = (await llegada(r.id)).orderId!
       await mergeOrders(venueId!, suya, (await llegada((await cita()).id)).orderId!, staffId!)
       const suCorte = await prisma.orderItem.findFirstOrThrow({ where: { orderId: suya, externalId: { startsWith: `reserva:${r.id}:` } } })
-      const { created } = await splitOrderItems(venueId!, suya, [suCorte.id], staffId!)
-      for (const id of [created.id, suya]) await cancelOrder(venueId!, id, 'No se hizo', staffId!)
+      await removeOrderItem(venueId!, suya, suCorte.id, (await cuentaDe(suya)).version)
+      await cancelOrder(venueId!, suya, 'No se hizo', staffId!)
       await deshacer(r.id)
 
       await cobrarEnEfectivo(suya, 200, { isOfflineReplay: true })
@@ -1282,14 +1267,15 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
       expect(await tocar(r.id, `e-${r.id}`)).toMatchObject({ status: 200, body: { outcome: 'applied', orderId: nueva.body.orderId } })
     })
 
-    it('🔴 otra tablet la encontró ya marcada y perdió su respuesta: ya deshecha, repetirlo no marca otra (Codex r6 #4)', async () => {
+    it('otra tablet la encontró ya marcada y perdió su respuesta: ese toque no había marcado nada, así que ya deshecha la marca, una sola vez (Codex r7 #2 y #3)', async () => {
       const r = await cita()
       await tocar(r.id, `f-${r.id}`)
-      for (const otra of ['g', 'g', 'h']) expect((await tocar(r.id, `${otra}-${r.id}`)).body).toMatchObject({ outcome: 'already' })
+      expect((await tocar(r.id, `g-${r.id}`)).body).toMatchObject({ outcome: 'already' })
       await deshacer(r.id)
 
-      for (const toque of ['f', 'g', 'h']) expect(await tocar(r.id, `${toque}-${r.id}`)).toMatchObject({ status: 409, body: yaSeDeshizo })
-      expect(await vivas(r.id)).toHaveLength(0)
+      expect(await tocar(r.id, `f-${r.id}`)).toMatchObject({ status: 409, body: yaSeDeshizo })
+      for (const vez of ['primera', 'repetida']) expect([vez, (await tocar(r.id, `g-${r.id}`)).body.outcome]).toEqual([vez, 'applied'])
+      expect(await vivas(r.id)).toHaveLength(1)
     })
 
     it('🔴 la cola de un kiosco viejo repite el mismo toque: no la marca otra vez; un toque nuevo sí (Codex r6 #5)', async () => {

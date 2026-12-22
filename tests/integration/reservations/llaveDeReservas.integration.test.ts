@@ -174,8 +174,10 @@ describe('D6 · B — «Llegó» con llave', () => {
       llamar('post', `/${r.id}/check-in`, undefined, llave),
       llamar('post', `/${r.id}/check-in`, undefined, llave),
     ])
-    for (const x of [a, b]) expect([200, 409]).toContain(x.status)
-    for (const x of [a, b].filter(x => x.status === 200)) expect(x.body.outcome).toBe('applied')
+    expect([a.status, b.status]).toEqual([200, 200])
+    expect([a.body.outcome, b.body.outcome]).toEqual(['applied', 'applied'])
+    expect(a.body.orderId).toBeTruthy()
+    expect(b.body.orderId).toBe(a.body.orderId)
     expect(await llegadas(r.id)).toBe(1)
     expect(await cuentas(r.id)).toBe(1)
   })

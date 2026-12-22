@@ -30,7 +30,7 @@ import {
   cuentaVivaDeLaLlegada,
   textoDeCuentaUnida,
 } from '@/services/reservation/createOrderFromReservation'
-import { traeLoDeOtraReserva, traeSoloLoReservado } from '@/services/reservation/loYaPagadoDeLaReserva'
+import { traeSoloLoReservado } from '@/services/reservation/loYaPagadoDeLaReserva'
 import type { publishCancelledOrder } from '@/services/mobile/order.mobile.service'
 import { ensureReservationPrepaymentTender } from '@/services/reservation/reservationPrepaymentTender'
 import { type TxConReintento, withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
@@ -121,8 +121,6 @@ type StatusLogEntry = {
   method?: string
   /** El toque que la hizo. */
   opId?: string
-  /** Otros toques que encontraron esa llegada ya marcada (los últimos 20). */
-  yaEstaba?: string[]
 }
 
 export function actorLabel(actor: CheckInActor): string {
@@ -257,7 +255,7 @@ export interface CheckInResult<R = any> {
  * estado, el statusLog y el ActivityLog son todo-o-nada. Nunca crea orden.
  *
  *   PENDING | CONFIRMED → CHECKED_IN
- *   CHECKED_IN          → mismo resultado; sólo anota la llave del toque, si trae (idempotente)
+ *   CHECKED_IN          → mismo resultado, sin escribir (idempotente)
  *   NO_SHOW | CANCELLED | COMPLETED → 409 RESERVATION_NOT_CHECKINABLE
  *   KIOSK fuera de ventana → 422 CHECK_IN_OUTSIDE_WINDOW (antes de escribir)
  */
@@ -277,19 +275,19 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
   const current = await tx.reservation.findFirst({ where: { id: cmd.reservationId, venueId: cmd.venueId } })
   if (!current) throw new NotFoundError('Reservacion no encontrada')
 
-  // El mismo toque otra vez (respuesta perdida, cola de un kiosco): lo dice la reserva, bajo su candado. Si esa llegada sigue, «ya estaba»;
-  // si se deshizo, no se marca otra que nadie tocó. Al kiosco, siempre «ya estaba»: su cola no tiene a quién preguntarle.
+  // El mismo toque otra vez (respuesta perdida, cola de un kiosco): lo dice la reserva, bajo su candado. Si la llegada que marcó sigue, «ya
+  // estaba»; si se deshizo, no se marca otra que nadie tocó. Al kiosco, siempre «ya estaba»: su cola no tiene a quién preguntarle. El que
+  // la encontró ya marcada no marcó nada y no se recuerda: repetido después de deshacerla, cuenta por primera vez (Codex r7 #2 y #3).
   const entries = Array.isArray(current.statusLog) ? (current.statusLog as StatusLogEntry[]) : []
   const mismoToque = entries.find(e =>
     cmd.opId
-      ? e?.opId === cmd.opId || e?.yaEstaba?.includes(cmd.opId)
+      ? e?.opId === cmd.opId
       : cmd.source === 'KIOSK' && e?.source === 'KIOSK' && e.status === 'CHECKED_IN' && e.at === cmd.now.toISOString(),
   )
   if (mismoToque) {
     const sigue =
       (current.status === 'CHECKED_IN' || current.status === 'COMPLETED') && current.checkedInAt?.toISOString() === mismoToque.at
-    if (sigue || cmd.source === 'KIOSK')
-      return { ...(await finish(tx, cmd, 'ALREADY_CHECKED_IN')), repetida: !!cmd.opId && mismoToque.opId === cmd.opId }
+    if (sigue || cmd.source === 'KIOSK') return { ...(await finish(tx, cmd, 'ALREADY_CHECKED_IN')), repetida: sigue && !!cmd.opId }
     if ((CHECKINABLE as string[]).includes(current.status))
       throw new ConflictError('Esa llegada ya se deshizo. Si ya llegó, márcala otra vez.', CHECK_IN_ALREADY_UNDONE)
   }
@@ -300,19 +298,7 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
   if (decision === 'NOT_CHECKINABLE') {
     throw new ConflictError(`No se puede marcar la llegada: ${laCitaEsta(current.status)}.`, RESERVATION_NOT_CHECKINABLE)
   }
-  if (decision === 'ALREADY') {
-    const { opId } = cmd
-    if (opId) {
-      const laVigente = (e: StatusLogEntry) => e?.status === 'CHECKED_IN' && e.at === current.checkedInAt?.toISOString()
-      const statusLog = entries.map(e => (laVigente(e) ? { ...e, yaEstaba: [...(e.yaEstaba ?? []), opId].slice(-20) } : e))
-      await tx.reservation.update({
-        where: { id: cmd.reservationId, venueId: cmd.venueId },
-        data: { statusLog: statusLog as unknown as Prisma.InputJsonValue },
-        select: { id: true },
-      })
-    }
-    return finish(tx, cmd, 'ALREADY_CHECKED_IN')
-  }
+  if (decision === 'ALREADY') return finish(tx, cmd, 'ALREADY_CHECKED_IN')
 
   if (cmd.source === 'KIOSK') {
     const settings = await getReservationSettings(cmd.venueId, tx)
@@ -674,14 +660,14 @@ export async function undoCheckIn(
       },
     )
   }
-  // Lo separado se cobraría dos veces (ahí y en la llegada siguiente) y lo juntado puede ser de otra persona. El aviso dice dónde quedó y
-  // nada más: devolver o cancelar esa cuenta entera puede tocar lo ajeno (Codex código r5 #1-#3).
-  const mezclada = await cuentaSeparadaOJunta(tx, cmd)
-  if (mezclada)
+  // Lo separado se cobraría dos veces: ahí y en la llegada siguiente. El aviso dice dónde quedó y nada más: devolver o cancelar esa cuenta
+  // entera puede tocar lo de otra persona (Codex código r5 #1-#3).
+  const aparte = await loSuyoEnOtraCuenta(tx, cmd)
+  if (aparte)
     throw new ConflictError(
-      `Su cuenta se separó o se juntó con otra (${mezclada.orderNumber}): mientras siga así, la llegada no se puede deshacer.`,
+      `Su cuenta se separó o se juntó con otra (${aparte.orderNumber}): mientras siga así, la llegada no se puede deshacer.`,
       CHECK_IN_UNDO_NOT_APPLICABLE,
-      { orderId: mezclada.id, orderNumber: mezclada.orderNumber },
+      { orderId: aparte.id, orderNumber: aparte.orderNumber },
     )
   // 🔴 Dinero primero: si la llegada ya se cobró, esto no se deshace. hz:fa9494ad:D14: el anticipo «Pagado en línea» no es un cobro de la
   // llegada (se anula abajo, sin mover dinero), y un cobro real ya devuelto completo tampoco frena.
@@ -764,26 +750,25 @@ export async function undoCheckIn(
   // Una venta cerrada no se cancela (movería reportes ya leídos): queda como historia y la siguiente llegada abre la suya. Ligada, la
   // clienta pasaría sin pagar (Codex código r1 #6).
   if (cerrada)
-    await tx.order.update({ where: { id: cuenta.id, venueId: cmd.venueId }, data: { reservationId: null }, select: { id: true } })
+    await tx.order.update({
+      where: { id: cuenta.id, venueId: cmd.venueId },
+      data: { reservationId: null, tags: { push: ETIQUETA_LLEGADA_DESHECHA } },
+      select: { id: true },
+    })
   const cuentaCancelada =
     conReintento && cuenta && !cerrada ? await cancelarCuentaDeLaLlegadaEnTx(conReintento, cmd, cuenta, anticipo) : null
   // Todo lo ya cancelado es de la llegada que se deshace, también lo que alguien canceló a mano antes (Codex r1 #6): no frena la cuenta de
-  // la siguiente (`whereCuentaNoAnuladaPorElDeshacer`). Y lo que se le separó: si a eso le entra dinero después, abre un caso (r6 #1).
-  if (conReintento) {
-    for (const deLaLlegada of [
-      { reservationId: cmd.reservationId },
-      { reservationId: null, ...whereTraeLoReservado(cmd.reservationId) },
-    ] satisfies Prisma.OrderWhereInput[])
-      await tx.order.updateMany({
-        where: {
-          ...deLaLlegada,
-          venueId: cmd.venueId,
-          status: { in: ALIVE_ORDER_EXCLUDED_STATUSES },
-          NOT: { tags: { has: ETIQUETA_LLEGADA_DESHECHA } },
-        },
-        data: { tags: { push: ETIQUETA_LLEGADA_DESHECHA } },
-      })
-  }
+  // la siguiente.
+  if (conReintento)
+    await tx.order.updateMany({
+      where: {
+        reservationId: cmd.reservationId,
+        venueId: cmd.venueId,
+        status: { in: ALIVE_ORDER_EXCLUDED_STATUSES },
+        ...whereCuentaNoAnuladaPorElDeshacer,
+      },
+      data: { tags: { push: ETIQUETA_LLEGADA_DESHECHA } },
+    })
 
   const organizationId = await venueOrganizationId(tx, cmd.venueId)
   await tx.activityLog.create({
@@ -849,31 +834,23 @@ function cobrosConDinero(payments: CobroDeLaCuenta[]): CobroDeLaCuenta[] {
 }
 
 /**
- * hz:nube0000:na59c6c6 · Si la cuenta de la llegada se separó o se juntó con otra, dónde quedó: hay algo suyo en otra cuenta, o en la suya
- * algo de otra reserva. Una cancelada, o cerrada sin dinero adentro (en $0, o devuelta completa), ya no cuenta.
+ * hz:nube0000:na59c6c6 · En qué otra cuenta quedó algo de lo que nació con esta llegada (se separó, o se juntó después con otra). Cuenta
+ * quede como quede: a una cancelada todavía le puede entrar el efectivo que una caja sin internet no ha subido, y la llegada siguiente
+ * volvería a cobrar lo mismo (Codex r6 #1, r7 #5 y #6). Las que soltó o canceló un deshacer anterior son historia.
  */
-async function cuentaSeparadaOJunta(
-  db: Pick<Prisma.TransactionClient, 'order' | 'reservation'>,
+const loSuyoEnOtraCuenta = (
+  db: Pick<Prisma.TransactionClient, 'order'>,
   { venueId, reservationId }: Pick<UndoCheckInCommand, 'reservationId' | 'venueId'>,
-): Promise<{ id: string; orderNumber: string } | null> {
-  const viva = { venueId, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } }
-  const select = { id: true, orderNumber: true, paymentStatus: true, payments: COBROS_DE_LA_CUENTA } satisfies Prisma.OrderSelect
-  const cuenta = (o: { paymentStatus: string | null; payments: CobroDeLaCuenta[] }) =>
-    !esVentaCerrada(o.paymentStatus) || cobrosConDinero(o.payments).length > 0
-  // Dos consultas: en una sola con OR, la base leería todas las cuentas del negocio. El tope sólo la cuida: son una o dos.
-  const otras = await db.order.findMany({
-    where: { ...viva, ...whereTraeLoReservado(reservationId), OR: [{ reservationId: null }, { reservationId: { not: reservationId } }] },
-    select,
-    take: 100,
+) =>
+  db.order.findFirst({
+    where: {
+      venueId,
+      ...whereTraeLoReservado(reservationId),
+      OR: [{ reservationId: null }, { reservationId: { not: reservationId } }],
+      ...whereCuentaNoAnuladaPorElDeshacer,
+    },
+    select: { id: true, orderNumber: true },
   })
-  const otra = otras.find(cuenta)
-  if (otra) return otra
-  const suya = await db.order.findFirst({
-    where: { ...viva, ...whereCuentaDeLaLlegada(reservationId) },
-    select: { ...select, items: { where: { removedAt: null }, select: { externalId: true } } },
-  })
-  return suya && cuenta(suya) && (await traeLoDeOtraReserva(db, { venueId, reservationId }, suya.items)) ? suya : null
-}
 
 /**
  * hz:fa9494ad:D14 · Los cobros de la cuenta que abrió la llegada, en lo que frena y el anticipo que se anula: un cobro real con dinero
@@ -1131,7 +1108,7 @@ export async function deshacerCancelaCuentaAjena(
     select: { id: true },
   })
   // Lo que de todas formas se va a negar no pide antes el PIN de un gerente.
-  if (!ajena || (await cuentaSeparadaOJunta(db, a))) return false
+  if (!ajena || (await loSuyoEnOtraCuenta(db, a))) return false
   const { cobroVivo, anticipos } = await cobrosDeLaLlegada(db, a)
   return !cobroVivo && anticipos.length === 0
 }

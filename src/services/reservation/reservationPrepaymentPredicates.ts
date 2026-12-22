@@ -38,7 +38,7 @@ export function reservaTraeAnticipoPorAplicar(reserva: {
  *  detector de anticipos sin aplicar de la bandeja de casos: si cambia aquí, cambia en los dos. */
 export const PREFIJO_DEL_DESHACER_DEL_ANTICIPO = 'resdep-undo:'
 
-/** hz:nube0000:na59c6c6: la que «Deshacer llegada» le pone (en `Order.tags`) a lo ya cancelado de esa llegada: lo que canceló y lo de antes. */
+/** hz:nube0000:na59c6c6: la que «Deshacer llegada» le pone (en `Order.tags`) a las cuentas de esa llegada: la que cancela o suelta y las ya canceladas. */
 export const ETIQUETA_LLEGADA_DESHECHA = 'llegada-deshecha'
 
 /**
