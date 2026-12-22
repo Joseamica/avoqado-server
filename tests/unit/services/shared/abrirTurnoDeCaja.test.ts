@@ -428,7 +428,7 @@ describe('abrirTurnoDeCaja — dos aperturas simultáneas: una gana, la otra rec
   it('toma el lock DB del venue antes de observar o crear el Shift', async () => {
     await abrirTurnoDeCaja(params())
 
-    expect(m.$queryRaw).toHaveBeenCalledTimes(1)
+    // La primera es el candado; después se leen los POS en «Ninguna» (hz:fb02e3e1:D2).
     expect(m.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(m.shift.findFirst.mock.invocationCallOrder[0])
     expect(m.$queryRaw.mock.calls[0][0].values).toEqual(expect.arrayContaining([expect.stringContaining(VENUE)]))
   })
