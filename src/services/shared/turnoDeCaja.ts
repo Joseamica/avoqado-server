@@ -587,40 +587,32 @@ async function nombreDeQuienCierra(
 
 /**
  * Varias cajas (hz:de3ca3e4:D1, I1 de la revisión de la Task 10): la ficha «Ninguna» se decide al dar de alta el aparato, cuando la
- * sucursal quizá aún no abre caja. En cuanto la sucursal abre la principal, usa caja, y la regla es por SUCURSAL (D-M18): TODOS sus
- * POS que nacieron en «Ninguna» pasan a la principal, no sólo el que la abrió (hz:fb02e3e1:D2: con la caja abierta desde uno, el
- * efectivo de los demás quedaba «Sin caja» y al corte le sobraba). Va en la transacción de la apertura: si falla, no cambia nada.
- * La «Ninguna» que ELIGIÓ el DUEÑO no se toca: es la del último `TERMINAL_CASH_REGISTER_CHANGED` con `motivo: 'ELEGIDA'` (I1 de la
- * revisión de la Task 11). Las filas se bloquean ANTES de leer ese registro: una elección simultánea se ve o espera. Un reintento o
- * una apertura ligada ya no encuentra fichas en «Ninguna» y no escribe nada. La caché de cajas abiertas se olvida tras el commit.
+ * sucursal quizá aún no abre caja. Al CREARSE la gaveta de la principal, la sucursal ya usa caja y la regla es por SUCURSAL (D-M18):
+ * TODOS sus POS que nacieron en «Ninguna» pasan a la principal, no sólo el que la abrió (hz:fb02e3e1:D2: el efectivo de los demás
+ * quedaba «Sin caja» y al corte le sobraba). Un reintento o una apertura ligada no crean gaveta y no mueven nada (Codex r2 #2).
+ * La «Ninguna» que ELIGIÓ el DUEÑO no se toca: la del último `TERMINAL_CASH_REGISTER_CHANGED` con `motivo: 'ELEGIDA'` (I1 de la
+ * revisión de la Task 11). Una sola sentencia; `NO KEY` deja pasar la llave foránea de los mensajes a los aparatos, que si no se
+ * cruzaba con este candado (Codex r2 #5). La caché de cajas abiertas se olvida tras el commit.
  */
 async function fichasALaPrincipalAlAbrir(tx: Prisma.TransactionClient, venueId: string, staffId: string): Promise<void> {
-  const fichas = await tx.$queryRaw<Array<{ id: string; name: string }>>(
-    Prisma.sql`SELECT id, name FROM "Terminal"
-                WHERE "venueId" = ${venueId} AND "sinCaja" AND "cashRegisterId" IS NULL
-                  AND type::text IN (${Prisma.join([...TIPOS_POS])})
-                ORDER BY id FOR UPDATE`,
+  const pasaron = await tx.$queryRaw<Array<{ id: string; name: string }>>(
+    Prisma.sql`WITH fichas AS (
+                 SELECT t.id FROM "Terminal" t
+                  WHERE t."venueId" = ${venueId} AND t."sinCaja" AND t."cashRegisterId" IS NULL
+                    AND t.type::text IN (${Prisma.join([...TIPOS_POS])})
+                    AND 'ELEGIDA' IS DISTINCT FROM (
+                          SELECT a.data->>'motivo' FROM "ActivityLog" a
+                           WHERE a."venueId" = t."venueId" AND a.entity = 'Terminal' AND a."entityId" = t.id
+                             AND a.action = 'TERMINAL_CASH_REGISTER_CHANGED'
+                           ORDER BY a."createdAt" DESC, a.id DESC LIMIT 1)
+                  ORDER BY t.id FOR NO KEY UPDATE)
+               UPDATE "Terminal" t SET "sinCaja" = false, "updatedAt" = (NOW() AT TIME ZONE 'UTC')
+                 FROM fichas WHERE t.id = fichas.id
+               RETURNING t.id, t.name`,
   )
-  if (!fichas?.length) return
-  const ultimos = await tx.activityLog.findMany({
-    where: { venueId, entity: 'Terminal', entityId: { in: fichas.map(f => f.id) }, action: 'TERMINAL_CASH_REGISTER_CHANGED' },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    distinct: ['entityId'],
-    select: { entityId: true, data: true },
-  })
-  const elegidas = new Set(
-    ultimos
-      .filter(u => {
-        const dato = u.data as { motivo?: unknown; despues?: { sinCaja?: unknown } } | null
-        return dato?.motivo === 'ELEGIDA' && dato.despues?.sinCaja === true
-      })
-      .map(u => u.entityId),
-  )
-  const pasan = fichas.filter(f => !elegidas.has(f.id))
-  if (pasan.length === 0) return
-  await tx.terminal.updateMany({ where: { id: { in: pasan.map(f => f.id) }, venueId }, data: { cashRegisterId: null, sinCaja: false } })
+  if (!pasaron?.length) return
   await tx.activityLog.createMany({
-    data: pasan.map(f => ({
+    data: pasaron.map(f => ({
       staffId,
       venueId,
       action: 'TERMINAL_CASH_REGISTER_CHANGED',
@@ -743,8 +735,6 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
     // Orden global: advisory del venue → fila Shift → gaveta. Quien cierra o recupera un Shift
     // usa la misma autoridad; nadie puede observar ausencia y crear mientras otro queda CLOSING.
     await lockShiftLifecycleForVenue(tx, venueId)
-    // La sucursal ya usa caja, la abra quien la abra (POS, TPV o panel): sus POS que nacieron en «Ninguna» pasan a la principal.
-    if (caja.tipo === 'PRINCIPAL') await fichasALaPrincipalAlAbrir(tx, venueId, staffId)
 
     if (tpvOperation) {
       const previous = await tx.tpvShiftOperation.findFirst({ where: { id: tpvOperation.operationId, venueId } })
@@ -1180,6 +1170,8 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
       // Task 7 (regla 2): lo cobrado en ESTA caja antes de abrir, el mismo día de negocio, se suma a esta apertura con su nota. En la
       // MISMA transacción: si la apertura no se guarda, tampoco lo adoptado; el reintento no duplica (llave del movimiento).
       await adoptarLoDeAntesDeAbrir(tx, { id: nueva.id, venueId, cashRegisterId: cajaKey(caja), openedAt: momentoDeApertura })
+      // La sucursal ya usa caja, la abra quien la abra (POS o TPV): sus POS que nacieron en «Ninguna» pasan a la principal.
+      if (caja.tipo === 'PRINCIPAL') await fichasALaPrincipalAlAbrir(tx, venueId, staffId)
     }
 
     // ── La liga ───────────────────────────────────────────────────────────────────────────
@@ -1345,7 +1337,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
     } as ResultadoConOutbox
   }
   // hz:de3ca3e4:D1 (salida A, S1): el número de las cajas sube al FINAL de la transacción y en TODA salida: la apertura, el relevo
-  // que cierra la de ayer, la ficha a la principal (que escribe antes de la salida del reintento) y el reintento mismo (subir sin
+  // que cierra la de ayer, las fichas a la principal y el reintento mismo (subir sin
   // cambio no daña: la foto sale igual, con un número mayor).
   const resultadoConOutbox = await prisma.$transaction(async tx => {
     const resultado = await abrirEnTx(tx)

@@ -45,6 +45,7 @@ const MIGRACIONES = path.join(__dirname, '../../../prisma/migrations')
 const carpeta = fs.readdirSync(MIGRACIONES).find(n => n.endsWith('_varias_cajas_arranque'))
 if (!carpeta) throw new Error('Falta la migración …_varias_cajas_arranque')
 const SQL_DE_LA_MIGRACION = fs.readFileSync(path.join(MIGRACIONES, carpeta, 'migration.sql'), 'utf8')
+const SQL_DE_ENCENDER = fs.readFileSync(path.join(MIGRACIONES, '20261222190000_varias_cajas_encender/migration.sql'), 'utf8')
 
 type Sesion = { abiertaHaceMs: number; cerradaHaceMs?: number }
 
@@ -220,6 +221,35 @@ describe('varias cajas · arranque: la migración de datos', () => {
     )
     // No mueve `updatedAt`: para las apps nada cambió de forma (huellas, sincronización).
     expect(primera.map(r => [r.id, r.updatedAt.getTime()]).sort()).toEqual(antes.map(r => [r.id, r.updatedAt.getTime()]).sort())
+  })
+})
+
+describe('varias cajas · encender: la migración que regresa a la principal (hz:fb02e3e1:D2)', () => {
+  it('con caja abierta o usada en 30 días, el POS que nació en «Ninguna» pasa; el que eligió el DUEÑO, no; sin caja, se queda; idempotente', async () => {
+    const abierta = await sucursal([{ abiertaHaceMs: 40 * DIA }])
+    const reciente = await sucursal([{ abiertaHaceMs: 2 * DIA, cerradaHaceMs: DIA }])
+    const sinCaja = await sucursal([{ abiertaHaceMs: 60 * DIA, cerradaHaceMs: 59 * DIA }])
+    const enNinguna = async (s: Awaited<ReturnType<typeof sucursal>>) => (await s.aparato('POS_ANDROID', { sinCaja: true })).id
+    const [a, b, c, elegida] = [await enNinguna(abierta), await enNinguna(reciente), await enNinguna(sinCaja), await enNinguna(abierta)]
+    await prisma.activityLog.create({
+      data: {
+        staffId: abierta.staffId,
+        venueId: abierta.venueId,
+        action: 'TERMINAL_CASH_REGISTER_CHANGED',
+        entity: 'Terminal',
+        entityId: elegida,
+        data: { motivo: 'ELEGIDA', antes: { cashRegisterId: null, sinCaja: false }, despues: { cashRegisterId: null, sinCaja: true } },
+      },
+    })
+
+    const { filas, segunda } = await enHoraDeMexicoYDeshacer(async tx => {
+      await tx.$executeRawUnsafe(SQL_DE_ENCENDER)
+      const filas = await tx.terminal.findMany({ where: { id: { in: [a, b, c, elegida] } }, select: { id: true, sinCaja: true }, take: 4 })
+      return { filas, segunda: await tx.$executeRawUnsafe(SQL_DE_ENCENDER) }
+    })
+
+    expect(Object.fromEntries(filas.map(f => [f.id, f.sinCaja]))).toEqual({ [a]: false, [b]: false, [c]: true, [elegida]: true })
+    expect(segunda).toBe(0)
   })
 })
 
@@ -446,7 +476,39 @@ describe('varias cajas · arranque: abrir caja con una app vieja pasa la ficha �
     expect(await logsDe(abre.id)).toHaveLength(0)
   })
 
-  it('abrir sin aparato POS conocido (la terminal, el panel) también pasa a los POS que nacieron en «Ninguna»', async () => {
+  it('el reintento de una apertura cuya caja ya se cerró no mueve fichas nuevas (Codex r2 #2)', async () => {
+    const s = await conEquipo(await sucursal([]))
+    const [uAbre, llave] = [`uid-${randomUUID().slice(0, 8)}`, randomUUID()]
+    await s.aparato('POS_ANDROID', { deviceUid: uAbre })
+    await abrirDesde(s.venueId, s.staffId, uAbre, llave)
+    await prisma.cashDrawerSession.updateMany({ where: { venueId: s.venueId }, data: { status: 'CLOSED', closedAt: new Date() } })
+    const pendiente = await s.aparato('POS_ANDROID', { sinCaja: true, deviceUid: `uid-${randomUUID().slice(0, 8)}` })
+
+    await abrirDesde(s.venueId, s.staffId, uAbre, llave)
+
+    expect(await prisma.cashDrawerSession.count({ where: { venueId: s.venueId } })).toBe(1)
+    expect(await fichaDe(pendiente.id)).toEqual({ cashRegisterId: null, sinCaja: true })
+    expect(await logsDe(pendiente.id)).toHaveLength(0)
+  })
+
+  it('el DUEÑO que CONFIRMA «Ninguna» en un aparato que nació así también la eligió: abrir la caja no lo mueve (Codex r2 #3)', async () => {
+    const s = await conEquipo(await sucursal([]))
+    const uAbre = `uid-${randomUUID().slice(0, 8)}`
+    await s.aparato('POS_ANDROID', { deviceUid: uAbre })
+    const pos = await s.aparato('POS_ANDROID', { sinCaja: true, deviceUid: `uid-${randomUUID().slice(0, 8)}` })
+    const r = await setCajaDelAparato({
+      venueId: s.venueId,
+      terminalId: pos.id,
+      destino: 'NINGUNA',
+      actor: { staffId: s.staffId, source: 'DASHBOARD' },
+    })
+    expect(r.cambio).toBe(false)
+
+    await abrirDesde(s.venueId, s.staffId, uAbre, randomUUID())
+    expect(await fichaDe(pos.id)).toEqual({ cashRegisterId: null, sinCaja: true })
+  })
+
+  it('abrir sin aparato POS conocido (como la terminal) también pasa a los POS que nacieron en «Ninguna»', async () => {
     const s = await conEquipo(await sucursal([]))
     const pos = await s.aparato('POS_ANDROID', { sinCaja: true, deviceUid: `uid-${randomUUID().slice(0, 8)}` })
     await openSession({
