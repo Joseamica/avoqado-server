@@ -300,7 +300,7 @@ export async function sincronizarRepartos(
 export function rechazarSiRestaronIvaConLaReglaAnterior(heredadas: Array<{ id: string; name?: string | null }>): void {
   if (heredadas.length > 0) {
     throw new BadRequestError(
-      'Esta cuenta tiene un descuento que restó IVA con la regla anterior. Quita primero ese descuento (su IVA regresa a la cuenta) y vuelve a quitar el producto.',
+      'Esta cuenta tiene un descuento que restó IVA con la regla anterior. Quita primero ese descuento (su IVA regresa a la cuenta) y vuelve a intentarlo.',
       'DESCUENTO_CON_IVA_ANTERIOR',
       { descuentos: heredadas.map(f => ({ id: f.id, name: f.name })) },
     )

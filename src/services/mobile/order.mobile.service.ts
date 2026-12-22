@@ -5994,7 +5994,9 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
   // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
   // Un cargo que ya se partió guarda sus centavos por producto: dividir por puesto lo volvería a calcular sobre cada cuenta.
   if (source.serviceCharges.some(sc => sc.aplicacionId != null)) {
-    throw new BadRequestError('Esta cuenta ya se separó con su cargo por servicio: para dividirla usa «Separar cuenta».')
+    throw new BadRequestError(
+      'Esta cuenta ya se separó con su cobro por servicio: no se puede dividir por puesto. Separa los productos en otra cuenta.',
+    )
   }
 
   // Agrupar por asiento; las líneas sin asiento no se mueven.

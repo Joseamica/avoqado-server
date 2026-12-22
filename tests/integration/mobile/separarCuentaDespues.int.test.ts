@@ -175,7 +175,7 @@ describe('Después de separar: los centavos de cada producto mandan y se guardan
     await prisma.orderItem.update({ where: { id: m.refresco }, data: { seat: 1 } })
     await prisma.orderItem.update({ where: { id: m.pozole }, data: { seat: 2 } })
     await expect(splitOrderBySeat(m.venueId, nueva, m.staffId)).rejects.toMatchObject({
-      message: 'Esta cuenta ya se separó con su cargo por servicio: para dividirla usa «Separar cuenta».',
+      message: 'Esta cuenta ya se separó con su cobro por servicio: no se puede dividir por puesto. Separa los productos en otra cuenta.',
     })
     expect(await cuentasDeLaMesa(m.venueId, m.tableId)).toHaveLength(2)
   })
