@@ -78,7 +78,7 @@
       ]
     },
     "android/clientes/canjear-credito": {
-      "sha256": "513564373beb83b2cebf320af4a7c640cd17a0c9d4da5fe5db167787abf43348",
+      "sha256": "743bcb5d1f46cb5c145d4273a12d04befcc1054d758725ca8aa29ba957e18ec5",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
@@ -519,7 +519,7 @@
       ]
     },
     "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo": {
-      "sha256": "f64685c23ab8b6623f3d969db3045f8f7d4dd62980272f02df078825e88e165a",
+      "sha256": "65ec60940630ffaa161682ae55523d609b1b347f52e690050e8b64ca7510e9f5",
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
@@ -540,13 +540,13 @@
       "gateKind": "FEATURE"
     },
     "android/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo": {
-      "sha256": "204512bba03c67747bca2406dcdf973dbbe3b9a4e50e3df3432e43fd9486df94",
+      "sha256": "3c8a48877f46e59eaee0737b97cc8317a5e5a65df9ef343f08b931ffde979a2f",
       "requiredPermissions": [
         "giftCards:sell"
       ]
     },
     "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo": {
-      "sha256": "ced5de5ce15d389d0a86bd344e74d26660184a41703937778a9efe5365019d76",
+      "sha256": "fe304bef3012a9ab8cd778a03a2f34e39f5e837c309c1d5780cef7d1b6b2d71f",
       "requiredPermissions": [
         "giftCards:read"
       ]
@@ -1787,7 +1787,7 @@
       ]
     },
     "windows/clientes/canjear-credito": {
-      "sha256": "cf9522b34762da6f60403eadd917deb5e74da83b591de57311b238f925bf279b",
+      "sha256": "a86023b1dcaf22bd4d2898972fbfd25db3845ed2dc940626e668fdb0af1d98f2",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
@@ -2226,7 +2226,7 @@
       ]
     },
     "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo": {
-      "sha256": "39e5920afbf439d54a9b7675ec89eb547761840c0832d23a53988c8d122e2a3e",
+      "sha256": "529d4cc8646e2597f5f53bb2b12628b2a58bc0ce879911dccfd9e3b8c2621fd2",
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
@@ -2247,13 +2247,13 @@
       "gateKind": "FEATURE"
     },
     "windows/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo": {
-      "sha256": "1e1b7cd319208df39cb9be550e1ecec003095734c20448c7769a5f586254c8a9",
+      "sha256": "ba0fce6ceed8c49a193c584cfd9cd94fb2a8a246cf42ce36b48753a6255dfc91",
       "requiredPermissions": [
         "giftCards:sell"
       ]
     },
     "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo": {
-      "sha256": "db96bf7bb50ce88615859af768a5e85e86c43e4ddddb95e18dbd55bc1d4fdeaf",
+      "sha256": "5a6208dce58c16dd27e8d4ff0120f4c64eb1bb8e5b0fadb070cb50bcec160adb",
       "requiredPermissions": [
         "giftCards:read"
       ]
