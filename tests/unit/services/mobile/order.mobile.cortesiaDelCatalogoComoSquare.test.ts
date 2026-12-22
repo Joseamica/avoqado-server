@@ -545,9 +545,20 @@ describe('regresión: % y fijo del catálogo no cambian', () => {
   })
 })
 
+// D23: la cobertura de otro toque mira de quién es cada renglón y cuánto se debe; éste se debe en ESTA cuenta.
+const seDebe = (id: string, total: number) => ({
+  id,
+  orderId: 'o1',
+  total: new Prisma.Decimal(total),
+  discountAmount: new Prisma.Decimal(0),
+  orderPromotionId: null,
+  isCortesia: false,
+})
+
 describe('D15 · la cortesía encolada regala sólo los renglones que la caja veía', () => {
   it('🔴 desde la cola con baseDeLaCola: «Cortesía en la cuenta» recibe esa lista (soloRenglones)', async () => {
     const { tx } = cuenta(catalogo())
+    tx.orderItem = { findMany: jest.fn().mockResolvedValue([seDebe('r-tacos', 120)]) }
     await applyOrderDiscountInTransaction(
       tx,
       'v1',
@@ -601,16 +612,13 @@ describe('D15 (Codex r1 #4) · la cortesía CON tope que llega de la cola no des
   it('🔴 el dueño le puso tope $150 mientras la caja no tenía red; la caja veía $120 y otra caja agregó más ⇒ descuenta $120', async () => {
     const { tx, create } = cuenta(catalogo({ maxDiscountAmount: new Prisma.Decimal(150) }))
     tx.orderItem = {
-      findMany: jest.fn().mockResolvedValue([
-        { id: 'r-cafe', total: new Prisma.Decimal(70) },
-        { id: 'r-pan', total: new Prisma.Decimal(50) },
-      ]),
+      findMany: jest.fn().mockResolvedValue([seDebe('r-cafe', 70), seDebe('r-pan', 50)]),
     }
     await desdeLaCola(tx, ['r-cafe', 'sync:i-7:0'])
     expect(Number(create.mock.calls[0][0].data.amount)).toBe(120)
     // Codex r2 #1: se reparte SÓLO sobre lo que veía la caja (si anulan lo visto, no pasa a la ronda nueva).
     expect(create.mock.calls[0][0].data.reparto).toMatchObject({ base: ['r-cafe', 'r-pan'], guardaLoQueCabe: true, tope: 120 })
-    expect(tx.orderItem.findMany.mock.calls[0][0].where).toEqual({
+    expect(tx.orderItem.findMany.mock.calls.at(-1)[0].where).toEqual({
       orderId: 'o1',
       isCortesia: false,
       creditPackId: null,
@@ -620,7 +628,7 @@ describe('D15 (Codex r1 #4) · la cortesía CON tope que llega de la cola no des
 
   it('🔴 Codex r3 #1: con otros descuentos ya puestos guarda lo que DIO ($60), no lo que veía ($120): nunca crece más que hoy', async () => {
     const { tx, create } = cuenta(catalogo({ maxDiscountAmount: new Prisma.Decimal(150) }), { discountAmount: 440 })
-    tx.orderItem = { findMany: jest.fn().mockResolvedValue([{ id: 'r-cafe', total: new Prisma.Decimal(120) }]) }
+    tx.orderItem = { findMany: jest.fn().mockResolvedValue([seDebe('r-cafe', 120)]) }
     await desdeLaCola(tx, ['r-cafe'])
     expect(Number(create.mock.calls[0][0].data.amount)).toBe(60)
     expect(create.mock.calls[0][0].data.reparto).toMatchObject({ base: ['r-cafe'], tope: 60 })
