@@ -87,7 +87,9 @@ describe('sin lote (lo que salió en negativo, D14), ya sin deuda', () => {
 
     await cancelar()
 
-    expect(prismaMock.rawMaterial.update.mock.calls.map(([c]) => c.data)).toEqual([{ currentStock: { increment: D(3) } }])
+    expect(prismaMock.rawMaterial.update.mock.calls.map((llamada: any[]) => llamada[0].data)).toEqual([
+      { currentStock: { increment: D(3) } },
+    ])
   })
 })
 
