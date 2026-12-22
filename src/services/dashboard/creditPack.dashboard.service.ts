@@ -17,6 +17,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { devueltoPorRenglon } from '@/services/creditPacks/paqueteEnElFolio'
 import type { DecisionDelPaquete } from '@/services/creditPacks/puertaDelPaquete'
+import { esImportada, NO_IMPORTADA } from '@/services/customers/importar/marcaDeImportada'
 import { omitirPorDemo } from '@/services/demo/candadoDemo'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
 import { preguntarSiEsOtro, unaSolaVez } from '@/services/credits/llaveDelMovimiento'
@@ -90,7 +91,7 @@ export async function getCreditPacks(venueId: string) {
               },
             },
           },
-          _count: { select: { purchases: true } },
+          _count: { select: { purchases: { where: NO_IMPORTADA } } },
         },
         orderBy: { displayOrder: 'asc' },
       }),
@@ -109,7 +110,7 @@ export async function getCreditPackById(venueId: string, id: string) {
           },
         },
       },
-      _count: { select: { purchases: true } },
+      _count: { select: { purchases: { where: NO_IMPORTADA } } },
     },
   })
 
@@ -531,7 +532,7 @@ export async function getCustomerPurchases(
 type OrigenDeLaCompra = { id: string; order: { id: string; orderNumber: string; onlineOrder: { id: string } | null } } | null
 
 async function conOrigenYDevolucion<
-  P extends { status: CreditPurchaseStatus; refundDecision: Prisma.JsonValue; orderItem: OrigenDeLaCompra },
+  P extends { status: CreditPurchaseStatus; deliveryKey: string | null; refundDecision: Prisma.JsonValue; orderItem: OrigenDeLaCompra },
 >(venueId: string, purchases: P[], conImportes: boolean) {
   const decisiones = new Map<string, DecisionDelPaquete>()
   for (const p of purchases)
@@ -560,6 +561,8 @@ async function conOrigenYDevolucion<
     const decision = orderItem ? decisiones.get(orderItem.id) : undefined
     return {
       ...resto,
+      // hz:c222f6db:D1: la trajeron de otro sistema; aquí no se vendió.
+      ...(esImportada(p) && { importada: true }),
       ...(orderItem?.order.onlineOrder && { origen: { folio: orderItem.order.orderNumber, orderId: orderItem.order.id } }),
       ...(orderItem &&
         decision && {

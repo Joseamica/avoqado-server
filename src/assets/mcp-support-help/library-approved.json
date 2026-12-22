@@ -713,6 +713,13 @@
         "customers:read"
       ]
     },
+    "dashboard/clientes/importar-clientes": {
+      "sha256": "1afcc087dd715bd120a785716e592cfd28bc41bcd0f54306ffbea1f2a37241d3",
+      "requiredPermissions": [
+        "customers:read",
+        "customers:create"
+      ]
+    },
     "dashboard/clientes/prender-y-configurar-tarjetas-de-regalo": {
       "sha256": "6139195e930d25283313d7370a80ce3bb8dcc0e35e29448ab4d8de5e98394699",
       "requiredPermissions": [
@@ -1088,7 +1095,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "3c0814e01c11ee0517833e33d237a5f6d0fb297f95a13962974cdfec7fb8b81e",
+      "sha256": "21c62014f7ee44f251e8647e7410d024090015d63cfbaa285dd8af1e098ec230",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
