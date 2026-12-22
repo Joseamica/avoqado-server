@@ -20,6 +20,8 @@ const schedules = new Map<string, any>()
 /** Los movimientos del saldo del cliente, del más nuevo al más viejo (como los da Stripe). */
 let mockMovimientos: object[] = []
 let mockSiguiente: string | undefined
+/** Las tarjetas que ella ya confirmó con su banco, por su SetupIntent. */
+const mockConfirmadas = new Map<string, any>()
 jest.mock('@/services/stripe.service', () => ({
   stripe: {
     subscriptions: {
@@ -68,7 +70,13 @@ jest.mock('@/services/stripe.service', () => ({
     disputes: { list: jest.fn(async () => ({ data: [], has_more: false })) },
     creditNotes: { list: jest.fn(async () => ({ has_more: false, data: [] })) },
     customers: { listBalanceTransactions: jest.fn(async () => ({ has_more: false, data: mockMovimientos })) },
+    setupIntents: { retrieve: jest.fn(async (id: string) => mockConfirmadas.get(id)) },
+    paymentMethods: {
+      retrieve: jest.fn(async (id: string) => ({ id, card: null })),
+      list: jest.fn(async () => ({ data: [...mockConfirmadas.values()].map(si => ({ id: si.payment_method, card: null })) })),
+    },
   },
+  createPlanSetupIntent: jest.fn(async () => 'seti_secret'),
   STRIPE_DENTRO_DEL_CANDADO: { timeout: 15000, maxNetworkRetries: 0 },
   stripeAfirmaQueNoExiste: (e: { code?: string } | null) => e?.code === 'resource_missing',
 }))
@@ -109,7 +117,7 @@ import emailService from '@/services/email.service'
 import { getPlanState } from '@/services/dashboard/planState.service'
 import { fechaCorta } from '@/services/depositos/depositos.service'
 import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
-import { quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
+import { aplicarTarjeta, prepararTarjeta, quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
 import * as inventario from '@/services/access/inventarioDeObligaciones'
 import { detectarPagadaAparte } from '@/services/billing/pagadaAparteQueElPlanDa'
 import * as fundingGraph from '@/services/launchCampaigns/hybridFundingGraph'
@@ -123,7 +131,11 @@ import * as avisosDelPlan from '@/services/planesLibres/avisosDelPlan.service'
 import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
 import { vigilarNegocio } from '@/services/planesLibres/vigilante.service'
 import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
-import { cerrarCompraDeApunte, provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
+import {
+  cerrarCompraDeApunte,
+  cerrarCompraVencidaDeApunte,
+  provisionHybridPurchase,
+} from '@/services/launchCampaigns/hybridProvision.service'
 import { acceptHybridQuote } from '@/services/launchCampaigns/hybridPurchase.service'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { olvidarRepartos } from '@/services/access/repartosDeLaOferta'
@@ -2290,29 +2302,129 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       expect(vivas()).toEqual([otra.sub.id])
     }, 60_000)
 
+    /** La compra de su tarjeta guardada, ya pagada; su apunte, en `estado`. */
+    const deApunte = async (venueId: string, estado = 'COBRANDO') => {
+      const compra = await comprar(venueId, BASICO_P6)
+      const { publicationId } = await contratoDe(compra.id)
+      const { id: apunteId } = await apunte(venueId, { estado, planId: BASICO_P6, publicationId })
+      await prisma.cobroAlVencer.update({ where: { id: apunteId }, data: { purchaseId: compra.id } })
+      const data = { cobroAlVencerId: apunteId, cobroSinLaDuena: true, importeMaximoCents: 57884 }
+      await prisma.hybridPurchase.update({ where: { id: compra.id }, data })
+      return { ...compra, apunteId }
+    }
+    const apunteDe = (id: string) =>
+      prisma.cobroAlVencer.findUniqueOrThrow({ where: { id }, select: { estado: true, revision: true, purchaseId: true } })
+    const renglones = (entityId: string) =>
+      prisma.activityLog.findMany({
+        where: { entity: 'CobroAlVencer', entityId },
+        select: { action: true, staffId: true, data: true },
+        take: 5,
+      })
+    const vencido = (motivo: string, purchaseId: string) => [
+      { action: 'COBRO_AL_VENCER_VENCIDO', staffId: null, data: { motivo, purchaseId } },
+    ]
+
     it.each(['PAID', 'PAYMENT_PENDING'])(
-      'la de una tarjeta guardada (%s): cerrarCompraDeApunte contesta CERRADA',
+      'la de una tarjeta guardada (%s): cerrarCompraDeApunte contesta CERRADA y el apunte se lo deja a quien la llamó',
       async status => {
         const { venueId } = await conCliente()
-        const compra = await comprar(venueId, BASICO_P6)
-        const cobro = await apunte(venueId, {
-          estado: 'COBRANDO',
-          planId: BASICO_P6,
-          publicationId: (await contratoDe(compra.id)).publicationId,
-        })
-        const { id } = await prisma.hybridPurchase.update({
-          where: { id: compra.id },
-          data: { cobroAlVencerId: cobro.id, cobroSinLaDuena: true, importeMaximoCents: 57884, status: status as 'PAID' },
-        })
+        const compra = await deApunte(venueId)
+        const { id, apunteId } = compra
+        await prisma.hybridPurchase.update({ where: { id }, data: { status: status as 'PAID' } })
         stripe.invoices.list = jest.fn(async () => ({ data: [compra.factura], has_more: false }))
         devolver(compra)
         cancelada(compra)
         await expect(cerrarCompraDeApunte(venueId, id, null)).resolves.toBe('CERRADA')
         expect(await estadoDe(id)).toBe('CANCELLED')
         expect(await cierres(id)).toEqual(CERRADA)
+        expect(await apunteDe(apunteId)).toEqual({ estado: 'COBRANDO', revision: 1, purchaseId: id })
+        expect(await renglones(apunteId)).toEqual([])
       },
       60_000,
     )
+
+    // Se quedaba COBRANDO: «Tu plan» decía que se estaba cobrando, y ni «Pagar ahora» ni otra tarjeta entraban.
+    it.each(['COBRANDO', 'FALLO', 'REVISAR'])(
+      'la cierra el aviso de Stripe con su apunte en %s: queda VENCIDO, con un solo renglón y sin correo',
+      async estado => {
+        const { venueId } = await conCliente()
+        const compra = await deApunte(venueId, estado)
+        devolver(compra)
+        cancelada(compra)
+        const quedo = { estado: 'VENCIDO', revision: 2, purchaseId: compra.id }
+        for (let aviso = 0; aviso < 2; aviso++) {
+          await expect(avisoDeCancelada(compra)).resolves.toBe(true)
+          expect(await estadoDe(compra.id)).toBe('CANCELLED')
+          expect(await apunteDe(compra.apunteId)).toEqual(quedo)
+          expect(await renglones(compra.apunteId)).toEqual(vencido('COMPRA_DEVUELTA', compra.id))
+        }
+        expect(await prisma.avisoDelPlan.count({ where: { venueId } })).toBe(0)
+      },
+      60_000,
+    )
+
+    it('y ya puede guardar otra tarjeta', async () => {
+      const { venueId, customer } = await conCliente()
+      const compra = await deApunte(venueId)
+      devolver(compra)
+      cancelada(compra)
+      await avisoDeCancelada(compra)
+      await darLocal(local(venueId, (mockVigente as { number: number }).number, { tipo: 'CORTESIA', planId: BASICO_P6 }))
+      const { revisionDeTarjeta, importeCents } = await prepararTarjeta(venueId, quien, { planId: BASICO_P6, intervalo: 'MONTHLY' })
+      const { publicationId } = await contratoDe(compra.id)
+      const metadata = {
+        kind: 'COBRO_AL_VENCER',
+        venueId,
+        staffId: quien,
+        planId: BASICO_P6,
+        publicationId,
+        intervalo: 'MONTHLY',
+        importeCents: String(importeCents),
+        revisionDeTarjeta: String(revisionDeTarjeta),
+      }
+      const id = unico('seti')
+      mockConfirmadas.set(id, { id, status: 'succeeded', customer, payment_method: 'pm_otra', metadata })
+      await expect(aplicarTarjeta(id, venueId)).resolves.toMatchObject({ aplicada: true, apunte: { estado: 'PENDIENTE' } })
+    }, 60_000)
+
+    it('con un plan nuevo encima cuya renovación se rechaza: lo que se cobra es la suscripción, y sale «No pudimos cobrar»', async () => {
+      const { venueId } = await conCliente()
+      await equipo(venueId)
+      const devuelta = await deApunte(venueId)
+      devolver(devuelta)
+      cancelada(devuelta)
+      await avisoDeCancelada(devuelta)
+      const nueva = await comprar(venueId, BASICO_P6)
+      // La compró hace un mes: su periodo terminó hace una hora.
+      const end = Math.floor(Date.now() / 1000) - 3600
+      const start = end - 30 * 86400
+      nueva.factura.lines.data[0].period = { start, end }
+      Object.assign(nueva.sub.items.data[0], { current_period_start: start, current_period_end: end })
+      await expect(nueva.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+      const ahora = new Date()
+      const correo = jest.spyOn(emailService, 'sendEmail').mockResolvedValue(true)
+      try {
+        await expect(avisosDelPlan.avisarRenovacionFallida(nueva.sub.id, ahora, new Date(end * 1000))).resolves.toBe(true)
+        expect(correo.mock.calls.map(([c]) => String(c.text))).toEqual([expect.stringContaining('No pudimos cobrar tu tarjeta')])
+      } finally {
+        correo.mockRestore()
+      }
+      expect((await estadoDelPlan(venueId, ahora)).obligacion).toMatchObject({
+        tipo: 'SUSCRIPCION',
+        stripeSubscriptionId: nueva.sub.id,
+        estado: 'FALLO',
+      })
+    }, 60_000)
+
+    it('si la cierra el camino del apunte, el apunte lo deja él: su motivo y un solo renglón', async () => {
+      const { venueId } = await conCliente()
+      const compra = await deApunte(venueId)
+      devolver(compra)
+      cancelada(compra)
+      await expect(cerrarCompraVencidaDeApunte(venueId, compra.id)).resolves.toEqual({ status: 'CANCELLED' })
+      expect(await apunteDe(compra.apunteId)).toEqual({ estado: 'VENCIDO', revision: 2, purchaseId: compra.id })
+      expect(await renglones(compra.apunteId)).toEqual(vencido('FUERA_DEL_PLAZO', compra.id))
+    }, 60_000)
 
     // El plan que reemplazaba ya se canceló y su aviso le dejó el tope del equipo a esta compra: si nadie lo ajusta aquí, nadie más lo hace.
     it('una compra de campaña que reemplazaba otro plan también termina, y el equipo queda dentro de su tope', async () => {

@@ -4,6 +4,7 @@ import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import logger from '@/config/logger'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO, stripeAfirmaQueNoExiste } from '@/services/stripe.service'
 import { fromStripeAmount } from '@/services/payments/providers/money'
 import { subscriptionPeriod } from '@/utils/stripeSubscriptionPeriod'
@@ -89,8 +90,37 @@ async function heredarTarjeta(venueId: string, purchaseId: string, suscripcion: 
   })
 }
 
-/** Always reads live provider state; webhook order and browser success redirects are never payment authority. */
-export async function reconcileHybridInvoice(venueId: string, purchaseId: string, invoiceId: string) {
+/**
+ * B4 P6: la compra de una tarjeta guardada se devolvió: su apunte termina con ella. Vivo, «Tu plan» seguía diciendo que se está cobrando, no
+ * dejaba guardar otra tarjeta y tapaba el «No pudimos cobrar» de su siguiente plan. Sin correo: no hubo un cobro que fallara.
+ */
+const vencerSuApunte = (venueId: string, purchaseId: string, apunteId: string | null) => async (tx: Prisma.TransactionClient) => {
+  if (!apunteId) return
+  const { count } = await tx.cobroAlVencer.updateMany({
+    where: { id: apunteId, venueId, estado: { in: ['COBRANDO', 'FALLO', 'REVISAR'] } },
+    data: { estado: 'VENCIDO', revision: { increment: 1 } },
+  })
+  if (count)
+    await writeLegacyActivityAuditTx(tx, {
+      staffId: null,
+      venueId,
+      action: 'COBRO_AL_VENCER_VENCIDO',
+      entity: 'CobroAlVencer',
+      entityId: apunteId,
+      data: { motivo: 'COMPRA_DEVUELTA', purchaseId },
+    })
+}
+
+/**
+ * Always reads live provider state; webhook order and browser success redirects are never payment authority.
+ * B4 P6: `alCerrar` corre en la transacción que cierra una compra devuelta; sin él (un aviso de Stripe, el conciliador), vence su apunte.
+ */
+export async function reconcileHybridInvoice(
+  venueId: string,
+  purchaseId: string,
+  invoiceId: string,
+  alCerrar?: (tx: Prisma.TransactionClient) => Promise<void>,
+) {
   const deadline = Date.now() + 550000
   // ponytail: one connection per in-flight purchase; move to fenced leases only if this becomes material load.
   return prisma.$transaction(
@@ -100,13 +130,19 @@ export async function reconcileHybridInvoice(venueId: string, purchaseId: string
         if (Date.now() >= deadline) throw mismatch()
         await lock.$queryRaw`SELECT 1`
       }
-      return reconcileInvoice(venueId, purchaseId, invoiceId, assertLive)
+      return reconcileInvoice(venueId, purchaseId, invoiceId, assertLive, alCerrar)
     },
     { timeout: 600000, maxWait: 5000 },
   )
 }
 
-async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: string, assertLive: () => Promise<void>) {
+async function reconcileInvoice(
+  venueId: string,
+  purchaseId: string,
+  invoiceId: string,
+  assertLive: () => Promise<void>,
+  alCerrar?: (tx: Prisma.TransactionClient) => Promise<void>,
+) {
   const purchase = await prisma.hybridPurchase.findUnique({
     where: { id: purchaseId, venueId },
     include: { contracts: { include: { publication: true }, orderBy: { id: 'asc' }, take: 9 } },
@@ -184,7 +220,14 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
     await assertLive()
     await ajustarElEquipo()
     const { cerrarIntentoEnLaBase } = await import('./hybridLifecycle.service')
-    return cerrarIntentoEnLaBase(venueId, purchaseId, null, false, { providerClosed: true, sinNadaEnStripe: false, devuelta: true })
+    return cerrarIntentoEnLaBase(
+      venueId,
+      purchaseId,
+      null,
+      false,
+      { providerClosed: true, sinNadaEnStripe: false, devuelta: true },
+      alCerrar ?? vencerSuApunte(venueId, purchaseId, purchase.cobroAlVencerId),
+    )
   }
   if (!sigueEnSuGracia && ['canceled', 'incomplete_expired'].includes(sub.status)) {
     await assertLive()
