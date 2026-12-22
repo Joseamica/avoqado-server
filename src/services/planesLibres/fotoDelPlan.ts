@@ -17,6 +17,10 @@ export const nivelDe = (baseTier: PlanQueManda['baseTier']): NivelDelPlan => (ba
  */
 export const VIGENCIA_DE_LA_FOTO_MS = 15 * 60_000
 
+/** «Vigente»: legible y leída hace MENOS de {@link VIGENCIA_DE_LA_FOTO_MS}. En SQL, la misma pregunta es `fotoVigenteSql`. */
+export const estaVigente = (foto: { legible: boolean; leidaEn: Date }, ahora: Date): boolean =>
+  foto.legible && ahora.getTime() - foto.leidaEn.getTime() < VIGENCIA_DE_LA_FOTO_MS
+
 export type CondicionDelPlan = 'PAGADO' | 'POR_RENOVAR' | 'PRUEBA_CON_TARJETA' | 'PRUEBA_SIN_TARJETA' | 'CORTESIA' | 'PRORROGA'
 
 /** Las columnas de `FotoDelPlan` que decide {@link fotoDe}; las otras dos son el negocio y la hora de la lectura. */
