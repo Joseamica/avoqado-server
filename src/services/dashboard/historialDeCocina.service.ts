@@ -219,12 +219,14 @@ export async function leerHistorialDeCocina(venueId: string, filtros: FiltrosDeH
             WHERE a."venueId" = ${venueId} AND a.entity = 'KdsOrderItem' AND a."createdAt" >= ${utcTs(from)} - INTERVAL '1 day'
               AND a."createdAt" <= (SELECT max("updatedAt") FROM comandas) + INTERVAL '1 hour' OFFSET 0) x JOIN productos i ON i.id = x.id
     ), relojes AS (
-      -- Cuánto va corrido el reloj de cada tablet: lo menos que tardó en llegar una marca suya, de ese día y los de al lado. Menos de un minuto es la red; con menos de 5
-      -- marcas no se sabe, y se le cree a la tablet.
-      SELECT aparato, dia, corrido
-      FROM (SELECT aparato, llego::date AS dia, min(min(llego - "enTablet")) OVER suyos AS corrido, sum(count(*)) OVER suyos AS cuantas
-            FROM marcas WHERE aparato IS NOT NULL GROUP BY 1, 2 WINDOW suyos AS (PARTITION BY aparato ORDER BY llego::date ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING)) d
-      WHERE cuantas >= 5 AND abs(EXTRACT(EPOCH FROM corrido)) >= 60
+      -- Cuánto va corrido el reloj de cada tablet: lo menos que tardó en llegar una marca suya, de ese día y los de al lado. Menos de un minuto es la red.
+      -- Un reloj corrido retrasa lo mismo a todas, lleguen cuando lleguen; tras un corte de internet cada una trae su retraso, o llegan juntas. Por eso sólo es el reloj si 5 o
+      -- más, llegadas en minutos distintos, tardaron casi igual. Si no, se le cree a la tablet.
+      SELECT d.aparato, d.dia, d.corrido
+      FROM (SELECT aparato, llego::date AS dia, min(min(llego - "enTablet")) OVER (PARTITION BY aparato ORDER BY llego::date RANGE BETWEEN '1 day' PRECEDING AND '1 day' FOLLOWING) AS corrido
+            FROM marcas WHERE aparato IS NOT NULL GROUP BY 1, 2) d
+        JOIN marcas m ON m.aparato = d.aparato AND m.llego::date BETWEEN d.dia - 1 AND d.dia + 1 AND m.llego - m."enTablet" < d.corrido + INTERVAL '1 minute'
+      WHERE abs(EXTRACT(EPOCH FROM d.corrido)) >= 60 GROUP BY 1, 2, 3 HAVING count(DISTINCT date_trunc('minute', m.llego)) >= 5
     ), pasos AS (
       -- La hora del toque en la tablet, si es creíble (entre que entró la comanda y que llegó la marca); si no, la de llegada. En el orden de su revisión, ninguna queda antes
       -- que la anterior. Se compara con cómo quedó al final, y lo cancelado entero, con cómo estaba justo antes de cancelarse: así conserva la hora de lo que sí se marcó, y lo

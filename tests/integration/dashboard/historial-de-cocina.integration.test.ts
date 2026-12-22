@@ -797,12 +797,13 @@ describe('qué hora es cuál', () => {
     expect(resumen).toMatchObject({ listas: 5, tiempoTipico: { segundos: 600, de: 5 } })
   })
 
-  /** Con el reloj de la tablet corrido `minutos`: unas marcas con internet, que llegan al momento, y una que se tocó a las 14:09 sin él y llegó 14:55. */
-  async function marcadaSinInternet(minutos: number, conInternet: number, deviceId = 'tablet-a') {
+  /** Con el reloj de la tablet corrido `minutos`: unas marcas con internet ese `dia`, que tardan segundos en llegar, y una que se tocó a las 14:09 sin él y llegó 14:55. */
+  async function marcadaSinInternet(minutos: number, conInternet: number, deviceId = 'tablet-a', dia = DIA) {
     const enLaTablet = (hora: Date) => minutosDespues(minutos, hora)
     for (let i = 0; i < conInternet; i++) {
-      const hora = minutosDespues(i)
-      await marcar((await comanda()).renglones[0], 'START', hora, 1, enLaTablet(hora), deviceId)
+      const hora = minutosDespues(i, a('14:00', dia))
+      const { renglones } = await comanda(undefined, { entro: a('14:00', dia) })
+      await marcar(renglones[0], 'START', new Date(hora.getTime() + i * 1000), 1, enLaTablet(hora), deviceId)
     }
     const { id, renglones } = await comanda()
     for (const paso of ['START', 'READY']) await marcar(renglones[0], paso, a('14:55'), 1, enLaTablet(a('14:09')), deviceId)
@@ -813,18 +814,51 @@ describe('qué hora es cuál', () => {
     { reloj: 'una hora atrás', minutos: -60, conInternet: 5, dice: '14:09' },
     { reloj: 'diez minutos adelante', minutos: 10, conInternet: 5, dice: '14:09' },
     { reloj: 'en hora', minutos: 0, conInternet: 5, dice: '14:09' },
-    // Con menos de cinco marcas suyas no se sabe cuánto va corrido: se le cree si es creíble, y si no, vale la de llegada.
-    { reloj: 'diez minutos adelante, con pocas marcas', minutos: 10, conInternet: 2, dice: '14:19' },
-    { reloj: 'una hora atrás, con pocas marcas', minutos: -60, conInternet: 2, dice: '14:55' },
-  ])('tocada 14:09 sin internet en una tablet $reloj: dice $dice', async ({ minutos, conInternet, dice }) => {
-    const id = await marcadaSinInternet(minutos, conInternet)
-    expect((await leer()).rows.find(r => r.id === id)).toMatchObject({ estado: 'LISTA', lista: a(dice), productos: [{ lista: a(dice) }] })
+    { reloj: 'una hora atrás, con internet sólo el día anterior', minutos: -60, conInternet: 5, dia: '2026-12-09', dice: '14:09' },
+    { reloj: 'una hora atrás, con internet sólo tres días antes', minutos: -60, conInternet: 5, dia: '2026-12-07', dice: '14:55' },
+    // Con menos de cinco con internet no se sabe cuánto va corrido: se le cree si es creíble, y si no, vale la de llegada.
+    { reloj: 'diez minutos adelante, con pocas marcas', minutos: 10, conInternet: 4, dice: '14:19' },
+    { reloj: 'una hora atrás, con pocas marcas', minutos: -60, conInternet: 4, dice: '14:55' },
+  ])('tocada 14:09 sin internet en una tablet $reloj: dice $dice', async ({ minutos, conInternet, dia, dice }) => {
+    const id = await marcadaSinInternet(minutos, conInternet, undefined, dia)
+    // Lo mismo si se pide sólo ese día que si se piden varios.
+    for (const { rows } of [await leer(), await leer({ from: '2026-12-07' })]) {
+      expect(rows.find(r => r.id === id)).toMatchObject({ estado: 'LISTA', lista: a(dice), productos: [{ lista: a(dice) }] })
+    }
   })
 
   it('una tablet en hora y otra una hora atrás: cada una con su reloj', async () => {
     const ids = [await marcadaSinInternet(0, 5, 'tablet-a'), await marcadaSinInternet(-60, 5, 'tablet-b')]
     const { rows } = await leer()
     expect(ids.map(id => rows.find(r => r.id === id)?.lista)).toEqual([a('14:09'), a('14:09')])
+  })
+
+  // Un corte no es un reloj corrido, aunque retrase todas las marcas: cada producto con la hora en que se tocó y la hora en que llegó.
+  it.each([
+    {
+      caso: 'cinco productos, de 14:05 a 14:13, que llegan juntos a las 14:50',
+      toques: ['14:05', '14:07', '14:09', '14:11', '14:13'].map(tocado => [tocado, '14:50']),
+    },
+    {
+      caso: 'seis que llegan 2, 3, 5, 8, 12 y 20 minutos tarde, con el internet que va y viene',
+      toques: [
+        ['14:02', '14:04'],
+        ['14:06', '14:09'],
+        ['14:10', '14:15'],
+        ['14:14', '14:22'],
+        ['14:18', '14:30'],
+        ['14:22', '14:42'],
+      ],
+    },
+    { caso: 'la comanda entera de golpe a las 14:05, que llega a las 14:50', toques: Array.from({ length: 5 }, () => ['14:05', '14:50']) },
+  ])('sin internet en una tablet en hora, cada uno conserva su hora: $caso', async ({ toques }) => {
+    const c = await comanda(toques.map((_, i) => ({ nombre: `Taco ${i}` })))
+    for (const [i, [tocado, llego]] of toques.entries()) {
+      for (const paso of ['START', 'READY']) await marcar(c.renglones[i], paso, a(llego), 1, a(tocado))
+    }
+    const { lista, productos } = await laUnica()
+    expect(c.renglones.map(id => productos.find(p => p.id === id)?.lista)).toEqual(toques.map(([tocado]) => a(tocado)))
+    expect(lista).toEqual(a(toques[toques.length - 1][0]))
   })
 
   it('si falta la marca de un producto, la hora de la comanda no se inventa', async () => {
