@@ -311,9 +311,33 @@ describe('lo que ya entró', () => {
     expect(uno(ocho({ fechaDeCompra: '1/10/2026', nota: 'x' }), e)).toMatchObject({
       estado: 'YA_ESTABA',
       sinPaquete: 'VENCIDO',
-      avisos: [],
+      avisos: [{ codigo: 'NOTA', texto: 'x' }], // la nota se sigue viendo (código r1 #1)
     })
     expect(uno(ocho({ quedan: '0' }), e)).toMatchObject({ estado: 'YA_ESTABA', sinPaquete: 'SIN_CLASES' })
+  })
+  it('le corrigen el teléfono y el bueno ya tenía ficha: pregunta por la otra ficha con su nombre (código r1 #2)', () => {
+    const e = estado({ fichas: [ana, ficha('c9', 'Ana', 'López', '+525500000009')] })
+    expect(uno(ocho(), e).avisos).toEqual([
+      { codigo: 'MISMO_NOMBRE', texto: 'Ya hay otra «Ana López», con el teléfono +525500000009. ¿Es otra persona?' },
+    ])
+  })
+  it('su ficha nació en línea y no tiene nombre: se pregunta, no es error (código r1 #3)', () => {
+    const sinNombre = { ...ficha('c1', '', null, '5512345678', 'ana@correo.mx'), firstName: null }
+    expect(uno(ocho(), estado({ fichas: [sinNombre] as never }))).toMatchObject({
+      estado: 'POR_REVISAR',
+      customerId: 'c1',
+      avisos: [{ codigo: 'OTROS_DATOS', texto: 'Su ficha no tiene nombre (ana@correo.mx). ¿Es la misma persona?' }],
+    })
+  })
+  it('el correo es de una ficha sin teléfono: dice qué hacer', () => {
+    const e = estado({ fichas: [ficha('c1', 'Ana', 'López', null, 'ana@correo.mx')] })
+    expect(uno(ocho({ correo: 'ana@correo.mx' }), e).error).toBe(
+      'Ese correo es de «Ana López», que no tiene teléfono: agrégaselo en su ficha y vuelve a revisar',
+    )
+  })
+  it('«Vence el» que no se entiende no pasa por «ya estaba» (código r1 #4)', () => {
+    const llavesUsadas = new Set([uno(ocho()).llave!])
+    expect(uno(ocho({ vence: '31 de enero' }), estado({ fichas: [ana], llavesUsadas })).error).toMatch(/31 de enero/)
   })
   it('dos homónimas nuevas: la huella es la misma con el archivo completo que con una sola', () => {
     const [a, b] = [ocho(), ocho({ telefono: '5587654321' })]

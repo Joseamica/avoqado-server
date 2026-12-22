@@ -12,6 +12,8 @@ const celda = (descripcion: string) => z.string().max(500).optional().describe(d
  * hz:c222f6db:D1 · Importar clientas con su paquete vigente, sólo en el MCP libre. Es el mismo servicio que la ventana «Importar» del panel: decide
  * igual, y repetir la lista no duplica. Lo que trae un aviso no entra hasta que la persona lo acepta en otra vista previa.
  */
+const porQueNo = (motivo: 'VENCIDO' | 'SIN_CLASES') => (motivo === 'VENCIDO' ? 'ya venció' : 'ya no le quedan clases')
+
 export function registerImportCustomersTool(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
 
@@ -69,7 +71,15 @@ export function registerImportCustomersTool(server: McpServer, scope: McpScope) 
       const porRevisar = revisados.filter(r => r.estado === 'POR_REVISAR' && !aceptados.has(r.fila))
       const conError = revisados.filter(r => r.estado === 'ERROR')
       const yaEstaban = revisados.filter(r => r.estado === 'YA_ESTABA')
-      const resumen = { ready: entran.length, needsReview: porRevisar.length, withError: conError.length, alreadyThere: yaEstaban.length }
+      // Ya tienen ficha, pero el paquete de su renglón no se entrega: nunca se esconde en «ya estaban».
+      const sinPaquete = yaEstaban.filter(r => r.sinPaquete)
+      const resumen = {
+        ready: entran.length,
+        needsReview: porRevisar.length,
+        withError: conError.length,
+        alreadyThere: yaEstaban.length,
+        packNotAdded: sinPaquete.length,
+      }
       const listas = {
         summary: resumen,
         ready: entran.map(r => ({
@@ -77,11 +87,18 @@ export function registerImportCustomersTool(server: McpServer, scope: McpScope) 
           name: r.nombre,
           newCustomer: r.clienta === 'NUEVA',
           pack: r.paquete,
-          ...(r.sinPaquete ? { packNotCreated: r.sinPaquete === 'VENCIDO' ? 'ya venció' : 'ya no le quedan clases' } : {}),
+          ...(r.sinPaquete ? { packNotCreated: porQueNo(r.sinPaquete) } : {}),
           ...(r.avisos.length ? { acceptedWarnings: r.avisos.map(a => a.texto) } : {}),
         })),
         needsReview: porRevisar.map(r => ({ row: r.fila, name: r.nombre, pack: r.paquete, warnings: r.avisos.map(a => a.texto) })),
         withError: conError.map(r => ({ row: r.fila, name: r.nombre, error: r.error })),
+        packNotAdded: sinPaquete.map(r => ({
+          row: r.fila,
+          name: r.nombre,
+          pack: r.paquete,
+          reason: porQueNo(r.sinPaquete!),
+          ...(r.avisos.length ? { notes: r.avisos.map(a => a.texto) } : {}),
+        })),
       }
       if (entran.length === 0)
         return text({
@@ -89,11 +106,13 @@ export function registerImportCustomersTool(server: McpServer, scope: McpScope) 
           imported: 0,
           message:
             yaEstaban.length === revisados.length
-              ? 'Todas ya estaban: no hay nada que importar.'
+              ? sinPaquete.length
+                ? `No hay nada que importar. ${sinPaquete.length} ya tienen ficha, pero su paquete no se agrega porque ya venció o no le quedan clases (ver packNotAdded).`
+                : 'Todas ya estaban: no hay nada que importar.'
               : 'Todavía no hay renglones listos: corrige los que tienen error, o vuelve a pedir la vista previa con acceptWarningsForRows para los que la persona ya revisó.',
           ...listas,
         })
-      const huella = operationHash(entran.map(r => [r.fila, r.huella]))
+      const huella = operationHash(entran.map(r => [r.fila, r.huella, r.avisos.map(a => a.codigo)]))
       if (!confirm)
         return text({
           ok: false,

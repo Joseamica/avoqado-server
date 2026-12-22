@@ -209,6 +209,30 @@ describe('por el conector de IA', () => {
     await c.close()
   })
 
+  it('ya tiene ficha y su paquete venció: lo dice, no lo esconde en «ya estaban»', async () => {
+    const c = await conectar()
+    const eva = row({ pack: undefined, purchaseDate: undefined, classesLeft: undefined })
+    await confirmar(c, await c.call('import_customers', { venueId, rows: [eva] }))
+    const vencido = { ...eva, pack: '8 CLASES', purchaseDate: '01/01/2026', classesLeft: '5', note: 'le dimos un mes más' }
+    expect(await c.call('import_customers', { venueId, rows: [vencido] })).toMatchObject({
+      imported: 0,
+      message: expect.stringContaining('su paquete no se agrega'),
+      packNotAdded: [{ row: 1, reason: 'ya venció', notes: ['le dimos un mes más'] }],
+    })
+    await c.close()
+  })
+
+  it('si aparece un aviso nuevo antes de confirmar, no se da por leído', async () => {
+    const c = await conectar()
+    const ana = row({ note: 'es de 10' })
+    const vista = await c.call('import_customers', { venueId, rows: [ana], acceptWarningsForRows: [1] })
+    await prisma.customer.create({ data: { venueId, firstName: ana.firstName, lastName: ana.lastName, phone: telefono() } })
+    const antes = await clientas()
+    expect(await confirmar(c, vista)).toMatchObject({ ok: false })
+    expect(await clientas()).toBe(antes)
+    await c.close()
+  })
+
   it('si algo cambió desde la vista previa, no guarda nada', async () => {
     const c = await conectar()
     const vista = await c.call('import_customers', { venueId, rows: [row()] })
