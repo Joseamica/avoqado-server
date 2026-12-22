@@ -8,9 +8,10 @@ import { personSearchWhere } from '../personSearch'
 import { text } from '../respond'
 import { getCreditPacks, getCustomerPurchases, redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
 import { sellPackInPerson } from '@/services/mobile/creditPack.mobile.service'
-import { auditMcpWrite } from '../audit'
-import { CreditPurchaseStatus, type Prisma } from '@prisma/client'
+import { auditMcpWrite, mcpProvenance } from '../audit'
+import { CreditPurchaseStatus, Prisma } from '@prisma/client'
 import AppError from '@/errors/AppError'
+import { cambiarVencimiento } from '@/services/credits/cambiarVencimiento'
 import { ultimoMovimiento, yaMovido } from '@/services/credits/llaveDelMovimiento'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es } from 'date-fns/locale'
@@ -581,6 +582,159 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         return text({
           ok: true,
           sold: { customer: customerName, pack: pack.name, amountPaid: price, purchaseId: (purchase as { id?: string })?.id ?? null },
+        })
+      } catch (err) {
+        return text({ ok: false, error: (err as Error).message })
+      }
+    },
+  )
+
+  server.tool(
+    'change_credit_pack_expiration',
+    'Change the day a pack a customer ALREADY bought expires, in a venue you can access — extend it, bring it forward, or revive an expired one ("el paquete de Ana vence el 9 de marzo, lo compró antes"). The pack works through the END of that day (venue-local). It does NOT change the purchase date, the credits left, or reservations already made: the answer says how many are left after the new date. A pack that counts its days from the first class stops doing so and keeps the fixed date. Find the customer by name/email/phone; if they have several packs, pick one with `purchaseId`. By DEFAULT it only PREVIEWS; call again with confirm:true to apply. This WRITES — requires creditPacks:update.',
+    {
+      venueId: z.string().describe('Venue that owns the customer (must be in your scope)'),
+      search: z.string().min(1).describe('Customer name, email or phone (partial, case-insensitive)'),
+      expiresOn: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .describe('Last day the pack can be used, YYYY-MM-DD, venue-local: from today up to 5 years ahead'),
+      reason: z.string().trim().min(1).max(500).describe('Why it changes; it stays in the audit trail'),
+      purchaseId: z.string().optional().describe('Which purchase, when the customer has several'),
+      page: z.number().int().min(1).optional().describe('Page of the customer purchases (20 each, newest first) when they have more'),
+      confirm: z.boolean().optional().describe('Must be true to actually change it; without it you get a preview'),
+      expectedUpdatedAt: z
+        .string()
+        .datetime()
+        .optional()
+        .describe("With confirm:true, the preview's `expectedUpdatedAt`: if the pack changed since, nothing is written"),
+    },
+    async ({ venueId, search, expiresOn, reason, purchaseId, page, confirm, expectedUpdatedAt }) => {
+      const base = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
+      guard.requirePermission('creditPacks:update', venueId) // el de la ruta del panel
+      if (confirm && !(purchaseId && expectedUpdatedAt)) {
+        return text({ ok: false, needsInput: true, error: 'Falta lo que enseñó la vista previa: pídela otra vez.' })
+      }
+
+      const clientes = await prisma.customer.findMany({
+        where: { active: true, ...base, ...personSearchWhere(search, { contact: true }) },
+        select: { id: true, firstName: true, lastName: true },
+        orderBy: { totalSpent: 'desc' },
+        take: 5,
+      })
+      const nombreDe = (c: (typeof clientes)[number]) => `${c.firstName ?? ''} ${c.lastName ?? ''}`.trim() || '(sin nombre)'
+      if (clientes.length === 0) return text({ ok: false, error: `No encontré ningún cliente que coincida con "${search}" en este local.` })
+      if (clientes.length > 1) {
+        return text({
+          ok: false,
+          ambiguous: true,
+          error: `"${search}" coincide con varios clientes — sé más específico.`,
+          matches: clientes.map(nombreDe),
+        })
+      }
+
+      const where = {
+        venueId,
+        customerId: clientes[0].id,
+        status: { not: CreditPurchaseStatus.REFUNDED },
+        ...(purchaseId ? { id: purchaseId } : {}),
+      }
+      const POR_PAGINA = 20
+      const pagina = purchaseId ? 1 : (page ?? 1)
+      // Una sola foto: si entra otra compra entre contar y leer, no se elige una sin preguntar (Codex código r2 #1).
+      const [total, compras] = await prisma.$transaction(
+        [
+          prisma.creditPackPurchase.count({ where }),
+          prisma.creditPackPurchase.findMany({
+            where,
+            select: {
+              id: true,
+              purchasedAt: true,
+              expiresAt: true,
+              daysFromFirstClass: true,
+              updatedAt: true,
+              creditPack: { select: { name: true } },
+            },
+            orderBy: [{ purchasedAt: 'desc' }, { id: 'desc' }],
+            skip: (pagina - 1) * POR_PAGINA,
+            take: POR_PAGINA,
+          }),
+        ],
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      )
+      const cliente = nombreDe(clientes[0])
+      if (total === 0) return text({ ok: false, error: `${cliente} no tiene un paquete al que cambiarle el vencimiento.` })
+      if (compras.length === 0)
+        return text({
+          ok: false,
+          error: `No hay página ${pagina}: ${cliente} sólo tiene ${total === 1 ? '1 paquete' : `${total} paquetes`}.`,
+        })
+      const tz = await zonaDe(venueId)
+      const vence = (c: (typeof compras)[number]) =>
+        c.expiresAt
+          ? `vence el ${fechaDelNegocio(c.expiresAt, tz)}`
+          : c.daysFromFirstClass
+            ? `empieza en su primera clase · ${dias(c.daysFromFirstClass)}`
+            : 'sin vencimiento'
+      if (total > 1) {
+        const pages = Math.ceil(total / POR_PAGINA)
+        return text({
+          ok: false,
+          ambiguous: true,
+          error:
+            `${cliente} tiene ${total} paquetes: pregunta cuál y manda su "purchaseId".` +
+            (pages > 1 ? ` Ésta es la página ${pagina} de ${pages}: pide las demás con "page".` : ''),
+          total,
+          page: pagina,
+          pages,
+          purchases: compras.map(c => ({
+            purchaseId: c.id,
+            pack: c.creditPack.name,
+            purchasedOn: fechaDelNegocio(c.purchasedAt, tz),
+            expiration: vence(c),
+          })),
+        })
+      }
+      const compra = compras[0]
+
+      if (!confirm) {
+        return text({
+          ok: false,
+          requiresConfirmation: true,
+          purchaseId: compra.id,
+          expectedUpdatedAt: compra.updatedAt.toISOString(),
+          preview: {
+            customer: cliente,
+            pack: compra.creditPack.name,
+            purchasedOn: fechaDelNegocio(compra.purchasedAt, tz),
+            now: vence(compra),
+            expiresOn,
+            reason,
+          },
+          message:
+            `Esto CAMBIARÁ el vencimiento de "${compra.creditPack.name}" de ${cliente}, comprado el ${fechaDelNegocio(compra.purchasedAt, tz)}: hoy ${vence(compra)}; servirá hasta el final del ${expiresOn}.` +
+            `${compra.daysFromFirstClass ? ' Deja de contar desde su primera clase.' : ''} Vuelve a llamar con confirm:true para aplicar.`,
+        })
+      }
+
+      try {
+        // Su propia bitácora va en la misma transacción, con la procedencia MCP: aquí no se deja otra.
+        const r = await cambiarVencimiento(
+          venueId,
+          compra.id,
+          { expiresOn, reason, lastSeenUpdatedAt: new Date(expectedUpdatedAt!) },
+          scope.staffId,
+          await mcpProvenance(scope),
+        )
+        return text({
+          ok: true,
+          changed: { customer: cliente, pack: compra.creditPack.name, purchaseId: r.id, expiresAt: r.expiresAt.toISOString() },
+          reservationsAfter: r.reservationsAfter,
+          ...(r.reservationsAfter > 0
+            ? {
+                message: `Le ${r.reservationsAfter === 1 ? 'queda 1 reserva' : `quedan ${r.reservationsAfter} reservas`} después de esa fecha; no se cancelaron.`,
+              }
+            : {}),
         })
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })
