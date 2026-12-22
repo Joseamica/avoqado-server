@@ -173,14 +173,15 @@ describe('B4 P6 · la tarjeta que hereda una compra que el crédito cubre entera
   const tarjetas: Record<string, object | null> = {
     sub_sin: null,
     sub_borrada: { id: 'pm_borrada', customer: null },
-    sub_suya: { id: 'pm_suya', customer: 'cus_test' },
-    sub_otra: { id: 'pm_otra', customer: 'cus_test' },
+    sub_suya: { id: 'pm_suya', customer: 'cus_test', card: { brand: 'visa', last4: '4242' } },
+    sub_otra: { id: 'pm_otra', customer: 'cus_test', card: { brand: 'mastercard', last4: '4444' } },
   }
+  const suya = { id: 'pm_suya', brand: 'visa', last4: '4242', deLaSuscripcion: 'sub_suya' }
   const de = (...ids: string[]) => tarjetaQueHereda(ids.map(sourceSubscriptionId => ({ sourceSubscriptionId })))
   beforeEach(() => retrieve.mockReset().mockImplementation(async (id: string) => ({ id, default_payment_method: tarjetas[id] })))
 
-  it('la de la primera suscripción que reemplaza y traiga una, entera y sin leer las que siguen', async () => {
-    await expect(de('sub_sin', 'sub_suya', 'sub_otra')).resolves.toEqual(tarjetas.sub_suya)
+  it('la de la primera suscripción que reemplaza y traiga una, con la suscripción de la que viene y sin leer las que siguen', async () => {
+    await expect(de('sub_sin', 'sub_suya', 'sub_otra')).resolves.toEqual(suya)
     const lectura = [{ expand: ['default_payment_method'] }, { timeout: 15000, maxNetworkRetries: 0 }]
     expect(retrieve.mock.calls).toEqual([
       ['sub_sin', ...lectura],
@@ -190,7 +191,7 @@ describe('B4 P6 · la tarjeta que hereda una compra que el crédito cubre entera
 
   it('la que ya borró de sus métodos de pago no cuenta: Stripe no dejaría ponerla', async () => {
     await expect(de('sub_borrada')).resolves.toBeNull()
-    await expect(de('sub_borrada', 'sub_suya')).resolves.toEqual(tarjetas.sub_suya)
+    await expect(de('sub_borrada', 'sub_suya')).resolves.toEqual(suya)
   })
 
   it('ninguna trae, o no reemplaza nada: null', async () => {

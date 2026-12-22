@@ -76,7 +76,7 @@ export async function readHybridCreditSource(
 
 /**
  * B4 P6: la tarjeta con que se queda la compra que el crédito cubre entera (Stripe sólo se la guarda a una suscripción cuando le cobra): la de
- * la primera que reemplaza y traiga una. La usan la entrega, que se la pone, y la cotización, que se la dice antes de confirmar.
+ * la primera que reemplaza y traiga una, y de cuál viene. La usan la entrega, que se la pone, y la cotización, que se la dice antes de confirmar.
  */
 export async function tarjetaQueHereda(origenes: readonly { sourceSubscriptionId: string }[]) {
   for (const { sourceSubscriptionId } of origenes) {
@@ -87,7 +87,13 @@ export async function tarjetaQueHereda(origenes: readonly { sourceSubscriptionId
     )
     const tarjeta = origen.default_payment_method as Stripe.PaymentMethod | null
     // Sin cliente es que ya la borró de sus métodos de pago: Stripe no dejaría ponerla.
-    if (tarjeta?.customer) return tarjeta
+    if (tarjeta?.customer)
+      return {
+        id: tarjeta.id,
+        brand: tarjeta.card?.brand ?? null,
+        last4: tarjeta.card?.last4 ?? null,
+        deLaSuscripcion: sourceSubscriptionId,
+      }
   }
   return null
 }

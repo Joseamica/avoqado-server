@@ -3,6 +3,7 @@ import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
 import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import logger from '@/config/logger'
+import { logAction } from '@/services/dashboard/activity-log.service'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO, stripeAfirmaQueNoExiste } from '@/services/stripe.service'
 import { fromStripeAmount } from '@/services/payments/providers/money'
 import { subscriptionPeriod } from '@/utils/stripeSubscriptionPeriod'
@@ -60,7 +61,7 @@ async function otroPlanPagadoManda(tx: Prisma.TransactionClient, venueId: string
 }
 
 /** B4 P6: la que el crédito cubrió entera nace sin tarjeta y, al acabarse ese saldo, no habría con qué cobrarle: se queda con la que hereda. */
-async function heredarTarjeta(suscripcion: string, origenes: HybridQuoteSnapshot['sources']) {
+async function heredarTarjeta(venueId: string, purchaseId: string, suscripcion: string, origenes: HybridQuoteSnapshot['sources']) {
   const tarjeta = await tarjetaQueHereda(origenes)
   if (!tarjeta) return
   try {
@@ -71,7 +72,21 @@ async function heredarTarjeta(suscripcion: string, origenes: HybridQuoteSnapshot
       suscripcion,
       paymentMethodId: tarjeta.id,
     })
+    return
   }
+  // Ante un cargo reclamado: con qué tarjeta se cobra desde entonces y de cuál venía. Al reintentar ya la trae, y no llega aquí.
+  await logAction({
+    venueId,
+    action: 'TARJETA_DEL_PLAN_HEREDADA',
+    entity: 'HybridPurchase',
+    entityId: purchaseId,
+    data: {
+      stripePaymentMethodId: tarjeta.id,
+      last4: tarjeta.last4,
+      stripeSubscriptionId: suscripcion,
+      deLaSuscripcion: tarjeta.deLaSuscripcion,
+    },
+  })
 }
 
 /** Always reads live provider state; webhook order and browser success redirects are never payment authority. */
@@ -256,7 +271,7 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
   // Configure the agreed future price before activating a paid purchase; recovery repeats the same recorded operation.
   if (!invalid && invoiceId === purchase.initialInvoiceId && purchase.status !== 'COMPLETED') {
     await assertLive()
-    if (invoice.amount_paid === 0 && !sub.default_payment_method) await heredarTarjeta(sub.id, quote.sources)
+    if (invoice.amount_paid === 0 && !sub.default_payment_method) await heredarTarjeta(venueId, purchaseId, sub.id, quote.sources)
     await ensureHybridSchedule(purchase, sub)
     for (const source of quote.sources) {
       await recordedStripeWrite(

@@ -72,6 +72,8 @@ jest.mock('@/services/stripe.service', () => ({
   STRIPE_DENTRO_DEL_CANDADO: { timeout: 15000, maxNetworkRetries: 0 },
   stripeAfirmaQueNoExiste: (e: { code?: string } | null) => e?.code === 'resource_missing',
 }))
+// La bitácora de verdad (el arranque de las integraciones la simula): aquí se lee lo que quedó escrito.
+jest.mock('@/services/dashboard/activity-log.service', () => jest.requireActual('@/services/dashboard/activity-log.service'))
 // Ola r6 (B): la marca de «Stripe ya la canceló» sólo con planes libres prendido; el resto del archivo corre apagado, como antes.
 let mockListos = false
 jest.mock('@/services/billing/planesLibresListos', () => ({
@@ -1995,7 +1997,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
     await provisionHybridPurchase(venueId, id)
     const compra = await prisma.hybridPurchase.findUniqueOrThrow({ where: { id } })
     const [sub, factura] = [subscriptions.get(compra.stripeSubscriptionId!), invoices.get(compra.initialInvoiceId!)]
-    return { quote, aviso, paymentCard, sub, factura, entregar: () => reconcileHybridInvoice(venueId, id, factura.id) }
+    return { id, quote, aviso, paymentCard, sub, factura, entregar: () => reconcileHybridInvoice(venueId, id, factura.id) }
   }
   const pagoDe = (factura: { id: string }) => prisma.hybridPaymentPeriod.findUniqueOrThrow({ where: { stripeInvoiceId: factura.id } })
 
@@ -2094,17 +2096,38 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       expect(nueva.sub.default_payment_method).toBeNull()
       const suya = vieja.sub.default_payment_method
       expect(suya).toMatch(/^pm_/)
-      return { vivas, vieja, nueva, suya }
+      return { venueId, vivas, vieja, nueva, suya }
     }
+    /** Lo que quedó en la bitácora de la tarjeta que se le puso. */
+    const enBitacora = (venueId: string) =>
+      prisma.activityLog.findMany({
+        where: { venueId, action: 'TARJETA_DEL_PLAN_HEREDADA' },
+        select: { staffId: true, entity: true, entityId: true, data: true },
+        take: 5,
+      })
+    type EnCeros = Awaited<ReturnType<typeof enCeros>>
+    const suRenglon = ({ vieja, nueva, suya }: EnCeros) => ({
+      staffId: null,
+      entity: 'HybridPurchase',
+      entityId: nueva.id,
+      data: {
+        stripePaymentMethodId: suya,
+        last4: visible(suya).last4,
+        stripeSubscriptionId: nueva.sub.id,
+        deLaSuscripcion: vieja.sub.id,
+      },
+    })
 
-    it('se la pone ANTES de cancelar la vieja, una sola vez', async () => {
-      const { vivas, nueva, suya } = await enCeros()
+    it('se la pone ANTES de cancelar la vieja, una sola vez, y queda en la bitácora de cuál viene', async () => {
+      const compra = await enCeros()
+      const { venueId, vivas, nueva, suya } = compra
       await expect(nueva.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
       expect(nueva.sub.default_payment_method).toBe(suya)
       expect(vivas()).toEqual([nueva.sub.id])
       expect(actualizar.mock.invocationCallOrder[0]).toBeLessThan(cancelar.mock.invocationCallOrder[0])
       await expect(nueva.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
       expect(actualizar).toHaveBeenCalledTimes(1)
+      expect(await enBitacora(venueId)).toEqual([suRenglon(compra)])
     }, 60_000)
 
     it('también si la había quitado: se la dice antes de confirmar, y es la misma que queda puesta', async () => {
@@ -2118,11 +2141,12 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
     }, 60_000)
 
     it('si ya trae una, no se toca', async () => {
-      const { nueva } = await enCeros()
+      const { venueId, nueva } = await enCeros()
       nueva.sub.default_payment_method = 'pm_otra'
       await expect(nueva.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
       expect(nueva.sub.default_payment_method).toBe('pm_otra')
       expect(actualizar).not.toHaveBeenCalled()
+      expect(await enBitacora(venueId)).toEqual([])
     }, 60_000)
 
     it('con un cobro hecho no se toca, aunque Stripe todavía no le guarde la tarjeta', async () => {
@@ -2137,32 +2161,38 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
 
     it('si esa tarjeta ya no existe en Stripe, se registra y la entrega sigue', async () => {
       const { warn } = jest.requireMock('@/config/logger').default
-      const { vivas, nueva, suya } = await enCeros()
+      const { venueId, vivas, nueva, suya } = await enCeros()
       actualizar.mockRejectedValueOnce(Object.assign(new Error('No such PaymentMethod'), { code: 'resource_missing' }))
       await expect(nueva.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
       expect(nueva.sub.default_payment_method).toBeNull()
       expect(vivas()).toEqual([nueva.sub.id])
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('ya no existe'), expect.objectContaining({ paymentMethodId: suya }))
+      expect(await enBitacora(venueId)).toEqual([])
     }, 60_000)
 
     it('con cualquier otro error no se cancela la vieja; al reintentar, la hereda y se entrega', async () => {
-      const { vivas, vieja, nueva, suya } = await enCeros()
+      const compra = await enCeros()
+      const { venueId, vivas, vieja, nueva, suya } = compra
       actualizar.mockRejectedValueOnce(new Error('Stripe no contesta'))
       await expect(nueva.entregar()).rejects.toThrow('Stripe no contesta')
       expect(vivas()).toEqual([vieja.sub.id, nueva.sub.id])
+      expect(await enBitacora(venueId)).toEqual([])
       await expect(nueva.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
       expect(nueva.sub.default_payment_method).toBe(suya)
       expect(vivas()).toEqual([nueva.sub.id])
+      expect(await enBitacora(venueId)).toEqual([suRenglon(compra)])
     }, 60_000)
 
     it('si lo que falla es cancelar la vieja, al repetir no la vuelve a escribir', async () => {
-      const { vivas, nueva, suya } = await enCeros()
+      const compra = await enCeros()
+      const { venueId, vivas, nueva, suya } = compra
       cancelar.mockRejectedValueOnce(new Error('Stripe no contesta'))
       await expect(nueva.entregar()).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
       await expect(nueva.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
       expect(nueva.sub.default_payment_method).toBe(suya)
       expect(actualizar).toHaveBeenCalledTimes(1)
       expect(vivas()).toEqual([nueva.sub.id])
+      expect(await enBitacora(venueId)).toEqual([suRenglon(compra)])
     }, 60_000)
   })
 })

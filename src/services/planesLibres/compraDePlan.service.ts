@@ -282,7 +282,7 @@ export async function cotizarPlan(
   const tarjeta = Number(dueNow) === 0 ? await tarjetaQueHereda(sources).catch(sinRevisar) : null
   const vista = compra.hybridPurchaseView({
     ...quote,
-    paymentCard: tarjeta ? { last4: tarjeta.card?.last4 ?? null, brand: tarjeta.card?.brand ?? null } : quote.paymentCard,
+    paymentCard: tarjeta ? { last4: tarjeta.last4, brand: tarjeta.brand } : quote.paymentCard,
   })
   const avisos: string[] = []
   // E2 (fallo del revisor): una cortesía de un plan mayor sigue mandando; el plan nuevo se cobra hoy y se usa cuando ella termine. La
