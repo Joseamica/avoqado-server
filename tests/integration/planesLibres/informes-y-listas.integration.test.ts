@@ -114,7 +114,7 @@ describe('correo semanal de altas', () => {
         [basico, ['Básico', 'Pagado']],
         [prueba, ['Pro', 'En prueba, sin tarjeta']],
         [sinFila, [null, 'Plan por confirmar']],
-        [termino, [null, 'Ya no tiene plan']],
+        [termino, [null, 'Sin plan']],
       ]),
     )
     expect(deEstos.has(gratis)).toBe(false)

@@ -88,19 +88,3 @@ export async function countAudience(f: AudienceFilters): Promise<{ venues: numbe
   ])
   return { venues: venues.length, people: people.length }
 }
-
-/**
- * ¿Esta persona pertenece de verdad a la audiencia de estos filtros?
- *
- * 🔴 Es la autoridad de lectura de un anuncio, y existe porque la fila de entrega SÍ es
- * fabricable: `POST /dashboard/notifications` (permiso `notifications:send`) acepta
- * `entityType` y `entityId` libres, así que alguien podría crearse una entrega falsa
- * apuntando a un anuncio ajeno. Pertenecer a la audiencia no se puede fabricar.
- */
-export async function staffMatchesAudience(staffId: string, f: AudienceFilters): Promise<boolean> {
-  const fila = await prisma.staffVenue.findFirst({
-    where: { ...buildWhere(f), staffId },
-    select: { id: true },
-  })
-  return Boolean(fila)
-}

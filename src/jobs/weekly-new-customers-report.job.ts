@@ -74,7 +74,10 @@ interface NewCustomerRow {
 
 type FotoDeLaSucursal = Pick<FotoDelPlan, 'legible' | 'leidaEn' | 'nombre' | 'condicion' | 'cobroNombre'>
 
-/** El plan y «Cómo va» de una sucursal con la marca. Sin plan nuevo mandando se mira primero el clásico: quien volvió a su Pro es «Pro». */
+/**
+ * El plan y «Cómo va» de una sucursal con la marca. Sin plan nuevo mandando se mira primero el clásico: quien volvió a su Pro es «Pro».
+ * «Sin plan» y no «ya no tiene»: la marca se pone aunque su primera factura nunca se pague, y la foto no distingue los dos casos.
+ */
 function planYComoVa(
   foto: FotoDeLaSucursal | null,
   planTier: PlanTier | null,
@@ -83,7 +86,7 @@ function planYComoVa(
   if (!foto || !estaVigente(foto, ahora)) return { plan: null, comoVa: 'Plan por confirmar' }
   if (foto.condicion) return { plan: foto.nombre, comoVa: COMO_VA[foto.condicion as CondicionDelPlan] }
   if (planTier && PAID_TIERS.includes(planTier)) return { plan: PLAN_LABEL[planTier], comoVa: null }
-  return { plan: null, comoVa: foto.cobroNombre ? `Sin plan · se le sigue cobrando ${foto.cobroNombre}` : 'Ya no tiene plan' }
+  return { plan: null, comoVa: foto.cobroNombre ? `Sin plan · se le sigue cobrando ${foto.cobroNombre}` : 'Sin plan' }
 }
 
 export interface WeeklyNewCustomersResult {
@@ -265,7 +268,7 @@ function buildReportHtml(customers: NewCustomerRow[], weekStart: Date, weekEnd: 
 
   return `
     <div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:640px;margin:0 auto;">
-      <h2 style="margin-bottom:4px;">Clientes nuevos con plan</h2>
+      <h2 style="margin-bottom:4px;">${conPlanesNuevos ? 'Clientes nuevos con plan' : 'Clientes nuevos activados y pagados'}</h2>
       <p style="color:#666;margin-top:0;">${range} · ${customers.length} cliente${customers.length === 1 ? '' : 's'}${conPlanesNuevos ? resumen(customers) : ''}</p>
       <table style="width:100%;border-collapse:collapse;font-size:14px;">
         <thead>
@@ -279,13 +282,22 @@ function buildReportHtml(customers: NewCustomerRow[], weekStart: Date, weekEnd: 
     </div>`
 }
 
-/** « · 3 pagados · 5 en prueba»; lo demás va como «más», para que las partes sumen el total. */
+/**
+ * « · 3 pagados · 5 en prueba · 1 con plan de antes» (el clásico, que no dice cómo va: contarlo como «más» se leía como que no paga);
+ * lo demás va como «más», para que las partes sumen el total.
+ */
 function resumen(customers: NewCustomerRow[]): string {
   const cuantos = (...comoVa: string[]) => customers.filter(c => c.comoVa && comoVa.includes(c.comoVa)).length
   const pagados = cuantos(COMO_VA.PAGADO)
   const enPrueba = cuantos(COMO_VA.PRUEBA_CON_TARJETA, COMO_VA.PRUEBA_SIN_TARJETA)
-  const mas = customers.length - pagados - enPrueba
-  return [pagados && `${pagados} pagado${pagados === 1 ? '' : 's'}`, enPrueba && `${enPrueba} en prueba`, mas && `${mas} más`]
+  const deAntes = customers.filter(c => !c.comoVa).length
+  const mas = customers.length - pagados - enPrueba - deAntes
+  return [
+    pagados && `${pagados} pagado${pagados === 1 ? '' : 's'}`,
+    enPrueba && `${enPrueba} en prueba`,
+    deAntes && `${deAntes} con plan de antes`,
+    mas && `${mas} más`,
+  ]
     .filter(Boolean)
     .map(parte => ` · ${parte}`)
     .join('')

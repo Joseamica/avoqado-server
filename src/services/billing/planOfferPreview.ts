@@ -6,7 +6,7 @@
  * 🔴 Dependencia en un solo sentido: `planOfferPublisher.ts` importa de aquí; este módulo nunca importa al publicador.
  * Dinero: centavos enteros CON IVA (excepción declarada de `critical-warnings.md`); las listas híbridas, en pesos.
  */
-import { Prisma } from '@prisma/client'
+import type { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import AppError, { BadRequestError, ConflictError } from '../../errors/AppError'

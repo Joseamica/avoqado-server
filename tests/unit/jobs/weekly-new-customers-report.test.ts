@@ -1,6 +1,6 @@
 /**
  * Planes libres B4 (P5 T4): el correo semanal de altas dice el plan y «Cómo va» de CADA sucursal con un plan nuevo, de su `FotoDelPlan`.
- * Sin contratos nuevos el correo es el de siempre, salvo el encabezado. La semana de cada negocio se prueba en
+ * Sin contratos nuevos el correo es el de siempre, letra por letra. La semana de cada negocio se prueba en
  * `tests/unit/services/dia-del-negocio-en-reportes.test.ts`.
  */
 import { prismaMock } from '@tests/__helpers__/setup'
@@ -92,13 +92,14 @@ describe('correo semanal de altas con planes nuevos', () => {
     ])
   })
 
-  it.each([['GRATIS'], [null]])('sin ningún plan (%s): «Ya no tiene plan», y si aun así se le cobra, lo dice', async planTier => {
+  // «Sin plan» y no «ya no tiene»: la marca se pone aunque su primera factura nunca se pague, y la foto no distingue los dos casos.
+  it.each([['GRATIS'], [null]])('sin ningún plan (%s): «Sin plan», y si aun así se le cobra, lo dice', async planTier => {
     const { renglones } = await correoCon([
-      { ...nuevo('termino', {}), planTier },
+      { ...nuevo('nada', {}), planTier },
       { ...nuevo('cobra', { cobroTipo: 'SUSCRIPCION', cobroNombre: 'Básico', cobroNivel: 'OTRO' }), planTier },
     ])
     expect(renglones.map(r => r.slice(3, 5))).toEqual([
-      ['—', 'Ya no tiene plan'],
+      ['—', 'Sin plan'],
       ['—', 'Sin plan · se le sigue cobrando Básico'],
     ])
   })
@@ -119,7 +120,7 @@ describe('correo semanal de altas con planes nuevos', () => {
     ])
   })
 
-  it('el resumen cuenta pagados y en prueba, y los demás como «más»: las partes suman el total', async () => {
+  it('el resumen cuenta pagados, en prueba y con plan de antes, y los demás como «más»: las partes suman el total', async () => {
     const { html, subject } = await correoCon([
       nuevo('p1', usa('Básico', 'PAGADO')),
       nuevo('p2', usa('Pro', 'PAGADO')),
@@ -129,8 +130,22 @@ describe('correo semanal de altas con planes nuevos', () => {
       nuevo('c', usa('Pro', 'CORTESIA')),
       clasico('clasico'),
     ])
-    expect(html).toContain('· 7 clientes · 2 pagados · 3 en prueba · 2 más</p>')
+    expect(html).toContain('· 7 clientes · 2 pagados · 3 en prueba · 1 con plan de antes · 1 más</p>')
+    expect(html).toContain('>Clientes nuevos con plan</h2>')
     expect(subject).toContain('7 clientes nuevos esta semana')
+  })
+
+  it('«con plan de antes» es quien no dice cómo va: sin la marca, o con ella y mandando su plan clásico; «más», todos los demás', async () => {
+    const { html } = await correoCon([
+      clasico('clasico'),
+      nuevo('volvio', {}, { planTier: 'PRO' }),
+      nuevo('por-confirmar', null),
+      nuevo('nada', {}),
+      nuevo('cortesia', usa('Pro', 'CORTESIA')),
+      nuevo('prorroga', usa('Pro', 'PRORROGA')),
+      nuevo('tres-dias', usa('Pro', 'POR_RENOVAR')),
+    ])
+    expect(html).toContain('· 7 clientes · 2 con plan de antes · 5 más</p>')
   })
 
   it('un solo pagado va en singular y lo que no hay no se dice', async () => {
@@ -149,11 +164,11 @@ describe('correo semanal de altas con planes nuevos', () => {
 describe('sin contratos nuevos, el correo de siempre', () => {
   const CELDA = 'style="padding:8px 12px;border-bottom:1px solid #eee;"'
 
-  it('sólo cambia el encabezado: ni columna ni resumen nuevos', async () => {
+  it('letra por letra: ni encabezado, ni columna, ni resumen nuevos', async () => {
     const { html, customers } = await correoCon([clasico('a'), clasico('b', 'ENTERPRISE')])
     expect(html).toBe(`
     <div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:640px;margin:0 auto;">
-      <h2 style="margin-bottom:4px;">Clientes nuevos con plan</h2>
+      <h2 style="margin-bottom:4px;">Clientes nuevos activados y pagados</h2>
       <p style="color:#666;margin-top:0;">9 Nov 2026 – 15 Nov 2026 · 2 clientes</p>
       <table style="width:100%;border-collapse:collapse;font-size:14px;">
         <thead>
@@ -189,6 +204,7 @@ describe('sin contratos nuevos, el correo de siempre', () => {
 
   it('una semana sin altas dice lo mismo que hoy', async () => {
     const { html } = await correoCon([])
+    expect(html).toContain('>Clientes nuevos activados y pagados</h2>')
     expect(html).toContain('· 0 clientes</p>')
     expect(html).toContain(
       '<td colspan="5" style="padding:16px;color:#666;text-align:center;">Ningún cliente nuevo activado y pagado esta semana.</td>',

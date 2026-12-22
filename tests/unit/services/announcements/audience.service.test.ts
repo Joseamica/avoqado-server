@@ -1,15 +1,14 @@
 import { StaffRole, PlanTier, VenueType } from '@prisma/client'
 import prisma from '../../../../src/utils/prismaClient'
-import { resolveAudience, countAudience, staffMatchesAudience } from '../../../../src/services/announcements/audience.service'
+import { resolveAudience, countAudience } from '../../../../src/services/announcements/audience.service'
 
 jest.mock('../../../../src/utils/prismaClient', () => ({
   __esModule: true,
-  default: { staffVenue: { findMany: jest.fn(), groupBy: jest.fn(), findFirst: jest.fn() } },
+  default: { staffVenue: { findMany: jest.fn(), groupBy: jest.fn() } },
 }))
 
 const mockFindMany = prisma.staffVenue.findMany as unknown as jest.Mock
 const mockGroupBy = prisma.staffVenue.groupBy as unknown as jest.Mock
-const mockFindFirst = prisma.staffVenue.findFirst as unknown as jest.Mock
 
 const sinFiltros = {
   audienceRoles: [StaffRole.OWNER],
@@ -139,24 +138,5 @@ describe('audience.service', () => {
     await resolveAudience({ ...sinFiltros, targetPlanTiers: [PlanTier.PREMIUM] })
     const where = mockFindMany.mock.calls[0][0].where
     expect(where.venue.planTier).toEqual({ in: [PlanTier.PREMIUM] })
-  })
-})
-
-describe('staffMatchesAudience — la autoridad de lectura', () => {
-  beforeEach(() => jest.clearAllMocks())
-
-  it('usa EXACTAMENTE el mismo filtro que el reparto, mas el staffId', async () => {
-    mockFindFirst.mockResolvedValue({ id: 'sv1' })
-    await staffMatchesAudience('s1', { ...sinFiltros, targetPlanTiers: [PlanTier.PRO] })
-    const where = mockFindFirst.mock.calls[0][0].where
-    expect(where.staffId).toBe('s1')
-    expect(where.active).toBe(true)
-    expect(where.staff.active).toBe(true)
-    expect(where.venue.planTier).toEqual({ in: [PlanTier.PRO] })
-  })
-
-  it('sin vinculo que cumpla, NO pertenece', async () => {
-    mockFindFirst.mockResolvedValue(null)
-    await expect(staffMatchesAudience('atacante', sinFiltros)).resolves.toBe(false)
   })
 })
