@@ -1666,10 +1666,43 @@ describe('P6 · la fecha del siguiente cobro es el fin del último periodo, devu
     expect(await getPlanState(venueId, { degradar: true, conBotones: true })).toMatchObject({
       planId: 'BASICO_2',
       origin: { kind: 'CONTRACT', currentPeriodEnd: daAcceso.toISOString() },
-      obligacion: { tipo: 'SUSCRIPCION', estado: 'AL_DIA', seCobraEl: seCobraEl.toISOString() },
+      // Lo pagado ya terminó: nada que prometerle, aunque se cobre el mes que viene.
+      obligacion: { tipo: 'SUSCRIPCION', estado: 'AL_DIA', seCobraEl: seCobraEl.toISOString(), sigueHasta: null },
     })
     expect((await ver(venueId)).bot).toContain(`Básico. Tu tarjeta paga tu plan Básico el ${fmtDate(seCobraEl, ZONA)}.`)
   }, 60_000)
+})
+
+describe('P6 · el nombre de lo que se cobra es el que ella contrató', () => {
+  it.each([
+    [
+      'su suscripción, con una cortesía encima',
+      async (venueId: string) => {
+        await local(venueId, 'CORTESIA', 'PREMIUM', -1, 30)
+        await suscripcionDelBasico(venueId, enDias(20))
+      },
+    ],
+    [
+      'su tarjeta guardada',
+      async (venueId: string) => {
+        await local(venueId, 'PRUEBA', 'BASICO_2', -10, 20)
+        await tarjetaDelBasico(venueId)
+      },
+    ],
+  ])(
+    '%s, y la oferta de hoy le cambió el nombre: «Tu plan», el bot y el MCP dicen el de su versión',
+    async (_caso, sembrar) => {
+      const venueId = await negocio()
+      await sembrar(venueId)
+      const deHoy = { ...DEF, planes: DEF.planes.map(p => (p.id === 'BASICO_2' ? { ...p, displayName: 'Esencial' } : p)) }
+      ;(ofertaVigente as jest.Mock).mockResolvedValue({ number: OFERTA, versionId: ids.ofertas[0], definition: deHoy, respaldo: false })
+      const v = await ver(venueId)
+      expect(v.bot).toMatch(/Tu tarjeta paga tu plan Básico el /)
+      expect(v.mcp).toMatchObject({ planId: 'BASICO_2', planName: 'Básico' })
+      expect((await laQueVe(venueId)).obligacion).toMatchObject({ planName: 'Básico' })
+    },
+    60_000,
+  )
 })
 
 /** La suscripción que «Tu plan» le enseña, y su id y revisión como los manda «Quitar tarjeta». */

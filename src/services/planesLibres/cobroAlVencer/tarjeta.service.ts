@@ -390,14 +390,15 @@ export async function quitarTarjeta(
     if (c.obligacionId !== undefined && (c.obligacionId !== id || c.revision !== revision))
       throw new ConflictError('Tu tarjeta o tu plan cambiaron después. Revisa tu plan y vuelve a intentarlo.', 'CONFIRMACION_VIEJA')
   }
-  const { camino, fin, zona } = await conLosCandados(venueId, async tx => {
+  const { camino, fin, sigueHasta, zona } = await conLosCandados(venueId, async tx => {
     const venue = await tx.venue.update({
       where: { id: venueId },
       data: { revisionDeTarjeta: { increment: 1 } },
       select: { revisionDeTarjeta: true, timezone: true },
     })
     // Revisión de la ola r1, M4: la fecha del mensaje y «en sus 3 días» son las del cobro (el fin de la cadena), como al guardarla.
-    const fin = await fechaDelCobro(venueId, ahora, tx)
+    // B4 P6: y de esa misma lectura, hasta cuándo llega lo ya pagado de lo que se quita.
+    const { fin, obligacion } = await estadoDelPlan(venueId, ahora, tx)
     const vivo = await tx.cobroAlVencer.findFirst({ where: { venueId, estado: { in: VIVOS } } })
     // La compra de un apunte sin terminar: la de E12 (cobrando, o con su factura abierta en sus 3 días) o un «Pagar ahora» (R35).
     const abierta = await tx.hybridPurchase.findFirst({
@@ -485,22 +486,21 @@ export async function quitarTarjeta(
         ...(camino.tipo === 'CONTRATO_EN_GRACIA' ? { contratoId: camino.id, purchaseId: camino.purchaseId } : {}),
       },
     })
-    return { camino, fin, zona: venue.timezone }
+    const quitado = camino.tipo === 'CONTRATO' ? camino.contractId : camino.tipo === 'APUNTE' ? guardada?.id : null
+    return { camino, fin, sigueHasta: obligacion?.id === quitado ? obligacion?.sigueHasta : null, zona: venue.timezone }
   })
   const f = (d: Date) => fechaCorta(d, zona)
-  const finDeGracia = fin && new Date(fin.getTime() + GRACIA_DIAS * DIA_MS)
-  const noVolveremos = finDeGracia
-    ? `Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el ${f(finDeGracia)}`
-    : 'Listo. No volveremos a intentar el cobro'
+  // B4 P6: «Tu plan sigue hasta el…» sólo con lo ya pagado de ESE plan (`sigueHasta`). Qué pasa después (otro plan, una cortesía, Gratis) y
+  // cuándo lo dice «Tu plan» (`pasaAGratisEl`), no esta respuesta.
+  const noVolveremos = 'Listo. No volveremos a intentar el cobro'
+  const yaNoSeCobra = 'Listo. Ya no se cobrará tu plan'
   const planSigue = () => ({ mensaje: YA_SE_HABIA_COBRADO, quitada: false })
-  // Con el fin ya pasado está en sus 3 días: la fecha que se enseña es la del fin de la gracia, nunca una que ya pasó.
-  const enLaGracia = !!fin && fin <= ahora
-
   if (camino.tipo === 'APUNTE') {
     await desligarSiNadieLaUsa(venueId, camino.tarjeta)
-    if (enLaGracia) return { mensaje: noVolveremos, quitada: true }
+    // Con el fin ya pasado está en sus 3 días.
+    if (fin && fin <= ahora) return { mensaje: noVolveremos, quitada: true }
     return {
-      mensaje: fin ? `Listo. Ya no se cobrará el ${f(fin)}. Tu plan sigue hasta el ${f(fin)}` : 'Listo. Ya no se cobrará tu plan',
+      mensaje: fin && sigueHasta ? `Listo. Ya no se cobrará el ${f(fin)}. Tu plan sigue hasta el ${f(sigueHasta)}` : yaNoSeCobra,
       quitada: true,
     }
   }
@@ -543,15 +543,14 @@ export async function quitarTarjeta(
     return { mensaje: noVolveremos, quitada: true }
   }
   if (camino.tipo === 'CONTRATO') {
-    const { cancelAt } = await cancelHybridContract(venueId, camino.contractId, staffId, { expectedRevision: camino.revision })
-    return { mensaje: `Listo. Tu tarjeta ya no se cobrará. Tu plan sigue hasta el ${f(new Date(cancelAt))}`, quitada: true }
+    await cancelHybridContract(venueId, camino.contractId, staffId, { expectedRevision: camino.revision })
+    return {
+      mensaje: sigueHasta ? `Listo. Tu tarjeta ya no se cobrará. Tu plan sigue hasta el ${f(sigueHasta)}` : yaNoSeCobra,
+      quitada: true,
+    }
   }
   // Sin nada que quitar (Codex b2-s1 r2 #3: `quitada` dice si de verdad se dejó de cobrar algo; el MCP sólo audita la baja si sí).
-  if (enLaGracia) return { mensaje: noVolveremos, quitada: false }
-  return {
-    mensaje: fin ? `Listo. No tienes una tarjeta guardada. Tu plan sigue hasta el ${f(fin)}` : 'Listo. No tienes una tarjeta guardada',
-    quitada: false,
-  }
+  return { mensaje: 'Listo. No tienes una tarjeta guardada', quitada: false }
 }
 
 /**

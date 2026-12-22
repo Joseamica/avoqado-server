@@ -18,6 +18,10 @@ const mockCubre = jest.fn()
 const mockVence = jest.fn()
 /** Ola E r4: lo que ella autorizó pagar en el estado común (null = nada; su cálculo se prueba en `planQueManda`). */
 const mockObligacion = jest.fn()
+/** (B4 P6) Lo que ella paga y hasta cuándo llega lo ya pagado de ESE plan: lo único que «Quitar tarjeta» puede prometer. */
+const loPagadoLlega = (id: string, sigueHasta: Date | null) => mockObligacion.mockResolvedValue({ id, sigueHasta })
+/** Con qué se leyó el estado común (el candado o la base suelta). */
+const mockEstadoLeido = jest.fn()
 /** B4 P6: las suscripciones con un periodo pagado y válido que corre hoy (su cálculo se prueba en `planQueManda`). */
 const mockPagado = jest.fn()
 jest.mock('@/services/planesLibres/planQueManda', () => ({
@@ -25,12 +29,15 @@ jest.mock('@/services/planesLibres/planQueManda', () => ({
   pagadoPorAdelantado: (...a: unknown[]) => mockPagado(...a),
   finDeCobertura: (...a: unknown[]) => mockFin(...a),
   loQueVence: async (...a: unknown[]) => ({ alFin: await mockCubre(...a), fin: await mockVence(...a) }),
-  estadoDelPlan: async (...a: unknown[]) => ({
-    manda: { finDeCobertura: await mockFin(...a), fuente: mockFuente },
-    alFin: await mockCubre(...a),
-    fin: await mockVence(...a),
-    obligacion: (await mockObligacion(...a)) ?? null,
-  }),
+  estadoDelPlan: async (...a: unknown[]) => {
+    mockEstadoLeido(...a)
+    return {
+      manda: { finDeCobertura: await mockFin(...a), fuente: mockFuente },
+      alFin: await mockCubre(...a),
+      fin: await mockVence(...a),
+      obligacion: (await mockObligacion(...a)) ?? null,
+    }
+  },
   tomarCandadosDelPlan: jest.fn().mockResolvedValue(true),
 }))
 const s = {
@@ -287,6 +294,7 @@ it('confirmar y el webhook a la vez dejan un solo apunte', async () => {
 
 it('quitar con PENDIENTE: «Listo. Ya no se cobrará el 4-ene. Tu plan sigue hasta el 4-ene»', async () => {
   apuntes.push(apunte())
+  loPagadoLlega('cav_1', FIN)
   const r = await quitarTarjeta(VENUE, 'staff_1')
   expect(r.mensaje).toBe('Listo. Ya no se cobrará el 4-ene. Tu plan sigue hasta el 4-ene')
   expect(r.quitada).toBe(true)
@@ -308,7 +316,7 @@ it('quitar con COBRANDO llama cerrarCompraDeApunte con su compra', async () => {
   expect(mockCerrar).toHaveBeenCalledWith(VENUE, 'hp_1', 'staff_1')
   // Su compra se cierra FUERA de la transacción (habla con Stripe).
   expect(mockCerrar.mock.invocationCallOrder[0]).toBeGreaterThan(prismaMock.activityLog.create.mock.invocationCallOrder[0])
-  expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el 7-ene')
+  expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro')
   expect(apuntes[0].estado).toBe('QUITADO')
   expect(venue.revisionDeTarjeta).toBe(5)
   // El QUITADO que se escribe después del commit también deja bitácora.
@@ -374,7 +382,7 @@ describe('(ola r6, C) «Paga 12 meses» con una confirmación vieja', () => {
 
 it('quitar sin apunte sube la revisión: la ventana vieja confirmada después no crea apunte', async () => {
   const r = await quitarTarjeta(VENUE, 'staff_1')
-  expect(r.mensaje).toBe('Listo. No tienes una tarjeta guardada. Tu plan sigue hasta el 4-ene')
+  expect(r.mensaje).toBe('Listo. No tienes una tarjeta guardada')
   // Codex b2-s1 r2 #3: `quitada` dice si de verdad se dejó de cobrar algo.
   expect(r.quitada).toBe(false)
   expect(venue.revisionDeTarjeta).toBe(5)
@@ -483,6 +491,7 @@ describe('E4 · lo que se niega antes de abrir la ventana', () => {
     } as any)
     mockPagado.mockResolvedValue([{ planId: 'PRO', stripeSubscriptionId: 'sub_1', hasta: FIN }])
     mockCancelar.mockResolvedValue({ contractId: 'hc_1', revision: 4, cancelAt: FIN.toISOString() })
+    loPagadoLlega('hc_1', FIN)
     const r = await quitarTarjeta(VENUE, 'staff_1')
     expect(mockCancelar).toHaveBeenCalledWith(VENUE, 'hc_1', 'staff_1', { expectedRevision: 3 })
     expect(r.mensaje).toBe('Listo. Tu tarjeta ya no se cobrará. Tu plan sigue hasta el 4-ene')
@@ -511,12 +520,12 @@ describe('E9 · quitar la tarjeta en los 3 días de una suscripción v2', () => 
   })
   const suscripcion = { id: 'hc_1', purchaseId: 'hp_1', stripeSubscriptionId: 'sub_1' }
 
-  it('sin pagar: anula la factura y cancela la suscripción como el corte; «sigue hasta el 7-ene»; nunca `cancelHybridContract`', async () => {
+  it('sin pagar: anula la factura y cancela la suscripción como el corte; sin prometer fecha; nunca `cancelHybridContract`', async () => {
     mockCerrarSuscripcion.mockResolvedValue('CANCELADA')
     const r = await quitarTarjeta(VENUE, 'staff_1')
     expect(mockCerrarSuscripcion).toHaveBeenCalledWith(VENUE, expect.objectContaining(suscripcion))
     expect(mockCancelar).not.toHaveBeenCalled()
-    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el 7-ene')
+    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro')
     expect(venue.revisionDeTarjeta).toBe(5)
     // El camino se eligió y quedó en la bitácora DENTRO del candado; Stripe, después.
     expect(prismaMock.activityLog.create).toHaveBeenCalledWith(
@@ -645,7 +654,7 @@ describe('E4 · ronda 1 de arreglos', () => {
   /** En sus 3 días: el plan terminó el 4-ene y hoy es 5-ene. */
   const enLaGracia = () => jest.setSystemTime(new Date('2027-01-05T18:00:00.000Z'))
 
-  it('quitar en los 3 días con un FALLO cuya compra ya venció: la cierra, «sigue hasta el 7-ene», QUITADO y desliga', async () => {
+  it('quitar en los 3 días con un FALLO cuya compra ya venció: la cierra, sin prometer fecha, QUITADO y desliga', async () => {
     enLaGracia()
     apuntes.push(apunte({ estado: 'FALLO', purchaseId: 'hp_9' }))
     // La factura de 23 h venció: su compra está EXPIRED (no sale en las compras abiertas). Se aceptó al terminar ESTE ciclo.
@@ -656,16 +665,16 @@ describe('E4 · ronda 1 de arreglos', () => {
     mockCerrar.mockResolvedValue('CERRADA')
     const r = await quitarTarjeta(VENUE, 'staff_1')
     expect(mockCerrar).toHaveBeenCalledWith(VENUE, 'hp_9', 'staff_1')
-    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el 7-ene')
+    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro')
     expect(apuntes[0].estado).toBe('QUITADO')
     expect(s.detach).toHaveBeenCalledWith('pm_1', {}, expect.anything())
   })
 
-  it('quitar en los 3 días con un REVISAR: enseña el fin de la gracia, no la fecha que ya pasó', async () => {
+  it('quitar en los 3 días con un REVISAR: ninguna fecha, ni la que ya pasó', async () => {
     enLaGracia()
     apuntes.push(apunte({ estado: 'REVISAR' }))
     const r = await quitarTarjeta(VENUE, 'staff_1')
-    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el 7-ene')
+    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro')
     expect(apuntes[0].estado).toBe('QUITADO')
   })
 
@@ -690,6 +699,7 @@ describe('E4 · ronda 1 de arreglos', () => {
 
   it('una suscripción viva cobra con la tarjeta: quitar no la desliga', async () => {
     apuntes.push(apunte())
+    loPagadoLlega('cav_1', FIN)
     s.subsList.mockResolvedValue({ data: [{ id: 'sub_1', status: 'active', default_payment_method: 'pm_1' }], has_more: false })
     const r = await quitarTarjeta(VENUE, 'staff_1')
     expect(r.mensaje).toBe('Listo. Ya no se cobrará el 4-ene. Tu plan sigue hasta el 4-ene')
@@ -751,7 +761,10 @@ describe('Codex b1e r1 #8 · la fecha del mensaje es la del cobro', () => {
 // Revisión de la ola r1, M4: «Quitar tarjeta» dice y decide con la fecha del cobro (el fin de la cadena), no con el del primer tramo.
 describe('M4 · «Quitar tarjeta» con una cadena: la fecha del cobro', () => {
   const FIN_DE_LA_CADENA = new Date('2027-02-06T18:00:00.000Z')
-  beforeEach(() => mockVence.mockResolvedValue(FIN_DE_LA_CADENA))
+  beforeEach(() => {
+    mockVence.mockResolvedValue(FIN_DE_LA_CADENA)
+    loPagadoLlega('cav_1', FIN_DE_LA_CADENA)
+  })
 
   it('antes del fin: «Ya no se cobrará el 6-feb. Tu plan sigue hasta el 6-feb»', async () => {
     apuntes.push(apunte())
@@ -767,11 +780,61 @@ describe('M4 · «Quitar tarjeta» con una cadena: la fecha del cobro', () => {
     expect(r.mensaje).toBe('Listo. Ya no se cobrará el 6-feb. Tu plan sigue hasta el 6-feb')
   })
 
-  it('REGRESIÓN: pasado el fin de la cadena, en sus 3 días: «No volveremos… sigue hasta el 9-feb»', async () => {
+  it('REGRESIÓN: pasado el fin de la cadena, en sus 3 días: «No volveremos a intentar el cobro», sin fecha', async () => {
     jest.setSystemTime(new Date('2027-02-07T18:00:00.000Z'))
     apuntes.push(apunte())
     const r = await quitarTarjeta(VENUE, 'staff_1')
-    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el 9-feb')
+    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro')
+  })
+})
+
+// B4 P6 (T5): «Quitar tarjeta» no promete la fecha de otro plan ni la de sus 3 días; eso ya lo dice «Tu plan».
+describe('(B4 P6) «Quitar tarjeta» sólo dice hasta cuándo llega lo pagado de ESE plan', () => {
+  const CONTRATO = { id: 'hc_1', revision: 3, purchaseId: 'hp_1', stripeSubscriptionId: 'sub_1', paidThrough: FIN }
+  const mensaje = async () => (await quitarTarjeta(VENUE, 'staff_1')).mensaje
+
+  it('tarjeta guardada con otro plan al final de la cobertura (una cortesía): «Ya no se cobrará tu plan»', async () => {
+    apuntes.push(apunte())
+    loPagadoLlega('cav_1', null)
+    expect(await mensaje()).toBe('Listo. Ya no se cobrará tu plan')
+  })
+
+  it('tarjeta guardada que no es lo que hoy se cobra: la fecha de la otra no se le presta', async () => {
+    apuntes.push(apunte())
+    loPagadoLlega('hc_1', FIN)
+    expect(await mensaje()).toBe('Listo. Ya no se cobrará tu plan')
+  })
+
+  it('suscripción que se detiene al terminar: la fecha de lo pagado; sin ella, «Ya no se cobrará tu plan»', async () => {
+    prismaMock.hybridContract.findFirst.mockResolvedValue(CONTRATO as any)
+    mockPagado.mockResolvedValue([{ planId: 'PRO', stripeSubscriptionId: 'sub_1', hasta: FIN }])
+    // Stripe la detiene más adelante: esa fecha no se promete.
+    mockCancelar.mockResolvedValue({ contractId: 'hc_1', revision: 4, cancelAt: '2027-02-04T18:00:00.000Z' })
+    loPagadoLlega('hc_1', FIN)
+    expect(await mensaje()).toBe('Listo. Tu tarjeta ya no se cobrará. Tu plan sigue hasta el 4-ene')
+    loPagadoLlega('hc_1', null)
+    expect(await mensaje()).toBe('Listo. Ya no se cobrará tu plan')
+  })
+
+  it('suscripción que se cierra ya (se le devolvió el mes): «No volveremos a intentar el cobro», aunque una cortesía siga', async () => {
+    prismaMock.hybridContract.findFirst.mockResolvedValue(CONTRATO as any)
+    mockCerrarSuscripcion.mockReset().mockResolvedValue('CANCELADA')
+    loPagadoLlega('hc_1', null)
+    expect(await mensaje()).toBe('Listo. No volveremos a intentar el cobro')
+  })
+
+  it('sin nada que quitar en sus 3 días: tampoco promete nada', async () => {
+    jest.setSystemTime(new Date('2027-01-05T18:00:00.000Z'))
+    expect(await quitarTarjeta(VENUE, 'staff_1')).toEqual({ mensaje: 'Listo. No tienes una tarjeta guardada', quitada: false })
+  })
+
+  it('la fecha se lee UNA vez, con el candado y antes de quitar el apunte', async () => {
+    apuntes.push(apunte())
+    loPagadoLlega('cav_1', FIN)
+    mockEstadoLeido.mockClear()
+    await quitarTarjeta(VENUE, 'staff_1')
+    expect(mockEstadoLeido.mock.calls).toEqual([[VENUE, AHORA, prismaMock]])
+    expect(mockEstadoLeido.mock.invocationCallOrder[0]).toBeLessThan(prismaMock.cobroAlVencer.update.mock.invocationCallOrder.at(-1)!)
   })
 })
 
@@ -794,7 +857,7 @@ describe('Codex b1e r1 #2 · quitar con un FALLO de otro ciclo o sin compra', ()
     const r = await quitarTarjeta(VENUE, 'staff_1')
     expect(mockCerrar).not.toHaveBeenCalled()
     expect(mockCerrarSuscripcion).toHaveBeenCalledWith(VENUE, expect.objectContaining({ id: 'hc_1', stripeSubscriptionId: 'sub_1' }))
-    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el 7-ene')
+    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro')
   })
 
   it('un FALLO de este ciclo sin compra (la tarjeta ya no estaba ligada): queda QUITADO y el botón no vuelve', async () => {
@@ -802,7 +865,7 @@ describe('Codex b1e r1 #2 · quitar con un FALLO de otro ciclo o sin compra', ()
     const r = await quitarTarjeta(VENUE, 'staff_1')
     expect(mockCerrar).not.toHaveBeenCalled()
     expect(apuntes[0].estado).toBe('QUITADO')
-    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el 7-ene')
+    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro')
     expect(s.detach).toHaveBeenCalledWith('pm_1', {}, expect.anything())
   })
 })

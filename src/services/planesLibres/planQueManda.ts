@@ -638,13 +638,17 @@ export async function finDeLaGraciaPagada(
   return fin && fin > ahora ? fin : null
 }
 
+/** El fin del último periodo VÁLIDO de una suscripción (el lote no trae los sellados), o null sin ninguno. */
+const finDeLoValido = (c: { periodos: { endsAt: Date }[] }) =>
+  c.periodos.reduce<Date | null>((m, p) => (!m || p.endsAt > m ? p.endsAt : m), null)
+
 /** Cada contrato de plan v2 vivo con el fin de su último periodo válido que el lector ve (los que terminan en la gracia, también). */
 async function ultimosPeriodosValidos(venueId: string, ahora: Date, db: Db) {
   const lectura = lecturaPara({})
   const l = (await leerLote([venueId], ahora, db, false, lectura)).get(venueId) as Leido
   exigir(lectura, [venueId], {})
   return l.hibridos.flatMap(c => {
-    const hasta = c.periodos.reduce<Date | null>((m, p) => (!m || p.endsAt > m ? p.endsAt : m), null)
+    const hasta = finDeLoValido(c)
     return hasta ? [{ planId: c.planId, stripeSubscriptionId: c.stripeSubscriptionId, hasta }] : []
   })
 }
@@ -788,6 +792,11 @@ export interface ObligacionDeCobro {
   seCobraEl: Date | null
   /** `seCobraEl` + 3 días. */
   hasta: Date | null
+  /**
+   * B4 P6: hasta cuándo llega lo que ya pagó (o su prueba) de ESTE plan, si es después de ahora; si no, null. No es `seCobraEl`: con la
+   * renovación devuelta se cobra el mes que viene y ya no hay nada pagado; con otro plan al final de la cobertura, ese día no es suyo.
+   */
+  sigueHasta: Date | null
   estado: 'AL_DIA' | 'COBRANDO' | 'FALLO' | 'REVISAR'
   stripeSubscriptionId?: string
   apunte?: ApunteDeLaObligacion
@@ -914,6 +923,7 @@ function decidirApunte(vence: LoQueVence, ahora: Date, d: DatosDelCobro): Obliga
     ofertaNumero: apunte.ofertaNumero,
     intervalo: apunte.intervalo === 'YEARLY' ? ('YEARLY' as const) : ('MONTHLY' as const),
     importeCents: apunte.importeCents,
+    sigueHasta: vence.fin && vence.fin > ahora && vence.alFin?.planId === apunte.planId ? vence.fin : null,
     apunte,
   }
   if (apunte.estado === 'PENDIENTE' || apunte.estado === 'COBRANDO') {
@@ -974,6 +984,7 @@ function decidirCobro(l: Leido, vence: LoQueVence, ahora: Date, versiones: Versi
       if (d.avisoDeFallo === undefined) return { pide: 'AVISO', ...ventanaDelAviso(seCobraEl, c.venue?.timezone) }
     }
     const intervalo = intervaloDe(c.publication?.definition)
+    const pagado = finDeLoValido(sub)
     return {
       obligacion: {
         tipo: 'SUSCRIPCION',
@@ -985,6 +996,7 @@ function decidirCobro(l: Leido, vence: LoQueVence, ahora: Date, versiones: Versi
         importeCents: importeDeLaSuscripcion(versiones, sub, intervalo),
         seCobraEl,
         hasta,
+        sigueHasta: pagado && pagado > ahora ? pagado : null,
         estado: !terminado ? 'AL_DIA' : d.avisoDeFallo ? 'FALLO' : 'COBRANDO',
         stripeSubscriptionId: sub.stripeSubscriptionId,
       },

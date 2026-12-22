@@ -1154,6 +1154,46 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
     expect(await estadoDelPlan(v, FEB_16)).toMatchObject({ obligacion: null, porCortar: 'sub_1' })
   })
 
+  // B4 P6 (T5): hasta cuándo llega lo que ya pagó (o su prueba) de ESE plan. Es lo único que «Quitar tarjeta» puede prometer.
+  describe('(B4 P6) sigueHasta: hasta cuándo llega lo pagado de ESE plan', () => {
+    const sigue = async (en: Date) => (await estadoDelPlan(v, en)).obligacion?.sigueHasta
+
+    it('mensual al día: el fin de su periodo; ya terminado, null', async () => {
+      prismaMock.contratoLocal.findMany.mockResolvedValue([])
+      prismaMock.hybridContract.findMany.mockResolvedValue([suscripcion()])
+      prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ endsAt: ENE_14 })])
+      expect(await sigue(ENE_13)).toEqual(ENE_14)
+      expect(await sigue(ENE_15)).toBeNull()
+    })
+
+    it('la renovación devuelta y el mes anterior en sus 3 días: null, aunque se cobre el mes siguiente', async () => {
+      const FEB_13 = D('2027-02-13T06:00:00.000Z')
+      prismaMock.contratoLocal.findMany.mockResolvedValue([])
+      prismaMock.hybridContract.findMany.mockResolvedValue([suscripcion()])
+      prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([
+        periodo({ endsAt: ENE_14 }),
+        periodo({ id: 'cperiod0000000000000000002', startsAt: ENE_14, endsAt: FEB_13, revertidoAt: ENE_15 }),
+      ])
+      expect((await estadoDelPlan(v, ENE_15)).obligacion).toMatchObject({ seCobraEl: FEB_13, sigueHasta: null })
+    })
+
+    it('cortesía de otro plan encima: el de su suscripción, no el de la cortesía', async () => {
+      prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPremium()])
+      prismaMock.hybridContract.findMany.mockResolvedValue([suscripcion()])
+      prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ endsAt: ENE_14 })])
+      expect(await sigue(ENE_13)).toEqual(ENE_14)
+    })
+
+    it('tarjeta guardada: el fin de su prueba si la cobertura termina en ESE plan; si termina en otro, o ya terminó, null', async () => {
+      hayApunte(apunte())
+      prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ endsAt: ENE_14 })])
+      expect(await sigue(ENE_13)).toEqual(ENE_14)
+      expect(await sigue(ENE_15)).toBeNull()
+      prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ endsAt: ENE_14 }), cortesiaPremium()])
+      expect((await estadoDelPlan(v, ENE_13)).obligacion).toMatchObject({ planId: 'BASICO_2', seCobraEl: ENE_20, sigueHasta: null })
+    })
+  })
+
   it('sin nada que la dueña haya autorizado pagar (Gratis, prueba o cortesía sin tarjeta): null', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPremium()])
     expect((await estadoDelPlan(v, ENE_13)).obligacion).toBeNull()

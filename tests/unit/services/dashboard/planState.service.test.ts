@@ -685,14 +685,12 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
   })
   /** B2-S2: la versión 4 que guardó el apunte, con su lista mensual y la anual (la que cobraría «Paga 12 meses»). */
   const LISTAS_DE_LA_4 = { PRO: 'cpub00000000000000000pro1', 'PRO:YEARLY': 'cpub0000000000000000pro1y' }
-  const conLaVersion4 = (definition = definicionV2DePrueba(), hybridPublicationIds: Record<string, string> = LISTAS_DE_LA_4) =>
-    (prismaMock.planOfferVersion.findFirst as jest.Mock).mockResolvedValue({
-      id: 'cver4',
-      number: 4,
-      status: 'PUBLISHED',
-      definition,
-      hybridPublicationIds,
-    })
+  const conLaVersion4 = (definition = definicionV2DePrueba(), hybridPublicationIds: Record<string, string> = LISTAS_DE_LA_4) => {
+    const version = { id: 'cver4', number: 4, status: 'PUBLISHED', definition, hybridPublicationIds }
+    ;(prismaMock.planOfferVersion.findFirst as jest.Mock).mockResolvedValue(version)
+    // B4 P6: el nombre de lo que se cobra sale de la versión que ella autorizó, por su número (`nombresDeLasObligaciones`).
+    ;(prismaMock.planOfferVersion.findMany as jest.Mock).mockResolvedValue([version])
+  }
   const manda = (p: Record<string, unknown> | null) =>
     mockNuevos.mockImplementation(async (ids: string[]) => new Map(p ? ids.map(id => [id, p]) : []))
   /**
@@ -707,11 +705,12 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
         id: a.id,
         revision: a.revision,
         planId: a.planId,
-        ofertaNumero: null,
+        ofertaNumero: a.ofertaNumero,
         intervalo: a.intervalo,
         importeCents: a.importeCents,
         seCobraEl: v.fin,
         hasta: enDuda && v.fin ? new Date(v.fin.getTime() + 3 * DAY_MS) : null,
+        sigueHasta: a.estado === 'PENDIENTE' ? v.fin : null,
         estado: a.estado === 'PENDIENTE' ? 'AL_DIA' : a.estado,
         apunte: a,
       }
@@ -728,6 +727,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       importeCents: null,
       seCobraEl: FIN,
       hasta: new Date(FIN.getTime() + 3 * DAY_MS),
+      sigueHasta: FIN,
       estado: 'AL_DIA',
       stripeSubscriptionId: 'sub_v2',
       ...o,
@@ -819,6 +819,8 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       estado: 'AL_DIA',
       seCobraEl: FIN.toISOString(),
       hasta: null,
+      // B4 P6: hasta cuándo llega lo que ya pagó de ESE plan.
+      sigueHasta: FIN.toISOString(),
     })
   })
 
@@ -874,26 +876,31 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     expect(e.mensajeDelCobro).toBe('Tu tarjeta ••2761 se cobrará al terminar tu plan, el 4-feb')
   })
 
-  it('menor #10: el nombre del plan del apunte sale de SU versión (la lista que vio la dueña), nunca el id crudo', async () => {
-    conApunte(apunte({ planId: 'BASICO_2', publicationId: 'cpub0000000000000basico02' }))
-    // Su versión lo llamaba «Básico de antes»; la de hoy, «Básico».
+  it('menor #10 (B4 P6): el nombre de lo que se cobra sale de la versión que ella autorizó, nunca el de hoy ni el id crudo', async () => {
     const def = definicionV2DePrueba()
+    // Su versión lo llamaba «Básico de antes»; la de hoy, «Básico».
     const suya = { ...def, planes: def.planes.map(p => (p.id === 'BASICO_2' ? { ...p, displayName: 'Básico de antes' } : p)) }
-    ;(prismaMock.planOfferVersion.findFirst as jest.Mock).mockResolvedValue({ definition: suya })
-    expect((await estado()).cobroAlVencer?.planName).toBe('Básico de antes')
-    expect(prismaMock.planOfferVersion.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          status: { in: ['PUBLISHED', 'SUPERSEDED'] },
-          hybridPublicationIds: { path: ['BASICO_2'], equals: 'cpub0000000000000basico02' },
-        },
-      }),
+    conLaVersion4(suya)
+    conApunte(apunte({ planId: 'BASICO_2', publicationId: 'cpub0000000000000basico02' }))
+    const conTarjeta = await estado()
+    expect(conTarjeta.cobroAlVencer?.planName).toBe('Básico de antes')
+    expect(conTarjeta.obligacion?.planName).toBe('Básico de antes')
+    expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { number: { in: [4] }, status: { in: ['PUBLISHED', 'SUPERSEDED'] } }, take: 1 }),
     )
-    // Sin su versión (o ilegible) y sin ese plan en la de hoy: nunca el id crudo.
-    conApunte(apunte({ planId: 'PLAN_VIEJO_9', publicationId: 'cpub000000000000planviejo' }))
-    ;(prismaMock.planOfferVersion.findFirst as jest.Mock).mockResolvedValue(null)
-    expect((await estado()).cobroAlVencer?.planName).toBe('Tu plan')
-    ;(prismaMock.planOfferVersion.findFirst as jest.Mock).mockReset()
+
+    // Su suscripción, aunque sea la que manda: el contratado. «Paga 12 meses» compra el de hoy, con su nombre de hoy.
+    manda(
+      ganador({ fuente: 'HIBRIDO', tipo: 'SUSCRIPCION', contratoId: 'chibrido0000000000000001', planId: 'BASICO_2', planName: 'Básico' }),
+    )
+    conSuscripcion({ planId: 'BASICO_2', intervalo: 'MONTHLY' })
+    const conSuya = await estado()
+    expect(conSuya.obligacion?.planName).toBe('Básico de antes')
+    expect(conSuya.pagaDoce).toMatchObject({ via: 'COMPRA', planName: 'Básico' })
+
+    // Sin su versión (o ilegible): ni el de hoy, que ella no vio, ni el id crudo.
+    ;(prismaMock.planOfferVersion.findMany as jest.Mock).mockResolvedValue([])
+    expect((await estado()).obligacion?.planName).toBe('Tu plan')
   })
 
   it('B2-S2: «Paga 12 meses» del apunte cobra el anual de SU versión; si esa versión no tiene anual, no se ofrece', async () => {

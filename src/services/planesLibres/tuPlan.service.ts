@@ -9,13 +9,13 @@
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
-import { leerDefinicionGuardada } from '@/services/billing/planOffer'
 import { LECTURA_ACOTADA } from '@/services/billing/tarjetaQueCobraria'
 import { aV2, planDe } from '@/services/billing/planOfferV2'
 import { fechaCorta, registroEstrenado } from '@/services/depositos/depositos.service'
 import type { PlanOrigin } from '@/services/dashboard/planState.service'
 import { listaDelApunte } from './cobroAlVencer/tarjeta.service'
 import { fraseDelCobroSinHacer } from './cobroQueNoSeHizo'
+import { nombresDeLasObligaciones } from './obligacionPublica'
 import { cuentaParaTransferir, misIntentos, type IntentoParaLaDuena } from './pagoManual/intentos.service'
 import { sugerenciaDeSubida } from './toques.service'
 import { estadoDelPlan, type ObligacionDeCobro, type PlanQueManda } from './planQueManda'
@@ -103,24 +103,14 @@ export interface LoDeLaTarjeta {
     estado: ObligacionDeCobro['estado']
     seCobraEl: string | null
     hasta: string | null
+    /** B4 P6: hasta cuándo llega lo que ya pagó (o su prueba) de ESE plan; null si ya no llega a hoy. Lo dice al quitar la tarjeta. */
+    sigueHasta: string | null
   } | null
 }
 
 export const MENSAJE_CON_TARJETA_AUTOMATICA =
   'Tienes tarjeta automática. Para pagar por transferencia, quítala: se deja de cobrar al terminar tu mes pagado'
 export const MENSAJE_CON_TARJETA_EN_LA_GRACIA = 'Para pagar por transferencia, primero quita tu tarjeta: no volveremos a intentar el cobro'
-
-/** Menor #10: el nombre del plan del apunte en SU versión (la lista que vio la dueña), o null si no se puede leer. */
-async function nombreEnSuVersion(a: { planId: string; intervalo: string; publicationId: string }): Promise<string | null> {
-  // La llave de `hybridPublicationIds` (la de `claveDeLaLista`, `cobroAlVencer/tarjeta.service.ts`).
-  const clave = a.intervalo === 'YEARLY' ? `${a.planId}:YEARLY` : a.planId
-  const version = await prisma.planOfferVersion.findFirst({
-    where: { status: { in: ['PUBLISHED', 'SUPERSEDED'] }, hybridPublicationIds: { path: [clave], equals: a.publicationId } },
-    select: { definition: true },
-  })
-  const leida = version ? leerDefinicionGuardada(version.definition) : null
-  return leida?.ok ? (planDe(aV2(leida.definicion), a.planId)?.displayName ?? null) : null
-}
 
 const zonaDe = async (venueId: string) =>
   (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone ?? undefined
@@ -196,7 +186,9 @@ export async function loDeLaTarjeta(
   const definicion = vigente ? aV2(vigente.definition) : null
   const anual = (planId: string | null | undefined) => !!(planId && definicion && planDe(definicion, planId)?.annual)
   const nombreDe = (planId: string) => (definicion && planDe(definicion, planId)?.displayName) ?? 'Tu plan'
-  const nombreDelApunte = conApunte ? ((await nombreEnSuVersion(conApunte)) ?? nombreDe(conApunte.planId)) : null
+  // Menor #10 y B4 P6: lo que se cobra se llama como en la versión que ella autorizó, no como hoy; sin poder leerla, nunca el id crudo.
+  const delCobro = ob && estado && (await nombresDeLasObligaciones(new Map([[venueId, { ob, manda: estado.manda }]]))).get(venueId)
+  const nombreDelCobro = !delCobro || (!delCobro.nivel && delCobro.nombre === ob?.planId) ? 'Tu plan' : delCobro.nombre
 
   let primero: BotonDeTuPlan | null = null
   const despues: BotonDeTuPlan[] = []
@@ -223,13 +215,13 @@ export async function loDeLaTarjeta(
   if (ob?.tipo === 'APUNTE') {
     if (ob.estado === 'AL_DIA') {
       if (anualDelApunte)
-        pagaDoce = { via: 'APUNTE', planId: ob.planId, planName: nombreDelApunte as string, importeCents: anualDelApunte.importeCents }
+        pagaDoce = { via: 'APUNTE', planId: ob.planId, planName: nombreDelCobro, importeCents: anualDelApunte.importeCents }
       despues.push('QUITAR_TARJETA')
       // «Cambiar tarjeta» conserva el plan del apunte (b1e r2 #4), aunque una cortesía de otro plan termine la cobertura; sólo antes del
       // fin (Important #2): `/preparar` lo vuelve a decidir.
       if (!enGracia) {
         despues.push('CAMBIAR_TARJETA')
-        planDeLaTarjeta = { planId: ob.planId, planName: nombreDelApunte as string }
+        planDeLaTarjeta = { planId: ob.planId, planName: nombreDelCobro }
       }
     } else if (ob.estado === 'COBRANDO') {
       despues.push('QUITAR_TARJETA')
@@ -325,7 +317,7 @@ export async function loDeLaTarjeta(
     cobroAlVencer: conApunte
       ? {
           estado: conApunte.estado,
-          planName: nombreDelApunte as string,
+          planName: nombreDelCobro,
           intervalo: conApunte.intervalo,
           marca: conApunte.tarjetaMarca,
           ultimos4: conApunte.tarjetaUltimos4,
@@ -353,12 +345,13 @@ export async function loDeLaTarjeta(
       id: ob.id,
       revision: ob.revision,
       planId: ob.planId,
-      planName: conApunte ? (nombreDelApunte as string) : nuevo?.contratoId === ob.id ? nuevo.planName : nombreDe(ob.planId),
+      planName: nombreDelCobro,
       intervalo: ob.intervalo,
       importeCents: ob.importeCents,
       estado: ob.estado,
       seCobraEl: ob.seCobraEl?.toISOString() ?? null,
       hasta: ob.hasta?.toISOString() ?? null,
+      sigueHasta: ob.sigueHasta?.toISOString() ?? null,
     },
   }
 }

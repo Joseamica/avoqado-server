@@ -1,3 +1,4 @@
+import { definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
 import { operationHash } from '@/utils/operationHash'
 /**
  * Write-safety confirm-gating (2026-06-28). The MCP is LLM-driven over ~hundreds of
@@ -37,6 +38,7 @@ jest.mock('@/services/planesLibres/cobroAlVencer/tarjeta.service', () => ({
 }))
 const mockVigente = jest.fn()
 jest.mock('@/services/billing/nombresDeLosPlanes', () => ({ vigenteV2ParaMostrar: (...a: unknown[]) => mockVigente(...a) }))
+const mockVersiones = jest.fn()
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({ venueFilter: (v?: string) => ({ venueId: { in: [v ?? 'v1'] } }), requirePermission: jest.fn() }),
 }))
@@ -45,6 +47,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     product: { findMany: (...a: unknown[]) => mockProductFindMany(...(a as [])) },
     venue: { findUnique: (...a: unknown[]) => mockVenueFindUnique(...a) },
+    planOfferVersion: { findMany: (...a: unknown[]) => mockVersiones(...a) },
   },
 }))
 
@@ -136,8 +139,17 @@ describe('downgrade_venue_to_free — confirm-gated (plan/billing)', () => {
       planName: 'Básico',
       finDeCobertura: new Date('2026-12-31T06:00:00Z'),
     }
-    const cobroDelBasico = { tipo: 'SUSCRIPCION', id: 'c_basico', revision: 3, planId: 'BASICO_2', estado: 'AL_DIA' }
+    const cobroDelBasico = { tipo: 'SUSCRIPCION', id: 'c_basico', revision: 3, planId: 'BASICO_2', ofertaNumero: 2, estado: 'AL_DIA' }
+    /** La oferta donde el Básico se llama así: la que ella contrató (la 2) o la de hoy. */
+    const conElNombre = (displayName: string) => {
+      const def = definicionV2DePrueba()
+      def.planes.find(p => p.id === 'BASICO_2')!.displayName = displayName
+      return def
+    }
+    const vistaPrevia = async () => parse(await call('downgrade_venue_to_free', { venueId: 'v1', keepStaffVenueIds: [] }))
     beforeEach(() => {
+      mockVigente.mockReset().mockResolvedValue({ definition: conElNombre('Básico') })
+      mockVersiones.mockReset().mockResolvedValue([{ number: 2, definition: conElNombre('Básico') }])
       mockVenueFindUnique.mockResolvedValue({ conContratosNuevos: true })
       mockEstado.mockResolvedValue({ manda: basico, obligacion: cobroDelBasico })
     })
@@ -145,17 +157,16 @@ describe('downgrade_venue_to_free — confirm-gated (plan/billing)', () => {
     it('Codex r1 #3: con una cortesía Premium encima de su Básico con tarjeta, se deja de cobrar el Básico', async () => {
       const premium = { fuente: 'LOCAL', tipo: 'CORTESIA', contratoId: 'l_premium', planId: 'PREMIUM_2', planName: 'Premium' }
       mockEstado.mockResolvedValue({ manda: { ...premium, finDeCobertura: basico.finDeCobertura }, obligacion: cobroDelBasico })
-      mockVigente.mockResolvedValue({ definition: { schemaVersion: 2, planes: [{ id: 'BASICO_2', displayName: 'Básico' }] } })
-      const out = parse(await call('downgrade_venue_to_free', { venueId: 'v1', keepStaffVenueIds: [] }))
+      const out = await vistaPrevia()
       expect(out.change).toMatchObject({ from: 'Básico' })
-      expect(out.message).toMatch(/dejará de cobrar el plan Básico/)
+      expect(out.message).toMatch(/^Se detendrá el cobro del plan Básico; lo que ya pagó se respeta\. /)
     })
 
     it('Codex r1 #3: sin cobro automático (prueba, prepago, cortesía) no hay nada que quitar ni que auditar', async () => {
       mockEstado.mockResolvedValue({ manda: { ...basico, fuente: 'LOCAL', tipo: 'PREPAGO' }, obligacion: null })
       const out = parse(await call('downgrade_venue_to_free', { venueId: 'v1', keepStaffVenueIds: [], confirm: true }))
       expect(out).toMatchObject({ ok: true, nothingToCancel: true })
-      expect(out.message).toMatch(/no tiene un cobro automático que quitar/)
+      expect(out.message).toBe('El plan Básico no tiene un cobro automático que quitar. No se cambió nada.')
       expect(mockQuitarTarjeta).not.toHaveBeenCalled()
       expect(mockAudit).not.toHaveBeenCalled()
       expect(mockSchedule).not.toHaveBeenCalled()
@@ -168,15 +179,38 @@ describe('downgrade_venue_to_free — confirm-gated (plan/billing)', () => {
       expect(mockAudit).not.toHaveBeenCalled()
     })
 
-    it('sin confirm: la vista previa nombra SU plan y su fecha; no programa nada', async () => {
+    it('sin confirm: la vista previa nombra SU plan, sin prometer fecha ni qué sigue; no programa nada', async () => {
       const out = parse(await call('downgrade_venue_to_free', { venueId: 'v1', keepStaffVenueIds: [] }))
       expect(out.requiresConfirmation).toBe(true)
-      expect(out.change).toMatchObject({ from: 'Básico', to: 'FREE (al terminar lo pagado)' })
-      expect(out.message).toMatch(/dejará de cobrar el plan Básico/)
-      expect(out.message).toMatch(/2026-12-31/)
-      expect(out.message).toMatch(/Volver a activarlas/)
+      expect(out.change).toMatchObject({ from: 'Básico', to: 'sin cobro automático' })
+      expect(out.message).toBe(
+        'Se detendrá el cobro del plan Básico; lo que ya pagó se respeta. Con este plan no se elige aquí quién se queda (keepStaffVenueIds no se usa): si al terminar ya no caben todos, se apagan solos los que sobran, primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar. Nadie se borra: se reactivan desde Equipo con «Volver a activarlas». Confirma con el operador y vuelve a llamar con confirm:true.',
+      )
       expect(mockQuitarTarjeta).not.toHaveBeenCalled()
       expect(mockSchedule).not.toHaveBeenCalled()
+    })
+
+    // B4 P6 (T5): qué sigue y cuándo lo dice «Tu plan». Aquí, con un clásico debajo, una cortesía encima o el mes ya devuelto, era falso.
+    const premium = { fuente: 'LOCAL', tipo: 'CORTESIA', contratoId: 'l_premium', planId: 'PREMIUM', planName: 'Premium' }
+    const gratis = { fuente: 'NINGUNO', tipo: null, contratoId: null, planId: 'FREE', planName: 'Gratis', finDeCobertura: null }
+    it.each([
+      ['un plan nuevo solo', { manda: basico, quedaClasico: false }],
+      ['con un clásico debajo', { manda: basico, quedaClasico: true }],
+      ['con una cortesía de otro plan encima', { manda: { ...premium, finDeCobertura: new Date('2027-01-31T06:00:00Z') } }],
+      ['con el mes ya devuelto', { manda: gratis }],
+    ])('(B4 P6) %s: ni una fecha ni «Gratis»', async (_caso, estado) => {
+      mockEstado.mockResolvedValue({ ...estado, obligacion: cobroDelBasico })
+      const { change, message } = await vistaPrevia()
+      expect(change.from).toBe('Básico')
+      for (const texto of [change.to, message]) expect(texto).not.toMatch(/\d{4}-\d{2}|\d{1,2}-[a-z]{3}|gratis|free/i)
+    })
+
+    it('(B4 P6) la oferta de hoy le cambió el nombre: dice el que ella contrató', async () => {
+      mockEstado.mockResolvedValue({ manda: { ...basico, planName: 'Esencial' }, obligacion: cobroDelBasico })
+      mockVigente.mockResolvedValue({ definition: conElNombre('Esencial') })
+      const { change, message } = await vistaPrevia()
+      expect(change.from).toBe('Básico')
+      expect(message).toMatch(/plan Básico;/)
     })
 
     it('con confirm: deja de cobrar por el camino de «Tu plan» y lo audita; nunca el clásico', async () => {
@@ -207,7 +241,6 @@ describe('downgrade_venue_to_free — confirm-gated (plan/billing)', () => {
     it('Codex r2 #2: una suscripción v2 que todavía cobra sin cobertura (periodo reembolsado) deja de cobrar por «Tu plan»', async () => {
       const gratis = { fuente: 'NINGUNO', tipo: null, contratoId: null, planId: 'FREE', planName: 'Gratis', finDeCobertura: null }
       mockEstado.mockResolvedValue({ manda: gratis, obligacion: cobroDelBasico })
-      mockVigente.mockResolvedValue({ definition: { schemaVersion: 2, planes: [{ id: 'BASICO_2', displayName: 'Básico' }] } })
       mockQuitarTarjeta.mockResolvedValue({ mensaje: 'Listo. Tu tarjeta ya no se cobrará.', quitada: true })
       const out = parse(await call('downgrade_venue_to_free', { venueId: 'v1', keepStaffVenueIds: [], confirm: true }))
       expect(out).toEqual({ ok: true, mensaje: 'Listo. Tu tarjeta ya no se cobrará.' })
