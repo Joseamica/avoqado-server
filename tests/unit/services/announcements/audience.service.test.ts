@@ -98,6 +98,41 @@ describe('audience.service', () => {
     expect(where.venue.OR).toEqual([{ planTier: { in: [PlanTier.GRATIS, PlanTier.PRO] } }, { planTier: null }])
   })
 
+  // Planes libres B4: quien paga Básico tiene `planTier` GRATIS. La marca y su foto deciden; Pro y Premium siguen por `planTier`.
+  it('GRATIS pide además que no tenga un plan nuevo: sin contratos nuevos, o con foto vigente que diga que no usa, ni pagó, ni se le cobra', async () => {
+    mockFindMany.mockResolvedValue([])
+    const antes = Date.now()
+    await resolveAudience({ ...sinFiltros, targetPlanTiers: [PlanTier.GRATIS] })
+    const { AND } = mockFindMany.mock.calls[0][0].where.venue
+    expect(AND).toEqual([
+      {
+        OR: [
+          { conContratosNuevos: false },
+          {
+            fotoDelPlan: {
+              is: { legible: true, leidaEn: { gt: expect.any(Date) }, nivel: null, yaPago: false, cobroTipo: null },
+            },
+          },
+        ],
+      },
+    ])
+    const desde = AND[0].OR[1].fotoDelPlan.is.leidaEn.gt.getTime()
+    expect(desde).toBeGreaterThanOrEqual(antes - 15 * 60_000)
+    expect(desde).toBeLessThanOrEqual(Date.now() - 15 * 60_000)
+  })
+
+  it('GRATIS junto a PRO: a los de Pro no se les pide nada nuevo; sin GRATIS, el filtro es el de siempre', async () => {
+    mockFindMany.mockResolvedValue([])
+    await resolveAudience({ ...sinFiltros, targetPlanTiers: [PlanTier.GRATIS, PlanTier.PRO] })
+    const [{ OR }] = mockFindMany.mock.calls[0][0].where.venue.AND
+    expect(OR).toHaveLength(2)
+    expect(OR[0]).toEqual({ planTier: { in: [PlanTier.PRO] } })
+    expect(OR[1].OR[0]).toEqual({ conContratosNuevos: false })
+
+    await resolveAudience({ ...sinFiltros, targetPlanTiers: [PlanTier.PRO, PlanTier.PREMIUM] })
+    expect(mockFindMany.mock.calls[1][0].where.venue).toEqual({ planTier: { in: [PlanTier.PRO, PlanTier.PREMIUM] } })
+  })
+
   // ===== REGRESION / RIESGO DE NEGOCIO =====
   it('el filtro por plan sigue acotando: PREMIUM no alcanza a nadie mas', async () => {
     mockFindMany.mockResolvedValue([])

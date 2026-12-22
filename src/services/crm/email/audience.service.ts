@@ -24,7 +24,7 @@ import { Prisma } from '@prisma/client'
 import type { Audiencia, Segmento } from '../../../schemas/crm.schema'
 import prisma from '../../../utils/prismaClient'
 import { normalizeEmail } from '../../marketing/emailSuppression.service'
-import { conFotoSql } from '../clientFacts'
+import { conFotoSql, sinPlanNuevoSql } from '../clientFacts'
 import { clientSql, planVigenteSql, type PaidPlan } from '../clients.service'
 import { teamOrganizationId } from '../inbound.service'
 import { escaparLike, plegarTexto, TABLA_DE_PLEGADO_SQL } from '../../shared/customerSearch'
@@ -138,11 +138,10 @@ const NO_OCULTA = Prisma.sql`NOT EXISTS (SELECT 1 FROM "CrmHiddenClient" h WHERE
  * no se sabe, y no entra a ninguno.
  */
 function filtroDePlanes(planes: Array<'GRATIS' | PaidPlan>, ahora: Date): Prisma.Sql {
-  const sinPlanNuevo = Prisma.sql`fp."nivel" IS NULL AND NOT fp."yaPago" AND fp."cobroTipo" IS NULL`
   const mandaLoClasico = Prisma.sql`(NOT v."conContratosNuevos" OR ${conFotoSql(ahora, Prisma.sql`fp."nivel" IS NULL`)})`
   const partes = planes.map(plan =>
     plan === 'GRATIS'
-      ? Prisma.sql`(NOT ${planVigenteSql(ahora)} AND (NOT v."conContratosNuevos" OR ${conFotoSql(ahora, sinPlanNuevo)}))`
+      ? Prisma.sql`(NOT ${planVigenteSql(ahora)} AND ${sinPlanNuevoSql(ahora)})`
       : Prisma.sql`((${mandaLoClasico} AND ${planVigenteSql(ahora, [plan])}) OR ${conFotoSql(ahora, Prisma.sql`fp."nivel" = ${plan}`)})`,
   )
   return Prisma.sql` AND (${Prisma.join(partes, ' OR ')})`

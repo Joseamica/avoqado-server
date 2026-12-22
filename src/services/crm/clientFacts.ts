@@ -161,6 +161,30 @@ export const conFilaSql = (condition: Prisma.Sql) => Prisma.sql`(v."conContratos
 export const conFotoSql = (now: Date, condition: Prisma.Sql) => conFilaSql(Prisma.sql`${fotoVigenteSql(now)} AND (${condition})`)
 
 /**
+ * La sucursal `v` puede contar como «Gratis» por sus contratos nuevos: no los tiene, o su foto vigente dice que no usa, no ha pagado ni
+ * se le cobra ninguno. Sin foto vigente no se sabe, y no cuenta. Falta la otra mitad, que no use ni pague un plan clásico: esa la pone
+ * cada lista. La preguntan las campañas del CRM (SQL) y los anuncios (Prisma): una prueba compara las dos formas, no cambies sólo una.
+ */
+export const sinPlanNuevoSql = (now: Date) =>
+  Prisma.sql`(NOT v."conContratosNuevos" OR ${conFotoSql(now, Prisma.sql`fp."nivel" IS NULL AND NOT fp."yaPago" AND fp."cobroTipo" IS NULL`)})`
+export const sinPlanNuevoWhere = (now: Date): Prisma.VenueWhereInput => ({
+  OR: [
+    { conContratosNuevos: false },
+    {
+      fotoDelPlan: {
+        is: {
+          legible: true,
+          leidaEn: { gt: new Date(now.getTime() - VIGENCIA_DE_LA_FOTO_MS) },
+          nivel: null,
+          yaPago: false,
+          cobroTipo: null,
+        },
+      },
+    },
+  ],
+})
+
+/**
  * El nivel que dan los contratos nuevos a la sucursal `v`: el de su plan nuevo; `POR_CONFIRMAR` si está marcada y no hay foto vigente
  * (se pregunta por la MARCA: la que la pasada aún no lee nunca sale como Gratis); o NULL si manda su plan clásico.
  */
