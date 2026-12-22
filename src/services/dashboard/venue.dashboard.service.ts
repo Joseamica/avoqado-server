@@ -2887,7 +2887,7 @@ export async function setVenueDefaultPaymentMethod(
   orgId: string,
   venueId: string,
   paymentMethodId: string,
-  options: { skipOrgCheck?: boolean } = {},
+  options: { skipOrgCheck?: boolean; staffId?: string } = {},
 ) {
   const venue = await prisma.venue.findFirst({
     where: {
@@ -2924,12 +2924,24 @@ export async function setVenueDefaultPaymentMethod(
         take: 20,
       })
     : []
-  for (const id of new Set([...plan, ...nuevos].map(p => p.stripeSubscriptionId!))) await cobrarConLaPredeterminada(id)
+  const stripeSubscriptionIds: string[] = []
+  for (const id of new Set([...plan, ...nuevos].map(p => p.stripeSubscriptionId!)))
+    if (await cobrarConLaPredeterminada(id)) stripeSubscriptionIds.push(id)
 
   // Update venue record with the default payment method ID
   await prisma.venue.update({
     where: { id: venueId },
     data: { stripePaymentMethodId: paymentMethodId },
+  })
+
+  // B4 P6: ante un cargo reclamado, quién la cambió, cuándo y qué se cobra con ella desde entonces.
+  await logAction({
+    staffId: options.staffId,
+    venueId,
+    action: 'TARJETA_PREDETERMINADA_CAMBIADA',
+    entity: 'Venue',
+    entityId: venueId,
+    data: { stripePaymentMethodId: paymentMethodId, stripeSubscriptionIds },
   })
 
   logger.info('✅ Default payment method set for venue', { venueId, paymentMethodId })

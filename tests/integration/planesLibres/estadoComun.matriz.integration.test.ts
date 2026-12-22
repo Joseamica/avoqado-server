@@ -15,6 +15,7 @@ import { ofertaVigente, versionQueCobra } from '@/services/billing/planOffer'
 import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import emailService from '@/services/email.service'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
+import { logAction } from '@/services/dashboard/activity-log.service'
 import { getPlanState } from '@/services/dashboard/planState.service'
 import { setVenueDefaultPaymentMethod } from '@/services/dashboard/venue.dashboard.service'
 import { crearContratoLocal } from '@/services/planesLibres/contratoLocal.service'
@@ -232,7 +233,7 @@ beforeEach(() => {
   mockDetach.mockReset().mockResolvedValue({})
   mockConciliar.mockReset().mockResolvedValue({ status: 'RENEWAL_PENDING' })
   mockPredeterminada.mockReset().mockResolvedValue(undefined)
-  mockCobrarConLaPredeterminada.mockReset().mockResolvedValue(undefined)
+  mockCobrarConLaPredeterminada.mockReset().mockResolvedValue(true)
   mockFactura = {}
 })
 
@@ -1646,7 +1647,7 @@ describe('P6 · lo que se le cobra se ve, y se puede quitar', () => {
     }
   }, 60_000)
 
-  it('9 · «Predeterminado»: la suscripción de su plan nuevo se cobra con esa tarjeta, una sola vez; las demás conservan la suya', async () => {
+  it('9 · «Predeterminado»: la suscripción de su plan nuevo se cobra con esa tarjeta, una sola vez; las demás conservan la suya; y deja quién', async () => {
     const venueId = await negocio()
     const [stripeCustomerId, tarjeta] = [unico('cus'), unico('pm')]
     await prisma.venue.update({ where: { id: venueId }, data: { stripeCustomerId } })
@@ -1663,16 +1664,34 @@ describe('P6 · lo que se le cobra se ve, y se puede quitar', () => {
       await prisma.hybridContract.updateMany({ where: { stripeSubscriptionId: otra }, data })
     }
 
-    await setVenueDefaultPaymentMethod('', venueId, tarjeta, { skipOrgCheck: true })
+    const { logAction: laDeVerdad } = jest.requireActual('@/services/dashboard/activity-log.service')
+    jest.mocked(logAction).mockImplementationOnce(laDeVerdad).mockImplementationOnce(laDeVerdad)
+    const elegir = () => setVenueDefaultPaymentMethod('', venueId, tarjeta, { skipOrgCheck: true, staffId: ids.staff })
+    await elegir()
     expect(mockPredeterminada.mock.calls).toEqual([[stripeCustomerId, tarjeta]])
     expect(mockCobrarConLaPredeterminada.mock.calls).toEqual([[delPlan]])
 
     // Sin la marca, ni una lectura de contratos.
     await prisma.venue.update({ where: { id: venueId }, data: { conContratosNuevos: false } })
     const contratos = jest.spyOn(prisma.hybridContract, 'findMany')
-    await setVenueDefaultPaymentMethod('', venueId, tarjeta, { skipOrgCheck: true })
+    await elegir()
     expect(contratos).not.toHaveBeenCalled()
     expect(mockCobrarConLaPredeterminada).toHaveBeenCalledTimes(1)
+
+    // Las dos veces deja su renglón: quién, qué tarjeta y lo que pasó a cobrarse con ella.
+    const renglones = await prisma.activityLog.findMany({
+      where: { venueId, action: 'TARJETA_PREDETERMINADA_CAMBIADA' },
+      orderBy: { createdAt: 'asc' },
+      select: { staffId: true, entity: true, entityId: true, data: true },
+    })
+    expect(renglones).toEqual(
+      [[delPlan], []].map(stripeSubscriptionIds => ({
+        staffId: ids.staff,
+        entity: 'Venue',
+        entityId: venueId,
+        data: { stripePaymentMethodId: tarjeta, stripeSubscriptionIds },
+      })),
+    )
   }, 60_000)
 
   it.each([

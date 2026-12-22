@@ -383,13 +383,13 @@ describe('la tarjeta con la que paga se queda para el plan', () => {
   })
 
   it('🔴 «Predeterminado» en el panel: la suscripción del plan suelta su tarjeta propia', async () => {
-    await cobrarConLaPredeterminada('sub_1')
+    await expect(cobrarConLaPredeterminada('sub_1')).resolves.toBe(true)
     expect(mockSubUpdate.mock.calls).toEqual([['sub_1', { default_payment_method: '' }]])
   })
 
   it('🔴 Codex cobranza r2 #2: su plan ya terminó en Stripe → no se toca (Stripe lo rechazaría y el botón fallaría)', async () => {
     mockSubRetrieve.mockResolvedValue({ id: 'sub_1', status: 'canceled', items: { data: [] } })
-    await cobrarConLaPredeterminada('sub_1')
+    await expect(cobrarConLaPredeterminada('sub_1')).resolves.toBe(false)
     expect(mockSubUpdate).not.toHaveBeenCalled()
   })
 })

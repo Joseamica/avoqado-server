@@ -2620,11 +2620,13 @@ export async function setDefaultPaymentMethod(customerId: string, paymentMethodI
 /**
  * La dueña marcó «Predeterminado» en el panel: el plan pasa a cobrarse con esa tarjeta, como hace el portal de Stripe (medido
  * 21-dic-2026). Sin esto «Reintentar Pago» y la renovación seguían cobrando la anterior, que la suscripción trae como propia.
+ * Contesta si la movió, para el renglón de bitácora.
  */
-export async function cobrarConLaPredeterminada(subscriptionId: string): Promise<void> {
+export async function cobrarConLaPredeterminada(subscriptionId: string): Promise<boolean> {
   // La fila conserva el id de una suscripción ya terminada, y a ésa Stripe no le deja cambiar la tarjeta.
-  if ((await suscripcionPuedeCobrar(subscriptionId)) === 'NO') return
+  if ((await suscripcionPuedeCobrar(subscriptionId)) === 'NO') return false
   await stripe.subscriptions.update(subscriptionId, { default_payment_method: '' })
+  return true
 }
 
 /**
