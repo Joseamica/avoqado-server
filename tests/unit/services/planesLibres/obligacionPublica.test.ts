@@ -67,8 +67,8 @@ describe('B4 T2a · nombresDeLasObligaciones (en lote, aparte del dinero)', () =
         ['b', { ob: ob(), manda }],
       ]),
     )
-    expect(nombres.get('a')).toBe('Básico (como se llamaba)')
-    expect(nombres.get('b')).toBe('Básico')
+    expect(nombres.get('a')?.nombre).toBe('Básico (como se llamaba)')
+    expect(nombres.get('b')?.nombre).toBe('Básico')
     expect(prismaMock.planOfferVersion.findMany).not.toHaveBeenCalled()
   })
 
@@ -85,8 +85,8 @@ describe('B4 T2a · nombresDeLasObligaciones (en lote, aparte del dinero)', () =
     )
     expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledTimes(1)
     expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 1 }))
-    expect(nombres.get('a')).toBe('Básico viejo')
-    expect(nombres.get('b')).toBe('Básico viejo')
+    expect(nombres.get('a')?.nombre).toBe('Básico viejo')
+    expect(nombres.get('b')?.nombre).toBe('Básico viejo')
   })
 
   // Codex código r2 #4: `manda.planName` sale de la oferta de HOY. Con la versión conocida manda el nombre que la dueña autorizó, aunque
@@ -96,19 +96,52 @@ describe('B4 T2a · nombresDeLasObligaciones (en lote, aparte del dinero)', () =
     vieja.planes.find(p => p.id === 'BASICO_2')!.displayName = 'Básico viejo'
     const mismo = new Map([['a', { ob: ob({ id: 'c_a', ofertaNumero: 2 }), manda: { contratoId: 'c_a', planName: 'Esencial (hoy)' } }]])
     prismaMock.planOfferVersion.findMany.mockResolvedValueOnce([{ number: 2, definition: vieja }] as never)
-    expect((await nombresDeLasObligaciones(mismo)).get('a')).toBe('Básico viejo')
+    expect((await nombresDeLasObligaciones(mismo)).get('a')?.nombre).toBe('Básico viejo')
     prismaMock.planOfferVersion.findMany.mockRejectedValueOnce(new Error('base caída'))
-    expect((await nombresDeLasObligaciones(mismo)).get('a')).toBe('BASICO_2')
+    expect((await nombresDeLasObligaciones(mismo)).get('a')?.nombre).toBe('BASICO_2')
   })
 
   it('el nombre histórico ilegible NUNCA lanza: con versión conocida sale el planId (no el nombre de hoy), sin versión el de hoy', async () => {
     prismaMock.planOfferVersion.findMany.mockRejectedValue(new Error('base caída'))
     const apunte = ob({ tipo: 'APUNTE', ofertaNumero: 2, apunte: { ofertaNumero: 2 } as never })
     // Codex código r1 #10: el plan se pudo renombrar después de que la dueña lo autorizó; mejor el id que un nombre que ella no vio.
-    expect((await nombresDeLasObligaciones(new Map([['a', { ob: apunte, manda }]]))).get('a')).toBe('BASICO_2')
+    expect((await nombresDeLasObligaciones(new Map([['a', { ob: apunte, manda }]]))).get('a')?.nombre).toBe('BASICO_2')
     const sinVersion = ob({ tipo: 'APUNTE', ofertaNumero: null as never, apunte: { ofertaNumero: null } as never })
-    expect((await nombresDeLasObligaciones(new Map([['a', { ob: sinVersion, manda }]]))).get('a')).toBe('Básico')
+    expect((await nombresDeLasObligaciones(new Map([['a', { ob: sinVersion, manda }]]))).get('a')?.nombre).toBe('Básico')
     mockVigente.mockRejectedValue(new Error('oferta ilegible'))
-    expect((await nombresDeLasObligaciones(new Map([['a', { ob: sinVersion, manda }]]))).get('a')).toBe('BASICO_2')
+    expect((await nombresDeLasObligaciones(new Map([['a', { ob: sinVersion, manda }]]))).get('a')?.nombre).toBe('BASICO_2')
+  })
+
+  // (P5 T0) El nivel de lo que se cobra, de la MISMA versión que su nombre: nunca el del plan que manda (aquí, Premium).
+  it('el nivel propio: el Básico no llega a Pro (OTRO), Pro y Premium son los suyos', async () => {
+    prismaMock.planOfferVersion.findMany.mockResolvedValue([{ number: 2, definition: definicionV2DePrueba() }] as never)
+    const de = (planId: string) => ({ ob: ob({ planId, ofertaNumero: 2 }), manda })
+    const datos = await nombresDeLasObligaciones(
+      new Map([
+        ['basico', de('BASICO_2')],
+        ['pro', de('PRO')],
+        ['premium', de('PREMIUM')],
+      ]),
+    )
+    expect(Object.fromEntries(datos)).toEqual({
+      basico: { nombre: 'Básico', nivel: 'OTRO' },
+      pro: { nombre: 'Pro', nivel: 'PRO' },
+      premium: { nombre: 'Premium', nivel: 'PREMIUM' },
+    })
+  })
+
+  it('un plan que hoy está por encima de Pro pero en SU versión no llegaba: vale su versión; sin poder leerla, null', async () => {
+    const hoy = definicionV2DePrueba()
+    // En la de hoy el plan subió por encima de Pro (los rangos siguen en orden, como exige el esquema).
+    const orden = ['FREE', 'PRO', 'BASICO_2', 'PREMIUM']
+    hoy.planes = orden.map((id, rango) => ({ ...hoy.planes.find(p => p.id === id)!, rango }))
+    mockVigente.mockResolvedValue({ definition: hoy })
+    const nivel = async (ofertaNumero: number | null) =>
+      (await nombresDeLasObligaciones(new Map([['a', { ob: ob({ ofertaNumero }), manda }]]))).get('a')?.nivel
+    prismaMock.planOfferVersion.findMany.mockResolvedValueOnce([{ number: 2, definition: definicionV2DePrueba() }] as never)
+    expect(await nivel(2)).toBe('OTRO')
+    expect(await nivel(null)).toBe('PRO')
+    prismaMock.planOfferVersion.findMany.mockRejectedValueOnce(new Error('base caída'))
+    expect(await nivel(2)).toBeNull()
   })
 })

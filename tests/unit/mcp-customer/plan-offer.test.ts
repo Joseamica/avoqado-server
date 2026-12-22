@@ -250,6 +250,14 @@ describe('publish_plan_offer', () => {
     expect(auditMcpWrite).not.toHaveBeenCalled()
   })
 
+  it('B4: dice cuántos negocios quedaron por confirmar en «conservan su precio», y sin ninguno no trae el campo', async () => {
+    const preview = async () => read(await call('publish_plan_offer', { entrada: entradaNueva, expectedRevision: 4 })).preview
+    expect(await preview()).toMatchObject({ negociosQueConservanSuPrecio: vistaPrevia.conservanSuPrecio })
+    expect(await preview()).not.toHaveProperty('negociosPorConfirmar')
+    ;(vistaPreviaDeLaOferta as jest.Mock).mockResolvedValue({ ...vistaPrevia, negociosPorConfirmar: 2 })
+    expect(await preview()).toMatchObject({ negociosPorConfirmar: 2 })
+  })
+
   it('con confirm publica exactamente la entrada y la revisión, y audita', async () => {
     const r = read(await call('publish_plan_offer', { entrada: entradaNueva, expectedRevision: 4, confirm: true }))
     expect(publicarVersion).toHaveBeenCalledWith(entradaNueva, 4, 'staff-1')

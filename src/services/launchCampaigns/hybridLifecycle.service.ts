@@ -10,6 +10,7 @@ import { cerrarCompraVencidaDeApunte, provisionHybridPurchase } from './hybridPr
 import { reconcileHybridInvoice } from './hybridDelivery.service'
 import { cicloDeLaFactura } from './cicloDeLaFactura'
 import { endLapsedHybridContracts } from './hybridSeats'
+import { COMPRA_SIN_TERMINAR } from './launchCampaignEnums'
 
 const idOf = (value: string | { id: string } | null | undefined) => (typeof value === 'string' ? value : value?.id)
 const unknown = () =>
@@ -329,11 +330,7 @@ export async function reconcileHybridBatch() {
       prisma.hybridPurchase.findMany({
         where: {
           nextAttemptAt: { lte: new Date() },
-          OR: [
-            { status: { in: ['ACCEPTED', 'PROVISIONING', 'PAYMENT_PENDING', 'PAID', 'DELIVERING', 'REQUIRES_REVIEW'] } },
-            { status: 'COMPLETED', contracts: { some: { endedAt: null } } },
-            ...deV2,
-          ],
+          OR: [{ status: { in: COMPRA_SIN_TERMINAR } }, { status: 'COMPLETED', contracts: { some: { endedAt: null } } }, ...deV2],
         },
         select: { id: true, venueId: true, status: true, nextAttemptAt: true, attemptCount: true },
         orderBy: [{ nextAttemptAt: 'asc' }, { id: 'asc' }],

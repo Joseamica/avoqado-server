@@ -10,6 +10,7 @@ jest.mock('@/services/service-courses/serviceCourse.service', () => ({
   putVenueServiceCourses: jest.fn(),
   putOrganizationServiceCourses: jest.fn(),
   setKitchenRelease: jest.fn(),
+  mensajeTiemposSinPlan: async () => 'Los tiempos de servicio requieren Pro o acceso a Mesas',
 }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 const scope = (over: Partial<McpScope> = {}): McpScope => ({
