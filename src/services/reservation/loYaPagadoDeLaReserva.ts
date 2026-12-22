@@ -70,6 +70,29 @@ export function productIdsDeLaReserva(r: { productIds: string[] | null; productI
 }
 
 /**
+ * hz:nube0000:na59c6c6 · ¿La cuenta trae EXACTAMENTE lo que hoy reserva su cita (cada servicio, por sus lugares)? Ni de más (un producto
+ * agregado) ni de menos (se separó o se quitó algo, o la reserva ya es para más personas). La de un folio que se cambió de clase, no.
+ */
+export async function traeSoloLoReservado(
+  tx: Pick<Prisma.TransactionClient, 'order'>,
+  a: { venueId: string; orderId: string },
+): Promise<boolean> {
+  const cuenta = await tx.order.findFirst({
+    where: { id: a.orderId, venueId: a.venueId },
+    select: {
+      reservation: { select: { productId: true, productIds: true, partySize: true, changedToReservationId: true } },
+      items: { where: { removedAt: null }, select: { productId: true, quantity: true } },
+    },
+  })
+  if (!cuenta?.reservation || cuenta.reservation.changedToReservationId) return false
+  const diferencia = new Map<string | null, number>()
+  const suma = (id: string | null, n: number) => diferencia.set(id, (diferencia.get(id) ?? 0) + n)
+  for (const id of productIdsDeLaReserva(cuenta.reservation)) suma(id, cuenta.reservation.partySize ?? 1)
+  for (const renglon of cuenta.items) suma(renglon.productId, -renglon.quantity)
+  return [...diferencia.values()].every(n => n === 0)
+}
+
+/**
  * Tarjeta de sellos, fase 3 (hz:ca384958:D4): los servicios de la reserva con al menos un lugar pagado por un crédito (un tramo
  * `pagado`), con la MISMA regla que la cuenta del check-in. Un crédito de un servicio que ya no está en la reserva no cuenta.
  */

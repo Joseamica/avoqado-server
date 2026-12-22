@@ -11,6 +11,10 @@ import { resolveReservationPrepaymentTenderInTx } from './reservationPrepaymentT
 /** Statuses that do NOT count as "the reservation already has an order". Mirrors the partial unique index. */
 export const ALIVE_ORDER_EXCLUDED_STATUSES: OrderStatus[] = ['CANCELLED', 'DELETED']
 
+/** hz:nube0000:na59c6c6: así empieza el folio de la cuenta que abre la llegada, y sólo el de ésa (`createOrderFromReservation`): una venta
+ *  de la caja ligada a la cita lleva el suyo. «Deshacer llegada» sólo cancela la que ella abrió. */
+export const FOLIO_DE_LA_LLEGADA = 'RES-'
+
 interface CreateOrderFromReservationInput {
   reservationId: string
   venueId: string
@@ -219,7 +223,7 @@ export async function createOrderFromReservation(
   // Codex c4 #2: la cuenta que anuló «Deshacer llegada» es de la llegada anterior y no frena la de la vigente.
   if (
     input.noReabrirAnulada &&
-    (await tx.order.findFirst({ where: { reservationId, venueId, ...whereCuentaNoAnuladaPorElDeshacer(venueId) }, select: { id: true } }))
+    (await tx.order.findFirst({ where: { reservationId, venueId, ...whereCuentaNoAnuladaPorElDeshacer }, select: { id: true } }))
   )
     return null
 
@@ -401,7 +405,7 @@ export async function createOrderFromReservation(
   const medioDelAnticipo = anticipo ? await resolveReservationPrepaymentTenderInTx(tx, venueId) : null
   // Reservation-originated orders default to DINE_IN — they're seat-anchored
   // at the booked table (when present). The cashier can change in TPV.
-  const orderNumber = `RES-${Date.now().toString().slice(-8)}`
+  const orderNumber = `${FOLIO_DE_LA_LLEGADA}${Date.now().toString().slice(-8)}`
 
   // 🔴 SÍ se estampa el turno, y el porqué importa porque la intuición dice lo contrario.
   //

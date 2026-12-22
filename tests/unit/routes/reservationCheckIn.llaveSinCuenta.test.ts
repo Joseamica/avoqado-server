@@ -10,7 +10,7 @@ import { prismaMock } from '../../__helpers__/setup'
 jest.mock('@/services/reservation/checkIn.service', () => ({
   checkInReservationAndOpenOrder: jest.fn(),
   deriveCheckInSource: () => 'COUNTER',
-  undoCheckInConSello: jest.fn(),
+  deshacerLlegada: jest.fn(),
 }))
 
 import { conClave } from '@/middlewares/simCustodyIdempotency.middleware'

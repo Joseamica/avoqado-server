@@ -6,6 +6,7 @@ import { validateRequest } from '../../middlewares/validation'
 import * as controller from '../../controllers/dashboard/reservation.dashboard.controller'
 import * as waitlistService from '../../services/dashboard/reservationWaitlist.service'
 import { getReservationSettings } from '../../services/dashboard/reservationSettings.service'
+import { deshacerCancelaCuentaAjena } from '../../services/reservation/checkIn.service'
 import {
   getReservationsQuerySchema,
   getAvailabilityQuerySchema,
@@ -25,6 +26,7 @@ import {
   productStaffParamsSchema,
   replaceStaffScheduleBodySchema,
   replaceProductStaffBodySchema,
+  undoCheckInBodySchema,
   undoNoShowBodySchema,
   resolveNoShowCorrectionBodySchema,
 } from '../../schemas/dashboard/reservation.schema'
@@ -147,7 +149,7 @@ router.post(
 
 // ---- CRUD ----
 
-// hz:ea4f509b:D6 (B): las 8 escrituras de una reserva aceptan `Idempotency-Key` (opcional). El POS reintenta una respuesta
+// hz:ea4f509b:D6 (B): las escrituras de una reserva aceptan `Idempotency-Key` (opcional). El POS reintenta una respuesta
 // perdida con la MISMA llave y el SERVIDOR devuelve la del primer intento: un solo efecto. Sin llave, como siempre.
 router.post(
   '/',
@@ -200,8 +202,22 @@ router.delete('/:id', checkPermission('reservations:cancel'), conClave, controll
 
 router.post('/:id/confirm', checkPermission('reservations:update'), conClave, controller.confirmReservation)
 router.post('/:id/check-in', checkPermission('reservations:update'), conClave, controller.checkInReservation)
-// D16 — deshacer un check-in marcado por error (mismo permiso: es la operación inversa).
-router.post('/:id/check-in/undo', checkPermission('reservations:update'), controller.undoReservationCheckIn)
+// D16 — deshacer un check-in marcado por error (mismo permiso: es la operación inversa). Si la marcó otra persona y su cuenta está por
+// cobrar, pide además el de cancelar cuentas (hz:nube0000:na59c6c6).
+router.post(
+  '/:id/check-in/undo',
+  checkPermission('reservations:update'),
+  checkPermission('orders:cancel-unpaid', {
+    otroPermiso: {
+      permiso: 'reservations:update',
+      basta: async (req, venueId) =>
+        !(await deshacerCancelaCuentaAjena({ venueId, reservationId: req.params.id, staffId: (req as any).authContext.userId })),
+    },
+  }),
+  validateRequest(z.object({ body: undoCheckInBodySchema })),
+  conClave,
+  controller.undoReservationCheckIn,
+)
 router.post('/:id/complete', checkPermission('reservations:update'), conClave, controller.completeReservation)
 router.post('/:id/no-show', checkPermission('reservations:update'), conClave, controller.markNoShow)
 // D4 — «Sí llegó»: deshacer un «No asistió» (panel y POS). Vista previa, corrección y «Marcar resuelto» del pendiente.

@@ -1,5 +1,5 @@
 /**
- * hz:ea4f509b:D6 (dirección B, 7-dic): las 8 rutas que escriben una reserva aceptan `Idempotency-Key` (la `conClave` de
+ * hz:ea4f509b:D6 (dirección B, 7-dic): las rutas que escriben una reserva aceptan `Idempotency-Key` (la `conClave` de
  * Comisiones, opcional). El POS manda una llave por toque y, si la respuesta se pierde, reintenta con la MISMA: el SERVIDOR
  * devuelve la respuesta del primer intento en vez de aplicar dos veces. Sin llave, como siempre (apps viejas y panel).
  */
@@ -22,11 +22,7 @@ jest.mock('@/middlewares/simCustodyIdempotency.middleware', () => ({
 }))
 jest.mock(
   '@/controllers/dashboard/reservation.dashboard.controller',
-  () =>
-    new Proxy(
-      {},
-      { get: (_t, p) => (p === '__esModule' ? true : (_req: any, res: any) => res.json({ handler: String(p) })) },
-    ),
+  () => new Proxy({}, { get: (_t, p) => (p === '__esModule' ? true : (_req: any, res: any) => res.json({ handler: String(p) })) }),
 )
 jest.mock('@/services/dashboard/reservationWaitlist.service', () => new Proxy({}, { get: () => jest.fn() }))
 jest.mock('@/services/dashboard/reservationSettings.service', () => new Proxy({}, { get: () => jest.fn() }))
@@ -51,6 +47,7 @@ describe('D6 · B — las rutas que escriben una reserva pasan por la llave', ()
     ['delete', '/r1', 'deleteReservation'],
     ['post', '/r1/confirm', 'confirmReservation'],
     ['post', '/r1/check-in', 'checkInReservation'],
+    ['post', '/r1/check-in/undo', 'undoReservationCheckIn'],
     ['post', '/r1/complete', 'completeReservation'],
     ['post', '/r1/no-show', 'markNoShow'],
     ['post', '/r1/reschedule', 'rescheduleReservation'],

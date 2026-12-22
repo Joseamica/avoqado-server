@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express'
 import * as reservationService from '../../services/dashboard/reservation.dashboard.service'
-import { checkInReservationAndOpenOrder, deriveCheckInSource, undoCheckInConSello } from '../../services/reservation/checkIn.service'
+import { checkInReservationAndOpenOrder, deriveCheckInSource, deshacerLlegada } from '../../services/reservation/checkIn.service'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
 import { getReservationSettings, isStaffAware, updateReservationSettings } from '../../services/dashboard/reservationSettings.service'
 import * as reservationBrandingService from '../../services/dashboard/reservationBranding.service'
@@ -8,8 +8,6 @@ import * as staffScheduleService from '../../services/dashboard/staffSchedule.se
 import * as productStaffService from '../../services/dashboard/productStaff.service'
 import { canVenueChargeOnline } from '../../services/payments/ecommerceCapability'
 import prisma from '../../utils/prismaClient'
-import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { PRESUPUESTO_DEL_SELLO } from '../../services/wallet/stampLedger.service'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { fromZonedTime } from 'date-fns-tz'
 import { DEFAULT_TIMEZONE } from '../../utils/datetime'
@@ -298,29 +296,24 @@ export async function confirmReservation(req: Request, res: Response, next: Next
 /**
  * POST /venues/:venueId/reservations/:id/check-in/undo  (D16)
  *
- * El kiosco es autoservicio: alguien va a tocar el nombre de al lado. Sin esta puerta,
- * `CHECKED_IN` no se revierte desde ninguna pantalla.
+ * El kiosco es autoservicio: alguien va a tocar el nombre de al lado. Lo piden el panel y el POS («Deshacer llegada»). Responde
+ * `{ outcome, reservation, cancelledOrder }`: la cuenta sin cobrar que abrió esa llegada y se canceló con ella, o null.
  */
 export async function undoReservationCheckIn(req: Request, res: Response, next: NextFunction) {
   try {
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     const { id } = req.params
-    const reason = typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 280) : undefined
 
-    // Tarjeta de sellos (hz:ca384958:D4): si la llegada dio su sello, se quita en la misma operación.
-    const result = await withDeadlockRetry(
-      tx =>
-        undoCheckInConSello(tx, {
-          reservationId: id,
-          venueId,
-          actor: { type: 'HUMAN', staffId: userId },
-          source: deriveCheckInSource(req.headers['x-device-platform']),
-          now: new Date(),
-          reason,
-        }),
-      { etiqueta: 'undoCheckIn', ...PRESUPUESTO_DEL_SELLO },
-    )
+    const result = await deshacerLlegada({
+      reservationId: id,
+      venueId,
+      actor: { type: 'HUMAN', staffId: userId },
+      source: deriveCheckInSource(req.headers['x-device-platform']),
+      now: new Date(),
+      reason: req.body?.reason || undefined,
+      llegadaVista: req.body?.expectedCheckedInAt ? new Date(req.body.expectedCheckedInAt) : undefined,
+    })
     res.json(result)
   } catch (error) {
     next(error)

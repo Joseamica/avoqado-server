@@ -128,7 +128,7 @@ describe('Fase 5 · deshacer el check-in', () => {
 
     expect(err).toBeInstanceOf(ConflictError)
     expect(err.code).toBe(CHECK_IN_UNDO_NOT_APPLICABLE)
-    expect(err.message).toBe('Esta llegada corrigió un “No asistió”; no se puede deshacer el check-in.')
+    expect(err.message).toBe('Esta llegada corrigió un “No asistió”: no se puede deshacer.')
     expect(tx.reservationNoShowCorrection.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { reservationId: 'res-1' } }))
     expect(tx.reservation.updateMany).not.toHaveBeenCalled()
     expect(tx.activityLog.create).not.toHaveBeenCalled()

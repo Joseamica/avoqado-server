@@ -38,14 +38,15 @@ export function reservaTraeAnticipoPorAplicar(reserva: {
  *  detector de anticipos sin aplicar de la bandeja de casos: si cambia aquí, cambia en los dos. */
 export const PREFIJO_DEL_DESHACER_DEL_ANTICIPO = 'resdep-undo:'
 
+/** hz:nube0000:na59c6c6: la que «Deshacer llegada» le pone (en `Order.tags`) a lo ya cancelado de esa llegada: lo que canceló y lo de antes. */
+export const ETIQUETA_LLEGADA_DESHECHA = 'llegada-deshecha'
+
 /**
- * hz:fa9494ad:D14 (Codex c4 #2): filtro de `Order` para «¿ya hubo cuenta en ESTA llegada?». La cuenta que «Deshacer llegada» anuló
- * (lleva su reverso) es de una llegada anterior: no cuenta, y el reintento de la llegada vigente sí abre la suya. Una cuenta que el
- * negocio canceló después sigue contando (no se reabre).
+ * hz:fa9494ad:D14 (Codex c4 #2): filtro de `Order` para «¿ya hubo cuenta en ESTA llegada?». La cuenta que «Deshacer llegada» canceló
+ * es de una llegada anterior: no cuenta, y el reintento de la llegada vigente sí abre la suya. Una cuenta que el negocio canceló
+ * después sigue contando (no se reabre).
  */
-export const whereCuentaNoAnuladaPorElDeshacer = (venueId: string) => ({
-  payments: { none: { venueId, idempotencyKey: { startsWith: PREFIJO_DEL_DESHACER_DEL_ANTICIPO } } },
-})
+export const whereCuentaNoAnuladaPorElDeshacer = { NOT: { tags: { has: ETIQUETA_LLEGADA_DESHECHA } } }
 
 export const MENSAJE_LA_RESERVA_TRAE_ANTICIPO =
   'Esta reservación ya trae un anticipo pagado en línea. Marca su llegada («Llegó») y cobra su cuenta: ahí ya viene descontado.'

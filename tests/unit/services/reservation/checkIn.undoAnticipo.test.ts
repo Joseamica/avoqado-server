@@ -73,7 +73,10 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
     processorData: { originalPaymentId: 'pay-card' },
     tenderType: null,
   }
-  const cuenta = (payments: unknown[], status = 'COMPLETED') => [{ id: 'ord-1', status, payments }]
+  const cuenta = (payments: unknown[], status = 'COMPLETED') => [{ id: 'ord-1', orderNumber: 'RES-1', status, payments }]
+
+  const loReservado = { productId: 'corte', productIds: [], partySize: 1, changedToReservationId: null }
+  const cuentaConLoReservado = { reservation: loReservado, items: [{ productId: 'corte', quantity: 1 }] }
 
   let tx: any
   beforeEach(() => {
@@ -88,8 +91,10 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
       },
       order: {
         findMany: jest.fn().mockResolvedValue(cuenta([anticipo])),
-        findFirst: jest.fn().mockResolvedValue(null),
+        // Sólo `traeSoloLoReservado` pide los renglones; las demás lecturas no encuentran otra cuenta.
+        findFirst: jest.fn().mockImplementation(async ({ select }: any) => (select?.items ? cuentaConLoReservado : null)),
         update: jest.fn().mockResolvedValue({ tableId: 'mesa-1' }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       payment: { count: jest.fn().mockResolvedValue(0) },
       cfdi: { count: jest.fn().mockResolvedValue(0) },
@@ -152,9 +157,16 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
     expect(tx.order.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'ord-1', venueId: 'venue-1' },
-        data: expect.objectContaining({ status: 'CANCELLED', kitchenPendingAt: null }),
+        data: expect.objectContaining({
+          status: 'CANCELLED',
+          kitchenPendingAt: null,
+          specialRequests: 'Cancelada: Se deshizo la llegada',
+        }),
       }),
     )
+    // hz:nube0000:na59c6c6: la etiqueta con la que la llegada siguiente sabe que esa cuenta no es la suya, y lo que se avisa al guardar.
+    expect(tx.order.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { tags: { push: 'llegada-deshecha' } } }))
+    expect(res.cuentaCancelada).toMatchObject({ orderId: 'ord-1', orderNumber: 'RES-1', hadBoundTable: false })
     expect(reconcileTableAfterOrderRemovedInTransaction).toHaveBeenCalledWith(tx, expect.anything(), 'ord-1')
     expect(retirarComandasDeVentaAnulada).toHaveBeenCalledWith(tx, 'venue-1', 'ord-1', expect.anything())
     expect(devolverCanjesDeVentaAnuladaEnTx).toHaveBeenCalledWith(tx, expect.objectContaining({ venueId: 'venue-1', orderId: 'ord-1' }))
@@ -224,7 +236,7 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
     expect(writeRefundInTx).not.toHaveBeenCalled()
   })
 
-  it('🔴 sin anticipo y con el cobro real devuelto completo: se deshace como hoy, sin cancelar la cuenta', async () => {
+  it('🔴 sin anticipo y con su cuenta cobrada y reembolsada (ya no se debe): se deshace y esa cuenta se queda como está', async () => {
     tx.order.findMany.mockResolvedValue(cuenta([tarjeta, devolucionDeTarjeta]))
     const { undoCheckIn } = await import('@/services/reservation/checkIn.service')
 
@@ -306,6 +318,23 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
     const { undoCheckIn, CHECK_IN_UNDO_HAS_PAYMENT } = await import('@/services/reservation/checkIn.service')
 
     await expect(undoCheckIn(tx, cmd(), tx)).rejects.toMatchObject({ code: CHECK_IN_UNDO_HAS_PAYMENT })
+    expect(writeRefundInTx).not.toHaveBeenCalled()
+  })
+
+  it('🔴 otro producto en la cuenta frena antes de escribir la devolución (hz:nube0000:na59c6c6)', async () => {
+    const conShampoo = { ...cuentaConLoReservado, items: [...cuentaConLoReservado.items, { productId: 'shampoo', quantity: 1 }] }
+    tx.order.findFirst.mockImplementation(async ({ select }: any) => (select?.items ? conShampoo : null))
+    const { undoCheckIn, CHECK_IN_UNDO_ORDER_HAS_ITEMS } = await import('@/services/reservation/checkIn.service')
+
+    await expect(undoCheckIn(tx, cmd(), tx)).rejects.toMatchObject({
+      code: CHECK_IN_UNDO_ORDER_HAS_ITEMS,
+      message: 'Su cuenta RES-1 ya no trae sólo lo de la reserva: revísala o cancélala, y vuelve a intentar.',
+      details: { orderId: 'ord-1', orderNumber: 'RES-1' },
+    })
+    const leyoLosRenglones = tx.order.findFirst.mock.calls.findIndex(([q]: any[]) => q.select?.items)
+    expect(tx.order.findFirst.mock.invocationCallOrder[leyoLosRenglones]).toBeGreaterThan(
+      (lockTableOrderScope as jest.Mock).mock.invocationCallOrder[0],
+    )
     expect(writeRefundInTx).not.toHaveBeenCalled()
   })
 

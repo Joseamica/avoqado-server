@@ -122,14 +122,14 @@ describe('createOrderFromReservation staff prefill', () => {
     )
   })
 
-  // hz:fa9494ad:D14 (Codex c4 #2): GERENTE deshace una llegada (su cuenta se anula con el reverso del anticipo), la clienta llega de
+  // hz:fa9494ad:D14 (Codex c4 #2): GERENTE deshace una llegada (su cuenta se cancela con su etiqueta), la clienta llega de
   // verdad y la apertura de esa segunda cuenta falla. Al reintentar, la cuenta anulada por el deshacer NO es «ya hubo cuenta».
   describe('«no reabrir la anulada» con una llegada ya deshecha (Codex c4 #2)', () => {
-    /** Hay una cuenta anulada de la reserva; `deshecha`: la anuló «Deshacer llegada» (lleva su reverso). */
+    /** Hay una cuenta anulada de la reserva; `deshecha`: la canceló «Deshacer llegada» (lleva su etiqueta). */
     const conCuentaAnulada = (deshecha: boolean) =>
       prismaMock.order.findFirst.mockImplementation(((args: any) => {
         if (args?.where?.status) return Promise.resolve(null) // ninguna viva
-        if (deshecha && args?.where?.payments?.none) return Promise.resolve(null) // la del deshacer no cuenta
+        if (deshecha && args?.where?.NOT) return Promise.resolve(null) // la del deshacer no cuenta
         return Promise.resolve({ id: 'order-anulada' })
       }) as any)
 
@@ -141,11 +141,7 @@ describe('createOrderFromReservation staff prefill', () => {
 
       expect(r).toEqual({ orderId: 'order-1', created: true })
       expect(prismaMock.order.findFirst).toHaveBeenCalledWith({
-        where: {
-          reservationId: 'reservation-1',
-          venueId: 'venue-1',
-          payments: { none: { venueId: 'venue-1', idempotencyKey: { startsWith: 'resdep-undo:' } } },
-        },
+        where: { reservationId: 'reservation-1', venueId: 'venue-1', NOT: { tags: { has: 'llegada-deshecha' } } },
         select: { id: true },
       })
     })

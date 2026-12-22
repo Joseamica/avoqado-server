@@ -10,26 +10,30 @@ import { ConflictError } from '../../../src/errors/AppError'
 import type { McpScope } from '../../../src/mcp/scope'
 
 const mockFindFirst = jest.fn()
-const mockTransaction = jest.fn()
-const mockUndoConSello = jest.fn()
+const mockDeshacer = jest.fn()
+const mockCuentaAjena = jest.fn()
+const mockTienePermiso = jest.fn()
 const mockAudit = jest.fn()
-const TX = { tx: true }
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     reservation: { findFirst: (...a: unknown[]) => mockFindFirst(...(a as [])), findMany: jest.fn() },
-    $transaction: (...a: unknown[]) => mockTransaction(...(a as [])),
   },
 }))
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: jest.fn().mockResolvedValue(null), textoDePlanRequerido: jest.fn() }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
 jest.mock('@/mcp/guard', () => ({
-  createGuard: () => ({ venueFilter: () => ({ venueId: { in: ['v1'] } }), requirePermission: jest.fn() }),
+  createGuard: () => ({
+    venueFilter: () => ({ venueId: { in: ['v1'] } }),
+    requirePermission: jest.fn(),
+    tienePermiso: (...a: unknown[]) => mockTienePermiso(...(a as [])),
+  }),
 }))
 jest.mock('@/services/reservation/checkIn.service', () => ({
   ...jest.requireActual('@/services/reservation/checkIn.service'),
-  undoCheckInConSello: (...a: unknown[]) => mockUndoConSello(...(a as [])),
+  deshacerLlegada: (...a: unknown[]) => mockDeshacer(...(a as [])),
+  deshacerCancelaCuentaAjena: (...a: unknown[]) => mockCuentaAjena(...(a as [])),
 }))
 
 const LLEGADA_SELLA =
@@ -64,7 +68,8 @@ beforeAll(() => {
 beforeEach(() => {
   jest.clearAllMocks()
   mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', status: 'CHECKED_IN' })
-  mockTransaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(TX))
+  mockTienePermiso.mockReturnValue(true)
+  mockCuentaAjena.mockResolvedValue(false)
 })
 
 describe('S8 · las descripciones dicen qué pasa con el sello de la llegada', () => {
@@ -84,24 +89,33 @@ describe('S8 · las descripciones dicen qué pasa con el sello de la llegada', (
   })
 })
 
-describe('S8 · undo_check_in del MCP pasa por el deshacer con sello', () => {
+describe('S8 · undo_check_in del MCP pasa por el mismo «Deshacer llegada» que el panel y el POS (con su sello y su cuenta)', () => {
   const parse = (r: { content: Array<{ text: string }> }) => JSON.parse(r.content[0].text)
 
   it('con el premio en una cuenta abierta devuelve ok:false con el texto del freno y no audita nada', async () => {
-    mockUndoConSello.mockRejectedValue(
+    mockDeshacer.mockRejectedValue(
       new ConflictError('Quita el premio de la cuenta antes de deshacer la llegada.', 'CHECK_IN_UNDO_NOT_APPLICABLE', { orderId: 'o9' }),
     )
     const out = parse(await handlers.get('undo_check_in')!({ venueId: 'v1', confirmationCode: 'RES-1' }, {}))
     expect(out).toEqual({ ok: false, error: 'Quita el premio de la cuenta antes de deshacer la llegada.' })
-    expect(mockUndoConSello).toHaveBeenCalledWith(TX, expect.objectContaining({ reservationId: 'r1', venueId: 'v1', source: 'MCP' }))
-    expect(mockTransaction).toHaveBeenCalledWith(expect.any(Function), { maxWait: 10_000, timeout: 15_000 })
+    expect(mockDeshacer).toHaveBeenCalledWith(expect.objectContaining({ reservationId: 'r1', venueId: 'v1', source: 'MCP' }))
     expect(mockAudit).not.toHaveBeenCalled()
   })
 
-  it('sin premio de por medio deshace y audita como hoy', async () => {
-    mockUndoConSello.mockResolvedValue({ outcome: 'UNDONE', reservation: { id: 'r1' } })
+  it('🔴 la marcó otra persona, su cuenta sigue por cobrar y no puede cancelar cuentas: lo dice y no deshace nada', async () => {
+    mockTienePermiso.mockReturnValue(false)
+    mockCuentaAjena.mockResolvedValue(true)
     const out = parse(await handlers.get('undo_check_in')!({ venueId: 'v1', confirmationCode: 'RES-1' }, {}))
-    expect(out).toMatchObject({ ok: true, outcome: 'UNDONE' })
+    expect(out).toEqual({ ok: false, error: expect.stringContaining('orders:cancel-unpaid') })
+    expect(mockTienePermiso).toHaveBeenCalledWith('orders:cancel-unpaid', 'v1')
+    expect(mockCuentaAjena).toHaveBeenCalledWith({ venueId: 'v1', reservationId: 'r1', staffId: 's1' })
+    expect(mockDeshacer).not.toHaveBeenCalled()
+  })
+
+  it('sin premio de por medio deshace, dice qué cuenta se canceló y audita como hoy', async () => {
+    mockDeshacer.mockResolvedValue({ outcome: 'UNDONE', reservation: { id: 'r1' }, cancelledOrder: { id: 'o1', orderNumber: 'RES-1' } })
+    const out = parse(await handlers.get('undo_check_in')!({ venueId: 'v1', confirmationCode: 'RES-1' }, {}))
+    expect(out).toMatchObject({ ok: true, outcome: 'UNDONE', cancelledOrder: { id: 'o1', orderNumber: 'RES-1' } })
     expect(mockAudit).toHaveBeenCalledWith(scope, expect.objectContaining({ action: 'RESERVATION_CHECK_IN_UNDONE', entityId: 'r1' }))
   })
 })
