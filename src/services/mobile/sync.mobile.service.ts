@@ -1740,8 +1740,9 @@ async function resolveFromSplitResult(venueId: string, localRef: string): Promis
 
 /**
  * hz:cf2c4372:D4 (R6-8): de qué cuenta es el efectivo que sólo sabe la llave de una separación. Ya separada ⇒ la nueva; separándose ⇒ se
- * espera; rechazada ⇒ la original, donde siguen esos productos. Si la original también iba a nacer de una separación rechazada, se sigue
- * con la suya, hasta 5 seguidas. null = no viene de separar, o la cadena no llega a una cuenta: el rechazo visible de siempre.
+ * espera; rechazada ⇒ la original: el dinero que ya está en el cajón nunca se descarta. Sus productos pueden ya no estar ahí (otro
+ * aparato los separó con otra llave): el total de la mesa cuadra aunque el reparto entre sus cuentas no, y el de más lo abre el vigilante.
+ * Si la original también iba a nacer de una separación rechazada, se sigue con la suya, hasta 5 seguidas. null = no viene de separar, o la cadena no llega a una cuenta: el rechazo visible de siempre.
  *
  * Con la llave tomada: si la llamada directa va a media transacción, se espera su resultado en vez de rechazar un cobro ya hecho.
  */

@@ -4,15 +4,15 @@
  * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
  *
  * Sin red, la tableta separó Refresco y Pozole de la Mesa 4 ($247.50) y cobró «Mesa 4 - 2» en efectivo: $128.70. Ese cobro sólo sabe la
- * llave de la cuenta nueva. Al volver la red: ya separada ⇒ su cuenta; separándose ⇒ espera; rechazada ⇒ la original, donde siguen esos
- * productos. El dinero de más lo abre sólo el vigilante.
+ * llave de la cuenta nueva. Al volver la red: ya separada ⇒ su cuenta; separándose ⇒ espera; rechazada ⇒ la original, porque el dinero
+ * que ya está en el cajón nunca se descarta, aunque sus productos ya no estén ahí. El dinero de más lo abre sólo el vigilante.
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { moneyIntegrityWatchdogJob } from '@/jobs/money-integrity-watchdog.job'
 import { mergeOrders, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { processIntents, type SyncIntentAck, type SyncIntentInput } from '@/services/mobile/sync.mobile.service'
-import { borrarLasMesas, directaLenta, hastaQueAlguienEspere, linea, mesa4 } from '@tests/__helpers__/mesaSeparada'
+import { borrarLasMesas, dinero, directaLenta, hastaQueAlguienEspere, linea, mesa4 } from '@tests/__helpers__/mesaSeparada'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomerPassUpdated: jest.fn() }))
@@ -108,6 +108,40 @@ describe('La cuenta del efectivo de una separación', () => {
     const original = await cuenta(m.orderId)
     expect(original.paymentStatus).toBe('PARTIAL')
     expect([Number(original.paidAmount), Number(original.remainingBalance)]).toEqual([128.7, 118.8])
+  })
+
+  it('otra tableta se llevó esos productos con otra llave: la separación se rechaza y el efectivo cae en «Mesa 4», $9.90 de más', async () => {
+    const m = await mesa()
+    const deB = (await splitOrderItems(m.venueId, m.orderId, [m.refresco, m.pozole], m.staffId, { newLocalOrderId: randomUUID() })).created
+      .id
+    const [separada, cobrada] = await subir(m, [separar(m), cobrar(m.llave)])
+    expect(separada).toMatchObject({ status: 'REJECTED', errorCode: 'ITEMS_NOT_RESOLVED' })
+    expect(cobrada).toMatchObject({ status: 'ACKED', result: { orderId: m.orderId } })
+    expect(await cobros(m)).toEqual([[m.orderId, 128.7]])
+    const original = await cuenta(m.orderId)
+    expect(original.paymentStatus).toBe('PAID')
+    expect([Number(original.paidAmount), Number(original.remainingBalance)]).toEqual([128.7, 0])
+    expect(Number((await dinero(m.orderId)).total)).toBe(118.8)
+    expect(await cuenta(deB)).toMatchObject({ paymentStatus: 'PENDING' })
+    expect(Number((await cuenta(deB)).remainingBalance)).toBe(128.7)
+    expect(await prisma.order.count({ where: { venueId: m.venueId } })).toBe(2)
+    await moneyIntegrityWatchdogJob.runNow()
+    expect((await casos(m)).map(c => [c.category, (c.expectedState as { orderId: string }).orderId, c.amount?.toFixed(2)])).toEqual([
+      ['WATCHDOG_OVERPAYMENT', m.orderId, '9.90'],
+    ])
+  })
+
+  // Hoy ninguna app lo manda (sin red no enseñan la cuenta nueva); reusar `cuentaDeLaLlave` en ADD_ITEMS volvería la llave un alias de la original (fase 2).
+  it('una ronda de la cuenta cuya separación se rechazó sigue rechazada, y cancelarla no cancela «Mesa 4»', async () => {
+    const m = await mesa()
+    await rechazar(m, separar(m))
+    expect(await subirUno(m, agregarCafe(m.llave))).toMatchObject({ status: 'REJECTED', errorCode: 'INVALID_PAYLOAD' })
+    expect(await prisma.orderItem.count({ where: { order: { venueId: m.venueId }, productName: 'Café' } })).toBe(0)
+    expect(await subirUno(m, intento('CANCEL_ORDER', { localOrderId: m.llave }))).toMatchObject({ status: 'REJECTED' })
+    expect((await cuenta(m.orderId)).status).not.toBe('CANCELLED')
+    expect(await subirUno(m, cobrar(m.llave))).toMatchObject({ status: 'ACKED', result: { orderId: m.orderId } })
+    expect(await cobros(m)).toEqual([[m.orderId, 128.7]])
+    expect(await prisma.orderItem.count({ where: { orderId: m.orderId } })).toBe(3)
   })
 
   it('después de eso, un ADD_ITEMS de esa llave cae en la original, donde están esos productos', async () => {
