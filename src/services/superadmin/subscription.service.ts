@@ -212,7 +212,8 @@ async function planesNuevosDe(venues: VenueSubscriptionRow[]): Promise<PlanesNue
   const nombres = await nombresDeLasObligaciones(
     new Map([...nuevos].flatMap(([id, { manda, obligacion }]) => (obligacion ? [[id, { ob: obligacion, manda }] as const] : []))),
   )
-  for (const [id, n] of nuevos) if (n.obligacion) n.publica = obligacionPublica(n.obligacion, nombres.get(id) ?? n.obligacion.planId)
+  for (const [id, n] of nuevos)
+    if (n.obligacion) n.publica = obligacionPublica(n.obligacion, nombres.get(id)?.nombre ?? n.obligacion.planId)
   return { nuevos, ilegibles, contratos }
 }
 
