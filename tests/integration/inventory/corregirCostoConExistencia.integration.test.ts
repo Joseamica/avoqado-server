@@ -449,6 +449,18 @@ describe('corregir el costo de un ingrediente con existencia', () => {
     expect((await lotes(harina))[0].vale).toBe(800_000)
   })
 
+  it('el tope sólo cuenta ventas: ni un «Uso» a mano que entra lo afloja, ni uno que sale lo aprieta (Codex código r3)', async () => {
+    const aMano = (id: string, quantity: number) =>
+      adjustStock(venueId, id, { quantity, type: RawMaterialMovementType.USAGE, reason: 'a mano' } as any, staffId)
+    const entra = await alta(10, 0)
+    await aMano(entra, 1000)
+    expect(await errorDe(corregirCosto(entra, 1000))).toMatchObject({ statusCode: 400 }) // $1,000,000 justos no caben
+    const sale = await alta(200, 1000)
+    await aMano(sale, -500)
+    await corregirCosto(sale, 1800)
+    expect((await lotes(sale))[0]).toMatchObject({ q: 500, vale: 900_000 })
+  })
+
   it('el tope no cuenta lo que ya regresó: retener y liberar dos veces, o cancelar la venta, no estorban la corrección (Codex código r2 #1)', async () => {
     const harina = await alta(60_000, 10)
     const [lote] = await lotes(harina)

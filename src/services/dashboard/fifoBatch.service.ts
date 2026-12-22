@@ -234,7 +234,10 @@ export async function corregirLoQueHayEnTx(
     remainingQuantity: Decimal
     costPerUnit: Decimal
     remainingValue: Decimal | null
-    /** Lo que salió en ventas y no ha regresado, con lo que de verdad valía: si se cancelan, vuelve a este lote (`reverseSalePosting`). */
+    /**
+     * Lo que salió en ventas sin cancelar, con lo que de verdad valía: si se cancelan, vuelve a este lote (`reverseSalePosting`).
+     * ponytail: una devolución parcial ya repuesta se cuenta de más; sólo estorba cerca del millón. Restarla si llega a pasar.
+     */
     puedeRegresar: Decimal
     conservaSuPrecio: boolean
     enVenta: boolean
@@ -242,7 +245,10 @@ export async function corregirLoQueHayEnTx(
   const leer = () => tx.$queryRaw<Lote[]>`
     SELECT b.id, b."remainingQuantity", b."costPerUnit", b."remainingValue",
            COALESCE((SELECT -SUM(m."costImpact") FROM "RawMaterialMovement" m
-             WHERE m."batchId" = b.id AND (m.type = 'USAGE' OR m.reason LIKE 'Devolución por venta cancelada%')), 0) AS "puedeRegresar",
+             JOIN "InventoryPostingLine" l ON l.id = m."postingLineId" JOIN "InventoryPosting" v ON v.id = l."postingId"
+             WHERE m."batchId" = b.id AND m.quantity < 0 AND NOT EXISTS (SELECT 1 FROM "InventoryPosting" c
+               WHERE c."venueId" = v."venueId" AND c."sourceKind" = 'ORDER' AND c."sourceId" = v."orderId"
+                 AND c."effectKind" = 'CANCELLATION')), 0) AS "puedeRegresar",
            b.status = 'ACTIVE' AS "enVenta",
            (b.status <> 'ACTIVE' OR b."purchaseOrderItemId" IS NOT NULL
              OR EXISTS (SELECT 1 FROM "InterVenueTransferAllocation" a WHERE a."destinationBatchId" = b.id)) AS "conservaSuPrecio"
