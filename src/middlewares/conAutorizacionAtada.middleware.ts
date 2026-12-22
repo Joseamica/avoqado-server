@@ -6,6 +6,7 @@
  * - Con `autorizacion`: UNA lectura de los permisos de la sesión (r1 #3). Si le falta alguno, la autorización se revisa SIN gastarla antes
  *   de llegar al servicio (r2 #5: ningún camino que no escribe contesta con una autorización que no sirve); el servicio la gasta en su
  *   transacción. Con todos, sólo queda marcada para reconocer un reenvío ya aplicado.
+ * - Con `enEncabezado` (lecturas; permisos 4e-4, hz:1c2e2347:D7): sale de `X-Autorizacion-Atada`, nunca del cuerpo, y no se gasta.
  */
 import type { NextFunction, Request, RequestHandler, Response } from 'express'
 import prisma from '@/utils/prismaClient'

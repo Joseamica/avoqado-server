@@ -3605,10 +3605,10 @@ router.post(
  * POST /api/v1/mobile/venues/:venueId/inventory/waste/void — body `{ idempotencyKey }`
  * Anula un folio cuyo envío quedó con desenlace desconocido: `{ outcome: 'VOIDED', … }` o
  * `{ outcome: 'ALREADY_APPLIED', report? }`. 🔴 SIN `checkFeatureAccess` ni `checkPermission` a
- * propósito (Ruling 12): la autorización es de `voidWasteKey` (membresía + log-waste O adjust).
+ * propósito (Ruling 12): la autorización es de `voidWasteKey` — membresía vigente y (`inventory:log-waste`, `inventory:adjust` O
+ * haber pedido el PIN de ese folio, vencido o no: permisos 4e-4, hz:1c2e2347:D7).
  * Un candado aquí dejaría en el aparato folios imposibles de cerrar, y un `checkPermission`
  * dejaría fuera al gerente que sólo tiene `inventory:adjust`.
- * Permisos 4e-4 (hz:1c2e2347:D7): también anula un folio quien pidió el PIN de gerente de ESE folio, aunque ya haya vencido.
  */
 router.post('/venues/:venueId/inventory/waste/void', authenticateTokenMiddleware, requireVenueMembership, wasteController.voidKey)
 
