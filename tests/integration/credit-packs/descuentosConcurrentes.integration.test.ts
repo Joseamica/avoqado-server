@@ -133,23 +133,28 @@ describe('Descuentos de clases a la vez y devolución de un «No asistió» (int
     expect(await prisma.creditTransaction.count({ where: { creditItemBalanceId: balanceId, type: 'REDEEM' } })).toBe(1)
   })
 
-  it('ajuste −1 y un canje a la vez sobre la última clase: sólo uno descuenta y el saldo queda en 0, nunca −1', async () => {
-    const balanceId = await saldoConUnaClase()
+  // En los dos órdenes: cada escritura tiene que aguantar siendo la segunda.
+  it.each(['ajuste', 'canje'])(
+    'ajuste −1 y un canje a la vez sobre la última clase (primero el %s): sólo uno descuenta, nunca −1',
+    async primero => {
+      const balanceId = await saldoConUnaClase()
+      const ajuste = () => adjustItemBalance(venueId!, balanceId, -1, 'Corrección', staffVenueId)
+      const canje = () => redeemItemManually(venueId!, balanceId, staffVenueId, 'mostrador')
 
-    const r = await aLaVez(balanceId, [
-      () => adjustItemBalance(venueId!, balanceId, -1, 'Corrección', staffVenueId),
-      () => redeemItemManually(venueId!, balanceId, staffVenueId, 'mostrador'),
-    ])
+      const r = await aLaVez(balanceId, primero === 'ajuste' ? [ajuste, canje] : [canje, ajuste])
 
-    expect(r.filter(x => x.status === 'fulfilled')).toHaveLength(1)
-    const rechazos = r.filter((x): x is PromiseRejectedResult => x.status === 'rejected')
-    expect(rechazos).toHaveLength(1)
-    expect(['No hay creditos disponibles para canjear', 'El ajuste dejaria el balance en -1, no se permite balance negativo']).toContain(
-      rechazos[0].reason.message,
-    )
-    expect(await saldo(balanceId)).toBe(0)
-    expect(await prisma.creditTransaction.count({ where: { creditItemBalanceId: balanceId, type: { in: ['REDEEM', 'ADJUST'] } } })).toBe(1)
-  })
+      expect(r.filter(x => x.status === 'fulfilled')).toHaveLength(1)
+      const rechazos = r.filter((x): x is PromiseRejectedResult => x.status === 'rejected')
+      expect(rechazos).toHaveLength(1)
+      expect(['No hay creditos disponibles para canjear', 'El ajuste dejaria el balance en -1, no se permite balance negativo']).toContain(
+        rechazos[0].reason.message,
+      )
+      expect(await saldo(balanceId)).toBe(0)
+      expect(await prisma.creditTransaction.count({ where: { creditItemBalanceId: balanceId, type: { in: ['REDEEM', 'ADJUST'] } } })).toBe(
+        1,
+      )
+    },
+  )
 
   it('hz:b32ef103:D3: canjear la última clase agota la compra, «Ajustar» +1 la regresa a activa y −1 la vuelve a agotar', async () => {
     const balanceId = await saldoConUnaClase()
