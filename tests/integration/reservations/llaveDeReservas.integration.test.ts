@@ -19,7 +19,10 @@ import jwt from 'jsonwebtoken'
 import request from 'supertest'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
-jest.mock('@/communication/rabbitmq/gcal-push-consumer', () => ({ __esModule: true, publishPushNotification: jest.fn(async () => undefined) }))
+jest.mock('@/communication/rabbitmq/gcal-push-consumer', () => ({
+  __esModule: true,
+  publishPushNotification: jest.fn(async () => undefined),
+}))
 // El plan (Reservas) no es lo que se prueba.
 jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({
   ...jest.requireActual('@/middlewares/checkFeatureAccess.middleware'),
@@ -42,7 +45,9 @@ beforeAll(async () => {
   const url = new URL(process.env.TEST_DATABASE_URL ?? '')
   expect(['localhost', '127.0.0.1']).toContain(url.hostname)
   expect(url.pathname).toMatch(/^\/avoqado_[a-z0-9_]+_test_/)
-  orgId = (await prisma.organization.create({ data: { name: `D6 llave ${RUN}`, email: `d6-llave-${RUN}@example.test`, phone: '5550000000' } })).id
+  orgId = (
+    await prisma.organization.create({ data: { name: `D6 llave ${RUN}`, email: `d6-llave-${RUN}@example.test`, phone: '5550000000' } })
+  ).id
   venueId = (
     await prisma.venue.create({
       data: {
@@ -119,7 +124,10 @@ const token = () =>
   jwt.sign({ sub: staffId, orgId, venueId, role: 'OWNER', origen: 'POS' }, process.env.ACCESS_TOKEN_SECRET as string, { expiresIn: '15m' })
 const base = () => `/api/v1/dashboard/venues/${venueId}/reservations`
 function llamar(metodo: 'post' | 'put' | 'delete', ruta: string, cuerpo: object | undefined, llave?: string) {
-  let req = (request(server) as any)[metodo](`${base()}${ruta}`).set('Authorization', `Bearer ${token()}`).set('X-Device-Platform', 'android')
+  let req = (request(server) as any)
+    [metodo](`${base()}${ruta}`)
+    .set('Authorization', `Bearer ${token()}`)
+    .set('X-Device-Platform', 'android')
   if (llave) req = req.set('Idempotency-Key', llave)
   return cuerpo === undefined ? req.send() : req.send(cuerpo)
 }
