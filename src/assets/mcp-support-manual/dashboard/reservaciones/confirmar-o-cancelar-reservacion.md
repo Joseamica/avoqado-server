@@ -1,6 +1,6 @@
 ---
 title: Confirmar, registrar la llegada o cancelar una reservación en el panel
-description: Cambia el estado de una reservación en el panel: confirmarla, hacer check-in, completarla, marcar No Show o cancelarla.
+description: Cambia el estado de una reservación en el panel: confirmarla, hacer o deshacer el check-in, completarla, marcar No Show o cancelarla.
 product: dashboard
 category: reservaciones
 task: confirmar-o-cancelar-reservacion
@@ -10,7 +10,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 152d895b45f752d57ebc0d25656cb698422e66aa
+sourceRef: 546d312471c8dd1fa7a3dd3b79b1a63a6592f227
 browserTested: 2026-12-07
 keywords:
   - cancelar reservación
@@ -29,6 +29,7 @@ keywords:
   - cobró los extras por adelantado
   - cuánto se cobra al reservar
   - cita pendiente esperando pago
+  - deshacer llegada
 ---
 
 ## Antes de empezar
@@ -52,3 +53,4 @@ Reservaciones es para los negocios que tienen incluida esa función. Para confir
 - Si el depósito ya estaba pagado y se devuelve, en la reservación, en *Depósito*, sale *Reembolso*: «En proceso: se termina sola» quiere decir que el reembolso ya se pidió y se termina solo; no hace falta hacer nada. Si dice «No se pudo reembolsar», debajo sale el motivo: pide que lo revise una persona del equipo de Avoqado. Si al dueño le llega el aviso «El reembolso del depósito de … está tardando», Avoqado la sigue intentando sola y la reservación dirá «Reembolsado» en cuanto quede: no la devuelvas por otro lado; si en un par de días sigue igual, pide que lo revise una persona del equipo de Avoqado. Si las reglas de *Cancelación* lo retienen, en *Estado* sale «Retenido».
 - Si el servicio tiene *Pago obligatorio al reservar*, la cita de la página pública NO aparece en *Reservaciones* hasta que la clienta termina de pagar: mientras paga, el horario sale ocupado (35 minutos si no configuraste otra ventana). Al llegar el pago, la cita aparece sola *Confirmada* y con el depósito pagado; si lo deja a medias, no se agenda nada y el horario se libera solo. Si pagó y el horario ya no estaba, la cita sale *Cancelada* y su depósito se le devuelve solo.
 - Con *Pago obligatorio al reservar*, la clienta paga en línea el precio del servicio más los extras que eligió para ese servicio (por ejemplo, masaje $800 + aromaterapia $80 = $880), y en la cita ya no debe nada de eso. Es lo mismo que le dice la página antes de pagar. Lo de un servicio con *Pagar en el local* se paga en el negocio.
+- Con *Check-in* hecho, antes de cancelar toca *Deshacer llegada*.

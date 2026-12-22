@@ -39,6 +39,7 @@ export async function getActivityLog(req: Request, res: Response, next: NextFunc
       action: req.query.action as string | undefined,
       entity: req.query.entity as string | undefined,
       search: req.query.search as string | undefined,
+      searchActions: req.query.searchActions as string | undefined,
       startDate: req.query.startDate as string | undefined,
       endDate: req.query.endDate as string | undefined,
     })
@@ -95,6 +96,7 @@ export async function exportActivityLog(req: Request, res: Response, next: NextF
       action: req.query.action as string | undefined,
       entity: req.query.entity as string | undefined,
       search: req.query.search as string | undefined,
+      searchActions: req.query.searchActions as string | undefined,
       startDate: req.query.startDate as string | undefined,
       endDate: req.query.endDate as string | undefined,
     }

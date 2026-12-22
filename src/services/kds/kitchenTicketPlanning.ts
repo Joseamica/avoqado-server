@@ -122,19 +122,7 @@ export function planKitchenTickets(input: {
     // Importe libre: no hay nada que cocinar (la caja tampoco lo manda a cocina).
     if (!line.productId) continue
 
-    const estacion = resolveStationId(
-      {
-        orderItemId: line.id,
-        productId: line.productId,
-        productStationId: line.productStationId,
-        categoryStationId: line.categoryStationId,
-        productName: line.productName,
-        quantity: line.quantity,
-        modifiers: line.modifiers,
-        notes: line.notes,
-      },
-      input.routing,
-    )
+    const estacion = resolveStationId(line, input.routing)
     if (estacion !== null && input.sinComanda?.has(estacion)) continue
     let destino: string | null
     if (estacion === null) destino = null

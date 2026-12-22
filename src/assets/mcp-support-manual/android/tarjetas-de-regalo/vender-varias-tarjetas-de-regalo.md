@@ -23,7 +23,7 @@ keywords:
 
 Es la misma pantalla de *Vender tarjeta* (en *Cobrar* › *Atajos* › *Tarjeta de regalo*), con el carrito vacío: las tarjetas se venden en su propia cuenta. Vender pide el permiso de vender tarjetas de regalo.
 
-Con el PIN de gerente prendido, quien puede consultar tarjetas pero no venderlas también puede: un gerente pone su código una sola vez, por el total de todas.
+Con el PIN de gerente prendido, quien puede consultar tarjetas pero no venderlas también puede: un gerente pone su código una sola vez, por el total de todas. En una versión del POS que todavía no lo pide, *Vender tarjeta* sale apagado: las vende alguien con el permiso.
 
 ## Pasos
 
