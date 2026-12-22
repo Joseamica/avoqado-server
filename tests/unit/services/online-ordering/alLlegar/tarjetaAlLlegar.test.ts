@@ -251,10 +251,10 @@ describe('tarjetaAlLlegar — contacto, caja y comercio (lo que consulta la base
   it('la caja capaz es la de PAGADOS de ESTA sucursal (`hayCajaCapazDePagados`), no la de la fase 1', async () => {
     await llamar(estado('CLOSED', 'OUTSIDE_HOURS'), NOCHE)
     expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1)
-    const [plantilla, ...valores] = prismaMock.$queryRaw.mock.calls[0] as any[]
-    expect(plantilla.join('?')).toContain('ultimaCapazPagadosAt')
-    expect(plantilla.join('?')).toContain('SELECT EXISTS')
-    expect(valores[0]).toBe('v1')
+    const [q] = prismaMock.$queryRaw.mock.calls[0] as any[]
+    expect(q.sql).toContain('ultimaCapazPagadosAt')
+    expect(q.sql).toContain('SELECT EXISTS')
+    expect(q.values[0]).toBe('v1')
   })
 
   it('sin un comercio Stripe que hoy cobre: SIN_COMERCIO', async () => {

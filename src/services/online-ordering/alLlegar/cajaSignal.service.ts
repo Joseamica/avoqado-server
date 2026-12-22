@@ -115,11 +115,10 @@ async function hayCajaCapaz(venueId: string, now: Date, db: Prisma.TransactionCl
  * de ESE aparato (de cualquier persona). Fix ronda 1: la versión de la app es del APARATO y el permiso es de la pareja, así que además el
  * último CAPAZ de ese aparato, de cualquier persona, debe traer la marca: si otra persona del mismo aparato consultó después como `CAPAZ`
  * sin la cabecera (su `ultimaCapazAt` va por delante de su propia marca), nadie de ese aparato cuenta hasta que vuelva a reportar con ella.
- * Todo en SQL (`EXISTS`, se detiene en la primera), igual que `hayCajaCapaz`. La marca se escribe en el TEXTO de la consulta (`Prisma.sql`
- * junta los `Prisma.raw`), no como un valor: así la consulta que llega es la misma de siempre, con su columna.
+ * Todo en SQL (`EXISTS`, se detiene en la primera), igual que `hayCajaCapaz`.
  */
 async function hayCajaConMarca(marca: Prisma.Sql, venueId: string, now: Date, db: Prisma.TransactionClient): Promise<boolean> {
-  const { strings, values } = Prisma.sql`
+  const [fila] = await db.$queryRaw<{ hay: boolean }[]>(Prisma.sql`
     SELECT EXISTS (
       SELECT 1 FROM "OnlineOrderingCajaSignal" s
       WHERE s."venueId" = ${venueId}
@@ -135,8 +134,7 @@ async function hayCajaConMarca(marca: Prisma.Sql, venueId: string, now: Date, db
           WHERE c."venueId" = s."venueId" AND c."deviceKey" = s."deviceKey" AND c."ultimaCapazAt" > s.${marca}
             AND (c.${marca} IS NULL OR c.${marca} < c."ultimaCapazAt")
         )
-    ) AS "hay"`
-  const [fila] = await db.$queryRaw<{ hay: boolean }[]>(Object.assign([...strings], { raw: strings }), ...values)
+    ) AS "hay"`)
   return fila?.hay === true
 }
 

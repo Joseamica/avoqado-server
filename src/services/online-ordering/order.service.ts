@@ -1485,6 +1485,8 @@ export interface PublicTracking {
    * HOY. Con `sale`, ya está pagado y espera su hora: entonces viene aunque la clase se haya cancelado (`motivo`), con la hora que tenía.
    */
   salida?: SalidaALaVista
+  /** Shake al salir (hz:a5bfc2b4:D1): ya está pagado y todavía no se prepara, venga o no `salida`. Si no espera, no viene. */
+  enEspera?: true
 }
 
 const VENUE_PUBLIC_SELECT = {
@@ -1784,5 +1786,6 @@ async function orderTracking(token: string, ahora = new Date()): Promise<PublicT
     ...(salida && [row.order.orderCustomers[0]?.customerId, row.order.customerId].every(id => !id || id === hoy?.customerId)
       ? { salida }
       : {}),
+    ...(deElla.enEspera ? { enEspera: true } : {}),
   }
 }

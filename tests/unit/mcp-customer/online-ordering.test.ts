@@ -782,7 +782,11 @@ describe('un pedido ya pagado que espera la salida de su clase', () => {
   const nadaPaso = () => {
     for (const m of [mockAccept, mockReady, mockDelivered, mockPrepararYa, mockAudit]) expect(m).not.toHaveBeenCalled()
   }
+  const fijarReloj = (ahora: string) =>
+    jest.useFakeTimers({ now: new Date(ahora), doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'queueMicrotask'] })
+  afterEach(() => jest.useRealTimers())
   beforeEach(() => {
+    fijarReloj('2026-12-23T13:00:00Z') // las 05:00 de ese mismo día
     prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Tijuana' } as any)
     mockGetInboxOrder.mockResolvedValue(espera)
   })
@@ -817,6 +821,27 @@ describe('un pedido ya pagado que espera la salida de su clase', () => {
     },
   )
 
+  // Se paga hasta 48 h antes: sin el día, «a las 06:45» se lee como hoy. El día es el del negocio, no el del servidor.
+  it.each([
+    ['2026-12-23T08:00:00Z', '00:00 de ese día', 'a las 06:45', 'a las 07:00'],
+    ['2026-12-23T07:59:00Z', '23:59 del día anterior', 'mañana a las 06:45', 'mañana a las 07:00'],
+    ['2026-12-22T07:59:00Z', '23:59 de dos días antes', 'el 23 dic a las 06:45', 'el 23 dic a las 07:00'],
+  ])('🔴 dice de qué día es la hora cuando no es hoy (%s, %s allá): %s', async (ahora, _alla, sale, termina) => {
+    fijarReloj(ahora)
+    for (const action of ['READY', 'DELIVERED']) {
+      expect((await responde(action)).error).toBe(`Todavía no se prepara: sale sola ${sale}. No se aplicó nada.`)
+    }
+    expect((await responde('PREPARE_NOW')).preview.efecto).toBe(
+      `Su clase termina ${termina}. El pedido se manda a preparar en este momento, no ${sale}, y se le avisa al comensal.`,
+    )
+    mockGetInboxOrder.mockResolvedValue({ ...espera, status: 'PENDING_ACCEPTANCE' })
+    expect((await responde('ACCEPT')).preview.efecto).toBe(
+      `Ya está pagado y todavía no es su hora: se queda esperando y sale solo a prepararse ${sale}.`,
+    )
+    mockAccept.mockResolvedValue({ outcome: 'OK', status: 'ACCEPTED', sale: SALIDA.sale })
+    expect((await responde('ACCEPT', true)).mensaje).toBe(`Queda esperando: sale solo ${sale}.`)
+  })
+
   it('devuelta completa mientras espera: «Listo» y «Entregado» dicen que se devolvió, no a qué hora sale', async () => {
     const salida = { hora: SALIDA.hora, clase: SALIDA.clase }
     mockGetInboxOrder.mockResolvedValue({ ...espera, salida, refundedAt: '2026-12-23T13:00:00.000Z' })
@@ -838,7 +863,7 @@ describe('un pedido ya pagado que espera la salida de su clase', () => {
       expect(mockRequirePermission).toHaveBeenCalledWith('orders:update', 'v1')
       expect(r).toMatchObject({ ok: false, requiresConfirmation: true, preview: { accion: 'PREPARAR YA', pedido: 'WABCD', nota: null } })
       expect(r.preview.efecto).toBe(
-        'Su clase termina a las 07:00. El pedido se manda a preparar en este momento, sin esperar a las 06:45, y se le avisa al comensal.',
+        'Su clase termina a las 07:00. El pedido se manda a preparar en este momento, no a las 06:45, y se le avisa al comensal.',
       )
       expect(r.preview).not.toHaveProperty('minutos')
       nadaPaso()
@@ -906,6 +931,7 @@ describe('un pedido ya pagado que espera la salida de su clase', () => {
         refundedAt,
         mensaje: 'Ese pedido ya se había devuelto: quedó como «Devuelto» y no se prepara.',
       })
+      expect(mockAudit.mock.calls[0][1].data).toEqual({ pedido: 'WABCD', reason: null, estimatedMinutes: null, yaMismo: true, refundedAt })
       mockPrepararYa.mockResolvedValueOnce({ outcome: 'STALE', status: 'ACCEPTED' })
       expect(await responde('PREPARE_NOW', true)).toMatchObject({
         ok: false,
@@ -945,7 +971,32 @@ describe('un pedido ya pagado que espera la salida de su clase', () => {
         sale: SALIDA.sale,
         mensaje: 'Queda esperando: sale solo a las 06:45.',
       })
-      expect(mockAudit).toHaveBeenCalledWith(scope, expect.objectContaining({ action: 'ONLINE_ORDER_ACCEPTED_VIA_MCP' }))
+      expect(mockAudit).toHaveBeenCalledWith(
+        scope,
+        expect.objectContaining({
+          action: 'ONLINE_ORDER_ACCEPTED_VIA_MCP',
+          data: { pedido: 'WABCD', reason: null, estimatedMinutes: null },
+        }),
+      )
+    })
+
+    it('🔴 uno que ya se devolvió completo: la vista previa no promete prepararlo, y la bitácora dice que se cerró devuelto', async () => {
+      const refundedAt = '2026-12-23T12:50:00.000Z'
+      mockGetInboxOrder.mockResolvedValue({ ...sinAceptar, salida: { hora: SALIDA.hora, clase: 'Yoga' }, refundedAt })
+      const { preview } = await responde('ACCEPT')
+      expect(preview.efecto).toBe('Ese pedido ya se devolvió completo: al aceptarlo queda como «Devuelto» y no se prepara.')
+      expect(preview).not.toHaveProperty('minutos')
+      nadaPaso()
+
+      mockAccept.mockResolvedValue({ outcome: 'OK', status: 'COMPLETED', refundedAt })
+      expect(await responde('ACCEPT', true)).toMatchObject({ ok: true, status: 'COMPLETED', refundedAt })
+      expect(mockAudit).toHaveBeenCalledWith(
+        scope,
+        expect.objectContaining({
+          action: 'ONLINE_ORDER_ACCEPTED_VIA_MCP',
+          data: { pedido: 'WABCD', reason: null, estimatedMinutes: null, refundedAt },
+        }),
+      )
     })
 
     it('uno al que ya le toca se acepta como siempre, con sus minutos y sin leer la zona del negocio', async () => {

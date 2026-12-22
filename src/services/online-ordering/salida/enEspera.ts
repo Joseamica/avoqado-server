@@ -1,4 +1,4 @@
-import { OnlineOrderStatus, OrderSource, type PaymentStatus, type Prisma } from '@prisma/client'
+import { OnlineOrderStatus, OrderSource, PaymentStatus, type Prisma } from '@prisma/client'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
 import { salidaALaVista, type SalidaALaVista } from './proyeccion'
 import { esperaSuHora, tocaAlPagar, type EsperaDeSalida } from './tocaPreparar'
@@ -25,14 +25,17 @@ export function enEspera(
 /**
  * Lo que lee la clienta de su pedido, en el seguimiento y en «Mi cuenta». Devuelto completo, sale ya como lo deja esa pasada: no lo están
  * preparando. `salida`: mientras espera, con su hora de salir y por qué conviene que hable con la barra (una devolución en parte no es un
- * motivo: la lee en su propio campo); si no espera, la de una clase que sigue en pie.
+ * motivo: la lee en su propio campo); si no espera, la de una clase que sigue en pie. `enEspera`: ya está pagado y todavía no se prepara.
+ * No dice nada de la clase, así que viaja también donde `salida` se calla (la cuenta quedó a nombre de otra ficha) y en uno que espera sin
+ * ser de salida (hz:be9ff982:D1).
  */
 export function paraElla(
   f: Parameters<typeof enEspera>[0] & { refundedAt: Date | null },
   e: EsperaDeSalida | undefined,
   ahora: Date,
-): { estado: OnlineOrderStatus; refundedAt: Date | null; salida?: SalidaALaVista } {
+): { estado: OnlineOrderStatus; refundedAt: Date | null; salida?: SalidaALaVista; enEspera?: true } {
   const { salida, devuelto } = enEspera(f, e, ahora)
+  const todaviaNo = f.paymentStatus === PaymentStatus.PAID && !devuelto && (!!salida || f.status === OnlineOrderStatus.AWAITING_ARRIVAL)
   const motivo = e?.avisos.find(aviso => aviso !== 'CON_DEVOLUCION')
   return {
     estado: devuelto ? OnlineOrderStatus.COMPLETED : f.status,
@@ -42,6 +45,7 @@ export function paraElla(
       : e?.hoy && !e.cancelada
         ? { salida: salidaALaVista(e.hoy) }
         : {}),
+    ...(todaviaNo ? { enEspera: true } : {}),
   }
 }
 

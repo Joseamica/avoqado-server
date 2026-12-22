@@ -34,6 +34,8 @@ const state = (config: Record<string, unknown>, status = 'OPEN', reason: string 
     ...config,
   },
 })
+/** El texto de una consulta cruda, venga como plantilla o como `Prisma.sql`. */
+const textoDe = (q: any): string => (Array.isArray(q) ? q : (q?.strings ?? [])).join('?')
 const call = async () => {
   const r = res()
   await getInfo({ publicVenue: { id: 'v1', slug: 'flautas' } } as any, r)
@@ -217,7 +219,7 @@ describe('GET /info alLlegar (pedir sin caja prendida, aditivo)', () => {
   it('apagada: null y ni siquiera mira las cajas', async () => {
     ;(getAcceptingStatus as jest.Mock).mockResolvedValue(state({ ...NADIE, prepareOnArrival: false }, 'OFFLINE', 'NO_DEVICE'))
     expect((await call()).alLlegar).toBeNull()
-    const sqls = prismaMock.$queryRaw.mock.calls.map((c: unknown[]) => (Array.isArray(c[0]) ? c[0].join('?') : ''))
+    const sqls = prismaMock.$queryRaw.mock.calls.map((c: unknown[]) => textoDe(c[0]))
     expect(sqls.some((q: string) => q.includes('OnlineOrderingCajaSignal'))).toBe(false)
   })
 
@@ -254,7 +256,7 @@ describe('GET /info tarjetaAlLlegar (tarjeta con la caja apagada, aditivo)', () 
   /** La caja avisa en «sondeo rápido»: el SQL de pagados dice `hayPagados`; el de la fase 1 (`alLlegar`) siempre dice que sí. */
   const cajas = (hayPagados: boolean) =>
     prismaMock.$queryRaw.mockImplementation(((q: any) =>
-      Promise.resolve([{ hay: (Array.isArray(q) ? q.join('') : '').includes('ultimaCapazPagadosAt') ? hayPagados : true }])) as any)
+      Promise.resolve([{ hay: textoDe(q).includes('ultimaCapazPagadosAt') ? hayPagados : true }])) as any)
 
   /** `/info` lee el reloj de verdad: se fija el miércoles 2-dic-2026 a las 12:00 en CDMX (en horario, cierra a las 21:00). */
   const MEDIODIA = new Date('2026-12-02T18:00:00.000Z')
@@ -298,7 +300,7 @@ describe('GET /info tarjetaAlLlegar (tarjeta con la caja apagada, aditivo)', () 
     ;(getAcceptingStatus as jest.Mock).mockResolvedValue(state({ ...NADIE, cardAlLlegar: false }, 'OFFLINE', 'NO_DEVICE'))
     const d = await call()
     expect(d.tarjetaAlLlegar).toBeNull()
-    const sqls = prismaMock.$queryRaw.mock.calls.map((c: unknown[]) => (Array.isArray(c[0]) ? c[0].join('?') : ''))
+    const sqls = prismaMock.$queryRaw.mock.calls.map((c: unknown[]) => textoDe(c[0]))
     expect(sqls.some((q: string) => q.includes('ultimaCapazPagadosAt'))).toBe(false)
     expect(prismaMock.ecommerceMerchant.findMany).not.toHaveBeenCalled()
   })
@@ -341,7 +343,7 @@ describe('GET /info tarjetaAlLlegar (tarjeta con la caja apagada, aditivo)', () 
   it('si la regla falla (la base no contesta), `/info` responde igual, sin el campo ofrecido y con un aviso en el log: la tienda no se cae', async () => {
     ;(getAcceptingStatus as jest.Mock).mockResolvedValue(state(NADIE, 'OFFLINE', 'NO_DEVICE'))
     prismaMock.$queryRaw.mockImplementation(((q: any) =>
-      (Array.isArray(q) ? q.join('') : '').includes('ultimaCapazPagadosAt')
+      textoDe(q).includes('ultimaCapazPagadosAt')
         ? Promise.reject(new Error('conexión perdida'))
         : Promise.resolve([{ hay: true }])) as any)
     const d = await call()

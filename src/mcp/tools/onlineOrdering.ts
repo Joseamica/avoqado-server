@@ -1,7 +1,9 @@
 import { createHash } from 'crypto'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { Prisma } from '@prisma/client'
-import { formatInTimeZone } from 'date-fns-tz'
+import { differenceInCalendarDays } from 'date-fns'
+import { formatInTimeZone, toZonedTime } from 'date-fns-tz'
+import { es } from 'date-fns/locale'
 import { z } from 'zod'
 import AppError from '@/errors/AppError'
 import type { McpScope } from '../scope'
@@ -198,10 +200,16 @@ function lineaDeLaCuenta(o: Pick<InboxOrder, 'cliente' | 'beneficios' | 'benefic
     ...(mas > 0 ? [`y ${mas} más`] : []),
   ].join(' · ')
 }
-/** Shake al salir (hz:a5bfc2b4:D1): esas horas como las lee el negocio (`HH:mm`, en su zona). */
+/** Shake al salir (hz:a5bfc2b4:D1): esas horas en la zona del negocio: «a las 09:50», «mañana a las 09:50» o «el 24 dic a las 09:50». */
 async function enHoraDelNegocio(venueId: string, ...horas: string[]): Promise<string[]> {
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
-  return horas.map(h => formatInTimeZone(h, zonaDelCalculo(venue?.timezone), 'HH:mm'))
+  const zona = zonaDelCalculo(venue?.timezone)
+  const hoy = toZonedTime(new Date(), zona)
+  return horas.map(h => {
+    const dias = differenceInCalendarDays(toZonedTime(h, zona), hoy)
+    const dia = dias === 0 ? '' : dias === 1 ? 'mañana ' : `el ${formatInTimeZone(h, zona, 'd MMM', { locale: es })} `
+    return `${dia}a las ${formatInTimeZone(h, zona, 'HH:mm')}`
+  })
 }
 // hz:433063d4:D18: el renglón de un paquete del folio sale marcado `esPaquete: true` (campo nuevo y opcional; un producto no lo trae).
 const conPaquete = (items: InboxOrder['items'] | undefined) => items?.map(i => (i.creditPackId ? { ...i, esPaquete: true as const } : i))
@@ -342,7 +350,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
           ok: false,
           status: order.status,
           salida: order.salida,
-          error: `Todavía no se prepara: sale sola a las ${sale}. No se aplicó nada.`,
+          error: `Todavía no se prepara: sale sola ${sale}. No se aplicó nada.`,
         })
       }
       if (action === 'PREPARE_NOW' && !sale) {
@@ -394,7 +402,10 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
 
       if (!confirm) {
         // M-13: la vista previa dice lo que se le va a avisar al comensal: los minutos al aceptar, el motivo al rechazar.
-        const minutos = action === 'ACCEPT' && !sale ? (estimatedMinutes ?? (await getSettings(venueId)).defaultPrepMinutes) : null
+        // Shake al salir (hz:a5bfc2b4:D1): sin minutos el que se queda esperando su hora y el que ya se devolvió completo.
+        const yaSeDevolvio = action === 'ACCEPT' && !!order.refundedAt
+        const minutos =
+          action === 'ACCEPT' && !sale && !yaSeDevolvio ? (estimatedMinutes ?? (await getSettings(venueId)).defaultPrepMinutes) : null
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -410,11 +421,13 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
             ...(action === 'PREPARE_NOW' ? { nota: order.note } : {}),
             efecto:
               (action === 'ACCEPT'
-                ? sale
-                  ? `Ya está pagado y todavía no es su hora: se queda esperando y sale solo a prepararse a las ${sale}.`
-                  : `El pedido pasa a preparación y se le avisa al comensal que estará listo en unos ${minutos} minutos.`
+                ? yaSeDevolvio
+                  ? 'Ese pedido ya se devolvió completo: al aceptarlo queda como «Devuelto» y no se prepara.'
+                  : sale
+                    ? `Ya está pagado y todavía no es su hora: se queda esperando y sale solo a prepararse ${sale}.`
+                    : `El pedido pasa a preparación y se le avisa al comensal que estará listo en unos ${minutos} minutos.`
                 : action === 'PREPARE_NOW'
-                  ? `Su clase termina a las ${termina}. El pedido se manda a preparar en este momento, sin esperar a las ${sale}, y se le avisa al comensal.`
+                  ? `Su clase termina ${termina}. El pedido se manda a preparar en este momento, no ${sale}, y se le avisa al comensal.`
                   : EFFECT[action]) +
               // Fase 2: aceptar mueve dinero (se cobra lo apartado) y rechazar lo libera: la vista previa lo dice.
               (tarjeta && action === 'ACCEPT'
@@ -478,6 +491,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
           reason: reason ?? null,
           estimatedMinutes: estimatedMinutes ?? null,
           ...(action === 'PREPARE_NOW' ? { yaMismo: true } : {}),
+          ...(result.refundedAt ? { refundedAt: result.refundedAt } : {}), // no se aceptó: se cerró como «Devuelto»
         },
       })
       const [esperaHasta] = result.sale ? await enHoraDelNegocio(venueId, result.sale) : []
@@ -485,7 +499,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         ok: true,
         status: result.status,
         estimatedReadyAt: result.estimatedReadyAt ?? null,
-        ...(esperaHasta ? { sale: result.sale, mensaje: `Queda esperando: sale solo a las ${esperaHasta}.` } : {}),
+        ...(esperaHasta ? { sale: result.sale, mensaje: `Queda esperando: sale solo ${esperaHasta}.` } : {}),
         ...(result.refundedAt
           ? { refundedAt: result.refundedAt, mensaje: 'Ese pedido ya se había devuelto: quedó como «Devuelto» y no se prepara.' }
           : {}),

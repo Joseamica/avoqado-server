@@ -86,24 +86,48 @@ describe('paraElla: lo que lee la clienta', () => {
   const SU_CLASE = { hora: SALIDA.hora, clase: SALIDA.clase }
   const CERRADO = new Date('2026-12-22T15:00:00Z')
   it.each<[string, ReturnType<typeof pedido>, EsperaDeSalida | undefined, ReturnType<typeof paraElla>]>([
-    ['espera', pedido('AWAITING_ARRIVAL'), espera(), { estado: 'AWAITING_ARRIVAL', refundedAt: null, salida: SALIDA }],
+    ['espera', pedido('AWAITING_ARRIVAL'), espera(), { estado: 'AWAITING_ARRIVAL', refundedAt: null, salida: SALIDA, enEspera: true }],
+    [
+      'pagado y sin aceptar: todavía no le toca',
+      pedido('PENDING_ACCEPTANCE'),
+      espera(),
+      { estado: 'PENDING_ACCEPTANCE', refundedAt: null, salida: SALIDA, enEspera: true },
+    ],
+    [
+      'pagado y sin aceptar: ya le toca',
+      pedido('PENDING_ACCEPTANCE'),
+      espera({ sale: a('08:00') }),
+      { estado: 'PENDING_ACCEPTANCE', refundedAt: null, salida: SU_CLASE },
+    ],
+    [
+      'espera y su reserva ya no existe: no hay hora que decir',
+      pedido('AWAITING_ARRIVAL'),
+      espera({ sale: null, hoy: undefined }),
+      { estado: 'AWAITING_ARRIVAL', refundedAt: null, enEspera: true },
+    ],
+    [
+      'espera y su cuenta se volvió a abrir: ya no está pagada',
+      pedido('AWAITING_ARRIVAL', { paymentStatus: 'PARTIAL' }),
+      espera(),
+      { estado: 'AWAITING_ARRIVAL', refundedAt: null, salida: SALIDA },
+    ],
     [
       'espera y su clase se canceló: por qué, aunque además le devolvieran una parte',
       pedido('AWAITING_ARRIVAL'),
       espera({ cancelada: true, avisos: ['CLASE_CANCELADA', 'CON_DEVOLUCION'] }),
-      { estado: 'AWAITING_ARRIVAL', refundedAt: null, salida: { ...SALIDA, motivo: 'CLASE_CANCELADA' } },
+      { estado: 'AWAITING_ARRIVAL', refundedAt: null, salida: { ...SALIDA, motivo: 'CLASE_CANCELADA' }, enEspera: true },
     ],
     [
       'espera y termina con la barra cerrada',
       pedido('AWAITING_ARRIVAL'),
       espera({ avisos: ['BARRA_CERRADA'] }),
-      { estado: 'AWAITING_ARRIVAL', refundedAt: null, salida: { ...SALIDA, motivo: 'BARRA_CERRADA' } },
+      { estado: 'AWAITING_ARRIVAL', refundedAt: null, salida: { ...SALIDA, motivo: 'BARRA_CERRADA' }, enEspera: true },
     ],
     [
       'una devolución en parte no es un motivo para ella',
       pedido('AWAITING_ARRIVAL'),
       espera({ avisos: ['CON_DEVOLUCION'] }),
-      { estado: 'AWAITING_ARRIVAL', refundedAt: null, salida: SALIDA },
+      { estado: 'AWAITING_ARRIVAL', refundedAt: null, salida: SALIDA, enEspera: true },
     ],
     [
       'devuelto completo: ya como lo deja el cierre',
@@ -118,6 +142,12 @@ describe('paraElla: lo que lee la clienta', () => {
       { estado: 'COMPLETED', refundedAt: a('08:00') },
     ],
     [
+      'devuelto completo y sin aceptar: tampoco espera',
+      pedido('PENDING_ACCEPTANCE'),
+      espera({ devuelta: true }),
+      { estado: 'COMPLETED', refundedAt: a('08:00'), salida: SU_CLASE },
+    ],
+    [
       'ya salió a la barra: sólo su clase, sin motivo',
       pedido('ACCEPTED', { arrivedAt: a('07:59') }),
       espera({ avisos: ['BARRA_CERRADA'] }),
@@ -129,7 +159,26 @@ describe('paraElla: lo que lee la clienta', () => {
       espera({ cancelada: true }),
       { estado: 'READY', refundedAt: null },
     ],
-    ['no es de salida', pedido('AWAITING_ARRIVAL'), undefined, { estado: 'AWAITING_ARRIVAL', refundedAt: null }],
+    [
+      'espera sin ser de salida (hz:be9ff982:D1), ya pagado',
+      pedido('AWAITING_ARRIVAL'),
+      undefined,
+      { estado: 'AWAITING_ARRIVAL', refundedAt: null, enEspera: true },
+    ],
+    [
+      'espera sin ser de salida y su tarjeta todavía no se cobra',
+      pedido('AWAITING_ARRIVAL', { paymentStatus: 'PENDING' }),
+      undefined,
+      { estado: 'AWAITING_ARRIVAL', refundedAt: null },
+    ],
+    [
+      'espera sin ser de salida y se devolvió',
+      pedido('AWAITING_ARRIVAL', { paymentStatus: 'REFUNDED' }),
+      undefined,
+      { estado: 'AWAITING_ARRIVAL', refundedAt: null },
+    ],
+    ['uno normal, pagado y sin aceptar', pedido('PENDING_ACCEPTANCE'), undefined, { estado: 'PENDING_ACCEPTANCE', refundedAt: null }],
+    ['uno normal, en preparación', pedido('ACCEPTED'), undefined, { estado: 'ACCEPTED', refundedAt: null }],
   ])('%s', (_caso, f, e, ve) => {
     expect(paraElla({ ...f, refundedAt: null }, e, a('08:00'))).toEqual(ve)
   })

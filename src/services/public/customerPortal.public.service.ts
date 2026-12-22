@@ -577,6 +577,8 @@ export interface MiPedido {
   refund?: DevolucionPublica | null
   /** Shake al salir (hz:a5bfc2b4:D1): como en el seguimiento, mientras el pedido no termina y sólo si la reserva es de esta ficha. */
   salida?: SalidaALaVista
+  /** Ya está pagado y todavía no se prepara, como en el seguimiento: también si la reserva es de otra ficha. */
+  enEspera?: true
 }
 
 /**
@@ -657,6 +659,7 @@ export async function listarMisPedidos(venueId: string, customerId: string, pedi
         ...(suyo.salida && OPEN_ONLINE_STATUSES.includes(suyo.estado) && espera?.hoy?.customerId === customerId
           ? { salida: suyo.salida }
           : {}),
+        ...(suyo.enEspera ? { enEspera: true } : {}),
       }
     }),
     total: cuenta?.total ?? 0,

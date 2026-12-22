@@ -114,10 +114,7 @@ describe('anotarSenalDeCaja · la caja que muestra los pagados (hz:be9ff982:D1, 
 })
 
 describe('hayCajaCapazDePagados (hz:be9ff982:D1, Task 3)', () => {
-  const consulta = () => {
-    const [partes, ...valores] = (prismaMock.$queryRaw as jest.Mock).mock.calls[0]
-    return Prisma.sql(partes, ...valores)
-  }
+  const consulta = (): Prisma.Sql => (prismaMock.$queryRaw as jest.Mock).mock.calls[0][0]
 
   it('contesta lo que dice el EXISTS, de un solo viaje, y no lee filas sueltas (el filtro va en SQL)', async () => {
     prismaMock.$queryRaw.mockResolvedValueOnce([{ hay: true }] as any)
@@ -187,7 +184,7 @@ describe('la caja que muestra lo pagado que espera su salida (hz:a5bfc2b4:D1)', 
     prismaMock.$queryRaw.mockResolvedValue([{ hay: true }] as any)
     await expect(hayCajaCapazDePagados('v1', AHORA, prismaMock as any)).resolves.toBe(true)
     await expect(hayCajaCapazDeSalidas('v1', AHORA, prismaMock as any)).resolves.toBe(true)
-    const [pagados, salidas] = (prismaMock.$queryRaw as jest.Mock).mock.calls.map(([partes, ...v]) => Prisma.sql(partes, ...v))
+    const [pagados, salidas] = (prismaMock.$queryRaw as jest.Mock).mock.calls.map(([q]): Prisma.Sql => q)
     expect(salidas.sql).toBe(pagados.sql.replace(/ultimaCapazPagadosAt/g, 'ultimaCapazSalidaAt'))
     expect(salidas.sql).not.toBe(pagados.sql)
     expect(salidas.values).toEqual(pagados.values)
