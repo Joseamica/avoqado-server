@@ -33,7 +33,7 @@ export interface Foto {
   /** El que ve la dueña. */
   nombre: string | null
   condicion: CondicionDelPlan | null
-  /** Corre un periodo pagado, aunque otro plan mande encima, o su suscripción se sigue cobrando. */
+  /** Corre un periodo pagado, aunque otro plan mande encima, o su suscripción sigue viva: se le cobra, o está por cortarse. */
   yaPago: boolean
   /** Lo que se le COBRA, tal cual su `ObligacionDeCobro`; el nombre y el nivel, los de la versión que autorizó. */
   cobroTipo: ObligacionDeCobro['tipo'] | null
@@ -93,7 +93,7 @@ function condicionDe(manda: PlanQueManda, cobro: ObligacionDeCobro | null, ahora
 
 /** Pura: del estado común en `ahora`, y del nombre y nivel de lo que se le cobra (`nombresDeLasObligaciones`), su foto. */
 export function fotoDe(
-  { manda, obligacion: cobro, yaPago }: Pick<EstadoDelPlan, 'manda' | 'obligacion' | 'yaPago'>,
+  { manda, obligacion: cobro, porCortar, yaPago }: Pick<EstadoDelPlan, 'manda' | 'obligacion' | 'porCortar' | 'yaPago'>,
   delCobro: { nombre: string; nivel: NivelDelPlan | null } | undefined,
   ahora: Date,
 ): Foto {
@@ -107,8 +107,9 @@ export function fotoDe(
     planId: nuevo ? manda.planId : null,
     nombre: nuevo ? manda.planName : null,
     condicion,
-    // Como en lo clásico (`pagaSql`), una suscripción rechazada sigue siendo de quien paga mientras Stripe la cobre (sus 3 días).
-    yaPago: yaPago || cobro?.tipo === 'SUSCRIPCION',
+    // Como en lo clásico (`pagaSql`), una suscripción rechazada sigue siendo de quien paga mientras Stripe la cobre (sus 3 días),
+    // y vencidos, hasta que se corta (`porCortar`): si su cobro sigue en proceso, el corte se pospone y Stripe todavía puede cobrarla.
+    yaPago: yaPago || cobro?.tipo === 'SUSCRIPCION' || !!porCortar,
     cobroTipo: cobro?.tipo ?? null,
     cobroPlanId: cobro?.planId ?? null,
     cobroNombre: (cobro && delCobro?.nombre) ?? null,

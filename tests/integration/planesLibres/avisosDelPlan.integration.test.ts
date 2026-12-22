@@ -8,7 +8,7 @@
 import prisma from '@/utils/prismaClient'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import emailService from '@/services/email.service'
-import { crearContratoLocal } from '@/services/planesLibres/contratoLocal.service'
+import { crearContratoLocal, terminarContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { diaLocal, mandarAviso, registrarAvisoDelDia, reintentarAvisosPendientes } from '@/services/planesLibres/avisosDelPlan.service'
 import { corregirFin } from '@/services/planesLibres/cortesia.service'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
@@ -98,7 +98,7 @@ async function negocio(): Promise<string> {
 /** Un negocio con un plan local (Básico, si no se dice otro) que termina dentro de `diasParaElFin` días (a esta misma hora). */
 async function negocioConPlan(
   diasParaElFin: number,
-  plan: { planId: string; featureCodes: string[] } = { planId: 'BASICO_2', featureCodes: ['LOYALTY_PROGRAM'] },
+  plan: { planId: string; featureCodes: string[]; tipo?: 'PREPAGO' } = { planId: 'BASICO_2', featureCodes: ['LOYALTY_PROGRAM'] },
 ) {
   const venueId = await negocio()
   const endsAt = new Date(Date.now() + diasParaElFin * DIA)
@@ -278,6 +278,38 @@ describe('🔴 GRATIS_7D: qué compra cuenta como «está comprando», con filas
     30_000,
   )
 })
+
+// Codex P5 r5 #2 B: el plan se leía con la hora de cuando se apartó el correo; un cambio de plan entre medio (la pasada le pregunta a Stripe
+// antes) dejaba fuera al viejo, ya terminado, y al nuevo, que empieza después de esa hora: «Regresa a…» a quien nunca dejó de tener plan.
+it('🔴 GRATIS_7D: cambia de un prepago a otro después de apartar el correo y antes de armarlo: DESCARTADO', async () => {
+  const { venueId, contrato } = await negocioConPlan(30, { planId: 'BASICO_2', featureCodes: ['LOYALTY_PROGRAM'], tipo: 'PREPAGO' })
+  const paraFecha = diaLocal(new Date(Date.now() - 7 * DIA), ZONA)
+  await prisma.avisoDelPlan.create({ data: { venueId, tipo: 'PASO_A_GRATIS', paraFecha, planId: 'BASICO_2', estado: 'ENVIADO' } })
+  const deVerdad = prisma.hybridPurchase.findFirst.bind(prisma.hybridPurchase)
+  const primeraLectura = jest.spyOn(prisma.hybridPurchase, 'findFirst').mockImplementationOnce((async (q: never) => {
+    await prisma.$transaction(tx => terminarContratoLocal(tx, contrato.id, new Date()))
+    await new Promise(r => setTimeout(r, 5)) // el nuevo empieza, sin duda, después de cualquier hora tomada antes del cambio
+    await prisma.$transaction(tx =>
+      crearContratoLocal(tx, {
+        venueId,
+        tipo: 'PREPAGO',
+        planId: 'PRO',
+        ofertaNumero: OFERTA,
+        featureCodes: [...REPARTO_V1.PRO],
+        seatCap: null,
+        startsAt: new Date(),
+        endsAt: new Date(Date.now() + 30 * DIA),
+      }),
+    )
+    return deVerdad(q)
+  }) as never)
+
+  expect(await mandarAviso(venueId, 'GRATIS_7D', paraFecha)).toBe(false)
+
+  expect(primeraLectura).toHaveBeenCalled()
+  expect(envio).not.toHaveBeenCalled()
+  expect((await filas(venueId)).find(f => f.tipo === 'GRATIS_7D')).toMatchObject({ estado: 'DESCARTADO', intentos: 0 })
+}, 30_000)
 
 // Ola 11 (Codex b1d r11 #2): con un contrato vivo cuya versión no se puede leer, ningún correo del plan se decide con esa lectura: no se
 // registra uno nuevo y uno PENDIENTE no sale (sigue PENDIENTE para el reintento de 5 min, sin quedar DESCARTADO).

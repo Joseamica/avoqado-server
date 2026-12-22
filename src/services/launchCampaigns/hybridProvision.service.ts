@@ -611,10 +611,9 @@ export async function cerrarFacturasSinPagar(
   subscriptionId: string,
   entregadas: ReadonlySet<string> = new Set(),
 ): Promise<'CERRADAS' | { pagada: string } | 'EN_PROCESO'> {
-  // ponytail: una página de 100; un apunte trae una o dos facturas y un contrato del barrido, una por renovación (más de 8 años de
-  // meses). Más de 100 se para (el negocio no se corta y la siguiente pasada lo repite), nunca se salta ninguna.
+  // ponytail: basta la primera página. Stripe la da de la más nueva a la más vieja y una renovación sin pagar se corta a los 3 días: una
+  // que quede fuera (más de 8 años de meses) ya no puede estar pendiente. Pararse ahí dejaba al negocio sin cortar para siempre.
   const page = await stripe.invoices.list({ subscription: subscriptionId, limit: 100 }, STRIPE_DENTRO_DEL_CANDADO)
-  if (page.has_more) throw desconocido()
   const pagada = page.data.find(invoice => invoice.status === 'paid' && !entregadas.has(invoice.id))
   if (pagada) return { pagada: pagada.id }
   for (const invoice of page.data) {

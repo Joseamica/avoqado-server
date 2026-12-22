@@ -7,6 +7,9 @@
  */
 import { randomUUID } from 'crypto'
 import type { Server } from 'http'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { Prisma } from '@prisma/client'
 import jwt from 'jsonwebtoken'
 import request from 'supertest'
@@ -14,10 +17,15 @@ import request from 'supertest'
 jest.setTimeout(60000)
 
 import app from '@/app'
+import { configureToolCatalog } from '@/mcp/catalog'
+import type { McpScope } from '@/mcp/scope'
+import { registerCreditPackTools } from '@/mcp/tools/creditPacks'
 import { unaSolaVez } from '@/services/credits/llaveDelMovimiento'
-import { redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
+import { redeemItemManually, refundPurchase } from '@/services/dashboard/creditPack.dashboard.service'
+import { sellPackInPerson } from '@/services/mobile/creditPack.mobile.service'
 import prisma from '@/utils/prismaClient'
 import { esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
+import { enFila } from './enFila'
 
 const RUN = `${Date.now()}-${process.pid}`
 let server: Server
@@ -27,6 +35,7 @@ let cocinaId: string
 let gerenteId: string
 let gerenteSv: string
 let clientaId: string
+let categoriaId: string
 let yogaId: string
 let packId: string
 
@@ -70,10 +79,10 @@ beforeAll(async () => {
   const gerente = await persona('MANAGER')
   gerenteId = gerente.id
   gerenteSv = gerente.sv
-  const categoria = await prisma.menuCategory.create({ data: { venueId, name: 'Clases', slug: `clases-canje-${RUN}` } })
+  categoriaId = (await prisma.menuCategory.create({ data: { venueId, name: 'Clases', slug: `clases-canje-${RUN}` } })).id
   yogaId = (
     await prisma.product.create({
-      data: { venueId, sku: `CJ-yoga-${RUN}`, name: 'Yoga', type: 'CLASS', categoryId: categoria.id, price: new Prisma.Decimal(200) },
+      data: { venueId, sku: `CJ-yoga-${RUN}`, name: 'Yoga', type: 'CLASS', categoryId: categoriaId, price: new Prisma.Decimal(200) },
     })
   ).id
   packId = (
@@ -115,20 +124,20 @@ afterAll(async () => {
 })
 
 /** El PIN del gerente, ya tecleado: un token de un uso. */
-async function pin() {
+async function pin(permission = 'creditPacks:redeem') {
   const token = randomUUID()
   await prisma.permissionOverride.create({
-    data: { venueId, token, permission: 'creditPacks:redeem', authorizedById: gerenteSv, expiresAt: new Date(Date.now() + 60_000) },
+    data: { venueId, token, permission, authorizedById: gerenteSv, expiresAt: new Date(Date.now() + 60_000) },
   })
   return token
 }
 
-const saldoNuevo = async (quedan: number) =>
+const saldoNuevo = async (quedan: number, customerId = clientaId) =>
   (
     await prisma.creditPackPurchase.create({
       data: {
         venueId,
-        customerId: clientaId,
+        customerId,
         creditPackId: packId,
         amountPaid: new Prisma.Decimal(2000),
         expiresAt: new Date(Date.now() + 30 * 86_400_000),
@@ -159,11 +168,17 @@ const enElPos = (id: string) => `/mobile/venues/${venueId}/credit-balances/${id}
 const enElPanel = (id: string, accion: 'redeem' | 'adjust') => `/dashboard/venues/${venueId}/credit-packs/balances/${id}/${accion}`
 
 describe.each([
-  ['«Canjear» del POS', (id: string) => enElPos(id), {}, -1],
-  ['«Redimir» del panel', (id: string) => enElPanel(id, 'redeem'), { quantity: 1 }, -1],
-  ['«Ajustar» del panel, sumando', (id: string) => enElPanel(id, 'adjust'), { quantity: 2, reason: 'Cortesía' }, 2],
-  ['«Ajustar» del panel, restando', (id: string) => enElPanel(id, 'adjust'), { quantity: -1, reason: 'Corrección' }, -1],
-])('%s con llave', (_nombre, ruta, cuerpo, cambio) => {
+  ['«Canjear» del POS', (id: string) => enElPos(id), {}, -1, 'creditPacks:redeem'],
+  ['«Redimir» del panel', (id: string) => enElPanel(id, 'redeem'), { quantity: 1 }, -1, 'creditPacks:redeem'],
+  ['«Ajustar» del panel, sumando', (id: string) => enElPanel(id, 'adjust'), { quantity: 2, reason: 'Cortesía' }, 2, 'creditPacks:update'],
+  [
+    '«Ajustar» del panel, restando',
+    (id: string) => enElPanel(id, 'adjust'),
+    { quantity: -1, reason: 'Corrección' },
+    -1,
+    'creditPacks:update',
+  ],
+])('%s con llave', (_nombre, ruta, cuerpo, cambio, permiso) => {
   it('repetir tras perder la respuesta contesta lo mismo y no lo aplica otra vez', async () => {
     const id = await saldoNuevo(5)
     const llave = randomUUID()
@@ -225,6 +240,36 @@ describe.each([
     expect(await quedan(otro)).toBe(5)
   })
 
+  // Codex código r9 #2 y #3: el permiso se miraba antes que la llave, así que el 403 al repetir no decía si el primero había quedado, y la ventana
+  // lo tomaba como un «no». Como en «Crear cliente», lo que uno ya hizo se contesta sin pedir otro PIN.
+  it('con el PIN gastado, o si ya le quitaron el permiso, repetir lo SUYO contesta lo que ya se hizo; lo demás sí pide permiso', async () => {
+    const [id, otro] = [await saldoNuevo(5), await saldoNuevo(5)]
+    const llave = randomUUID()
+    const quien = 'KITCHEN' as const
+    const primera = await mandar(ruta(id), cuerpo, { llave, quien, token: await pin(permiso) })
+    expect(primera.status).toBe(200)
+    const repetida = await mandar(ruta(id), cuerpo, { llave, quien })
+    expect({ status: repetida.status, body: repetida.body }).toEqual({ status: 200, body: primera.body })
+
+    expect((await mandar(ruta(id), cuerpo, { llave: randomUUID(), quien })).status).toBe(403)
+    expect((await mandar(ruta(otro), cuerpo, { llave, quien })).status).toBe(403)
+    expect((await mandar(ruta(id), { ...cuerpo, quantity: 3 }, { llave, quien })).status).toBe(403)
+    const [accion, otroCuerpo] = ruta(id).endsWith('adjust')
+      ? (['redeem', { quantity: -cambio }] as const)
+      : (['adjust', { quantity: cambio, reason: 'X' }] as const)
+    expect((await mandar(enElPanel(id, accion), otroCuerpo, { llave, quien })).status).toBe(403)
+    expect([await quedan(id), await movimientos(id), await quedan(otro)]).toEqual([5 + cambio, 1, 5])
+  })
+
+  it('la llave de OTRA persona no enseña nada a quien no tiene el permiso', async () => {
+    const id = await saldoNuevo(5)
+    const llave = randomUUID()
+    expect((await mandar(ruta(id), cuerpo, { llave })).status).toBe(200)
+    const ajena = await mandar(ruta(id), cuerpo, { llave, quien: 'KITCHEN' })
+    expect(ajena.status).toBe(403)
+    expect(JSON.stringify(ajena.body)).not.toContain(id)
+  })
+
   it('una llave vacía o larguísima se rechaza sin mover nada', async () => {
     const id = await saldoNuevo(5)
     for (const llave of ['', '   ', 'x'.repeat(65)]) {
@@ -244,16 +289,6 @@ describe('Lo que la llave en la fila cierra', () => {
     expect(deGerente.status).toBe(200)
     expect(deGerente.body).toEqual(deCocina.body)
     expect(await quedan(id)).toBe(4)
-  })
-
-  it('con el PIN ya gastado, repetir pide otro PIN y aun así no descuenta otra vez', async () => {
-    const id = await saldoNuevo(5)
-    const llave = randomUUID()
-    expect((await mandar(enElPos(id), {}, { llave, quien: 'KITCHEN', token: await pin() })).status).toBe(200)
-    expect((await mandar(enElPos(id), {}, { llave, quien: 'KITCHEN' })).status).toBe(403)
-    expect((await mandar(enElPos(id), {}, { llave, quien: 'KITCHEN', token: await pin() })).status).toBe(200)
-    expect(await quedan(id)).toBe(4)
-    expect(await movimientos(id)).toBe(1)
   })
 
   it('la base guardó pero su confirmación se perdió: se contesta lo guardado, no un error', async () => {
@@ -379,5 +414,433 @@ describe('«Cantidad a redimir» del panel', () => {
     expect((await redimir(id, { quantity: 1 })).status).toBe(200)
     expect(await quedan(id)).toBe(99_998)
     expect(await movimientos(id)).toBe(1)
+  })
+})
+
+/**
+ * hz:16b4e757:D3 · «¿Es otro?» (la misma regla que compras y producción; founder, 7 y 8-dic). Quien repite desde OTRO lado no trae la llave:
+ * otra pestaña, otra computadora, otra persona, la app que se cerró. Si a esa clienta ya se le movió ese servicio a mano hace menos de 12 h, no
+ * se mueve nada y se contesta quién y a qué hora. `lastSeenTransactionId` = el último que la ventana ya enseñó (`null`: ninguno).
+ */
+describe('«¿Es otro?»', () => {
+  type Tocar = (id: string, visto?: string | null, llave?: string) => ReturnType<typeof mandar>
+  const cuerpo = (extra: object, visto?: string | null) => (visto === undefined ? extra : { ...extra, lastSeenTransactionId: visto })
+  const canjear: Tocar = (id, visto, llave = randomUUID()) => mandar(enElPos(id), cuerpo({}, visto), { llave })
+  const redimir: Tocar = (id, visto, llave = randomUUID()) => mandar(enElPanel(id, 'redeem'), cuerpo({ quantity: 1 }, visto), { llave })
+  const ajustar =
+    (quantity: number): Tocar =>
+    (id, visto, llave = randomUUID()) =>
+      mandar(enElPanel(id, 'adjust'), cuerpo({ quantity, reason: 'Corrección' }, visto), { llave })
+  const otraClienta = async () => (await prisma.customer.create({ data: { venueId, firstName: 'Lola' } })).id
+  /** La hora de pared de la sucursal (UTC−6 todo el año), a mano. */
+  const horaLocal = (iso: string) => {
+    const d = new Date(new Date(iso).getTime() - 6 * 3_600_000)
+    const h = d.getUTCHours()
+    return new RegExp(`^${h % 12 || 12}:${String(d.getUTCMinutes()).padStart(2, '0')}\\s${h < 12 ? 'a' : 'p'}\\.\\s?m\\.$`)
+  }
+  const moverHora = (id: string, haceMs: number) =>
+    prisma.creditTransaction.update({ where: { id }, data: { createdAt: new Date(Date.now() - haceMs) } })
+
+  it.each<[string, Tocar, string, number]>([
+    ['«Canjear» del POS', canjear, 'descontó 1', 4],
+    ['«Redimir»', redimir, 'descontó 1', 4],
+    ['«Ajustar» restando', ajustar(-3), 'descontó 3', 2],
+    ['«Ajustar» sumando', ajustar(2), 'agregó 2', 7],
+  ])(
+    '%s otra vez desde otro lado: no mueve nada y dice quién y a qué hora; con su llave contesta lo hecho',
+    async (_n, tocar, hizo, deja) => {
+      const id = await saldoNuevo(5, await otraClienta())
+      const llave = randomUUID()
+      const primera = await tocar(id, null, llave)
+      expect(primera.status).toBe(200)
+
+      const otroLado = await tocar(id, null)
+      expect(otroLado.status).toBe(409)
+      expect(otroLado.body.code).toBe('CREDIT_LOOKS_REPEATED')
+      const [fila] = await prisma.creditTransaction.findMany({ where: { creditItemBalanceId: id } })
+      expect(otroLado.body.details).toEqual({
+        lastTransactionId: fila.id,
+        quantity: fila.quantity,
+        createdAt: fila.createdAt.toISOString(),
+        createdByName: 'MANAGER D3',
+        remaining: deja,
+        otherPack: false,
+      })
+      const [, hora] = otroLado.body.message.match(new RegExp(`^MANAGER D3 ya ${hizo} de Yoga a las (.+) Quedan ${deja}\\.$`)) ?? []
+      expect(hora).toMatch(horaLocal(fila.createdAt.toISOString()))
+
+      const repetida = await tocar(id, null, llave)
+      expect(repetida.status).toBe(200)
+      expect(repetida.body).toEqual(primera.body)
+      expect(await quedan(id)).toBe(deja)
+      expect(await movimientos(id)).toBe(1)
+    },
+  )
+
+  it('«Sí, es otro» vale para el que se enseñó: si entretanto hubo uno más, vuelve a preguntar', async () => {
+    const id = await saldoNuevo(5, await otraClienta())
+    await canjear(id, null)
+    const [enUna, enOtra] = [await redimir(id, null), await canjear(id, null)]
+    const visto = enUna.body.details.lastTransactionId
+    expect(enOtra.body.details.lastTransactionId).toBe(visto)
+
+    const llave = randomUUID()
+    expect((await redimir(id, visto, llave)).status).toBe(200) // la hija
+    const tambien = await canjear(id, visto) // la otra caja contesta «Sí» sobre la misma pregunta, por la misma hija
+    expect(tambien.status).toBe(409)
+    expect(tambien.body.details).toMatchObject({ remaining: 3 })
+    expect(tambien.body.details.lastTransactionId).not.toBe(visto)
+    expect((await redimir(id, visto, llave)).status).toBe(200) // y repetir ese «Sí» tras perder la respuesta no hace otro
+    expect(await movimientos(id)).toBe(2)
+  })
+
+  it('«Redimir» y «Ajustar −1» son lo mismo para la clienta; regresar uno después de canjear, no', async () => {
+    const id = await saldoNuevo(5, await otraClienta())
+    expect((await redimir(id, null)).status).toBe(200)
+    expect((await ajustar(-1)(id, null)).status).toBe(409)
+    expect((await ajustar(1)(id, null)).status).toBe(200)
+    expect((await ajustar(1)(id, null)).status).toBe(409)
+    expect(await quedan(id)).toBe(5)
+  })
+
+  it('cuenta en cualquiera de sus paquetes, pero no a otra clienta ni otro servicio', async () => {
+    const [suya, ajena] = [await otraClienta(), await otraClienta()]
+    const [uno, dos] = [await saldoNuevo(5, suya), await saldoNuevo(3, suya)]
+    expect((await redimir(uno, null)).status).toBe(200)
+    const enElOtro = await redimir(dos, null)
+    expect(enElOtro.status).toBe(409)
+    // Codex código r8 #5: «Quedan 3» son los de éste, y el que bajó fue el otro: no explicaba nada.
+    expect(enElOtro.body.message).toMatch(/^MANAGER D3 ya descontó 1 de Yoga a las .+ Fue en otro de sus paquetes\.$/)
+    expect(enElOtro.body.details).toMatchObject({ remaining: null, otherPack: true })
+    expect((await redimir(await saldoNuevo(5, ajena), null)).status).toBe(200)
+    const { id: jugoId } = await prisma.product.create({
+      data: {
+        venueId,
+        sku: `CJ-jugo-${RUN}`,
+        name: 'Jugo',
+        categoryId: (await prisma.product.findUniqueOrThrow({ where: { id: yogaId } })).categoryId,
+        price: 50,
+      },
+    })
+    const jugos = await saldoNuevo(5, suya)
+    await prisma.creditItemBalance.update({ where: { id: jugos }, data: { productId: jugoId } })
+    expect((await redimir(jugos, null)).status).toBe(200)
+  })
+
+  it('hace menos de 12 horas pregunta; después ya es otra visita', async () => {
+    const id = await saldoNuevo(5, await otraClienta())
+    const { id: primera } = (await redimir(id, null)).body
+    await moverHora(primera, 12 * 3_600_000 - 60_000)
+    expect((await redimir(id, null)).status).toBe(409)
+    await moverHora(primera, 12 * 3_600_000 + 60_000)
+    expect((await redimir(id, null)).status).toBe(200)
+  })
+
+  it('las apps que no saben preguntar (iOS y las viejas) siguen como siempre', async () => {
+    const id = await saldoNuevo(5, await otraClienta())
+    for (const tocar of [canjear, redimir, ajustar(-1)]) expect((await tocar(id)).status).toBe(200)
+    expect(await quedan(id)).toBe(2)
+    // Y lo que ellas mueven sí cuenta para quien pregunta.
+    expect((await canjear(id, null)).status).toBe(409)
+  })
+
+  it('lo que descontó una reserva no cuenta: ése no lo hizo nadie a mano', async () => {
+    const customerId = await otraClienta()
+    const id = await saldoNuevo(5, customerId)
+    const { id: movimiento } = (await redimir(id, null)).body
+    const reserva = await prisma.reservation.create({
+      data: {
+        venueId,
+        customerId,
+        confirmationCode: `CJ-${RUN}`.slice(0, 20),
+        startsAt: new Date(Date.now() + 3_600_000),
+        endsAt: new Date(Date.now() + 7_200_000),
+        blockedEndsAt: new Date(Date.now() + 7_200_000),
+        duration: 60,
+      },
+    })
+    await prisma.creditTransaction.update({ where: { id: movimiento }, data: { reservationId: reserva.id } })
+    expect((await redimir(id, null)).status).toBe(200)
+  })
+
+  it('venderle un paquete no es ajustar, y retirárselo no es canjear', async () => {
+    const customerId = await otraClienta()
+    const compra = await sellPackInPerson(venueId, packId, customerId, gerenteSv)
+    const { id } = await prisma.creditItemBalance.findFirstOrThrow({ where: { creditPackPurchaseId: compra.id } })
+    expect((await ajustar(2)(id, null)).status).toBe(200) // la venta puso 10
+    const otro = await saldoNuevo(4, customerId)
+    await refundPurchase(venueId, compra.id, gerenteSv, 'Se retiró')
+    expect((await redimir(otro, null)).status).toBe(200) // el retiro quitó 12
+  })
+
+  it('con el último ya usado pregunta antes de decir que no hay', async () => {
+    const id = await saldoNuevo(2, await otraClienta())
+    expect((await canjear(id, null)).status).toBe(200)
+    const quedaUno = await canjear(id, null)
+    expect(quedaUno.body.message).toMatch(/ Queda 1\.$/)
+    expect((await canjear(id, quedaUno.body.details.lastTransactionId)).status).toBe(200)
+    const otroLado = await canjear(id, null)
+    expect(otroLado.status).toBe(409)
+    expect(otroLado.body.message).toMatch(/^MANAGER D3 ya descontó 1 de Yoga a las .+ Ya no queda ninguno\.$/)
+    const siEsOtro = await canjear(id, otroLado.body.details.lastTransactionId)
+    expect(siEsOtro.status).toBe(400)
+    expect(siEsOtro.body.message).toBe('No hay creditos disponibles para canjear')
+  })
+
+  it('en un Ilimitado también pregunta, y nunca enseña su 99,999', async () => {
+    const id = await saldoNuevo(99_999, await otraClienta())
+    await prisma.creditItemBalance.update({ where: { id }, data: { unlimited: true, originalQuantity: 99_999 } })
+    expect((await redimir(id, null)).status).toBe(200)
+    const otroLado = await canjear(id, null)
+    expect(otroLado.status).toBe(409)
+    expect(otroLado.body.message).toMatch(/^MANAGER D3 ya descontó 1 de Yoga a las \d{1,2}:\d{2}\s[ap]\.\s?m\.$/)
+    expect(otroLado.body.details.remaining).toBeNull()
+  })
+
+  it('la repetición sola llega con el primero todavía en camino (misma llave): todos contestan lo mismo y se mueve una vez', async () => {
+    const id = await saldoNuevo(5, await otraClienta())
+    const llave = randomUUID()
+    const respuestas = await Promise.all(Array.from({ length: 5 }, () => redimir(id, null, llave)))
+    expect(respuestas.map(r => r.status)).toEqual([200, 200, 200, 200, 200])
+    for (const r of respuestas) expect(r.body).toEqual(respuestas[0].body)
+    expect(await movimientos(id)).toBe(1)
+  })
+
+  it('dos cajas a la vez, cada una con OTRO paquete de la misma clienta: entra una, la otra pregunta', async () => {
+    const customerId = await otraClienta()
+    const [uno, dos] = [await saldoNuevo(5, customerId), await saldoNuevo(3, customerId)]
+    // Los dos paquetes ocupados: sin un candado de la clienta, las dos pasarían la pregunta antes de que la otra escribiera.
+    const respuestas = await enFila(
+      tx => tx.$queryRaw`SELECT id FROM "CreditItemBalance" WHERE id IN (${uno}, ${dos}) FOR UPDATE`,
+      [async () => await redimir(uno, null), async () => await canjear(dos, null)],
+    )
+    expect(respuestas.map(r => r.status).sort()).toEqual([200, 409])
+    expect((await movimientos(uno)) + (await movimientos(dos))).toBe(1)
+  })
+})
+
+/** hz:16b4e757:D3 (Codex r6 #5): el asistente repite una confirmación cuya respuesta se perdió. Contestaba «No se movió nada», y sí se había hecho. */
+describe('El asistente (`redeem_credit`, con el catálogo real)', () => {
+  let conector: McpServer
+  let asistente: Client
+  const llamar = async (nombre: string, args: object) => {
+    const r = await asistente.callTool({ name: 'redeem_credit', arguments: { venueId, search: nombre, ...args } })
+    return JSON.parse((r.content as Array<{ text: string }>)[0].text)
+  }
+  const confirmar = (nombre: string, previa: { confirmationArguments: object; confirmationToken: string }) =>
+    llamar(nombre, { ...previa.confirmationArguments, confirm: true, confirmationToken: previa.confirmationToken })
+  const clienta = async (firstName: string) => (await prisma.customer.create({ data: { venueId, firstName } })).id
+
+  beforeAll(async () => {
+    const scope = {
+      staffId: gerenteId,
+      activeOrg: orgId,
+      scopes: ['mcp:read', 'mcp:write'],
+      allowedVenueIds: [venueId],
+      perVenueAccess: new Map([[venueId, { corePermissions: ['creditPacks:read', 'creditPacks:redeem'] }]]),
+    } as unknown as McpScope
+    conector = new McpServer({ name: 'creditos', version: '1' })
+    configureToolCatalog(conector, scope)
+    registerCreditPackTools(conector, scope)
+    asistente = new Client({ name: 'repite', version: '1' })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    await Promise.all([conector.connect(a), asistente.connect(b)])
+  })
+  afterAll(async () => {
+    await asistente?.close()
+    await conector?.close()
+  })
+
+  it('repetir la MISMA confirmación contesta el canje que ya se hizo, aunque haya sido el último crédito', async () => {
+    const id = await saldoNuevo(1, await clienta('Lucía'))
+    const previa = await llamar('Lucía', {})
+    const primera = await confirmar('Lucía', previa)
+    expect(primera).toMatchObject({
+      ok: true,
+      redeemed: { customer: 'Lucía', product: 'Yoga', pack: '10 clases', quantity: 1, remaining: 0 },
+    })
+    const repetida = await confirmar('Lucía', previa)
+    expect(repetida).toEqual({
+      ok: true,
+      alreadyRedeemed: true,
+      redeemed: primera.redeemed,
+      message: 'Este canje ya estaba hecho: no se descontó otra vez.',
+    })
+    expect(await quedan(id)).toBe(0)
+    expect(await movimientos(id)).toBe(1)
+  })
+
+  it('cinco a la vez de la misma: un movimiento, y las cinco dicen lo mismo', async () => {
+    const id = await saldoNuevo(5, await clienta('Marta'))
+    const previa = await llamar('Marta', { quantity: 2 })
+    const respuestas = await Promise.all(Array.from({ length: 5 }, () => confirmar('Marta', previa)))
+    expect(respuestas.map(r => r.ok)).toEqual([true, true, true, true, true])
+    for (const r of respuestas) expect(r.redeemed).toMatchObject({ quantity: 2, remaining: 3 })
+    expect(new Set(respuestas.map(r => r.redeemed.transactionId)).size).toBe(1)
+    expect(await movimientos(id)).toBe(1)
+  })
+
+  // Codex r7 #3: la gemela termina mientras ésta busca a la clienta. Contestaba «quedan 1» o, con el último crédito, que ya no había.
+  it.each([
+    [5, 3],
+    [2, 0],
+  ])('la gemela termina a media búsqueda (había %i, pide 2): dice que ya estaba hecho y cuántos quedan', async (hay, deja) => {
+    const nombre = `Rosa${hay}`
+    const customerId = await clienta(nombre)
+    const id = await saldoNuevo(hay, customerId)
+    const previa = await llamar(nombre, { quantity: 2 })
+    const { creditPackPurchaseId } = await prisma.creditItemBalance.findUniqueOrThrow({ where: { id } })
+    const [r] = await enFila(
+      async tx => {
+        await tx.$executeRaw`LOCK TABLE "Customer" IN ACCESS EXCLUSIVE MODE`
+        await tx.creditItemBalance.update({ where: { id }, data: { remainingQuantity: deja } })
+        await tx.creditTransaction.create({
+          data: {
+            venueId,
+            customerId,
+            creditPackPurchaseId,
+            creditItemBalanceId: id,
+            type: 'REDEEM',
+            quantity: -2,
+            createdById: gerenteSv,
+            idempotencyKey: previa.idempotencyKey,
+          },
+        })
+      },
+      [() => confirmar(nombre, previa)],
+    )
+    expect(r).toMatchObject({ ok: true, redeemed: { quantity: 2, remaining: deja } })
+    expect(await movimientos(id)).toBe(1)
+  })
+
+  it('si ya se canjeó hace rato lo dice desde la vista previa, y confirmarla es decir que es otro', async () => {
+    const id = await saldoNuevo(5, await clienta('Olga'))
+    expect((await llamar('Olga', {})).message).not.toContain('¿Es otro?')
+    expect((await confirmar('Olga', await llamar('Olga', {}))).ok).toBe(true)
+    const previa = await llamar('Olga', {})
+    // Cuántos quedan lo dice una sola vez, el propio canje: leído dos veces podía decir «Quedan 4» y «5 → 4» (Codex código r8 #6).
+    expect(previa.message).toMatch(/^MANAGER D3 ya descontó 1 de Yoga a las .+ ¿Es otro\? .+ de Olga: 4 → 3\./)
+    expect(previa.message).not.toContain('Quedan')
+    expect((await confirmar('Olga', previa)).redeemed).toMatchObject({ remaining: 3 })
+    expect(await movimientos(id)).toBe(2)
+  })
+
+  it('una vista previa que no lo enseñó no descuenta otro: pregunta', async () => {
+    const id = await saldoNuevo(5, await clienta('Nadia'))
+    const [una, otra] = [await llamar('Nadia', {}), await llamar('Nadia', {})]
+    expect((await confirmar('Nadia', una)).ok).toBe(true)
+    const r = await confirmar('Nadia', otra)
+    expect(r).toMatchObject({ ok: false, needsInput: true })
+    expect(r.question).toMatch(/^MANAGER D3 ya descontó 1 de Yoga a las .+ Quedan 4\. ¿Es otro\? /)
+    expect(await movimientos(id)).toBe(1)
+  })
+
+  // Codex código r8 #4: contestaba «ya no tiene créditos disponibles» sin decir que Lupita lo acababa de usar.
+  it.each([
+    [1, 1, 'Ya no queda ninguno'],
+    [3, 3, 'Quedan 2'],
+  ])(
+    'había %i y se iban a canjear %i, pero la CAJERA usó uno antes: pregunta en vez de decir que no alcanza',
+    async (hay, quantity, deja) => {
+      const nombre = `Irma${hay}`
+      const id = await saldoNuevo(hay, await clienta(nombre))
+      const previa = await llamar(nombre, { quantity })
+      expect((await mandar(enElPos(id), { lastSeenTransactionId: null }, { llave: randomUUID() })).status).toBe(200)
+      const r = await confirmar(nombre, previa)
+      expect(r).toMatchObject({ ok: false, needsInput: true })
+      expect(r.question).toMatch(new RegExp(`^MANAGER D3 ya descontó 1 de Yoga a las .+ ${deja}\\. ¿Es otro\\? `))
+      expect(await movimientos(id)).toBe(1)
+    },
+  )
+
+  // Codex código r9 #4: la vista previa nueva contestaba sólo «no tiene créditos», y el último lo acababa de usar la CAJERA (que perdió la respuesta).
+  it.each([
+    [1, 'Nora1 no tiene créditos activos disponibles para canjear.'],
+    [2, 'Al paquete "10 clases" de Nora2 sólo le queda 1 de "Yoga": no alcanza para canjear 2.'],
+  ])('pide %i y la CAJERA ya usó uno: la vista previa dice quién y a qué hora antes de que no alcanza', async (quantity, motivo) => {
+    const nombre = `Nora${quantity}`
+    const customerId = await clienta(nombre)
+    const id = await saldoNuevo(quantity, customerId)
+    expect((await mandar(enElPos(id), { lastSeenTransactionId: null }, { llave: randomUUID() })).status).toBe(200)
+    // Lo último que se movió es la devolución de su paquete de Pilates: eso no lo usó nadie.
+    const pilates = await prisma.product.create({
+      data: {
+        venueId,
+        sku: `CJ-pilates-${quantity}-${RUN}`,
+        name: 'Pilates',
+        type: 'CLASS',
+        categoryId: categoriaId,
+        price: new Prisma.Decimal(200),
+      },
+    })
+    const deVuelta = await prisma.creditPackPurchase.create({
+      data: {
+        venueId,
+        customerId,
+        creditPackId: packId,
+        amountPaid: new Prisma.Decimal(2000),
+        itemBalances: { create: [{ productId: pilates.id, originalQuantity: 10, remainingQuantity: 10 }] },
+      },
+    })
+    await refundPurchase(venueId, deVuelta.id, gerenteSv, 'Se retiró')
+    const r = await llamar(nombre, { quantity })
+    expect(r.ok).toBe(false)
+    expect(r.error).toMatch(/^MANAGER D3 ya descontó 1 de Yoga a las \d{1,2}:\d{2}\s[ap]\.\s?m\. /)
+    expect(r.error.endsWith(motivo)).toBe(true)
+    expect((await llamar(nombre, { product: 'Pilates' })).error).toBe(`${nombre} no tiene créditos disponibles de "Pilates".`)
+    expect(await movimientos(id)).toBe(1)
+  })
+
+  // Codex código r10 #5 y r11 #1: «Yoga» también encuentra «Yoga prenatal». Si la clienta tiene o tuvo uno que se llama justo así, es ése.
+  it('con dos servicios parecidos, va el que se pide: ni ofrece el otro ni cuenta quién usó el otro', async () => {
+    const customerId = await clienta('Ximena')
+    const prenatal = await prisma.product.create({
+      data: {
+        venueId,
+        sku: `CJ-prenatal-${RUN}`,
+        name: 'Yoga prenatal',
+        type: 'CLASS',
+        categoryId: categoriaId,
+        price: new Prisma.Decimal(200),
+      },
+    })
+    const suyo = await prisma.creditPackPurchase.create({
+      data: {
+        venueId,
+        customerId,
+        creditPackId: packId,
+        amountPaid: new Prisma.Decimal(200),
+        expiresAt: new Date(Date.now() + 5 * 86_400_000), // vence antes que el de Yoga: sin la regla, sería el elegido
+        itemBalances: { create: [{ productId: prenatal.id, originalQuantity: 1, remainingQuantity: 1 }] },
+      },
+      include: { itemBalances: true },
+    })
+    const elPrenatal = suyo.itemBalances[0].id
+    const usar = async (id: string) =>
+      expect((await mandar(enElPos(id), { lastSeenTransactionId: null }, { llave: randomUUID() })).status).toBe(200)
+
+    expect((await llamar('Ximena', { product: 'yoga' })).resolvedBalanceId).toBe(elPrenatal) // sólo tiene ése
+    const deYoga = await saldoNuevo(1, customerId)
+    expect((await llamar('Ximena', { product: 'yoga' })).resolvedBalanceId).toBe(deYoga)
+    await usar(deYoga)
+    const yaNoTiene = /ya descontó 1 de Yoga a las .* Ximena no tiene créditos disponibles de "yoga"\.$/
+    expect((await llamar('Ximena', { product: 'yoga' })).error).toMatch(yaNoTiene) // le queda el prenatal: no se lo ofrece
+    await usar(elPrenatal)
+    expect((await llamar('Ximena', { product: 'yoga' })).error).toMatch(yaNoTiene)
+    expect((await llamar('Ximena', { product: 'prenatal' })).error).toMatch(/ya descontó 1 de Yoga prenatal a las /)
+  })
+
+  it('si no lo usó nadie a mano (una reserva, o hace más de 12 h), dice que ya no alcanza y no toca otro paquete', async () => {
+    const customerId = await clienta('Pilar')
+    const [id, otro] = [await saldoNuevo(1, customerId), await saldoNuevo(5, customerId)]
+    await prisma.creditPackPurchase.updateMany({
+      where: { itemBalances: { some: { id: otro } } },
+      data: { expiresAt: new Date('2099-01-01') },
+    })
+    const previa = await llamar('Pilar', {})
+    expect(previa.resolvedBalanceId).toBe(id)
+    await prisma.creditItemBalance.update({ where: { id }, data: { remainingQuantity: 0 } })
+    expect(await confirmar('Pilar', previa)).toEqual({ ok: false, error: 'No hay creditos disponibles para canjear' })
+    expect(await quedan(otro)).toBe(5)
   })
 })

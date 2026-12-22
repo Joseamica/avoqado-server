@@ -71,10 +71,10 @@ jest.mock('@/services/stripe.service', () => {
         },
       },
       invoices: {
-        list: async ({ subscription }: { subscription: string }) => ({
-          data: (mockStripe.facturas.get(subscription) ?? []).map(f => ({ ...f })),
-          has_more: false,
-        }),
+        list: async ({ subscription, limit }: { subscription: string; limit: number }) => {
+          const todas = mockStripe.facturas.get(subscription) ?? []
+          return { data: todas.slice(0, limit).map(f => ({ ...f })), has_more: todas.length > limit }
+        },
         retrieve: async (id: string) => ({ ...factura(id) }),
         voidInvoice: async (id: string) => {
           if (mockStripe.noSeAnulan.has(id)) throw Object.assign(new Error('procesando'), { type: 'StripeInvalidRequestError' })
@@ -658,6 +658,85 @@ describe('E7 · el corte de un plan v2 pagado con tarjeta (Postgres de verdad, S
 
     // Otra pasada no vuelve a cortar ni a cancelar.
     await barrerVencidos(new Date())
+    expect(await pasosAGratis(a.venueId)).toHaveLength(1)
+  }, 60_000)
+
+  // Codex P5 r5 #3: mientras el barrido no la corta, Stripe todavía puede cobrar la renovación: ni «Pasó a Gratis» ni «Regresa a…».
+  it.each(['PASO_A_GRATIS', 'GRATIS_7D'] as const)(
+    '🔴 %s: con su suscripción por cortar queda DESCARTADO; ya cortada, el de su corte sale',
+    async tipo => {
+      const a = await negocioV2(new Date(Date.now() - 4 * DIA))
+      const antes = diaLocal(new Date(Date.now() - 9 * DIA), ZONA)
+      await prisma.avisoDelPlan.create({ data: { venueId: a.venueId, tipo: 'PASO_A_GRATIS', paraFecha: antes, planId: 'PRO' } })
+      expect(await mandarAviso(a.venueId, tipo, antes)).toBe(false)
+      expect(envio).not.toHaveBeenCalled()
+      expect((await avisos(a.venueId)).find(f => f.tipo === tipo)).toMatchObject({ estado: 'DESCARTADO', intentos: 0 })
+
+      expect(await barrerNegocio(a.venueId, new Date())).toBe('A_GRATIS')
+      expect(await mandarAviso(a.venueId, tipo, diaLocal(new Date(Date.now() - DIA), ZONA))).toBe(true)
+      expect(envio).toHaveBeenCalledTimes(1)
+    },
+    60_000,
+  )
+
+  // Codex P5 r5 #3: el corte de un plan local se adelantaba a la suscripción que vencía mientras tanto, sin cerrarla en Stripe.
+  it('🔴 la suscripción vence entre la primera lectura y el candado: no se corta nada; la siguiente pasada la cierra y corta todo, con UN aviso', async () => {
+    const a = await negocioV2(new Date(Date.now() - 3 * DIA + HORA))
+    const cortesia = await sembrar(a.venueId, { tipo: 'CORTESIA', endsAt: new Date(Date.now() - 3 * DIA - MIN) })
+    const cobro = await apunte(a.venueId)
+    // Es lo último que lee antes de pedir los candados: ahí se le acaba la gracia (el reloj salta 2 h).
+    const deVerdad = prisma.contratoLocal.findFirst.bind(prisma.contratoLocal)
+    jest.spyOn(prisma.contratoLocal, 'findFirst').mockImplementationOnce((async (q: never) => {
+      const local = await deVerdad(q)
+      const reloj = Date.now.bind(Date)
+      jest.spyOn(Date, 'now').mockImplementation(() => reloj() + 2 * HORA)
+      return local
+    }) as never)
+
+    expect(await barrerNegocio(a.venueId, new Date())).toBe('LECTURA_INCOMPLETA')
+
+    expect((await fila(cortesia.id)).endedAt).toBeNull()
+    expect((await contratoV2(a.contratoId)).endedAt).toBeNull()
+    expect(await prisma.cobroAlVencer.findUniqueOrThrow({ where: { id: cobro.id } })).toMatchObject({ estado: 'PENDIENTE' })
+    expect(await pasosAGratis(a.venueId)).toEqual([])
+    expect(await avisos(a.venueId)).toEqual([])
+    expect(mockStripe.subs.get(a.sub)!.status).toBe('past_due')
+
+    expect(await barrerNegocio(a.venueId, new Date())).toBe('A_GRATIS')
+
+    expect(mockStripe.subs.get(a.sub)!.status).toBe('canceled')
+    expect((await fila(cortesia.id)).endedAt).not.toBeNull()
+    expect((await contratoV2(a.contratoId)).endedAt).not.toBeNull()
+    expect(await prisma.cobroAlVencer.findUniqueOrThrow({ where: { id: cobro.id } })).toMatchObject({ estado: 'VENCIDO' })
+    expect(await pasosAGratis(a.venueId)).toHaveLength(1)
+    expect(await avisos(a.venueId)).toEqual([expect.objectContaining({ tipo: 'PASO_A_GRATIS', estado: 'PENDIENTE' })])
+  }, 60_000)
+
+  // Codex P5 r6 #1: la historia no cabe en la página de Stripe ni en la lectura de periodos; se cruzan las más nuevas de cada lado.
+  it('🔴 102 facturas (la más nueva sin pagar, 101 entregadas) → se anula sólo la pendiente, se cancela UNA vez y se corta', async () => {
+    const a = await negocioV2(new Date(Date.now() - 4 * DIA))
+    const ultimo = await prisma.hybridPaymentPeriod.findFirstOrThrow({ where: { venueId: a.venueId } })
+    const [vieja, abierta] = mockStripe.facturas.get(a.sub)!
+    const antes = Array.from({ length: 100 }, (_, i) => ({ id: `${vieja.id}_${i + 1}`, status: 'paid', amount_paid: 99900 }))
+    mockStripe.facturas.set(a.sub, [abierta, vieja, ...antes])
+    // Se escriben de la más vieja a la más nueva, y la última al final, como en la vida real.
+    await prisma.hybridPaymentPeriod.delete({ where: { id: ultimo.id } })
+    await prisma.hybridPaymentPeriod.createMany({
+      data: [...antes.map((f, i) => ({ f, meses: i + 1 })).reverse(), { f: vieja, meses: 0 }].map(({ f, meses }) => ({
+        ...ultimo,
+        id: undefined,
+        composition: ultimo.composition as object,
+        stripeInvoiceId: f.id,
+        startsAt: new Date(ultimo.startsAt.getTime() - meses * 30 * DIA),
+        endsAt: new Date(ultimo.endsAt.getTime() - meses * 30 * DIA),
+      })),
+    })
+
+    expect(await barrerNegocio(a.venueId, new Date())).toBe('A_GRATIS')
+
+    expect(mockStripe.facturas.get(a.sub)!.filter(f => f.status === 'void')).toEqual([expect.objectContaining({ id: a.abierta })])
+    expect(mockStripe.cancelaciones.filter(id => id === a.sub)).toHaveLength(1)
+    expect((await contratoV2(a.contratoId)).endedAt).not.toBeNull()
     expect(await pasosAGratis(a.venueId)).toHaveLength(1)
   }, 60_000)
 

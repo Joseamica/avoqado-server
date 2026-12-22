@@ -497,6 +497,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   assign_staff_position: 'write',
   end_staff_assignment: 'write',
   change_staff_assignment: 'write',
+  change_credit_pack_expiration: 'write',
   change_reservation_class: 'write',
   stamp_card_status: 'read',
   stamp_payroll_receipts: 'write',
@@ -703,6 +704,10 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             'resolvedOrderItemId',
             // «Canjear crédito» (`redeem_credit`, hz:b32ef103:D1): se descuenta del paquete que se VIO, no de otro de la misma clienta.
             'resolvedBalanceId',
+            // «Cambiar vencimiento» (`change_credit_pack_expiration`, hz:c222f6db:D2): se cambia la compra que se VIO.
+            'purchaseId',
+            // …y con el último canje que se VIO (hz:16b4e757:D3): si hay uno más nuevo, no se descuenta y se pregunta «¿Es otro?».
+            'lastSeenTransactionId',
             // Apagador del SDK propio (`set_terminal_in_house_sdk`): se prende la terminal con la serie que se VIO; si cambió, 409.
             'expectedSerialNumber',
             // …y al ESTADO que se VIO (negocio, serie, tipo, marca y el ajuste, R2-2): si cambió cualquiera, 409.
@@ -712,7 +717,7 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             // Canjear un premio de sellos (`redeem_stamp_reward`, Codex código r1 · H6): con el descuento que se VIO, en pesos; si la
             // cuenta cambió, el canje no se aplica. `redeem_loyalty_on_check` no lo devuelve arriba en su vista previa: no la cambia.
             'expectedDiscount',
-            // «Registrar producción» (`register_production`, hz:ddfcd1d0:D4): se confirma con la clave que se VIO; repetir la
+            // «Canjear crédito» y «Registrar producción» (`register_production`, hz:ddfcd1d0:D4): se confirma con la clave que se VIO; repetir la
             // confirmación devuelve lo guardado en vez de sumar otra vez (Codex r3 #12 y r4 #6). Y con la última producción de cada
             // insumo que se VIO: si ya hay otra, no se suma y se pregunta «¿Es otra tanda?» (dirección A, 7-dic; Codex r5 #9).
             'idempotencyKey',

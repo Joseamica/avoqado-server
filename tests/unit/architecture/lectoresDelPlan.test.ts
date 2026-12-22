@@ -140,13 +140,16 @@ const FORMAS = {
   planTier: ['planTier'],
   /**
    * `PLAN_` es el prefijo: `PLAN_${plan}`, `startsWith: 'PLAN_'`, `LIKE 'PLAN_%'`. Los otros `PLAN_ALGO` (errores, avisos) no cuentan. Más
-   * corto, `PLAN`, sólo en una búsqueda por prefijo (`startsWith`, `LIKE 'PLAN%'`): suelto es otra cosa (`tipo: 'PLAN'`).
+   * corto, `PLAN`, sólo en una búsqueda por prefijo (`startsWith`, o `LIKE 'PLAN%'` en mayúsculas o no, entre paréntesis o como
+   * parámetro): suelto es otra cosa (`tipo: 'PLAN'`).
    */
   codigos: [
     'PLAN_PRO',
     'PLAN_PREMIUM',
     'PLAN_',
-    'PLAN(?=[\'"`%])(?<=(?:startsWith\\s*[:(]|LIKE)\\s*[\'"`]PLAN)',
+    'PLAN(?=[\'"`%])(?<=startsWith\\s*[:(]\\s*[\'"`]PLAN)',
+    // Es una red para las formas conocidas, no una prueba de que nadie lea el plan por fuera.
+    '[Pp][Ll][Aa][Nn]_?(?=[\'"`%])(?<=[Ll][Ii][Kk][Ee][\\s(${]*[\'"`][Pp][Ll][Aa][Nn]_?)',
     'PAID_PLAN_TIER_CODES',
     'codigoDelPlan',
   ],
@@ -502,6 +505,11 @@ describe('🔴 todo lo que dice el plan lee el estado común (inventario fijo)',
       ["feature: { code: { startsWith: 'PLAN' } }", { codigos: 1 }], // o más corto, si es una búsqueda por prefijo
       ["feature.code.startsWith('PLAN')", { codigos: 1 }],
       [`Prisma.sql\`f."code" LIKE 'PLAN%'\``, { codigos: 1 }],
+      [`Prisma.sql\`f."code" like 'PLAN%'\``, { codigos: 1 }],
+      ['Prisma.sql`f."code" LIKE ${\'PLAN%\'}`', { codigos: 1 }], // como parámetro
+      [`Prisma.sql\`f."code" LIKE ('PLAN%')\``, { codigos: 1 }], // entre paréntesis
+      [`Prisma.sql\`f."code" ILIKE 'plan%'\``, { codigos: 1 }], // en minúsculas, también con su guion
+      [`Prisma.sql\`f."code" ILIKE 'plan_%'\``, { codigos: 1 }],
       ["feature.code.startsWith('PLAN_PRO')", { codigos: 1 }], // sin contarlo dos veces
       ["{ tipo: 'PLAN' }", {}], // suelto es otra cosa
       ['code: { in: [...PAID_PLAN_TIER_CODES] }', { codigos: 1 }], // su constante

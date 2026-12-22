@@ -6,6 +6,8 @@ import { definicionV2DePrueba, punteroA } from '@tests/__helpers__/planOfferFixt
 
 /** Ola E r4: lo que ella autorizó pagar (su suscripción o su tarjeta guardada) en el estado común; null = nada. */
 let mockObligacion: Record<string, any> | null = null
+/** La suscripción que ya pasó sus 3 días y el barrido todavía no corta: Stripe la puede cobrar. */
+let mockPorCortar: string | null = null
 jest.mock('@/services/planesLibres/planQueManda', () => {
   const loQueVence = jest.fn()
   return {
@@ -13,7 +15,11 @@ jest.mock('@/services/planesLibres/planQueManda', () => {
     planQueManda: jest.fn(),
     loQueVence,
     // El estado común = la lectura de `loQueVence` (simulada) + la obligación de la prueba (su cálculo se prueba en `planQueManda`).
-    estadoDelPlan: jest.fn(async (...a: unknown[]) => ({ ...(await loQueVence(...a)), obligacion: mockObligacion })),
+    estadoDelPlan: jest.fn(async (...a: unknown[]) => ({
+      ...(await loQueVence(...a)),
+      obligacion: mockObligacion,
+      porCortar: mockPorCortar,
+    })),
   }
 })
 jest.mock('@/services/planesLibres/toques.service', () => ({ sugerenciaDeSubida: jest.fn() }))
@@ -317,6 +323,7 @@ const reintentar = (ahora: Date) => {
 beforeEach(() => {
   jest.clearAllMocks()
   mockObligacion = null
+  mockPorCortar = null
   instalarAvisos()
   manda()
   jest.setSystemTime(alas920('2026-12-28'))
@@ -1082,19 +1089,19 @@ describe('pasó a Gratis y 7 días después', () => {
   })
 
   it.each([
-    ['PASO_A_GRATIS', '2027-01-07'],
-    ['GRATIS_7D', '2027-01-14'],
-  ] as const)(
-    '🔴 %s: sin plan (le devolvieron el periodo) pero su suscripción se sigue cobrando: DESCARTADO (Codex P5 r3 #2)',
-    async (tipo, hoy) => {
-      if (tipo === 'GRATIS_7D') corte({ estado: 'DESCARTADO' })
-      const fila = sembrarAviso({ tipo, paraFecha: CORTE, planId: 'BASICO_2', createdAt: alas920(hoy) })
-      mockObligacion = suscripcion({ seCobraEl: null, hasta: null })
-      expect(await reintentar(alas920(hoy))).toBe(0)
-      expect(envio).not.toHaveBeenCalled()
-      expect(fila.estado).toBe('DESCARTADO')
-    },
-  )
+    ['PASO_A_GRATIS', '2027-01-07', 'su suscripción se sigue cobrando (le devolvieron el periodo; Codex P5 r3 #2)'],
+    ['GRATIS_7D', '2027-01-14', 'su suscripción se sigue cobrando (le devolvieron el periodo; Codex P5 r3 #2)'],
+    ['PASO_A_GRATIS', '2027-01-07', 'su suscripción está por cortar (Codex P5 r5 #3)'],
+    ['GRATIS_7D', '2027-01-14', 'su suscripción está por cortar (Codex P5 r5 #3)'],
+  ] as const)('🔴 %s (%s): sin plan, pero %s: DESCARTADO', async (tipo, hoy, porque) => {
+    if (tipo === 'GRATIS_7D') corte({ estado: 'DESCARTADO' })
+    const fila = sembrarAviso({ tipo, paraFecha: CORTE, planId: 'BASICO_2', createdAt: alas920(hoy) })
+    if (porque.includes('por cortar')) mockPorCortar = 'sub_v2'
+    else mockObligacion = suscripcion({ seCobraEl: null, hasta: null })
+    expect(await reintentar(alas920(hoy))).toBe(0)
+    expect(envio).not.toHaveBeenCalled()
+    expect(fila.estado).toBe('DESCARTADO')
+  })
 })
 
 describe('la pasada del día registra primero y manda después (Codex b1d r2 #6)', () => {
