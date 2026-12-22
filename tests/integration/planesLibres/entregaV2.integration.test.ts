@@ -1582,6 +1582,28 @@ describe('(ola r10, A2) la factura pagada sin cubrir: una sola regla', () => {
       60_000,
     )
 
+    // Su periodo de ahora está sin pagar y Stripe la sigue reintentando: con esa fecha se le irían «Pagar ahora» y «Quitar tarjeta».
+    it('con la renovación rechazada no se toca: un aviso de la factura que sí pagó no le quita «No pudimos cobrar»', async () => {
+      const venueId = await negocio()
+      const ahora = Math.floor(Date.now() / 1000)
+      const { c, contrato, entregar } = await basicoEntregado(venueId, { inicio: ahora - 32 * 86400, fin: ahora - 2 * 86400 })
+      const [fin, finSinPagar] = [new Date(c.fin * 1000), c.fin + 30 * 86400]
+      const renovacion = { ...invoices.get(c.invoiceId), id: `${c.invoiceId}_r`, status: 'open', amount_remaining: 57884 }
+      invoices.set(renovacion.id, renovacion)
+      Object.assign(c.sub.items.data[0], { current_period_start: c.fin, current_period_end: finSinPagar })
+      await enStripe(c.sub, { status: 'past_due', latest_invoice: renovacion, cancel_at: finSinPagar, cancel_at_period_end: true })
+      const correo = jest.spyOn(emailService, 'sendAvisoDelPlanEmail').mockResolvedValue(true)
+      expect(await avisosDelPlan.avisarRenovacionFallida(c.sub.id, new Date(), fin)).toBe(true)
+      correo.mockRestore()
+      const NO_PUDIMOS_COBRAR = { tipo: 'SUSCRIPCION', estado: 'FALLO', seCobraEl: fin }
+      expect(await cobro(venueId)).toMatchObject(NO_PUDIMOS_COBRAR)
+
+      await expect(entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+      expect((await contratoDe(contrato.id)).cancelAt).toBeNull()
+      expect(await bitacora(contrato.id)).toEqual([])
+      expect(await cobro(venueId)).toMatchObject(NO_PUDIMOS_COBRAR)
+    }, 60_000)
+
     it('(REGRESIÓN) un contrato de campaña o de función suelta sigue como hoy: no se escribe nada', async () => {
       const venueId = await negocio()
       const { c, contrato } = await basicoEntregado(venueId, { clasica: true })
