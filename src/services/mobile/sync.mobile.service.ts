@@ -2890,7 +2890,7 @@ export const TOPE_BASE_DE_LA_COLA = 500
 
 /**
  * hz:a3cf9914:D15: `baseItemIds` del intent `APPLY_DISCOUNT` = los renglones que la caja veía al aplicar la cortesía sin red, cada uno
- * con su id del SERVIDOR o el `externalId` (`sync:<intentId>:<idx>`) de lo enviado sin red. Ausente ⇒ `null` (como hoy). Presente
+ * con su id del SERVIDOR o el `externalId` (`sync:<intentId>:<idx>`) de lo enviado sin red. Ausente o null ⇒ sin lista (como hoy). Presente
  * pero mal formado (no lista, un renglón vacío o que no es texto, más del tope) ⇒ `'INVALIDO'`. `[]` vale: la caja no veía nada.
  */
 export function baseDeLaCola(raw: unknown): string[] | null | 'INVALIDO' {

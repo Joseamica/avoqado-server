@@ -1245,6 +1245,21 @@ describe('sync.mobile.service processIntents', () => {
   })
 
   it.each([
+    ['sin el campo', {}],
+    ['con null', { baseItemIds: null }],
+  ])('D15 (Codex código r1 #4): «sin lista» (%s) es lo de siempre: el servicio no recibe baseDeLaCola', async (_caso, extra) => {
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 6 })
+    const acks = await processIntents(
+      baseParams([{ id: 'i-d15-n', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'cortesia-1', ...extra } }]),
+    )
+    expect((orderMobileService.applyOrderDiscount as jest.Mock).mock.calls[0][7]).toEqual({
+      enLaCola: true,
+      horaDelToque: expect.any(Date),
+    })
+    expect(acks[0]).toMatchObject({ status: 'ACKED' })
+  })
+
+  it.each([
     ['no es lista', 'item-a'],
     ['un renglón vacío', ['item-a', '  ']],
     ['un renglón que no es texto', ['item-a', 7]],
