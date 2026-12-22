@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { conPlazo } from '../../utils/conPlazo'
 import prisma from '../../utils/prismaClient'
 
 /**
@@ -382,21 +383,24 @@ export async function resolverPreciosDeLineas(
 /**
  * Lo GUARDADO de esos renglones de ronda, en la cuenta del negocio en que estén: separar y juntar los mueven con su llave, así que la
  * cuenta a la que se mandaron puede ya no traerlos. Sólo sirve para avisar: se lee con la ronda YA guardada, y quien llama sigue sin él
- * si falla (dentro de la transacción detenía la ronda y el cobro que viene detrás; Codex código r4 #1).
+ * si falla o no contesta en 2 s (dentro de la transacción, o sin plazo, detenía el cobro que viene detrás; Codex código r4 #1 y r5 #1).
  */
 export const renglonesPorLlave = (venueId: string, llaves: string[]) =>
-  prisma.orderItem.findMany({
-    where: { externalId: { in: llaves }, order: { venueId } },
-    select: {
-      externalId: true,
-      productId: true,
-      productName: true,
-      unitPrice: true,
-      isCortesia: true,
-      modifiers: { select: { modifierId: true, price: true } },
-    },
-    take: llaves.length * 2,
-  })
+  conPlazo(
+    prisma.orderItem.findMany({
+      where: { externalId: { in: llaves }, order: { venueId } },
+      select: {
+        externalId: true,
+        productId: true,
+        productName: true,
+        unitPrice: true,
+        isCortesia: true,
+        modifiers: { select: { modifierId: true, price: true } },
+      },
+      take: llaves.length * 2,
+    }),
+    2_000,
+  )
 
 /**
  * Reintento de una orden que ya existe (respuesta perdida), o una ronda de Mesas, nueva o reenviada: reconstruye `priceChanges`

@@ -16,7 +16,6 @@ import { addItemsToOrder as rutaConRed } from '@/controllers/mobile/order.mobile
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { payCashOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
-import * as precioVisto from '@/services/mobile/precioQueVioElCliente'
 import { assignTable, clearTable } from '@/services/tpv/table.tpv.service'
 import { addItemsToOrder, getOrder } from '@/services/tpv/order.tpv.service'
 import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
@@ -124,6 +123,16 @@ async function separarElPrimero(orderId: string) {
   const id = await elPrimero(orderId)
   await splitOrderItems(venueId, orderId, [id], caja)
   return (await prisma.orderItem.findUniqueOrThrow({ where: { id }, select: { orderId: true } })).orderId
+}
+/** La lectura que SÓLO arma el aviso (lo guardado, por su llave) falla o nunca contesta; todas las demás van de verdad a la base. */
+function sinLecturaDelAviso(como: 'falla' | 'se queda esperando') {
+  const deVerdad = prisma.orderItem.findMany.bind(prisma.orderItem) as any
+  const esElla = (q: any) => !!(q?.select?.externalId && q.select.modifiers && q.where?.order?.venueId)
+  const espia = jest.spyOn(prisma.orderItem, 'findMany').mockImplementation(((q: any) => {
+    if (!esElla(q)) return deVerdad(q)
+    return como === 'falla' ? Promise.reject(new Error('la base no contesta')) : new Promise(() => {})
+  }) as any)
+  return { veces: () => espia.mock.calls.filter(([q]) => esElla(q)).length, quitar: () => espia.mockRestore() }
 }
 /** Un combo de un solo producto, como lo manda la tableta. */
 async function combo() {
@@ -420,39 +429,44 @@ describe('MESAS · «Enviar» con internet', () => {
     },
   )
 
-  // Leer lo que otra caja separó sólo sirve para avisar: si esa lectura falla, ni la ronda ni el cobro que viene detrás esperan (r4 #1).
-  it('no se pudo leer el café que otra caja separó: la ronda se confirma con el aviso del que quedó y el cobro de atrás entra', async () => {
-    const m = await menu(20)
-    const { orderId, version } = await cuentaAbierta()
-    await cambiarPrecios(m, 15)
-    const id = randomUUID()
-    const items = [0, 1].map(n => visto(m, 2000, { externalId: `sync:${id}:${n}` }))
-    const primera = await enviar(orderId, version, items)
-    await separarElPrimero(orderId)
-    const lectura = jest.spyOn(precioVisto, 'renglonesPorLlave').mockRejectedValue(new Error('la base no contesta'))
+  // Leer lo que otra caja separó sólo sirve para avisar: ni la ronda ni el cobro que viene detrás la esperan (Codex código r4 #1 y r5 #1).
+  const COMO_FALLA = ['falla', 'se queda esperando'] as const
+  it.each(COMO_FALLA)(
+    'leer el café que otra caja separó %s: la ronda se confirma con el aviso del otro y el cobro de atrás entra',
+    async como => {
+      const m = await menu(20)
+      const { orderId, version } = await cuentaAbierta()
+      await cambiarPrecios(m, 15)
+      const id = randomUUID()
+      const items = [0, 1].map(n => visto(m, 2000, { externalId: `sync:${id}:${n}` }))
+      const primera = await enviar(orderId, version, items)
+      await separarElPrimero(orderId)
+      const lectura = sinLecturaDelAviso(como)
 
-    const acks = await replay([
-      { ...intent('ADD_ITEMS', { orderId, items }), id },
-      intent('PAY_CASH', { orderId, amountCents: 3000, method: 'CASH', expectedBalanceBeforeCents: 3000 }),
-    ])
-    const lecturas = lectura.mock.calls.length
-    lectura.mockRestore()
+      const acks = await replay([
+        { ...intent('ADD_ITEMS', { orderId, items }), id },
+        intent('PAY_CASH', { orderId, amountCents: 3000, method: 'CASH', expectedBalanceBeforeCents: 3000 }),
+      ])
+      const lecturas = lectura.veces()
+      lectura.quitar()
 
-    expect(lecturas).toBe(1)
-    expect(acks.map(a => a.status)).toEqual(['ACKED', 'ACKED'])
-    expect((acks[0].result as any).priceChanges).toEqual(
-      primera.body.data.priceChanges.filter((c: any) => c.externalId === items[1].externalId),
-    )
-    expect(await cuentaDe(orderId)).toMatchObject({ total: 30, debe: 0, estado: 'PAID' })
-  })
+      expect(lecturas).toBe(1)
+      expect(acks.map(a => a.status)).toEqual(['ACKED', 'ACKED'])
+      expect((acks[0].result as any).priceChanges).toEqual(
+        primera.body.data.priceChanges.filter((c: any) => c.externalId === items[1].externalId),
+      )
+      expect(await cuentaDe(orderId)).toMatchObject({ total: 30, debe: 0, estado: 'PAID' })
+    },
+  )
 
   // La escritura ya calculó qué cobró distinto: perder una lectura de después no puede borrar el aviso para siempre (Codex código r2 #2).
   it.each([
-    { donde: 'su cuenta', yaCobrada: false },
-    { donde: 'su cuenta aparte', yaCobrada: true },
+    { donde: 'su cuenta', yaCobrada: false, como: COMO_FALLA[0] },
+    { donde: 'su cuenta aparte', yaCobrada: true, como: COMO_FALLA[0] },
+    { donde: 'su cuenta', yaCobrada: false, como: COMO_FALLA[1] },
   ])(
-    'la base deja de contestar en cuanto guardó la ronda en $donde: el acuse dice igual lo que se cobró distinto',
-    async ({ yaCobrada }) => {
+    'la lectura del aviso $como en cuanto se guardó la ronda en $donde: el acuse dice igual lo que se cobró distinto',
+    async ({ yaCobrada, como }) => {
       const m = await menu(20)
       const { orderId, version } = await cuentaAbierta()
       if (yaCobrada) {
@@ -461,18 +475,14 @@ describe('MESAS · «Enviar» con internet', () => {
       }
       const ronda = intent('ADD_ITEMS', { orderId, items: [visto(m, 2000)] })
       await cambiarPrecios(m, 15)
-      const deVerdad = prisma.orderItem.findMany.bind(prisma.orderItem) as any
-      const lecturaDelAcuse = (q: any) => q?.select?.externalId && q.select.modifiers && q.where?.order?.venueId
-      const lectura = jest
-        .spyOn(prisma.orderItem, 'findMany')
-        .mockImplementation(((q: any) => (lecturaDelAcuse(q) ? Promise.reject(new Error('la base no contesta')) : deVerdad(q))) as any)
+      const lectura = sinLecturaDelAviso(como)
 
       const [ack] = await replay([ronda])
       // La misma ronda, reconocida por su huella: ahí sí hace falta leer. Sin lectura se confirma igual, sin el aviso.
       await caidaConHuella(orderId, { ...ronda, id: `${ronda.id}-b`, seq: ++seq })
       const [recuperada] = await replay([{ ...ronda, id: `${ronda.id}-b`, seq }])
-      const lecturas = lectura.mock.calls.filter(([q]) => lecturaDelAcuse(q)).length
-      lectura.mockRestore()
+      const lecturas = lectura.veces()
+      lectura.quitar()
 
       expect(lecturas).toBe(1) // sólo la recuperada volvió a leer
       expect(ack.status).toBe('ACKED')
