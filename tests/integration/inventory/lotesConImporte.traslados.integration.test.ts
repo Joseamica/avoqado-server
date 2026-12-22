@@ -451,28 +451,37 @@ describe('lotes con importe · traslados (T7)', () => {
     })
 
     // La primera parte se va entera a lo ya vendido y su lote queda AGOTADO, no dado de baja: la segunda sigue pagando esa deuda.
+    // $10.01 no se parte exacto entre 3 kg: lo que queda se valúa con el envío completo, o un centavo cambiaba de lado al recibir en partes.
     it.each([
-      ['caduca HOY (ya pasó su hora)', '-1', 0, '2', '2', BatchStatus.ACTIVE, []],
-      ['caduca HOY (ya pasó su hora)', '-2', 0, '1', '1', BatchStatus.ACTIVE, []],
-      ['caducó AYER', '-1', -1, '0', '2', BatchStatus.EXPIRED, ['-2']],
-      ['caducó AYER', '-2', -1, '0', '1', BatchStatus.EXPIRED, ['-1']],
-      ['caducó AYER', '-3', -1, '0', '0', BatchStatus.DEPLETED, []],
-    ])('🔴 en dos partes da lo mismo que junta · %s, saldo inicial %s', async (_caso, inicial, ms, saldo, q, status, merma) => {
+      ['caduca HOY (ya pasó su hora)', '-1', 0, '2', '2', '6.67', BatchStatus.ACTIVE],
+      ['caduca HOY (ya pasó su hora)', '-2', 0, '1', '1', '3.34', BatchStatus.ACTIVE],
+      ['caducó AYER', '-1', -1, '0', '2', '6.67', BatchStatus.EXPIRED],
+      ['caducó AYER', '-2', -1, '0', '1', '3.34', BatchStatus.EXPIRED],
+      ['caducó AYER', '-3', -1, '0', '0', '0', BatchStatus.DEPLETED],
+    ])('🔴 en dos partes da lo mismo que junta · %s, saldo inicial %s', async (_caso, inicial, ms, saldo, q, importe, status) => {
       for (const partes of [['3'], ['1', '2']]) {
         const origen = await insumo(origenVenue, Unit.KILOGRAM, '3', '3.3333')
         const destino = await insumo(destinoVenue, Unit.KILOGRAM, inicial, '5')
-        await loteDeOrigen(origen, Unit.KILOGRAM, '3', '3.3333', prendido ? '10.00' : null, 2)
+        await loteDeOrigen(origen, Unit.KILOGRAM, '3', '3.3333', prendido ? '10.01' : null, 2)
         const t = await despachar(origen, destino, '3')
         await caducarEnCamino(t.itemId, new Date(venueStartOfDay().getTime() + ms))
 
         for (const parte of partes) await recibir(t, parte)
 
+        const sale = prendido ? importe : txt(N(q).mul('3.3333'))
         expect({
           partes,
           saldo: (await insumoDe(destino)).saldo,
-          lotes: (await lotes(destino)).map(l => [l.q, l.status]),
-          merma: (await kardex(destino)).filter(([tipo]) => tipo === RawMaterialMovementType.SPOILAGE).map(([, cantidad]) => cantidad),
-        }).toEqual({ partes, saldo, lotes: [[q, status]], merma })
+          lotes: (await lotes(destino)).map(l => [l.q, l.rv, l.status]),
+          merma: (await kardex(destino))
+            .filter(([tipo]) => tipo === RawMaterialMovementType.SPOILAGE)
+            .map(([, kg, , , costo]) => [kg, costo]),
+        }).toEqual({
+          partes,
+          saldo,
+          lotes: [[q, prendido ? importe : null, status]],
+          merma: status === BatchStatus.EXPIRED ? [[`-${q}`, `-${sale}`]] : [],
+        })
       }
     })
 

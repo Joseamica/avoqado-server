@@ -23,7 +23,7 @@ import { recalcularRecetasDeInsumosSinEsperar } from '@/services/dashboard/costR
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
 import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
 import { rechazarSiExcedeLaPrecision } from '@/services/inventory/precisionDelInventario'
-import { centavos, importeInicial, repartirEntrada, tomarDelLote, valorAcumulado } from '@/services/inventory/importeDelLote'
+import { centavos, importeInicial, tomarDelLote, valorAcumulado } from '@/services/inventory/importeDelLote'
 import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 import {
   allocateDispatchFIFO,
@@ -1265,13 +1265,9 @@ export async function receiveInterVenueTransfer(
 
         for (const receiptLine of receiptLines) {
           const allocation = item.allocations.find(candidate => candidate.id === receiptLine.allocationId)!
+          const conImporte = allocation as typeof allocation & { valueDispatched?: Decimal | null }
           const previousStock = insumo.stock
-          const entrada = tramoDeLaAsignacion(
-            allocation as typeof allocation & { valueDispatched?: Decimal | null },
-            receiptLine.desde,
-            receiptLine.quantity,
-            prendido,
-          )
+          const entrada = tramoDeLaAsignacion(conImporte, receiptLine.desde, receiptLine.quantity, prendido)
           // Apagado, el costo de la asignación (hoy); prendido, su tarifa.
           const tarifa = entrada ? entrada.tarifa : new Decimal(allocation.costPerUnit)
           const loteConCosto = tarifa.greaterThan(0)
@@ -1306,8 +1302,9 @@ export async function receiveInterVenueTransfer(
             insumo.valorQueQueda = insumo.valorQueQueda.add(quedaEnLote.mul(tarifa))
             if (!loteConCosto) insumo.sinCostoQueQueda = insumo.sinCostoQueQueda.add(quedaEnLote)
             else if (entrada && quedaEnLote.greaterThan(0)) insumo.entroConPrecio = true
-            // R2: lo que pagó la deuda ya salió en una venta; al lote, sólo el resto (el movimiento lleva el tramo entero).
-            const valorDelLote = entrada ? repartirEntrada(entrada.valor, receiptLine.quantity, pagado).valorDelLote : null
+            // R2: lo que pagó la deuda ya salió en una venta; al lote, sólo el resto (el movimiento lleva el tramo entero). Ese resto se
+            // valúa con el envío completo, no con este tramo ya redondeado: recibir en partes deja los mismos centavos que recibir junto.
+            const valorDelLote = tramoDeLaAsignacion(conImporte, receiptLine.desde.add(pagado), quedaEnLote, prendido)?.valor
             if (destinationBatchId) {
               await tx.stockBatch.update({
                 where: { id: destinationBatchId },
