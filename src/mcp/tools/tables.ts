@@ -674,7 +674,7 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'split_table_check_by_seat',
-    'TABLE_SERVICE: split the open check of a table into ONE CHECK PER SEAT ("dividir por puesto") — every line tagged with a seat number moves to its own new check; lines with no seat stay put. Needs at least two seats with items. The LOWEST seat number stays on the original check; the rest become new checks. Blocked if the check already has discounts or manual service charges (their amount was calculated over the whole check). This WRITES; requires orders:update. Pass venueId + table number.',
+    'TABLE_SERVICE: split the open check of a table into ONE CHECK PER SEAT ("dividir por puesto") — every line tagged with a seat number moves to its own new check; lines with no seat stay put. Needs at least two seats with items. The LOWEST seat number stays on the original check; the rest become new checks. Blocked if the check already has discounts or manual service charges (their amount was calculated over the whole check), or if it was already split with its automatic service charge. This WRITES; requires orders:update. Pass venueId + table number.',
     {
       venueId: z.string().describe('Venue that owns the table (must be in your scope)'),
       number: z.string().min(1).describe('Table number whose check to divide by seat, e.g. "8"'),
@@ -748,7 +748,7 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'undo_table_check_split',
-    'TABLE_SERVICE: undo a split — the check that was split off goes back into the check it came from, on the SAME table, and that check returns to exactly what it was. Works only while NEITHER check has changed since the split; blocked if either already has a payment. Pass venueId + originalOrderId (the check that STAYS) + splitOrderId (the check the split created); both ids come from open_orders (id, orderNumber, table). If it answers code SEPARACION_CAMBIO, one of the checks changed: ask the operator whether to join them with the amounts they have now, and ONLY if they say yes call again with keepCurrentAmounts:true (that also joins any two open checks of the same table). This WRITES; requires orders:merge.',
+    'TABLE_SERVICE: undo a split — the check that was split off goes back into the check it came from, on the SAME table, and that check returns to exactly what it was. Works only while NEITHER check has changed since the split; blocked if either already has a payment. Pass venueId + originalOrderId (the check that STAYS) + splitOrderId (the check the split created); both ids come from open_orders (id, orderNumber, table). If it answers code SEPARACION_CAMBIO (one of the checks changed) or SEPARACION_NO_ES_ESTA_PAREJA (they do not come from the same split: divided by seat, or split before undo existed): ask the operator whether to join them with the amounts they have now, and ONLY if they say yes call again with keepCurrentAmounts:true (that also joins any two open checks of the same table). This WRITES; requires orders:merge.',
     {
       venueId: z.string().describe('Venue that owns both checks (must be in your scope)'),
       originalOrderId: z
