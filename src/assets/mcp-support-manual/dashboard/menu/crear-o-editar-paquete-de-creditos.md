@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - creditPacks:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: ff32fac4e00eb6af5b2544452b60ec37a92fe9ae
+sourceRef: 0cbf99e1b3e5a2e014c81617bc98968113d9a9b1
 keywords:
   - crear paquete de clases
   - paquete de créditos
@@ -45,6 +45,12 @@ keywords:
   - ya descontó 1 a las
   - no supimos si quedó
   - se descontó dos veces
+  - cambiar vencimiento
+  - extender un paquete
+  - se le venció el paquete
+  - paquete vencido
+  - le puse mal la fecha al paquete
+  - lo compró antes de que lo diera de alta
 ---
 
 ## Antes de empezar
@@ -109,6 +115,11 @@ Cada producto, servicio o clase del paquete debe tener prendido *Acepta paquetes
 - Si canjeaste créditos por error, abre la compra en la pestaña *Compras* con la flecha, toca *Ajustar Balance*, escribe cuántos regresar (por ejemplo, 1) y la razón, y toca *Ajustar*. También se puede si era la última y la compra ya dice «Agotado»: vuelve a «Activo». Con el saldo en 0, el botón sólo sale mientras el paquete no haya vencido; en una compra reembolsada no sale. Necesitas permiso para editar paquetes.
 - Si al tocar *Redimir* o *Ajustar* sale «¿Es otro?» («Lupita ya descontó 1 de Yoga a las 9:55 a.m. Quedan 4.»), a esa clienta ya se le registró uno en las últimas 12 horas: en otra pestaña, en otra computadora o en la caja. No se movió nada. Si es el mismo, toca *No, ya quedó*. Si de verdad es otro (dos clases el mismo día, o mamá e hija con el mismo paquete), toca *Sí, redimir otro* o *Sí, hacer otro ajuste*. Si dice «Fue en otro de sus paquetes.», el anterior salió de otro paquete de esa clienta. No pregunta por la clase que ya se descontó sola al reservar: ésa revísala en *Transacciones*.
 - Si sale «No supimos si quedó…», no llegó la respuesta, casi siempre por el internet. Toca *Redimir* o *Ajustar* otra vez en esa misma ventana: si ya se había aplicado, no se aplica otra vez. Si cerraste la ventana, hazlo de nuevo: si ya había quedado, sale «¿Es otro?». Si ese servicio ya no trae *Redimir*, era su último crédito y ya se descontó: en *Transacciones* sale quién y a qué hora.
+- Para cambiar el día en que vence un paquete ya comprado (lo diste de alta después de que lo compró, o quieres darle más tiempo), en la pestaña *Compras* toca ⋯ › *Cambiar vencimiento*; también está en la ficha de la clienta, en la pestaña *Créditos*. Elige *Vence el*, escribe la *Razón del cambio* y toca *Guardar*. Sirve todo ese día. Puede ser cualquier fecha de hoy a 5 años; un paquete que ya venció vuelve a servir. Queda registrado quién lo cambió. No cambia la fecha de compra ni los créditos que le quedan. Necesitas permiso para editar paquetes; en una compra reembolsada no sale.
+- Si al cambiar el vencimiento sale «Queda 1 reserva después de esa fecha. No se canceló.», la clienta ya tenía una clase reservada para después: la conserva. Si no debe ir, cancélala en *Reservaciones*.
+- «Este paquete cambió mientras lo editabas. Revisa la fecha de ahora y vuelve a intentar.»: otra persona lo cambió o la clienta lo usó mientras tenías la ventana abierta. No se guardó tu cambio; ábrela otra vez.
+- Si al cambiar el vencimiento sale «No supimos si quedó», toca *Guardar* otra vez: si ya se había cambiado, no pasa nada.
+- Un paquete que cuenta los días desde la primera clase deja de hacerlo cuando le pones una fecha a mano: sirve desde hoy hasta ese día.
 - En un Ilimitado no aparece *Ajustar Balance*: no tiene saldo que ajustar (desde una versión vieja sale «Un paquete Ilimitado no tiene saldo que ajustar.»). Si hace falta, reembolsa la compra o vende otra.
 - En el POS, en la ficha de la clienta, *Vender paquete* enseña un paquete en gris con «Ya compró el máximo»: ya llegó a su *Máximo por Cliente* y desde ahí no se le vende. Si aun así se cobra desde *Cobrar*, el paquete se le entrega: lo cobrado no se pierde. Sin internet sale «No se pudo revisar si ya lo compró»; vuelve a intentarlo con internet.
 - Si cambias un paquete (precio, productos o días) mientras una clienta lo está pagando en tu página de reservas, ella recibe el paquete como estaba cuando lo pagó. Las compras que empiezan después ya llevan el cambio.
