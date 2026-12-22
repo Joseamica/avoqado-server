@@ -18,6 +18,16 @@ const zeroCounts = (): Record<SubscriptionState, number> & { total: number } => 
   total: 0,
 })
 
+/** Los campos del plan que toda fila trae, sin decir nada. */
+const SIN_DATOS_DEL_PLAN = {
+  planTier: null,
+  state: null,
+  trialEndsAt: null,
+  currentPeriodEnd: null,
+  mrr: null,
+  stripeSubscriptionId: null,
+}
+
 export interface SubscriptionStatusSummary {
   counts: Record<SubscriptionState, number> & { total: number }
   mrrTotal: number
@@ -121,9 +131,11 @@ export function registerSubscriptionTools(server: McpServer, scope: McpScope) {
         venuesInScope: venueIds.length,
         overview: { counts: overview.counts, mrrTotal: overview.mrrTotal, currency: overview.currency, ilegibles: overview.ilegibles },
         // B4: los contratos (con su revisión) son para «Corregir fin» del SUPERADMIN: aquí nada los corrige. Una fila ilegible trae sus
-        // datos clásicos, que no dicen qué plan tiene (Codex código r3 H7): sale sólo quién es.
+        // datos clásicos, que no dicen qué plan tiene (Codex código r3 H7): sale quién es y lo demás en null, sin quitar ningún campo.
         venues: rows.map(({ contratosLocales: _contratos, ...fila }) =>
-          fila.ilegible ? { venueId: fila.venueId, name: fila.name, slug: fila.slug, owner: fila.owner, ilegible: true } : fila,
+          fila.ilegible
+            ? { venueId: fila.venueId, name: fila.name, slug: fila.slug, owner: fila.owner, ...SIN_DATOS_DEL_PLAN, ilegible: true }
+            : fila,
         ),
       })
     },
