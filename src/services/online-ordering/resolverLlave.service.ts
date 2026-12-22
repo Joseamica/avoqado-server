@@ -1,11 +1,12 @@
 import { ConflictError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
-import { recuperarBorrador, type CardDraftResult } from './card/draft.service'
+import { borradorResuelto, type CardDraftResult } from './card/draft.service'
 import { TX_OPTIONS, decisionDePrecio, guardarDecisionDePrecio, lockKey } from './order.service'
 
 /**
- * hz:16b4e757:D4: cómo terminó un pedido cuya respuesta se perdió. `CERRADO`: no se creó y con esa llave ya nunca se crea. `EXISTE`: su
- * seguimiento; con tarjeta, también el estado del borrador y su página de pago (vacía si ya no se puede pagar ahí).
+ * hz:16b4e757:D4: cómo terminó un pedido cuya respuesta se perdió. `CERRADO`: no se creó (o su página de pago nunca salió: nadie la pudo pagar)
+ * y con esa llave ya nunca se crea. `EXISTE`: su seguimiento; con tarjeta, también el estado del borrador y su página de pago (vacía si ya no
+ * se puede pagar ahí).
  */
 export type DesenlaceDeLaLlave =
   | { estado: 'CERRADO' }
@@ -43,7 +44,10 @@ export async function resolverLlave(venueId: string, idempotencyKey: string, now
   }, TX_OPTIONS)
   if (!r) return { estado: 'CERRADO' }
   if (!r.borrador) return { estado: 'EXISTE', ...r }
-  // Fuera del candado: si el borrador se quedó sin su página, se le pide a Stripe con la misma clave (502 si no contesta: se repite).
-  const { trackingToken, status, checkoutUrl } = await recuperarBorrador(r.borrador, now)
-  return { estado: 'EXISTE', trackingToken, orderNumber: '', status, checkoutUrl }
+  // Fuera del candado: si el borrador se quedó sin su página, se le pide a Stripe con la misma clave (502 si no contesta: se repite; a los
+  // 30 s se cierra).
+  const b = await borradorResuelto(r.borrador, now)
+  return b
+    ? { estado: 'EXISTE', trackingToken: b.trackingToken, orderNumber: '', status: b.status, checkoutUrl: b.checkoutUrl }
+    : { estado: 'CERRADO' }
 }

@@ -223,12 +223,15 @@ export async function requestCardCheckout(charge: OnlineOrderCharge, now: Date, 
     })
     throw new AppError('No pudimos abrir la página de pago. Intenta de nuevo en un momento.', 502, true, 'CARD_PROVIDER_UNAVAILABLE')
   }
-  // Dos reintentos a la vez reciben la MISMA sesión (misma clave): el segundo no pisa nada.
-  await prisma.onlineOrderCharge.updateMany({
-    where: { id: charge.id, checkoutSessionId: null },
+  // Dos reintentos a la vez reciben la MISMA sesión (misma clave): el segundo no pisa nada. Y si el borrador se cerró sin página mientras
+  // Stripe contestaba (`borradorResuelto`), ésta no se guarda ni se entrega: manda la fila.
+  const { count } = await prisma.onlineOrderCharge.updateMany({
+    where: { id: charge.id, checkoutSessionId: null, status: OnlineOrderChargeStatus.PENDING_AUTH },
     data: { checkoutSessionId: session.id, checkoutUrl: session.url, lastError: null },
   })
-  return { ...charge, checkoutSessionId: session.id, checkoutUrl: session.url }
+  return count === 1
+    ? { ...charge, checkoutSessionId: session.id, checkoutUrl: session.url }
+    : prisma.onlineOrderCharge.findUniqueOrThrow({ where: { id: charge.id } })
 }
 
 /** El estado que daría el seguimiento: el del pedido si ya nació, si no el del borrador. */
@@ -258,10 +261,28 @@ const toResult = (charge: OnlineOrderCharge, replay: boolean, status: PublicTrac
 const conSuPagina = async (charge: OnlineOrderCharge, now: Date) =>
   charge.checkoutUrl || charge.status !== OnlineOrderChargeStatus.PENDING_AUTH ? charge : requestCardCheckout(charge, now)
 
-/** Un borrador que ya existe, como lo recibe quien lo repite o pregunta por él (`resolverLlave`): su estado real y su página. */
-export async function recuperarBorrador(charge: OnlineOrderCharge, now: Date): Promise<CardDraftResult> {
-  const ready = await conSuPagina(charge, now)
-  return toResult(ready, true, await trackingStatus(ready), now)
+/** Lo que `borradorResuelto` le espera a Stripe por la página de un borrador antes de cerrarlo sin ella. */
+const SIN_PAGINA_MS = 30_000
+
+/**
+ * hz:16b4e757:D4: el borrador por el que pregunta la tienda (`resolverLlave`): su estado y su página. `null`: se cerró sin haberla tenido, así que
+ * nadie la vio y nadie puede pagarlo. Lo cierra el conciliador o, si Stripe lleva 30 s sin darla, quien pregunta: la clienta no se queda
+ * esperando al banco, y un envío que la consiga después ya no la entrega (`requestCardCheckout`).
+ */
+export async function borradorResuelto(charge: OnlineOrderCharge, now: Date): Promise<CardDraftResult | null> {
+  let actual: OnlineOrderCharge
+  try {
+    actual = await conSuPagina(charge, now)
+  } catch (error) {
+    if (now.getTime() - charge.createdAt.getTime() < SIN_PAGINA_MS) throw error
+    await prisma.onlineOrderCharge.updateMany({
+      where: { id: charge.id, checkoutSessionId: null, status: OnlineOrderChargeStatus.PENDING_AUTH },
+      data: { status: OnlineOrderChargeStatus.ABANDONED },
+    })
+    actual = await prisma.onlineOrderCharge.findUniqueOrThrow({ where: { id: charge.id } })
+  }
+  if (actual.status === OnlineOrderChargeStatus.ABANDONED && !actual.checkoutSessionId) return null
+  return toResult(actual, true, await trackingStatus(actual), now)
 }
 
 const findCharge = (db: Prisma.TransactionClient, venueId: string, idempotencyKey: string) =>
@@ -562,5 +583,6 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
   if ('rechazo' in decided) throw decided.rechazo
 
   const { charge, replay } = decided
-  return replay ? recuperarBorrador(charge, now) : toResult(await conSuPagina(charge, now), false, 'AWAITING_PAYMENT', now)
+  const ready = await conSuPagina(charge, now)
+  return toResult(ready, replay, await trackingStatus(ready), now)
 }

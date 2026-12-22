@@ -188,7 +188,7 @@ describe('createCardOnlineDraft — borrador + sesión de Stripe', () => {
       cancelUrl: `https://pedidos.test/flautas/pedido/${r.trackingToken}?pago=cancelado`,
     })
     expect(prismaMock.onlineOrderCharge.updateMany).toHaveBeenCalledWith({
-      where: { id: 'ch1', checkoutSessionId: null },
+      where: { id: 'ch1', checkoutSessionId: null, status: 'PENDING_AUTH' },
       data: { checkoutSessionId: 'cs_1', checkoutUrl: 'https://checkout.stripe.test/cs_1', lastError: null },
     })
     // No hay cuenta todavía: nace al autorizarse (T5).

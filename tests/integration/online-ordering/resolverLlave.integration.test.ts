@@ -323,6 +323,69 @@ describe('resolver una llave: ¿cómo terminó este pedido? (integration, real D
       expect(await creados(key)).toBe(1)
     })
 
+    describe('el banco lleva más de 30 s sin dar la página: nadie la ha visto, así que se cierra', () => {
+      const w = (key: string) => ({ venueId_idempotencyKey: { venueId: venueId!, idempotencyKey: key } })
+      const hace31s = (key: string) =>
+        prisma.onlineOrderCharge.update({ where: w(key), data: { createdAt: new Date(Date.now() - 31_000) } })
+      const SIN_PAGINA = { checkoutUrl: '', status: 'PAYMENT_NOT_COMPLETED' }
+
+      it('CERRADO, también al repetirlo (sin volver a pedirla); el reenvío de esa llave ya no recibe página ni crea otra cosa', async () => {
+        const key = llave()
+        stripe.mockRejectedValue(new Error('sin respuesta'))
+        await expect(tarjeta(key)).rejects.toMatchObject({ code: 'CARD_PROVIDER_UNAVAILABLE' })
+        await hace31s(key)
+        expect((await resolver(key)).body).toEqual(CERRADO)
+        const llamadas = stripe.mock.calls.length
+        expect((await resolver(key)).body).toEqual(CERRADO)
+        expect(await tarjeta(key)).toMatchObject({ replay: true, ...SIN_PAGINA })
+        expect(stripe).toHaveBeenCalledTimes(llamadas)
+        expect(await creados(key)).toBe(1)
+      })
+
+      /** Un envío detenido esperando a Stripe, mientras alguien pregunta por su llave y a ése Stripe le falla. */
+      const enElBanco = async (key: string, alPreguntar: (soltar: () => Promise<unknown>) => Promise<never>) => {
+        let contestar!: (s: { id: string; url: string }) => void
+        let avisar!: () => void
+        const detenido = new Promise<void>(r => (avisar = r))
+        stripe.mockImplementationOnce(() => {
+          avisar()
+          return new Promise(r => (contestar = r))
+        })
+        const envio = tarjeta(key)
+        const soltar = () => {
+          contestar({ id: `cs_tarde_${key}`, url: 'https://checkout.stripe.test/tarde' })
+          return envio
+        }
+        await detenido
+        await hace31s(key)
+        stripe.mockImplementationOnce(() => alPreguntar(soltar))
+        const pregunta = (await resolver(key)).body
+        return { pregunta, envio: await soltar() }
+      }
+
+      it('el envío que la consigue DESPUÉS de cerrarse no la entrega: nadie puede pagar lo que se dijo que no llegó', async () => {
+        const key = llave()
+        const r = await enElBanco(key, () => Promise.reject(new Error('sin respuesta')))
+        expect(r.pregunta).toEqual(CERRADO)
+        expect(r.envio).toMatchObject(SIN_PAGINA)
+        expect(await prisma.onlineOrderCharge.findUnique({ where: w(key) })).toMatchObject({ status: 'ABANDONED', checkoutUrl: null })
+      })
+
+      it('…y si la consigue ANTES, no se cierra: contesta esa misma página', async () => {
+        const key = llave()
+        const r = await enElBanco(key, async soltar => {
+          await soltar()
+          throw new Error('sin respuesta')
+        })
+        expect(r.pregunta.data).toMatchObject({
+          estado: 'EXISTE',
+          status: 'AWAITING_PAYMENT',
+          checkoutUrl: 'https://checkout.stripe.test/tarde',
+        })
+        expect(r.envio).toMatchObject({ checkoutUrl: 'https://checkout.stripe.test/tarde' })
+      })
+    })
+
     it('el borrador que ya no se pagó: existe, sin página que abrir', async () => {
       const key = llave()
       const d = await tarjeta(key)
