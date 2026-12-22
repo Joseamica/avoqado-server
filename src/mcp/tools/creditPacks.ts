@@ -263,17 +263,16 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       const name = `${c.firstName ?? ''} ${c.lastName ?? ''}`.trim() || '(sin nombre)'
 
       // Available = ACTIVE purchase that hasn't expired, credits remaining, optionally filtered to the named product.
-      // Al confirmar, SÓLO el paquete que se vio: volver a elegir descontaría de otro si el primero cambió mientras tanto.
+      // Al confirmar, SÓLO el paquete que se vio: volver a elegir descontaría de otro si el primero cambió mientras tanto. Y tenga lo que tenga:
+      // por qué ya no se puede lo dice el servicio, que antes pregunta si no es el mismo canje (Codex código r8 #4).
       const elVisto = confirm ? resolvedBalanceId : undefined
       const balances = await prisma.creditItemBalance.findMany({
         where: {
-          ...(elVisto ? { id: elVisto } : {}),
-          remainingQuantity: { gt: 0 },
+          ...(elVisto ? { id: elVisto } : { remainingQuantity: { gt: 0 } }),
           creditPackPurchase: {
             venueId,
             customerId: c.id,
-            status: CreditPurchaseStatus.ACTIVE,
-            OR: [{ expiresAt: null }, { expiresAt: { gte: new Date() } }],
+            ...(elVisto ? {} : { status: CreditPurchaseStatus.ACTIVE, OR: [{ expiresAt: null }, { expiresAt: { gte: new Date() } }] }),
           },
           ...(product ? { product: { name: { contains: product, mode: 'insensitive' as const } } } : {}),
         },
@@ -298,7 +297,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         })
       }
       if (balances.length === 0) {
-        if (elVisto) return text({ ok: false, error: 'El paquete que se vio ya no tiene créditos disponibles. Pide otra vista previa.' })
+        if (elVisto) return text({ ok: false, error: 'No encontré el paquete que se vio. Pide otra vista previa.' })
         return text({
           ok: false,
           error: product
@@ -333,7 +332,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       const ilimitado = target.unlimited === true
       // hz:b32ef103:D1: lo que el SERVIDOR va a rechazar se dice desde la vista previa, sin enseñar un saldo negativo.
       if (ilimitado && cantidad > 1) return text({ ok: false, error: 'Un paquete Ilimitado se canjea de uno en uno.' })
-      if (target.remainingQuantity < cantidad) {
+      if (!confirm && target.remainingQuantity < cantidad) {
         const quedan = target.remainingQuantity === 1 ? 'le queda 1' : `le quedan ${target.remainingQuantity}`
         return text({
           ok: false,

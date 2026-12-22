@@ -429,10 +429,11 @@ describe('redeem_credit (write, confirm-gated, creditPacks:redeem)', () => {
     expect(mockAudit.mock.calls[0][1]).toMatchObject({ action: 'CREDIT_REDEEMED', data: { quantity: 3 } })
   })
 
-  it.each([undefined, true])('quantity above what is left (confirm: %p): says so, no preview, and never redeems', async confirm => {
+  // Al confirmar lo dice el servicio, que antes pregunta si no es el mismo canje: en redeem-credit.catalogo.test.ts.
+  it('quantity above what is left: says so, no preview, and never redeems', async () => {
     mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Juan', lastName: 'P' }])
     mockBalanceFindMany.mockResolvedValueOnce([balance({ remainingQuantity: 2 })])
-    const out = parse(await call('redeem_credit', { venueId: 'v1', search: 'juan', quantity: 3, confirm, resolvedBalanceId: 'bal1' }))
+    const out = parse(await call('redeem_credit', { venueId: 'v1', search: 'juan', quantity: 3 }))
     expect(out).toEqual({
       ok: false,
       error: 'Al paquete "Paquete 10 clases" de Juan P sólo le quedan 2 de "Clase Yoga": no alcanza para canjear 3.',

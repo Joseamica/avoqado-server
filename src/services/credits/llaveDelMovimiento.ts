@@ -63,7 +63,7 @@ type Saldo = Pick<CreditItemBalance, 'id' | 'productId' | 'unlimited'> & {
 
 /**
  * Lo último que alguien le movió A MANO a esa clienta en ese servicio, en el mismo sentido (usar o sumar) y en cualquiera de sus
- * paquetes, si fue hace menos de 12 h. Con el texto que lo cuenta: quién, cuántos, a qué hora y cuántos quedan.
+ * paquetes, si fue hace menos de 12 h. Con el texto que lo cuenta: quién, cuántos, a qué hora y si fue en otro paquete.
  */
 export async function ultimoAMano(db: Prisma.TransactionClient, saldo: Saldo, quantity: number) {
   const { venueId, customerId } = saldo.creditPackPurchase
@@ -80,6 +80,7 @@ export async function ultimoAMano(db: Prisma.TransactionClient, saldo: Saldo, qu
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: {
       id: true,
+      creditItemBalanceId: true,
       quantity: true,
       createdAt: true,
       venue: { select: { timezone: true } },
@@ -93,19 +94,23 @@ export async function ultimoAMano(db: Prisma.TransactionClient, saldo: Saldo, qu
   })
   const createdByName = [ultimo.createdBy?.staff.firstName, ultimo.createdBy?.staff.lastName].filter(Boolean).join(' ') || null
   const hora = ultimo.createdAt.toLocaleTimeString('es-MX', { timeStyle: 'short', timeZone: zonaValida(ultimo.venue.timezone) })
-  let quedan = ` Quedan ${remainingQuantity}.`
-  if (remainingQuantity === 1) quedan = ' Queda 1.'
-  if (remainingQuantity <= 0) quedan = ' Ya no queda ninguno.'
-  // Un Ilimitado no tiene saldo que enseñar (por dentro es 99,999; D679).
-  if (saldo.unlimited) quedan = ''
+  const otherPack = ultimo.creditItemBalanceId !== saldo.id
   return {
-    texto: `${createdByName ?? 'Alguien'} ya ${quantity < 0 ? 'descontó' : 'agregó'} ${Math.abs(ultimo.quantity)} de ${saldo.product.name} a las ${hora}${quedan}`,
+    texto: `${createdByName ?? 'Alguien'} ya ${quantity < 0 ? 'descontó' : 'agregó'} ${Math.abs(ultimo.quantity)} de ${saldo.product.name} a las ${hora}${otherPack ? ' Fue en otro de sus paquetes.' : ''}`,
     lastTransactionId: ultimo.id,
     quantity: ultimo.quantity,
     createdAt: ultimo.createdAt.toISOString(),
     createdByName,
-    remaining: saldo.unlimited ? null : remainingQuantity,
+    // Los de ESTE paquete. No se dicen en un Ilimitado (por dentro es 99,999; D679) ni si el movimiento fue en otro: no explicarían nada.
+    remaining: saldo.unlimited || otherPack ? null : remainingQuantity,
+    otherPack,
   }
+}
+
+function cuantosQuedan(remaining: number | null) {
+  if (remaining === null) return ''
+  if (remaining <= 0) return ' Ya no queda ninguno.'
+  return remaining === 1 ? ' Queda 1.' : ` Quedan ${remaining}.`
 }
 
 /**
@@ -123,5 +128,5 @@ export async function preguntarSiEsOtro(tx: Prisma.TransactionClient, saldo: Sal
   const ultimo = await ultimoAMano(tx, saldo, quantity)
   if (!ultimo || ultimo.lastTransactionId === visto) return
   const { texto, ...details } = ultimo
-  throw new ConflictError(texto, 'CREDIT_LOOKS_REPEATED', details)
+  throw new ConflictError(texto + cuantosQuedan(details.remaining), 'CREDIT_LOOKS_REPEATED', details)
 }

@@ -437,6 +437,7 @@ describe('«¿Es otro?»', () => {
         createdAt: fila.createdAt.toISOString(),
         createdByName: 'MANAGER D3',
         remaining: deja,
+        otherPack: false,
       })
       const [, hora] = otroLado.body.message.match(new RegExp(`^MANAGER D3 ya ${hizo} de Yoga a las (.+) Quedan ${deja}\\.$`)) ?? []
       expect(hora).toMatch(horaLocal(fila.createdAt.toISOString()))
@@ -481,7 +482,9 @@ describe('«¿Es otro?»', () => {
     expect((await redimir(uno, null)).status).toBe(200)
     const enElOtro = await redimir(dos, null)
     expect(enElOtro.status).toBe(409)
-    expect(enElOtro.body.details.remaining).toBe(3) // los del paquete que se está tocando
+    // Codex código r8 #5: «Quedan 3» son los de éste, y el que bajó fue el otro: no explicaba nada.
+    expect(enElOtro.body.message).toMatch(/^MANAGER D3 ya descontó 1 de Yoga a las .+ Fue en otro de sus paquetes\.$/)
+    expect(enElOtro.body.details).toMatchObject({ remaining: null, otherPack: true })
     expect((await redimir(await saldoNuevo(5, ajena), null)).status).toBe(200)
     const { id: jugoId } = await prisma.product.create({
       data: {
@@ -685,7 +688,9 @@ describe('El asistente (`redeem_credit`, con el catálogo real)', () => {
     expect((await llamar('Olga', {})).message).not.toContain('¿Es otro?')
     expect((await confirmar('Olga', await llamar('Olga', {}))).ok).toBe(true)
     const previa = await llamar('Olga', {})
-    expect(previa.message).toMatch(/^MANAGER D3 ya descontó 1 de Yoga a las .+ Quedan 4\. ¿Es otro\? /)
+    // Cuántos quedan lo dice una sola vez, el propio canje: leído dos veces podía decir «Quedan 4» y «5 → 4» (Codex código r8 #6).
+    expect(previa.message).toMatch(/^MANAGER D3 ya descontó 1 de Yoga a las .+ ¿Es otro\? .+ de Olga: 4 → 3\./)
+    expect(previa.message).not.toContain('Quedan')
     expect((await confirmar('Olga', previa)).redeemed).toMatchObject({ remaining: 3 })
     expect(await movimientos(id)).toBe(2)
   })
@@ -698,5 +703,37 @@ describe('El asistente (`redeem_credit`, con el catálogo real)', () => {
     expect(r).toMatchObject({ ok: false, needsInput: true })
     expect(r.question).toMatch(/^MANAGER D3 ya descontó 1 de Yoga a las .+ Quedan 4\. ¿Es otro\? /)
     expect(await movimientos(id)).toBe(1)
+  })
+
+  // Codex código r8 #4: contestaba «ya no tiene créditos disponibles» sin decir que Lupita lo acababa de usar.
+  it.each([
+    [1, 1, 'Ya no queda ninguno'],
+    [3, 3, 'Quedan 2'],
+  ])(
+    'había %i y se iban a canjear %i, pero la CAJERA usó uno antes: pregunta en vez de decir que no alcanza',
+    async (hay, quantity, deja) => {
+      const nombre = `Irma${hay}`
+      const id = await saldoNuevo(hay, await clienta(nombre))
+      const previa = await llamar(nombre, { quantity })
+      expect((await mandar(enElPos(id), { lastSeenTransactionId: null }, { llave: randomUUID() })).status).toBe(200)
+      const r = await confirmar(nombre, previa)
+      expect(r).toMatchObject({ ok: false, needsInput: true })
+      expect(r.question).toMatch(new RegExp(`^MANAGER D3 ya descontó 1 de Yoga a las .+ ${deja}\\. ¿Es otro\\? `))
+      expect(await movimientos(id)).toBe(1)
+    },
+  )
+
+  it('si no lo usó nadie a mano (una reserva, o hace más de 12 h), dice que ya no alcanza y no toca otro paquete', async () => {
+    const customerId = await clienta('Pilar')
+    const [id, otro] = [await saldoNuevo(1, customerId), await saldoNuevo(5, customerId)]
+    await prisma.creditPackPurchase.updateMany({
+      where: { itemBalances: { some: { id: otro } } },
+      data: { expiresAt: new Date('2099-01-01') },
+    })
+    const previa = await llamar('Pilar', {})
+    expect(previa.resolvedBalanceId).toBe(id)
+    await prisma.creditItemBalance.update({ where: { id }, data: { remainingQuantity: 0 } })
+    expect(await confirmar('Pilar', previa)).toEqual({ ok: false, error: 'No hay creditos disponibles para canjear' })
+    expect(await quedan(otro)).toBe(5)
   })
 })

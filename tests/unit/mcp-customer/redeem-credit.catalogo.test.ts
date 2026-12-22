@@ -8,6 +8,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { configureToolCatalog } from '@/mcp/catalog'
 import { issueConfirmation } from '@/mcp/confirmation'
 import type { McpScope } from '@/mcp/scope'
+import { BadRequestError } from '@/errors/AppError'
 import { registerCreditPackTools } from '@/mcp/tools/creditPacks'
 
 const mockRedeem = jest.fn()
@@ -30,7 +31,9 @@ let saldos: Saldo[] = []
 const mockBuscar = jest.fn(async ({ where }: any) => {
   const desde: Date | undefined = where.creditPackPurchase.OR?.find((o: any) => o.expiresAt?.gte)?.expiresAt.gte
   return saldos
-    .filter(s => s.quedan > 0 && (!where.id || where.id === s.id) && (!desde || new Date(s.vence) >= desde))
+    .filter(
+      s => s.quedan > (where.remainingQuantity?.gt ?? -1) && (!where.id || where.id === s.id) && (!desde || new Date(s.vence) >= desde),
+    )
     .map(s => ({
       id: s.id,
       productId: 'yoga',
@@ -46,6 +49,7 @@ const mockUltimo = jest.fn(
   async () =>
     ultimo && {
       id: ultimo,
+      creditItemBalanceId: 'A',
       quantity: -1,
       createdAt: new Date('2026-12-22T15:55:00Z'),
       venue: { timezone: 'America/Mexico_City' },
@@ -132,7 +136,7 @@ describe('redeem_credit con el catálogo real: se confirma el paquete que se VIO
     ultimo = 'canje-de-lupita'
     const previa = await call({ quantity: 3 })
     expect(previa.message).toMatch(
-      /^Lupita ya descontó 1 de Yoga a las 9:55\sa\.\s?m\. Quedan 3\. ¿Es otro\? Pregúntaselo a la persona antes de confirmar\. Esto CANJEARÁ 3/,
+      /^Lupita ya descontó 1 de Yoga a las 9:55\sa\.\s?m\. ¿Es otro\? Pregúntaselo a la persona antes de confirmar\. Esto CANJEARÁ 3/,
     )
     expect(previa.confirmationArguments).toMatchObject({ lastSeenTransactionId: 'canje-de-lupita' })
     expect(await confirma(previa)).toMatchObject({ ok: true })
@@ -156,20 +160,22 @@ describe('redeem_credit con el catálogo real: se confirma el paquete que se VIO
     expect(mockRedeem).not.toHaveBeenCalled()
   })
 
-  it('🔴 Codex r2 #1: otra persona usó 1 del A antes de confirmar ⇒ no toca el B: dice que no alcanza', async () => {
+  // Qué se contesta lo decide el servicio, que antes de decir «no alcanza» pregunta si no es el mismo canje (hz:16b4e757:D3, Codex código r8 #4).
+  it.each([
+    ['Codex r2 #1: otra persona usó 1 del A', 2, 'Sólo quedan 2 créditos: no alcanzan para canjear 3'],
+    ['Codex r1 #4: el A se agotó', 0, 'No hay creditos disponibles para canjear'],
+  ])('🔴 %s antes de confirmar ⇒ no toca el B: dice por qué no', async (_n, quedan, motivo) => {
     const previa = await call({ quantity: 3 })
-    saldos[0].quedan = 2
-    const r = await confirma(previa)
-    expect(r).toMatchObject({ ok: false })
-    expect(r.error).toBe('Al paquete "Paquete A" de Ana P sólo le quedan 2 de "Yoga": no alcanza para canjear 3.')
-    expect(mockRedeem).not.toHaveBeenCalled()
+    saldos[0].quedan = quedan
+    mockRedeem.mockRejectedValueOnce(new BadRequestError(motivo))
+    expect(await confirma(previa)).toEqual({ ok: false, error: motivo })
+    expect(mockRedeem.mock.calls.map(c => c[1])).toEqual(['A'])
   })
 
-  it('🔴 Codex r1 #4: el A se agotó antes de confirmar ⇒ tampoco toca el B', async () => {
+  it('el paquete que se vio ya no es de esa clienta ⇒ no toca ninguno', async () => {
     const previa = await call({ quantity: 3 })
-    saldos[0].quedan = 0
-    const r = await confirma(previa)
-    expect(r).toEqual({ ok: false, error: 'El paquete que se vio ya no tiene créditos disponibles. Pide otra vista previa.' })
+    saldos.shift()
+    expect(await confirma(previa)).toEqual({ ok: false, error: 'No encontré el paquete que se vio. Pide otra vista previa.' })
     expect(mockRedeem).not.toHaveBeenCalled()
   })
 

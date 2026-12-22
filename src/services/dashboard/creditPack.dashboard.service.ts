@@ -635,10 +635,12 @@ async function agotarSiQuedoEnCero(tx: Prisma.TransactionClient, purchaseId: str
 
 /** Por qué no se pudo canjear esa cantidad. Es un «no» seguro (400): no se movió nada. */
 function errorNoAlcanza(quedan: number, cantidad: number) {
-  let motivo = `Sólo quedan ${quedan} créditos: no alcanzan para canjear ${cantidad}`
-  if (quedan === 1) motivo = `Sólo queda 1 crédito: no alcanza para canjear ${cantidad}`
-  if (quedan <= 0) motivo = 'No hay creditos disponibles para canjear'
-  return new BadRequestError(motivo)
+  if (quedan <= 0) return new BadRequestError('No hay creditos disponibles para canjear')
+  return new BadRequestError(
+    quedan === 1
+      ? `Sólo queda 1 crédito: no alcanza para canjear ${cantidad}`
+      : `Sólo quedan ${quedan} créditos: no alcanzan para canjear ${cantidad}`,
+  )
 }
 
 /**
