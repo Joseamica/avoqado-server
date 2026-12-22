@@ -230,7 +230,7 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
   },
   'services/dashboard/venueFeature.dashboard.service.ts': {
     usa: { clasico: 3, codigos: 4 },
-    porque: 'funciones sueltas: el plan clásico y las concesiones de uno nuevo (el `tier` de su 409 sólo ve el clásico: hoy nadie lo lee)',
+    porque: 'funciones sueltas: el plan clásico y las concesiones de uno nuevo, cuyo nivel le pregunta al estado común',
   },
   'services/launchCampaigns/basicPlanAccess.ts': { usa: { contratos: 1 }, porque: ACCESO },
   'services/launchCampaigns/hybridBestOffer.ts': { usa: { planTier: 2 }, porque: EN_VENTA },
