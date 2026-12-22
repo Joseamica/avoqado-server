@@ -157,7 +157,7 @@ describe('quien trae la fila completa sigue contestando lo mismo', () => {
   it('«Usuarios»: la lista dice en qué sucursales tiene PIN, y al darle más avisa sólo de las que se quedan sin él', async () => {
     const { staffId } = await alta('Tiendas', { pin: '5201' })
     // En la B quedó suspendida por el tope del plan, con su PIN; en la C nunca ha estado.
-    await prisma.staffVenue.create({
+    const enLaB = await prisma.staffVenue.create({
       data: { staffId, venueId: v.b, role: 'WAITER', active: false, deactivatedBySeatCap: true, pin: '5202' },
     })
     const app = express()
@@ -176,6 +176,7 @@ describe('quien trae la fila completa sigue contestando lo mismo', () => {
     expect(dar.status).toBe(200)
     expect(dar.body.data).toMatchObject({ added: 2, addedWithoutPin: [{ venueId: v.c, venueName: 'Sucursal c' }] })
     expect(await pines()).toEqual({ [v.a]: '••••', [v.b]: '••••', [v.c]: null })
+    expect(await pinDe(enLaB.id)).toBe('5202') // volvió con el suyo
   })
 
   describe('reinvitar a alguien que ya tiene ficha', () => {
