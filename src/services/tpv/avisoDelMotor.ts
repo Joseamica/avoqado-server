@@ -41,6 +41,8 @@ import {
   type BlumonWebhookPayload,
 } from './blumon-webhook.service'
 import { afiliacionesQueEntregaConfig } from '../superadmin/sdkPropioDeTerminal.service'
+import { abrirCasos, type CasoNuevo } from '../moneyCases/abrirCasos'
+import { CATEGORIA_BLUMON_HUERFANO, llaveDeBlumonHuerfano, montoDelAviso } from '../moneyCases/casosDelVigilante'
 
 export type ReglaDelAviso = 'a' | 'b' | 'c'
 
@@ -457,6 +459,8 @@ export async function avisarAprobadosDelMotorSinPago(
 
 const DIA_MS = 24 * 60 * MIN
 const VENTANA_MS = 30 * DIA_MS
+/** Lo que se le da al pago o al reverso para llegar antes de abrir el caso. */
+const ESPERA_DEL_CASO_MS = 30 * MIN
 
 /** ÚNICA definición de «pago acreditado» (`pagoId`) y «reverso acreditado» (`reversado`); la usan los tres pasos. Adentro lee un día
  *  más, para reconocer al segundo aviso de un folio al abrir su caso; desde ahí lo recuerda el caso (`observedState.repetido`). */
@@ -533,6 +537,111 @@ async function ligarAvisosDelMotor(ahora: Date): Promise<number> {
   return ligados
 }
 
+export type AvisoSinCaso = {
+  id: string
+  createdAt: Date
+  payload: Prisma.JsonValue
+  folio: string
+  operacion: string | null
+  codigo: string
+  repetido: boolean
+  operacionAnterior: string | null
+  pagos: number
+  reporteVenueId: string | null
+  posibles: string | null
+}
+
+/** El caso de un aviso que nada explica. Su negocio es SÓLO el que reportó la terminal; las sucursales `posibles` son una pista y van
+ *  en `detalle`. Nunca lleva datos de la tarjeta, ni una llave `venueId`: la base la copiaría como negocio del caso. */
+export function casoDelAviso(a: AvisoSinCaso): CasoNuevo {
+  const p = (a.payload ?? {}) as Record<string, unknown>
+  const texto = (campo: string) => (typeof p[campo] === 'string' || typeof p[campo] === 'number' ? p[campo] : null)
+  let motivo = 'Blumon aprobó este cobro y no está en Avoqado ni consta su reverso'
+  if (a.repetido) {
+    const operaciones = `${a.operacionAnterior ?? 'sin número'} y ${a.operacion ?? 'sin número'}`
+    motivo = `Blumon aprobó dos veces el mismo folio: revisa las dos (operaciones ${operaciones})`
+  } else if (a.pagos >= 2) motivo = `Hay ${a.pagos} pagos registrados con este folio y no se ligó ninguno`
+  else if (a.codigo === '10') motivo = `Blumon aprobó sólo una parte (Blumon dijo $${texto('amount') ?? '?'}) y no consta su reverso`
+  return {
+    category: CATEGORIA_BLUMON_HUERFANO,
+    key: llaveDeBlumonHuerfano(a.id),
+    venueId: a.reporteVenueId,
+    amount: a.codigo === '10' ? null : montoDelAviso(p.amount),
+    expectedState: { motivo: `${motivo}; confirma en el portal de Blumon y revisa que siga abierto antes de hablar con el negocio.` },
+    observedState: {
+      eventLogId: a.id,
+      recibido: a.createdAt.toISOString(),
+      amount: texto('amount'),
+      serialNumber: texto('serialNumber'),
+      authorizationCode: texto('authorizationCode'),
+      reference: texto('reference'),
+      operationNumber: texto('operationNumber'),
+      dateTransaction: texto('dateTransaction'),
+      business: texto('business'),
+      codeResponse: texto('codeResponse'),
+      // El segundo aviso de un folio es de una persona: con esta marca el sistema nunca cierra su caso.
+      ...(a.repetido ? { repetido: true } : {}),
+      ...(a.reporteVenueId ? {} : { detalle: `Sucursales posibles: ${a.posibles ?? 'ninguna conocida'}` }),
+    } as Prisma.InputJsonValue,
+  }
+}
+
+/** Abre UN caso por cada aviso aprobado que a los 30 min nada explica (sin pago ni reverso, o el segundo del mismo folio). */
+async function abrirCasosDelMotor(ahora: Date): Promise<number> {
+  const sinCaso =
+    (await retry(
+      () => prisma.$queryRaw<AvisoSinCaso[]>`
+        WITH ${avisosDelMotorSql(ahora)},
+        vencidos AS (
+          SELECT a.*,
+            regexp_replace(regexp_replace(COALESCE(a."payload"->>'serialNumber', ''), '^\\s+|\\s+$', '', 'g'), '^AVQD-', '') AS serial
+          FROM avisos a
+          WHERE a."createdAt" <= ${utcTs(new Date(ahora.getTime() - ESPERA_DEL_CASO_MS))}
+            AND (a.repetido OR (a."pagoId" IS NULL AND NOT a.reversado))
+            AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m
+              WHERE m."stripeEventId" = ${llaveDeBlumonHuerfano('')}::text || a."id" AND m."category" = ${CATEGORIA_BLUMON_HUERFANO})
+          ORDER BY a."createdAt", a."id" LIMIT 50
+        )
+        SELECT x."id", x."createdAt", x."payload", x.folio, x.operacion, x.codigo, x.repetido, x."operacionAnterior", x.pagos,
+          x."reporteVenueId",
+          (SELECT string_agg(s."name" || ' (' || s."id" || ')', ', ' ORDER BY s."name", s."id") FROM "Venue" s
+           WHERE s."id" IN (
+             SELECT x.estampada
+             UNION ALL
+             SELECT c."venueId" FROM "MerchantAccount" ma
+             JOIN "VenuePaymentConfig" c ON ma."id" IN (c."primaryAccountId", c."secondaryAccountId", c."tertiaryAccountId")
+             WHERE x.serial <> '' AND ma."blumonSerialNumber" = x.serial
+             UNION ALL
+             SELECT t."venueId" FROM "MerchantAccount" ma JOIN "Terminal" t ON ma."id" = ANY(t."assignedMerchantIds")
+             WHERE x.serial <> '' AND ma."blumonSerialNumber" = x.serial)) AS posibles
+        FROM vencidos x ORDER BY x."createdAt", x."id"`,
+      { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'motor.abrir' },
+    )) ?? []
+  let abiertos = 0
+  for (const a of sinCaso) {
+    try {
+      if ((await abrirCasos(prisma, [casoDelAviso(a)])) === 0) continue // otra vuelta lo abrió en ese instante
+      abiertos++
+      logger.error('🚨 [Motor] caso abierto en «Casos de dinero»: confirmar en el portal de Blumon', {
+        eventLogId: a.id,
+        reference: cola(a.folio),
+        operationNumber: a.operacion,
+        codeResponse: a.codigo,
+        amount: (a.payload as { amount?: unknown }).amount,
+        venueId: a.reporteVenueId,
+        repetido: a.repetido,
+      })
+    } catch (err) {
+      logger.error('❌ [Motor] no se pudo abrir un caso', {
+        eventLogId: a.id,
+        reference: cola(a.folio),
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
+  return abiertos
+}
+
 /** Una vuelta de los avisos de venta del motor. Cada paso va en su `try`: uno que truena no detiene a los demás. */
 export async function conciliarAvisosDelMotor(ahora = new Date()): Promise<{ ligados: number; abiertos: number; cerrados: number }> {
   const resultado = { ligados: 0, abiertos: 0, cerrados: 0 }
@@ -540,6 +649,11 @@ export async function conciliarAvisosDelMotor(ahora = new Date()): Promise<{ lig
     resultado.ligados = await ligarAvisosDelMotor(ahora)
   } catch (err) {
     logger.error('❌ [Motor] falló el paso de ligar', { error: err instanceof Error ? err.message : String(err) })
+  }
+  try {
+    resultado.abiertos = await abrirCasosDelMotor(ahora)
+  } catch (err) {
+    logger.error('❌ [Motor] falló el paso de abrir', { error: err instanceof Error ? err.message : String(err) })
   }
   return resultado
 }
