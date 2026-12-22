@@ -17,7 +17,7 @@
  */
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
-import { voidItems } from '../tpv/order.tpv.service'
+import { LA_CUENTA_CAMBIO, voidItems } from '../tpv/order.tpv.service'
 import { esCuentaDeUnaLlegada } from '../reservation/reservationPrepaymentPredicates'
 import { esLlaveDeRonda } from './llaveDeRonda'
 
@@ -64,9 +64,8 @@ export async function voidOrderItem(params: {
   if (deLaCita && !esLlaveDeRonda(item.externalId)) {
     throw new BadRequestError(LO_DE_LA_CITA_NO_SE_CANCELA, VOID_ITEM_RESERVED)
   }
-  if (deLaCita && params.expectedVersion !== order.version) {
-    throw new ConflictError('La cuenta cambió mientras elegías el motivo. Revísala y vuelve a intentarlo.', 'VERSION_CONFLICT')
-  }
+  // Con la versión que se vio, `voidItems` compara bajo el candado; sin ella no hay qué comparar.
+  if (deLaCita && params.expectedVersion == null) throw new ConflictError(LA_CUENTA_CAMBIO, 'VERSION_CONFLICT')
 
   const updated = await voidItems(params.venueId, params.orderId, {
     itemIds: [params.itemId],

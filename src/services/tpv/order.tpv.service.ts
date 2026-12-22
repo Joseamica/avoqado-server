@@ -3850,6 +3850,7 @@ interface VoidItemsInput {
 }
 
 export const VOID_ITEM_HAS_PAYMENTS = 'ORDER_ITEM_VOID_HAS_PAYMENTS'
+export const LA_CUENTA_CAMBIO = 'La cuenta cambió mientras elegías el motivo. Revísala y vuelve a intentarlo.'
 export const VOID_ITEM_LAST_ITEM = 'ORDER_ITEM_VOID_LAST_ITEM'
 const MENSAJE_ANULAR_CON_PAGOS =
   'Esta cuenta ya tiene pagos registrados y ya no se pueden cancelar sus productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.'
@@ -3917,6 +3918,7 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
       // ✅ P1 FIX: Use 409 Conflict instead of 400 Bad Request for version mismatch
       if (order.version !== input.expectedVersion) {
         logger.warn(`⚠️ [ORDER SERVICE] Version mismatch! Expected: ${input.expectedVersion}, Got: ${order.version}`)
+        if (input.deLaCita) throw new ConflictError(LA_CUENTA_CAMBIO, 'VERSION_CONFLICT')
         throw new ConflictError(
           `Order was modified by another request. Please refresh and try again. (Expected version: ${input.expectedVersion}, Current: ${order.version})`,
         )
