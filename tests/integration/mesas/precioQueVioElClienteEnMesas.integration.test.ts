@@ -386,6 +386,19 @@ describe('MESAS · «Enviar» con internet', () => {
     expect(r.body.data.priceChanges).toHaveLength(2)
   })
 
+  it('sin la hora del catálogo («Repetir» algo que la tableta ya no tiene): se cobra el de hoy y la respuesta lo dice', async () => {
+    const m = await menu(15)
+    const { orderId, version } = await cuentaAbierta()
+    await cambiarPrecios(m, 20)
+
+    const r = await enviar(orderId, version, [visto(m, 1500, { catalogAt: undefined, displayedModifierPrices: undefined })])
+
+    expect(await cuentaDe(orderId)).toMatchObject({ total: 40 })
+    expect(r.body.data.priceChanges).toEqual([
+      expect.objectContaining({ productId: m.cafe, displayedUnitPriceCents: 1500, unitPriceCents: 2000 }),
+    ])
+  })
+
   it('el mismo café dos veces, antes y después del cambio: cada renglón a lo que mostró', async () => {
     const m = await menu(15)
     const { orderId, version } = await cuentaAbierta()
