@@ -155,6 +155,37 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
     const fin = await finDeLaGraciaPagada(venueId, sub.id, new Date())
     return fin ? { status: 'GRACE_PERIOD', accessUntil: fin.toISOString() } : { status: 'ENDED' }
   }
+  // A plan that dies with its subscription leaves the venue on Free unless something else pays for one (spec §4.3). So
+  // does a replacement that dies before delivering: its REPLACE step may already have cancelled the classic plan, whose
+  // webhook left the cap to this delivery. Safe while that origin lives (the cap is null, a no-op). After the commit,
+  // so the revoked grants are what the cap sees; idempotent, so a replayed webhook is harmless. A replacement that never
+  // settled its team applies the owner's «who stays» choice from checkout, as the paid path does.
+  // Ola r10 (C): not a plan v2 purchase. It only gets here unpaid (a paid one is still in its grace, above), so its REPLACE step never
+  // ran and the plan it was replacing goes on; its choice belongs to the plan it bought, which never governed, and applying it turned
+  // off people who fit in the plan that goes on. That plan's own choice still applies (`seleccionPorAplicar`). B4 P6: a refunded one
+  // that never got delivered does get here paid; its choice doesn't count either: the plan it bought never governed.
+  const ajustarElEquipo = async () => {
+    if (quote.replaces.length > 0)
+      await executeSeatReconciliation(
+        venueId,
+        quote.lines.some(line => line.planId) ? {} : { keepStaffVenueIds: await unsettledCheckoutSeatChoice(purchaseId, quote) },
+      )
+    else if (hasBasicPlan || purchase.contracts.some(contract => contract.planTier)) await executeSeatReconciliation(venueId)
+  }
+  // B4 P6 (Codex, ronda 3 de P5, #3): pagada, nunca entregada, devuelta entera y con su suscripción cancelada en Stripe (lo que su caso de
+  // dinero le pide a quien lo atiende): ya no hay nada que entregar ni que cobrar, y la compra termina. Sin esto se quedaba pendiente para
+  // siempre y ella no podía volver a contratar. Antes de la composición: si es la que no cuadra, nunca llegaría. «Algo devuelto»: una sin
+  // un peso que devolver no se cierra sola. El equipo, antes de cerrar: si falla, la compra sigue abierta y se repite.
+  const leido =
+    purchase.status !== 'COMPLETED' && sub.status === 'canceled' && invoice.status === 'paid' && invoiceId === purchase.initialInvoiceId
+      ? await hybridFundingReader(venueId).invoice(invoice)
+      : null
+  if (leido && !leido.disputed && Number(leido.refunded) > 0 && new Prisma.Decimal(leido.refunded).gte(leido.funded)) {
+    await assertLive()
+    await ajustarElEquipo()
+    const { cerrarIntentoEnLaBase } = await import('./hybridLifecycle.service')
+    return cerrarIntentoEnLaBase(venueId, purchaseId, null, false, { providerClosed: true, sinNadaEnStripe: false, devuelta: true })
+  }
   if (!sigueEnSuGracia && ['canceled', 'incomplete_expired'].includes(sub.status)) {
     await assertLive()
     await prisma.$transaction(async tx => {
@@ -175,20 +206,7 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
           },
         })
     })
-    // A plan that dies with its subscription leaves the venue on Free unless something else pays for one (spec §4.3). So
-    // does a replacement that dies before delivering: its REPLACE step may already have cancelled the classic plan, whose
-    // webhook left the cap to this delivery. Safe while that origin lives (the cap is null, a no-op). After the commit,
-    // so the revoked grants are what the cap sees; idempotent, so a replayed webhook is harmless. A replacement that never
-    // settled its team applies the owner's «who stays» choice from checkout, as the paid path does.
-    // Ola r10 (C): not a plan v2 purchase. It only gets here unpaid (a paid one is still in its grace, above), so its REPLACE step never
-    // ran and the plan it was replacing goes on; its choice belongs to the plan it bought, which never governed, and applying it turned
-    // off people who fit in the plan that goes on. That plan's own choice still applies (`seleccionPorAplicar`).
-    if (quote.replaces.length > 0)
-      await executeSeatReconciliation(
-        venueId,
-        quote.lines.some(line => line.planId) ? {} : { keepStaffVenueIds: await unsettledCheckoutSeatChoice(purchaseId, quote) },
-      )
-    else if (hasBasicPlan || purchase.contracts.some(contract => contract.planTier)) await executeSeatReconciliation(venueId)
+    await ajustarElEquipo()
     return { status: 'ENDED' }
   }
   if (invoice.status !== 'paid') return { status: 'PAYMENT_PENDING' }
@@ -262,7 +280,7 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
     )
   )
     throw mismatch()
-  const funding = await hybridFundingReader(venueId).invoice(invoice)
+  const funding = leido ?? (await hybridFundingReader(venueId).invoice(invoice))
   const { disputed } = funding
   const expected = composition.reduce((sum, line) => sum.add(line.amount), new Prisma.Decimal(0))
   const underfunded = new Prisma.Decimal(funding.funded).lt(expected)

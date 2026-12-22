@@ -638,13 +638,17 @@ export async function cerrarFacturasSinPagar(
 /**
  * Planes libres E6 (R13, R36, R45): cierra la compra de un apunte de cobro (`CobroAlVencer`): encuentra su suscripción (el vínculo, el
  * id anotado de su paso o la búsqueda del intento), cierra sus facturas sin pagar y, con una pagada, termina por el camino normal
- * (`ENTREGADA`); si no, cancela la suscripción y la compra queda CANCELLED (`CERRADA`). Con el cobro en proceso en Stripe, o un
- * intento que aún podría crear algo, `EN_PROCESO` (se espera). 🔴 Una compra que YA estaba cerrada (EXPIRED, CANCELLED) contesta
- * `CERRADA` sin tocar Stripe: la ventana de gracia de E4 (`quitarTarjeta`) cuenta con eso. No toca el apunte: eso es de quien llama.
+ * (`ENTREGADA`; `CERRADA` si ya se devolvió entera y su suscripción se canceló); si no, cancela la suscripción y la compra queda CANCELLED
+ * (`CERRADA`). Con el cobro en proceso en Stripe, o un intento que aún podría crear algo, `EN_PROCESO` (se espera). 🔴 Una compra que YA
+ * estaba cerrada (EXPIRED, CANCELLED) contesta `CERRADA` sin tocar Stripe: la ventana de gracia de E4 (`quitarTarjeta`) cuenta con eso. No
+ * toca el apunte: eso es de quien llama.
  */
 export function cerrarCompraDeApunte(venueId: string, purchaseId: string, staffId: string | null): Promise<Cierre> {
   return cerrarLaCompra(venueId, purchaseId, staffId)
 }
+
+/** La que se devolvió entera sin entregarse terminó al conciliarla; cualquier otra pagada es suya. */
+const conciliada = ({ status }: { status: string }): Cierre => (status === 'CANCELLED' ? 'CERRADA' : 'ENTREGADA')
 
 async function cerrarLaCompra(
   venueId: string,
@@ -657,8 +661,7 @@ async function cerrarLaCompra(
   if (['CANCELLED', 'EXPIRED'].includes(purchase.status)) return 'CERRADA'
   if (purchase.status === 'COMPLETED') return 'ENTREGADA'
   if (['PAID', 'DELIVERING'].includes(purchase.status) && purchase.initialInvoiceId) {
-    await reconcileHybridInvoice(venueId, purchaseId, purchase.initialInvoiceId)
-    return 'ENTREGADA'
+    return conciliada(await reconcileHybridInvoice(venueId, purchaseId, purchase.initialInvoiceId))
   }
   const operation = await prisma.hybridBillingOperation.findUnique({ where: { purchaseId_step: { purchaseId, step: 'SUBSCRIPTION' } } })
   const subscriptionId =
@@ -692,8 +695,7 @@ async function cerrarLaCompra(
   if (typeof facturas === 'object') {
     // Pagada (también la que se cobró justo antes del corte): se entrega por el camino normal, sin escribir nada en Stripe.
     await provisionHybridPurchase(venueId, purchaseId, { soloLeer: true })
-    await reconcileHybridInvoice(venueId, purchaseId, facturas.pagada)
-    return 'ENTREGADA'
+    return conciliada(await reconcileHybridInvoice(venueId, purchaseId, facturas.pagada))
   }
   await recordedStripeWrite(
     purchaseId,

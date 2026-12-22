@@ -96,13 +96,15 @@ export async function cancelHybridPurchase(venueId: string, purchaseId: string, 
 /**
  * El cierre en la base de un intento ya cerrado en Stripe (o que nunca dejó nada ahí): libera lugares de campaña y créditos, termina
  * sus contratos y lo deja EXPIRED o CANCELLED. E6: `alCerrar` corre en la MISMA transacción (el apunte de la compra de un apunte).
+ * 🔴 B4 P6: una compra pagada no se cierra (Avoqado tiene su dinero), salvo la que se devolvió entera sin entregarse (`devuelta`; sólo la
+ * pasa la entrega, que lo comprobó con Stripe). Una entregada, nunca.
  */
 export async function cerrarIntentoEnLaBase(
   venueId: string,
   purchaseId: string,
   staffId: string | null,
   expired: boolean,
-  { providerClosed, sinNadaEnStripe }: { providerClosed: boolean; sinNadaEnStripe: boolean },
+  { providerClosed, sinNadaEnStripe, devuelta }: { providerClosed: boolean; sinNadaEnStripe: boolean; devuelta?: true },
   alCerrar?: (tx: Prisma.TransactionClient) => Promise<void>,
 ): Promise<{ status: string }> {
   return prisma.$transaction(async tx => {
@@ -110,7 +112,7 @@ export async function cerrarIntentoEnLaBase(
     await tx.$queryRaw`SELECT id FROM "HybridPurchase" WHERE id = ${purchaseId} FOR UPDATE`
     const current = await tx.hybridPurchase.findUniqueOrThrow({ where: { id: purchaseId, venueId } })
     if (['CANCELLED', 'EXPIRED'].includes(current.status)) return { status: current.status }
-    if (['PAID', 'DELIVERING', 'COMPLETED'].includes(current.status))
+    if (current.status === 'COMPLETED' || (!devuelta && ['PAID', 'DELIVERING'].includes(current.status)))
       throw new ConflictError('El pago ya fue confirmado.', 'HYBRID_ALREADY_PAID')
     const prepared = await tx.hybridBillingOperation.findUnique({ where: { purchaseId_step: { purchaseId, step: 'SUBSCRIPTION' } } })
     // Codex r2 #1: lo que se revisó en Stripe vale sólo si, bajo el candado, nadie guardó todavía una suscripción del intento.
@@ -136,7 +138,11 @@ export async function cerrarIntentoEnLaBase(
     await tx.hybridPurchase.update({ where: { id: purchaseId }, data: { status, lastIssue: null } })
     // E5: el conciliador cierra con `quotedById`, que en el cobro al vencer puede ser 'SYSTEM' (sin persona); E6: un MASTER_ADMIN
     // queda en `data.unknownStaffId`, no se pierde.
-    const actor = normalizeLegacyActivityActor(staffId, { providerClosed, ...(sinNadaEnStripe ? { sinNadaEnStripe } : {}) })
+    const actor = normalizeLegacyActivityActor(staffId, {
+      providerClosed,
+      ...(sinNadaEnStripe ? { sinNadaEnStripe } : {}),
+      ...(devuelta ? { devuelta } : {}),
+    })
     await tx.activityLog.create({
       data: {
         venueId,

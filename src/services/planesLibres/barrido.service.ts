@@ -398,8 +398,10 @@ export async function abrirCasoDeCompraPagadaSinEntregar(venueId: string, purcha
   const lineas = (compra.quote as { lines?: Array<{ planId?: string | null }> } | null)?.lines ?? []
   if (!lineas.some(linea => linea.planId)) return
   // Ola r3 #2a: si la entrega nunca guardó su factura, se lee de la suscripción que anotó el paso de Stripe.
-  const invoiceId =
-    compra.initialInvoiceId ?? (await primeraFacturaSinGuardar(purchaseId, compra.stripeSubscriptionId, compra.stripeCustomerId))
+  const { initialInvoiceId, stripeSubscriptionId, stripeCustomerId } = compra
+  const { factura: invoiceId, suscripcion } = initialInvoiceId
+    ? { factura: initialInvoiceId, suscripcion: stripeSubscriptionId }
+    : await primeraFacturaSinGuardar(purchaseId, stripeSubscriptionId, stripeCustomerId)
   if (!invoiceId) return
   if (await tuvoPeriodo(invoiceId)) return
   const key = llaveDeLaFactura(invoiceId)
@@ -416,7 +418,7 @@ export async function abrirCasoDeCompraPagadaSinEntregar(venueId: string, purcha
   })
   await abrirCasos(prisma, [
     casoDeFacturaSinEntregar(
-      { venueId, compra: purchaseId, suscripcion: compra.stripeSubscriptionId, factura: invoiceId, problema },
+      { venueId, compra: purchaseId, suscripcion, factura: invoiceId, problema },
       fromStripeAmount(factura.amount_paid),
     ),
   ])
@@ -458,9 +460,10 @@ const tuvoPeriodo = async (invoiceId: string) =>
 
 /**
  * Ola r3 #2a: la factura de una compra cuya entrega no la guardó: la última de la suscripción ligada o la que anotó su paso de Stripe. B4
- * P6: si Stripe la creó y Avoqado no la reconoció, el paso quedó sin su id: se busca en Stripe la que trae el id de esta compra.
+ * P6: si Stripe la creó y Avoqado no la reconoció, el paso quedó sin su id: se busca en Stripe la que trae el id de esta compra. Contesta
+ * también la suscripción: quien atienda el caso tiene que cancelarla.
  */
-async function primeraFacturaSinGuardar(purchaseId: string, ligada: string | null, cliente: string | null): Promise<string | null> {
+async function primeraFacturaSinGuardar(purchaseId: string, ligada: string | null, cliente: string | null) {
   const paso = ligada
     ? null
     : await prisma.hybridBillingOperation.findUnique({
@@ -468,11 +471,11 @@ async function primeraFacturaSinGuardar(purchaseId: string, ligada: string | nul
         select: { providerId: true },
       })
   const suscripcion = ligada ?? paso?.providerId ?? (paso && cliente ? (await suscripcionesDelIntento(cliente, purchaseId))[0] : null)
-  if (!suscripcion) return null
+  if (!suscripcion) return { factura: null, suscripcion: null }
   const leida = await stripe.subscriptions.retrieve(suscripcion, {}, STRIPE_DENTRO_DEL_CANDADO)
-  if (leida.metadata?.hybridPurchaseId && leida.metadata.hybridPurchaseId !== purchaseId) return null
+  if (leida.metadata?.hybridPurchaseId && leida.metadata.hybridPurchaseId !== purchaseId) return { factura: null, suscripcion: null }
   const factura = leida.latest_invoice
-  return typeof factura === 'string' ? factura : (factura?.id ?? null)
+  return { factura: typeof factura === 'string' ? factura : (factura?.id ?? null), suscripcion }
 }
 
 /**
