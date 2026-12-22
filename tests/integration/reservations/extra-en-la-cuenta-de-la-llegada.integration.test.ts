@@ -358,6 +358,11 @@ describe('hz:nube0000:na59c6c6 — agregar a la cuenta que abrió la llegada (in
       expect(vaEnPapel).toBe(true)
       await estacion(barraId, { hasKitchenDisplay: true, kitchenDisplaySince: new Date() })
       expect(await enPantallaAlCobrar(orderId)).toBe(0)
+      // Codex r4 #1: la prendió antes pero se guardó después; tampoco el barrido la repite.
+      await estacion(barraId, { hasKitchenDisplay: false })
+      const cruzada = await agregado()
+      await estacion(barraId, { hasKitchenDisplay: true, kitchenDisplaySince: hace1h() })
+      expect(await enPantallaAlCobrar(cruzada.orderId)).toBe(0)
     })
 
     it('sin estación, con alguna pantalla en el negocio: sale en ellas; «No lleva comanda» no va en papel ni en pantalla', async () => {
@@ -379,7 +384,9 @@ describe('hz:nube0000:na59c6c6 — agregar a la cuenta que abrió la llegada (in
 
     it('sin el plan de la pantalla de cocina nadie la puede abrir: va en papel aunque la casilla siga puesta', async () => {
       await conPlan(false)
-      expect((await agregado()).vaEnPapel).toBe(true)
+      const { orderId, vaEnPapel } = await agregado()
+      expect(vaEnPapel).toBe(true)
+      expect(await enPantallaAlCobrar(orderId)).toBe(0)
     })
   })
 
