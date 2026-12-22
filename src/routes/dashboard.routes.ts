@@ -266,6 +266,7 @@ import {
   CustomersAwaitingApprovalQuerySchema,
   VenueIdParamsSchema as CustomerVenueIdParamsSchema,
 } from '../schemas/dashboard/customer.schema'
+import { ImportarClientasSchema, PrevisualizarImportacionSchema } from '../schemas/dashboard/importarClientas.schema'
 import { GetPrivacyNoticeSchema, UpsertPrivacyNoticeSchema } from '../schemas/dashboard/privacyNotice.schema'
 import { CancelarCuentaSinCobrarSchema, SettleOrderSchema } from '../schemas/dashboard/order.schema'
 import { UpdateShiftSchema } from '../schemas/dashboard/shift.schema'
@@ -10913,6 +10914,61 @@ router.post(
   checkPermission('customers:create'),
   validateRequest(CreateCustomerSchema),
   customerController.createCustomer,
+)
+
+// hz:c222f6db:D1 · Importar clientas con su paquete vigente (Excel). Un paquete se regala sin cobrarlo: además de crear clientas pide los dos
+// permisos de paquetes, y sólo si algún renglón trae uno.
+const permisoDePaquetesSiTraen: RequestHandler = (req, res, next) =>
+  req.body.rows.some((r: { paquete?: string }) => r.paquete?.trim()) ? permisoDePaquetesAlImportar(req, res, next) : next()
+const permisoDePaquetesAlImportar = checkTodosLosPermisos(
+  ['creditPacks:sell', 'creditPacks:update'],
+  'Para importar paquetes necesitas permiso para venderlos y para editarlos. Sin la columna Paquete sí puedes importar a las clientas.',
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/customers/import/preview:
+ *   post:
+ *     tags: [Customer Management]
+ *     summary: Preview an import of customers with the package they already had (writes nothing)
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { name: venueId, in: path, required: true, schema: { type: string } }
+ *     responses:
+ *       200: { description: What would happen with each row }
+ *       400: { $ref: '#/components/responses/BadRequestError' }
+ *       403: { $ref: '#/components/responses/ForbiddenError' }
+ */
+router.post(
+  '/venues/:venueId/customers/import/preview',
+  authenticateTokenMiddleware,
+  checkPermission('customers:create'),
+  validateRequest(PrevisualizarImportacionSchema),
+  permisoDePaquetesSiTraen,
+  customerController.previewCustomerImport,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/customers/import:
+ *   post:
+ *     tags: [Customer Management]
+ *     summary: Import up to 50 previewed rows; repeating the same request is safe
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { name: venueId, in: path, required: true, schema: { type: string } }
+ *     responses:
+ *       200: { description: Result of each row }
+ *       400: { $ref: '#/components/responses/BadRequestError' }
+ *       403: { $ref: '#/components/responses/ForbiddenError' }
+ */
+router.post(
+  '/venues/:venueId/customers/import',
+  authenticateTokenMiddleware,
+  checkPermission('customers:create'),
+  validateRequest(ImportarClientasSchema),
+  permisoDePaquetesSiTraen,
+  customerController.importCustomers,
 )
 
 /**
