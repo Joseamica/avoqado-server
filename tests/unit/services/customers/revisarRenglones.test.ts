@@ -30,6 +30,7 @@ const estado = (extra: Partial<Estado> = {}): Estado =>
   ({
     timezone: TZ,
     ahora: AHORA,
+    vende: true,
     fichas: [],
     paquetes: [OCHO, ILIMITADO, ILIMITADO_1A, OCHO_1A],
     compras: [],
@@ -253,7 +254,14 @@ describe('el paquete', () => {
 
 describe('lo que ya entró', () => {
   const ana = ficha('c1', 'Ana', 'López', '5512345678')
-  const compra = { id: 'k1', creditPackId: 'p8', customerId: 'c1', expiresAt: new Date('2027-01-15T05:59:59.999Z') }
+  const compra = {
+    id: 'k1',
+    creditPackId: 'p8',
+    customerId: 'c1',
+    expiresAt: new Date('2027-01-15T05:59:59.999Z'),
+    vigente: true,
+    importada: true,
+  }
 
   it('una llave que ya existe es YA_ESTABA aunque no quede ficha ni paquete', () => {
     const { llave } = uno(ocho())
@@ -263,11 +271,61 @@ describe('lo que ya entró', () => {
   })
   it('la llave no cambia por cómo se escribió; sí por el día, las clases o el vencimiento', () => {
     const base = uno(ocho()).llave
-    expect(uno(ocho({ telefono: '+52 1 55 1234 5678', paquete: ' 8  clases', fechaDeCompra: '15/12/2026', nombre: 'Anita' })).llave).toBe(
-      base,
-    )
+    expect(
+      uno(
+        ocho({
+          telefono: '+52 1 55 1234 5678',
+          paquete: ' 8  clases',
+          fechaDeCompra: '15/12/2026',
+          nombre: ' ANA',
+          apellidos: 'lopez',
+          quedan: '05',
+        }),
+      ).llave,
+    ).toBe(base)
     for (const otro of [{ fechaDeCompra: '14/12/2026' }, { quedan: '4' }, { vence: '31/01/2027' }])
       expect(uno(ocho(otro)).llave).not.toBe(base)
+  })
+  it('el paquete de otra persona con el mismo teléfono no pasa por «ya estaba»', () => {
+    const llavesUsadas = new Set([uno(ocho()).llave!])
+    const d = uno(ocho({ nombre: 'Sofía' }), estado({ fichas: [ana], llavesUsadas }))
+    expect(d.error).toMatch(/ya es de «Ana López»/)
+  })
+  it('dos iguales y el archivo se vuelve a subir: la segunda sigue siendo error', () => {
+    const llavesUsadas = new Set([uno(ocho()).llave!])
+    expect(decidir([ocho(), ocho()], estado({ fichas: [ana], llavesUsadas })).map(d => d.estado)).toEqual(['YA_ESTABA', 'ERROR'])
+  })
+  it('corregir el paquete, o algo ya agotado o devuelto: se pregunta', () => {
+    const importada = { ...compra, vigente: false, importada: true, expiresAt: null }
+    const e = estado({ fichas: [ana], compras: [importada] })
+    for (const renglon of [ocho(), r({ paquete: 'Membresía Ilimitada', fechaDeCompra: '15/12/2026' })])
+      expect(uno(renglon, e).avisos).toEqual([{ codigo: 'YA_TIENE_PAQUETE', texto: 'Ya se le importó 8 CLASES. ¿Le das otro?' }])
+  })
+  it('un paquete agotado que se vendió aquí no estorba', () => {
+    const vendida = { ...compra, vigente: false, importada: false }
+    expect(uno(ocho(), estado({ fichas: [ana], compras: [vendida] })).estado).toBe('LISTA')
+  })
+  it('vencido o sin clases, y la clienta ya está: YA_ESTABA y dice por qué no entró el paquete', () => {
+    const e = estado({ fichas: [ana] })
+    expect(uno(ocho({ fechaDeCompra: '1/10/2026', nota: 'x' }), e)).toMatchObject({
+      estado: 'YA_ESTABA',
+      sinPaquete: 'VENCIDO',
+      avisos: [],
+    })
+    expect(uno(ocho({ quedan: '0' }), e)).toMatchObject({ estado: 'YA_ESTABA', sinPaquete: 'SIN_CLASES' })
+  })
+  it('dos homónimas nuevas: la huella es la misma con el archivo completo que con una sola', () => {
+    const [a, b] = [ocho(), ocho({ telefono: '5587654321' })]
+    expect(decidir([a, b], estado()).map(d => d.huella)).toEqual([uno(a).huella, uno(b).huella])
+  })
+  it('si alguien edita la ficha que se enseñó en el aviso, cambia la huella', () => {
+    const con = (apellidos: string) =>
+      uno(ocho({ nombre: 'Ana Sofía' }), estado({ fichas: [ficha('c1', 'Ana', apellidos, '5512345678')] })).huella
+    expect(con('López Ruiz')).not.toBe(con('López Paz'))
+  })
+  it('sucursal con las ventas apagadas: error desde la vista previa, y sin paquete sí entra', () => {
+    expect(uno(ocho(), estado({ vende: false })).error).toMatch(/no está habilitada para registrar ventas/)
+    expect(uno(r(), estado({ vende: false })).estado).toBe('LISTA')
   })
   it('corregir las clases de una que ya entró: se pregunta, no se duplica sola', () => {
     const d = uno(ocho({ quedan: '4' }), estado({ fichas: [ana], compras: [compra] }))

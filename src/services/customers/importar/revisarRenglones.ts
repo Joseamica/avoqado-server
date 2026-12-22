@@ -4,7 +4,7 @@ import { operationHash } from '@/utils/operationHash'
 import { canonicalPhoneE164, phoneLast10, phonesMatch } from '@/utils/phone'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { addCivilDays, firstInstantOfDay, venueDayKey } from '@/utils/venueDateKeys'
-import { PREFIJO_IMPORTADA } from './marcaDeImportada'
+import { esImportada, PREFIJO_IMPORTADA } from './marcaDeImportada'
 
 /**
  * hz:c222f6db:D1 (founder, 22-dic) · Importar clientas con su paquete vigente desde un Excel. Aquí se DECIDE qué pasa con cada renglón, sin escribir
@@ -74,7 +74,7 @@ const PAQUETE_SELECT = {
 
 type Paquete = Prisma.CreditPackGetPayload<{ select: typeof PAQUETE_SELECT }>
 type Ficha = { id: string; firstName: string | null; lastName: string | null; phone: string | null; email: string | null }
-type Compra = { id: string; creditPackId: string; customerId: string; expiresAt: Date | null }
+type Compra = { id: string; creditPackId: string; customerId: string; expiresAt: Date | null; vigente: boolean; importada: boolean }
 
 /** Lo que había en la base al decidir. */
 export type Estado = {
@@ -82,7 +82,9 @@ export type Estado = {
   ahora: Date
   fichas: Ficha[]
   paquetes: Paquete[]
-  /** Las vigentes. */
+  /** Si la sucursal puede registrar ventas (`Venue.salesEnabled`). */
+  vende: boolean
+  /** Las vigentes, y las importadas aunque ya no lo estén. */
   compras: Compra[]
   llavesUsadas: Set<string>
 }
@@ -159,7 +161,7 @@ function limpiar(r: RenglonPedido): Limpio {
   const paquete = texto(r.paquete) || null
   const dia = leerDia(texto(r.fechaDeCompra))
   const vence = leerDia(texto(r.vence))
-  const quedan = texto(r.quedan)
+  const quedan = texto(r.quedan).replace(/^0+(?=\d)/, '')
   return {
     r,
     persona,
@@ -171,9 +173,10 @@ function limpiar(r: RenglonPedido): Limpio {
     vence,
     quedan,
     nota: texto(r.nota) || null,
+    // Con el nombre: si no, el paquete de otra persona con el mismo teléfono saldría «ya estaba» (Opus r2 #1).
     llave:
       persona && paquete && dia
-        ? `${PREFIJO_IMPORTADA}${operationHash([persona, normal(paquete), dia, quedan, vence]).slice(0, 40)}`
+        ? `${PREFIJO_IMPORTADA}${operationHash([persona, normal(nombre), normal(paquete), dia, quedan, vence]).slice(0, 40)}`
         : null,
   }
 }
@@ -210,7 +213,7 @@ function revisarForma({ r, persona, correo }: Limpio) {
   if (correo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) mal(`El correo «${correo}» no es válido`)
 }
 
-function revisarContraElArchivo(l: Limpio, { porPersona, porCorreo, porLlave }: ReturnType<typeof indexar>) {
+function revisarContraElArchivo(l: Limpio, { porPersona, porCorreo }: ReturnType<typeof indexar>) {
   const suyos = porPersona.get(l.persona) ?? []
   if (suyos.length > MAX_POR_PERSONA) mal(`Hay más de ${MAX_POR_PERSONA} renglones con ese teléfono`)
   const otroNombre = suyos.find(o => o.igual !== l.igual)
@@ -219,9 +222,6 @@ function revisarContraElArchivo(l: Limpio, { porPersona, porCorreo, porLlave }: 
   if (otroCorreo) mal(`Ese teléfono también está en el renglón ${otroCorreo.r.fila} con otro correo`)
   const otroTelefono = l.correo ? porCorreo.get(l.correo)?.find(o => o.persona !== l.persona) : undefined
   if (otroTelefono) mal(`Ese correo también está en el renglón ${otroTelefono.r.fila} con otro teléfono`)
-  const primero = l.llave ? porLlave.get(l.llave)?.[0] : undefined
-  if (primero && primero !== l)
-    mal(`Es igual al renglón ${primero.r.fila}. Si de verdad compró dos, da de alta el otro desde la ficha de la clienta`)
 }
 
 /** La ficha de esa persona, o `null` si es nueva. Nunca elige entre dos. */
@@ -311,9 +311,11 @@ function decidirUno(l: Limpio, estado: Estado, indice: ReturnType<typeof indexar
     correo: l.correo,
     nota: l.nota,
   }
+  revisarForma(l)
+  const primero = l.llave ? indice.porLlave.get(l.llave)![0] : l
+  if (primero !== l) mal(`Es igual al renglón ${primero.r.fila}. Si de verdad compró dos, da de alta el otro desde la ficha de la clienta`)
   if (l.llave && estado.llavesUsadas.has(l.llave)) return { ...base, estado: 'YA_ESTABA' }
 
-  revisarForma(l)
   revisarContraElArchivo(l, indice)
   const { ficha, avisos } = buscarFicha(l, estado.fichas)
   const d: Decision = { ...base, clienta: ficha ? 'EXISTE' : 'NUEVA', customerId: ficha?.id ?? null, avisos }
@@ -329,7 +331,7 @@ function decidirUno(l: Limpio, estado: Estado, indice: ReturnType<typeof indexar
       })
   }
 
-  let vigentes: Compra[] = []
+  let motivos: Compra[] = []
   if (l.paquete) {
     const pack = buscarPaquete(l, estado.paquetes)
     const hoy = venueDayKey(ahora, tz)
@@ -353,14 +355,19 @@ function decidirUno(l: Limpio, estado: Estado, indice: ReturnType<typeof indexar
     if (vigencia && !d.sinPaquete) {
       const mediodia = firstInstantOfDay(l.dia!, tz) + MEDIO_DIA_MS
       d.compra = { purchasedAt: new Date(Math.min(mediodia, ahora.getTime())), ...vigencia, remaining: quedan }
-      vigentes = estado.compras.filter(c => c.customerId === ficha?.id && c.creditPackId === pack.id)
-      if (vigentes.length > 0) {
-        const vence = vigentes[0].expiresAt
-        d.avisos.push({
-          codigo: 'YA_TIENE_PAQUETE',
-          texto: `Ya tiene ${pack.name}${vence ? `, vence el ${fechaCorta(venueDayKey(vence, tz))}` : ''}`,
-        })
-      }
+      if (!estado.vende) mal('Esta sucursal no está habilitada para registrar ventas')
+      const suyas = estado.compras.filter(c => c.customerId === ficha?.id)
+      const [igual] = suyas.filter(c => c.vigente && c.creditPackId === pack.id)
+      // Lo ya importado se pregunta aunque sea de otro paquete o ya se haya agotado: así corregir el Excel no entrega dos veces.
+      const [importada] = suyas.filter(c => c.importada)
+      motivos = suyas
+      if (igual) {
+        const vence = igual.expiresAt ? `, vence el ${fechaCorta(venueDayKey(igual.expiresAt, tz))}` : ''
+        d.avisos.push({ codigo: 'YA_TIENE_PAQUETE', texto: `Ya tiene ${pack.name}${vence}` })
+      } else if (importada) {
+        const suyo = estado.paquetes.find(p => p.id === importada.creditPackId)?.name ?? 'un paquete'
+        d.avisos.push({ codigo: 'YA_TIENE_PAQUETE', texto: `Ya se le importó ${suyo}. ¿Le das otro?` })
+      } else motivos = []
       if (vigencia.daysFromFirstClass && quedan === null)
         d.avisos.push({ codigo: 'SIN_ESTRENAR', texto: '¿Todavía no toma su primera clase? Si ya empezó, escribe cuándo vence' })
       if (!pack.items.some(sePuedeUsar))
@@ -368,12 +375,13 @@ function decidirUno(l: Limpio, estado: Estado, indice: ReturnType<typeof indexar
     }
   } else if (texto(l.r.fechaDeCompra) || l.quedan || texto(l.r.vence)) mal('Falta el paquete')
 
-  // Nada que escribir: la clienta ya está y no trae un paquete que entregar.
-  if (ficha && !d.compra && !l.nota) return { ...d, estado: 'YA_ESTABA', avisos: [] }
+  // Nada que escribir: la clienta ya está y no hay paquete que entregar (no trae, ya venció o ya no tiene clases).
+  if (ficha && !d.compra) return { ...d, estado: 'YA_ESTABA', avisos: [] }
   if (l.nota) d.avisos.push({ codigo: 'NOTA', texto: l.nota })
 
   d.estado = d.avisos.length > 0 ? 'POR_REVISAR' : 'LISTA'
-  // Lo que se vio al decidir. Si al guardar sale otra, no se guarda y se vuelve a enseñar.
+  // Lo que se vio al decidir. Si al guardar sale otra, no se guarda y se vuelve a enseñar. MISMO_NOMBRE no entra: depende de los demás renglones
+  // del archivo, y al guardar sólo van los de una persona.
   d.huella = operationHash({
     llave: l.llave,
     persona: l.persona,
@@ -382,7 +390,8 @@ function decidirUno(l: Limpio, estado: Estado, indice: ReturnType<typeof indexar
     compra: d.compra && [d.compra.expiresAt?.toISOString() ?? null, d.compra.daysFromFirstClass, d.compra.remaining],
     sinPaquete: d.sinPaquete ?? null,
     nota: l.nota,
-    vigentes: vigentes.map(c => `${c.id}:${c.expiresAt?.toISOString() ?? ''}`).sort(),
+    otrosDatos: d.avisos.find(a => a.codigo === 'OTROS_DATOS')?.texto ?? null,
+    motivos: motivos.map(c => `${c.id}:${c.vigente}:${c.expiresAt?.toISOString() ?? ''}`).sort(),
   })
   return d
 }
@@ -425,7 +434,7 @@ async function leerEstado(db: PrismaClient | TxConReintento, venueId: string, re
   const correos = sinRepetir(limpios.map(l => l.correo))
   const nombres = sinRepetir(limpios.map(l => l.igual))
 
-  const venue = await db.venue.findUniqueOrThrow({ where: { id: venueId }, select: { timezone: true } })
+  const venue = await db.venue.findUniqueOrThrow({ where: { id: venueId }, select: { timezone: true, salesEnabled: true } })
   const usadas = await db.creditPackPurchase.findMany({
     where: { venueId, deliveryKey: { in: llaves } },
     select: { deliveryKey: true },
@@ -447,10 +456,12 @@ async function leerEstado(db: PrismaClient | TxConReintento, venueId: string, re
           where: {
             venueId,
             customerId: { in: fichas.map(f => f.id) },
-            status: 'ACTIVE',
-            OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }],
+            OR: [
+              { status: 'ACTIVE', OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }] },
+              { deliveryKey: { startsWith: PREFIJO_IMPORTADA } },
+            ],
           },
-          select: { id: true, creditPackId: true, customerId: true, expiresAt: true },
+          select: { id: true, creditPackId: true, customerId: true, expiresAt: true, status: true, deliveryKey: true },
           orderBy: [{ purchasedAt: 'desc' }, { id: 'desc' }],
         })
       : []
@@ -459,7 +470,12 @@ async function leerEstado(db: PrismaClient | TxConReintento, venueId: string, re
     ahora,
     fichas,
     paquetes,
-    compras,
+    vende: venue.salesEnabled,
+    compras: compras.map(({ status, deliveryKey, ...c }) => ({
+      ...c,
+      vigente: status === 'ACTIVE' && (!c.expiresAt || c.expiresAt > ahora),
+      importada: esImportada({ deliveryKey }),
+    })),
     llavesUsadas: new Set(usadas.map(u => u.deliveryKey!)),
   }
 }
