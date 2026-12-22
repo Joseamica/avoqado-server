@@ -318,7 +318,10 @@ describe('lo que ya entró', () => {
   it('le corrigen el teléfono y el bueno ya tenía ficha: pregunta por la otra ficha con su nombre (código r1 #2)', () => {
     const e = estado({ fichas: [ana, ficha('c9', 'Ana', 'López', '+525500000009')] })
     expect(uno(ocho(), e).avisos).toEqual([
-      { codigo: 'MISMO_NOMBRE', texto: 'Ya hay otra «Ana López», con el teléfono +525500000009. ¿Es otra persona?' },
+      {
+        codigo: 'MISMO_NOMBRE',
+        texto: 'Hay otra ficha de «Ana López», con el teléfono +525500000009. Acéptalo sólo si este paquete no está ya en ésa',
+      },
     ])
   })
   it('su ficha nació en línea y no tiene nombre: se pregunta, no es error (código r1 #3)', () => {
@@ -334,6 +337,17 @@ describe('lo que ya entró', () => {
     expect(uno(ocho({ correo: 'ana@correo.mx' }), e).error).toBe(
       'Ese correo es de «Ana López», que no tiene teléfono: agrégaselo en su ficha y vuelve a revisar',
     )
+  })
+  it.each([
+    [null, /^El correo ana@correo.mx ya está en una ficha sin nombre ni teléfono/],
+    ['+525500000009', /^El correo ana@correo.mx ya está en una ficha sin nombre, que tiene otro teléfono/],
+  ])('el correo es de una ficha sin nombre (teléfono %s): dice cuál, sin comillas vacías (código r2 #3)', (telefono, texto) => {
+    const sinNombre = { ...ficha('c1', '', null, telefono, 'ana@correo.mx'), firstName: null }
+    expect(uno(ocho({ correo: 'ana@correo.mx' }), estado({ fichas: [sinNombre] as never })).error).toMatch(texto)
+  })
+  it('una tocaya nueva en el mismo archivo: se pregunta en las dos desde la vista previa (código r2 #4)', () => {
+    const e = estado({ fichas: [ana] })
+    expect(decidir([ocho({ telefono: '5587654321' }), ocho()], e).map(codigos)).toEqual([['MISMO_NOMBRE'], ['MISMO_NOMBRE']])
   })
   it('«Vence el» que no se entiende no pasa por «ya estaba» (código r1 #4)', () => {
     const llavesUsadas = new Set([uno(ocho()).llave!])

@@ -243,9 +243,9 @@ function buscarFicha(l: Limpio, fichas: Ficha[]): { ficha: Ficha | null; avisos:
   const delCorreo = l.correo ? fichas.find(f => f.email?.toLowerCase() === l.correo) : undefined
   if (delCorreo && delCorreo.id !== ficha?.id)
     mal(
-      delCorreo.phone
-        ? `Ese correo es de «${nombreDe(delCorreo)}», que tiene otro teléfono. Corrige el renglón o su ficha`
-        : `Ese correo es de «${nombreDe(delCorreo)}», que no tiene teléfono: agrégaselo en su ficha y vuelve a revisar`,
+      nombreDe(delCorreo)
+        ? `Ese correo es de «${nombreDe(delCorreo)}», que ${delCorreo.phone ? 'tiene otro teléfono. Corrige el renglón o su ficha' : 'no tiene teléfono: agrégaselo en su ficha y vuelve a revisar'}`
+        : `El correo ${l.correo} ya está en una ficha sin nombre${delCorreo.phone ? ', que tiene otro teléfono' : ' ni teléfono'}. Búscalo en Clientes, complétala y vuelve a revisar`,
     )
   if (!ficha) return { ficha, avisos: [] }
 
@@ -341,12 +341,14 @@ function decidirUno(l: Limpio, estado: Estado, indice: ReturnType<typeof indexar
   const d: Decision = { ...base, clienta: ficha ? 'EXISTE' : 'NUEVA', customerId: ficha?.id ?? null, avisos }
   // También si ya tiene ficha: al corregir un teléfono mal escrito, su paquete pudo quedar en la ficha del número equivocado.
   const tocaya = estado.fichas.find(f => f.id !== ficha?.id && normal(nombreDe(f)) === l.igual)
-  const enElArchivo = ficha ? undefined : indice.porNombre.get(l.igual)?.find(o => o.persona && o.persona !== l.persona)
+  const enElArchivo = indice.porNombre.get(l.igual)?.find(o => o.persona && o.persona !== l.persona)
   if (tocaya || enElArchivo)
     d.avisos.push({
       codigo: 'MISMO_NOMBRE',
       texto: tocaya
-        ? `Ya hay otra «${nombreDe(tocaya)}», con el teléfono ${tocaya.phone ?? 'sin anotar'}. ¿Es otra persona?`
+        ? ficha
+          ? `Hay otra ficha de «${nombreDe(tocaya)}», con el teléfono ${tocaya.phone ?? 'sin anotar'}. Acéptalo sólo si este paquete no está ya en ésa`
+          : `Ya hay otra «${nombreDe(tocaya)}», con el teléfono ${tocaya.phone ?? 'sin anotar'}. ¿Es otra persona?`
         : `También está en el renglón ${enElArchivo!.r.fila} con otro teléfono. ¿Es otra persona?`,
     })
 
