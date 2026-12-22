@@ -266,7 +266,7 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
   if (!staff || !staff.password) {
     throw new AuthenticationError('Correo electrónico o contraseña incorrectos.')
   }
-  // Una que opera va primero: con varias sucursales nunca se entra a la suspendida por default.
+  // Una que opera va primero: con varias sucursales, la sesión no nace en la suspendida.
   if (!isSuperadmin)
     staff.venues.sort(
       (a, b) => Number(SUSPENDED_VENUE_STATUSES.includes(a.venue.status)) - Number(SUSPENDED_VENUE_STATUSES.includes(b.venue.status)),
