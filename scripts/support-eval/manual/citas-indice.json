@@ -14,7 +14,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/articles/data/ArticlesRepository.kt": [
       {
         "pagina": "android/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       },
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
@@ -22,7 +22,7 @@
       },
       {
         "pagina": "windows/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
@@ -174,7 +174,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -700,7 +700,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -720,7 +720,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -733,20 +733,12 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/EnvioConLlave.kt": [
       {
-        "pagina": "android/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
-      },
-      {
         "pagina": "android/clientes/crear-cliente",
         "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
         "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
-      },
-      {
-        "pagina": "windows/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -868,7 +860,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -996,7 +988,7 @@
       },
       {
         "pagina": "android/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       },
       {
         "pagina": "android/clientes/crear-cliente",
@@ -1084,7 +1076,7 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "android/tarjetas-de-regalo/entregar-reenviar-o-imprimir-tarjeta-de-regalo",
@@ -1096,7 +1088,7 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
@@ -1124,7 +1116,7 @@
       },
       {
         "pagina": "windows/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -1216,7 +1208,7 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/entregar-reenviar-o-imprimir-tarjeta-de-regalo",
@@ -1228,7 +1220,7 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/printing/ComandaDispatcher.kt": [
@@ -1428,21 +1420,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt": [
       {
         "pagina": "android/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       },
       {
         "pagina": "windows/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt": [
       {
         "pagina": "android/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       },
       {
         "pagina": "windows/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt": [
@@ -1476,7 +1468,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/customers/presentation/CustomersScreen.kt": [
       {
         "pagina": "android/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       },
       {
         "pagina": "android/clientes/crear-cliente",
@@ -1492,7 +1484,7 @@
       },
       {
         "pagina": "windows/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -1727,6 +1719,10 @@
         "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
       },
       {
+        "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+      },
+      {
         "pagina": "windows/ayuda/cambiar-modo-del-aparato",
         "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
       },
@@ -1753,6 +1749,10 @@
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
         "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
+      },
+      {
+        "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/designsystem/components/PlanGate.kt": [
@@ -1762,7 +1762,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -1774,7 +1774,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -1830,7 +1830,7 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/prender-tarjetas-de-regalo",
@@ -1838,17 +1838,17 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/giftcards/domain/TablaDeLaCaja.kt": [
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt": [
@@ -1870,7 +1870,7 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "android/tarjetas-de-regalo/entregar-reenviar-o-imprimir-tarjeta-de-regalo",
@@ -1882,11 +1882,11 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
@@ -1906,7 +1906,7 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/entregar-reenviar-o-imprimir-tarjeta-de-regalo",
@@ -1918,31 +1918,31 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt": [
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasViewModel.kt": [
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/giftcards/presentation/HojaDeTarjetaDeRegalo.kt": [
@@ -1952,11 +1952,11 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/prender-tarjetas-de-regalo",
@@ -1964,31 +1964,31 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/giftcards/presentation/IdentificarTarjetaSheet.kt": [
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/giftcards/presentation/MontoConSaldoSheet.kt": [
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt": [
@@ -2062,11 +2062,11 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/cobro/caja-cerrada-al-cobrar",
@@ -2074,11 +2074,29 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaViewModel.kt": [
+      {
+        "pagina": "android/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo",
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+      },
+      {
+        "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+      },
+      {
+        "pagina": "windows/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo",
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+      },
+      {
+        "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/data/BorradorDeConteoStore.kt": [
@@ -3056,7 +3074,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -3106,7 +3124,7 @@
       },
       {
         "pagina": "android/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       },
       {
         "pagina": "android/clientes/crear-cliente",
@@ -3150,7 +3168,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -3238,7 +3256,7 @@
       },
       {
         "pagina": "windows/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -3290,7 +3308,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -3394,7 +3412,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -3434,7 +3452,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -3633,6 +3651,14 @@
         "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
       },
       {
+        "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+      },
+      {
+        "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+      },
+      {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
         "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
@@ -3647,6 +3673,14 @@
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
         "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46"
+      },
+      {
+        "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+      },
+      {
+        "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt": [
@@ -3664,7 +3698,7 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "android/tarjetas-de-regalo/entregar-reenviar-o-imprimir-tarjeta-de-regalo",
@@ -3672,7 +3706,7 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -3688,7 +3722,7 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/entregar-reenviar-o-imprimir-tarjeta-de-regalo",
@@ -3696,7 +3730,7 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt": [
@@ -4006,7 +4040,7 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
@@ -4026,7 +4060,7 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt": [
@@ -4090,7 +4124,7 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/cobro/agregar-propina",
@@ -4146,7 +4180,7 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt": [
@@ -4228,7 +4262,7 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/cobro/agregar-propina",
@@ -4316,7 +4350,7 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt": [
@@ -4350,7 +4384,7 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/cobro/agregar-propina",
@@ -4390,7 +4424,7 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt": [
@@ -4634,7 +4668,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/data/ProductsRepository.kt": [
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
@@ -4718,11 +4752,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartCreditsCard.kt": [
       {
         "pagina": "android/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       },
       {
         "pagina": "windows/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt": [
@@ -4732,7 +4766,7 @@
       },
       {
         "pagina": "android/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       },
       {
         "pagina": "android/clientes/capturar-codigo-de-referido",
@@ -4792,7 +4826,7 @@
       },
       {
         "pagina": "windows/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       },
       {
         "pagina": "windows/clientes/capturar-codigo-de-referido",
@@ -5034,7 +5068,7 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -5118,7 +5152,7 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CuentaDelAtajo.kt": [
@@ -5162,7 +5196,7 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/cobro/aplicar-cupon-o-promocion",
@@ -5194,7 +5228,7 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/checkout/UsarPuntosModal.kt": [
@@ -5242,7 +5276,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
@@ -5258,7 +5292,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
@@ -6098,7 +6132,7 @@
       },
       {
         "pagina": "android/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       },
       {
         "pagina": "android/clientes/crear-cliente",
@@ -6190,7 +6224,7 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/ayuda/actualizar-la-app",
@@ -6230,7 +6264,7 @@
       },
       {
         "pagina": "windows/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -6334,7 +6368,7 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt": [
@@ -6426,7 +6460,7 @@
       },
       {
         "pagina": "android/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       },
       {
         "pagina": "android/clientes/crear-cliente",
@@ -6454,7 +6488,7 @@
       },
       {
         "pagina": "windows/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -6546,7 +6580,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -6562,7 +6596,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -6580,7 +6614,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -6757,6 +6791,16 @@
         "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/tables/data/TableRoundRequests.kt": [
+      {
+        "pagina": "android/mesas/abrir-mesa-y-ordenar",
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+      },
+      {
+        "pagina": "windows/mesas/abrir-mesa-y-ordenar",
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/data/TableServiceRepository.kt": [
       {
         "pagina": "android/mesas/colores-de-mesa-por-tiempo",
@@ -6886,7 +6930,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -6930,7 +6974,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -6972,7 +7016,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -7004,7 +7048,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -7026,7 +7070,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -7058,7 +7102,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -7084,7 +7128,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -7096,7 +7140,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -7510,7 +7554,7 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/ayuda/cambiar-modo-del-aparato",
@@ -7530,7 +7574,7 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:avoqado-server/src/middlewares/cortesiaPidePermiso.middleware.ts": [
@@ -7720,7 +7764,7 @@
       },
       {
         "pagina": "android/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       },
       {
         "pagina": "android/clientes/crear-cliente",
@@ -7816,7 +7860,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -7892,7 +7936,7 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
@@ -7916,7 +7960,7 @@
       },
       {
         "pagina": "windows/clientes/canjear-credito",
-        "sourceRef": "010485d71ec0005678991607503cd5645ffa0678"
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -8032,7 +8076,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -8108,7 +8152,7 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:avoqado-server/src/routes/mobile/onlineOrders.mobile.routes.ts": [
@@ -8137,6 +8181,16 @@
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
         "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+      }
+    ],
+    "avoqado-android:avoqado-server/src/services/credits/llaveDelMovimiento.ts": [
+      {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       }
     ],
     "avoqado-android:avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts": [
@@ -8175,6 +8229,16 @@
       {
         "pagina": "windows/inventario/enviar-orden-de-compra",
         "sourceRef": "fda9d3a07e68e18e653d62801880fd78d56e3a81"
+      }
+    ],
+    "avoqado-android:avoqado-server/src/services/dashboard/fifoBatch.service.ts": [
+      {
+        "pagina": "android/inventario/recibir-traslado",
+        "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
+      },
+      {
+        "pagina": "windows/inventario/recibir-traslado",
+        "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
       }
     ],
     "avoqado-android:avoqado-server/src/services/dashboard/interVenueTransfer.domain.ts": [
@@ -8247,6 +8311,16 @@
         "sourceRef": "8f540228321648fb2d945cd76e86d5efa4c53fee"
       }
     ],
+    "avoqado-android:avoqado-server/src/services/giftCards/giftCardCancel.service.ts": [
+      {
+        "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+      },
+      {
+        "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+      }
+    ],
     "avoqado-android:avoqado-server/src/services/kds/kitchenDisplayStations.ts": [
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -8285,6 +8359,16 @@
       {
         "pagina": "windows/caja/llego-despues-del-corte",
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
+      }
+    ],
+    "avoqado-android:avoqado-server/src/services/mobile/creditPack.mobile.service.ts": [
+      {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       }
     ],
     "avoqado-android:avoqado-server/src/services/mobile/dactilar/plantillaDactilar.service.ts": [
@@ -8389,6 +8473,16 @@
       {
         "pagina": "windows/reservas/atender-una-cita",
         "sourceRef": "a379006e1dd50fd8e92ae281d9ae91c7bb887dcf"
+      }
+    ],
+    "avoqado-android:avoqado-server/src/services/mobile/permission-override.mobile.service.ts": [
+      {
+        "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+      },
+      {
+        "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:avoqado-server/src/services/mobile/purchase-order.mobile.service.ts": [
@@ -8679,6 +8773,16 @@
         "sourceRef": "8f540228321648fb2d945cd76e86d5efa4c53fee"
       }
     ],
+    "avoqado-android:avoqado-web-dashboard/src/pages/CreditPacks/CreditPackPurchases.tsx": [
+      {
+        "pagina": "android/clientes/canjear-credito",
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
+      },
+      {
+        "pagina": "windows/clientes/canjear-credito",
+        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
+      }
+    ],
     "avoqado-android:avoqado-web-dashboard/src/pages/Settings/ServiceCourses.tsx": [
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
@@ -8780,7 +8884,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -8862,7 +8966,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -8926,7 +9030,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -8988,7 +9092,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -9076,7 +9180,7 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
-        "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250"
+        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/printing/data/SunmiInnerPrinter.kt": [
@@ -10862,7 +10966,7 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/onlineorders/data/VigilanteDePedidosEnLinea.kt": [
@@ -10904,7 +11008,7 @@
     "avoqado-web-dashboard:avoqado-booking-widget/src/components/ui/PaqueteExtras.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/order/components/TrackingScreen.tsx": [
@@ -10942,7 +11046,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/creditPack.dashboard.controller.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/financialConnection.controller.ts": [
@@ -11300,7 +11404,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/creditPack.routes.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/financialConnection.routes.ts": [
@@ -11440,7 +11544,7 @@
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/creditPack.schema.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/inventory.schema.ts": [
@@ -11494,13 +11598,19 @@
     "avoqado-web-dashboard:avoqado-server/src/services/credits/ilimitado.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/credits/llaveDelMovimiento.ts": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/paqueteVendible.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -11510,7 +11620,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/credits/vigenciaDesdePrimeraClase.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts": [
@@ -11528,13 +11638,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/creditPack.public.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -11555,6 +11665,12 @@
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/dashboard/fifoBatch.service.ts": [
+      {
+        "pagina": "dashboard/inventario/recibir-traslado",
+        "sourceRef": "ccca8a4bed4d1eea1c545d8ad31be0963beb78ab"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts": [
@@ -11760,7 +11876,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/financial-connections/financialConnection.service.ts": [
@@ -12140,7 +12256,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12346,7 +12462,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12520,7 +12636,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12716,7 +12832,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12754,7 +12870,7 @@
     "avoqado-web-dashboard:src/locales/es/creditPacks.json": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12894,7 +13010,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -13234,7 +13350,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -13519,26 +13635,38 @@
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
       }
     ],
+    "avoqado-web-dashboard:src/pages/CreditPacks/CambiarVencimiento.tsx": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackForm.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackPurchases.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
         "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       }
     ],
+    "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackTransactions.tsx": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPacks.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -13568,7 +13696,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/CustomerGroups.tsx": [
@@ -14774,7 +14902,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -14938,7 +15066,7 @@
     "avoqado-web-dashboard:src/types/creditPack.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6"
+        "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5"
       }
     ],
     "avoqado-web-dashboard:src/utils/dashboard-comparison.ts": [

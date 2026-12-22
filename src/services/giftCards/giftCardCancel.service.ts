@@ -829,11 +829,8 @@ export async function liberarCancelacionDeVenta(
       })
       const estado = new Map(filas.map(s => [s.id, s.status]))
       if (filas.some(s => s.status === 'DEACTIVATED')) {
-        throw new GiftCardError(
-          'GIFT_CARD_SALE_ALREADY_CANCELLED',
-          'Esta venta ya se canceló y su dinero ya se devolvió: no hay nada que liberar.',
-          409,
-        )
+        // Sin decir que el dinero ya se devolvió: la terminal pudo devolver sólo una parte (E1).
+        throw new GiftCardError('GIFT_CARD_SALE_ALREADY_CANCELLED', 'Esta venta ya se canceló: no hay nada que liberar.', 409)
       }
       if (repetidos.size === ids.length) {
         // ⭐ (D4, como el reintento de iniciar): la repetición COMPLETA responde según el estado de HOY, bajo el candado de los sobres.

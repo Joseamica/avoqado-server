@@ -10,7 +10,7 @@ requiredPermissions:
   - creditPacks:redeem
 versionMin: 2.25.42
 sourceRepo: avoqado-android
-sourceRef: 010485d71ec0005678991607503cd5645ffa0678
+sourceRef: 3084d8d1ac720a4e1c683d951f3b0c080b12c6e3
 keywords:
   - canjear crédito
   - canjear una clase
@@ -18,7 +18,9 @@ keywords:
   - descontar una sesión
   - membresías del cliente
   - paquete de clases
-  - el último canje quedó sin confirmar
+  - no supimos si quedó
+  - me pregunta si es otro
+  - ya descontó 1 a las
   - canjear sale en gris
   - se descontó dos veces
 ---
@@ -38,10 +40,11 @@ El cliente necesita un paquete activo con créditos; sale en *Membresías*. *Can
 - Si *Canjear* sale en gris, ya no quedan créditos, otro canje va en camino o tu puesto no tiene el permiso *Canjear una sesión del paquete*, que se activa en el panel.
 - Si sale «Tu puesto no tiene permiso para ver las membresías.», pide que te activen en el panel *Ver paquetes y créditos del cliente*.
 - Si en la ficha sale «Sin paquetes activos», el paquete ya venció, ya se acabó o se compró en otra sucursal.
-- Un canje no se deshace en el POS. Si te equivocaste y al paquete todavía le quedan créditos, un gerente lo corrige en el panel, en *Paquetes de Créditos*, *Compras*, con *Ajustar Balance*. Un *Ilimitado* no se ajusta.
+- Si sale «¿Es otro?» («Lupita ya descontó 1 de Yoga a las 9:55 a.m. Quedan 4.»), a ese cliente ya se le registró uno en las últimas 12 horas: en esta caja, en otra o en el panel. No se descontó nada. Si es el mismo, toca *No, ya quedó*. Si de verdad es otro (dos clases el mismo día, o mamá e hija con el mismo paquete), toca *Sí, canjear otro*. Si dice «Fue en otro de sus paquetes.», el anterior salió de otro paquete de ese cliente.
+- Un canje no se deshace en el POS. Si te equivocaste, un gerente lo corrige en el panel, en *Paquetes de Créditos*, *Compras*, con *Ajustar Balance*; también si era su último crédito, mientras el paquete no haya vencido. Un *Ilimitado* no se ajusta.
 
 ## Sin internet
 
 - Si sale «Sin conexión: para canjear necesitas internet.», no se descontó nada: canjea cuando regrese la red.
-- Si sale «El último canje quedó sin confirmar…», el internet falló justo al canjear. Toca *Canjear* otra vez para terminarlo: no se descuenta dos veces. Puedes cerrar la ventana y hacerlo después desde esta tablet, sin cerrar la app; si la cerraste, revisa cuántos quedan antes de repetirlo. Si el cliente va a usar otro crédito, primero termina ése y luego canjea el siguiente.
+- Si sale «No supimos si quedó…», no llegó la respuesta, casi siempre por el internet. Toca *Canjear* otra vez: si ya se descontó, no se descuenta otra vez. Si cerraste la ventana o la app, busca otra vez al cliente y canjéalo de nuevo: si ya había quedado, sale «¿Es otro?» y no se descuenta nada. Si ese servicio ya no sale en *Membresías*, casi siempre era su último crédito y ya se descontó: un gerente lo confirma en el panel, en *Paquetes de Créditos*, *Transacciones*.
 - En versiones anteriores la ventana se cerraba al tocar *Canjear* aunque fallara el internet: revisa cuántos quedan antes de repetirlo.

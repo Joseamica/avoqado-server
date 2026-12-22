@@ -77,6 +77,7 @@ import * as kdsMobileController from '../controllers/mobile/kds.mobile.controlle
 import * as tableMobileController from '../controllers/mobile/table.mobile.controller'
 import * as syncMobileController from '../controllers/mobile/sync.mobile.controller'
 import * as creditPackMobileController from '../controllers/mobile/creditPack.mobile.controller'
+import { loSuyoYaHecho } from '../services/credits/llaveDelMovimiento'
 import * as giftCardMobileController from '../controllers/mobile/giftCard.mobile.controller'
 import * as giftCardSaleController from '../controllers/shared/giftCardSale.controller'
 import * as giftCardMobileSchemas from '../schemas/mobile/giftCard.mobile.schema'
@@ -2141,6 +2142,7 @@ router.post(
 router.post(
   '/venues/:venueId/credit-balances/:balanceId/redeem',
   authenticateTokenMiddleware,
+  loSuyoYaHecho('REDEEM', transaction => ({ success: true, transaction })), // antes del permiso: repetir no pide otro PIN
   checkPermission('creditPacks:redeem'),
   creditPackMobileController.redeemCredit,
 )

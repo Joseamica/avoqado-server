@@ -485,6 +485,8 @@ describe('B2 · cancelar la venta de una tarjeta de regalo', () => {
       liberarCancelacionDeVenta(venueId, v.orderId, { staffId, operationKey: 'liberar-venta-0002', confirmacionNoDevuelto: true }),
     ).rejects.toMatchObject({
       code: 'GIFT_CARD_SALE_ALREADY_CANCELLED',
+      // Permisos 4e-3 (hz:1c2e2347:D7): sin decir que el dinero ya se devolvió: desde la terminal pudo devolverse sólo una parte.
+      message: 'Esta venta ya se canceló: no hay nada que liberar.',
     })
     expect((await prisma.giftCard.findUniqueOrThrow({ where: { id: v.giftCardIds[0] } })).status).toBe('DEACTIVATED')
   })

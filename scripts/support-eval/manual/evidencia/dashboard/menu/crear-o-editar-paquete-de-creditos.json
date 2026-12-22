@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "6c11df8439b867b8a60e8c66b7e226ef4b4217b6",
-  "version": "develop (PR #672, sin publicar; hz:79185340:D6)",
+  "sourceRef": "31c89f5d10a7bbe9108007c592d4c3650e3960a5",
+  "version": "develop (sin publicar; hz:b32ef103:D3 y hz:b32ef103:D1 y hz:c222f6db:D2)",
   "pasos": [
     {
       "paso": 1,
@@ -253,7 +253,7 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 150,
+      "linea": 181,
       "cita": "\"createSuccess\": \"Paquete de créditos creado exitosamente\","
     },
     {
@@ -279,7 +279,7 @@
     {
       "permiso": "menu:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 211
+      "linea": 212
     },
     {
       "permiso": "creditPacks:read",
@@ -294,7 +294,7 @@
     {
       "permiso": "creditPacks:create",
       "archivo": "avoqado-server/src/routes/dashboard/creditPack.routes.ts",
-      "linea": 64
+      "linea": 76
     },
     {
       "permiso": "creditPacks:update",
@@ -304,7 +304,12 @@
     {
       "permiso": "creditPacks:update",
       "archivo": "avoqado-server/src/routes/dashboard/creditPack.routes.ts",
-      "linea": 68
+      "linea": 80
+    },
+    {
+      "permiso": "creditPacks:update",
+      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 402
     }
   ],
   "plan": [],
@@ -313,7 +318,7 @@
     {
       "ruta": "Antes: la ruta cuelga de menumaker (menu:read)",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 231
+      "linea": 232
     },
     {
       "ruta": "Problema: regla del nombre",
@@ -353,7 +358,7 @@
     {
       "ruta": "Problema: texto por omisión",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 156
+      "linea": 187
     },
     {
       "ruta": "Problema: título del error",
@@ -378,32 +383,32 @@
     {
       "ruta": "Ilimitado: el SERVIDOR exige la vigencia al crear",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 119
+      "linea": 138
     },
     {
       "ruta": "Ilimitado: un editor viejo no cambia los productos de un paquete con Ilimitado",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 286
+      "linea": 287
     },
     {
       "ruta": "Ilimitado: compras dicen «Ilimitado · vence el … · usó N»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 219
+      "linea": 290
     },
     {
       "ruta": "Ilimitado: compra reembolsada dice «Ilimitado · reembolsado»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 216
+      "linea": 287
     },
     {
       "ruta": "Ilimitado: texto de compras",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 192
+      "linea": 223
     },
     {
       "ruta": "Ilimitado: texto reembolsado",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 193
+      "linea": 224
     },
     {
       "ruta": "Ilimitado: ficha de la clienta con el mismo texto",
@@ -413,17 +418,17 @@
     {
       "ruta": "Ilimitado: faltas en la compra",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 251
+      "linea": 324
     },
     {
       "ruta": "Ilimitado: texto de faltas",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 197
+      "linea": 228
     },
     {
       "ruta": "Ilimitado: sin Ajustar Balance en un Ilimitado",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 236
+      "linea": 309
     },
     {
       "ruta": "Ilimitado: texto de Ajustar Balance",
@@ -433,12 +438,12 @@
     {
       "ruta": "Ilimitado: textos del SERVIDOR que ve la clienta o el panel (personal, misma clase, nombre ligado, titular, ajuste, vigencia, panel actualizado)",
       "archivo": "avoqado-server/src/services/credits/ilimitado.ts",
-      "linea": 32
+      "linea": 33
     },
     {
       "ruta": "Ilimitado: «Tu Ilimitado vence el …; esta clase es después.»",
       "archivo": "avoqado-server/src/services/credits/ilimitado.ts",
-      "linea": 51
+      "linea": 53
     },
     {
       "ruta": "Destacado: la etiqueta sale arriba del paquete en la página de reservas (texto de ayuda)",
@@ -503,7 +508,7 @@
     {
       "ruta": "D5: la lista del panel manda qué clases lo frenan",
       "archivo": "avoqado-server/src/controllers/dashboard/creditPack.dashboard.controller.ts",
-      "linea": 35
+      "linea": 36
     },
     {
       "ruta": "D5: la caja de ANDROID no lo ofrece",
@@ -518,7 +523,7 @@
     {
       "ruta": "Problema: texto «No se vende»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 227
+      "linea": 258
     },
     {
       "ruta": "Problema: debajo de «No se vende» dice qué la frena",
@@ -528,7 +533,7 @@
     {
       "ruta": "Problema: texto del detalle (incluye la clase borrada)",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 228
+      "linea": 259
     },
     {
       "ruta": "Problema: quien ya lo compró no puede usar ese saldo en esa clase (reservas filtra los saldos)",
@@ -553,12 +558,12 @@
     {
       "ruta": "Problema: texto «Sólo en caja»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 231
+      "linea": 262
     },
     {
       "ruta": "Problema: texto del detalle de «Sólo en caja»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 232
+      "linea": 263
     },
     {
       "ruta": "Máximo por Cliente: vacío al editar se guarda como sin tope (null)",
@@ -578,22 +583,22 @@
     {
       "ruta": "Máximo por Cliente: editar escribe null y el paquete queda sin tope",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 368
+      "linea": 369
     },
     {
       "ruta": "Desde la primera clase: el interruptor sólo vale con días; sin días se guarda apagado",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 200
+      "linea": 201
     },
     {
       "ruta": "Desde la primera clase: editar el paquete escribe el interruptor en el paquete y no toca las compras ya hechas",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 367
+      "linea": 368
     },
     {
       "ruta": "Desde la primera clase: la compra nueva nace sin fecha y con sus días",
       "archivo": "avoqado-server/src/services/credits/ilimitado.ts",
-      "linea": 161
+      "linea": 163
     },
     {
       "ruta": "Desde la primera clase: la fecha es el fin del día N días después de la primera clase reservada",
@@ -603,17 +608,17 @@
     {
       "ruta": "Desde la primera clase: cada canje o devolución recalcula la fecha; sin clases vivas vuelve a sin fecha",
       "archivo": "avoqado-server/src/services/credits/vigenciaDesdePrimeraClase.ts",
-      "linea": 54
+      "linea": 58
     },
     {
       "ruta": "Desde la primera clase: cualquier crédito canjeado del paquete cuenta como uso",
       "archivo": "avoqado-server/src/services/credits/vigenciaDesdePrimeraClase.ts",
-      "linea": 40
+      "linea": 44
     },
     {
       "ruta": "Desde la primera clase: el correo de compra dice «Empieza en tu primera clase · N días»",
       "archivo": "avoqado-server/src/services/email.service.ts",
-      "linea": 5024
+      "linea": 5053
     },
     {
       "ruta": "Desde la primera clase: el interruptor «Contar los días desde la primera clase reservada», debajo de Días de Validez",
@@ -643,12 +648,157 @@
     {
       "ruta": "Desde la primera clase: en Compras, una compra sin estrenar dice «Empieza en su primera clase · N días»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 319
+      "linea": 392
     },
     {
       "ruta": "Desde la primera clase: el texto de la compra sin estrenar",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 183
+      "linea": 214
+    },
+    {
+      "ruta": "Problema: «Ajustar Balance» también en una compra agotada que no ha vencido (hz:b32ef103:D3)",
+      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 268
+    },
+    {
+      "ruta": "Redimir varios (hz:b32ef103:D1): botón «Redimir» con permiso creditPacks:redeem",
+      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 301
+    },
+    {
+      "ruta": "Redimir varios (hz:b32ef103:D1): «Cantidad a redimir», sólo si no es Ilimitado",
+      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 580
+    },
+    {
+      "ruta": "Redimir varios (hz:b32ef103:D1): texto del campo",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 138
+    },
+    {
+      "ruta": "Redimir varios (hz:b32ef103:D1): el SERVIDOR pide creditPacks:redeem",
+      "archivo": "avoqado-server/src/routes/dashboard/creditPack.routes.ts",
+      "linea": 59
+    },
+    {
+      "ruta": "Redimir varios (hz:b32ef103:D1): «Sólo quedan 2 créditos: no alcanzan…» y no descuenta ninguno",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
+      "linea": 642
+    },
+    {
+      "ruta": "«¿Es otro?» (hz:16b4e757:D3): la ventana",
+      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 637
+    },
+    {
+      "ruta": "«¿Es otro?»: su título",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 168
+    },
+    {
+      "ruta": "«¿Es otro?»: quién, cuántos y a qué hora",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 169
+    },
+    {
+      "ruta": "«¿Es otro?»: «Fue en otro de sus paquetes.»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 172
+    },
+    {
+      "ruta": "«¿Es otro?»: «No, ya quedó»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 176
+    },
+    {
+      "ruta": "«¿Es otro?»: «Sí, redimir otro»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 177
+    },
+    {
+      "ruta": "«¿Es otro?»: «Sí, hacer otro ajuste»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 178
+    },
+    {
+      "ruta": "«¿Es otro?»: el SERVIDOR no mueve nada y pregunta",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 155
+    },
+    {
+      "ruta": "«¿Es otro?»: las últimas 12 horas",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 81
+    },
+    {
+      "ruta": "«¿Es otro?»: no cuenta lo que descontó una reserva",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 87
+    },
+    {
+      "ruta": "«No supimos si quedó…» al redimir",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 141
+    },
+    {
+      "ruta": "«No supimos si quedó…» al ajustar",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 150
+    },
+    {
+      "ruta": "«No supimos si quedó…» y era el último crédito: ese servicio ya no trae «Redimir»",
+      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 279
+    },
+    {
+      "ruta": "«No supimos si quedó…»: «Transacciones» dice la fecha y «Realizado por»",
+      "archivo": "src/pages/CreditPacks/CreditPackTransactions.tsx",
+      "linea": 178
+    },
+    {
+      "ruta": "«Cambiar vencimiento» en ⋯ de Compras (activa, agotada o vencida; no reembolsada)",
+      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 402
+    },
+    {
+      "ruta": "«Cambiar vencimiento» en la ficha de la clienta › Créditos",
+      "archivo": "src/pages/Customers/CustomerDetail.tsx",
+      "linea": 655
+    },
+    {
+      "ruta": "«Cambiar vencimiento»: «Vence el», «Razón del cambio» y «Guardar»",
+      "archivo": "src/pages/CreditPacks/CambiarVencimiento.tsx",
+      "linea": 79
+    },
+    {
+      "ruta": "«Cambiar vencimiento»: de hoy a 5 años",
+      "archivo": "src/pages/CreditPacks/CambiarVencimiento.tsx",
+      "linea": 68
+    },
+    {
+      "ruta": "«Cambiar vencimiento»: «Sirve todo ese día.»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 155
+    },
+    {
+      "ruta": "«Cambiar vencimiento»: «Queda 1 reserva después de esa fecha. No se canceló.»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 163
+    },
+    {
+      "ruta": "«Cambiar vencimiento»: deja de contar desde la primera clase",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 157
+    },
+    {
+      "ruta": "«Cambiar vencimiento»: «No supimos si quedó»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 141
+    },
+    {
+      "ruta": "«Cambiar vencimiento»: otra persona la cambió, la ventana se cierra",
+      "archivo": "src/pages/CreditPacks/CambiarVencimiento.tsx",
+      "linea": 59
     }
   ],
   "aparato": {

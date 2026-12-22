@@ -12,6 +12,7 @@
 import { Decimal } from '@prisma/client/runtime/library'
 import { BatchStatus, InterVenueTransferVarianceReason, Prisma } from '@prisma/client'
 
+import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { tramosFIFO } from '@/services/dashboard/interVenueTransfer.domain'
 import {
@@ -37,7 +38,7 @@ const tx = {
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
-  default: { interVenueTransfer: { findFirst: jest.fn(), findUnique: jest.fn() } },
+  default: { interVenueTransfer: { findFirst: jest.fn(), findUnique: jest.fn() }, stockBatch: { findMany: jest.fn() } },
 }))
 jest.mock('@/utils/serializableRetry', () => ({ withSerializableRetry: (fn: (t: unknown) => unknown) => fn(tx) }))
 jest.mock('@/services/access/basePlan.service', () => ({ venueHasFeatureAccess: jest.fn().mockResolvedValue(true) }))
@@ -68,6 +69,7 @@ beforeEach(() => {
   insumo = { id: RM, currentStock: D(0), costPerUnit: D(10), avgCostPerUnit: D(10), unit: 'KILOGRAM', producedInHouse: false }
   ;(prisma.interVenueTransfer.findFirst as jest.Mock).mockResolvedValue({ sourceVenueId: ORIGEN, destinationVenueId: DESTINO })
   ;(prisma.interVenueTransfer.findUnique as jest.Mock).mockResolvedValue({ id: T })
+  ;(prisma.stockBatch.findMany as jest.Mock).mockResolvedValue([])
   tx.$queryRaw.mockImplementation(async (...call: unknown[]) => {
     const sql = sqlDe(call)
     if (sql.includes('FROM "InterVenueTransfer"')) return [{ id: T }]
@@ -76,7 +78,7 @@ beforeEach(() => {
     throw new Error(`consulta inesperada: ${sql}`)
   })
   tx.interVenueTransferReceipt.findUnique.mockResolvedValue(null)
-  tx.interVenueTransferReceipt.create.mockResolvedValue({ id: 'recibo-1' })
+  tx.interVenueTransferReceipt.create.mockResolvedValue({ id: 'recibo-1', receivedAt: new Date() })
   tx.interVenueTransferVarianceResolution.findUnique.mockResolvedValue(null)
   tx.interVenueTransferVarianceResolution.create.mockResolvedValue({ id: 'resolucion-1' })
   tx.stockBatch.create.mockResolvedValue({ id: 'lote-nuevo' })
@@ -259,6 +261,62 @@ describe('E12 · recepción (receiveInterVenueTransfer), apagado = hoy', () => {
     await recibir(3)
 
     expect(insumoGuardado()).toEqual({ currentStock: D(3) })
+  })
+})
+
+// La baja misma es la de la madrugada (`markExpiredBatches`): su recorrido completo está en la prueba de integración de la cabecera.
+describe('E12 · lo que caducó en camino sale de la venta al recibirlo (hz:nube0000:na8087e3)', () => {
+  const buscarVencidos = prisma.stockBatch.findMany as jest.Mock
+  beforeEach(() => tx.interVenueTransfer.findFirst.mockResolvedValue(traslado()))
+
+  it('corre esa baja sólo sobre los lotes de ESTA recepción y con lo vencido antes del día en que se recibió, también al repetirla', async () => {
+    const recibo = { id: 'recibo-1', receivedAt: new Date('2026-12-21T05:30:00Z') } // 20-dic, 23:30 en México
+    tx.interVenueTransferReceipt.create.mockResolvedValue(recibo)
+    await recibir(3)
+    // Días después, la misma petición: encuentra SU constancia, con el día de entonces.
+    const { requestHash } = tx.interVenueTransferReceipt.create.mock.calls[0][0].data
+    tx.interVenueTransferReceipt.findUnique.mockResolvedValue({ ...recibo, requestHash })
+    await recibir(3)
+
+    const suyos = {
+      venueId: DESTINO,
+      transferAllocationsIn: { some: { receiptLines: { some: { receiptId: 'recibo-1' } } } },
+      status: BatchStatus.ACTIVE,
+      expirationDate: { lt: new Date('2026-12-20T06:00:00Z') },
+    }
+    expect(buscarVencidos.mock.calls.map(([{ where }]) => where)).toEqual([suyos, suyos])
+    expect(tx.interVenueTransferReceipt.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 si no se pudo leer la respuesta, la baja corre igual: lo recibido no se queda a la venta esperando otro intento', async () => {
+    const orden: string[] = []
+    ;(prisma.interVenueTransfer.findUnique as jest.Mock).mockImplementationOnce(async () => {
+      await new Promise(resolve => setTimeout(resolve, 5))
+      orden.push('lectura')
+      throw new Error('un corte de un segundo')
+    })
+    buscarVencidos.mockImplementationOnce(async () => {
+      orden.push('baja')
+      return []
+    })
+
+    await expect(recibir(3)).rejects.toThrow('un corte de un segundo')
+
+    // Una después de la otra: a la vez, el error de la lectura no tendría quién lo atrape mientras corre la baja.
+    expect(orden).toEqual(['lectura', 'baja'])
+  })
+
+  it('si la base se cae en la baja y sigue caída, lo recibido vale: contesta igual y queda dicho en el log', async () => {
+    buscarVencidos.mockImplementation(async () => {
+      ;(prisma.interVenueTransfer.findUnique as jest.Mock).mockRejectedValue(new Error('sigue caída'))
+      throw new Error('se cayó la base')
+    })
+
+    await expect(recibir(3)).resolves.toMatchObject({ id: T })
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('lo que llegó caducado'),
+      expect.objectContaining({ transferId: T, error: 'se cayó la base' }),
+    )
   })
 })
 

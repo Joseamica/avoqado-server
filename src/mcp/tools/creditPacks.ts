@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
@@ -7,8 +8,11 @@ import { personSearchWhere } from '../personSearch'
 import { text } from '../respond'
 import { getCreditPacks, getCustomerPurchases, redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
 import { sellPackInPerson } from '@/services/mobile/creditPack.mobile.service'
-import { auditMcpWrite } from '../audit'
-import { CreditPurchaseStatus } from '@prisma/client'
+import { auditMcpWrite, mcpProvenance } from '../audit'
+import { CreditPurchaseStatus, Prisma } from '@prisma/client'
+import AppError from '@/errors/AppError'
+import { cambiarVencimiento } from '@/services/credits/cambiarVencimiento'
+import { aManoHaceRato, ultimoAMano } from '@/services/credits/llaveDelMovimiento'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es } from 'date-fns/locale'
 import { clasesQueNoAceptanPaquetes } from '@/services/credits/paqueteVendible'
@@ -28,6 +32,31 @@ const fechaDelNegocio = (d: Date, tz: string) => formatInTimeZone(d, tz, "d 'de'
 const dias = (n: number) => `${n} ${n === 1 ? 'día' : 'días'}`
 const zonaDe = async (venueId: string) =>
   (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone || 'America/Mexico_City'
+
+/** Un canje ya hecho, como lo cuenta el asistente: igual la primera vez que al repetir la confirmación. El saldo es el de ahora. */
+async function canjeHecho(where: Prisma.CreditTransactionWhereUniqueInput) {
+  const tx = await prisma.creditTransaction.findUnique({
+    where,
+    select: {
+      id: true,
+      quantity: true,
+      customer: { select: { firstName: true, lastName: true } },
+      creditItemBalance: { select: { remainingQuantity: true, unlimited: true, product: { select: { name: true } } } },
+      creditPackPurchase: { select: { creditPack: { select: { name: true } } } },
+    },
+  })
+  if (!tx) return null
+  const { remainingQuantity, unlimited, product } = tx.creditItemBalance
+  return {
+    customer: `${tx.customer.firstName ?? ''} ${tx.customer.lastName ?? ''}`.trim() || '(sin nombre)',
+    product: product?.name ?? '(servicio)',
+    pack: tx.creditPackPurchase.creditPack?.name ?? '(paquete)',
+    quantity: -tx.quantity,
+    remaining: remainingQuantity,
+    ...(unlimited ? { unlimited: true } : {}),
+    transactionId: tx.id,
+  }
+}
 
 export function registerCreditPackTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
@@ -161,7 +190,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'redeem_credit',
-    'Redeem ONE prepaid credit from a customer\'s pack in a venue you can access — e.g. mark that they used a class/session today ("redime una clase a Juan"). Find the customer by name/email/phone; if their pack covers several services pass `product` to pick which credit to use. Because it CONSUMES a prepaid credit (customer value, not trivially reversible), by DEFAULT it only PREVIEWS (remaining → remaining-1); call again with confirm:true to apply. This WRITES — requires creditPacks:redeem.',
+    'Redeem prepaid credits from a customer\'s pack in a venue you can access — ONE by default, or `quantity` of them at once — e.g. mark that they used a class/session today ("redime una clase a Juan", "redímele 3 shakes"). Find the customer by name/email/phone; if their pack covers several services pass `product` to pick which credit to use. Because it CONSUMES a prepaid credit (customer value, not trivially reversible), by DEFAULT it only PREVIEWS (remaining → remaining after); call again with confirm:true to apply. If somebody already redeemed that service for that customer in the last 12 hours, the preview says who and when: ask the operator whether this is ANOTHER one before confirming. This WRITES — requires creditPacks:redeem.',
     {
       venueId: z.string().describe('Venue that owns the customer (must be in your scope)'),
       search: z.string().min(1).describe('Customer name, email or phone (partial, case-insensitive)'),
@@ -169,12 +198,48 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         .string()
         .optional()
         .describe('Which credit to redeem, by product/service name — required if the customer has credits for several'),
+      quantity: z.number().int().min(1).max(99_999).optional().describe('How many credits to redeem from that pack (default 1)'),
       reason: z.string().optional().describe('Optional note for the audit trail (e.g. "asistió a clase 7pm")'),
       confirm: z.boolean().optional().describe('Must be true to actually redeem; without it you get a preview'),
+      resolvedBalanceId: z
+        .string()
+        .optional()
+        .describe("With confirm:true, the preview's `resolvedBalanceId`: credits come out of exactly that pack or nothing happens"),
+      lastSeenTransactionId: z
+        .string()
+        .optional()
+        .describe(
+          "With confirm:true, the preview's `lastSeenTransactionId`: the earlier redemption the preview showed. If there is a newer one, nothing is redeemed and you must ask the operator whether this is ANOTHER one",
+        ),
+      idempotencyKey: z
+        .string()
+        .max(64)
+        .optional()
+        .describe(
+          "With confirm:true, the preview's `idempotencyKey`: repeating the SAME confirmation returns the redemption already made instead of redeeming again. Do not make one up",
+        ),
     },
-    async ({ venueId, search, product, reason, confirm }) => {
+    async ({
+      venueId,
+      search,
+      product,
+      quantity: cantidad = 1,
+      reason,
+      confirm,
+      resolvedBalanceId,
+      lastSeenTransactionId,
+      idempotencyKey: llave,
+    }) => {
       const base = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('creditPacks:redeem', venueId) // permiso de MOSTRADOR, espejo de la ruta del POS (no el de catálogo)
+      // hz:b32ef103:D1: se confirma el paquete que se VIO. Una vista previa de antes de esta regla no lo trae, y sin él se elegiría otra vez.
+      if (confirm && !resolvedBalanceId) {
+        return text({
+          ok: false,
+          needsInput: true,
+          error: 'Esta confirmación es de una vista previa anterior: pide la vista previa otra vez.',
+        })
+      }
 
       const matches = await prisma.customer.findMany({
         where: {
@@ -198,27 +263,67 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       const c = matches[0]
       const name = `${c.firstName ?? ''} ${c.lastName ?? ''}`.trim() || '(sin nombre)'
 
-      // Available = ACTIVE purchase, credits remaining, optionally filtered to the named product.
+      // Available = ACTIVE purchase that hasn't expired, credits remaining, optionally filtered to the named product.
+      // Al confirmar, SÓLO el paquete que se vio: volver a elegir descontaría de otro si el primero cambió mientras tanto. Y tenga lo que tenga:
+      // por qué ya no se puede lo dice el servicio, que antes pregunta si no es el mismo canje (Codex código r8 #4).
+      const elVisto = confirm ? resolvedBalanceId : undefined
+      // «Yoga» también encuentra «Yoga prenatal»: si la clienta tiene o tuvo uno que se llama justo así, es ése (Codex código r11 #1).
+      const justoAsi = { product: { name: { equals: product, mode: 'insensitive' as const } } }
+      const loHaTenido =
+        product &&
+        !elVisto &&
+        (await prisma.creditItemBalance.findFirst({
+          where: { creditPackPurchase: { venueId, customerId: c.id }, ...justoAsi },
+          select: { id: true },
+        }))
+      const delServicio = !product ? {} : loHaTenido ? justoAsi : { product: { name: { contains: product, mode: 'insensitive' as const } } }
       const balances = await prisma.creditItemBalance.findMany({
         where: {
-          remainingQuantity: { gt: 0 },
-          creditPackPurchase: { venueId, customerId: c.id, status: CreditPurchaseStatus.ACTIVE },
-          ...(product ? { product: { name: { contains: product, mode: 'insensitive' as const } } } : {}),
+          ...(elVisto ? { id: elVisto } : { remainingQuantity: { gt: 0 } }),
+          creditPackPurchase: {
+            venueId,
+            customerId: c.id,
+            ...(elVisto ? {} : { status: CreditPurchaseStatus.ACTIVE, OR: [{ expiresAt: null }, { expiresAt: { gte: new Date() } }] }),
+          },
+          ...delServicio,
         },
         select: {
           id: true,
+          productId: true,
           remainingQuantity: true,
           unlimited: true,
           product: { select: { name: true } },
           creditPackPurchase: { select: { expiresAt: true, daysFromFirstClass: true, creditPack: { select: { name: true } } } },
         },
       })
+      // hz:16b4e757:D3: se perdió la respuesta y repite la MISMA confirmación. Va antes de «ya no hay»: ese canje pudo ser el último crédito
+      // (Codex r6 #5). Y después de leer los saldos: si la gemela terminó mientras se buscaba a la clienta, aquí ya se ve (r7 #3).
+      const hecho = confirm && llave ? await canjeHecho({ venueId_idempotencyKey: { venueId, idempotencyKey: llave } }) : null
+      if (hecho) {
+        return text({
+          ok: true,
+          alreadyRedeemed: true,
+          redeemed: hecho,
+          message: 'Este canje ya estaba hecho: no se descontó otra vez.',
+        })
+      }
       if (balances.length === 0) {
+        if (elVisto) return text({ ok: false, error: 'No encontré el paquete que se vio. Pide otra vista previa.' })
+        // El último pudo usarse hace rato, con la respuesta perdida: quién y a qué hora se dice antes de «no tiene» (Codex código r9 #4).
+        const usado = await prisma.creditTransaction.findFirst({
+          where: { venueId, customerId: c.id, creditItemBalance: delServicio, ...aManoHaceRato(-1) },
+          orderBy: { createdAt: 'desc' },
+          select: { creditItemBalance: { select: { id: true, productId: true, unlimited: true, product: { select: { name: true } } } } },
+        })
+        const yaUsado =
+          usado && (await ultimoAMano(prisma, { ...usado.creditItemBalance, creditPackPurchase: { venueId, customerId: c.id } }, -1))
         return text({
           ok: false,
-          error: product
-            ? `${name} no tiene créditos disponibles de "${product}".`
-            : `${name} no tiene créditos activos disponibles para canjear.`,
+          error:
+            (yaUsado ? `${yaUsado.texto} ` : '') +
+            (product
+              ? `${name} no tiene créditos disponibles de "${product}".`
+              : `${name} no tiene créditos activos disponibles para canjear.`),
         })
       }
       // If no product filter and the customer has credits for several DIFFERENT services, ask which.
@@ -233,38 +338,67 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       }
       // Auto-pick the soonest-expiring matching balance (nulls last) — shown in the preview so the
       // operator confirms the exact pack; never silently picks across services (handled above).
-      const target = [...balances].sort((a, b) => {
-        const ea = a.creditPackPurchase.expiresAt?.getTime() ?? Infinity
-        const eb = b.creditPackPurchase.expiresAt?.getTime() ?? Infinity
-        return ea - eb
-      })[0]
+      // hz:b32ef103:D1: entre los que alcanzan para `quantity` (un Ilimitado, sólo de uno en uno). Si ninguno alcanza, el que más tiene,
+      // para decirlo abajo: nunca se juntan créditos de dos paquetes.
+      const alcanzan = balances.filter(b => b.remainingQuantity >= cantidad && !(b.unlimited && cantidad > 1))
+      const venceEn = (b: (typeof balances)[number]) => b.creditPackPurchase.expiresAt?.getTime() ?? Infinity
+      const target =
+        alcanzan.length > 0
+          ? alcanzan.sort((a, b) => venceEn(a) - venceEn(b))[0]
+          : [...balances].sort((a, b) => Number(!!a.unlimited) - Number(!!b.unlimited) || b.remainingQuantity - a.remainingQuantity)[0]
       const productName = target.product?.name ?? '(servicio)'
       const packName = target.creditPackPurchase.creditPack?.name ?? '(paquete)'
 
       // D679: un Ilimitado no tiene «restante»: se registra un uso.
       const ilimitado = target.unlimited === true
+      // hz:b32ef103:D1: lo que el SERVIDOR va a rechazar se dice desde la vista previa, sin enseñar un saldo negativo.
+      if (ilimitado && cantidad > 1) return text({ ok: false, error: 'Un paquete Ilimitado se canjea de uno en uno.' })
+      // Lo que ya se le canjeó hace rato se dice desde aquí: confirmar esta vista previa es decir que es otro (hz:16b4e757:D3).
+      const previo = confirm
+        ? null
+        : await ultimoAMano(
+            prisma,
+            { ...target, product: { name: productName }, creditPackPurchase: { venueId, customerId: c.id } },
+            -cantidad,
+          )
+      if (!confirm && target.remainingQuantity < cantidad) {
+        const quedan = target.remainingQuantity === 1 ? 'le queda 1' : `le quedan ${target.remainingQuantity}`
+        return text({
+          ok: false,
+          error: `${previo ? `${previo.texto} ` : ''}Al paquete "${packName}" de ${name} sólo ${quedan} de "${productName}": no alcanza para canjear ${cantidad}.`,
+        })
+      }
+      const restante = target.remainingQuantity - cantidad
       // hz:79185340:D6 (Codex código r1 H8, revisión final M2): sin estrenar, este canje es el que pone la fecha.
       const { expiresAt, daysFromFirstClass } = target.creditPackPurchase
-      const estrena = daysFromFirstClass != null && !expiresAt ? ` Este uso empieza a contar sus ${dias(daysFromFirstClass)}.` : ''
+      const estrena =
+        daysFromFirstClass != null && !expiresAt
+          ? ` Este ${cantidad === 1 ? 'uso' : 'canje'} empieza a contar sus ${dias(daysFromFirstClass)}.`
+          : ''
       const vence =
         ilimitado && target.creditPackPurchase.expiresAt
           ? fechaDelNegocio(target.creditPackPurchase.expiresAt, await zonaDe(venueId))
           : null
 
+      const aviso = previo ? `${previo.texto} ¿Es otro? Pregúntaselo a la persona antes de confirmar. ` : ''
+
       if (!confirm && ilimitado) {
         return text({
           ok: false,
           requiresConfirmation: true,
+          resolvedBalanceId: target.id,
+          lastSeenTransactionId: previo?.lastTransactionId,
+          idempotencyKey: `mcp-${randomUUID()}`,
           preview: {
             customer: name,
             product: productName,
             pack: packName,
             expiresAt: target.creditPackPurchase.expiresAt?.toISOString() ?? null,
             remaining: target.remainingQuantity,
-            after: target.remainingQuantity - 1,
+            after: restante,
             unlimited: true,
           },
-          message: `Esto REGISTRARÁ 1 uso de "${productName}" (Ilimitado${vence ? `, vence el ${vence}` : ''}) de ${name}.${estrena} Vuelve a llamar con confirm:true para aplicar.`,
+          message: `${aviso}Esto REGISTRARÁ 1 uso de "${productName}" (Ilimitado${vence ? `, vence el ${vence}` : ''}) de ${name}.${estrena} Vuelve a llamar con confirm:true para aplicar.`,
         })
       }
 
@@ -272,15 +406,18 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
+          resolvedBalanceId: target.id,
+          lastSeenTransactionId: previo?.lastTransactionId,
+          idempotencyKey: `mcp-${randomUUID()}`,
           preview: {
             customer: name,
             product: productName,
             pack: packName,
             expiresAt: target.creditPackPurchase.expiresAt?.toISOString() ?? null,
             remaining: target.remainingQuantity,
-            after: target.remainingQuantity - 1,
+            after: restante,
           },
-          message: `Esto CANJEARÁ 1 crédito de "${productName}" (paquete "${packName}") de ${name}: ${target.remainingQuantity} → ${target.remainingQuantity - 1}.${estrena} Vuelve a llamar con confirm:true para aplicar.`,
+          message: `${aviso}Esto CANJEARÁ ${cantidad} ${cantidad === 1 ? 'crédito' : 'créditos'} de "${productName}" (paquete "${packName}") de ${name}: ${target.remainingQuantity} → ${restante}.${estrena} Vuelve a llamar con confirm:true para aplicar.`,
         })
       }
 
@@ -291,26 +428,25 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       if (!sv) return text({ ok: false, error: 'No pude resolver tu asignación a este local para registrar el canje.' })
 
       try {
-        const tx = await redeemItemManually(venueId, target.id, sv.id, reason) // service re-validates active/expiry/remaining
+        // service re-validates active/expiry/remaining
+        const tx = await redeemItemManually(venueId, target.id, sv.id, reason, llave, cantidad, lastSeenTransactionId ?? null)
         await auditMcpWrite(scope, {
           action: 'CREDIT_REDEEMED',
           entity: 'CreditItemBalance',
           entityId: target.id,
           venueId,
-          data: { customer: name, product: productName, pack: packName, reason: reason ?? null },
+          data: { customer: name, product: productName, pack: packName, quantity: cantidad, reason: reason ?? null },
         })
-        return text({
-          ok: true,
-          redeemed: {
-            customer: name,
-            product: productName,
-            pack: packName,
-            remaining: target.remainingQuantity - 1,
-            ...(ilimitado ? { unlimited: true } : {}),
-            transactionId: (tx as { id?: string })?.id ?? null,
-          },
-        })
+        return text({ ok: true, redeemed: await canjeHecho({ id: tx.id }) })
       } catch (err) {
+        // Alguien se lo canjeó después de la vista previa: nadie ha dicho que éste sea otro.
+        if (err instanceof AppError && err.code === 'CREDIT_LOOKS_REPEATED') {
+          return text({
+            ok: false,
+            needsInput: true,
+            question: `${err.message} ¿Es otro? Pregúntaselo a la persona. Sólo si dice que sí, pide otra vista previa y confírmala.`,
+          })
+        }
         return text({ ok: false, error: (err as Error).message })
       }
     },
@@ -444,6 +580,159 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         return text({
           ok: true,
           sold: { customer: customerName, pack: pack.name, amountPaid: price, purchaseId: (purchase as { id?: string })?.id ?? null },
+        })
+      } catch (err) {
+        return text({ ok: false, error: (err as Error).message })
+      }
+    },
+  )
+
+  server.tool(
+    'change_credit_pack_expiration',
+    'Change the day a pack a customer ALREADY bought expires, in a venue you can access — extend it, bring it forward, or revive an expired one ("el paquete de Ana vence el 9 de marzo, lo compró antes"). The pack works through the END of that day (venue-local). It does NOT change the purchase date, the credits left, or reservations already made: the answer says how many are left after the new date. A pack that counts its days from the first class stops doing so and keeps the fixed date. Find the customer by name/email/phone; if they have several packs, pick one with `purchaseId`. By DEFAULT it only PREVIEWS; call again with confirm:true to apply. This WRITES — requires creditPacks:update.',
+    {
+      venueId: z.string().describe('Venue that owns the customer (must be in your scope)'),
+      search: z.string().min(1).describe('Customer name, email or phone (partial, case-insensitive)'),
+      expiresOn: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .describe('Last day the pack can be used, YYYY-MM-DD, venue-local: from today up to 5 years ahead'),
+      reason: z.string().trim().min(1).max(500).describe('Why it changes; it stays in the audit trail'),
+      purchaseId: z.string().optional().describe('Which purchase, when the customer has several'),
+      page: z.number().int().min(1).optional().describe('Page of the customer purchases (20 each, newest first) when they have more'),
+      confirm: z.boolean().optional().describe('Must be true to actually change it; without it you get a preview'),
+      expectedUpdatedAt: z
+        .string()
+        .datetime()
+        .optional()
+        .describe("With confirm:true, the preview's `expectedUpdatedAt`: if the pack changed since, nothing is written"),
+    },
+    async ({ venueId, search, expiresOn, reason, purchaseId, page, confirm, expectedUpdatedAt }) => {
+      const base = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
+      guard.requirePermission('creditPacks:update', venueId) // el de la ruta del panel
+      if (confirm && !(purchaseId && expectedUpdatedAt)) {
+        return text({ ok: false, needsInput: true, error: 'Falta lo que enseñó la vista previa: pídela otra vez.' })
+      }
+
+      const clientes = await prisma.customer.findMany({
+        where: { active: true, ...base, ...personSearchWhere(search, { contact: true }) },
+        select: { id: true, firstName: true, lastName: true },
+        orderBy: { totalSpent: 'desc' },
+        take: 5,
+      })
+      const nombreDe = (c: (typeof clientes)[number]) => `${c.firstName ?? ''} ${c.lastName ?? ''}`.trim() || '(sin nombre)'
+      if (clientes.length === 0) return text({ ok: false, error: `No encontré ningún cliente que coincida con "${search}" en este local.` })
+      if (clientes.length > 1) {
+        return text({
+          ok: false,
+          ambiguous: true,
+          error: `"${search}" coincide con varios clientes — sé más específico.`,
+          matches: clientes.map(nombreDe),
+        })
+      }
+
+      const where = {
+        venueId,
+        customerId: clientes[0].id,
+        status: { not: CreditPurchaseStatus.REFUNDED },
+        ...(purchaseId ? { id: purchaseId } : {}),
+      }
+      const POR_PAGINA = 20
+      const pagina = purchaseId ? 1 : (page ?? 1)
+      // Una sola foto: si entra otra compra entre contar y leer, no se elige una sin preguntar (Codex código r2 #1).
+      const [total, compras] = await prisma.$transaction(
+        [
+          prisma.creditPackPurchase.count({ where }),
+          prisma.creditPackPurchase.findMany({
+            where,
+            select: {
+              id: true,
+              purchasedAt: true,
+              expiresAt: true,
+              daysFromFirstClass: true,
+              updatedAt: true,
+              creditPack: { select: { name: true } },
+            },
+            orderBy: [{ purchasedAt: 'desc' }, { id: 'desc' }],
+            skip: (pagina - 1) * POR_PAGINA,
+            take: POR_PAGINA,
+          }),
+        ],
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      )
+      const cliente = nombreDe(clientes[0])
+      if (total === 0) return text({ ok: false, error: `${cliente} no tiene un paquete al que cambiarle el vencimiento.` })
+      if (compras.length === 0)
+        return text({
+          ok: false,
+          error: `No hay página ${pagina}: ${cliente} sólo tiene ${total === 1 ? '1 paquete' : `${total} paquetes`}.`,
+        })
+      const tz = await zonaDe(venueId)
+      const vence = (c: (typeof compras)[number]) =>
+        c.expiresAt
+          ? `vence el ${fechaDelNegocio(c.expiresAt, tz)}`
+          : c.daysFromFirstClass
+            ? `empieza en su primera clase · ${dias(c.daysFromFirstClass)}`
+            : 'sin vencimiento'
+      if (total > 1) {
+        const pages = Math.ceil(total / POR_PAGINA)
+        return text({
+          ok: false,
+          ambiguous: true,
+          error:
+            `${cliente} tiene ${total} paquetes: pregunta cuál y manda su "purchaseId".` +
+            (pages > 1 ? ` Ésta es la página ${pagina} de ${pages}: pide las demás con "page".` : ''),
+          total,
+          page: pagina,
+          pages,
+          purchases: compras.map(c => ({
+            purchaseId: c.id,
+            pack: c.creditPack.name,
+            purchasedOn: fechaDelNegocio(c.purchasedAt, tz),
+            expiration: vence(c),
+          })),
+        })
+      }
+      const compra = compras[0]
+
+      if (!confirm) {
+        return text({
+          ok: false,
+          requiresConfirmation: true,
+          purchaseId: compra.id,
+          expectedUpdatedAt: compra.updatedAt.toISOString(),
+          preview: {
+            customer: cliente,
+            pack: compra.creditPack.name,
+            purchasedOn: fechaDelNegocio(compra.purchasedAt, tz),
+            now: vence(compra),
+            expiresOn,
+            reason,
+          },
+          message:
+            `Esto CAMBIARÁ el vencimiento de "${compra.creditPack.name}" de ${cliente}, comprado el ${fechaDelNegocio(compra.purchasedAt, tz)}: hoy ${vence(compra)}; servirá hasta el final del ${expiresOn}.` +
+            `${compra.daysFromFirstClass ? ' Deja de contar desde su primera clase.' : ''} Vuelve a llamar con confirm:true para aplicar.`,
+        })
+      }
+
+      try {
+        // Su propia bitácora va en la misma transacción, con la procedencia MCP: aquí no se deja otra.
+        const r = await cambiarVencimiento(
+          venueId,
+          compra.id,
+          { expiresOn, reason, lastSeenUpdatedAt: new Date(expectedUpdatedAt!) },
+          scope.staffId,
+          await mcpProvenance(scope),
+        )
+        return text({
+          ok: true,
+          changed: { customer: cliente, pack: compra.creditPack.name, purchaseId: r.id, expiresAt: r.expiresAt.toISOString() },
+          reservationsAfter: r.reservationsAfter,
+          ...(r.reservationsAfter > 0
+            ? {
+                message: `Le ${r.reservationsAfter === 1 ? 'queda 1 reserva' : `quedan ${r.reservationsAfter} reservas`} después de esa fecha; no se cancelaron.`,
+              }
+            : {}),
         })
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })

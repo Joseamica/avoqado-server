@@ -31,6 +31,8 @@ keywords:
   - recibir en cajas
   - contar en kilos lo que llegó en cajas
   - llegó una caja incompleta
+  - recibí el traslado y no subió la existencia
+  - llegó caducado
 ---
 
 ## Antes de empezar
@@ -73,4 +75,5 @@ Arriba, elige la sucursal que recibe. Los traslados son para los negocios que ti
 - Si todo está en 0, sale «Escribe al menos una cantidad mayor que 0.» y no se registra nada.
 - Si dentro de la ventana sale «Este traslado cambió mientras capturabas. Si tú ya habías tocado «Confirmar», tócalo otra vez: no se suma dos veces.», tócalo otra vez sólo si fuiste tú; si no, cierra la ventana y revisa *Recibido*.
 - Si sale «La recepción supera la cantidad pendiente del traslado», ya se recibió o se cerró una parte: recarga y captura sólo lo que falta.
+- Si recibiste un insumo y su existencia no subió, su historial dice por qué, en *Inventario* › *Historial*. «Lote … caducado», justo después de la entrada del traslado, quiere decir que ese lote caducó ayer o antes, mientras venía en camino: al recibirlo sale solo de la existencia. Lo que caduca hoy sí queda a la venta el resto del día.
 - Si ya recibiste de más, no captures nada más: pide que lo revise una persona del equipo de Avoqado.
