@@ -12,7 +12,8 @@ export const TOPE_DE_FILAS_AL_SEPARAR = 2001
 /**
  * La invariante de separar (plan, «Global Constraints»): las dos cuentas juntas son la de antes al centavo (total, descuento y cargos),
  * cada renglón cobra lo mismo que antes, el IVA aparte de cada una es el de sus renglones menos lo que sus descuentos restaron, y cada
- * cargo partido es la suma de sus renglones vivos. Si no, la transacción se deshace: nunca se deja dinero partido mal.
+ * cargo partido es la suma de lo que se acaba de guardar para sus renglones vivos (después, un % también cobra lo agregado y lo que cambie
+ * de precio). Si no, la transacción se deshace: nunca se deja dinero partido mal.
  */
 export async function exigirQueLaSeparacionCuadre(
   tx: Prisma.TransactionClient,

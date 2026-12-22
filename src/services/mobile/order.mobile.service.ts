@@ -5770,8 +5770,8 @@ export async function splitOrderItemsInTransaction(
       data: { ...copia, orderId: created.id, reparto: comoJson(sale.reparto) } as Prisma.OrderDiscountUncheckedCreateInput,
     })
   }
-  // Un cargo ya partido cobra sólo sus renglones vivos (`guardarCargoPorRenglonesEnTx`); los centavos de un renglón en cortesía se
-  // parten con él (fix round 1: si le quitan la cortesía, vuelven).
+  // Un cargo ya partido cobra lo guardado de los renglones vivos y, si es un %, lo suyo de lo agregado y de lo que cambió de precio
+  // (`centavosDelCargoPartido`); los centavos de un renglón en cortesía se parten con él (si le quitan la cortesía, vuelven).
   const vivosDelCargo = new Set(Object.keys(base))
   for (const sc of cargos) {
     const { queda, sale } = partirCargo({ ...sc, aplicacionId: sc.aplicacionId ?? sc.id }, base, movingSet, vivosDelCargo)
