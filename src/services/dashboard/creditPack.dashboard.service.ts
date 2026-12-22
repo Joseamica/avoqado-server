@@ -565,13 +565,14 @@ async function conOrigenYDevolucion<
 
 /**
  * hz:cf6cbc51:D5: lo que se movió de un saldo para varias clases dice en `usedFor` cuál pagó y cuándo es. La hora es la de la clase: si el
- * estudio la mueve, una reserva cancelada conserva la de antes. Una cita, o una clase que ya no existe, sale con los servicios y la hora de la
- * reserva. Sin reserva (la compra, un canje a mano) queda el nombre junto del saldo; el de una sola clase sale como siempre.
+ * estudio la mueve, una reserva cancelada conserva la de antes. Una cita, o una clase que ya no existe, sale con la hora de la reserva y, de
+ * sus servicios, sólo los que ESE saldo cubre: los demás no los pagó él. Si no cubre ninguno (le cambiaron el servicio) o no hay reserva
+ * (la compra, un canje a mano), queda el nombre junto del saldo; el de una sola clase sale como siempre.
  */
 async function conLaClaseQuePago<
   M extends {
     reservationId: string | null
-    creditItemBalance: { product: { name: string }; alsoCovers: { productId: string; product: { name: string } }[] }
+    creditItemBalance: { productId: string; product: { name: string }; alsoCovers: { productId: string; product: { name: string } }[] }
   },
 >(venueId: string, movimientos: M[]) {
   const reservaQuePago = (m: M) => (otrasClases(m.creditItemBalance).length > 0 ? m.reservationId : null)
@@ -589,24 +590,18 @@ async function conLaClaseQuePago<
         take: ids.length,
       })
     : []
-  // También los archivados: el movimiento cuenta lo que pasó.
-  const productIds = [...new Set(reservas.flatMap(r => (r.classSession ? [] : productIdsDeLaReserva(r))))]
-  const servicios = productIds.length
-    ? await prisma.product.findMany({
-        where: { id: { in: productIds }, venueId },
-        select: { id: true, name: true },
-        take: productIds.length,
-      })
-    : []
-  const nombre = new Map(servicios.map(p => [p.id, p.name]))
-  const usos = new Map(
-    reservas.map(r => {
-      const nombres = r.classSession ? [r.classSession.product.name] : productIdsDeLaReserva(r).flatMap(id => nombre.get(id) ?? [])
-      return [r.id, { name: listaDeNombres(nombres), startsAt: (r.classSession ?? r).startsAt.toISOString() }]
-    }),
-  )
+  const loQuePago = (m: M) => {
+    const reserva = reservas.find(r => r.id === reservaQuePago(m))
+    if (!reserva) return undefined
+    const { productId, product, alsoCovers } = m.creditItemBalance
+    const deLaCita = productIdsDeLaReserva(reserva)
+    const nombres = reserva.classSession
+      ? [reserva.classSession.product.name]
+      : [{ productId, product }, ...alsoCovers].filter(c => deLaCita.includes(c.productId)).map(c => c.product.name)
+    return { name: listaDeNombres(nombres), startsAt: (reserva.classSession ?? reserva).startsAt.toISOString() }
+  }
   return movimientos.map(m => {
-    const usedFor = usos.get(reservaQuePago(m) ?? '')
+    const usedFor = loQuePago(m)
     return { ...m, creditItemBalance: conNombreJunto(m.creditItemBalance), ...(usedFor?.name && { usedFor }) }
   })
 }

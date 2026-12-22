@@ -74,6 +74,25 @@ describe('D5 · Movimientos dice qué clase pagó (integración, base real)', ()
     expect(await movimientos()).toMatchObject([{ usedFor }, { usedFor }])
   })
 
+  it('cita de masaje y facial con un saldo que no cubre el facial: sólo «Masaje»', async () => {
+    const { masaje, facial } = estudio.servicios
+    const { balanceId } = await estudio.saldo({ cubre: [estudio.clases.hatha, masaje], cantidad: 8 })
+    await pagada([balanceId], [masaje, facial])
+
+    expect(await movimientos()).toMatchObject([{ usedFor: { name: 'Masaje', startsAt: HORA.toISOString() } }])
+  })
+
+  it('le cambiaron el servicio a la cita por uno que ese saldo no cubre: no dice ninguno, como un canje a mano', async () => {
+    const { masaje, facial } = estudio.servicios
+    const { balanceId } = await estudio.saldo({ cubre: [estudio.clases.hatha, masaje], cantidad: 8 })
+    const id = await pagada([balanceId], [masaje])
+    await prisma.reservation.update({ where: { id }, data: { productId: facial, productIds: [facial] } })
+
+    const [canje] = await movimientos()
+    expect(canje).not.toHaveProperty('usedFor')
+    expect(canje.creditItemBalance.product.name).toBe('Hatha o Masaje')
+  })
+
   it('la clase ya no existe: su nombre, a la hora de la reserva', async () => {
     const { hatha, yin } = estudio.clases
     const { balanceId } = await estudio.saldo({ cubre: [hatha, yin], cantidad: 8 })
@@ -102,7 +121,7 @@ describe('D5 · Movimientos dice qué clase pagó (integración, base real)', ()
 
     const todos = await movimientos()
     const de = (balanceId: string) => todos.find(m => m.creditItemBalanceId === balanceId)
-    expect(de(varias.balanceId)).toHaveProperty('usedFor.name', 'Facial y Masaje')
+    expect(de(varias.balanceId)).toHaveProperty('usedFor.name', 'Masaje') // el facial lo pagó el otro
     // La consulta de antes de esta función, tal cual.
     const comoHoy = await prisma.creditTransaction.findFirst({
       where: { creditItemBalanceId: una.balanceId },

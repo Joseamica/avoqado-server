@@ -1007,9 +1007,11 @@ describe('Credit Pack Dashboard Service', () => {
     })
 
     // hz:cf6cbc51:D5: qué clase o cita pagó un saldo para varias clases. Lo que dice, con la base real, en `paqueteEnTotal.movimientos`.
-    it('una página de 20 hace dos consultas más: las reservas que pagaron y los servicios de sus citas', async () => {
+    it('una página de 20 hace una sola consulta más: las reservas que pagaron', async () => {
+      // Cubre el masaje y no el facial: de la cita sólo nombra el masaje.
       const creditItemBalance = {
-        product: { id: 'hatha', name: 'Hatha' },
+        productId: 'masaje',
+        product: { id: 'masaje', name: 'Masaje' },
         alsoCovers: [{ productId: 'yin', product: { name: 'Yin' } }],
       }
       const ids = Array.from({ length: 20 }, (_, i) => `reserva-${i}`)
@@ -1021,22 +1023,15 @@ describe('Credit Pack Dashboard Service', () => {
       )
       prismaMock.creditTransaction.count.mockResolvedValue(20)
       prismaMock.reservation.findMany.mockResolvedValueOnce(ids.map((id, i) => ({ id, ...(i % 2 ? enClase : enCita) })))
-      prismaMock.product.findMany.mockResolvedValueOnce([
-        { id: 'masaje', name: 'Masaje' },
-        { id: 'facial', name: 'Facial' },
-      ])
 
       const { transactions } = await getTransactionHistory('venue-123', {})
 
-      expect(transactions.map(t => t.usedFor?.name)).toEqual(ids.map((_, i) => (i % 2 ? 'Yin' : 'Facial y Masaje')))
+      expect(transactions.map(t => t.usedFor?.name)).toEqual(ids.map((_, i) => (i % 2 ? 'Yin' : 'Masaje')))
       expect(prismaMock.reservation.findMany).toHaveBeenCalledTimes(1)
       expect(prismaMock.reservation.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { id: { in: ids }, venueId: 'venue-123' }, take: 20 }),
       )
-      expect(prismaMock.product.findMany).toHaveBeenCalledTimes(1)
-      expect(prismaMock.product.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: { in: ['masaje', 'facial'] }, venueId: 'venue-123' }, take: 2 }),
-      )
+      expect(prismaMock.product.findMany).not.toHaveBeenCalled() // los nombres ya vienen en el saldo
     })
 
     it('si ninguna fila lo necesita no consulta nada más, y el saldo de una sola clase sale igual que hoy', async () => {
