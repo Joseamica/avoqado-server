@@ -247,6 +247,7 @@ router.use(touchTerminalHeartbeatMiddleware)
  *                   pin:
  *                     type: string
  *                     nullable: true
+ *                     description: Siempre null. El PIN del personal no sale de esta ruta (hz:b18b3ed3:D2)
  */
 
 /**
