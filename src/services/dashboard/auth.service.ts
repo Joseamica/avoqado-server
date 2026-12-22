@@ -9,7 +9,7 @@ import { SELECT_FILA_DE_ROL, efectivosDeFilaParaLaSesionDelPanel } from '../../l
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
 import logger from '@/config/logger'
 import { esDuenoDeLaOrganizacion, getPrimaryOrganizationId } from '../staffOrganization.service'
-import { OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
+import { OPERATIONAL_VENUE_STATUSES, ROLES_THAT_OPEN_A_SUSPENDED_VENUE, SUSPENDED_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { logAction } from './activity-log.service'
 import { getRoleDisplayNames, DEFAULT_ROLE_DISPLAY_NAMES } from './venueRoleConfig.dashboard.service'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
@@ -212,7 +212,7 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
   const isSuperadmin = staffBasic?.venues.some(sv => sv.role === StaffRole.SUPERADMIN) ?? false
 
   // Second query: get full staff with venues
-  // SUPERADMIN can see ALL venues (including suspended), others only see operational venues
+  // SUPERADMIN can see ALL venues; OWNER/ADMIN also their suspended ones (hz:627e2d60:D8); others only operational venues
   const staff = await prisma.staff.findUnique({
     where: { email: email.toLowerCase() },
     include: {
@@ -224,8 +224,14 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
       venues: {
         where: {
           active: true,
-          // SUPERADMIN sees ALL venues, others only see operational venues
-          ...(isSuperadmin ? {} : { venue: { status: { in: OPERATIONAL_VENUE_STATUSES } } }),
+          ...(isSuperadmin
+            ? {}
+            : {
+                OR: [
+                  { venue: { status: { in: OPERATIONAL_VENUE_STATUSES } } },
+                  { role: { in: ROLES_THAT_OPEN_A_SUSPENDED_VENUE }, venue: { status: { in: SUSPENDED_VENUE_STATUSES } } },
+                ],
+              }),
         },
         include: {
           venue: {
@@ -260,6 +266,11 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
   if (!staff || !staff.password) {
     throw new AuthenticationError('Correo electrónico o contraseña incorrectos.')
   }
+  // Una que opera va primero: con varias sucursales nunca se entra a la suspendida por default.
+  if (!isSuperadmin)
+    staff.venues.sort(
+      (a, b) => Number(SUSPENDED_VENUE_STATUSES.includes(a.venue.status)) - Number(SUSPENDED_VENUE_STATUSES.includes(b.venue.status)),
+    )
 
   if (!staff.active) {
     throw new AuthenticationError('Tu cuenta está desactivada')
@@ -618,7 +629,7 @@ export async function switchVenueForStaff(
   const isSuperAdmin = staff.venues.some(sv => sv.role === StaffRole.SUPERADMIN)
   const isOwner = staff.venues.some(sv => sv.role === StaffRole.OWNER)
 
-  // First check if venue exists and is operational
+  // First check if venue exists
   const targetVenue = await prisma.venue.findUnique({
     where: { id: targetVenueId },
     select: {
@@ -630,18 +641,6 @@ export async function switchVenueForStaff(
 
   if (!targetVenue) {
     throw new ForbiddenError('La sucursal solicitada no existe.')
-  }
-
-  // Security Enhancement: Verify venue is operational before allowing switch
-  // This prevents users from switching to SUSPENDED, ADMIN_SUSPENDED, or CLOSED venues
-  // EXCEPTION: SUPERADMIN can switch to ANY venue (including suspended)
-  if (!isSuperAdmin && !OPERATIONAL_VENUE_STATUSES.includes(targetVenue.status)) {
-    logger.warn('switchVenue rejected: venue not operational', {
-      staffId,
-      targetVenueId,
-      venueStatus: targetVenue.status,
-    })
-    throw new ForbiddenError('La sucursal no está operacional. Contacta a soporte para más información.')
   }
 
   // Si es SUPERADMIN, permitir acceso a cualquier venue
@@ -669,6 +668,19 @@ export async function switchVenueForStaff(
     }
 
     roleInNewVenue = staffVenueAccess.role
+  }
+
+  // Security Enhancement: a non-operational venue only opens for SUPERADMIN and, if suspended (never CLOSED), for its OWNER/ADMIN: they
+  // have to be able to see until when the plan is paid and to reactivate it (hz:627e2d60:D8).
+  const abreLaSuspendida =
+    ROLES_THAT_OPEN_A_SUSPENDED_VENUE.includes(roleInNewVenue) && SUSPENDED_VENUE_STATUSES.includes(targetVenue.status)
+  if (!isSuperAdmin && !OPERATIONAL_VENUE_STATUSES.includes(targetVenue.status) && !abreLaSuspendida) {
+    logger.warn('switchVenue rejected: venue not operational', {
+      staffId,
+      targetVenueId,
+      venueStatus: targetVenue.status,
+    })
+    throw new ForbiddenError('La sucursal no está operacional. Contacta a soporte para más información.')
   }
 
   // 2. Generar un nuevo set de tokens (derive orgId from target venue)

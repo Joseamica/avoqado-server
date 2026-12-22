@@ -1689,6 +1689,11 @@ const OWN_BUDGET: Record<string, { options: string; reason: string }> = {
     reason:
       'S3 (hz:ca384958:D3): the combo-release sweep cancels ONE candidate per transaction with its own 5 s cap (plus SET LOCAL statement_timeout 5s); it never waits on the money locks (SKIP LOCKED / pg_try) and a candidate that runs out of time rolls back, warns and the cursor moves on, so it yields instead of holding the Order lock for the 15 s budget',
   },
+  'src/services/billing/cobroDeSucursalSuspendida.ts#conciliarCobroDeLaSucursal': {
+    options: '{ maxWait: 15_000, timeout: 120_000 }',
+    reason:
+      'hz:627e2d60:D8: takes NO Order lock; it is matched by name (`stripe.subscriptions.cancel` vs the `cancel` handler of online orders). Its only lock is its own advisory one per venue, held while Stripe answers (15 s per call)',
+  },
   'src/services/tpv/payment.tpv.service.ts#recordOrderPayment': {
     options: 'OPCIONES_DE_TRANSACCION_DEL_INTENTO',
     reason:
