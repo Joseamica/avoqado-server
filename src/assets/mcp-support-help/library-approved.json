@@ -148,7 +148,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "c6fcc9161f381caafcb30e56ec57e1c1e62f111c70c53acf78c704d864592efd",
+      "sha256": "4941e467100ed2565fda31e69868c94779dae503de0da9c9383c6c829956d2fd",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1627,7 +1627,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "d96e9622bdb7eaeddd0c480585d722626933d1e238e207d662e7d062ee945170",
+      "sha256": "fa4d8123d2ce2bf4f7f4365ee59458d6439cc338f618af320b59d19ef8e6fed1",
       "requiredPermissions": [
         "discounts:apply"
       ],
@@ -1857,7 +1857,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "3638d8297fb0dd321049b891c43963affbdd7cfccdf8fbd8d9e735dade34177e",
+      "sha256": "e22534337e3d23c0a704be604279e592884d48798a036e75d9bb975706b667a3",
       "requiredPermissions": [
         "discounts:apply"
       ]

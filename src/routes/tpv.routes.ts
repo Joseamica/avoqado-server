@@ -235,6 +235,10 @@ router.use(touchTerminalHeartbeatMiddleware)
  *           items:
  *             type: object
  *             properties:
+ *               pin:
+ *                 type: string
+ *                 nullable: true
+ *                 description: Siempre null. El PIN del personal no sale de esta ruta (hz:b18b3ed3:D2)
  *               staff:
  *                 type: object
  *                 properties:
@@ -244,9 +248,6 @@ router.use(touchTerminalHeartbeatMiddleware)
  *                     type: string
  *                   lastName:
  *                     type: string
- *                   pin:
- *                     type: string
- *                     nullable: true
  */
 
 /**
