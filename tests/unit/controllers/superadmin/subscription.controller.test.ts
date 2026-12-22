@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express'
-import { activate, adjustEndDate, deactivate, grantTrial } from '@/controllers/superadmin/subscription.controller'
+import { activate, adjustEndDate, deactivate, grantTrial, venue } from '@/controllers/superadmin/subscription.controller'
 import * as subscriptionService from '@/services/superadmin/subscription.service'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 
@@ -10,6 +10,7 @@ jest.mock('@/services/superadmin/subscription.service', () => ({
   adjustVenuePlanEndDate: jest.fn(),
   getSubscriptionOverview: jest.fn(),
   getSubscriptionsForSuperadmin: jest.fn(),
+  getVenueSubscription: jest.fn(),
 }))
 
 function request(body: Record<string, unknown> = {}): Request {
@@ -78,6 +79,30 @@ describe('superadmin subscription mutation controller', () => {
     await activate(request(), res, next)
 
     expect(next).toHaveBeenCalledWith(error)
+    expect(res.json).not.toHaveBeenCalled()
+  })
+})
+
+// «Corregir fin» del SUPERADMIN vuelve a leer SU negocio por id exacto: buscarlo por nombre lo deja fuera si hay más de 200 parecidos.
+describe('superadmin: un negocio de «Suscripciones» por su id (Codex código r4 H5)', () => {
+  const next = jest.fn() as unknown as NextFunction
+  const leer = subscriptionService.getVenueSubscription as jest.Mock
+
+  beforeEach(() => jest.clearAllMocks())
+
+  it('contesta su fila, la misma que la lista', async () => {
+    leer.mockResolvedValue({ venueId: 'venue-1', state: 'trial' })
+    const res = response()
+    await venue(request(), res, next)
+    expect(leer).toHaveBeenCalledWith('venue-1')
+    expect(res.json).toHaveBeenCalledWith({ success: true, data: { venueId: 'venue-1', state: 'trial' } })
+  })
+
+  it('una sucursal que no existe es 404, no una fila vacía', async () => {
+    leer.mockResolvedValue(null)
+    const res = response()
+    await venue(request(), res, next)
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404 }))
     expect(res.json).not.toHaveBeenCalled()
   })
 })

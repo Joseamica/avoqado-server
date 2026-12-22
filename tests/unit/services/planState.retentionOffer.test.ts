@@ -3,10 +3,10 @@
  *
  * Strategy: the global setup (tests/__helpers__/setup.ts) mocks prismaClient + logger.
  * We additionally mock the stripe.service module so we can drive the Stripe-side helpers
- * (retrievePlanSubscription / applySubscriptionCoupon / pauseSubscriptionCollection) and the
+ * (retrievePlanSubscription / applySubscriptionCoupon) and the
  * access/basePlan.service (getVenueBaseTier), then assert the service:
  *   - applies RETENTION_30_3M on the 'discount' offer when eligible (tenure ≥30d, no discount),
- *   - pauses collection on the 'pause' offer,
+ *   - never pauses collection: the pause gave the full plan for free (founder, 21-dic),
  *   - blocks (BadRequestError) when the subscription already carries a discount (non-stackable),
  *   - blocks (BadRequestError) when subscription tenure < 30 days (anti-farm),
  *   - blocks (BadRequestError) when the venue has no active base plan,
@@ -26,13 +26,11 @@ jest.mock('@/services/access/basePlan.service', () => {
 const mockReintentarLaDeudaSola = jest.fn()
 const mockAsegurarElCorte = jest.fn()
 const mockApplySubscriptionCoupon = jest.fn()
-const mockPauseSubscriptionCollection = jest.fn()
 const mockRetrievePlanSubscription = jest.fn()
 const mockSetSubscriptionCancelAtPeriodEnd = jest.fn()
 jest.mock('@/services/stripe.service', () => ({
   __esModule: true,
   applySubscriptionCoupon: (...a: any[]) => mockApplySubscriptionCoupon(...a),
-  pauseSubscriptionCollection: (...a: any[]) => mockPauseSubscriptionCollection(...a),
   retrievePlanSubscription: (...a: any[]) => mockRetrievePlanSubscription(...a),
   setSubscriptionCancelAtPeriodEnd: (...a: any[]) => mockSetSubscriptionCancelAtPeriodEnd(...a),
   reintentarLaDeudaSola: (...a: any[]) => mockReintentarLaDeudaSola(...a),
@@ -50,10 +48,11 @@ jest.mock('@/services/access/planNotification.service', () => ({
 import { prismaMock } from '../../__helpers__/setup'
 import { applyRetentionOffer, cancelPlan, reactivatePlan, RETENTION_DISCOUNT_COUPON } from '@/services/dashboard/planState.service'
 import { BadRequestError } from '@/errors/AppError'
+import { validateRequest } from '@/middlewares/validation'
+import { applyRetentionOfferSchema } from '@/schemas/dashboard/venue.schema'
 import emailService from '@/services/email.service'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 
-let pausaPrevia: { createdAt: Date } | null = null
 const VENUE_ID = 'venue_1'
 const SUB_ID = 'sub_123'
 
@@ -83,8 +82,6 @@ function subSummary(overrides: Record<string, unknown> = {}) {
     currentPeriodEnd: new Date('2026-07-01T00:00:00Z'),
     createdAt: TENURED_CREATED_AT,
     hasActiveDiscount: false,
-    /** 🔴 Codex N3: hasta ahora el servidor NO leía si ya había una pausa, y por eso se podía extender sin fin. */
-    pausedUntil: null as Date | null,
     interval: 'month',
     grossAmountCents: 115884,
     ...overrides,
@@ -96,78 +93,43 @@ beforeEach(() => {
   // Active base plan by default.
   mockGetVenueBaseTier.mockResolvedValue('PRO')
   mockApplySubscriptionCoupon.mockResolvedValue({ id: SUB_ID })
-  mockPauseSubscriptionCollection.mockResolvedValue({ id: SUB_ID })
   // Eligible by default: tenured (60d) + no active discount.
   mockRetrievePlanSubscription.mockResolvedValue(subSummary())
   // getPlanState (called at the end) reads the VenueFeature + venue + Stripe sub.
   prismaMock.venue.findUnique.mockResolvedValue({ id: VENUE_ID, stripeCustomerId: 'cus_1' })
   prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature])
-  // 🔴 Codex N3: el tope de frecuencia se lee de la bitácora (sin pausas previas por defecto).
-  // El mock HONRA el `where.createdAt.gte`: si no, una pausa vieja se devolvería como si estuviera dentro de la
-  // ventana y la prueba pasaría por el motivo equivocado.
-  pausaPrevia = null
-  prismaMock.activityLog.findFirst.mockImplementation(async (args: any) => {
-    if (!pausaPrevia) return null
-    const desde: Date | undefined = args?.where?.createdAt?.gte
-    return !desde || pausaPrevia.createdAt >= desde ? pausaPrevia : null
-  })
 })
 
 describe('applyRetentionOffer', () => {
   it('discount offer: applies RETENTION_30_3M when eligible (tenure ≥30d, no discount)', async () => {
-    const state = await applyRetentionOffer(VENUE_ID, 'discount')
+    const state = await applyRetentionOffer(VENUE_ID)
 
     expect(mockRetrievePlanSubscription).toHaveBeenCalledWith(SUB_ID)
     expect(mockApplySubscriptionCoupon).toHaveBeenCalledWith(SUB_ID, RETENTION_DISCOUNT_COUPON)
-    expect(mockPauseSubscriptionCollection).not.toHaveBeenCalled()
     // Returns the refreshed PlanState envelope.
     expect(state.hasPlan).toBe(true)
-  })
-
-  it('defaults to the discount offer when no offer is passed', async () => {
-    await applyRetentionOffer(VENUE_ID)
-    expect(mockApplySubscriptionCoupon).toHaveBeenCalledWith(SUB_ID, RETENTION_DISCOUNT_COUPON)
-  })
-
-  it('pause offer: pauses collection (~2 months) instead of applying a coupon', async () => {
-    await applyRetentionOffer(VENUE_ID, 'pause')
-
-    expect(mockPauseSubscriptionCollection).toHaveBeenCalledTimes(1)
-    const [subArg, resumesAt] = mockPauseSubscriptionCollection.mock.calls[0]
-    expect(subArg).toBe(SUB_ID)
-    expect(resumesAt).toBeInstanceOf(Date)
-    expect(resumesAt.getTime()).toBeGreaterThan(Date.now())
-    expect(mockApplySubscriptionCoupon).not.toHaveBeenCalled()
-  })
-
-  it('pause offer: allowed even when tenure < 30 days (pause grants no discount to farm)', async () => {
-    mockRetrievePlanSubscription.mockResolvedValue(subSummary({ createdAt: FRESH_CREATED_AT }))
-
-    await applyRetentionOffer(VENUE_ID, 'pause')
-    expect(mockPauseSubscriptionCollection).toHaveBeenCalledTimes(1)
   })
 
   it('anti-abuse: blocks with BadRequestError when the subscription already has a discount', async () => {
     mockRetrievePlanSubscription.mockResolvedValue(subSummary({ hasActiveDiscount: true }))
 
-    await expect(applyRetentionOffer(VENUE_ID, 'discount')).rejects.toBeInstanceOf(BadRequestError)
-    await expect(applyRetentionOffer(VENUE_ID, 'discount')).rejects.toThrow('Ya tienes una oferta activa.')
+    await expect(applyRetentionOffer(VENUE_ID)).rejects.toBeInstanceOf(BadRequestError)
+    await expect(applyRetentionOffer(VENUE_ID)).rejects.toThrow('Ya tienes una oferta activa.')
     expect(mockApplySubscriptionCoupon).not.toHaveBeenCalled()
-    expect(mockPauseSubscriptionCollection).not.toHaveBeenCalled()
   })
 
   it('anti-farm: blocks the discount offer with BadRequestError when tenure < 30 days', async () => {
     mockRetrievePlanSubscription.mockResolvedValue(subSummary({ createdAt: FRESH_CREATED_AT }))
 
-    await expect(applyRetentionOffer(VENUE_ID, 'discount')).rejects.toBeInstanceOf(BadRequestError)
-    await expect(applyRetentionOffer(VENUE_ID, 'discount')).rejects.toThrow('después de tu primer mes')
+    await expect(applyRetentionOffer(VENUE_ID)).rejects.toBeInstanceOf(BadRequestError)
+    await expect(applyRetentionOffer(VENUE_ID)).rejects.toThrow('después de tu primer mes')
     expect(mockApplySubscriptionCoupon).not.toHaveBeenCalled()
   })
 
   it('blocks with BadRequestError when the venue has no active base plan', async () => {
     mockGetVenueBaseTier.mockResolvedValue(null)
 
-    await expect(applyRetentionOffer(VENUE_ID, 'discount')).rejects.toBeInstanceOf(BadRequestError)
+    await expect(applyRetentionOffer(VENUE_ID)).rejects.toBeInstanceOf(BadRequestError)
     // Never reaches the Stripe eligibility read / apply.
     expect(mockRetrievePlanSubscription).not.toHaveBeenCalled()
     expect(mockApplySubscriptionCoupon).not.toHaveBeenCalled()
@@ -176,52 +138,35 @@ describe('applyRetentionOffer', () => {
   it('blocks when there is an active plan but no Stripe subscription id', async () => {
     prismaMock.venueFeature.findMany.mockResolvedValue([{ ...planProFeature, stripeSubscriptionId: null }])
 
-    await expect(applyRetentionOffer(VENUE_ID, 'discount')).rejects.toBeInstanceOf(BadRequestError)
+    await expect(applyRetentionOffer(VENUE_ID)).rejects.toBeInstanceOf(BadRequestError)
     expect(mockApplySubscriptionCoupon).not.toHaveBeenCalled()
   })
 })
 
 /**
- * 🔴 Codex N3 (ronda 4, P1) — y está DESPLEGADO: la oferta de PAUSA dejaba conservar el plan sin pagar de forma
- * indefinida. El único antiabuso era «¿ya tienes un descuento activo?», y una pausa NO es un descuento; nada
- * persistía que ya se hubiera usado (sólo un `ActivityLog` que ningún candado leía); la fecha de reanudación se
- * recalculaba a «hoy + 2 meses» en CADA llamada, así que pedirla otra vez antes de que venciera la extendía; y la
- * fila de `VenueFeature` no se toca, así que el acceso se conserva entero. Con `mark_uncollectible`, esos periodos
- * no se cobran después.
- *
- * 🔑 No se cierra la oferta: existe para no perder a un cliente con problemas de flujo, que es justo nuestro ICP.
- * Lo que le faltaba era TOPE. Y el tope va en el servidor a propósito: este endpoint ya devuelve mensajes que la
- * pantalla muestra, así que no hace falta tocar el dashboard para que el cliente entienda qué pasó.
+ * Founder, 21-dic: «si no pagan el mes no se puede» usar el plan. La oferta de pausar dejaba el plan completo dos meses sin cobrar (con plan
+ * anual, el año entero): se quitó (docs/audit/2026-12-21-pausar-el-plan/). Una pestaña vieja todavía la pide por este endpoint.
  */
-describe('🔴 N3: la pausa tiene tope', () => {
-  it('🔴 no se puede extender una pausa que ya está corriendo', async () => {
-    mockRetrievePlanSubscription.mockResolvedValue(subSummary({ pausedUntil: new Date('2026-12-01T00:00:00Z') }))
+describe('🔴 la pausa que regalaba el plan ya no existe', () => {
+  const pide = async (body: unknown) => {
+    const req: any = { params: { venueId: VENUE_ID }, body }
+    const next = jest.fn()
+    await validateRequest(applyRetentionOfferSchema)(req, {} as any, next)
+    return { req, error: next.mock.calls[0][0] }
+  }
 
-    await expect(applyRetentionOffer(VENUE_ID, 'pause')).rejects.toThrow(BadRequestError)
-    expect(mockPauseSubscriptionCollection).not.toHaveBeenCalled()
+  it("una pestaña vieja que pide { offer: 'pause' } recibe un 400 que lo explica, y no el descuento", async () => {
+    const { error } = await pide({ offer: 'pause' })
+    expect(error).toBeInstanceOf(BadRequestError)
+    expect(error.message).toBe('Pausar el plan ya no está disponible. Recarga la página para ver tus opciones.')
+    expect(error.code).toBe('PAUSE_OFFER_RETIRED')
+    expect(mockApplySubscriptionCoupon).not.toHaveBeenCalled()
   })
 
-  it('🔴 y no se puede pedir otra antes de que pase el periodo mínimo entre pausas', async () => {
-    pausaPrevia = { createdAt: new Date(Date.now() - 30 * 24 * 3600_000) }
-
-    await expect(applyRetentionOffer(VENUE_ID, 'pause')).rejects.toThrow(BadRequestError)
-    expect(mockPauseSubscriptionCollection).not.toHaveBeenCalled()
-  })
-
-  it('una pausa vieja (fuera del periodo mínimo) sí permite otra', async () => {
-    pausaPrevia = { createdAt: new Date(Date.now() - 400 * 24 * 3600_000) }
-
-    await applyRetentionOffer(VENUE_ID, 'pause')
-
-    expect(mockPauseSubscriptionCollection).toHaveBeenCalled()
-  })
-
-  it('el tope NO estorba a la oferta de descuento (son ofertas distintas)', async () => {
-    pausaPrevia = { createdAt: new Date(Date.now() - 30 * 24 * 3600_000) }
-
-    await applyRetentionOffer(VENUE_ID, 'discount')
-
-    expect(mockApplySubscriptionCoupon).toHaveBeenCalled()
+  it.each([[{}], [{ offer: 'discount' }]])('el descuento sigue igual: %j', async body => {
+    const { req, error } = await pide(body)
+    expect(error).toBeUndefined()
+    expect(req.body.offer).toBe('discount')
   })
 })
 
@@ -289,13 +234,12 @@ describe('cancelar debiendo un cobro', () => {
   })
 })
 
-// Founder, 21-dic: «que no puedan bypass el pago». Con un cobro fallido, en la gracia todavía hay acceso y se podía pedir la pausa.
+// Founder, 21-dic: «que no puedan bypass el pago». Con un cobro fallido, en la gracia todavía hay acceso y se podía pedir la oferta.
 describe('con un cobro fallido no hay oferta para quedarse', () => {
-  it.each(['discount', 'pause'] as const)('🔴 «%s» con la suscripción past_due → la rechaza y no toca Stripe', async oferta => {
+  it('🔴 con la suscripción past_due → la rechaza y no toca Stripe', async () => {
     mockRetrievePlanSubscription.mockResolvedValue(subSummary({ status: 'past_due' }))
-    await expect(applyRetentionOffer(VENUE_ID, oferta)).rejects.toThrow('Tienes un pago pendiente')
+    await expect(applyRetentionOffer(VENUE_ID)).rejects.toThrow('Tienes un pago pendiente')
     expect(mockApplySubscriptionCoupon).not.toHaveBeenCalled()
-    expect(mockPauseSubscriptionCollection).not.toHaveBeenCalled()
   })
 })
 
@@ -339,8 +283,7 @@ describe('cancelPlan — the cancellation email never invents the access date', 
 })
 
 /**
- * D42 (12-nov-2026): al aceptar la oferta de retención (descuento o pausa) la bitácora guardaba PLAN_RETENTION_DISCOUNT /
- * PLAN_RETENTION_PAUSE SIN quién del negocio la aceptó (`staffId` vacío). Su vecino PLAN_CANCEL_SCHEDULED sí lo guarda.
+ * D42 (12-nov-2026): al aceptar la oferta de retención la bitácora guardaba PLAN_RETENTION_DISCOUNT SIN quién del negocio la aceptó (`staffId` vacío). Su vecino PLAN_CANCEL_SCHEDULED sí lo guarda.
  * Mismo hueco que el D30 (#407, superadmin) y el D36 (#416, funciones del dueño).
  */
 describe('D42 · bitácora: quién aceptó la oferta de retención', () => {
@@ -353,7 +296,7 @@ describe('D42 · bitácora: quién aceptó la oferta de retención', () => {
   beforeEach(() => (logAction as jest.Mock).mockClear())
 
   it('descuento: guarda quién, la fila del plan y el cupón', async () => {
-    await applyRetentionOffer(VENUE_ID, 'discount', 'staff-1')
+    await applyRetentionOffer(VENUE_ID, 'staff-1')
 
     expect(asiento('PLAN_RETENTION_DISCOUNT')).toEqual({
       staffId: 'staff-1',
@@ -365,24 +308,9 @@ describe('D42 · bitácora: quién aceptó la oferta de retención', () => {
     })
   })
 
-  it('pausa: guarda quién y hasta cuándo', async () => {
-    await applyRetentionOffer(VENUE_ID, 'pause', 'staff-1')
-
-    expect(asiento('PLAN_RETENTION_PAUSE')).toMatchObject({
-      staffId: 'staff-1',
-      venueId: VENUE_ID,
-      entity: 'VenueFeature',
-      entityId: planProFeature.id,
-      data: { subscriptionId: SUB_ID, resumesAt: expect.any(String) },
-    })
-  })
-
-  it.each([
-    ['descuento', 'discount' as const, 'PLAN_RETENTION_DISCOUNT'],
-    ['pausa', 'pause' as const, 'PLAN_RETENTION_PAUSE'],
-  ])('%s sin actor (llamador viejo): no truena y guarda staffId null', async (_n, offer, action) => {
-    await expect(applyRetentionOffer(VENUE_ID, offer)).resolves.toBeDefined()
-    expect(asiento(action).staffId).toBeNull()
+  it('sin actor (llamador viejo): no truena y guarda staffId null', async () => {
+    await expect(applyRetentionOffer(VENUE_ID)).resolves.toBeDefined()
+    expect(asiento('PLAN_RETENTION_DISCOUNT').staffId).toBeNull()
   })
 
   it('controlador: POST …/plan/retention-offer manda el usuario de la sesión al servicio', async () => {
@@ -393,13 +321,13 @@ describe('D42 · bitácora: quién aceptó la oferta de retención', () => {
     const next = jest.fn()
 
     await applyVenueRetentionOffer(
-      { params: { venueId: VENUE_ID }, body: { offer: 'pause' }, authContext: { userId: 'staff-1' } } as any,
+      { params: { venueId: VENUE_ID }, body: { offer: 'discount' }, authContext: { userId: 'staff-1' } } as any,
       res,
       next,
     )
 
     expect(next).not.toHaveBeenCalled()
-    expect(spy).toHaveBeenCalledWith(VENUE_ID, 'pause', 'staff-1')
+    expect(spy).toHaveBeenCalledWith(VENUE_ID, 'staff-1')
     expect(res.status).toHaveBeenCalledWith(200)
     spy.mockRestore()
   })

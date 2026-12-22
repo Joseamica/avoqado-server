@@ -215,7 +215,7 @@ function planesEnPesos(definition: CualquierDefinicion) {
 }
 
 const COMO_SE_CUENTA =
-  'Cuenta a quienes se registraron mientras regía cada versión y dónde están HOY, con las reglas del CRM. Pagan = cobra mensualidad de un plan hoy en alguna sucursal (pagan.porPlan dice cuántos por plan, también los planes nuevos; un prepago por transferencia cuenta, una cortesía no; con varios planes pagados en sus sucursales cuenta el de rango más alto); una pausa de retención o un cobro rechazado que no se ha pagado van aparte. No dice por qué se fue quien ya no tiene plan. Una versión pasada que no se pudo leer sale con su oferta vacía (null) y sus conteos.'
+  'Cuenta a quienes se registraron mientras regía cada versión y dónde están HOY, con las reglas del CRM. Pagan = cobra mensualidad de un plan hoy en alguna sucursal (pagan.porPlan dice cuántos por plan, también los planes nuevos; un prepago por transferencia cuenta, una cortesía no; con varios planes pagados en sus sucursales cuenta el de rango más alto); una pausa de retención o un cobro fallido que no se ha pagado van aparte. No dice por qué se fue quien ya no tiene plan. Una versión pasada que no se pudo leer sale con su oferta vacía (null) y sus conteos.'
 
 const planVistoEnPesos = (p: PlanVisto) => ({
   nombre: p.displayName,
@@ -321,7 +321,7 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
 
   server.tool(
     'plan_offer_versions',
-    'Las versiones publicadas de la oferta de los planes, 10 por página (la 1 trae las más nuevas): cuándo rigió cada una, quién la publicó, lo que ofrecía (por plan: nombre, si estaba en venta, si la prueba pedía tarjeta, días de prueba y mensual sin y con IVA, en pesos MXN) y, de quienes se registraron mientras regía, cuántos están hoy en prueba, pagan Pro o Premium, en pausa, con un cobro rechazado, se quedaron en el alta, y cuántos pagan de cada 100. La primera versión cuenta sólo sus últimos 30 días. Sólo lectura. Sólo para Avoqado.',
+    'Las versiones publicadas de la oferta de los planes, 10 por página (la 1 trae las más nuevas): cuándo rigió cada una, quién la publicó, lo que ofrecía (por plan: nombre, si estaba en venta, si la prueba pedía tarjeta, días de prueba y mensual sin y con IVA, en pesos MXN) y, de quienes se registraron mientras regía, cuántos están hoy en prueba, pagan Pro o Premium, en pausa, con un cobro fallido, se quedaron en el alta, y cuántos pagan de cada 100. La primera versión cuenta sólo sus últimos 30 días. Sólo lectura. Sólo para Avoqado.',
     { page: z.number().int().min(1).max(100_000).optional().describe('Página de 10 versiones; la 1 (default) trae las más nuevas') },
     async ({ page }) => {
       if (!scope.isSuperAdmin) return forbidden()

@@ -538,7 +538,7 @@
       ]
     },
     "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo": {
-      "sha256": "10b7e03efa56b2b35b36016507083434a47286156a82230a91145deb40cf3116",
+      "sha256": "ced5de5ce15d389d0a86bd344e74d26660184a41703937778a9efe5365019d76",
       "requiredPermissions": [
         "giftCards:read"
       ]
@@ -1147,7 +1147,7 @@
       ]
     },
     "dashboard/plan/cancelar-o-reanudar-plan": {
-      "sha256": "749e820d28d42e09d8e86544f92687ace36b434efe19adb142df2fb1182d686a",
+      "sha256": "51fea1e54b9301b51177b3abf97508202c3159888e830f04ec581c8c33efdcea",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -2237,7 +2237,7 @@
       ]
     },
     "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo": {
-      "sha256": "a9224370e953bf973d8f1211345583f72bb934bbb7e67b48ac07415a7fd4469d",
+      "sha256": "db96bf7bb50ce88615859af768a5e85e86c43e4ddddb95e18dbd55bc1d4fdeaf",
       "requiredPermissions": [
         "giftCards:read"
       ]
