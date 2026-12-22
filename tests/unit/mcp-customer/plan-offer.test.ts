@@ -602,7 +602,7 @@ describe('plan_offer_versions (B3)', () => {
     expect(versionesConResultados).toHaveBeenCalledWith({ page: 1 })
     expect(r).toMatchObject({ ok: true, total: 2, page: 1, pageSize: 10 })
     expect(r.comoSeCuenta).toMatch(/con las reglas del CRM/)
-    expect(r.comoSeCuenta).toMatch(/cobro rechazado que no se ha pagado van aparte/)
+    expect(r.comoSeCuenta).toMatch(/cobro fallido que no se ha pagado van aparte/) // Codex código r5: no siempre lo rechazó el banco
     const v = r.versiones[0]
     expect(v).toMatchObject({
       number: 2,
@@ -663,6 +663,12 @@ describe('plan_offer_versions (B3)', () => {
     const d = toolsFor().descriptions.get('plan_offer_versions')!
     expect(d).toMatch(/Sólo lectura/)
     expect(d).not.toMatch(/centavos/)
+  })
+
+  it('B4 (Codex código r6 H8): su descripción dice «cobro fallido», no «rechazado»: no siempre lo rechazó el banco', () => {
+    const d = toolsFor().descriptions.get('plan_offer_versions')!
+    expect(d).toMatch(/con un cobro fallido/)
+    expect(d).not.toMatch(/rechazad/)
   })
 })
 

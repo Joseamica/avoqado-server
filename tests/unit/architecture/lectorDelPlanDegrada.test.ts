@@ -42,11 +42,9 @@ const REVISADOS: Record<string, { veces: number; porque: string }> = {
   // meses), y el día en que se cobra la tarjeta guardada: sólo se muestra; cada botón lo vuelve a decidir su ruta, estricta
   // (prepararTarjeta, cotizar), y el cobro lo decide `cobrar.service.ts` con su lectura estricta.
   'services/planesLibres/tuPlan.service.ts': { veces: 1, porque: 'plan de los botones y fecha del cobro en «Tu plan» (sólo se muestra)' },
-  // P2 (planes libres): el plan nuevo de cada negocio con la marca en Suscripciones del SUPERADMIN y en `subscription_status` del MCP:
-  // sólo se muestra; si no se puede leer, la fila sale como lo clásico. La baja a Gratis del MCP decide con el estado ESTRICTO.
-  'services/superadmin/subscription.service.ts': { veces: 1, porque: 'Suscripciones del SUPERADMIN y MCP (sólo se muestra)' },
-  // Codex b2-s1 r2 #5: «Versiones» pregunta si el cobro v2 sigue rechazado; si no se puede leer, no cuenta como rechazado.
-  'services/billing/planOfferVersionsReport.ts': { veces: 1, porque: '«Versiones» del SUPERADMIN (sólo se muestra)' },
+  // B4: Suscripciones, el MCP `subscription_status` y «Versiones» ya no usan `degradar`: leen el estado común EN LOTE
+  // (`estadosDelPlanPorLote`): un negocio que no se puede leer sale en `ilegibles` y quien lo lee lo cuenta aparte; si lo que falla es la
+  // base, lanza (503) en vez de llamarlos ilegibles a todos.
 }
 
 const archivos = (dir: string): string[] =>
