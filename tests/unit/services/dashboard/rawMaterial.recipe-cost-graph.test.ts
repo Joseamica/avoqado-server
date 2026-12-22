@@ -18,6 +18,7 @@ jest.mock('@/utils/prismaClient', () => ({
 jest.mock('@/services/dashboard/fifoBatch.service', () => ({
   createStockBatch: jest.fn(),
   deductStockFIFO: jest.fn(),
+  corregirLoQueHayEnTx: jest.fn(),
 }))
 
 jest.mock('@/services/dashboard/notification.service', () => ({ sendLowStockAlertNotification: jest.fn() }))

@@ -1436,6 +1436,11 @@
       "serializable": true,
       "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La venta por receta; la traza nace en el intento y sale en su retorno."
     },
+    "src/services/dashboard/rawMaterial.service.ts#updateRawMaterial": {
+      "etiqueta": "updateRawMaterial",
+      "cantidad": 1,
+      "nota": "hz:bda06625:D1: recetas, insumo y, al final, sus lotes sin esperar; una venta en curso la puede cruzar. repetirNoDuplica: sólo escribe en la base; la bitácora y las recetas recalculadas salen del retorno, después del commit."
+    },
     "src/services/dashboard/supplierInvoiceInventory.service.ts#confirmSupplierInvoiceInventory": {
       "etiqueta": "confirmSupplierInvoiceInventory",
       "cantidad": 1,
