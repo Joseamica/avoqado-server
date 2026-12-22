@@ -34,6 +34,7 @@ describe('persisted kitchen preparation', () => {
     prismaMock.$queryRaw.mockResolvedValue([{ id: 'venue-a' }])
     prismaMock.order.findFirst.mockResolvedValue({ id: 'order-a', status: 'PENDING' })
     prismaMock.kdsOrderItem.findMany.mockResolvedValue([line])
+    prismaMock.orderItem.findMany.mockResolvedValue([{ id: 'item-a', orderId: 'order-a' }])
     prismaMock.kdsOrderItem.updateMany.mockResolvedValue({ count: 1 })
     prismaMock.kdsOrder.updateMany.mockResolvedValue({ count: 1 })
     prismaMock.activityLog.create.mockResolvedValue({ id: 'audit-a' })
@@ -280,7 +281,10 @@ describe('persisted kitchen preparation', () => {
     expect(prismaMock.payment.create).not.toHaveBeenCalled()
   })
   it('requires every station for floor actions, preventing premature delivery', async () => {
-    prismaMock.kdsOrderItem.findMany.mockResolvedValueOnce([line]).mockResolvedValueOnce([{ id: line.id }, { id: 'line-b' }])
+    prismaMock.kdsOrderItem.findMany
+      .mockResolvedValueOnce([line]) // de qué cuentas son sus comandas (candados)
+      .mockResolvedValueOnce([line])
+      .mockResolvedValueOnce([{ id: line.id }, { id: 'line-b' }])
     await expect(applyKitchenPreparation('venue-a', 'order-a', input, 'staff-a')).rejects.toMatchObject({
       code: 'PREPARATION_STATIONS_REQUIRED',
     })
@@ -330,9 +334,21 @@ describe('persisted kitchen preparation', () => {
         orderBy: { id: 'asc' },
         cursor: { id: 'previous' },
         skip: 1,
-        where: expect.objectContaining({ kdsOrder: expect.objectContaining({ venueId: 'venue-a', orderId: 'order-a' }) }),
+        where: expect.objectContaining({
+          kdsOrder: expect.objectContaining({ venueId: 'venue-a' }),
+          OR: [expect.objectContaining({ kdsOrder: { orderId: 'order-a' } }), { id: { in: [] } }],
+        }),
       }),
     )
+  })
+  it('hz:9a3fa1e1:D3: si la comanda cambió de cuenta mientras se esperaba el candado, no escribe y la cola lo reintenta', async () => {
+    prismaMock.kdsOrderItem.findMany
+      .mockResolvedValueOnce([line])
+      .mockResolvedValueOnce([{ ...line, kdsOrder: { ...line.kdsOrder, orderId: 'order-z' } }])
+    await expect(applyKitchenPreparation('venue-a', 'order-a', input, 'staff-a', 'intent-a')).rejects.toMatchObject({
+      code: 'KDS_ORDER_OWNER_CHANGED',
+    })
+    expect(prismaMock.kdsOrderItem.updateMany).not.toHaveBeenCalled()
   })
   it('rejects malformed and oversized batches without silently dropping products', async () => {
     await expect(applyKitchenPreparation('venue-a', 'order-a', { action: 'RELEASE', items: [] }, 'staff-a')).rejects.toMatchObject({

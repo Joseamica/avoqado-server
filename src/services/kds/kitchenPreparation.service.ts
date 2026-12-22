@@ -111,7 +111,7 @@ async function yaLaHizoOtroAparato(
   tx: Prisma.TransactionClient,
   a: {
     venueId: string
-    orderId: string
+    cuentas: string[]
     row: { id: string; quantity: number; preparation: Prisma.JsonValue; preparationRevision: number }
     action: PreparationAction
     item: { quantity: number; expectedRevision: number; from?: PreparationState }
@@ -133,7 +133,7 @@ async function yaLaHizoOtroAparato(
     where: {
       venueId: a.venueId,
       entity: 'KdsOrderItem',
-      entityId: a.orderId,
+      entityId: { in: a.cuentas },
       action: `KITCHEN_${action}`,
       data: { path: ['items'], array_contains: [{ id: row.id, revision: row.preparationRevision }] },
     },
@@ -182,7 +182,23 @@ export async function applyKitchenPreparation(
         throw new ForbiddenError('Este negocio ya no deja liberar tiempos desde la cocina. Lo libera la caja.', 'KITCHEN_RELEASE_DISABLED')
       }
     }
-    await tomarCandadoDeComandas(tx, orderId)
+    const selectors = command.items.map(i =>
+      i.id
+        ? { id: i.id }
+        : {
+            externalLineId: i.externalId!,
+            kdsOrder: { sourceKey: i.sourceKey!, ...(i.stationId !== undefined ? { printStationId: i.stationId } : {}) },
+          },
+    )
+    // hz:9a3fa1e1:D3: tras separar la cuenta, el producto vive en una y su comanda sigue siendo de la otra. Se toman los candados de las
+    // dos, en orden (como al unir y anular); si la comanda cambió de cuenta mientras se esperaba, la cola lo reintenta.
+    const pedidas = await tx.kdsOrderItem.findMany({
+      where: { kdsOrder: { venueId }, OR: selectors },
+      select: { orderItemId: true, kdsOrder: { select: { orderId: true } } },
+      take: 101,
+    })
+    const conCandado = new Set([orderId, ...pedidas.flatMap(p => p.kdsOrder.orderId ?? [])])
+    for (const id of [...conCandado].sort()) await tomarCandadoDeComandas(tx, id)
     const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { id: true, status: true } })
     if (!order) {
       if (intentId && command.items.every(item => !item.id && item.externalId && item.sourceKey)) {
@@ -196,20 +212,27 @@ export async function applyKitchenPreparation(
     if (order.status === 'CANCELLED' || order.status === 'DELETED') {
       throw new ConflictError('La cuenta fue cancelada. Revisa la reposición antes de continuar.', 'PREPARATION_ORDER_CANCELLED')
     }
-    const selectors = command.items.map(i =>
-      i.id
-        ? { id: i.id }
-        : {
-            externalLineId: i.externalId!,
-            kdsOrder: { sourceKey: i.sourceKey!, ...(i.stationId !== undefined ? { printStationId: i.stationId } : {}) },
-          },
-    )
+    // Vale la cuenta donde vive hoy el producto (la hoja de la caja) y la de su comanda (la pantalla de cocina, y lo que se guardó sin
+    // internet antes de separar). Ninguna otra.
+    const renglones = await tx.orderItem.findMany({
+      where: { id: { in: pedidas.flatMap(p => p.orderItemId ?? []) }, order: { venueId } },
+      select: { id: true, orderId: true },
+      take: 101,
+    })
+    const vivenAqui = renglones.filter(r => r.orderId === orderId).map(r => r.id)
+    const deLaCuenta: Prisma.KdsOrderItemWhereInput = {
+      kdsOrder: { venueId },
+      OR: [{ kdsOrder: { orderId } }, { orderItemId: { in: vivenAqui } }],
+    }
     const selected = await tx.kdsOrderItem.findMany({
-      where: { kdsOrder: { venueId, orderId }, OR: selectors },
+      where: { AND: [deLaCuenta, { OR: selectors }] },
       include: { kdsOrder: true },
       orderBy: { id: 'asc' },
       take: 101,
     })
+    if (selected.some(r => r.kdsOrder.orderId && !conCandado.has(r.kdsOrder.orderId))) {
+      throw new ConflictError('La comanda de cocina cambió de cuenta. Vuelve a intentar.', 'KDS_ORDER_OWNER_CHANGED')
+    }
     const matches = command.items.map(i =>
       selected.filter(r =>
         i.id
@@ -273,7 +296,7 @@ export async function applyKitchenPreparation(
       const sourceIds = [...new Set(selected.map(r => r.orderItemId).filter((id): id is string => Boolean(id)))]
       // Bounded exact-id batch, max 100 products × 50 stations. No venue-wide preload.
       const related = await tx.kdsOrderItem.findMany({
-        where: { orderItemId: { in: sourceIds }, kdsOrder: { venueId, orderId, preparationVersion: PREPARATION_VERSION } },
+        where: { AND: [deLaCuenta, { orderItemId: { in: sourceIds }, kdsOrder: { preparationVersion: PREPARATION_VERSION } }] },
         select: { id: true },
         orderBy: { id: 'asc' },
         take: 5001,
@@ -286,6 +309,8 @@ export async function applyKitchenPreparation(
         )
       }
     }
+    // La bitácora queda con la cuenta desde la que se hizo: la del producto o la de su comanda.
+    const cuentas = [...new Set([...conCandado, ...renglones.map(r => r.orderId)])]
     // Validate the ENTIRE selection before the first write. Future rounds never enter this set.
     const urgencyRequestId = command.action === 'URGENT' ? (intentId ?? randomUUID()) : undefined
     // Las filas donde otro aparato ya hizo exactamente lo mismo (`accionYaCumplida`): no se escriben y se contestan como están.
@@ -297,7 +322,7 @@ export async function applyKitchenPreparation(
         if (intentId && row.preparationRevision < item.expectedRevision) {
           throw new ConflictError('Una acción anterior de este producto todavía está por sincronizar.', 'PREPARATION_REVISION_PENDING')
         }
-        if (await yaLaHizoOtroAparato(tx, { venueId, orderId, row, action: command.action, item })) {
+        if (await yaLaHizoOtroAparato(tx, { venueId, cuentas, row, action: command.action, item })) {
           yaCumplidas.push(row)
           continue
         }
@@ -317,7 +342,12 @@ export async function applyKitchenPreparation(
     for (const { row, after } of updates) {
       const cas = await tx.kdsOrderItem.updateMany({
         // D15: `removedAt: null` también aquí (además de la guarda de arriba): lo anulado nunca vuelve a cocina.
-        where: { id: row.id, preparationRevision: row.preparationRevision, removedAt: null, kdsOrder: { venueId, orderId } },
+        where: {
+          id: row.id,
+          preparationRevision: row.preparationRevision,
+          removedAt: null,
+          kdsOrder: { venueId, orderId: row.kdsOrder.orderId },
+        },
         data: { preparation: after as Prisma.InputJsonValue, preparationRevision: { increment: 1 } },
       })
       if (cas.count !== 1) throw new ConflictError('Otro compañero cambió el producto. Revisa su estado.', 'PREPARATION_CONFLICT')
@@ -325,7 +355,7 @@ export async function applyKitchenPreparation(
     // Sólo las comandas que de verdad cambiaron se recalculan y van a la bitácora.
     const ticketIds = [...new Set(updates.map(u => u.row.kdsOrderId))]
     const current = await tx.kdsOrderItem.findMany({
-      where: { kdsOrderId: { in: ticketIds }, kdsOrder: { venueId, orderId } },
+      where: { kdsOrderId: { in: ticketIds }, kdsOrder: { venueId } },
       select: { id: true, kdsOrderId: true, quantity: true, preparation: true },
       orderBy: { id: 'asc' },
       take: 5001,
@@ -653,18 +683,46 @@ function modifierNames(value: string | null): string[] | null {
   throw new ConflictError('Los modificadores de esta comanda requieren revisión.', 'PREPARATION_MODIFIERS_INVALID')
 }
 
+/**
+ * hz:9a3fa1e1:D3: separar la cuenta mueve el producto y deja su comanda como está (la cocina no pierde su folio). Aquí, qué renglones de
+ * comandas ajenas viven hoy en `orderId` (`dentro`) y cuáles de las suyas viven en otra (`fuera`). Sólo cuenta una cuenta que sigue
+ * abierta: si ya se pagó con algo sin liberar, ese renglón regresa a la hoja de su comanda, donde el mesero todavía lo puede liberar.
+ */
+async function renglonesQueCambiaronDeCuenta(venueId: string, orderId: string) {
+  const filas = await prisma.$queryRaw<Array<{ id: string; dentro: boolean }>>`
+      SELECT ki.id, FALSE AS dentro
+        FROM "KdsOrder" k
+        JOIN "KdsOrderItem" ki ON ki."kdsOrderId" = k.id
+        JOIN "OrderItem" oi ON oi.id = ki."orderItemId"
+        JOIN "Order" o ON o.id = oi."orderId"
+       WHERE k."orderId" = ${orderId} AND k."venueId" = ${venueId} AND k."preparationVersion" = ${PREPARATION_VERSION}
+         AND o.id <> ${orderId} AND ${SIGUE_ABIERTA}
+      UNION ALL
+      SELECT ki.id, TRUE AS dentro
+        FROM "Order" o
+        JOIN "OrderItem" oi ON oi."orderId" = o.id
+        JOIN "KdsOrderItem" ki ON ki."orderItemId" = oi.id
+        JOIN "KdsOrder" k ON k.id = ki."kdsOrderId"
+       WHERE o.id = ${orderId} AND ${SIGUE_ABIERTA} AND k."venueId" = ${venueId} AND k."preparationVersion" = ${PREPARATION_VERSION}
+         AND k."orderId" IS DISTINCT FROM ${orderId}`
+  return { dentro: filas.filter(f => f.dentro).map(f => f.id), fuera: filas.filter(f => !f.dentro).map(f => f.id) }
+}
+const SIGUE_ABIERTA = Prisma.sql`o.status NOT IN ('COMPLETED', 'CANCELLED', 'DELETED') AND o."paymentStatus" NOT IN ('PAID', 'REFUNDED')`
+
 export async function listKitchenPreparation(
   venueId: string,
   options: { orderId?: string; limit?: number; cursor?: string; history?: boolean } = {},
 ) {
   await assertEnabled(venueId)
   const limit = Math.min(100, Math.max(1, Number.isFinite(options.limit) ? Math.floor(options.limit!) : 50))
+  const movidos = options.orderId ? await renglonesQueCambiaronDeCuenta(venueId, options.orderId) : null
   const where: Prisma.KdsOrderItemWhereInput = {
     kdsOrder: {
       venueId,
       preparationVersion: PREPARATION_VERSION,
-      ...(options.orderId ? { orderId: options.orderId } : { status: options.history ? 'COMPLETED' : { not: 'COMPLETED' } }),
+      ...(options.orderId ? {} : { status: options.history ? 'COMPLETED' : { not: 'COMPLETED' } }),
     },
+    ...(movidos ? { OR: [{ kdsOrder: { orderId: options.orderId }, id: { notIn: movidos.fuera } }, { id: { in: movidos.dentro } }] } : {}),
   }
   const [rows, total] = await Promise.all([
     prisma.kdsOrderItem.findMany({
@@ -694,9 +752,19 @@ export async function listKitchenPreparation(
       })
     : []
   const stationCounts = new Map(stations.map(r => [r.orderItemId, r._count._all]))
+  // En la lista de toda la sucursal, cada renglón dice la cuenta donde vive hoy, con la misma regla que la hoja de una cuenta.
+  const cuentaDeHoy = new Map(
+    options.orderId || productIds.length === 0
+      ? []
+      : (
+          await prisma.$queryRaw<Array<{ id: string; orderId: string }>>`
+            SELECT oi.id, o.id AS "orderId" FROM "OrderItem" oi JOIN "Order" o ON o.id = oi."orderId"
+             WHERE oi.id IN (${Prisma.join(productIds)}) AND o."venueId" = ${venueId} AND ${SIGUE_ABIERTA}`
+        ).map(r => [r.id, r.orderId] as const),
+  )
   const items = rows.slice(0, limit).map(r => ({
     id: r.id,
-    orderId: r.kdsOrder.orderId,
+    orderId: options.orderId ?? cuentaDeHoy.get(r.orderItemId ?? '') ?? r.kdsOrder.orderId,
     orderItemId: r.orderItemId,
     externalId: r.externalLineId,
     sourceKey: r.kdsOrder.sourceKey,
