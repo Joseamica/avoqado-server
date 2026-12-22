@@ -648,7 +648,14 @@ export async function undoCheckIn(
 
   const statusLog: StatusLogEntry[] = [
     ...entries,
-    { status: target, at: cmd.now.toISOString(), by: actorLabel(cmd.actor), source: cmd.source, reason: cmd.reason },
+    // Sin motivo, el historial de la reserva diría sólo «Confirmada» otra vez.
+    {
+      status: target,
+      at: cmd.now.toISOString(),
+      by: actorLabel(cmd.actor),
+      source: cmd.source,
+      reason: cmd.reason ?? MOTIVO_LLEGADA_DESHECHA,
+    },
   ]
 
   // CAS: sólo gana quien todavía la encuentre en CHECKED_IN y SIN corrección de «No asistió» (red por si la corrección

@@ -89,6 +89,14 @@ describe('Fase 5 · deshacer el check-in', () => {
     expect(log[log.length - 1]).toEqual(expect.objectContaining({ reason: 'se tocó el nombre equivocado' }))
   })
 
+  it('sin motivo, el historial de la reserva dice que se deshizo la llegada (no sólo «Confirmada» otra vez)', async () => {
+    const { undoCheckIn } = await import('@/services/reservation/checkIn.service')
+
+    await undoCheckIn(tx, cmd())
+
+    expect(tx.reservation.updateMany.mock.calls[0][0].data.statusLog.at(-1)).toMatchObject({ reason: 'Se deshizo la llegada' })
+  })
+
   it('🔴 repetirlo no truena: ya estaba deshecho', async () => {
     tx.reservation.findFirst.mockResolvedValue({ ...base, status: 'CONFIRMED', checkedInAt: null })
     const { undoCheckIn } = await import('@/services/reservation/checkIn.service')
