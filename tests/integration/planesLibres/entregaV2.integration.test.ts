@@ -1715,7 +1715,7 @@ describe('(ola r10, A2) la factura pagada sin cubrir: una sola regla', () => {
         throw new Error('Stripe la guardó y su respuesta se perdió')
       })
       await expect(quitarTarjeta(venueId, quien)).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
-      expect(c.sub.cancel_at).toBe(c.fin)
+      expect(c.sub).toMatchObject({ cancel_at: c.fin })
       const aMedias = () =>
         prisma.hybridBillingOperation.count({
           where: { purchaseId: c.purchaseId, step: { startsWith: 'SCHEDULE_' }, resultHash: null },
