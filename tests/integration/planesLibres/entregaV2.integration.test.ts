@@ -59,6 +59,8 @@ jest.mock('@/services/billing/planOffer', () => {
 import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
 import emailService from '@/services/email.service'
 import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
+import * as inventario from '@/services/access/inventarioDeObligaciones'
+import { detectarPagadaAparte } from '@/services/billing/pagadaAparteQueElPlanDa'
 import * as fundingGraph from '@/services/launchCampaigns/hybridFundingGraph'
 import { handleHybridStripeEvent, reconcileHybridBatch } from '@/services/launchCampaigns/hybridLifecycle.service'
 import * as avisosDelPlan from '@/services/planesLibres/avisosDelPlan.service'
@@ -523,6 +525,43 @@ describe('E3 · la entrega de BASICO_2', () => {
     expect(vivas).toHaveLength(2)
     expect(vivas.every(g => g.endsAt.getTime() === finDeLaGracia.getTime())).toBe(true)
     expect(await prisma.activityLog.count({ where: { venueId, action: 'HYBRID_ACCESS_ENDED' } })).toBe(0)
+  })
+
+  it('P5: la función pagada aparte que su lista congelada trae abre su conflicto al entregar el plan (con la factura pendiente, no)', async () => {
+    const venueId = await negocio()
+    const c = await compraDeBasico(venueId)
+    const contrato = await aprovisionar(venueId, c.purchaseId)
+    const aparte = `sub_aparte_${venueId}`
+    const detalle = { customerId: 'cus_p5', status: 'active', terminaEn: null }
+    const deStripe = jest.spyOn(inventario, 'inventarioDeObligaciones').mockResolvedValue({
+      vivas: [
+        {
+          subscriptionId: contrato.stripeSubscriptionId,
+          proyecciones: [{ tipo: 'PLAN', tier: null, planId: 'BASICO_2', featureCodes: contrato.featureCodes }],
+        },
+        { subscriptionId: aparte, proyecciones: [{ tipo: 'PAQUETE', featureCodes: ['CFDI', 'RESERVATIONS'] }] },
+      ],
+      detalle: { [contrato.stripeSubscriptionId]: detalle, [aparte]: detalle },
+    } as never)
+    const conflicto = () => prisma.billingObligationConflict.findUnique({ where: { subscriptionId: aparte } })
+    try {
+      await expect(detectarPagadaAparte(venueId)).resolves.toEqual([])
+      expect(deStripe).not.toHaveBeenCalled()
+
+      await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toMatchObject({ status: 'ACTIVE' })
+      // Lo revisa la propia entrega, en segundo plano: se espera su fila. CFDI no está en la lista, y sería el primero en orden.
+      for (let i = 0; i < 50 && !(await conflicto()); i++) await new Promise(listo => setTimeout(listo, 100))
+      expect(await conflicto()).toMatchObject({
+        venueId,
+        status: 'PENDING',
+        kind: 'DUPLICATE_FEATURE',
+        featureCode: 'RESERVATIONS',
+        conflictsWith: [contrato.stripeSubscriptionId],
+      })
+    } finally {
+      deStripe.mockRestore()
+      await prisma.billingObligationConflict.deleteMany({ where: { venueId } })
+    }
   })
 
   it('R21: factura pagada de una suscripción que Stripe ya canceló: se entrega', async () => {
