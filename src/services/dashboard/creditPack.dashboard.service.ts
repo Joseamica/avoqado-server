@@ -672,10 +672,9 @@ async function canjear(venueId: string, balanceId: string, staffId: string, cant
 
   if (!balance) throw new NotFoundError('Balance de credito no encontrado')
   if (balance.creditPackPurchase.venueId !== venueId) throw new NotFoundError('Balance de credito no encontrado')
-  // Otra persona usó los últimos (la pantalla seguía enseñándolos): lo que falta son créditos, no una compra activa.
-  if (balance.creditPackPurchase.status === CreditPurchaseStatus.EXHAUSTED && balance.remainingQuantity <= 0) {
-    throw errorNoAlcanza(0, cantidad)
-  }
+  // Otra persona usó los últimos (la pantalla seguía enseñándolos): lo que falta son créditos, no una compra activa. Agotada es «no queda
+  // nada» aunque el saldo de arriba diga otra cosa: los dos se leen en instantes distintos.
+  if (balance.creditPackPurchase.status === CreditPurchaseStatus.EXHAUSTED) throw errorNoAlcanza(0, cantidad)
   if (balance.creditPackPurchase.status !== CreditPurchaseStatus.ACTIVE) {
     throw new BadRequestError('La compra de creditos ya no esta activa')
   }
@@ -695,8 +694,10 @@ async function canjear(venueId: string, balanceId: string, staffId: string, cant
     })
     if (count === 0) {
       const ahora = await tx.creditItemBalance.findUnique({ where: { id: balanceId }, select: { remainingQuantity: true } })
-      // Si justo ahora regresaron créditos, el aviso no puede decir «queda 1: no alcanza para canjear 1».
-      throw errorNoAlcanza(Math.min(ahora?.remainingQuantity ?? 0, cantidad - 1), cantidad)
+      const quedan = ahora?.remainingQuantity ?? 0
+      // Entre un paso y otro alguien regresó créditos: no hay un «quedan N» que explique este no.
+      if (quedan >= cantidad) throw new BadRequestError('Los créditos cambiaron justo ahora y no se descontó nada: vuelve a intentar')
+      throw errorNoAlcanza(quedan, cantidad)
     }
     if ((await estadoDeLaCompraEnTx(tx, balance.creditPackPurchase.id)) !== CreditPurchaseStatus.ACTIVE) {
       throw new BadRequestError('La compra de creditos ya no esta activa')

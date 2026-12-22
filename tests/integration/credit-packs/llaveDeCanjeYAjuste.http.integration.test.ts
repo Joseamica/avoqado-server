@@ -324,14 +324,15 @@ describe('«Cantidad a redimir» del panel', () => {
   })
 
   // Codex r1 #3: la de arriba también pasa si una petición termina antes de que la otra lea. Aquí el saldo cambia DESPUÉS de esa lectura:
-  // otra transacción lo tiene tomado, se comprueba en Postgres que el canje la espera, y entonces lo baja de 5 a 2.
+  // otra transacción lo tiene tomado, se comprueba en Postgres que el canje la espera, y entonces lo baja de 5 a 1 (r2 #4: con 2, un aviso
+  // calculado como «lo pedido menos uno», sin releer, también pasaba).
   it('el saldo cambia entre la lectura y el descuento: se relee y dice cuántos quedan', async () => {
     const id = await saldoNuevo(5)
     let canje: ReturnType<typeof redimir> | undefined
     await prisma.$transaction(
       async tx => {
         const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
-        await tx.creditItemBalance.update({ where: { id }, data: { remainingQuantity: 2 } })
+        await tx.creditItemBalance.update({ where: { id }, data: { remainingQuantity: 1 } })
         canje = redimir(id, { quantity: 3 })
         void Promise.resolve(canje).catch(() => undefined)
         expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /UPDATE.*"CreditItemBalance"/ })).not.toBeNull()
@@ -340,8 +341,8 @@ describe('«Cantidad a redimir» del panel', () => {
     )
     const r = await canje!
     expect(r.status).toBe(400)
-    expect(r.body.message).toBe('Sólo quedan 2 créditos: no alcanzan para canjear 3')
-    expect(await quedan(id)).toBe(2)
+    expect(r.body.message).toBe('Sólo queda 1 crédito: no alcanza para canjear 3')
+    expect(await quedan(id)).toBe(1)
     expect(await movimientos(id)).toBe(0)
   })
 

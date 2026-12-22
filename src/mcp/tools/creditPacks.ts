@@ -172,8 +172,12 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       quantity: z.number().int().min(1).max(99_999).optional().describe('How many credits to redeem from that pack (default 1)'),
       reason: z.string().optional().describe('Optional note for the audit trail (e.g. "asistió a clase 7pm")'),
       confirm: z.boolean().optional().describe('Must be true to actually redeem; without it you get a preview'),
+      resolvedBalanceId: z
+        .string()
+        .optional()
+        .describe("With confirm:true, the preview's `resolvedBalanceId`: credits come out of exactly that pack or nothing happens"),
     },
-    async ({ venueId, search, product, quantity: cantidad = 1, reason, confirm }) => {
+    async ({ venueId, search, product, quantity: cantidad = 1, reason, confirm, resolvedBalanceId }) => {
       const base = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('creditPacks:redeem', venueId) // permiso de MOSTRADOR, espejo de la ruta del POS (no el de catálogo)
 
@@ -199,11 +203,19 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       const c = matches[0]
       const name = `${c.firstName ?? ''} ${c.lastName ?? ''}`.trim() || '(sin nombre)'
 
-      // Available = ACTIVE purchase, credits remaining, optionally filtered to the named product.
+      // Available = ACTIVE purchase that hasn't expired, credits remaining, optionally filtered to the named product.
+      // hz:b32ef103:D1: al confirmar, SÓLO el paquete que se vio; volver a elegir descontaría de otro si el primero cambió mientras tanto.
+      const elVisto = confirm ? resolvedBalanceId : undefined
       const balances = await prisma.creditItemBalance.findMany({
         where: {
+          ...(elVisto ? { id: elVisto } : {}),
           remainingQuantity: { gt: 0 },
-          creditPackPurchase: { venueId, customerId: c.id, status: CreditPurchaseStatus.ACTIVE },
+          creditPackPurchase: {
+            venueId,
+            customerId: c.id,
+            status: CreditPurchaseStatus.ACTIVE,
+            OR: [{ expiresAt: null }, { expiresAt: { gte: new Date() } }],
+          },
           ...(product ? { product: { name: { contains: product, mode: 'insensitive' as const } } } : {}),
         },
         select: {
@@ -215,6 +227,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         },
       })
       if (balances.length === 0) {
+        if (elVisto) return text({ ok: false, error: 'El paquete que se vio ya no tiene créditos disponibles. Pide otra vista previa.' })
         return text({
           ok: false,
           error: product
@@ -272,6 +285,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
+          resolvedBalanceId: target.id,
           preview: {
             customer: name,
             product: productName,
@@ -289,6 +303,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
+          resolvedBalanceId: target.id,
           preview: {
             customer: name,
             product: productName,
