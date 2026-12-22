@@ -20,6 +20,8 @@ const line = {
   quantity: 2,
   preparation: initialPreparation(2, 'STANDARD'),
   preparationRevision: 0,
+  releasedTimes: [],
+  readyTimes: [],
   kdsOrder: { id: 'ticket-a', venueId: 'venue-a', orderId: 'order-a', printStationId: 'station-a', preparationVersion: 1 },
 }
 const input = { action: 'RELEASE', items: [{ id: 'line-a', expectedRevision: 0, quantity: 1 }] }
@@ -454,6 +456,8 @@ describe('finishPreparationTicket', () => {
     preparation: p(prep),
     preparationRevision: 3,
     removedAt: null,
+    releasedTimes: [],
+    readyTimes: [],
     ...extra,
   })
   const vistas = (rows: Array<{ id: string; preparationRevision: number }>) =>
@@ -488,7 +492,13 @@ describe('finishPreparationTicket', () => {
     expect(prismaMock.kdsOrderItem.updateMany).toHaveBeenCalledTimes(101)
     expect(prismaMock.kdsOrderItem.updateMany).toHaveBeenCalledWith({
       where: { id: 'f000', preparationRevision: 3, removedAt: null, kdsOrder: { venueId: 'venue-a', orderId: 'order-a' } },
-      data: { preparation: p({ READY: 2 }), preparationRevision: { increment: 3 } },
+      data: {
+        preparation: p({ READY: 2 }),
+        preparationRevision: { increment: 3 },
+        // Ya tenía una pieza suelta sin hora guardada: la de la otra no toma su lugar.
+        releasedTimes: [],
+        readyTimes: [expect.any(Date), expect.any(Date)],
+      },
     })
     expect(prismaMock.kdsOrderItem.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { kdsOrderId: 'ticket-a', kdsOrder: { venueId: 'venue-a', orderId: 'order-a' } }, take: 5001 }),

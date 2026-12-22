@@ -271,10 +271,23 @@ describe('prepararCajaDelCobro + la extensión', () => {
 
   it('marcar un cobro nuevo (otro intento del lote) borra lo pedido y lo preparado del anterior', async () => {
     await runWithContext(enLaTablet(MIN, { llegadaAt }), async () => {
-      marcarCobroDeLaPeticion({ cajaDelCobro: BARRA, deLaCola: true })
+      marcarCobroDeLaPeticion({ cajaDelCobro: BARRA, deLaCola: true, createdAtLocal: undefined })
       await prepararCajaDelCobro(dbFalsa(tablet({})), V, { clientCreatedAt: null })
-      marcarCobroDeLaPeticion({ cajaDelCobro: null, deLaCola: true })
+      marcarCobroDeLaPeticion({ cajaDelCobro: null, deLaCola: true, createdAtLocal: undefined })
       expect(getContext()).toMatchObject({ cajaDelCobroPedida: undefined, deLaCola: true, cobroPreparado: undefined })
+    })
+  })
+
+  it('cada intento estrena su toque: el que llega sin hora no hereda la del anterior (hz:nube0000:na45839e)', () => {
+    const antes = new Date()
+    runWithContext(ctx({ llegadaAt }), () => {
+      const toque = (createdAtLocal: unknown) => {
+        marcarCobroDeLaPeticion({ cajaDelCobro: null, deLaCola: true, createdAtLocal })
+        return getContext()?.toque
+      }
+      expect(toque(llegadaAt - 60_000)?.hora).toEqual(new Date(llegadaAt - 60_000))
+      expect(toque(undefined)?.hora).toBeNull()
+      expect(getContext()!.toque!.desde.getTime()).toBeGreaterThanOrEqual(antes.getTime())
     })
   })
 })
@@ -303,5 +316,10 @@ describe('cajaDelCobroDelCuerpo (middleware de /pay, /fast, «Cambio» y tarjeta
     const { next, c } = correr({ isOfflineReplay: 'true' })
     expect(next).toHaveBeenCalledWith()
     expect(c).toMatchObject({ cajaDelCobroPedida: undefined, deLaCola: false })
+  })
+
+  it('deja la hora en que se cobró en el aparato (hz:nube0000:na45839e)', () => {
+    const cobrada = Date.now() - 60_000
+    expect(correr({ createdAtLocal: cobrada }).c?.toque?.hora).toEqual(new Date(cobrada))
   })
 })

@@ -579,7 +579,8 @@ export async function updateKdsOrderStatus(venueId: string, orderId: string, new
   if (upperStatus === KdsStatus.PREPARING && !existing.startedAt) {
     updateData.startedAt = now
   }
-  if (upperStatus === KdsStatus.COMPLETED) {
+  // Volver a marcarla no le cambia la hora en que quedó lista.
+  if (upperStatus === KdsStatus.COMPLETED && existing.status !== KdsStatus.COMPLETED) {
     updateData.completedAt = now
   }
 
@@ -637,7 +638,7 @@ export async function bumpKdsOrder(venueId: string, orderId: string): Promise<Kd
     where: { id: orderId, venueId, preparationVersion: 0 },
     data: {
       status: KdsStatus.COMPLETED,
-      completedAt: new Date(),
+      ...(existing.status !== KdsStatus.COMPLETED && { completedAt: new Date() }),
     },
     include: { items: true },
   })

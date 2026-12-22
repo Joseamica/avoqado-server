@@ -5,6 +5,11 @@ import {
   deliverableQuantity,
   preparationPermissions,
   pasosParaTerminar,
+  regresarListoAPreparando,
+  horasDelProducto,
+  type PreparationAction,
+  type PreparationCounts,
+  type PreparationState,
 } from '@/services/kds/kitchenPreparation'
 
 describe('kitchen preparation by product and station', () => {
@@ -121,6 +126,62 @@ describe('kitchen preparation by product and station', () => {
       const urgente = { HELD: 0, PENDING: 1, PREPARING: 1, READY: 0, DELIVERED: 0, CANCELLED: 0, urgency }
       expect(final(pasosParaTerminar(urgente, { keepHeld: false })).urgency).toBeNull()
       expect(final(pasosParaTerminar({ ...urgente, HELD: 1 }, { keepHeld: true })).urgency).toEqual(urgency)
+    })
+  })
+
+  // hz:nube0000:na45839e · Historial de cocina: la posición n es cuándo hubo n piezas sueltas, o n listas.
+  describe('horasDelProducto (a qué hora se soltó y quedó lista cada pieza)', () => {
+    const a = (hora: string) => new Date(`2026-12-22T${hora}:00Z`)
+    /** Un producto con sus horas; `pasa` aplica la transición de verdad y guarda lo que `horasDelProducto` diga, como los escritores. */
+    const producto = (cantidad: number, kind: 'IMMEDIATE' | 'STANDARD') => {
+      let cuentas = initialPreparation(cantidad, kind)
+      let horas = { releasedTimes: [] as Date[], readyTimes: [] as Date[] }
+      const guarda = (ahora: PreparationCounts, hora: string) => {
+        horas = { ...horas, ...horasDelProducto(horas, cuentas, ahora, a(hora)) }
+        cuentas = ahora
+        return horas
+      }
+      return {
+        pasa: (action: PreparationAction, n: number, hora: string, from?: PreparationState) =>
+          guarda(transitionPreparation(cuentas, action, n, from, 'Motivo', 'aviso-1'), hora),
+        deshacer: (hora: string) => guarda(regresarListoAPreparando(cuentas), hora),
+      }
+    }
+
+    it('cada pieza guarda la suya; cancelar no cambia nada y reabrir vuelve a poner la de quien se reabrió', () => {
+      const p = producto(2, 'STANDARD')
+      p.pasa('RELEASE', 1, '14:05')
+      expect(p.pasa('RELEASE', 1, '14:19').releasedTimes).toEqual([a('14:05'), a('14:19')])
+      expect(p.pasa('CANCEL', 1, '14:25')).toEqual({ releasedTimes: [a('14:05'), a('14:19')], readyTimes: [] })
+      expect(p.pasa('REOPEN', 1, '14:30', 'CANCELLED').releasedTimes).toEqual([a('14:05'), a('14:30')])
+    })
+
+    it('«Preparar» no cambia ninguna; «Listo» pone la suya y «Deshacer» la quita', () => {
+      const p = producto(2, 'STANDARD')
+      const suelto = p.pasa('RELEASE', 2, '14:05')
+      expect(suelto.releasedTimes).toEqual([a('14:05'), a('14:05')])
+      expect(p.pasa('START', 2, '14:07')).toEqual(suelto)
+      expect(p.pasa('READY', 1, '14:10').readyTimes).toEqual([a('14:10')])
+      expect(p.deshacer('14:12')).toEqual(suelto)
+    })
+
+    it('«Deshacer» respeta la que ya se entregó', () => {
+      const p = producto(2, 'IMMEDIATE')
+      p.pasa('START', 2, '14:01')
+      p.pasa('READY', 1, '14:05')
+      p.pasa('DELIVER', 1, '14:06')
+      expect(p.pasa('READY', 1, '14:20').readyTimes).toEqual([a('14:05'), a('14:20')])
+      expect(p.deshacer('14:21').readyTimes).toEqual([a('14:05')])
+    })
+
+    it('«Urgente» suelta lo retenido: pone su hora', () => {
+      expect(producto(1, 'STANDARD').pasa('URGENT', 1, '14:08').releasedTimes).toEqual([a('14:08')])
+    })
+
+    it('🔴 si falta la hora de una pieza anterior, la nueva no ocupa su lugar', () => {
+      const [antes, ahora] = [1, 2].map(READY => ({ HELD: 0, PENDING: 0, PREPARING: 2 - READY, READY, DELIVERED: 0, CANCELLED: 0 }))
+      const sinHoras = { releasedTimes: [], readyTimes: [] }
+      expect(horasDelProducto(sinHoras, antes, ahora, a('14:20'))).toEqual(sinHoras)
     })
   })
 })

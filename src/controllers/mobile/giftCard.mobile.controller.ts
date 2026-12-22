@@ -104,7 +104,11 @@ export async function lookup(req: Request, res: Response) {
 }
 
 export async function payWithBalance(req: Request, res: Response) {
-  marcarCobroDeLaPeticion({ cajaDelCobro: req.body?.cajaDelCobro, deLaCola: req.body?.isOfflineReplay === true }) // varias cajas (D-M4)
+  marcarCobroDeLaPeticion({
+    cajaDelCobro: req.body?.cajaDelCobro,
+    deLaCola: req.body?.isOfflineReplay === true,
+    createdAtLocal: req.body?.createdAtLocal,
+  }) // varias cajas (D-M4)
   const { venueId, orderId } = req.params
   const staffId = staffDe(req)
   const { idempotencyKey, proof, amount, tip } = req.body as {
@@ -149,7 +153,11 @@ export async function payWithBalance(req: Request, res: Response) {
  * sesión (Q76). El cobro es SIEMPRE de la sesión (Q110); `iniciadoPor` sólo va como nota en la bitácora, nunca en un `replay`.
  */
 export async function payNewOrder(req: Request, res: Response) {
-  marcarCobroDeLaPeticion({ cajaDelCobro: req.body?.cajaDelCobro, deLaCola: req.body?.isOfflineReplay === true }) // varias cajas (D-M4)
+  marcarCobroDeLaPeticion({
+    cajaDelCobro: req.body?.cajaDelCobro,
+    deLaCola: req.body?.isOfflineReplay === true,
+    createdAtLocal: req.body?.createdAtLocal,
+  }) // varias cajas (D-M4)
   const { venueId } = req.params
   const staffId = staffDe(req)
   const lectura = leerVentaDeMostrador(req.body, { conPropinaDeOrden: false, venueId, usuario: staffId })

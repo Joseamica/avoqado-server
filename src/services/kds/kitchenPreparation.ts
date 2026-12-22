@@ -172,6 +172,31 @@ export function trabajoDeCocina(c: PreparationCounts): number {
   return c.PENDING + c.PREPARING
 }
 
+const listas = (c: PreparationCounts) => c.READY + c.DELIVERED
+const sueltas = (c: PreparationCounts) => c.PENDING + c.PREPARING + listas(c)
+
+/**
+ * A qué hora se soltó y a qué hora quedó lista cada pieza (hz:nube0000:na45839e): la n-ésima hora es cuándo hubo n sueltas (o n listas).
+ * Lo que se deshace recorta; cancelar no es trabajo de la cocina y no mueve ninguna (sale `{}`). Va en el mismo `updateMany` del avance.
+ */
+export function horasDelProducto(
+  horas: { releasedTimes: Date[]; readyTimes: Date[] },
+  antes: PreparationCounts,
+  ahora: PreparationCounts,
+  hora: Date,
+): { releasedTimes?: Date[]; readyTimes?: Date[] } {
+  if (ahora.CANCELLED > antes.CANCELLED) return {}
+  const porPieza = (guardadas: Date[], habia: number, hay: number) => {
+    const quedan = guardadas.slice(0, Math.min(habia, hay))
+    // Si a una pieza anterior le falta su hora, la nueva tampoco se guarda: quedaría en el lugar de la que falta.
+    return quedan.length < habia ? quedan : [...quedan, ...Array<Date>(hay - habia).fill(hora)]
+  }
+  return {
+    releasedTimes: porPieza(horas.releasedTimes, sueltas(antes), sueltas(ahora)),
+    readyTimes: porPieza(horas.readyTimes, listas(antes), listas(ahora)),
+  }
+}
+
 /** «Deshacer» desde Recientes (D17): lo Listo vuelve a Preparando. Lo entregado y lo cancelado no se mueven. */
 export function regresarListoAPreparando(before: PreparationCounts): PreparationCounts {
   return { ...before, PREPARING: before.PREPARING + before.READY, READY: 0 }

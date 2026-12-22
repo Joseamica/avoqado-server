@@ -9,10 +9,11 @@
 import { createHash, randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
+import { getContext } from '../../observability/executionContext'
 import prisma from '../../utils/prismaClient'
 import { lockExistingOrderForPayment, ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { toKdsModifierLabels } from './kdsModifierLabels'
-import { estacionesDelNegocio } from './kitchenDisplayStations'
+import { cocinaEnPantalla, estacionesDelNegocio } from './kitchenDisplayStations'
 import { nombreEnCocina } from './nombreEnCocina'
 import { origenDeLaDiferencia, planKitchenTickets, type KitchenLine } from './kitchenTicketPlanning'
 import { initialPreparation, parsePreparation, PREPARATION_VERSION, recalculoDeComanda } from './kitchenPreparation'
@@ -41,6 +42,8 @@ export async function authorKitchenTickets(params: {
 }): Promise<{ ticketIds: string[] }> {
   const { venueId, orderId, trigger } = params
   const startedAt = new Date()
+  // Antes de cualquier `await`: a veces nadie espera este armado y el siguiente intento de la cola estrena el suyo.
+  const toque = getContext()?.toque
 
   const { routing, screens, sinComanda } = await estacionesDelNegocio(venueId)
   const preparationLine = await prisma.orderItem.findFirst({
@@ -85,6 +88,7 @@ export async function authorKitchenTickets(params: {
     await limpiarMarca(venueId, orderId, startedAt)
     return { ticketIds: [] }
   }
+  const hadDisplay = await cocinaEnPantalla(venueId)
 
   const ticketIds = await prisma.$transaction(async tx => {
     const venue = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "Venue" WHERE id=${venueId} FOR KEY SHARE`
@@ -98,6 +102,8 @@ export async function authorKitchenTickets(params: {
     const vigente = await tx.order.findFirst({
       where: { id: orderId, venueId },
       select: {
+        table: { select: { number: true } },
+        kitchenPendingAt: true,
         status: true,
         loyaltySaleAt: true,
         onlineOrder: {
@@ -262,6 +268,11 @@ export async function authorKitchenTickets(params: {
         )
           ? PREPARATION_VERSION
           : 0
+        // Una ronda que este armado sólo rescató conserva la hora en que se mandó. Lo que este intento acaba de mandar lleva la de su
+        // toque, y a lo sumado a un renglón que ya tenía comanda no le toca la vieja.
+        const deSuRonda = (l: KitchenLine) =>
+          l.sentToKitchenAt && !sentUnits.has(l.id) && !(toque && l.createdAt >= toque.desde) ? l.sentToKitchenAt : null
+        const sentAt = deSuRonda(plan.lines[0]) ?? toque?.hora ?? vigente.kitchenPendingAt ?? startedAt
         const cabecera = {
           venueId,
           stationId: plan.stationId,
@@ -269,6 +280,9 @@ export async function authorKitchenTickets(params: {
           orderNumber: order.orderNumber,
           orderType: order.type,
           preparationVersion,
+          sentAt,
+          tableNumber: vigente.table?.number ?? null,
+          hadDisplay,
         }
         // 🔴 hz:dcc49fe5:D1 · Codex r4 B10/B13 y r5: una comanda que YA existía (de un armado anterior o de una marca que llegó antes)
         // nunca recibe platillos nuevos. Pudo terminarse o salir en papel, y una marca (LISTO sin red, «salió en papel») la cierra sin
@@ -281,6 +295,7 @@ export async function authorKitchenTickets(params: {
           // Sólo si ese folio ya existía de otro armado en el mismo milisegundo: se revierte todo y el barrido reintenta con otro sello.
           if (!creadas.has(kdsOrderId)) throw new ConflictError('La comanda nueva ya existía.', 'KDS_FOLIO_CONFLICT')
         }
+        const alNacer = (l: KitchenLine) => initialPreparation(l.quantity, parseServiceCourseSnapshot(l.serviceCourse)?.kind ?? 'IMMEDIATE')
         await tx.kdsOrderItem.createMany({
           data: plan.lines.map(l => ({
             kdsOrderId,
@@ -294,9 +309,9 @@ export async function authorKitchenTickets(params: {
             externalLineId: l.externalId,
             serviceCourse: l.serviceCourse == null ? Prisma.DbNull : (l.serviceCourse as Prisma.InputJsonValue),
             orderPromotionId: l.orderPromotionId ?? null,
-            preparation: preparationVersion
-              ? (initialPreparation(l.quantity, parseServiceCourseSnapshot(l.serviceCourse)?.kind ?? 'IMMEDIATE') as Prisma.InputJsonValue)
-              : Prisma.DbNull,
+            preparation: preparationVersion ? (alNacer(l) as Prisma.InputJsonValue) : Prisma.DbNull,
+            // Lo que no nace retenido está suelto desde que entró.
+            releasedTimes: preparationVersion ? Array<Date>(l.quantity - alNacer(l).HELD).fill(sentAt) : [],
           })),
         })
         ids.add(kdsOrderId)
@@ -396,6 +411,9 @@ async function cabeceraPorFolio(
     orderNumber: string
     orderType: string
     preparationVersion: number
+    sentAt: Date
+    tableNumber: string | null
+    hadDisplay: boolean
   },
   creadas: Set<string>,
 ): Promise<string> {
@@ -410,6 +428,9 @@ async function cabeceraPorFolio(
         orderType: a.orderType,
         status: 'NEW',
         preparationVersion: a.preparationVersion,
+        sentAt: a.sentAt,
+        tableNumber: a.tableNumber,
+        hadDisplay: a.hadDisplay,
       },
     ],
     skipDuplicates: true,

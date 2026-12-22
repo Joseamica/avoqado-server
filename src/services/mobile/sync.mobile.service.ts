@@ -68,7 +68,7 @@ import { motivoDelDescuento } from '../shared/motivoDelDescuento'
 import { DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { TIPO_CIERRE_DE_LLAVE } from '../giftCards/giftCardPayKey'
-import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
+import { horaDelToque, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { cambiosDeOrdenExistente, horaDeLaVenta, renglonesPorLlave } from './precioQueVioElCliente'
 import { esLlaveDeRonda, llavesDeLaRonda, rondaDeLaLlave, rondaSegura } from './llaveDeRonda'
 import {
@@ -592,7 +592,11 @@ export async function processIntents(params: {
 
   for (const intent of intents) {
     // Varias cajas (vc-r1 #8): la caja del cobro sale del payload de ESTE intento, nunca del lote; todo lo de la cola es «de la cola».
-    marcarCobroDeLaPeticion({ cajaDelCobro: cajaDelCobroDelPayload(intent.payload?.cajaDelCobro, intent.id), deLaCola: true })
+    marcarCobroDeLaPeticion({
+      cajaDelCobro: cajaDelCobroDelPayload(intent.payload?.cajaDelCobro, intent.id),
+      deLaCola: true,
+      createdAtLocal: intent.createdAtLocal,
+    })
     const lane = intent.type === 'KDS_ITEM_PROGRESS' ? 'preparation' : 'financial'
     if (blockedLanes.has(lane)) continue
     if (intent.id.startsWith('http:v1:') || String(intent.type) === 'HTTP_OP_V1') {
@@ -3205,7 +3209,7 @@ async function applyKdsTicketMark(venueId: string, intent: SyncIntentInput): Pro
       stationId: typeof p.stationId === 'string' && p.stationId ? p.stationId : null,
       action,
       label: typeof p.label === 'string' ? p.label : null,
-      at: horaDeLaMarca(intent),
+      at: horaDelToque(intent.createdAtLocal) ?? llegadaDeLaPeticion(),
     })
     return { id: intent.id, status: 'ACKED', result: { sourceKey, action } }
   } catch (error: any) {
@@ -3214,13 +3218,6 @@ async function applyKdsTicketMark(venueId: string, intent: SyncIntentInput): Pro
     logger.error(`[POS SYNC] KDS_TICKET_MARK no se aplicó (${errorCode}); se reconoce para no bloquear la cola (intent ${intent.id})`)
     return { id: intent.id, status: 'ACKED', result: { ignored: errorCode } }
   }
-}
-
-/** El reloj del aparato es informativo: se usa sólo si es razonable (no futuro, no más de 24 h atrás). */
-function horaDeLaMarca(intent: SyncIntentInput): Date {
-  const ahora = Date.now()
-  const t = typeof intent.createdAtLocal === 'number' ? intent.createdAtLocal : Number.NaN
-  return Number.isFinite(t) && t <= ahora && t >= ahora - 24 * 60 * 60 * 1000 ? new Date(t) : new Date(ahora)
 }
 
 // ─── Estado de sync (dashboard/MCP) ─────────────────────────────────────────
