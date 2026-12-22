@@ -32,11 +32,10 @@ describe('cancelled account preserves preparation history', () => {
         },
       }),
     )
-    expect(prismaMock.kdsOrderItem.deleteMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { kdsOrder: expect.objectContaining({ venueId: 'venue-a', orderId: 'order-a', preparationVersion: 0 }) },
-      }),
-    )
+    // A la lista de canceladas sólo pasa lo pendiente sin tiempos (`true`); lo de arriba se queda en la cocina.
+    const archivadas = prismaMock.$queryRaw.mock.calls.filter(([sql]) => String(sql).includes('"KdsCancelledOrder"'))
+    expect(archivadas.map(([, ...valores]) => valores)).toEqual([['venue-a', 'order-a', true]])
+    expect(prismaMock.kdsOrderItem.deleteMany).not.toHaveBeenCalled()
     expect(prismaMock.activityLog.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ staffId: 'staff-a', action: 'KITCHEN_ORDER_CANCEL' }),

@@ -373,7 +373,7 @@ export async function armarComandasTrasCommit(venueId: string, orderId: string, 
 /**
  * Una marca que llega sin red: la pantalla marcó LISTO, o la caja imprimió la comanda en papel de respaldo.
  * Funciona ANTES o DESPUÉS de que el servidor arme la comanda: si no existe, deja la cabecera con el folio y la
- * marca; el armado le pondrá sus platillos después sin tocar la marca.
+ * marca. Esa cabecera nunca recibe platillos: el armado los manda en otra comanda, que hereda la hora.
  */
 export async function markKitchenTicket(a: {
   venueId: string
@@ -395,6 +395,9 @@ export async function markKitchenTicket(a: {
         orderNumber: a.label?.trim().slice(0, 40) || '—',
         orderType: 'DINE_IN',
         status: 'NEW',
+        // Con su hora desde que nace: la venta se puede armar antes de las sentencias de abajo.
+        completedAt: a.action === 'BUMP' ? a.at : undefined,
+        paperAt: a.action === 'FALLBACK_PRINTED' ? a.at : undefined,
       },
     ],
     skipDuplicates: true,
@@ -521,6 +524,35 @@ export async function apartarActorDeLaAnulacion(
 }
 
 /**
+ * Saca de la cocina las comandas de una venta cancelada y las deja en `KdsCancelledOrder`, que sólo lee el historial (hz:nube0000:na45839e).
+ * Es una sola sentencia para que, si la cocina la marca en ese momento, cancelar y marcar se esperen y la comanda quede en un solo lugar,
+ * con sus productos como estaban. Del cliente no se guarda nada. `soloPendientes`: sin tiempos y sin terminar. Devuelve lo que sacó.
+ */
+export async function archivarComandasCanceladas(
+  tx: Prisma.TransactionClient,
+  { venueId, orderId, soloPendientes }: { venueId: string; orderId: string; soloPendientes: boolean },
+): Promise<{ kdsOrderIds: string[]; kdsOrderItemIds: string[] }> {
+  const canceladas = await tx.$queryRaw<Array<{ id: string; items: Array<{ id: string }> }>>`
+    WITH borradas AS (
+      DELETE FROM "KdsOrder"
+       WHERE "venueId" = ${venueId} AND "orderId" = ${orderId}
+         AND (NOT ${soloPendientes} OR (status <> 'COMPLETED' AND "preparationVersion" = 0))
+      RETURNING *
+    )
+    INSERT INTO "KdsCancelledOrder" (id, "venueId", "orderId", "orderNumber", "orderType", "sourceKey", "sentAt", "completedAt", "cancelledAt",
+                                     "printStationId", "stationName", "tableNumber", "hadDisplay", items)
+    SELECT b.id, b."venueId", b."orderId", b."orderNumber", b."orderType", b."sourceKey", b."sentAt", b."completedAt", NOW() AT TIME ZONE 'UTC',
+           b."printStationId", b."stationName", b."tableNumber", b."hadDisplay",
+           COALESCE((SELECT jsonb_agg(to_jsonb(i) ORDER BY i.id) FROM "KdsOrderItem" i WHERE i."kdsOrderId" = b.id), '[]')
+      FROM borradas b
+    RETURNING id, items`
+  return {
+    kdsOrderIds: canceladas.map(k => k.id).sort(),
+    kdsOrderItemIds: canceladas.flatMap(k => k.items.map(i => i.id)).sort(),
+  }
+}
+
+/**
  * Anular la cuenta retira de la pantalla de cocina sus comandas NO terminadas: antes la cocina seguía viendo como
  * pendiente una cuenta que ya no existe (Codex 3.6). Toma el candado del armado, así que va AL INICIO de la transacción
  * de la anulación (mismo orden que el armado: candado de comandas → orden). NO va en la fusión de cuentas: ahí los
@@ -537,40 +569,12 @@ export async function retirarComandasDeVentaAnulada(
   // (anular, «Anular todo») los vuelve a pedir sin esperar.
   for (const id of (await cuentasDeSusComandas(tx, venueId, orderId)).sort()) await tomarCandadoDeComandas(tx, id)
   // D25: antes de retirar, cada platillo pendiente queda con la cuenta donde vive hoy su renglón (dividir y unir no lo mueven).
-  const kdsOrderIds: string[] = await ponerComandasConSuCuenta(tx, venueId, orderId),
-    kdsOrderItemIds: string[] = []
-  const pendientes = { venueId, orderId, status: { not: 'COMPLETED' as const }, preparationVersion: 0 }
-  let cursor: string | undefined
-  for (;;) {
-    const page = await tx.kdsOrder.findMany({
-      where: pendientes,
-      select: { id: true },
-      orderBy: { id: 'asc' },
-      take: 100,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-    })
-    kdsOrderIds.push(...page.map(row => row.id))
-    if (page.length < 100) break
-    cursor = page[page.length - 1].id
-  }
-  cursor = undefined
-  for (;;) {
-    const page: { id: string }[] = await tx.kdsOrderItem.findMany({
-      where: { kdsOrder: pendientes },
-      select: { id: true },
-      orderBy: { id: 'asc' },
-      take: 100,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-    })
-    kdsOrderItemIds.push(...page.map(row => row.id))
-    if (page.length < 100) break
-    cursor = page[page.length - 1].id
-  }
-  await tx.kdsOrderItem.deleteMany({ where: { kdsOrder: pendientes } })
-  await tx.kdsOrder.deleteMany({ where: pendientes })
+  const kdsOrderIds = await ponerComandasConSuCuenta(tx, venueId, orderId)
+  const { kdsOrderIds: canceladas, kdsOrderItemIds } = await archivarComandasCanceladas(tx, { venueId, orderId, soloPendientes: true })
+  kdsOrderIds.push(...canceladas)
   // New tickets remain a durable history. Cancelling the sale only cancels work still outstanding.
   const tracked = { venueId, orderId, preparationVersion: PREPARATION_VERSION, status: { not: 'COMPLETED' as const } }
-  cursor = undefined
+  let cursor: string | undefined
   for (;;) {
     const page: Pick<Prisma.KdsOrderItemGetPayload<{}>, 'id' | 'kdsOrderId' | 'quantity' | 'preparation' | 'preparationRevision'>[] =
       await tx.kdsOrderItem.findMany({
@@ -815,8 +819,8 @@ export async function cuentasDeSusComandas(tx: Prisma.TransactionClient, venueId
  *
  * Pone bajo su cuenta cada fila pendiente que toca a `orderId`: la de una comanda de `orderId` cuyo renglón vive en OTRA cuenta viva
  * pasa a esa cuenta, y la de un renglón de `orderId` que está en la comanda de otra pasa a `orderId`. Lo último que queda de una
- * comanda se la lleva entera (mismo folio, mismo lugar en la pantalla); lo demás sale en un folio nuevo (`order:<cuenta>:de:<comanda>:<n>`)
- * con la estación, el estado y la hora de la original. Una fila sin renglón, o de un renglón de una cuenta anulada, se queda. Lo
+ * comanda se la lleva entera (mismo folio, mismo lugar en la pantalla); lo demás sale en un folio nuevo (`order:<cuenta>:de:<primera>:<n>`)
+ * con la estación, el estado, la mesa y las horas de la original. Una fila sin renglón, o de un renglón de una cuenta anulada, se queda. Lo
  * terminado no se toca. Una «LISTO» sin red sobre el folio original no alcanza a lo que salió en uno nuevo: vuelve a verse pendiente
  * (en duda, manda).
  *
@@ -875,6 +879,13 @@ export async function ponerComandasConSuCuenta(tx: Prisma.TransactionClient, ven
         createdAt: true,
         // D17 (Codex r4 C2): la parte que se muda a un folio nuevo conserva cuándo la cocina la terminó (no estrena «Recientes»).
         kitchenDoneAt: true,
+        // Y lo que guarda el historial (hz:nube0000:na45839e).
+        sentAt: true,
+        tableNumber: true,
+        hadDisplay: true,
+        stationName: true,
+        paperAt: true,
+        sourceKey: true,
         _count: { select: { items: true } },
       },
       take: porComanda.size,
@@ -895,9 +906,11 @@ export async function ponerComandasConSuCuenta(tx: Prisma.TransactionClient, ven
           })
           movidasAqui = cambio.count ? ids.length : 0
         } else {
-          // Folio nuevo en cada movimiento (Codex r1 #2): reusar uno viejo podía caer en la comanda de otra cuenta anulada.
-          const { _count, id, ...igual } = c
-          const sourceKey = `order:${dueno}:de:${id}:${randomUUID().slice(0, 8)}`
+          // Folio nuevo en cada movimiento (Codex r1 #2): reusar uno viejo podía caer en la comanda de otra cuenta anulada. Nombra a la
+          // primera comanda aunque ésta ya sea una parte: para el historial son un solo envío.
+          const { _count, id, sourceKey: folio, ...igual } = c
+          const primera = folio?.split(':de:')[1]?.split(':')[0] || id
+          const sourceKey = `order:${dueno}:de:${primera}:${randomUUID().slice(0, 8)}`
           destino = (
             await tx.kdsOrder.create({ data: { ...igual, venueId, sourceKey, orderId: dueno, orderNumber }, select: { id: true } })
           ).id
