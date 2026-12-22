@@ -382,7 +382,9 @@ describe('redeem_credit (write, confirm-gated, creditPacks:redeem)', () => {
     mockBalanceFindMany.mockResolvedValueOnce([balance()])
     mockStaffVenueFindFirst.mockResolvedValueOnce({ id: 'sv-1' }) // CreditTransaction.createdById FKs to StaffVenue.id
     mockRedeem.mockResolvedValueOnce({ id: 'txn1' })
-    const out = parse(await call('redeem_credit', { venueId: 'v1', search: 'juan', reason: 'asistió 7pm', confirm: true }))
+    const out = parse(
+      await call('redeem_credit', { venueId: 'v1', search: 'juan', reason: 'asistió 7pm', confirm: true, resolvedBalanceId: 'bal1' }),
+    )
     expect(mockRedeem).toHaveBeenCalledWith('v1', 'bal1', 'sv-1', 'asistió 7pm', undefined, 1) // StaffVenue.id, NOT scope.staffId
     expect(out).toMatchObject({ ok: true, redeemed: { customer: 'Juan P', product: 'Clase Yoga', remaining: 5, transactionId: 'txn1' } })
     expect(mockAudit.mock.calls[0][1]).toMatchObject({ action: 'CREDIT_REDEEMED', entityId: 'bal1', venueId: 'v1' })
@@ -401,7 +403,9 @@ describe('redeem_credit (write, confirm-gated, creditPacks:redeem)', () => {
     expect(previa.message).toContain('CANJEARÁ 3 créditos de "Clase Yoga"')
     expect(previa.message).toContain('6 → 3')
     expect(mockRedeem).not.toHaveBeenCalled()
-    const hecho = parse(await call('redeem_credit', { venueId: 'v1', search: 'juan', quantity: 3, confirm: true }))
+    const hecho = parse(
+      await call('redeem_credit', { venueId: 'v1', search: 'juan', quantity: 3, confirm: true, resolvedBalanceId: 'bal1' }),
+    )
     expect(mockRedeem.mock.calls).toEqual([['v1', 'bal1', 'sv-1', undefined, undefined, 3]])
     expect(hecho).toMatchObject({ ok: true, redeemed: { remaining: 3 } })
     expect(mockAudit.mock.calls[0][1]).toMatchObject({ action: 'CREDIT_REDEEMED', data: { quantity: 3 } })
@@ -410,7 +414,7 @@ describe('redeem_credit (write, confirm-gated, creditPacks:redeem)', () => {
   it.each([undefined, true])('quantity above what is left (confirm: %p): says so, no preview, and never redeems', async confirm => {
     mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Juan', lastName: 'P' }])
     mockBalanceFindMany.mockResolvedValueOnce([balance({ remainingQuantity: 2 })])
-    const out = parse(await call('redeem_credit', { venueId: 'v1', search: 'juan', quantity: 3, confirm }))
+    const out = parse(await call('redeem_credit', { venueId: 'v1', search: 'juan', quantity: 3, confirm, resolvedBalanceId: 'bal1' }))
     expect(out).toEqual({
       ok: false,
       error: 'Al paquete "Paquete 10 clases" de Juan P sólo le quedan 2 de "Clase Yoga": no alcanza para canjear 3.',
@@ -465,7 +469,7 @@ describe('redeem_credit (write, confirm-gated, creditPacks:redeem)', () => {
     mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Juan', lastName: 'P' }])
     mockBalanceFindMany.mockResolvedValueOnce([balance()])
     mockStaffVenueFindFirst.mockResolvedValueOnce(null)
-    const out = parse(await call('redeem_credit', { venueId: 'v1', search: 'juan', confirm: true }))
+    const out = parse(await call('redeem_credit', { venueId: 'v1', search: 'juan', confirm: true, resolvedBalanceId: 'bal1' }))
     expect(out.ok).toBe(false)
     expect(mockRedeem).not.toHaveBeenCalled()
   })
@@ -475,7 +479,7 @@ describe('redeem_credit (write, confirm-gated, creditPacks:redeem)', () => {
     mockBalanceFindMany.mockResolvedValueOnce([balance()])
     mockStaffVenueFindFirst.mockResolvedValueOnce({ id: 'sv-1' })
     mockRedeem.mockRejectedValueOnce(new Error('Los creditos han expirado'))
-    const out = parse(await call('redeem_credit', { venueId: 'v1', search: 'juan', confirm: true }))
+    const out = parse(await call('redeem_credit', { venueId: 'v1', search: 'juan', confirm: true, resolvedBalanceId: 'bal1' }))
     expect(out.ok).toBe(false)
     expect(out.error).toMatch(/expirado/)
   })
@@ -550,7 +554,7 @@ describe('D679 · Ilimitado en las herramientas de créditos', () => {
     mockBalanceFindMany.mockResolvedValueOnce([ili()])
     mockStaffVenueFindFirst.mockResolvedValueOnce({ id: 'sv-1' })
     mockRedeem.mockResolvedValueOnce({ id: 'txn-ili' })
-    out.push(parse(await call('redeem_credit', { venueId: 'v1', search: 'ana', confirm: true })))
+    out.push(parse(await call('redeem_credit', { venueId: 'v1', search: 'ana', confirm: true, resolvedBalanceId: 'bal-ili' })))
 
     mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Ana', lastName: 'T' }])
     mockPackFindMany.mockResolvedValueOnce([
