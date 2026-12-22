@@ -862,19 +862,17 @@ async function ajustarUnaVez(
             : null
         // Un regreso se valúa con el insumo ya bloqueado (el candado de D14, el mismo que toma el lote): dos reembolsos del mismo
         // renglón no acreditan dos veces (D33), ni dos regresos de la misma venta pasan de su fondo (E15/E16).
-        // Y toda entrada, para leer abajo el costo vigente.
+        // Y toda entrada, para leer abajo la ficha vigente.
         await leerSaldoConCandado(tx, venueId, rawMaterialId)
         // La venta nueva tiene una sola autoridad, su fondo; la de antes de la carga sigue con la regla de hoy.
         const credito =
           ventaDelRegreso && loadedAt && (await claseDeLaVenta(tx, { venueId, orderId: ventaDelRegreso, loadedAt })) === 'NUEVA'
             ? await creditoDeVentaNueva(tx, { venueId, orderId: ventaDelRegreso, rawMaterialId, cantidad: data.quantity })
             : null
-        // El costo se lee con el insumo tomado: si alguien lo corrige mientras esta entrada iba en camino, el lote nace con el nuevo y
-        // no con el que se leyó antes (hz:bda06625:D1). El tope se revisa otra vez, con ése.
-        const costoVigente = new Decimal(
-          (await tx.rawMaterial.findFirst({ where: { id: rawMaterialId, venueId }, select: { costPerUnit: true } }))?.costPerUnit ??
-            rawMaterial.costPerUnit,
-        )
+        // La ficha se lee otra vez con el insumo tomado: si alguien la edita mientras esta entrada iba en camino, el lote nace con su
+        // costo y su caducidad de ahora, no con los que se leyeron antes (hz:bda06625:D1). El tope se revisa otra vez, con ese costo.
+        const ficha = (await tx.rawMaterial.findFirst({ where: { id: rawMaterialId, venueId } })) ?? rawMaterial
+        const costoVigente = new Decimal(ficha.costPerUnit)
         if (!regreso) rechazarSiNoCabeElImporte(costoVigente)
         const costoDelRegreso =
           regreso && !credito
@@ -902,9 +900,7 @@ async function ajustarUnaVez(
             costPerUnit: costoDelRegreso ? costoDelRegreso.porUnidad.toNumber() : costoVigente.toNumber(), // Use current cost
             receivedDate: new Date(),
             expirationDate:
-              rawMaterial.perishable && rawMaterial.shelfLifeDays
-                ? new Date(Date.now() + rawMaterial.shelfLifeDays * 24 * 60 * 60 * 1000)
-                : undefined,
+              ficha.perishable && ficha.shelfLifeDays ? new Date(Date.now() + ficha.shelfLifeDays * 24 * 60 * 60 * 1000) : undefined,
             prendido,
             importe,
           },
@@ -922,7 +918,7 @@ async function ajustarUnaVez(
           where: { id: rawMaterialId },
           data: {
             currentStock: { increment: data.quantity },
-            lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : rawMaterial.lastCountAt,
+            lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : ficha.lastCountAt,
           },
         })
 

@@ -308,6 +308,15 @@ describe('corregir el costo de un ingrediente con existencia', () => {
     expect(data[0]).toMatchObject({ quantity: 0, totalCost: -2475, previousStock: 10, newStock: 10, staffName: 'Prueba Costo' })
   })
 
+  it('en el Historial también sale el nombre del dueño de la organización, que no está dado de alta en la sucursal (Codex código r1 #4)', async () => {
+    await prisma.staffOrganization.create({ data: { staffId, organizationId: orgId, role: 'OWNER' } })
+    const harina = await alta(250, 10)
+    await corregirCosto(harina, 2.5)
+    const renglon = (await getGlobalMovements(venueId, { page: 1, limit: 50 })).data[0]
+    // Sin precio por unidad: el de hoy cambiaría el pasado en el exporte.
+    expect(renglon).toMatchObject({ staffName: 'Prueba Costo', cost: 0, totalCost: -2475 })
+  })
+
   it('cambiar otra cosa de la ficha no toca los lotes ni deja renglón', async () => {
     const harina = await alta(250, 10)
     const antes = await lotes(harina)
@@ -332,6 +341,12 @@ describe('corregir el costo de un ingrediente con existencia', () => {
     await prisma.rawMaterial.update({ where: { id: harina }, data: { costPerUnit: 250 } })
     await corregirCosto(harina, 2.5)
     expect(JSON.stringify(await uso())).toBe(antes)
+    // Ni mete al reporte un ingrediente que en ese periodo sólo se corrigió (Codex código r1 #3).
+    const azucar = await alta(250, 10)
+    await new Promise(r => setTimeout(r, 20)) // el alta queda antes del periodo
+    const desde = new Date()
+    await corregirCosto(azucar, 2.5)
+    expect(((await getIngredientUsageReport(venueId, desde, new Date(Date.now() + 1000))) as any).materials).toEqual([])
   })
 
   // ── cuando no se puede ─────────────────────────────────────────────────────
@@ -364,7 +379,17 @@ describe('corregir el costo de un ingrediente con existencia', () => {
 
   it('ventas y corrección de verdad al mismo tiempo: cada lote sigue cuadrando con sus movimientos', async () => {
     const harina = await alta(250, 10)
-    await Promise.allSettled([vender1Kg(harina), corregirCosto(harina, 2.5), vender1Kg(harina), vender1Kg(harina)])
+    const corregirHastaQuePase = async () => {
+      for (let i = 0; ; i++) {
+        const error = await errorDe(corregirCosto(harina, 2.5))
+        if (!error) return
+        if (error.statusCode !== 409 || i > 20) throw error
+        await new Promise(r => setTimeout(r, 30))
+      }
+    }
+    await Promise.all([vender1Kg(harina), corregirHastaQuePase(), vender1Kg(harina), vender1Kg(harina)])
+    expect(await lotes(harina)).toMatchObject([{ q: 7, vale: 17.5 }])
+    expect(await correcciones(harina)).toHaveLength(1)
     for (const l of await lotes(harina)) {
       const suma = await prisma.rawMaterialMovement.aggregate({ where: { batchId: l.id }, _sum: { costImpact: true } })
       expect(Number(suma._sum.costImpact)).toBe(l.vale)
@@ -379,7 +404,10 @@ describe('corregir el costo de un ingrediente con existencia', () => {
     const yaTomado = new Promise<void>(r => (tomado = r))
     const correccion = prisma.$transaction(
       async tx => {
-        await tx.rawMaterial.update({ where: { id: harina }, data: { costPerUnit: 2.5, avgCostPerUnit: 2.5 } })
+        await tx.rawMaterial.update({
+          where: { id: harina },
+          data: { costPerUnit: 2.5, avgCostPerUnit: 2.5, perishable: true, shelfLifeDays: 1 },
+        })
         tomado()
         await suelto
       },
@@ -387,12 +415,22 @@ describe('corregir el costo de un ingrediente con existencia', () => {
     )
     await yaTomado
     const entrada = adjustStock(venueId, harina, { quantity: 1, type: RawMaterialMovementType.ADJUSTMENT, reason: 'llegó' } as any, staffId)
-    await new Promise(r => setTimeout(r, 700)) // la entrada ya leyó los $250 y espera el ingrediente
+    // La entrada ya leyó los $250 y espera el ingrediente: sin esa espera la prueba no ejercita la relectura.
+    for (let i = 0; ; i++) {
+      const [{ esperan }] = await prisma.$queryRaw<{ esperan: number }[]>`
+        SELECT count(*)::int AS esperan FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%"RawMaterial"%'`
+      if (esperan > 0) break
+      if (i > 100) throw new Error('la entrada nunca esperó el ingrediente')
+      await new Promise(r => setTimeout(r, 50))
+    }
     soltar()
     await Promise.all([correccion, entrada])
 
     const nuevo = (await lotes(harina))[1]
     expect(nuevo).toMatchObject({ q: 1, vale: 2.5, costo: 2.5 })
+    // Y con la caducidad de esa misma edición: nada de costo nuevo con vida útil vieja (Codex código r1 #2).
+    expect((await prisma.stockBatch.findUniqueOrThrow({ where: { id: nuevo.id } })).expirationDate).not.toBeNull()
     const mov = await prisma.rawMaterialMovement.findFirstOrThrow({ where: { batchId: nuevo.id } })
     expect(Number(mov.costImpact)).toBe(2.5)
   })
@@ -403,6 +441,11 @@ describe('corregir el costo de un ingrediente con existencia', () => {
     // 9 kg a $111,111 son $999,999, que caben; con los $10,000 del kilo vendido, ya no.
     expect(await errorDe(corregirCosto(harina, 111_111))).toMatchObject({ statusCode: 400 })
     expect((await lotes(harina))[0].vale).toBe(90_000)
+    // Y cuenta lo que de verdad salió, no el costo con que entró: tras corregir, otro kilo sale a $100,000 (Codex código r1 #1).
+    await corregirCosto(harina, 100_000)
+    await vender1Kg(harina)
+    expect(await errorDe(corregirCosto(harina, 115_000))).toMatchObject({ statusCode: 400 }) // $920,000 + $110,000
+    expect((await lotes(harina))[0].vale).toBe(800_000)
   })
 
   it('un costo con el que lo que hay no cabe se rechaza en llano y no cambia nada', async () => {

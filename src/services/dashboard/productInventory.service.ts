@@ -433,11 +433,13 @@ function renglonDeProducto(m: ProductMovementRow) {
 
 /**
  * El costo unitario de un movimiento de insumo: el suyo (costImpact ÷ cantidad, a los decimales del costo guardado), porque el
- * costo del insumo se mueve con cada compra (promedio, hz:a66e7173:D10). Sin costImpact, el costo de hoy, como siempre.
+ * costo del insumo se mueve con cada compra (promedio, hz:a66e7173:D10). Sin costImpact, el costo de hoy, como siempre. Una corrección
+ * de costo (cantidad 0 con pesos, hz:bda06625:D1) no tiene precio por unidad: 0, y no el de hoy, que cambiaría con la siguiente compra.
  */
 function costoUnitarioDelMovimiento(m: RawMovementRow): number {
   const impacto = m.costImpact?.toNumber()
   const cantidad = m.quantity.toNumber()
+  if (impacto && cantidad === 0) return 0
   if (impacto == null || cantidad === 0) return m.rawMaterial.costPerUnit.toNumber()
   // En decimal, no en punto flotante: $600.40 ÷ 128,000 = 0.004690625 justo y en flotante bajaba a 0.00469062 (Codex D1 código r12 #4).
   return new Prisma.Decimal(impacto).div(cantidad).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD, Prisma.Decimal.ROUND_HALF_UP).toNumber()
@@ -490,7 +492,14 @@ async function conResponsable<R extends { createdBy: string | null }>(
   const staff =
     staffIds.length > 0
       ? await prisma.staff.findMany({
-          where: { id: { in: staffIds }, venues: { some: { venueId } } },
+          // El dueño de la organización entra a todas sus sucursales sin estar dado de alta en cada una.
+          where: {
+            id: { in: staffIds },
+            OR: [
+              { venues: { some: { venueId } } },
+              { organizations: { some: { role: 'OWNER', organization: { venues: { some: { id: venueId } } } } } },
+            ],
+          },
           select: { id: true, firstName: true, lastName: true },
           take: staffIds.length,
         })

@@ -342,8 +342,8 @@ export async function getIngredientUsageReport(
   // `total_cost` (Ruling 24): SPOILAGE y los ADJUSTMENT de lote con costo guardado usan ese costo. Así
   // la cuarentena (SPOILAGE a costo de lote) y la liberación (ADJUSTMENT a costo de lote,
   // fifoBatch.service `releaseBatchFromQuarantine`) del mismo lote se compensan. Los demás
-  // movimientos conservan la valoración del contrato anterior: cantidad × costo actual. Un ajuste de cantidad 0 es una corrección de
-  // costo (hz:bda06625:D1): cambia lo que vale lo que hay, no se usó nada.
+  // movimientos conservan la valoración del contrato anterior: cantidad × costo actual. Fuera quedan las correcciones de costo
+  // (ajuste de cantidad 0 con pesos, hz:bda06625:D1): cambian lo que vale lo que hay, no se usó nada.
   const materialStats = await prisma.$queryRaw<
     Array<{
       raw_material_id: string
@@ -376,7 +376,6 @@ export async function getIngredientUsageReport(
           WHEN rmm.type = 'ADJUSTMENT'
             AND rmm."batchId" IS NOT NULL
             AND rmm."costImpact" IS NOT NULL
-            AND rmm.quantity <> 0
             THEN rmm."costImpact"
           ELSE rmm.quantity * rm."costPerUnit"
         END
@@ -387,6 +386,7 @@ export async function getIngredientUsageReport(
       AND rmm."venueId" = ${venueId}
       AND rmm."createdAt" >= ${utcTs(startDate)}
       AND rmm."createdAt" <= ${utcTs(endDate)}
+      AND NOT (rmm.type = 'ADJUSTMENT' AND rmm.quantity = 0 AND COALESCE(rmm."costImpact", 0) <> 0)
     LEFT JOIN (
       SELECT "itemId", SUM(quantity) AS quantity
       FROM (${wasteLedgerSql(venueId, startDate, endDate)}) ledger
