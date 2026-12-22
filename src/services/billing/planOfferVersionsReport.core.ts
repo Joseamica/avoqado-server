@@ -52,6 +52,8 @@ export type ResultadoDeHoy =
   | 'COBRO_RECHAZADO'
   | 'ALTA'
   | 'RESTO'
+  /** B4: alguna de sus sucursales no se pudo leer con certeza y ninguna otra paga; cuenta como registro, no como «resto». */
+  | 'INDETERMINADA'
 /** Una fila por (versión, resultado) que devuelve el SQL. */
 export interface FilaDeConteo {
   number: number
@@ -65,6 +67,8 @@ export interface Conteo {
   pagan: { total: number; pro: number; premium: number; porPlan: Record<string, number> }
   enPausa: number
   cobroRechazado: number
+  /** B4: organizaciones cuyo resultado de hoy no se pudo decidir (una sucursal ilegible); suman en `registros`. */
+  indeterminadas: number
   seQuedaronEnElAlta: number
   pagaDeCada100: number | null
 }
@@ -90,13 +94,14 @@ export function armarConteos(numeros: number[], filas: FilaDeConteo[]): Map<numb
     const pro = porPlan.PRO ?? 0
     const premium = porPlan.PREMIUM ?? 0
     const total = Object.values(porPlan).reduce((a, n) => a + n, 0)
-    const registros = de('PAUSA') + total + de('PRUEBA') + de('COBRO_RECHAZADO') + de('ALTA') + de('RESTO')
+    const registros = de('PAUSA') + total + de('PRUEBA') + de('COBRO_RECHAZADO') + de('ALTA') + de('RESTO') + de('INDETERMINADA')
     out.set(number, {
       registros,
       enPrueba: de('PRUEBA'),
       pagan: { total, pro, premium, porPlan },
       enPausa: de('PAUSA'),
       cobroRechazado: de('COBRO_RECHAZADO'),
+      indeterminadas: de('INDETERMINADA'),
       seQuedaronEnElAlta: de('ALTA'),
       pagaDeCada100: registros === 0 ? null : Math.round((100 * total) / registros),
     })
