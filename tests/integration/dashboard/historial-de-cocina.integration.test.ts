@@ -968,6 +968,14 @@ describe('lo que salió en papel porque la pantalla no contestó', () => {
     await cancelarLaCuenta(c)
     expect(await leer()).toMatchObject({ rows: [{ id: c.id, estado: 'CANCELADA' }], resumen: { canceladas: 1, enPapel: 0 } })
   })
+
+  it('sin tiempos, si separan la cuenta y cancelan la original: sigue «En papel» por lo que se pasó a la otra', async () => {
+    const c = await comanda([{ nombre: 'Sopa' }, { nombre: 'Taco' }], { sinTiempos: true })
+    await saleEnPapel(c, a('14:02'))
+    await splitOrderItems(venueId, c.orderId, [c.deLaCuenta[1]])
+    await cancelarLaCuenta(c)
+    expect(await leer()).toMatchObject({ rows: [{ id: c.id, estado: 'EN_PAPEL' }], resumen: { comandas: 1, enPapel: 1 } })
+  })
 })
 
 describe('qué comandas cuentan', () => {
@@ -975,6 +983,7 @@ describe('qué comandas cuentan', () => {
     venueId = await negocio() // el otro, con su pantalla, no es éste
     cocina = await estacion('Cocina', null)
     await comanda([{ nombre: 'Pasta', tiempo: SEGUNDO }])
+    expect(await prisma.kdsOrder.count({ where: { venueId, hadDisplay: false } })).toBe(1)
     const { from, to, ...historial } = await leer()
     expect([from, to]).toEqual([a('04:00'), new Date(a('04:00', SIGUIENTE).getTime() - 1)])
     expect(historial).toEqual({
@@ -1039,6 +1048,12 @@ describe('qué comandas cuentan', () => {
         [antes.id, 'Cocina'],
       ])
     }
+  })
+
+  it('borrada su única estación y con el periodo vacío: sigue siendo un negocio con pantalla, o ya no podría elegir las fechas de antes', async () => {
+    await comanda(undefined, { entro: a('14:00', '2026-11-10') })
+    await deleteStation(venueId, cocina, staffId)
+    expect(await leer()).toMatchObject({ conPantalla: true, estaciones: [], rows: [], resumen: { comandas: 0 } })
   })
 
   it('lo de otro negocio, nunca: ni en la lista, ni por folio, ni por su estación', async () => {
@@ -1258,28 +1273,35 @@ describe('la cuenta que cambió de mesa', () => {
 
 describe('búsqueda y orden', () => {
   it('busca por mesa, por nombre y por folio', async () => {
-    const mesas = ['7', 'Mesa 7', '17', '70', 'Barra 7', 'Terraza VIP', 'Mesa Terraza', 'Mesa 1001', '10011', 'ÁREA 5', '50% off_!']
+    const dicenMesa = ['7', 'Mesa 7', '17', '70', 'M1', 'M11', 'M12', 'Mesa Terraza', 'Mesa 1001', '10011']
+    const mesas = [...dicenMesa, 'Barra 7', 'VIP2', 'ÁREA 5', '50% off_!']
     const quien = new Map<string, string>()
     for (const mesa of mesas) quien.set((await comanda(undefined, { mesa })).id, mesa)
     quien.set((await comanda(undefined, { cliente: 'José Peña', folio: 'ORD-1001777' })).id, 'José')
-    quien.set((await comanda(undefined, { mesa: 'Barra 3', ficha: true, cliente: 'Lucía' })).id, 'Lucía')
+    quien.set((await comanda(undefined, { mesa: 'Barra 3', ficha: true, cliente: 'Lucía', folio: 'W2345' })).id, 'Lucía')
 
     const casos: Array<[string, string[]]> = [
       ['7', ['7', 'Mesa 7']],
       ['mesa 7', ['7', 'Mesa 7']],
       ['  MESA  7 ', ['7', 'Mesa 7']],
       ['7\u0000', ['7', 'Mesa 7']],
+      ['m1', ['M1']],
+      ['Mesa M1', ['M1']],
+      ['M 1', []],
+      ['barra 3', ['Lucía']],
+      ['vip2', ['VIP2']],
       ['Mesa Terraza', ['Mesa Terraza']],
       ['Mesa 1001', ['Mesa 1001']],
       ['1001', ['José']],
       ['ord-1001', ['José']],
+      ['w2345', ['Lucía']], // así son los folios de la tienda en línea
       ['area', ['ÁREA 5']],
       ['jose', ['José']],
       ['lucia', ['Lucía']],
       ['%', ['50% off_!']],
       ['_', ['50% off_!']],
       ['!', ['50% off_!']],
-      ['mesa', ['7', 'Mesa 7', '17', '70', 'Mesa Terraza', 'Mesa 1001', '10011']], // sin mesa no hay etiqueta que buscar
+      ['mesa', dicenMesa], // sin mesa no hay etiqueta que buscar
       ['   ', [...quien.values()]],
     ]
     for (const [q, esperadas] of casos) {

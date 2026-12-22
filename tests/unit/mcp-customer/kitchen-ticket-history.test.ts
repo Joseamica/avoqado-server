@@ -228,10 +228,11 @@ describe('kitchen_ticket_history (read)', () => {
     expect(descripcion).toContain('CANCELADA = everything in it, or its whole order, was cancelled')
     expect(descripcion).toContain('so those times do not tell how long the kitchen took and do not count for the typical time')
     expect(descripcion).toContain('could not be measured, usually because something was held and released later; do not subtract')
+    expect(descripcion).toContain("An item's empezo is when it was released or reopened after being cancelled")
     expect(descripcion).toContain('median')
     expect(descripcion).toContain('Covers tickets that came in while at least one kitchen screen of the venue was on.')
     expect(descripcion).toContain(
-      '"sePidioEn" is the table this ticket was ordered at, when the check is now at another one (null = it is still there)',
+      '"sePidioEn" is the table this ticket was ordered at, when the check is now at another one (null = it was not moved, or it is not known)',
     )
     expect(descripcion).toContain('"search" finds it by either table')
   })

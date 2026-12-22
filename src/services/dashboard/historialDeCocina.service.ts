@@ -126,7 +126,7 @@ const segundosEntre = (desde: Date, hasta: Date | null) =>
 const plegada = (columna: Prisma.Sql) =>
   Prisma.sql`translate(lower(coalesce(${columna}, '')), ${TABLA_DE_PLEGADO_SQL.de}, ${TABLA_DE_PLEGADO_SQL.a})`
 
-/** «7» y «mesa 7» son esa mesa; con 4 dígitos o más, un folio; lo demás, la mesa, el cliente o el folio que lo contenga. */
+/** «7», «M1» y «mesa 7» son esa mesa; con 4 dígitos o más, un folio; lo demás, la mesa, el cliente o el folio que lo contenga. */
 function buscar(q: string): Prisma.Sql {
   const texto = plegarTexto(q.split('\u0000').join('')).trim().slice(0, 100)
   if (!texto) return Prisma.sql`true`
@@ -135,7 +135,7 @@ function buscar(q: string): Prisma.Sql {
     Prisma.sql`CASE WHEN ${numero} = '' OR ${numero} ~ '[a-z]{2}' THEN ${numero} ELSE 'mesa ' || ${numero} END`
   // La mesa de hoy y la mesa en que se pidió.
   const [etiqueta, alPedir] = [etiquetaDe(plegada(Prisma.sql`t.number`)), etiquetaDe(plegada(Prisma.sql`m."mesaAlPedir"`))]
-  const mesa = /^(?:mesa\s+)?(\d{1,3})$|^mesa\s+(\d+)$/.exec(texto)
+  const mesa = /^(?:mesa\s+([a-z]?\d+)|([a-z]?\d{1,3}))$/.exec(texto)
   if (mesa) return Prisma.sql`${`mesa ${mesa[1] ?? mesa[2]}`} IN (${etiqueta}, ${alPedir})`
   const patron = `%${escaparLike(texto)}%`
   // Al separar una cuenta sus productos cambian de folio y la comanda no: se busca por los dos. El de la cuenta lo pone el sistema, sin
@@ -188,7 +188,7 @@ export async function leerHistorialDeCocina(venueId: string, filtros: FiltrosDeH
              NOT anulado AND COALESCE((preparation->>'CANCELLED')::int < quantity, true) AS viva,
              NOT anulado AND COALESCE((preparation->>'HELD')::int + (preparation->>'PENDING')::int + (preparation->>'PREPARING')::int > 0, status NOT IN ('READY', 'COMPLETED') AND "readyTimes" = '{}') AS debe
       FROM (
-        SELECT c.envio, c."enPantalla", c.status, i.id, i."productName", i.quantity, i.modifiers, i.notes, i."serviceCourse", i.preparation, i."readyTimes", o2."orderNumber" AS "folioHoy",
+        SELECT c.envio, c."enPantalla", c.papel, c.status, i.id, i."productName", i.quantity, i.modifiers, i.notes, i."serviceCourse", i.preparation, i."readyTimes", o2."orderNumber" AS "folioHoy",
                -- La hora de su última pieza sin cancelar; si se canceló todo, la de la última que la tuvo. «Empezó», sólo si no fue al entrar.
                NULLIF(i."releasedTimes"[COALESCE(q.piezas, cardinality(i."releasedTimes"))], c.entro) AS empezo,
                -- Sin tiempos (lo de una plataforma) la cocina marca la comanda entera: ésa es la hora de cada producto, salvo que su «Listo» llegara antes que la venta (\`readyTimes\`). Lo quitado antes no se preparó.
@@ -201,10 +201,10 @@ export async function leerHistorialDeCocina(venueId: string, filtros: FiltrosDeH
           CROSS JOIN LATERAL (SELECT NULLIF(i.quantity - COALESCE((i.preparation->>'CANCELLED')::int, 0), 0) AS piezas) q
           LEFT JOIN "OrderItem" oi ON oi.id = i."orderItemId" LEFT JOIN "Order" o2 ON o2.id = oi."orderId" AND o2."venueId" = ${venueId}) i
     ), armadas AS (
-      SELECT c.*, r.pausada, CASE WHEN NOT r.viva THEN 'CANCELADA' WHEN NOT r.debe THEN 'LISTA' WHEN c.papel THEN 'EN_PAPEL' WHEN r."enCocina" THEN 'EN_COCINA' ELSE 'SIN_MARCAR' END AS estado,
+      SELECT c.*, r.pausada, CASE WHEN NOT r.viva THEN 'CANCELADA' WHEN NOT r.debe THEN 'LISTA' WHEN r.papel THEN 'EN_PAPEL' WHEN r."enCocina" THEN 'EN_COCINA' ELSE 'SIN_MARCAR' END AS estado,
              CASE WHEN r.viva AND NOT r.debe AND r.completas THEN r.lista END AS lista
       FROM (SELECT DISTINCT ON (envio) * FROM leidas ORDER BY envio, id = envio DESC, id) c JOIN (
-        SELECT envio, bool_or(viva) AS viva, bool_or(debe) AS debe, bool_or(debe AND "enPantalla") AS "enCocina", bool_or(viva AND empezo IS NOT NULL) AS pausada,
+        SELECT envio, bool_or(viva) AS viva, bool_or(debe) AS debe, bool_or(debe AND "enPantalla") AS "enCocina", bool_or(papel) AS papel, bool_or(viva AND empezo IS NOT NULL) AS pausada,
                bool_and(lista IS NOT NULL) FILTER (WHERE viva) AS completas, max(lista) FILTER (WHERE viva) AS lista
         FROM renglones GROUP BY envio
       ) r USING (envio)
@@ -225,7 +225,8 @@ export async function leerHistorialDeCocina(venueId: string, filtros: FiltrosDeH
           ORDER BY (r."serviceCourse"->>'sortOrder')::int NULLS FIRST, r.id) AS productos
       FROM renglones r WHERE r.envio IN (SELECT envio FROM pagina) GROUP BY r.envio
     )
-    SELECT EXISTS (SELECT 1 FROM "PrintStation" WHERE "venueId" = ${venueId} AND "kitchenDisplaySince" IS NOT NULL) OR EXISTS (SELECT 1 FROM leidas) AS "conPantalla",
+    SELECT EXISTS (SELECT 1 FROM "PrintStation" WHERE "venueId" = ${venueId} AND "kitchenDisplaySince" IS NOT NULL) OR EXISTS (SELECT 1 FROM leidas)
+        OR EXISTS (SELECT 1 FROM "KdsOrder" WHERE "venueId" = ${venueId} AND "hadDisplay") AS "conPantalla", -- Borrar la estación borra también desde cuándo tuvo pantalla.
       (SELECT json_agg(json_build_object('id', e.est, 'name', e.name) ORDER BY e.name) FROM (SELECT DISTINCT m.est, COALESCE(s.name, m."stationName") AS name FROM marcadas m LEFT JOIN "PrintStation" s ON s.id = m.est WHERE m.dentro AND m.est IS NOT NULL) e) AS estaciones,
       (SELECT json_build_object('comandas', count(*), 'listas', count(*) FILTER (WHERE estado = 'LISTA'), 'canceladas', count(*) FILTER (WHERE estado = 'CANCELADA'),
           'enCocina', count(*) FILTER (WHERE estado = 'EN_COCINA'), 'enPapel', count(*) FILTER (WHERE estado = 'EN_PAPEL'), 'sinMarcar', count(*) FILTER (WHERE estado = 'SIN_MARCAR'), 'deGolpe', count(*) FILTER (WHERE de_golpe),
