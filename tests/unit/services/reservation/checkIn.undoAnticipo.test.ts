@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client'
 import { ConflictError } from '@/errors/AppError'
 
 jest.mock('@/config/logger', () => ({
