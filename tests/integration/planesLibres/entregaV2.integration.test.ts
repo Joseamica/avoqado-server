@@ -116,12 +116,14 @@ import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDeliver
 import emailService from '@/services/email.service'
 import { getPlanState } from '@/services/dashboard/planState.service'
 import { fechaCorta } from '@/services/depositos/depositos.service'
+import { cobrarApuntesVencidos } from '@/services/planesLibres/cobroAlVencer/cobrar.service'
 import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
 import { aplicarTarjeta, prepararTarjeta, quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
 import * as inventario from '@/services/access/inventarioDeObligaciones'
 import { detectarPagadaAparte } from '@/services/billing/pagadaAparteQueElPlanDa'
 import * as fundingGraph from '@/services/launchCampaigns/hybridFundingGraph'
 import {
+  cancelHybridPurchase,
   cerrarIntentoEnLaBase,
   handleHybridStripeEvent,
   reconcileHybridBatch,
@@ -142,7 +144,7 @@ import { olvidarRepartos } from '@/services/access/repartosDeLaOferta'
 import { cotizarPlan } from '@/services/planesLibres/compraDePlan.service'
 import { crearContratoLocal, sincronizarTierDelNegocio, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
-import { abrirCasoDeCompraPagadaSinEntregar } from '@/services/planesLibres/barrido.service'
+import { abrirCasoDeCompraPagadaSinEntregar, barrerNegocio } from '@/services/planesLibres/barrido.service'
 import { closeMoneyCase } from '@/services/superadmin/moneyCases.service'
 import { getVenueSubscriptions } from '@/services/superadmin/subscription.service'
 import { handleStripeWebhookEvent, replayStripeWebhookEvent } from '@/services/stripe.webhook.service'
@@ -2580,6 +2582,108 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       else await expect(cerrar(true)).resolves.toEqual({ status: 'CANCELLED' })
       expect(await estadoDe(id)).toBe(status === 'COMPLETED' ? status : 'CANCELLED')
     })
+  })
+
+  // B4 P6: `cancelHybridPurchase` (la API y el MCP) sobre la compra que cobra una tarjeta guardada.
+  describe('cancelar a mano la compra sin pagar de una tarjeta guardada', () => {
+    /** Su plan terminó hace 4 min (`fin`) y su tarjeta guardada quedó en `estado`, con la factura de su compra sin pagar. */
+    const sinPagar = async (estado: string) => {
+      const { venueId, customer, vivas } = await conCliente()
+      const compra = await comprar(venueId, BASICO_P6)
+      const fin = new Date(Date.now() - 4 * 60_000)
+      const { number } = mockVigente as { number: number }
+      await darLocal(local(venueId, number, { planId: BASICO_P6, startsAt: new Date(fin.getTime() - 30 * DIA), endsAt: fin }))
+      const { publicationId } = await prisma.hybridContract.findFirstOrThrow({ where: { purchaseId: compra.id } })
+      const { id: apunteId } = await apunte(venueId, { estado, planId: BASICO_P6, publicationId })
+      await prisma.cobroAlVencer.update({ where: { id: apunteId }, data: { purchaseId: compra.id, ofertaNumero: number } })
+      await prisma.hybridPurchase.update({
+        where: { id: compra.id },
+        data: { status: 'PAYMENT_PENDING', cobroAlVencerId: apunteId, cobroSinLaDuena: true, importeMaximoCents: 57884 },
+      })
+      Object.assign(compra.factura, {
+        status: 'open',
+        amount_paid: 0,
+        amount_remaining: 57884,
+        hosted_invoice_url: 'https://stripe.test/i',
+      })
+      Object.assign(compra.sub, { status: 'incomplete' })
+      stripe.invoices.voidInvoice = jest.fn(async (id: string) => Object.assign(invoices.get(id), { status: 'void' }))
+      await expect(cancelHybridPurchase(venueId, compra.id, quien)).resolves.toEqual({ status: 'CANCELLED' })
+      return { venueId, customer, vivas, compra, fin, apunteId }
+    }
+    const apunteDe = (id: string) => prisma.cobroAlVencer.findUniqueOrThrow({ where: { id }, select: { estado: true, purchaseId: true } })
+    const compras = (venueId: string) => prisma.hybridPurchase.count({ where: { venueId, status: { not: 'QUOTED' } } })
+
+    it.each([
+      ['COBRANDO', 'VENCIDO'],
+      ['FALLO', 'FALLO'],
+      ['REVISAR', 'REVISAR'],
+    ])(
+      '%s: nadie le vuelve a cobrar solo, y a los 3 días queda VENCIDO y en Gratis',
+      async (estado, queda) => {
+        const { venueId, vivas, compra, fin, apunteId } = await sinPagar(estado)
+        expect(await apunteDe(apunteId)).toEqual({ estado: queda, purchaseId: compra.id })
+        for (const cuando of [new Date(), new Date(fin.getTime() + DIA)]) {
+          await cobrarApuntesVencidos(cuando)
+          await reconcileHybridPurchase(venueId, compra.id)
+          await barrerNegocio(venueId, cuando)
+          expect(await compras(venueId)).toBe(1)
+          expect(await apunteDe(apunteId)).toEqual({ estado: queda, purchaseId: compra.id })
+        }
+        const corte = new Date(fin.getTime() + 3 * DIA + 60_000)
+        await expect(barrerNegocio(venueId, corte)).resolves.toBe('A_GRATIS')
+        await cobrarApuntesVencidos(corte)
+        expect(await apunteDe(apunteId)).toEqual({ estado: 'VENCIDO', purchaseId: compra.id })
+        expect(await compras(venueId)).toBe(1)
+        expect(vivas()).toEqual([])
+      },
+      60_000,
+    )
+
+    it.each(['FALLO', 'REVISAR'])(
+      '%s: «Pagar ahora» le abre otra compra',
+      async estado => {
+        const { venueId } = await sinPagar(estado)
+        const pago = await pagarAhora(venueId, quien, unico('llave'))
+        expect(pago).toMatchObject({ tipo: 'COMPRA' })
+        if (pago.tipo === 'COMPRA') ids.purchases.push(pago.quoteId)
+      },
+      60_000,
+    )
+
+    it('COBRANDO: «Pagar ahora» ya no dice que se está cobrando, y no queda nada por cobrar', async () => {
+      const { venueId, apunteId, compra } = await sinPagar('COBRANDO')
+      await expect(pagarAhora(venueId, quien, unico('llave'))).rejects.toMatchObject({ code: 'SIN_COBRO_PENDIENTE' })
+      expect((await estadoDelPlan(venueId, new Date())).obligacion).toBeNull()
+      expect(
+        await prisma.activityLog.findMany({
+          where: { entity: 'CobroAlVencer', entityId: apunteId },
+          select: { action: true, staffId: true, data: true },
+          take: 5,
+        }),
+      ).toEqual([{ action: 'COBRO_AL_VENCER_VENCIDO', staffId: quien, data: { motivo: 'COMPRA_CANCELADA', purchaseId: compra.id } }])
+    }, 60_000)
+
+    it.each(['COBRANDO', 'FALLO', 'REVISAR'])(
+      '%s: «Quitar tarjeta» contesta y deja contratar',
+      async estado => {
+        const { venueId } = await sinPagar(estado)
+        await expect(quitarTarjeta(venueId, quien)).resolves.toMatchObject({ quitada: estado !== 'COBRANDO' })
+        await expect((await comprar(venueId, BASICO_P6)).entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+      },
+      60_000,
+    )
+
+    it.each(['COBRANDO', 'FALLO', 'REVISAR'])(
+      '%s: contratar otro plan se entrega, sin quitar la tarjeta antes',
+      async estado => {
+        const { venueId, vivas } = await sinPagar(estado)
+        const otra = await comprar(venueId, GRANDE_P6)
+        await expect(otra.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+        expect(vivas()).toEqual([otra.sub.id])
+      },
+      60_000,
+    )
   })
 
   // Medido: de 12 meses de Básico a Pro al mes, $0 hoy y la suscripción nueva nace sin tarjeta. Al acabarse su saldo a favor, «No pudimos

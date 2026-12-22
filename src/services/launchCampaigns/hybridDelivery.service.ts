@@ -91,25 +91,27 @@ async function heredarTarjeta(venueId: string, purchaseId: string, suscripcion: 
 }
 
 /**
- * B4 P6: la compra de una tarjeta guardada se devolvió: su apunte termina con ella. Vivo, «Tu plan» seguía diciendo que se está cobrando, no
- * dejaba guardar otra tarjeta y tapaba el «No pudimos cobrar» de su siguiente plan. Sin correo: no hubo un cobro que fallara.
+ * B4 P6: la compra de una tarjeta guardada se devolvió, o la canceló a mano sin pagar (`canceladaPor`): su apunte termina con ella. Vivo,
+ * «Tu plan» seguía diciendo que se está cobrando, no dejaba guardar otra tarjeta y tapaba el «No pudimos cobrar» de su siguiente plan. Sin
+ * correo: no hubo un cobro que fallara. Cancelada a mano, un FALLO o REVISAR se queda: es lo que deja «Pagar ahora» en sus 3 días.
  */
-const vencerSuApunte = (venueId: string, purchaseId: string, apunteId: string | null) => async (tx: Prisma.TransactionClient) => {
-  if (!apunteId) return
-  const { count } = await tx.cobroAlVencer.updateMany({
-    where: { id: apunteId, venueId, estado: { in: ['COBRANDO', 'FALLO', 'REVISAR'] } },
-    data: { estado: 'VENCIDO', revision: { increment: 1 } },
-  })
-  if (count)
-    await writeLegacyActivityAuditTx(tx, {
-      staffId: null,
-      venueId,
-      action: 'COBRO_AL_VENCER_VENCIDO',
-      entity: 'CobroAlVencer',
-      entityId: apunteId,
-      data: { motivo: 'COMPRA_DEVUELTA', purchaseId },
+export const vencerSuApunte =
+  (venueId: string, purchaseId: string, apunteId: string | null, canceladaPor?: string) => async (tx: Prisma.TransactionClient) => {
+    if (!apunteId) return
+    const { count } = await tx.cobroAlVencer.updateMany({
+      where: { id: apunteId, venueId, estado: { in: canceladaPor ? ['COBRANDO'] : ['COBRANDO', 'FALLO', 'REVISAR'] } },
+      data: { estado: 'VENCIDO', revision: { increment: 1 } },
     })
-}
+    if (count)
+      await writeLegacyActivityAuditTx(tx, {
+        staffId: canceladaPor ?? null,
+        venueId,
+        action: 'COBRO_AL_VENCER_VENCIDO',
+        entity: 'CobroAlVencer',
+        entityId: apunteId,
+        data: { motivo: canceladaPor ? 'COMPRA_CANCELADA' : 'COMPRA_DEVUELTA', purchaseId },
+      })
+  }
 
 /**
  * Always reads live provider state; webhook order and browser success redirects are never payment authority.

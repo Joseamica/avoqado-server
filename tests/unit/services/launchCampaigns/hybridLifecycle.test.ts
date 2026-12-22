@@ -21,7 +21,11 @@ jest.mock('@/services/stripe.service', () => ({
   },
   STRIPE_DENTRO_DEL_CANDADO: {},
 }))
-jest.mock('@/services/launchCampaigns/hybridDelivery.service', () => ({ reconcileHybridInvoice: (...args: unknown[]) => deliver(...args) }))
+// El apunte se prueba con la base en `planesLibres/entregaV2.integration`: estas compras no traen ninguno.
+jest.mock('@/services/launchCampaigns/hybridDelivery.service', () => ({
+  reconcileHybridInvoice: (...args: unknown[]) => deliver(...args),
+  vencerSuApunte: () => async () => {},
+}))
 jest.mock('@/services/launchCampaigns/hybridProvision.service', () => ({
   provisionHybridPurchase: (...args: unknown[]) => provision(...args),
 }))

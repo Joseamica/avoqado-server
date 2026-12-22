@@ -9,7 +9,7 @@ import { casoDeDevolucionFallida } from '@/services/moneyCases/facturaPagadaSinE
 import { stripe, STRIPE_DENTRO_DEL_CANDADO as options } from '@/services/stripe.service'
 import { bajaAMedias, operacionSinNadaEnStripe, recordedStripeWrite } from './hybridProvider'
 import { cerrarCompraVencidaDeApunte, provisionHybridPurchase } from './hybridProvision.service'
-import { reconcileHybridInvoice } from './hybridDelivery.service'
+import { reconcileHybridInvoice, vencerSuApunte } from './hybridDelivery.service'
 import { cicloDeLaFactura } from './cicloDeLaFactura'
 import { endLapsedHybridContracts } from './hybridSeats'
 import { COMPRA_SIN_TERMINAR } from './launchCampaignEnums'
@@ -90,7 +90,14 @@ export async function cancelHybridPurchase(venueId: string, purchaseId: string, 
     if (!(await operacionSinNadaEnStripe(purchase.stripeCustomerId, purchaseId, operation))) throw unknown()
     sinNadaEnStripe = true
   }
-  return cerrarIntentoEnLaBase(venueId, purchaseId, staffId, expired, { providerClosed, sinNadaEnStripe })
+  return cerrarIntentoEnLaBase(
+    venueId,
+    purchaseId,
+    staffId,
+    expired,
+    { providerClosed, sinNadaEnStripe },
+    vencerSuApunte(venueId, purchaseId, purchase.cobroAlVencerId, staffId),
+  )
 }
 
 /**
