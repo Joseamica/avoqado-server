@@ -16,11 +16,20 @@ const ABIERTOS = unoPorUno(OPEN_ONLINE_STATUSES)
 const CERRADOS = unoPorUno(FOLIO_CERRADO)
 
 /**
+ * ¿La venta `o` ("Order") se devolvió completa? Conserva su `PAID` (`summarizeRefunds`): se ve en el neto de la VENTA, sin la propina (la
+ * barra se la puede quedar, y devolver sólo la propina no devuelve el pedido). Un abono devuelto deja la cuenta por pagar, así que no
+ * cuenta.
+ */
+export const ventaDevuelta = Prisma.sql`o."paymentStatus" IN ('PAID', 'REFUNDED') AND EXISTS (
+    SELECT 1 FROM "Payment" p WHERE p."orderId" = o.id AND p."venueId" = o."venueId" AND p.status = 'COMPLETED'
+    HAVING bool_or(p.type = 'REFUND' AND p.amount < 0) AND SUM(p.amount) <= 0
+  )`
+
+/**
  * Los pedidos de salida del negocio que siguen vivos, en SQL, con las columnas que se pidan de `g`:
  * - los guardados que nadie ha abierto y no han vencido (lo mismo que dice `guardadoVivoWhere`);
  * - los que ya son folio, sean de cuando sean, con el pedido abierto (o en lo que diga `ademas`) y la cuenta sin anular ni devolver
- *   completa. Una venta devuelta conserva su `PAID` (`summarizeRefunds`): se ve en el neto de la VENTA, sin la propina (la barra se la
- *   puede quedar, y devolver sólo la propina no devuelve el pedido). Un abono devuelto deja la cuenta por pagar, así que sigue viva;
+ *   completa (`ventaDevuelta`);
  * - y el folio cerrado que un cobro tardío todavía revive (`syncPaidClosedFolios`, su misma ventana): el cierre normal anula su cuenta.
  *   Pasada la ventana o anulada su cuenta ya no ocupa y ella puede pedir otro; si después entra su cobro, revive y LOS DOS se respetan:
  *   «uno por reserva» y el tope se revisan al pedir, igual que cuando el estudio mueve una clase (diseño de hz:a5bfc2b4:D1, §6).
@@ -36,10 +45,7 @@ const pedidosVivos = (venueId: string, now: Date, columnas: Prisma.Sql, ademas: 
         AND (oo.status IN (${ABIERTOS}) ${ademas} OR (oo.status IN (${CERRADOS}) AND NOT oo."requiresAcceptance"
           AND oo."updatedAt" >= ${utcTs(new Date(now.getTime() - VENTANA_DE_CERRADOS_MS))}))
         AND oo."refundedAt" IS NULL AND o.status NOT IN ('CANCELLED', 'DELETED')
-        AND NOT (o."paymentStatus" IN ('PAID', 'REFUNDED') AND EXISTS (
-          SELECT 1 FROM "Payment" p WHERE p."orderId" = o.id AND p."venueId" = ${venueId} AND p.status = 'COMPLETED'
-          HAVING bool_or(p.type = 'REFUND' AND p.amount < 0) AND SUM(p.amount) <= 0
-        ))`
+        AND NOT (${ventaDevuelta})`
 
 /**
  * Shake al salir (hz:a5bfc2b4:D1): cuántas piezas ya tiene apuntadas la barra para la ventana de 15 min de esa salida. Cada pedido

@@ -17,13 +17,14 @@ import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { plazosDeSalida, type PlazosDeSalida } from '@/services/online-ordering/salida/proyeccion'
+import { esperasDeSalida } from '@/services/online-ordering/salida/tocaPreparar'
 import { ADMITE_SALIDAS, a, abierta, mundoDeSalida } from './salida.mundo'
 
 const TIJUANA = 'America/Tijuana'
 
 describe('Shake al salir: plazosDeSalida (integración, base real)', () => {
   const m = mundoDeSalida({ clave: 'proyeccion' })
-  const { clase, reserva, cambiar, mover } = m
+  const { clase, reserva, cambiar, mover, apuntar, llegar } = m
   const fila = (id: string, salidaDeReservaId: string | null, venueId = m.venueId) => ({ id, venueId, salidaDeReservaId })
   let DE_9: PlazosDeSalida
 
@@ -118,5 +119,107 @@ describe('Shake al salir: plazosDeSalida (integración, base real)', () => {
     const db = { $queryRaw } as unknown as Prisma.TransactionClient
     expect([await plazosDeSalida(db, []), await plazosDeSalida(db, [fila('normal', null)])]).toEqual([new Map(), new Map()])
     expect($queryRaw).not.toHaveBeenCalled()
+  })
+
+  describe('esperasDeSalida: a qué hora sale lo ya pagado', () => {
+    const AHORA = a('07:55')
+    const CANCELADA = 'Clase cancelada: confirma antes de preparar'
+    const DEVOLUCION = 'Tiene devolución: revisa qué se prepara'
+    const folio = (id: string, salidaDeReservaId: string, orderId = `sin-cuenta-${id}`, venueId = m.venueId) => ({
+      ...fila(id, salidaDeReservaId, venueId),
+      orderId,
+    })
+
+    it('🔴 una página: cada una con la hora de su clase; la cancelada, con la que tenía; DOS lecturas para todas', async () => {
+      const cambiada = await reserva(await clase(a('08:00')))
+      await cambiar((await cambiar(cambiada.id, (await clase(a('10:00'))).id)).id, (await clase(a('12:00'))).id)
+      const noLlego = await reserva(await clase(a('08:00')), { status: 'NO_SHOW' })
+      const claseCancelada = await clase(a('08:00'))
+      const [deEsaClase, yaHabiaLlegado] = [await reserva(claseCancelada), await reserva(claseCancelada, { status: 'CHECKED_IN' })]
+      await cancelClassSession(m.venueId, claseCancelada.id)
+      // Ella canceló y DESPUÉS el estudio movió esa clase a las 10:00: su pedido conserva las 9:00.
+      const queSeMovio = await clase(a('08:00'))
+      const ellaCancelo = await reserva(queSeMovio, { status: 'CANCELLED' })
+      const seMovioConElla = await reserva(queSeMovio)
+      await mover(queSeMovio, a('10:00'))
+      const sinBarra = await reserva(await clase(a('20:15')))
+
+      // Otro negocio: en Tijuana, con otro horario y 5 min de preparación.
+      const enOtro = { where: { venueId: m.otroVenueId } }
+      await prisma.venue.update({ where: { id: m.otroVenueId }, data: { timezone: TIJUANA } })
+      const ajustes = { hours: abierta('00:00', '12:00'), defaultPrepMinutes: 5 }
+      await prisma.onlineOrderingSettings.upsert({ ...enOtro, create: { venueId: m.otroVenueId, ...ajustes }, update: ajustes })
+      const productId = (await prisma.product.findFirst({ ...enOtro, select: { id: true } }))?.id ?? (await m.producto(m.otroVenueId))
+      const deAlla = { venueId: m.otroVenueId, productId }
+      const alla = await reserva(await clase(a('08:00'), deAlla), { ...deAlla, customerId: null })
+
+      const $queryRaw = jest.fn((sql: Prisma.Sql) => prisma.$queryRaw(sql))
+      const esperas = await esperasDeSalida(
+        { $queryRaw } as unknown as Prisma.TransactionClient,
+        [
+          folio('cambiada', cambiada.id),
+          folio('no llegó', noLlego.id),
+          folio('clase cancelada', deEsaClase.id),
+          folio('clase cancelada, ya había llegado', yaHabiaLlegado.id),
+          folio('ella canceló', ellaCancelo.id),
+          folio('movida', seMovioConElla.id),
+          folio('sin barra', sinBarra.id),
+          folio('allá', alla.id, undefined, m.otroVenueId),
+          folio('ya no existe', 'no-existe'),
+          folio('de otro negocio', alla.id),
+          { ...fila('normal', null), orderId: 'normal' },
+        ],
+        AHORA,
+      )
+      expect($queryRaw).toHaveBeenCalledTimes(2)
+      const nada = { aviso: null, devuelta: false }
+      const yaNoExiste = { ...nada, sale: null, hoy: undefined }
+      expect(Object.fromEntries(esperas)).toEqual({
+        cambiada: { ...nada, sale: a('12:45'), hoy: { ...DE_9, empieza: a('12:00'), salida: a('13:00') } },
+        'no llegó': { ...nada, sale: a('08:45'), hoy: DE_9 },
+        'clase cancelada': { ...nada, sale: a('08:45'), hoy: DE_9, aviso: CANCELADA },
+        'clase cancelada, ya había llegado': { ...nada, sale: a('08:45'), hoy: DE_9, aviso: CANCELADA },
+        'ella canceló': { ...nada, sale: a('08:45'), hoy: DE_9, aviso: CANCELADA },
+        movida: { ...nada, sale: a('10:45'), hoy: { ...DE_9, empieza: a('10:00'), salida: a('11:00') } },
+        'sin barra': {
+          ...nada,
+          sale: null,
+          hoy: expect.objectContaining({ salida: a('21:15'), sinBarra: true }),
+          aviso: 'Su clase cambió de hora: confirma antes de preparar',
+        },
+        allá: { ...nada, sale: a('08:55'), hoy: expect.objectContaining({ salida: a('09:00'), customerId: null }) },
+        'ya no existe': yaNoExiste,
+        'de otro negocio': yaNoExiste,
+      })
+    })
+
+    it('🔴 el dinero de la venta: en parte avisa, completo (aunque se quede la propina) es «devuelta», y sólo la propina no es nada', async () => {
+      const r = await reserva(await clase(a('08:00')))
+      const cancelada = await reserva(await clase(a('08:00')), { status: 'CANCELLED' })
+      const pagado = async (id: string, reservaId: string, pagos: Array<number | [number, number]>) =>
+        folio(id, reservaId, await llegar(await apuntar(reservaId), { cobro: 'PAID', pagos }))
+      const esperas = await esperasDeSalida(
+        prisma,
+        [
+          await pagado('entero', r.id, [100]),
+          await pagado('$40 de $100', r.id, [100, -40]),
+          await pagado('todo menos la propina', r.id, [[100, 15], -100]),
+          await pagado('sólo la propina', r.id, [
+            [100, 15],
+            [0, -15],
+          ]),
+          await pagado('cancelada y $40', cancelada.id, [100, -40]),
+        ],
+        AHORA,
+      )
+      const deSuClase = { sale: a('08:45'), hoy: DE_9, aviso: null, devuelta: false }
+      expect(Object.fromEntries(esperas)).toEqual({
+        entero: deSuClase,
+        '$40 de $100': { ...deSuClase, aviso: DEVOLUCION },
+        'todo menos la propina': { ...deSuClase, devuelta: true },
+        'sólo la propina': deSuClase,
+        'cancelada y $40': { ...deSuClase, aviso: `${CANCELADA} · ${DEVOLUCION}` },
+      })
+    })
   })
 })

@@ -33,11 +33,61 @@ interface FilaDeSalida {
   salidaDeReservaId: string | null
 }
 
+/** La clase de HOY de un pedido, siga o no en pie, con el horario y la preparación de su negocio. */
+export interface ClaseDeSalida {
+  id: string
+  clase: string
+  customerId: string | null
+  empieza: Date
+  salida: Date
+  /** Lo mismo que `claseEnPie`. */
+  enPie: boolean
+  timezone: string
+  hours: HorarioSemanal | null
+  prepMinutes: number
+}
+
 /**
- * Shake al salir (hz:a5bfc2b4:D1): lo ÚNICO que se enseña como plazo de lo apuntado (`valeHasta` guarda sólo un techo). UNA lectura para
- * toda la página, de uno o de varios negocios, que sigue los cambios de clase de cada reserva dentro del suyo. Sólo lee. No está en el mapa
- * sólo el que ya no tiene clase en pie (`claseEnPie`). Sin llegar (`llegoAt` nulo) se paga hasta el cierre; ya como folio, 30 min después
- * de llegar o de la salida, lo que sea más tarde; sin barra a esa hora, 30 min después de llegar.
+ * UNA lectura para toda la página, de uno o de varios negocios: sigue los cambios de clase de cada reserva dentro del suyo. La hora es la de
+ * la clase; la de una reserva cancelada, la que la reserva tenía: si el estudio mueve después esa clase, ya no la mueve a ella. No está
+ * quien ya no tiene reserva.
+ */
+export function clasesDeSalida(db: Prisma.TransactionClient, filas: FilaDeSalida[]): Promise<ClaseDeSalida[]> {
+  return db.$queryRaw<ClaseDeSalida[]>(Prisma.sql`
+    WITH RECURSIVE cadena AS (
+      SELECT f.id, r."venueId", r."changedToReservationId", r.status, r."classSessionId", r."customerId", r."startsAt", r."endsAt"
+      FROM unnest(${filas.map(f => f.id)}::text[], ${filas.map(f => f.venueId)}::text[],
+        ${filas.map(f => f.salidaDeReservaId)}::text[]) AS f(id, "venueId", "reservaId")
+      JOIN "Reservation" r ON r.id = f."reservaId" AND r."venueId" = f."venueId"
+      UNION
+      SELECT c.id, r."venueId", r."changedToReservationId", r.status, r."classSessionId", r."customerId", r."startsAt", r."endsAt"
+      FROM cadena c JOIN "Reservation" r ON r.id = c."changedToReservationId" AND r."venueId" = c."venueId"
+    )
+    SELECT c.id, c."customerId", p.name AS clase,
+      CASE WHEN c.status = 'CANCELLED' THEN c."startsAt" ELSE s."startsAt" END AS empieza,
+      CASE WHEN c.status = 'CANCELLED' THEN c."endsAt" ELSE s."endsAt" END AS salida,
+      c.status <> 'CANCELLED' AND s.status = 'SCHEDULED' AS "enPie",
+      COALESCE(NULLIF(v.timezone, ''), 'America/Mexico_City') AS timezone, o.hours, o."defaultPrepMinutes" AS "prepMinutes"
+    FROM cadena c
+    JOIN "ClassSession" s ON s.id = c."classSessionId" AND s."venueId" = c."venueId"
+    JOIN "Product" p ON p.id = s."productId"
+    JOIN "Venue" v ON v.id = c."venueId"
+    JOIN "OnlineOrderingSettings" o ON o."venueId" = c."venueId"
+    WHERE c."changedToReservationId" IS NULL`)
+}
+
+/** El plazo de una clase con su ventana de la barra (`null`: a esa hora no la hay), sin llegada: se paga hasta el cierre. */
+export function plazoDe(c: ClaseDeSalida, ventana: ReturnType<typeof ventanaDeSalida>): PlazosDeSalida {
+  const { clase, customerId, empieza, salida } = c
+  const cierre = ventana?.cierre ?? salida
+  return { clase, customerId, empieza, salida, cierre, pagarAntesDe: cierre, ...(ventana ? {} : { sinBarra: true as const }) }
+}
+
+/**
+ * Shake al salir (hz:a5bfc2b4:D1): lo ÚNICO que se enseña como plazo de lo apuntado (`valeHasta` guarda sólo un techo). Una lectura por
+ * página (`clasesDeSalida`). No está en el mapa sólo el que ya no tiene clase en pie (`claseEnPie`). Sin llegar (`llegoAt` nulo) se paga
+ * hasta el cierre; ya como folio, 30 min después de llegar o de la salida, lo que sea más tarde; sin barra a esa hora, 30 min después de
+ * llegar.
  */
 export async function plazosDeSalida(
   db: Prisma.TransactionClient,
@@ -45,48 +95,18 @@ export async function plazosDeSalida(
 ): Promise<Map<string, PlazosDeSalida>> {
   const deSalida = filas.filter(f => f.salidaDeReservaId)
   if (deSalida.length === 0) return new Map()
-  const leidas = await db.$queryRaw<
-    Array<{
-      id: string
-      clase: string
-      customerId: string | null
-      empieza: Date
-      salida: Date
-      timezone: string | null
-      hours: HorarioSemanal | null
-      prepMinutes: number
-    }>
-  >(Prisma.sql`
-    WITH RECURSIVE cadena AS (
-      SELECT f.id, r."venueId", r."changedToReservationId", r.status, r."classSessionId", r."customerId"
-      FROM unnest(${deSalida.map(f => f.id)}::text[], ${deSalida.map(f => f.venueId)}::text[],
-        ${deSalida.map(f => f.salidaDeReservaId)}::text[]) AS f(id, "venueId", "reservaId")
-      JOIN "Reservation" r ON r.id = f."reservaId" AND r."venueId" = f."venueId"
-      UNION
-      SELECT c.id, r."venueId", r."changedToReservationId", r.status, r."classSessionId", r."customerId"
-      FROM cadena c JOIN "Reservation" r ON r.id = c."changedToReservationId" AND r."venueId" = c."venueId"
-    )
-    SELECT c.id, c."customerId", p.name AS clase, s."startsAt" AS empieza, s."endsAt" AS salida, v.timezone, o.hours,
-      o."defaultPrepMinutes" AS "prepMinutes"
-    FROM cadena c
-    JOIN "ClassSession" s ON s.id = c."classSessionId" AND s."venueId" = c."venueId"
-    JOIN "Product" p ON p.id = s."productId"
-    JOIN "Venue" v ON v.id = c."venueId"
-    JOIN "OnlineOrderingSettings" o ON o."venueId" = c."venueId"
-    WHERE c."changedToReservationId" IS NULL AND c.status <> 'CANCELLED' AND s.status = 'SCHEDULED'`)
-
   const llegadas = new Map(deSalida.map(f => [f.id, f.llegoAt]))
   const plazos = new Map<string, PlazosDeSalida>()
-  for (const { id, clase, customerId, empieza, salida, timezone, hours, prepMinutes } of leidas) {
-    const ventana = ventanaDeSalida({ hours, timezone: timezone || 'America/Mexico_City', empieza, salida, prepMinutes })
-    const cierre = ventana?.cierre ?? salida
-    const llegoAt = llegadas.get(id)
-    const plazo = { clase, customerId, empieza, salida, cierre, pagarAntesDe: cierre, ...(ventana ? {} : { sinBarra: true as const }) }
+  for (const c of await clasesDeSalida(db, deSalida)) {
+    if (!c.enPie) continue
+    const ventana = ventanaDeSalida(c)
+    const plazo = plazoDe(c, ventana)
+    const llegoAt = llegadas.get(c.id)
     if (llegoAt) {
       const alLlegar = llegoAt.getTime() + FOLIO_TIMEOUT_MINUTES * 60_000
-      plazo.pagarAntesDe = new Date(ventana ? Math.max(alLlegar, salida.getTime() + SALIDA_MARGEN_DESPUES_MIN * 60_000) : alLlegar)
+      plazo.pagarAntesDe = new Date(ventana ? Math.max(alLlegar, c.salida.getTime() + SALIDA_MARGEN_DESPUES_MIN * 60_000) : alLlegar)
     }
-    plazos.set(id, plazo)
+    plazos.set(c.id, plazo)
   }
   return plazos
 }

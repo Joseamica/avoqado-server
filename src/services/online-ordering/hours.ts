@@ -204,3 +204,21 @@ export function ventanaAlLlegar(
   }
   return null
 }
+
+/**
+ * Shake al salir: con la barra cerrada, el primer instante después de `now` en que vuelve a abrir, en los próximos 7 días; `null` si no
+ * abre. Una apertura que no existe ese día (primavera) puede salir una hora corrida: quien la usa vuelve a preguntar en cada pasada.
+ */
+export function proximaApertura(hours: HorarioSemanal, now: Date, timezone: string): Date | null {
+  const hoy = formatInTimeZone(now, timezone, 'yyyy-MM-dd')
+  const todayIdx = Number(formatInTimeZone(now, timezone, 'i')) % 7
+  for (let d = 0; d <= 7; d++) {
+    const dia = hours[DAY_KEYS[(todayIdx + d) % 7]]
+    const abren = (dia?.enabled ? (dia.ranges ?? []) : [])
+      .map(r => toMinutes(r.open))
+      .map(min => (min === null ? null : instanteDeHoraDePared(paredDeHoy(hoy, d * 1440 + min), timezone, now)))
+      .filter((t): t is Date => t !== null)
+    if (abren.length > 0) return new Date(Math.min(...abren.map(t => t.getTime())))
+  }
+  return null
+}

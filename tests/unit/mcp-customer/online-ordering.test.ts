@@ -1700,7 +1700,7 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
       const [empieza, sale] = [14, 15].map(h => new Date(Date.UTC(2026, 11, 3, h)))
       prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(fila({ salidaDeReservaId: 'r1' }) as never)
       prismaMock.$queryRaw.mockResolvedValueOnce([
-        { id: 'g1', clase: 'Yoga', empieza, salida: sale, timezone: 'America/Mexico_City', hours: DE_7_A_21, prepMinutes: 15 },
+        { id: 'g1', clase: 'Yoga', empieza, salida: sale, enPie: true, timezone: 'America/Mexico_City', hours: DE_7_A_21, prepMinutes: 15 },
       ] as never)
       const r = parse(await call('online_saved_order_cancel', { venueId: 'v1', guardadoId: 'g1' }))
       expect(r.preview).toMatchObject({

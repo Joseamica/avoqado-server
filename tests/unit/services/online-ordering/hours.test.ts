@@ -1,4 +1,11 @@
-import { closesAt, instanteDeHoraDePared, isValidOrderingHours, isWithinHours, ventanaAlLlegar } from '@/services/online-ordering/hours'
+import {
+  closesAt,
+  instanteDeHoraDePared,
+  isValidOrderingHours,
+  isWithinHours,
+  proximaApertura,
+  ventanaAlLlegar,
+} from '@/services/online-ordering/hours'
 import type { HorarioSemanal } from '@/services/delivery-channels/core/deliveryHours.service'
 
 const TZ = 'America/Mexico_City' // UTC-6 todo el año desde 2022
@@ -225,6 +232,27 @@ describe('instanteDeHoraDePared (hora de pared → instante, con la hora repetid
     expect(instanteDeHoraDePared('2026-10-15T11:00:00', TZ, new Date('2026-10-14T16:00:00Z'))?.toISOString()).toBe(
       '2026-10-15T17:00:00.000Z',
     )
+  })
+})
+
+describe('proximaApertura (shake al salir: cuándo vuelve a abrir la barra)', () => {
+  const partido = day(true, [
+    ['17:00', '21:00'],
+    ['07:00', '13:00'],
+  ])
+  const martes = (hora: string) => new Date(`2026-12-22T${hora}:00-06:00`)
+  const nunca = { monday: closed, tuesday: closed, wednesday: closed, thursday: closed, friday: closed, saturday: closed, sunday: closed }
+
+  it('la siguiente de hoy; si ya no abre hoy, la primera del siguiente día abierto', () => {
+    const hours = { ...nunca, tuesday: partido, friday: partido }
+    expect(proximaApertura(hours, martes('05:00'), TZ)).toEqual(martes('07:00'))
+    expect(proximaApertura(hours, martes('14:00'), TZ)).toEqual(martes('17:00'))
+    expect(proximaApertura(hours, martes('21:30'), TZ)).toEqual(new Date('2026-12-25T07:00:00-06:00'))
+  })
+
+  it('sólo abre los martes y hoy ya cerró: el próximo martes; no abre nunca: null', () => {
+    expect(proximaApertura({ ...nunca, tuesday: partido }, martes('21:30'), TZ)).toEqual(new Date('2026-12-29T07:00:00-06:00'))
+    expect(proximaApertura(nunca, martes('21:30'), TZ)).toBeNull()
   })
 })
 

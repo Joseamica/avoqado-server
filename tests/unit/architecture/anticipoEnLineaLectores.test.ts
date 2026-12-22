@@ -244,6 +244,8 @@ const LECTORES: Record<string, Decision> = {
   'services/online-ordering/folios.service.ts': 'IGUAL: neto de la cuenta de un folio en línea; una llegada nunca es folio',
   'services/online-ordering/salida/lugarEnLaBarra.ts':
     'IGUAL: neto de la cuenta de un folio en línea para saber si se devolvió completa; una llegada nunca es folio',
+  'services/online-ordering/salida/tocaPreparar.ts':
+    'IGUAL: ¿la cuenta de un folio en línea tiene una devolución? para avisarle a la barra; una llegada nunca es folio',
   'services/online-ordering/transitions.service.ts': 'IGUAL: neto de la cuenta de un pedido en línea para decidir si vence',
   'services/organization-dashboard/organizationDashboard.service.ts':
     'IGUAL: efectivo por method CASH; lo demás, ventas por vendedor y lo pagado de la cuenta',
