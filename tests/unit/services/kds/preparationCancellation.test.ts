@@ -33,7 +33,7 @@ describe('cancelled account preserves preparation history', () => {
       }),
     )
     // A la lista de canceladas sólo pasa lo pendiente sin tiempos (`true`); lo de arriba se queda en la cocina.
-    const archivadas = prismaMock.$queryRaw.mock.calls.filter(([sql]) => String(sql).includes('"KdsCancelledOrder"'))
+    const archivadas = (prismaMock.$queryRaw as jest.Mock).mock.calls.filter(([sql]) => String(sql).includes('"KdsCancelledOrder"'))
     expect(archivadas.map(([, ...valores]) => valores)).toEqual([['venue-a', 'order-a', true]])
     expect(prismaMock.kdsOrderItem.deleteMany).not.toHaveBeenCalled()
     expect(prismaMock.activityLog.create).toHaveBeenCalledWith(
