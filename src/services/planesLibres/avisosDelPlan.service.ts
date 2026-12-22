@@ -4,7 +4,8 @@
  * Quién recibe qué (decisiones de D4 y contexto del bloque D, 6–9):
  *   - VENCE_7D / VENCE_1D / VENCE_HOY: un plan LOCAL termina su cobertura (sin la gracia) a 7, 1 o 0 días de calendario en la zona del
  *     negocio; también uno pagado con tarjeta que ya no se renueva (la quitó, o Stripe canceló la suscripción): ya nadie le va a cobrar.
- *     Con su suscripción viva sólo VENCE_7D, «Tu tarjeta se cobrará el <fecha>», y ni ése si su saldo a favor la paga toda. Un negocio
+ *     Con su suscripción viva sólo VENCE_7D, «Tu tarjeta se cobrará el <fecha>», y ni ése si su saldo a favor la paga toda o la
+ *     sucursal está suspendida. Un negocio
  *     con un intento AVISADO (ya avisó que pagó) no recibe ninguno, y uno al que al perder la cobertura le sigue otro plan (un Pro
  *     clásico, una prueba que dura más) tampoco: no pierde su plan (Codex b1d r2 #5). Avisa sólo el plan que termina al último: si la prueba clásica termina
  *     después, avisa ella (ola 14, Codex b1d r14 #1). Dicen lo del diseño (§3.2), «Tu plan vence el 4-ene», sin el nombre del plan.
@@ -31,6 +32,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 import logger from '@/config/logger'
+import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import { nombreDeGratis, vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
 import { ofertaDeRespaldo, ofertaVigente } from '@/services/billing/planOffer'
@@ -104,6 +106,12 @@ type Db = Prisma.TransactionClient | PrismaClient
 const contratoQueVence = ({ manda, alFin }: { manda: PlanQueManda; alFin: PlanQueManda | null }) =>
   manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO' ? manda : alFin
 
+/** B4 P6 (founder, 22-dic): con la sucursal suspendida no se cobra su plan; prometer «Tu tarjeta se cobrará…» sería mentira. */
+const suspendida = async (venueId: string, db: Db) => {
+  const venue = await db.venue.findUnique({ where: { id: venueId }, select: { status: true } })
+  return !!venue && NON_OPERATIONAL_VENUE_STATUSES.includes(venue.status)
+}
+
 /**
  * El VENCE_* que le toca hoy al negocio, o null. La misma regla decide en la pasada del día y al volver a comprobar antes de mandar.
  * Fecha y plan salen de UNA lectura (`loQueVence`) y «¿sigue otro plan?», del lector en el fin del acceso, los dos con `db`: dentro de
@@ -118,6 +126,7 @@ async function vencimientoDeHoy(venueId: string, zona: string, ahora: Date, db: 
   if (obligacion?.tipo === 'SUSCRIPCION') {
     const el = obligacion.estado === 'AL_DIA' ? obligacion.seCobraEl : null
     if (!el || VENCE_A_LOS[diasHastaElFin(ahora, el, zona)] !== 'VENCE_7D') return null
+    if (await suspendida(venueId, db)) return null
     if (await db.intentoDePago.findFirst({ where: { venueId, estado: 'AVISADO' }, select: { id: true } })) return null
     return {
       tipo: 'VENCE_7D',
@@ -136,7 +145,7 @@ async function vencimientoDeHoy(venueId: string, zona: string, ahora: Date, db: 
   // E9: con tarjeta guardada para el fin (apunte), el 7 y el 1 sólo avisan la fecha del cobro; el día que vence no se le pide que pague
   // (la tarjeta se cobra sola, y si falla sale COBRO_FALLIDO). Un híbrido sin obligación ya no se cobra solo: avisa como un prepago.
   const conApunte = obligacion?.tipo === 'APUNTE' && (obligacion.estado === 'AL_DIA' || obligacion.estado === 'COBRANDO')
-  if (conApunte && tipo === 'VENCE_HOY') return null
+  if (conApunte && (tipo === 'VENCE_HOY' || (await suspendida(venueId, db)))) return null
   // Ya avisó que pagó por transferencia: no se le pide que pague (el aviso no alarga nada; sólo quita estos correos).
   if (await db.intentoDePago.findFirst({ where: { venueId, estado: 'AVISADO' }, select: { id: true } })) return null
   if (await sigueOtroPlan(venueId, accesoHasta, quedaClasico, db)) return null

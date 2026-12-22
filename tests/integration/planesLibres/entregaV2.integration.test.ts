@@ -2071,6 +2071,33 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
   }
   const pagoDe = (factura: { id: string }) => prisma.hybridPaymentPeriod.findUniqueOrThrow({ where: { stripeInvoiceId: factura.id } })
 
+  // B4 P6 (founder, 22-dic): con la sucursal suspendida su plan no se renueva; tampoco se le promete ese cobro.
+  it('«Tu tarjeta se cobrará…» 7 días antes de renovarse: suspendida no sale; operativa, sí', async () => {
+    const { venueId } = await conCliente()
+    const compra = await comprar(venueId, BASICO_P6)
+    await expect(compra.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+    const { endsAt } = await pagoDe(compra.factura)
+    const sieteAntes = new Date(endsAt.getTime() - 7 * DIA)
+    const dia = avisosDelPlan.diaLocal(endsAt, 'America/Mexico_City')
+    const filas = () => prisma.avisoDelPlan.findMany({ where: { venueId }, select: { tipo: true, estado: true }, take: 5 })
+    const correo = jest.spyOn(emailService, 'sendAvisoDelPlanEmail').mockResolvedValue(true)
+    try {
+      await prisma.venue.update({ where: { id: venueId }, data: { status: 'SUSPENDED' } })
+      await avisosDelPlan.registrarAvisoDelDia(venueId, sieteAntes)
+      expect(await filas()).toEqual([])
+      await expect(avisosDelPlan.mandarAviso(venueId, 'VENCE_7D', dia, undefined, sieteAntes)).resolves.toBe(false)
+      expect(await filas()).toEqual([{ tipo: 'VENCE_7D', estado: 'DESCARTADO' }])
+      expect(correo).not.toHaveBeenCalled()
+
+      await prisma.venue.update({ where: { id: venueId }, data: { status: 'ACTIVE' } })
+      await avisosDelPlan.registrarAvisoDelDia(venueId, sieteAntes)
+      await expect(avisosDelPlan.mandarAviso(venueId, 'VENCE_7D', dia, undefined, sieteAntes)).resolves.toBe(true)
+      expect(correo.mock.calls.map(([, c]) => c.subject)).toEqual([expect.stringMatching(/^Tu tarjeta se cobrará el /)])
+    } finally {
+      correo.mockRestore()
+    }
+  }, 60_000)
+
   it('el mismo día, con su tarjeta quitada y una cortesía de hoy encima: faltan $0.01, se entrega completa y queda una sola suscripción viva', async () => {
     const { venueId, vivas } = await conCliente()
     const endDate = new Date(Date.now() + 13 * DIA)

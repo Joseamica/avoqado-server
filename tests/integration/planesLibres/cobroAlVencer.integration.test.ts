@@ -4,6 +4,7 @@
  * reales (`loQueVence`, `sigueEnSuPlan`) y el conciliador de hoy (`reconcileHybridBatch`). Se simulan Stripe, el inventario de
  * suscripciones, el envío del correo y el aprovisionador (el cobro sin la dueña es de E6): aquí se cuenta cuántas veces se llama.
  */
+import type { VenueStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 
 let mockListos = true
@@ -64,6 +65,7 @@ jest.mock('@/services/planesLibres/avisosDelPlan.service', () => ({
 
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { reconcileHybridBatch } from '@/services/launchCampaigns/hybridLifecycle.service'
+import { barrerNegocio } from '@/services/planesLibres/barrido.service'
 import { cobrarApuntesVencidos } from '@/services/planesLibres/cobroAlVencer/cobrar.service'
 import { crearContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 
@@ -376,4 +378,62 @@ it('reinicio entre aceptar y aprovisionar: el conciliador termina la compra', as
   // La siguiente pasada del cobro no cotiza ni acepta otra.
   await cobrarApuntesVencidos(new Date())
   expect(await prisma.hybridPurchase.count({ where: { venueId } })).toBe(1)
+})
+
+// B4 P6 (founder, 22-dic): suspender la sucursal detiene el cobro de su plan. Los planes de hoy y los contratos los detiene otra pieza.
+describe('la sucursal suspendida no cobra la tarjeta guardada', () => {
+  const estado = (venueId: string, status: VenueStatus) => prisma.venue.update({ where: { id: venueId }, data: { status } })
+  const apunteDe = (id: string) => prisma.cobroAlVencer.findUniqueOrThrow({ where: { id } })
+  const sinTocar = async ({ venueId, apunteId }: { venueId: string; apunteId: string }) => {
+    expect(await apunteDe(apunteId)).toEqual(expect.objectContaining({ estado: 'PENDIENTE', revision: 1, primerErrorEn: null }))
+    expect(await prisma.hybridPurchase.count({ where: { venueId } })).toBe(0)
+    // La siembra registra su «vence hoy»: aquí sólo cuenta el correo del cobro.
+    expect(await prisma.avisoDelPlan.count({ where: { venueId, tipo: 'COBRO_FALLIDO' } })).toBe(0)
+    expect(mockMandar).not.toHaveBeenCalled()
+  }
+
+  it.each(['SUSPENDED', 'ADMIN_SUSPENDED', 'CLOSED'] as const)(
+    '%s al terminar su plan: ni cotización, ni cobro, ni correo; reactivada al día siguiente, UN cobro',
+    async status => {
+      const n = await negocio()
+      await estado(n.venueId, status)
+      const r = await cobrarApuntesVencidos(new Date())
+      expect(r).toEqual({ cobrando: 0, vencidos: 0, fallidos: 0, pospuestos: 1 })
+      await sinTocar(n)
+
+      await estado(n.venueId, 'ACTIVE')
+      const manana = new Date(n.fin.getTime() + DIA)
+      await cobrarApuntesVencidos(manana)
+      await cobrarApuntesVencidos(manana)
+      const compras = await comprasDe(n.venueId)
+      expect(compras).toEqual([expect.objectContaining({ status: 'ACCEPTED', clientKey: `cobro-${n.apunteId}-1` })])
+      expect(await apunteDe(n.apunteId)).toEqual(expect.objectContaining({ estado: 'COBRANDO', purchaseId: compras[0].id }))
+      expect(mockProvision.mock.calls.filter(([v]) => v === n.venueId)).toHaveLength(1)
+    },
+  )
+
+  it('suspendida y con la tarjeta ya desligada: tampoco falla ni le llega «No pudimos cobrar»', async () => {
+    const n = await negocio({ ligada: false })
+    await estado(n.venueId, 'SUSPENDED')
+    await cobrarApuntesVencidos(new Date())
+    await sinTocar(n)
+  })
+
+  // El corte sólo espera por una compra en curso, nunca por un apunte pendiente: no se queda en prórroga.
+  it('nunca reactivada: a los 3 días el corte la deja VENCIDA y en Gratis, sin cobro', async () => {
+    const n = await negocio()
+    await estado(n.venueId, 'SUSPENDED')
+    const antes = new Date(n.fin.getTime() + 3 * DIA - MIN)
+    await cobrarApuntesVencidos(antes)
+    expect(await barrerNegocio(n.venueId, antes)).toBe('SIGUE')
+    await sinTocar(n)
+
+    const corte = new Date(n.fin.getTime() + 3 * DIA + MIN)
+    expect(await barrerNegocio(n.venueId, corte)).toBe('A_GRATIS')
+    await cobrarApuntesVencidos(corte)
+    expect(await apunteDe(n.apunteId)).toEqual(expect.objectContaining({ estado: 'VENCIDO', purchaseId: null }))
+    expect(await prisma.venue.findUniqueOrThrow({ where: { id: n.venueId } })).toMatchObject({ planTier: 'GRATIS' })
+    expect(await prisma.contratoLocal.count({ where: { venueId: n.venueId, tipo: 'PRORROGA' } })).toBe(0)
+    expect(await prisma.hybridPurchase.count({ where: { venueId: n.venueId } })).toBe(0)
+  })
 })
