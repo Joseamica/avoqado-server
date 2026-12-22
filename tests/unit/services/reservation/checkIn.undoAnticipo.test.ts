@@ -86,7 +86,7 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
     async ({ where }: any) =>
       where.items ? [] : filas
   /** `viva`: la cuenta que abrió la llegada. Las otras lecturas (¿la unieron?) no encuentran ninguna. */
-  const lecturas = (viva: object | null, contenido = cuentaConLoReservado) =>
+  const lecturas = (viva: object | null, contenido: object = cuentaConLoReservado) =>
     jest.fn().mockImplementation(async ({ select }: any) => (select?.items ? contenido : select?.total ? viva : null))
   const viva = { id: 'ord-1', orderNumber: 'RES-1', paymentStatus: 'PAID', total: '200.00' }
 

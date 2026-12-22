@@ -79,7 +79,7 @@ describe('createOrderFromReservation staff prefill', () => {
 
     await createOrderFromReservation(prismaMock, { reservationId: 'reservation-1', venueId: 'venue-1' })
 
-    const marcas = prismaMock.orderItem.create.mock.calls.map(([{ data }]) => data.externalId)
+    const marcas = prismaMock.orderItem.create.mock.calls.map(([{ data }]: any) => data.externalId)
     expect(new Set(marcas).size).toBe(2 * MAX_BOOKED_PRODUCTS)
     expect(whereTraeLoReservado('reservation-1').items.some.externalId.in).toEqual(expect.arrayContaining(marcas))
     expect(whereTraeLoReservado('reservation-10').items.some.externalId.in).not.toContain(marcas[0])
