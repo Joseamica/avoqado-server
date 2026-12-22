@@ -67,6 +67,31 @@ describe('esperasDeSalida', () => {
       ['BARRA_CERRADA'],
     ],
     [
+      'franja de madrugada: a las 00:45 sigue abierta la de ayer',
+      { ...de('00:00', '01:00'), hours: barra('20:00', '02:00') },
+      a('00:45'),
+      [],
+    ],
+    [
+      'franja de madrugada que ya cerró: al abrir esa noche',
+      { ...de('02:00', '03:00'), hours: barra('20:00', '02:00') },
+      a('20:00'),
+      ['BARRA_CERRADA'],
+    ],
+    [
+      // Tijuana, domingo 14-mar-2027: a las 02:00 PST el reloj salta a las 03:00 PDT.
+      'su cierre de las 02:30 no existe ese día: a la 01:35 sigue abierta',
+      {
+        timezone: 'America/Tijuana',
+        empieza: new Date('2027-03-14T00:30:00-08:00'),
+        salida: new Date('2027-03-14T01:50:00-08:00'),
+        hours: barra('00:00', '02:30'),
+      },
+      new Date('2027-03-14T01:35:00-08:00'),
+      [],
+    ],
+    ['sin horario no hay restricción: a su hora', { hours: null }, a('08:45'), []],
+    [
       'la barra no abre en 7 días: su salida, nunca sin fecha',
       { hours: semana({ enabled: false, ranges: [] }) },
       a('09:00'),
@@ -90,14 +115,13 @@ describe('esperasDeSalida', () => {
   it.each<[string, Record<string, unknown>, AvisoDeSalida[]]>([
     ['la zona no sirve', { timezone: 'Marte/Olimpo' }, []],
     ['la zona no sirve y está cancelada', { timezone: 'Marte/Olimpo', enPie: false }, ['CLASE_CANCELADA']],
-    ['no hay horario', { hours: null }, []],
     ['el horario está roto', { hours: semana({ enabled: true, ranges: [{ open: 'x', close: '21:00' }] }) }, []],
   ])('%s: su salida menos lo que tarda, y se registra', async (_caso, c, avisos) => {
     expect(await espera(c)).toMatchObject({ sale: a('08:45'), avisos, hoy: { empieza: a('08:00'), salida: a('09:00') } })
     expect(logger.error).toHaveBeenCalledTimes(1)
   })
 
-  it('la reserva ya no existe: toca ya', async () => {
+  it('la reserva o su clase ya no existen: toca ya', async () => {
     const e = (await esperasDeSalida(base([]).db, [fila()])).get('f1')!
     expect(e).toEqual({ sale: null, hoy: undefined, avisos: [], devuelta: false })
     expect(tocaPreparar(e, a('07:55'))).toBe(true)
@@ -143,6 +167,17 @@ describe('esperasDeSalida', () => {
     const { db } = base([clase({ timezone: 'Marte/Olimpo' }), clase({ id: 'f2' })])
     const esperas = await esperasDeSalida(db, [fila(1), fila(2)])
     expect([esperas.get('f1')?.sale, esperas.get('f2')?.sale]).toEqual([a('08:45'), a('08:45')])
+  })
+
+  it('ilegible: un renglón de error por negocio en cada lectura, no uno por pedido', async () => {
+    const rota = { timezone: 'Marte/Olimpo' }
+    await esperasDeSalida(base([clase(rota), clase({ id: 'f2', ...rota }), clase({ id: 'f3', ...rota })]).db, [
+      fila(1),
+      { ...fila(2), venueId: 'v1' },
+      fila(3),
+    ])
+    await esperasDeSalida(base([clase(rota)]).db, [fila(1)])
+    expect((logger.error as jest.Mock).mock.calls.map(c => c[1].venueId)).toEqual(['v1', 'v3', 'v1'])
   })
 
   it('si la base falla, falla: la siguiente pasada reintenta', async () => {

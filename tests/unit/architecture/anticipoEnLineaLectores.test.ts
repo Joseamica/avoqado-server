@@ -242,10 +242,8 @@ const LECTORES: Record<string, Decision> = {
   // no cobra una cuenta con un COMPLETED ahí).
   'services/mobile/order.mobile.service.ts': APARTE,
   'services/online-ordering/folios.service.ts': 'IGUAL: neto de la cuenta de un folio en línea; una llegada nunca es folio',
-  'services/online-ordering/salida/lugarEnLaBarra.ts':
-    'IGUAL: neto de la cuenta de un folio en línea para saber si se devolvió completa; una llegada nunca es folio',
-  'services/online-ordering/salida/tocaPreparar.ts':
-    'IGUAL: ¿la cuenta de un folio en línea tiene una devolución? para avisarle a la barra; una llegada nunca es folio',
+  'services/online-ordering/salida/ventaDevuelta.ts':
+    'IGUAL: ¿la cuenta de un folio en línea se devolvió, toda o en parte? por su neto y sus reembolsos; una llegada nunca es folio',
   'services/online-ordering/transitions.service.ts': 'IGUAL: neto de la cuenta de un pedido en línea para decidir si vence',
   'services/organization-dashboard/organizationDashboard.service.ts':
     'IGUAL: efectivo por method CASH; lo demás, ventas por vendedor y lo pagado de la cuenta',

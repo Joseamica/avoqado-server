@@ -2,6 +2,7 @@ import { Prisma, type OnlineOrderStatus } from '@prisma/client'
 import { FOLIO_CERRADO } from '@/services/shared/cuentaCancelada'
 import { utcTs } from '@/utils/sqlDates'
 import { OPEN_ONLINE_STATUSES, SALIDA_VENTANA_MIN, VENTANA_DE_CERRADOS_MS } from '../constants'
+import { ventaDevuelta } from './ventaDevuelta'
 
 const VENTANA_MS = SALIDA_VENTANA_MIN * 60_000
 /** Lo ya entregado sigue contando un día: esa pieza sí se preparó para esa salida. */
@@ -14,16 +15,6 @@ const ENTREGADO_CUENTA_MS = 24 * 3_600_000
 const unoPorUno = (estados: OnlineOrderStatus[]) => Prisma.raw(estados.map(s => `'${s}'`).join(', '))
 const ABIERTOS = unoPorUno(OPEN_ONLINE_STATUSES)
 const CERRADOS = unoPorUno(FOLIO_CERRADO)
-
-/**
- * ¿La venta `o` ("Order") se devolvió completa? Conserva su `PAID` (`summarizeRefunds`): se ve en el neto de la VENTA, sin la propina (la
- * barra se la puede quedar, y devolver sólo la propina no devuelve el pedido). Un abono devuelto deja la cuenta por pagar, así que no
- * cuenta.
- */
-export const ventaDevuelta = Prisma.sql`o."paymentStatus" IN ('PAID', 'REFUNDED') AND EXISTS (
-    SELECT 1 FROM "Payment" p WHERE p."orderId" = o.id AND p."venueId" = o."venueId" AND p.status = 'COMPLETED'
-    HAVING bool_or(p.type = 'REFUND' AND p.amount < 0) AND SUM(p.amount) <= 0
-  )`
 
 /**
  * Los pedidos de salida del negocio que siguen vivos, en SQL, con las columnas que se pidan de `g`:
