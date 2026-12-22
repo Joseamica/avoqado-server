@@ -4,7 +4,7 @@ import { esTratamientoGlobal } from '@/services/fiscal/globalPorTratamiento'
 import { clavesSatDelProducto } from '@/services/fiscal/satCatalog'
 import logger from '@/config/logger'
 import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
-import { PAQUETE_TODO_CANJEABLE } from '@/services/credits/paqueteVendible'
+import { CANJEABLE } from '@/services/credits/paqueteVendible'
 import { buildCreditPackSnapshot, type CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 
 /** Quien lee: el cliente raíz o una transacción (la cotización la abre en REPEATABLE READ: paquete y renglones de una sola foto). */
@@ -17,11 +17,11 @@ type DbDeLectura = Pick<Prisma.TransactionClient, 'creditPack' | 'venue'>
 const MAX_CANDIDATOS = 500
 
 /**
- * Lo que trae el paquete se podrá usar: la regla de la caja (`PAQUETE_TODO_CANJEABLE`) y, además, `active` sólo en lo que se RESERVA (en
+ * Lo que trae el paquete se podrá usar: la regla de la caja (`CANJEABLE`) y, además, `active` sólo en lo que se RESERVA (en
  * línea lo exige, `reservation.public.controller.ts`): en un producto común quiere decir «agotado» por un rato, y eso no saca su paquete.
  */
 const USABLE_CON_SUS_CREDITOS = {
-  ...PAQUETE_TODO_CANJEABLE.items.every.product,
+  ...CANJEABLE,
   OR: [{ active: true }, { type: { notIn: ['CLASS', 'APPOINTMENTS_SERVICE', 'EVENT'] } }],
 } satisfies Prisma.ProductWhereInput
 
