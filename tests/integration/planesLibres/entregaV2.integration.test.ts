@@ -2025,7 +2025,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
     const otra = await comprar(venueId, BASICO_P6)
     expect(otra.quote).toMatchObject({ credit: '578.83', dueNow: '0.00', seSumaAlSiguiente: '0.01', replaces: [primera.sub.id] })
     expect(otra.aviso).toBe(
-      `Tu Premium de hoy sigue hasta el ${fechaCorta(endDate, 'America/Mexico_City')}; Básico se cobra hoy. Los $0.01 que faltan se suman a tu siguiente cobro`,
+      `Tu Premium de hoy sigue hasta el ${fechaCorta(endDate, 'America/Mexico_City')}; Básico empieza hoy. Los $0.01 que faltan se suman a tu siguiente cobro`,
     )
     expect(otra.factura).toMatchObject({ status: 'paid', total: 1, amount_due: 0, ending_balance: 1 })
     await expect(otra.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
@@ -2172,6 +2172,15 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       nueva.sub.default_payment_method = 'pm_otra'
       await expect(nueva.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
       expect(nueva.sub.default_payment_method).toBe('pm_otra')
+      expect(actualizar).not.toHaveBeenCalled()
+      expect(await enBitacora(venueId)).toEqual([])
+    }, 60_000)
+
+    // Stripe no deja cambiarle la tarjeta a una ya cancelada: la compra pagada se reintentaría para siempre.
+    it('si Stripe ya la canceló, no se le pone: se entrega igual', async () => {
+      const { venueId, nueva } = await enCeros()
+      nueva.sub.status = 'canceled'
+      await expect(nueva.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
       expect(actualizar).not.toHaveBeenCalled()
       expect(await enBitacora(venueId)).toEqual([])
     }, 60_000)

@@ -872,11 +872,12 @@ describe('B4 P6 · lo que se le dice antes de confirmar', () => {
     pagaBasico('5000')
     mockObligacion.mockResolvedValue({ tipo: 'SUSCRIPCION', id: 'hc_1', planId: 'BASICO_2', stripeSubscriptionId: 'sub_h' })
     deHoy('PREMIUM', cuatroDeEnero)
-    expect(await aPro()).toBe(`${SUYO}. ${A_FAVOR}`)
+    // Hoy no se cobra nada: ninguno dice que sí.
+    expect(await aPro()).toBe(`Tu Premium de hoy sigue hasta el 4-ene; Pro empieza hoy. ${A_FAVOR}`)
     // Con una prueba, el de siempre primero.
     pagaBasico('1158.83')
     mandaLocal('PRUEBA', 'BASICO_2', 'Básico', 5)
-    expect(await aPro()).toBe(`Pro empieza hoy y se cobra hoy: $0.00. Tu prueba de Básico termina. ${EL_CENTAVO}`)
+    expect(await aPro()).toBe(`Pro empieza hoy. Tu prueba de Básico termina. ${EL_CENTAVO}`)
   })
 })
 

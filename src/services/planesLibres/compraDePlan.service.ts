@@ -292,7 +292,8 @@ export async function cotizarPlan(
   const { dueNow, creditBalanceAfter, seSumaAlSiguiente, sources } = quote.quote as unknown as HybridQuoteSnapshot
   // B4 P6: con $0 hoy no se abre la página de Stripe, y los siguientes cobros van a una tarjeta que ya tenemos, también si la había quitado: se
   // le dice antes cuál. Sólo en la respuesta: `paymentMethodId` en la cotización quiere decir «se cobra hoy a ésta».
-  const tarjeta = Number(dueNow) === 0 ? await tarjetaDeLosSiguientesCobros(venueId, sources).catch(sinRevisar) : null
+  const seCobraHoy = Number(dueNow) > 0
+  const tarjeta = seCobraHoy ? null : await tarjetaDeLosSiguientesCobros(venueId, sources).catch(sinRevisar)
   const vista = compra.hybridPurchaseView({
     ...quote,
     paymentCard: tarjeta ? { last4: tarjeta.last4, brand: tarjeta.brand } : quote.paymentCard,
@@ -317,10 +318,14 @@ export async function cotizarPlan(
     // Import diferido: la fecha corta vive con los depósitos (correo, almacenamiento), que esta cotización no necesita cargar.
     const { fechaCorta } = await import('@/services/depositos/depositos.service')
     const suyo = deHoy ? `Tu ${manda.planName} de hoy` : `Tu cortesía de ${manda.planName}`
-    avisos.push(`${suyo} sigue${hasta ? ` hasta el ${fechaCorta(hasta, venue?.timezone)}` : ''}; ${nombre} se cobra hoy`)
+    avisos.push(
+      `${suyo} sigue${hasta ? ` hasta el ${fechaCorta(hasta, venue?.timezone)}` : ''}; ${nombre} ${seCobraHoy ? 'se cobra' : 'empieza'} hoy`,
+    )
   }
   if (manda.tipo === 'PRUEBA' && manda.planId !== i.planId)
-    avisos.push(`${nombre} empieza hoy y se cobra hoy: ${formatoPesos(Number(dueNow))}. Tu prueba de ${manda.planName} termina`)
+    avisos.push(
+      `${nombre} empieza hoy${seCobraHoy ? ` y se cobra hoy: ${formatoPesos(Number(dueNow))}` : ''}. Tu prueba de ${manda.planName} termina`,
+    )
   if (Number(creditBalanceAfter) > 0)
     avisos.push(`Te quedan ${formatoPesos(Number(creditBalanceAfter))} a favor: se descuentan de tus siguientes cobros`)
   if (seSumaAlSiguiente) avisos.push(`Los ${formatoPesos(Number(seSumaAlSiguiente))} que faltan se suman a tu siguiente cobro`)

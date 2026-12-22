@@ -271,7 +271,9 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
   // Configure the agreed future price before activating a paid purchase; recovery repeats the same recorded operation.
   if (!invalid && invoiceId === purchase.initialInvoiceId && purchase.status !== 'COMPLETED') {
     await assertLive()
-    if (invoice.amount_paid === 0 && !sub.default_payment_method) await heredarTarjeta(venueId, purchaseId, sub.id, quote.sources)
+    // A una que Stripe ya canceló no se le puede cambiar: esta compra pagada se reintentaría para siempre.
+    if (invoice.amount_paid === 0 && !sub.default_payment_method && sub.status !== 'canceled')
+      await heredarTarjeta(venueId, purchaseId, sub.id, quote.sources)
     await ensureHybridSchedule(purchase, sub)
     for (const source of quote.sources) {
       await recordedStripeWrite(
