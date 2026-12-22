@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - creditPacks:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 63983307583a0a4021efa8b41690a2b135394279
+sourceRef: 31c89f5d10a7bbe9108007c592d4c3650e3960a5
 keywords:
   - crear paquete de clases
   - paquete de créditos
@@ -41,6 +41,16 @@ keywords:
   - no alcanzan para canjear
   - canjeé una clase por error
   - regresar una clase a un paquete agotado
+  - me pregunta si es otro
+  - ya descontó 1 a las
+  - no supimos si quedó
+  - se descontó dos veces
+  - cambiar vencimiento
+  - extender un paquete
+  - se le venció el paquete
+  - paquete vencido
+  - le puse mal la fecha al paquete
+  - lo compró antes de que lo diera de alta
 ---
 
 ## Antes de empezar
@@ -103,6 +113,13 @@ Cada producto, servicio o clase del paquete debe tener prendido *Acepta paquetes
 - «Esta reserva se pagó con un Ilimitado y va a nombre de su titular: no se le puede cambiar el nombre ni el contacto.»: sale al editar esa reserva en el panel; las notas sí se pueden cambiar.
 - Para descontar créditos a mano desde el panel (por ejemplo, 3 bebidas de una vez), abre la compra en la pestaña *Compras* con la flecha, toca *Redimir*, escribe la *Cantidad a redimir* y toca *Redimir*: se descuentan juntos. Si sale «Sólo quedan 2 créditos: no alcanzan para canjear 3», no se descontó ninguno; escribe una cantidad menor. Un *Ilimitado* no pide cantidad: registra un uso a la vez. Necesitas permiso para canjear paquetes.
 - Si canjeaste créditos por error, abre la compra en la pestaña *Compras* con la flecha, toca *Ajustar Balance*, escribe cuántos regresar (por ejemplo, 1) y la razón, y toca *Ajustar*. También se puede si era la última y la compra ya dice «Agotado»: vuelve a «Activo». Con el saldo en 0, el botón sólo sale mientras el paquete no haya vencido; en una compra reembolsada no sale. Necesitas permiso para editar paquetes.
+- Si al tocar *Redimir* o *Ajustar* sale «¿Es otro?» («Lupita ya descontó 1 de Yoga a las 9:55 a.m. Quedan 4.»), a esa clienta ya se le registró uno en las últimas 12 horas: en otra pestaña, en otra computadora o en la caja. No se movió nada. Si es el mismo, toca *No, ya quedó*. Si de verdad es otro (dos clases el mismo día, o mamá e hija con el mismo paquete), toca *Sí, redimir otro* o *Sí, hacer otro ajuste*. Si dice «Fue en otro de sus paquetes.», el anterior salió de otro paquete de esa clienta. No pregunta por la clase que ya se descontó sola al reservar: ésa revísala en *Transacciones*.
+- Si sale «No supimos si quedó…», no llegó la respuesta, casi siempre por el internet. Toca *Redimir* o *Ajustar* otra vez en esa misma ventana: si ya se había aplicado, no se aplica otra vez. Si cerraste la ventana, hazlo de nuevo: si ya había quedado, sale «¿Es otro?». Si ese servicio ya no trae *Redimir*, casi siempre era su último crédito y ya se descontó: confírmalo en *Transacciones*, que dice quién y a qué hora.
+- Para cambiar el día en que vence un paquete ya comprado (lo diste de alta después de que lo compró, o quieres darle más tiempo), en la pestaña *Compras* toca ⋯ › *Cambiar vencimiento*; también está en la ficha de la clienta, en la pestaña *Créditos*. Elige *Vence el*, escribe la *Razón del cambio* y toca *Guardar*. Sirve todo ese día. Puede ser cualquier fecha de hoy a 5 años; un paquete que ya venció vuelve a servir. Queda registrado quién lo cambió. No cambia la fecha de compra ni los créditos que le quedan. Necesitas permiso para editar paquetes; en una compra reembolsada no sale.
+- Si al cambiar el vencimiento sale «Queda 1 reserva después de esa fecha. No se canceló.», la clienta ya tenía una clase o cita reservada para después: la conserva. Si no debe ir, cancélala en *Reservaciones*. Si ya se le marcó la llegada, ahí no sale *Cancelar*.
+- «Este paquete cambió mientras lo editabas. Revisa la fecha de ahora y vuelve a intentar.»: otra persona lo cambió o la clienta lo usó mientras tenías la ventana abierta. No se guardó tu cambio; ábrela otra vez.
+- Si al cambiar el vencimiento sale «No supimos si quedó», toca *Guardar* otra vez: si ya se había cambiado, no pasa nada.
+- Un paquete que cuenta los días desde la primera clase deja de hacerlo cuando le pones una fecha a mano: sirve desde hoy hasta ese día.
 - En un Ilimitado no aparece *Ajustar Balance*: no tiene saldo que ajustar (desde una versión vieja sale «Un paquete Ilimitado no tiene saldo que ajustar.»). Si hace falta, reembolsa la compra o vende otra.
 - En el POS, en la ficha de la clienta, *Vender paquete* enseña un paquete en gris con «Ya compró el máximo»: ya llegó a su *Máximo por Cliente* y desde ahí no se le vende. Si aun así se cobra desde *Cobrar*, el paquete se le entrega: lo cobrado no se pierde. Sin internet sale «No se pudo revisar si ya lo compró»; vuelve a intentarlo con internet.
 - Si cambias un paquete (precio, productos o días) mientras una clienta lo está pagando en tu página de reservas, ella recibe el paquete como estaba cuando lo pagó. Las compras que empiezan después ya llevan el cambio.
