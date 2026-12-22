@@ -7,7 +7,7 @@
 import type { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { saldosQueCubren } from '@/services/credits/coberturaDelSaldo'
-import { aceptaPaquetes, PAQUETE_TODO_CANJEABLE, PAQUETE_VENDIBLE_EN_LINEA, seVendeEnLinea } from '@/services/credits/paqueteVendible'
+import { aceptaPaquetes, alMenosUna, CANJEABLE, PAQUETE_VENDIBLE_EN_LINEA, seVendeEnLinea } from '@/services/credits/paqueteVendible'
 import { sembrarEstudio } from './sembrarPaqueteEnTotal'
 
 const APAGADA = { allowCreditRedemption: false }
@@ -77,7 +77,7 @@ describe('D5 · un saldo o un renglón para varias clases (integración, base re
       for (const active of [true, false])
         for (const deletedAt of [null, new Date()]) {
           const p = await cambiar(hatha, { allowCreditRedemption, active, deletedAt })
-          const enLaBase = [await cuenta(id, PAQUETE_TODO_CANJEABLE), await cuenta(id, PAQUETE_VENDIBLE_EN_LINEA)]
+          const enLaBase = [await cuenta(id, alMenosUna(CANJEABLE)), await cuenta(id, PAQUETE_VENDIBLE_EN_LINEA)]
           expect({ allowCreditRedemption, active, deletedAt, enLaBase }).toMatchObject({
             enLaBase: [Number(aceptaPaquetes(p)), Number(seVendeEnLinea(p))],
           })

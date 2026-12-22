@@ -36,7 +36,7 @@ const saldo = {
 
 describe('D5 · un renglón o un saldo para varias clases', () => {
   it('una clase sale idéntica a hoy en las tres', () => {
-    const uno = { id: 's', productId: 'h', product: { id: 'h', name: 'Hatha', price: 100 } }
+    const uno = { id: 's', productId: 'h', product: { id: 'h', name: 'Hatha', type: 'CLASS' as const, price: 100 } }
     expect(conNombreJunto({ ...uno, alsoCovers: [] })).toEqual(uno)
     expect(conNombreJunto(uno as any)).toEqual(uno) // datos simulados de antes
     expect(conTodasSusClases({ ...uno, alsoCovers: [] })).toEqual(uno)

@@ -114,18 +114,26 @@ export function comoSeOfrece<T extends { product: ClaseConBanderas; alsoCovers: 
   }
 }
 
+type ParaElPanel<T> = Omit<T, 'alsoCovers'> & { alsoProductIds?: string[]; covers?: (Clase & Partial<Banderas>)[] }
+
 /**
  * Al panel. `covers`: todas, con sus banderas si hay `sirve`. `product.name`: las que pasan `sirve` (es lo que la CAJERA lee en la tablet).
- * `alsoProductIds`: todas las adicionales. Lee OTRAS_CLASES, y `product` con `type`; con `sirve`, también con CLASE_CON_BANDERAS.
+ * `alsoProductIds`: todas las adicionales. Lee OTRAS_CLASES, y `product` con `type`; con `sirve`, con CLASE_CON_BANDERAS. Son dos firmas
+ * para que olvidarlo en un `select` no compile: la primera clase saldría incompleta en `covers`.
  */
-export function conTodasSusClases<T extends { product: { id: string; name: string }; alsoCovers: Otra[] }>(
+export function conTodasSusClases<T extends { product: Clase; alsoCovers: Otra[] }>(x: T): ParaElPanel<T>
+export function conTodasSusClases<T extends { product: ClaseConBanderas; alsoCovers: Otra[] }>(
+  x: T,
+  sirve: (p: ClaseConBanderas) => boolean,
+): ParaElPanel<T>
+export function conTodasSusClases<T extends { product: ClaseConBanderas; alsoCovers: Otra[] }>(
   x: T,
   sirve?: (p: ClaseConBanderas) => boolean,
-): Omit<T, 'alsoCovers'> & { alsoProductIds?: string[]; covers?: (Clase & Partial<Banderas>)[] } {
+): ParaElPanel<T> {
   const { alsoCovers, ...resto } = x
   if (!alsoCovers?.length) return resto
-  const todas = lasQue(() => true, x.product as ClaseConBanderas, alsoCovers)
-  const conNombre = sirve ? lasQue(sirve, x.product as ClaseConBanderas, alsoCovers) : todas
+  const todas = lasQue(() => true, x.product, alsoCovers)
+  const conNombre = sirve ? lasQue(sirve, x.product, alsoCovers) : todas
   return {
     ...resto,
     product: { ...x.product, name: nombreJunto(conNombre.map(c => c.name)) },
