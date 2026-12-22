@@ -416,6 +416,41 @@ describe('las compras de un apunte (R36, R43, R45)', () => {
   })
 })
 
+describe('🔴 una suscripción que vence entre la primera lectura y el candado (Codex P5 r5 #3)', () => {
+  const PRUEBA = {
+    id: 'cprueba00000000000000000a',
+    tipo: 'PRUEBA',
+    planId: 'PREMIUM',
+    startsAt: new Date(AHORA.getTime() - 34 * DIA),
+    endsAt: FIN_DEL_PERIODO,
+    inicioProcesadoEn: AHORA,
+  }
+  const terminaEn = (endsAt: Date) => [{ stripeSubscriptionId: 'sub_1', _max: { endsAt } }] as never
+  beforeEach(() => {
+    prismaMock.contratoLocal.findFirst.mockImplementation((async ({ where }: any) =>
+      where.tipo === 'PRORROGA' ? null : { id: PRUEBA.id }) as never)
+    prismaMock.cobroAlVencer.findMany.mockResolvedValue([{ id: 'capunte000000000000000001', estado: 'PENDIENTE', revision: 0 }] as never)
+    // Antes del candado todavía le queda gracia; bajo él, ya no.
+    prismaMock.hybridPaymentPeriod.groupBy.mockResolvedValueOnce(terminaEn(new Date(AHORA.getTime() - 3 * DIA + 1)))
+  })
+
+  it.each([
+    ['un plan local vencido', PRUEBA],
+    ['un inicio pendiente', { ...PRUEBA, startsAt: AHORA, endsAt: new Date(AHORA.getTime() + 30 * DIA), inicioProcesadoEn: null }],
+  ])('con %s: no se corta ni se escribe nada; queda para la siguiente pasada', async (_, local) => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([local] as never)
+    expect(await barrerNegocio(V, AHORA)).toBe('LECTURA_INCOMPLETA')
+    expect(terminarContratoLocal).not.toHaveBeenCalled()
+    expect(prismaMock.contratoLocal.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.hybridContract.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.cobroAlVencer.updateMany).not.toHaveBeenCalled()
+    expect(sincronizarTierDelNegocio).not.toHaveBeenCalled()
+    expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
+    expect(prismaMock.avisoDelPlan.createMany).not.toHaveBeenCalled()
+    expect(s.subsCancel).not.toHaveBeenCalled()
+  })
+})
+
 describe('el plazo de la compra del apunte (la prórroga no se renueva para siempre)', () => {
   const APUNTE = 'capunte000000000000000001'
   const compraConPlazo = (plazo: Date) =>

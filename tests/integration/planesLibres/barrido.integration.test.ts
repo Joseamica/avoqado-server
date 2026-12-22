@@ -680,6 +680,39 @@ describe('E7 · el corte de un plan v2 pagado con tarjeta (Postgres de verdad, S
     60_000,
   )
 
+  // Codex P5 r5 #3: el corte de un plan local se adelantaba a la suscripción que vencía mientras tanto, sin cerrarla en Stripe.
+  it('🔴 la suscripción vence entre la primera lectura y el candado: no se corta nada; la siguiente pasada la cierra y corta todo, con UN aviso', async () => {
+    const a = await negocioV2(new Date(Date.now() - 3 * DIA + HORA))
+    const cortesia = await sembrar(a.venueId, { tipo: 'CORTESIA', endsAt: new Date(Date.now() - 3 * DIA - MIN) })
+    const cobro = await apunte(a.venueId)
+    // Es lo último que lee antes de pedir los candados: ahí se le acaba la gracia (el reloj salta 2 h).
+    const deVerdad = prisma.contratoLocal.findFirst.bind(prisma.contratoLocal)
+    jest.spyOn(prisma.contratoLocal, 'findFirst').mockImplementationOnce((async (q: never) => {
+      const local = await deVerdad(q)
+      const reloj = Date.now.bind(Date)
+      jest.spyOn(Date, 'now').mockImplementation(() => reloj() + 2 * HORA)
+      return local
+    }) as never)
+
+    expect(await barrerNegocio(a.venueId, new Date())).toBe('LECTURA_INCOMPLETA')
+
+    expect((await fila(cortesia.id)).endedAt).toBeNull()
+    expect((await contratoV2(a.contratoId)).endedAt).toBeNull()
+    expect(await prisma.cobroAlVencer.findUniqueOrThrow({ where: { id: cobro.id } })).toMatchObject({ estado: 'PENDIENTE' })
+    expect(await pasosAGratis(a.venueId)).toEqual([])
+    expect(await avisos(a.venueId)).toEqual([])
+    expect(mockStripe.subs.get(a.sub)!.status).toBe('past_due')
+
+    expect(await barrerNegocio(a.venueId, new Date())).toBe('A_GRATIS')
+
+    expect(mockStripe.subs.get(a.sub)!.status).toBe('canceled')
+    expect((await fila(cortesia.id)).endedAt).not.toBeNull()
+    expect((await contratoV2(a.contratoId)).endedAt).not.toBeNull()
+    expect(await prisma.cobroAlVencer.findUniqueOrThrow({ where: { id: cobro.id } })).toMatchObject({ estado: 'VENCIDO' })
+    expect(await pasosAGratis(a.venueId)).toHaveLength(1)
+    expect(await avisos(a.venueId)).toEqual([expect.objectContaining({ tipo: 'PASO_A_GRATIS', estado: 'PENDIENTE' })])
+  }, 60_000)
+
   // Ola r3 #5 (Codex b1e r2 #7): un solo escritor cierra un plan v2 al terminar su gracia. Antes, el conciliador de la compra lo cerraba
   // en su cancelAt + 3 días y el barrido ya no lo veía: sin «pasó a Gratis», sin VENCIDO del apunte y sin el tier.
   it('(ola r3 #5) con su cancelación ya en el contrato y la gracia vencida, el conciliador no lo cierra: lo corta el barrido, con su aviso', async () => {
