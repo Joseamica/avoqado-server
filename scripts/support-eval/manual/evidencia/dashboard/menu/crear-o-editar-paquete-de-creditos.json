@@ -2,7 +2,7 @@
   "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
   "sourceRepo": "avoqado-web-dashboard",
   "sourceRef": "63983307583a0a4021efa8b41690a2b135394279",
-  "version": "develop (sin publicar; hz:b32ef103:D3)",
+  "version": "develop (sin publicar; hz:b32ef103:D3 y hz:b32ef103:D1)",
   "pasos": [
     {
       "paso": 1,
@@ -433,12 +433,12 @@
     {
       "ruta": "Ilimitado: textos del SERVIDOR que ve la clienta o el panel (personal, misma clase, nombre ligado, titular, ajuste, vigencia, panel actualizado)",
       "archivo": "avoqado-server/src/services/credits/ilimitado.ts",
-      "linea": 32
+      "linea": 33
     },
     {
       "ruta": "Ilimitado: «Tu Ilimitado vence el …; esta clase es después.»",
       "archivo": "avoqado-server/src/services/credits/ilimitado.ts",
-      "linea": 51
+      "linea": 53
     },
     {
       "ruta": "Destacado: la etiqueta sale arriba del paquete en la página de reservas (texto de ayuda)",
@@ -593,7 +593,7 @@
     {
       "ruta": "Desde la primera clase: la compra nueva nace sin fecha y con sus días",
       "archivo": "avoqado-server/src/services/credits/ilimitado.ts",
-      "linea": 161
+      "linea": 163
     },
     {
       "ruta": "Desde la primera clase: la fecha es el fin del día N días después de la primera clase reservada",
@@ -654,6 +654,31 @@
       "ruta": "Problema: «Ajustar Balance» también en una compra agotada que no ha vencido (hz:b32ef103:D3)",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
       "linea": 203
+    },
+    {
+      "ruta": "Redimir varios (hz:b32ef103:D1): botón «Redimir» con permiso creditPacks:redeem",
+      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 236
+    },
+    {
+      "ruta": "Redimir varios (hz:b32ef103:D1): «Cantidad a redimir», sólo si no es Ilimitado",
+      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 503
+    },
+    {
+      "ruta": "Redimir varios (hz:b32ef103:D1): texto del campo",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 137
+    },
+    {
+      "ruta": "Redimir varios (hz:b32ef103:D1): el SERVIDOR pide creditPacks:redeem",
+      "archivo": "avoqado-server/src/routes/dashboard/creditPack.routes.ts",
+      "linea": 54
+    },
+    {
+      "ruta": "Redimir varios (hz:b32ef103:D1): «Sólo quedan 2 créditos: no alcanzan…» y no descuenta ninguno",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
+      "linea": 642
     }
   ],
   "aparato": {
