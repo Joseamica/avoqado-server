@@ -25,6 +25,7 @@ keywords:
   - deshacer comanda
   - servicio y entregas
   - ver preparación y liberar
+  - separé la cuenta y no aparece el producto para liberar
   - esa estación no tiene impresora al liberar
   - la caja y la cocina liberaron al mismo tiempo
   - terminar comanda
@@ -55,6 +56,7 @@ En una mesa con tiempos (Primer, Segundo, Tercer tiempo…), lo *Inmediato* lleg
 - «No me deja marcar el segundo tiempo»: está «En espera de liberar». Libéralo desde *Servicio y entregas* o prende el interruptor de arriba para que la cocina lo libere.
 - La cocina no ve *Liberar*: el interruptor está apagado, o la persona no tiene permiso para actualizar cuentas.
 - Si la caja y la cocina liberan el mismo tiempo casi a la vez, se libera una sola vez y ninguna de las dos avisa error; si la otra tenía la ventana abierta, cambia sola a «0 disponibles».
+- Separé la cuenta con algo en espera: cada producto se libera desde la cuenta donde quedó, y la cocina conserva su misma comanda, con el folio de siempre. Si la cuenta nueva ya se cobró y faltaba liberar algo, búscalo en la cuenta original o en *Servicio y entregas*.
 - Con internet, liberar a una estación que sólo tiene pantalla ya no avisa «Esa estación no tiene impresora…»: la cocina lo ve en su pantalla.
 - En *Servicio y entregas* un producto que se anuló aparece en unos segundos como «CANCELADO · …» con «Cancelado en la caja: ya no se prepara ni se entrega.», sin cerrar la hoja.
 - Si un producto va a dos estaciones (cocina y barra), la pantalla de cocina no ofrece *Liberar*: lo libera la caja desde *Servicio y entregas*, para las dos a la vez.
