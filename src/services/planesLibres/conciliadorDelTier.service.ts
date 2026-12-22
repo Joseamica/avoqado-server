@@ -25,6 +25,7 @@
  * ponytail: sin presupuesto de tiempo por pasada (visita a todos, como se prometió); medir que una vuelta cabe en 5 min a 100× es de B4.
  */
 import logger from '@/config/logger'
+import { ServiceUnavailableError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { isDatabaseUnavailableError } from '@/utils/serializableRetry'
@@ -93,6 +94,19 @@ export async function conciliarTiers(ahora: Date = new Date(), o: { lote?: numbe
   if (r.reparados.length) logger.warn('Conciliador del tier: copias del plan corregidas', { reparados: r.reparados })
   if (r.pendientes.length) logger.error('🚨 Conciliador del tier: diferencias sin reparar en esta pasada', { pendientes: r.pendientes })
   return r
+}
+
+/**
+ * La misma pasada, para quien va a decidir AHORA a quién le escribe por su plan. Si no se pudo leer o quedó una foto sin guardar, 503:
+ * no se decide con fotos viejas. Un negocio que quedó pendiente no la detiene (su foto dice «por confirmar» o ya quedó al día).
+ */
+export async function ponerAlDiaLasFotos(): Promise<void> {
+  const r = await conciliarTiers().catch(error => {
+    logger.error('Fotos del plan: no se pudieron poner al día antes de decidir', { error })
+    return null
+  })
+  if (!r || r.fotosSinGuardar > 0)
+    throw new ServiceUnavailableError('No pudimos revisar el plan de cada negocio. Intenta de nuevo en un momento.', 'PLANES_SIN_REVISAR')
 }
 
 /** Las columnas de {@link Foto} con su tipo en Postgres: la lista de lo que se escribe, una sola vez. */

@@ -8,6 +8,7 @@ import type { CrmAccess } from '@/services/crm/access.service'
 import type { Condicion, Nivel } from '@/services/crm/clientCodes'
 import { getClientLive, listClients, type ClientFilters } from '@/services/crm/clients.service'
 import { ingresoDeOrganizacionSql } from '@/services/crm/clientsSql'
+import { recorrerAudiencia } from '@/services/crm/email/audience.service'
 import { esMensualidad, FOTO_ILEGIBLE, type Foto } from '@/services/planesLibres/fotoDelPlan'
 import * as stripeService from '@/services/stripe.service'
 import prisma from '@/utils/prismaClient'
@@ -35,7 +36,7 @@ async function org(nombre: string) {
   return id
 }
 
-async function sucursal(organizationId: string, over: { createdAt?: Date } = {}) {
+async function sucursal(organizationId: string, over: { createdAt?: Date; city?: string } = {}) {
   const key = `${CLAVE}-${++n}`
   const { id } = await prisma.venue.create({
     data: { organizationId, name: `Negocio ${key}`, slug: `v-${key}`, status: VenueStatus.ACTIVE, ...over },
@@ -326,7 +327,7 @@ describe('los quince negocios', () => {
   beforeAll(async () => {
     for (const caso of QUINCE) {
       const organizationId = await org(`q${caso.nombre}`)
-      const venueId = await sucursal(organizationId)
+      const venueId = await sucursal(organizationId, { city: `Ciudad ${CLAVE}` })
       await caso.sembrar(venueId)
       sembrados.push({ ...caso, organizationId, venueId })
     }
@@ -378,6 +379,46 @@ describe('los quince negocios', () => {
       expect(total).toBe(rows.length)
     })
 
+    it('🔴 las campañas: cada uno entra sólo al público de su plan, y a Gratis nunca quien usa, pagó o se le cobra uno nuevo', async () => {
+      // El público lee el reloj: con el de la siembra, la foto de 14:59 está vigente y la de 15:00 no. Sólo se simula `Date`.
+      jest.useFakeTimers({
+        now: NOW,
+        doNotFake: [
+          'hrtime',
+          'nextTick',
+          'performance',
+          'queueMicrotask',
+          'setImmediate',
+          'clearImmediate',
+          'setInterval',
+          'clearInterval',
+          'setTimeout',
+          'clearTimeout',
+        ],
+      })
+      try {
+        const negocios = await prisma.venue.findMany({
+          where: { id: { in: sembrados.map(s => s.venueId) } },
+          select: { id: true, name: true },
+        })
+        const casoDe = new Map(negocios.map(v => [v.name, sembrados.find(s => s.venueId === v.id)!.nombre]))
+        const publicoDe = async (planes: Array<'GRATIS' | 'PRO' | 'PREMIUM'>) => {
+          const nombres: Array<string | undefined> = []
+          await recorrerAudiencia({ segmentos: [{ tipo: 'CLIENTES', ciudades: [`Ciudad ${CLAVE}`], planes }] }, async lote => {
+            nombres.push(...lote.map(d => casoDe.get(d.vars.negocio!)))
+          })
+          return nombres.sort()
+        }
+        for (const plan of ['GRATIS', 'PRO', 'PREMIUM'] as const)
+          expect({ plan, negocios: await publicoDe([plan]) }).toEqual({ plan, negocios: los(s => s.esperado.publico.includes(plan)) })
+        expect(await publicoDe(['GRATIS', 'PREMIUM'])).toEqual(
+          los(s => s.esperado.publico.includes('GRATIS') || s.esperado.publico.includes('PREMIUM')),
+        )
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+
     it('🔴 la ficha dice lo mismo que la celda; sin contratos nuevos, es la de hoy (sin campos de más)', async () => {
       const { rows } = await pagina({ q: `${CLAVE} q` })
       for (const { nombre, organizationId, venueId, esperado, sinFila } of sembrados) {
@@ -397,6 +438,26 @@ describe('los quince negocios', () => {
       }
     })
   })
+})
+
+it('Gratis exige las tres cosas en su fila: ni usa uno nuevo, ni lo ha pagado, ni se le va a cobrar', async () => {
+  const city = `Tres ${CLAVE}`
+  const con = async (foto: Partial<Foto>) => {
+    const venueId = await sucursal(await org('tres'), { city })
+    await conFoto(venueId, foto)
+    await vender(venueId)
+    return venueId
+  }
+  const libre = await con({})
+  await con(usa('OTRO', 'Básico', 'CORTESIA'))
+  await con({ yaPago: true })
+  await con(cobro('OTRO', 'Básico', 57_884, { cobroTipo: 'APUNTE' }))
+
+  const negocios: unknown[] = []
+  await recorrerAudiencia({ segmentos: [{ tipo: 'CLIENTES', ciudades: [city], planes: ['GRATIS'] }] }, async lote => {
+    negocios.push(...lote.map(d => d.vars.negocio))
+  })
+  expect(negocios).toEqual([(await prisma.venue.findUniqueOrThrow({ where: { id: libre }, select: { name: true } })).name])
 })
 
 describe('más de 20 sucursales', () => {
@@ -438,11 +499,20 @@ describe('más de 20 sucursales', () => {
     expect(ficha.sucursales).toBe(21)
   })
 
+  it('manda el nivel, aunque las otras veinte paguen', async () => {
+    const { organizationId } = await veintiuna('nivel', i => (i === 20 ? usa('PREMIUM', 'Premium', 'CORTESIA') : PRO_PAGADO))
+    expect((await celdaDe(organizationId))!.plan).toMatchObject({ nivel: 'PREMIUM', condicion: 'CORTESIA' })
+  })
+
   it('mismo nivel: decide la que paga; luego, la condición de la fila', async () => {
     const paga = await veintiuna('paga', i => usa('PRO', 'Pro', i === 20 ? 'PAGADO' : 'CORTESIA'))
     expect((await celdaDe(paga.organizationId))!.plan).toMatchObject({ nivel: 'PRO', condicion: 'PAGADO' })
     const prueba = await veintiuna('prueba', i => usa('PRO', 'Pro', i === 20 ? 'PRUEBA_CON_TARJETA' : 'CORTESIA'))
     expect((await celdaDe(prueba.organizationId))!.plan).toMatchObject({ nivel: 'PRO', condicion: 'PRUEBA_CON_TARJETA' })
+    // La que paga puede ser clásica: su fila no trae condición, y aun así va antes que las cortesías.
+    const clasica = await veintiuna('clasica', i => (i === 20 ? NADA : usa('PRO', 'Pro', 'CORTESIA')))
+    await clasico(clasica.ultima, 'PRO', { stripeSubscriptionId: `sub_${clasica.ultima}` })
+    expect((await celdaDe(clasica.organizationId))!.plan).toMatchObject({ nivel: 'PRO', condicion: 'PAGADO' })
   })
 
   it('el pago vencido y la mensualidad se preguntan sobre TODAS, también la que no se leyó', async () => {

@@ -19,6 +19,7 @@ import prisma from '../../../utils/prismaClient'
 import { logAction } from '../../dashboard/activity-log.service'
 import { campanasPausadasPorCupo } from '../../email/resendQuota'
 import type { BloqueCampana } from '../../marketing/campaignBlocks'
+import { ponerAlDiaLasFotos } from '../../planesLibres/conciliadorDelTier.service'
 import type { CrmAccess } from '../access.service'
 import { contarAudiencia, paginaDeDestinatarios, personasNoElegibles, recorrerAudiencia } from './audience.service'
 import { PUDO_SALIR_EN_UN_INTENTO_ANTERIOR } from './campaignSender.service'
@@ -412,6 +413,15 @@ export async function updateCampaign(actor: CrmAccess, id: string, input: Cambio
 // ── Vista previa, prueba, envío y cancelación ────────────────────────────────────────────────────────────────────────
 
 /**
+ * Planes libres B4: «Gratis» no se decide con fotos de hace unos minutos, o quien acaba de contratar recibiría «hoy usas el plan
+ * gratuito». Los demás públicos leen la foto como esté.
+ */
+async function alDiaSiLlevaGratis(audience: Prisma.JsonValue): Promise<void> {
+  const segmentos = leerPublico(audience)?.segmentos ?? []
+  if (segmentos.some(s => s.tipo === 'CLIENTES' && s.planes?.includes('GRATIS'))) await ponerAlDiaLasFotos()
+}
+
+/**
  * A cuántos les llega ahora mismo, por público, cuántos se quedan fuera por baja, y el token para confirmar ESTO. Con `huella` (la de
  * la versión que pinta la pantalla), si la campaña ya cambió: 409 y no se firma nada. Sin ella (la pantalla vieja), igual que antes.
  * Con 0 personas no se firma: `token: null` (el campo sigue; el encolado también rechaza sin destinatarios). El token también firma a
@@ -428,6 +438,7 @@ export async function previewSend(_actor: CrmAccess, id: string, huella?: string
     )
   }
   const audiencia = audienciaDe(fila.audience)
+  await alDiaSiLlevaGratis(fila.audience)
   const { total, porSegmento, bloqueados, conjuntoHash } = await contarAudiencia(audiencia)
   const token =
     total > 0
@@ -480,6 +491,10 @@ export async function sendCampaignTest(actor: CrmAccess, id: string, opciones: {
  * estado → token → prueba de esta versión → BORRADOR a ENVIANDO → deliveries en lotes de 1,000 → total.
  */
 export async function enqueueCampaign(actor: CrmAccess, id: string, token: string): Promise<{ total: number }> {
+  // Fuera de la transacción: la pasada tarda segundos y no debe tener bloqueada la campaña. Todo se vuelve a leer bajo el candado.
+  const previa = await prisma.crmCampaign.findUnique({ where: { id }, select: { status: true, audience: true } })
+  if (previa?.status === 'BORRADOR') await alDiaSiLlevaGratis(previa.audience)
+
   const total = await prisma.$transaction(
     async tx => {
       // 0. El candado primero: una edición o un segundo envío que llegan a la vez esperan aquí, y luego ya no la encuentran en
