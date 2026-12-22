@@ -856,11 +856,11 @@ function calcular(
   // T-S: las partes de una cuenta separada van donde iban de enteras: después de lo dirigido y antes de lo que se puso después. Primero los
   // %, por fecha, cada uno sobre lo que le queda al renglón. Lo guardado de un renglón vale mientras le quede lo mismo que cuando se guardó;
   // lo demás (lo que llegó después y lo que ya no vale lo mismo) lleva el % como en una cuenta sin separar: un solo redondeo por fila.
-  const terminar = (fila: FilaParaReparto, { reduccionPorRenglon: _hoy, ...r }: RepartoDescuento, suyos: Record<string, number>) => {
+  const terminar = (fila: FilaParaReparto, { reduccionPorRenglon: anterior, ...r }: RepartoDescuento, suyos: Record<string, number>) => {
     for (const [id, c] of Object.entries(suyos)) capacidad.set(id, capacidad.get(id)! - c)
     // El IVA que restó un renglón vale con sus centavos guardados; el de los demás lo pone `sincronizarRepartos` (`loAgregado`). Una parte
     // que guardó centavos y nada de IVA no restó IVA al separar: lo que anotó la última pasada no es memoria.
-    const guardada = r.guardadoPorRenglon ? r.reduccionGuardadaPorRenglon : _hoy
+    const guardada = r.guardadoPorRenglon ? r.reduccionGuardadaPorRenglon : anterior
     const reduccion =
       guardada && Object.entries(guardada).filter(([id]) => suyos[id] !== undefined && suyos[id] === r.guardadoPorRenglon?.[id])
     finales.set(fila.id, { ...r, renglones: suyos, ...(reduccion ? { reduccionPorRenglon: Object.fromEntries(reduccion) } : {}) })

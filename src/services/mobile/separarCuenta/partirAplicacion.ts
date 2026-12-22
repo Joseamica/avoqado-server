@@ -119,9 +119,9 @@ export function partirDescuento<F extends FilaDescuento>(
   // (un 0 a propósito, `fundirPartesEnTx`) sigue sin ella.
   const sinBase = (id: string) => reparto.guardadoPorRenglon?.[id] !== undefined && reparto.basePorRenglon?.[id] === undefined
   const basesDeHoy = bases && Object.fromEntries(Object.entries(bases).filter(([id]) => !sinBase(id)))
-  const techo = partirMapa(bases ? hoy : { ...hoy, ...reparto.guardadoPorRenglon }, movidos)
+  const guardado = partirMapa(bases ? hoy : { ...hoy, ...reparto.guardadoPorRenglon }, movidos)
   const basesPartidas = basesDeHoy && partirMapa(basesDeHoy, movidos)
-  const techoDeReduccion =
+  const reduccionGuardada =
     reparto.guardadoPorRenglon && !bases
       ? reparto.reduccionPorRenglon || reparto.reduccionGuardadaPorRenglon
         ? partirMapa({ ...reparto.reduccionPorRenglon, ...reparto.reduccionGuardadaPorRenglon }, movidos)
@@ -143,9 +143,9 @@ export function partirDescuento<F extends FilaDescuento>(
     tope: delCatalogo,
     sobreLoRebajado: _sobre,
     reduccionPorRenglon: _reduccion,
-    guardadoPorRenglon: _techo,
+    guardadoPorRenglon: _guardado,
     basePorRenglon: _bases,
-    reduccionGuardadaPorRenglon: _techoDeReduccion,
+    reduccionGuardadaPorRenglon: _reduccionGuardada,
     ...resto
   } = reparto
   const parte = (cual: 'queda' | 'sale'): ParteDeDescuento<F> => {
@@ -159,9 +159,9 @@ export function partirDescuento<F extends FilaDescuento>(
       ...(delCatalogo === undefined ? {} : { tope: aPesos(tope[cual]) }),
       guardaLoQueCabe: true,
       ...(suReduccion ? { reduccionPorRenglon: suReduccion } : {}),
-      guardadoPorRenglon: techo[cual],
+      guardadoPorRenglon: guardado[cual],
       ...(basesPartidas ? { basePorRenglon: basesPartidas[cual] } : {}),
-      ...(techoDeReduccion ? { reduccionGuardadaPorRenglon: techoDeReduccion[cual] } : {}),
+      ...(reduccionGuardada ? { reduccionGuardadaPorRenglon: reduccionGuardada[cual] } : {}),
     }
     return {
       ...fila,
