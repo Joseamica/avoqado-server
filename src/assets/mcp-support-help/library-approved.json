@@ -60,6 +60,14 @@
         "payments:create"
       ]
     },
+    "android/caja/ventas-por-categoria-del-corte": {
+      "sha256": "49475e6a66bbf383cead835357d2698e776a250033e87bf89c2728e3dbda9392",
+      "requiredPermissions": [
+        "payments:read",
+        "cash-drawer:pos-section",
+        "payments:create"
+      ]
+    },
     "android/clientes/agregar-cliente-a-la-venta": {
       "sha256": "58bfb1a8f1159631f15671ffb9978b2da52979c43ff1adb693b839ac6013c3a3",
       "requiredPermissions": [
@@ -1798,6 +1806,14 @@
         "payments:create",
         "cash-drawer:pos-section",
         "payments:read"
+      ]
+    },
+    "windows/caja/ventas-por-categoria-del-corte": {
+      "sha256": "cce80063094f99cf06d1fe16a0c54885731fc03c460bf9ba981b763cdabc534a",
+      "requiredPermissions": [
+        "payments:read",
+        "cash-drawer:pos-section",
+        "payments:create"
       ]
     },
     "windows/clientes/agregar-cliente-a-la-venta": {
