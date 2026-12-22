@@ -107,10 +107,19 @@ export const sellPack = async (req: Request, res: Response, next: NextFunction) 
 export const redeemCredit = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, balanceId } = req.params
-    const { reason } = req.body
+    // hz:16b4e757:D3: el último canje que la ventana ya enseñó (`null`: ninguno). Las versiones viejas y iOS no lo mandan.
+    const { reason, lastSeenTransactionId } = req.body
 
     const staffVenueId = await resolveStaffVenueId(venueId, req.authContext?.userId || '')
-    const transaction = await redeemItemManually(venueId, balanceId, staffVenueId, reason, llaveDeLaPeticion(req))
+    const transaction = await redeemItemManually(
+      venueId,
+      balanceId,
+      staffVenueId,
+      reason,
+      llaveDeLaPeticion(req),
+      undefined,
+      lastSeenTransactionId,
+    )
     return res.json({ success: true, transaction })
   } catch (error) {
     next(error)

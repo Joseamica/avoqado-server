@@ -19,7 +19,7 @@ import { devueltoPorRenglon } from '@/services/creditPacks/paqueteEnElFolio'
 import type { DecisionDelPaquete } from '@/services/creditPacks/puertaDelPaquete'
 import { omitirPorDemo } from '@/services/demo/candadoDemo'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
-import { unaSolaVez } from '@/services/credits/llaveDelMovimiento'
+import { preguntarSiEsOtro, unaSolaVez } from '@/services/credits/llaveDelMovimiento'
 import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { UNLIMITED_LATE_CANCEL_MARK, UNLIMITED_QUANTITY, errorIlimitado, marcaDelRenglon } from '@/services/credits/ilimitado'
 
@@ -646,6 +646,7 @@ function errorNoAlcanza(quedan: number, cantidad: number) {
 /**
  * Staff manually redeems an item (for non-reservable products like drinks, shakes).
  * hz:b32ef103:D1: `cantidad` se descuenta completa y en UN movimiento, o nada. El POS no la manda: es 1.
+ * hz:16b4e757:D3: `visto`, en `preguntarSiEsOtro`.
  */
 export async function redeemItemManually(
   venueId: string,
@@ -654,16 +655,26 @@ export async function redeemItemManually(
   reason?: string,
   llave?: string,
   cantidad = 1,
+  visto?: string | null,
 ) {
   return unaSolaVez({ venueId, creditItemBalanceId: balanceId, type: 'REDEEM', quantity: -cantidad }, llave, () =>
-    canjear(venueId, balanceId, staffId, cantidad, reason, llave),
+    canjear(venueId, balanceId, staffId, cantidad, reason, llave, visto),
   )
 }
 
-async function canjear(venueId: string, balanceId: string, staffId: string, cantidad: number, reason?: string, llave?: string) {
+async function canjear(
+  venueId: string,
+  balanceId: string,
+  staffId: string,
+  cantidad: number,
+  reason?: string,
+  llave?: string,
+  visto?: string | null,
+) {
   const balance = await prisma.creditItemBalance.findUnique({
     where: { id: balanceId },
     include: {
+      product: { select: { name: true } },
       creditPackPurchase: {
         select: { id: true, venueId: true, customerId: true, status: true, expiresAt: true },
       },
@@ -672,20 +683,22 @@ async function canjear(venueId: string, balanceId: string, staffId: string, cant
 
   if (!balance) throw new NotFoundError('Balance de credito no encontrado')
   if (balance.creditPackPurchase.venueId !== venueId) throw new NotFoundError('Balance de credito no encontrado')
-  // Otra persona usó los últimos (la pantalla seguía enseñándolos): lo que falta son créditos, no una compra activa. Agotada es «no queda
-  // nada» aunque el saldo de arriba diga otra cosa: los dos se leen en instantes distintos.
-  if (balance.creditPackPurchase.status === CreditPurchaseStatus.EXHAUSTED) throw errorNoAlcanza(0, cantidad)
-  if (balance.creditPackPurchase.status !== CreditPurchaseStatus.ACTIVE) {
-    throw new BadRequestError('La compra de creditos ya no esta activa')
-  }
-  if (balance.creditPackPurchase.expiresAt && balance.creditPackPurchase.expiresAt < new Date()) {
-    throw new BadRequestError('Los creditos han expirado')
-  }
   // El historial del panel pinta como «Ilimitado anulado» un movimiento de más de 1 en un Ilimitado.
   if (balance.unlimited && cantidad > 1) throw errorIlimitado('CREDIT_UNLIMITED_ONE_AT_A_TIME')
-  if (balance.remainingQuantity < cantidad) throw errorNoAlcanza(balance.remainingQuantity, cantidad)
 
   return prisma.$transaction(async tx => {
+    // Antes de los «no» que dependen del saldo: si ya se lo descontaron hace rato, «no hay créditos» no explica qué pasó.
+    await preguntarSiEsOtro(tx, balance, -cantidad, visto)
+    // Otra persona usó los últimos (la pantalla seguía enseñándolos): lo que falta son créditos, no una compra activa. Agotada es «no queda
+    // nada» aunque el saldo de arriba diga otra cosa: los dos se leen en instantes distintos.
+    if (balance.creditPackPurchase.status === CreditPurchaseStatus.EXHAUSTED) throw errorNoAlcanza(0, cantidad)
+    if (balance.creditPackPurchase.status !== CreditPurchaseStatus.ACTIVE) {
+      throw new BadRequestError('La compra de creditos ya no esta activa')
+    }
+    if (balance.creditPackPurchase.expiresAt && balance.creditPackPurchase.expiresAt < new Date()) {
+      throw new BadRequestError('Los creditos han expirado')
+    }
+    if (balance.remainingQuantity < cantidad) throw errorNoAlcanza(balance.remainingQuantity, cantidad)
     // The check above ran outside the transaction: decrement only if the row STILL has enough credits, so a
     // concurrent consumer can never drive the balance below 0.
     const { count } = await tx.creditItemBalance.updateMany({
@@ -735,16 +748,26 @@ export async function adjustItemBalance(
   reason: string,
   staffId: string,
   llave?: string,
+  visto?: string | null,
 ) {
   return unaSolaVez({ venueId, creditItemBalanceId: balanceId, type: 'ADJUST', quantity }, llave, () =>
-    ajustarSaldo(venueId, balanceId, quantity, reason, staffId, llave),
+    ajustarSaldo(venueId, balanceId, quantity, reason, staffId, llave, visto),
   )
 }
 
-async function ajustarSaldo(venueId: string, balanceId: string, quantity: number, reason: string, staffId: string, llave?: string) {
+async function ajustarSaldo(
+  venueId: string,
+  balanceId: string,
+  quantity: number,
+  reason: string,
+  staffId: string,
+  llave?: string,
+  visto?: string | null,
+) {
   const balance = await prisma.creditItemBalance.findUnique({
     where: { id: balanceId },
     include: {
+      product: { select: { name: true } },
       creditPackPurchase: {
         select: { id: true, venueId: true, customerId: true, status: true },
       },
@@ -757,12 +780,12 @@ async function ajustarSaldo(venueId: string, balanceId: string, quantity: number
   if (balance.unlimited) throw errorIlimitado('CREDIT_UNLIMITED_NO_ADJUST')
   if (balance.creditPackPurchase.status === CreditPurchaseStatus.REFUNDED) throw errorDePaquete('PACK_ALREADY_REFUNDED')
 
-  // Don't allow negative remaining
-  if (balance.remainingQuantity + quantity < 0) {
-    throw new BadRequestError(`El ajuste dejaria el balance en ${balance.remainingQuantity + quantity}, no se permite balance negativo`)
-  }
-
   return prisma.$transaction(async tx => {
+    await preguntarSiEsOtro(tx, balance, quantity, visto)
+    // Don't allow negative remaining
+    if (balance.remainingQuantity + quantity < 0) {
+      throw new BadRequestError(`El ajuste dejaria el balance en ${balance.remainingQuantity + quantity}, no se permite balance negativo`)
+    }
     if (quantity < 0) {
       // A negative adjustment is a decrement: conditional on the balance it needs, like every other consumer.
       const { count } = await tx.creditItemBalance.updateMany({
