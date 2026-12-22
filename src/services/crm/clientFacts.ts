@@ -300,7 +300,9 @@ export function pagaSql(now: Date, tier?: 'PRO' | 'PREMIUM'): Prisma.Sql {
  *   foto) —, or null.
  * - `nueva`: de los planes nuevos que se le cobran, el de mayor nivel y, entre iguales, el de mayor importe al mes (`{ nivel, nombre }`);
  *   o null.
- * - `ingreso`: `INGRESOS` — that, card money through Avoqado in the window (`pagoPorAvoqadoSql`), both or neither.
+ * - `ingreso`: `INGRESOS` — that, card money through Avoqado in the window (`pagoPorAvoqadoSql`), both or neither. `POR_CONFIRMAR` en vez
+ *   de `NINGUNO` si alguna sucursal real está marcada y sin foto vigente: pudo contratar hace un minuto. Se pregunta por la MARCA de cada
+ *   sucursal (como `nivelNuevoSql`) y no por el nivel de la organización, que otra sucursal puede subir. El filtro `NINGUNO` no lo trae.
  * - `pista`: `PISTAS_DE_INGRESO` — a card recorded outside Avoqado in the window, else (with no card through Avoqado) only
  *   drawer cash in the window, else null. Asked in order, so a client with card through Avoqado never reads its whole window.
  */
@@ -316,6 +318,11 @@ export function ingresoSql(now: Date): Record<'ingreso' | 'mensualidad' | 'nueva
         WHEN ${pagaSql(now, 'PREMIUM')} OR ${nuevaDe(Prisma.sql`'PREMIUM'`)} THEN 1
         WHEN ${pagaSql(now)} OR ${nuevaDe(Prisma.sql`'PRO'`)} THEN 2
         WHEN ${cobraNuevo} THEN 3 END)]
+      FROM "Venue" v WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL}
+    )`
+  // Un agregado, por lo mismo: con EXISTS, Postgres leía la foto de todos los negocios para pintar una página (medido con EXPLAIN).
+  const porConfirmar = Prisma.sql`(
+      SELECT bool_or(v."conContratosNuevos" AND NOT ${conFotoSql(now, Prisma.sql`TRUE`)})
       FROM "Venue" v WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL}
     )`
   const paga = anyRealVenue(Prisma.sql`${pagaSql(now)} OR ${cobraNuevo}`)
@@ -337,7 +344,7 @@ export function ingresoSql(now: Date): Record<'ingreso' | 'mensualidad' | 'nueva
       LIMIT 1
     )`,
     ingreso: Prisma.sql`(CASE WHEN ${porAvoqado} THEN (CASE WHEN ${paga} THEN 'AMBOS' ELSE 'TRANSACCIONES' END)
-      ELSE (CASE WHEN ${paga} THEN 'MENSUALIDAD' ELSE 'NINGUNO' END) END)`,
+      ELSE (CASE WHEN ${paga} THEN 'MENSUALIDAD' WHEN ${porConfirmar} THEN 'POR_CONFIRMAR' ELSE 'NINGUNO' END) END)`,
     pista: Prisma.sql`(CASE WHEN ${otraTerminal} THEN 'TARJETA_OTRA_TERMINAL'
       WHEN ${porAvoqado} THEN NULL
       WHEN ${efectivo} AND NOT ${noEfectivo} THEN 'SOLO_EFECTIVO' END)`,
@@ -379,7 +386,7 @@ function pagosPorAvoqado(now: Date, moneda: Prisma.Sql): Prisma.Sql {
  * - Level: `nivelDeLaSucursalSql` per venue (its new plan, or the classic `tier` of `getVenuePlanInfo`), the highest of its real
  *   venues in the order of `NIVELES_DE_MAYOR_A_MENOR`.
  * - Estado: 🟠 `altaPendienteSql`, then a charge in the window, then a charge ever, then never.
- * - Ingreso (C1b): `f."mensualidad"` (`PREMIUM` / `PRO` / `OTRO`: the highest paid plan Avoqado charges a real venue, else null), `f."ingreso"` (`INGRESOS`: that, card money through Avoqado in the window, both or neither) and
+ * - Ingreso (C1b): `f."mensualidad"` (`PREMIUM` / `PRO` / `OTRO`: the highest paid plan Avoqado charges a real venue, else null), `f."ingreso"` (`INGRESOS`: that, card money through Avoqado in the window, both or neither; or `POR_CONFIRMAR`) and
  *   `f."pistaIngreso"` (`PISTAS_DE_INGRESO`: a card recorded outside Avoqado, or only drawer cash in the window, or null).
  */
 export function clientFactsLateral(now: Date): Prisma.Sql {

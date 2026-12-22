@@ -120,6 +120,8 @@ type Esperado = {
   nombre?: string
   mensualidad: 'PRO' | 'PREMIUM' | 'OTRO' | null
   mensualidadNombre?: string
+  /** Nada se le cobra, pero no se sabe si acaba de contratar: tiene la marca y no hay foto vigente. */
+  ingresoPorConfirmar?: true
   pagoVencido?: true
   /** Por su plan o por lo que ya vendió, sin las altas. */
   cliente: boolean
@@ -154,18 +156,18 @@ const QUINCE: Caso[] = [
     nombre: '04 marcado y sin fila',
     sembrar: marcar,
     sinFila: true,
-    esperado: { nivel: 'POR_CONFIRMAR', condicion: null, mensualidad: null, cliente: false, publico: [] },
+    esperado: { nivel: 'POR_CONFIRMAR', condicion: null, mensualidad: null, ingresoPorConfirmar: true, cliente: false, publico: [] },
   },
   {
     nombre: '05 marcado con fila ilegible',
     sembrar: v => conFoto(v, FOTO_ILEGIBLE),
-    esperado: { nivel: 'POR_CONFIRMAR', condicion: null, mensualidad: null, cliente: false, publico: [] },
+    esperado: { nivel: 'POR_CONFIRMAR', condicion: null, mensualidad: null, ingresoPorConfirmar: true, cliente: false, publico: [] },
   },
   {
     // `yaPago` no caduca con la foto: quien pagó no deja de ser cliente porque la pasada se atrasó.
     nombre: '06 marcado, leída hace 15 minutos exactos',
     sembrar: v => conFoto(v, PRO_PAGADO, hace(15 * MINUTO)),
-    esperado: { nivel: 'POR_CONFIRMAR', condicion: null, mensualidad: null, cliente: true, publico: [] },
+    esperado: { nivel: 'POR_CONFIRMAR', condicion: null, mensualidad: null, ingresoPorConfirmar: true, cliente: true, publico: [] },
   },
   {
     nombre: '06b la misma, a los 14:59',
@@ -391,6 +393,7 @@ describe('los quince negocios', () => {
             codigo: esperado.mensualidad ? 'MENSUALIDAD' : 'NINGUNO',
             mensualidad: esperado.mensualidad,
             ...(esperado.mensualidadNombre ? { mensualidadNombre: esperado.mensualidadNombre } : {}),
+            ...(esperado.ingresoPorConfirmar ? { porConfirmar: true } : {}),
             transacciones30d: null,
             otraMoneda: null,
             pista: 'SOLO_EFECTIVO',
@@ -399,15 +402,22 @@ describe('los quince negocios', () => {
       }
     })
 
-    it('el filtro y su total: cada nivel trae a los suyos, y la mensualidad también', async () => {
+    it('🔴 el filtro y su total: cada nivel trae a los suyos, y «Sin ingreso» sólo a quien se sabe que no deja nada', async () => {
       for (const nivel of ['FREE', 'PRO', 'PREMIUM', 'OTRO', 'POR_CONFIRMAR'] as const) {
         const { rows, total } = await pagina({ q: `${CLAVE} q`, nivel })
         expect({ nivel, rows: nombresDe(rows) }).toEqual({ nivel, rows: los(s => s.esperado.nivel === nivel) })
         expect({ nivel, total }).toEqual({ nivel, total: rows.length })
       }
-      const { rows, total } = await pagina({ q: `${CLAVE} q`, ingreso: 'MENSUALIDAD' })
-      expect(nombresDe(rows)).toEqual(los(s => s.esperado.mensualidad !== null))
-      expect(total).toBe(rows.length)
+      const porIngreso = {
+        MENSUALIDAD: los(s => s.esperado.mensualidad !== null),
+        NINGUNO: los(s => s.esperado.mensualidad === null && !s.esperado.ingresoPorConfirmar),
+        SOLO_EFECTIVO: los(() => true), // todos vendieron en efectivo: la oportunidad no mira el plan
+      }
+      for (const ingreso of ['MENSUALIDAD', 'NINGUNO', 'SOLO_EFECTIVO'] as const) {
+        const { rows, total } = await pagina({ q: `${CLAVE} q`, ingreso })
+        expect({ ingreso, rows: nombresDe(rows) }).toEqual({ ingreso, rows: porIngreso[ingreso] })
+        expect({ ingreso, total }).toEqual({ ingreso, total: rows.length })
+      }
     })
 
     it('🔴 las campañas: cada uno entra sólo al público de su plan, y a Gratis nunca quien usa, pagó o se le cobra uno nuevo', async () => {
@@ -558,6 +568,36 @@ describe('más de 20 sucursales', () => {
     )
     expect((await celdaDe(cobrada.organizationId))!.ingreso).toMatchObject({ mensualidad: 'OTRO', mensualidadNombre: 'Básico' })
   })
+})
+
+it('🔴 una tienda en cortesía Pro y otra por confirmar: su nivel es Pro y aun así no se afirma «Sin ingreso»', async () => {
+  const organizationId = await org('cortesia')
+  await clasico(await sucursal(organizationId), 'PRO')
+  const otra = await sucursal(organizationId)
+  await marcar(otra)
+  /** Lo que dice la lista, que la ficha dice igual, y si sale al filtrar por «Sin ingreso». */
+  const ver = async () => {
+    const { plan, ingreso } = viaja((await pagina()).rows.find(r => r.id === organizationId)!)
+    expect(viaja(await getClientLive(acceso, organizationId, NOW)).ingreso).toEqual(ingreso)
+    const { rows, total } = await pagina({ q: `${CLAVE} cortesia`, ingreso: 'NINGUNO' })
+    expect(total).toBe(rows.length)
+    return { nivel: plan.nivel, ingreso, enSinIngreso: total === 1 }
+  }
+  const NINGUNO = { codigo: 'NINGUNO', mensualidad: null, transacciones30d: null, otraMoneda: null, pista: null }
+
+  expect(await ver()).toEqual({ nivel: 'PRO', ingreso: { ...NINGUNO, porConfirmar: true }, enSinIngreso: false })
+  // En cuanto se lee y no hay nada que cobrarle, sí se afirma. Una demo no cuenta, aunque tenga la marca.
+  await conFoto(otra, NADA)
+  await prisma.venue.update({
+    where: { id: await sucursal(organizationId) },
+    data: { conContratosNuevos: true, demoExpiresAt: dentroDe(DIA) },
+  })
+  expect(await ver()).toEqual({ nivel: 'PRO', ingreso: NINGUNO, enSinIngreso: true })
+  // Y si ya deja algo, se dice eso, aunque su foto vuelva a vencer.
+  await prisma.fotoDelPlan.update({ where: { venueId: otra }, data: { leidaEn: hace(16 * MINUTO) } })
+  await vender(otra)
+  await prisma.payment.updateMany({ where: { venueId: otra }, data: { method: 'CREDIT_CARD', source: 'TPV' } })
+  expect(await ver()).toEqual({ nivel: 'PRO', ingreso: { ...NINGUNO, codigo: 'TRANSACCIONES' }, enSinIngreso: false })
 })
 
 it('dos planes del mismo nivel: varía entre sucursales y la mensualidad es la de mayor importe', async () => {

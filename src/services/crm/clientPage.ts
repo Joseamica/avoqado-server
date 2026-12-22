@@ -67,6 +67,7 @@ export function usaDeLaFila(row: UsaDeLaFila, visible: UsaEscritoVisible | undef
 
 /** «Ingreso» of a row as `ingresoColumnas` selects it (C1b). */
 export interface IngresoDeLaFila {
+  /** `INGRESOS`, o `POR_CONFIRMAR` (`ingresoSql`). */
   ingreso: string
   mensualidad: string | null
   /** El plan nuevo de mayor nivel que se le cobra; null si no hay. */
@@ -84,8 +85,11 @@ export interface IngresoDeLaFila {
  */
 export function ingresoDeLaFila(row: IngresoDeLaFila, conVentas: boolean) {
   const conTransacciones = conVentas && (row.ingreso === 'TRANSACCIONES' || row.ingreso === 'AMBOS')
+  const porConfirmar = row.ingreso === 'POR_CONFIRMAR'
   return {
-    codigo: row.ingreso,
+    // Un SUPERADMIN anterior no conoce «por confirmar»: el código sigue siendo NINGUNO y el aviso va aparte, sólo cuando pasa.
+    codigo: porConfirmar ? 'NINGUNO' : row.ingreso,
+    porConfirmar: porConfirmar || undefined,
     mensualidad: row.mensualidad,
     // Sólo un plan nuevo tiene nombre propio, y sólo bautiza la mensualidad si es de ese nivel (uno clásico puede ser mayor).
     mensualidadNombre: (row.mensualidadNueva?.nivel === row.mensualidad && row.mensualidadNueva?.nombre) || undefined,
