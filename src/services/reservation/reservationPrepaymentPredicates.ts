@@ -40,6 +40,8 @@ export const PREFIJO_DEL_DESHACER_DEL_ANTICIPO = 'resdep-undo:'
 
 /** hz:nube0000:na59c6c6: la que «Deshacer llegada» le pone (en `Order.tags`) a las cuentas de esa llegada: la que cancela o suelta y las ya canceladas. */
 export const ETIQUETA_LLEGADA_DESHECHA = 'llegada-deshecha'
+/** La que además dice de quién: a una cuenta juntada con lo de otra reserva la deshace una, y a la otra le sigue contando (Codex código r8 #2). */
+export const etiquetaDeSuLlegadaDeshecha = (reservationId: string) => `${ETIQUETA_LLEGADA_DESHECHA}:${reservationId}`
 
 /**
  * hz:fa9494ad:D14 (Codex c4 #2): filtro de `Order` para «¿ya hubo cuenta en ESTA llegada?». La cuenta que «Deshacer llegada» canceló
@@ -58,10 +60,9 @@ export const reservaDeSuMarca = (externalId: string | null) => /^reserva:([^:]+)
 
 /** Hasta 20 servicios por reserva (`resolveAppointmentWindow`) y dos renglones por servicio: lo pagado con paquete y lo demás. */
 const RENGLONES_DE_UNA_LLEGADA = 40
-/** Filtro de `Order`: trae algo que nació con la llegada de esa reserva, esté en la cuenta que esté. */
-export const whereTraeLoReservado = (reservationId: string) => ({
-  items: { some: { externalId: { in: Array.from({ length: RENGLONES_DE_UNA_LLEGADA }, (_, i) => marcaDeLoReservado(reservationId, i)) } } },
-})
+/** Las que puede traer lo que nació con la llegada de esa reserva, esté en la cuenta que esté. */
+export const marcasDeLaLlegada = (reservationId: string) =>
+  Array.from({ length: RENGLONES_DE_UNA_LLEGADA }, (_, i) => marcaDeLoReservado(reservationId, i))
 /**
  * Filtro de `Order`: la cuenta que abrió la llegada de esa reserva. La reconoce su origen, que nadie edita (el folio y la fecha sí, en el
  * panel): la llegada la abre con `TPV`, y la venta de la caja ligada a la cita («Inscribir y cobrar») trae el de su app. La terminal no

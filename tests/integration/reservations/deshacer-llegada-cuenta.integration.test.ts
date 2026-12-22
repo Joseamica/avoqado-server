@@ -29,7 +29,7 @@ import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { rescheduleClassReservation, updateReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { abrirCuentaDeLaLlegadaEnTx, cuentaUnidaDeLaLlegada } from '@/services/reservation/createOrderFromReservation'
 import { traeSoloLoReservado } from '@/services/reservation/loYaPagadoDeLaReserva'
-import { addItemsToOrder, removeOrderItem } from '@/services/tpv/order.tpv.service'
+import { addItemsToOrder, removeOrderItem, voidItems } from '@/services/tpv/order.tpv.service'
 import { checkInReservation as rutaDeLaLlegada } from '@/controllers/dashboard/reservation.dashboard.controller'
 import { socketManager } from '@/communication/sockets/managers/socketManager'
 
@@ -525,6 +525,16 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
       return { r, orderId: orderId!, shampooId: shampoo.id, aparte: created }
     }
     const cancelar = (orderId: string) => cancelOrder(venueId!, orderId, 'No se hizo', staffId!)
+    /** «Anular producto»: borra el renglón (sin nada más, también cancela la cuenta). */
+    const anular = async (orderId: string, itemIds?: string[]) => {
+      const { version, items } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: true } })
+      await voidItems(venueId!, orderId, {
+        itemIds: itemIds ?? items.map(i => i.id),
+        reason: 'Otra nota',
+        staffId: staffId!,
+        expectedVersion: version,
+      })
+    }
     const regalar = async (orderId: string) => {
       await compWholeOrder({ venueId: venueId!, orderId, reason: 'Cortesía', staffId: staffId! })
       await cobrarEnEfectivo(orderId, 0)
@@ -555,6 +565,7 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
       ],
       ['se regaló y se cerró en $0', (id: string) => regalar(id)],
       ['se canceló', (id: string) => cancelar(id)],
+      ['se anuló ahí mismo', (id: string) => anular(id)],
     ])('🔴 lo separado %s: se niega sin cambiar nada, también si cancelan a mano el resto', async (_, pasa) => {
       const { r, orderId, aparte } = await conShampooAparte()
       await pasa(aparte.id)
@@ -594,6 +605,33 @@ describe('hz:nube0000:na59c6c6 — deshacer la llegada cancela la cuenta que abr
       await mergeOrders(venueId!, laOtra, aparte.id, staffId!)
       await cancelar(orderId)
       await cancelar(laOtra)
+      await seNiega(r.id, laOtra)
+    })
+
+    it('🔴 ahí le cambiaron el shampoo por otro igual y cancelaron las dos: el efectivo sin internet entra ahí y nadie lo cobra otra vez (Codex r8 #1)', async () => {
+      const { r, orderId, shampooId: suShampoo, aparte } = await conShampooAparte()
+      await agregar(aparte.id, shampooId)
+      await anular(aparte.id, [suShampoo])
+      await cancelar(aparte.id)
+      await cancelar(orderId)
+      await seNiega(r.id, aparte.id)
+
+      await cobrarEnEfectivo(aparte.id, 150, { isOfflineReplay: true })
+      expect((await cuentaDe(aparte.id)).paymentStatus).toBe('PAID')
+      expect(await llegada(r.id)).toMatchObject({ orderId: null, orderCreated: false })
+    })
+
+    it('🔴 lo separado se fue a la cuenta de otra reserva y deshicieron primero ésa: a la suya le sigue contando (Codex r8 #2)', async () => {
+      const { r, orderId, aparte } = await conShampooAparte()
+      const otra = await cita()
+      const laOtra = (await llegada(otra.id)).orderId!
+      await mergeOrders(venueId!, laOtra, aparte.id, staffId!)
+      await cancelar(orderId)
+      await cancelar(laOtra)
+      expect((await deshacer(otra.id)).outcome).toBe('UNDONE')
+      await seNiega(r.id, laOtra)
+
+      await cobrarEnEfectivo(laOtra, 350, { isOfflineReplay: true })
       await seNiega(r.id, laOtra)
     })
 

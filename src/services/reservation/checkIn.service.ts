@@ -40,11 +40,12 @@ import { revertirSelloDeLlegadaEnTx } from '@/services/wallet/selloDeLlegada.ser
 import { PRESUPUESTO_DEL_SELLO } from '@/services/wallet/stampLedger.service'
 import {
   ETIQUETA_LLEGADA_DESHECHA,
+  etiquetaDeSuLlegadaDeshecha,
   isReservationPrepaymentTenderKind,
+  marcasDeLaLlegada,
   PREFIJO_DEL_DESHACER_DEL_ANTICIPO,
   whereCuentaDeLaLlegada,
   whereCuentaNoAnuladaPorElDeshacer,
-  whereTraeLoReservado,
 } from '@/services/reservation/reservationPrepaymentPredicates'
 import { centavosYaDevueltos } from '@/services/shared/devueltoDeUnCobro'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
@@ -747,12 +748,13 @@ export async function undoCheckIn(
     )
   }
 
+  const deshecha = [ETIQUETA_LLEGADA_DESHECHA, etiquetaDeSuLlegadaDeshecha(cmd.reservationId)]
   // Una venta cerrada no se cancela (movería reportes ya leídos): queda como historia y la siguiente llegada abre la suya. Ligada, la
   // clienta pasaría sin pagar (Codex código r1 #6).
   if (cerrada)
     await tx.order.update({
       where: { id: cuenta.id, venueId: cmd.venueId },
-      data: { reservationId: null, tags: { push: ETIQUETA_LLEGADA_DESHECHA } },
+      data: { reservationId: null, tags: { push: deshecha } },
       select: { id: true },
     })
   const cuentaCancelada =
@@ -767,7 +769,7 @@ export async function undoCheckIn(
         status: { in: ALIVE_ORDER_EXCLUDED_STATUSES },
         ...whereCuentaNoAnuladaPorElDeshacer,
       },
-      data: { tags: { push: ETIQUETA_LLEGADA_DESHECHA } },
+      data: { tags: { push: deshecha } },
     })
 
   const organizationId = await venueOrganizationId(tx, cmd.venueId)
@@ -834,23 +836,32 @@ function cobrosConDinero(payments: CobroDeLaCuenta[]): CobroDeLaCuenta[] {
 }
 
 /**
- * hz:nube0000:na59c6c6 · En qué otra cuenta quedó algo de lo que nació con esta llegada (se separó, o se juntó después con otra). Cuenta
- * quede como quede: a una cancelada todavía le puede entrar el efectivo que una caja sin internet no ha subido, y la llegada siguiente
- * volvería a cobrar lo mismo (Codex r6 #1, r7 #5 y #6). Las que soltó o canceló un deshacer anterior son historia.
+ * hz:nube0000:na59c6c6 · En qué otra cuenta quedó algo de lo que nació con esta llegada (se separó, o se juntó después con otra), aunque
+ * ahí lo hayan anulado (lo dice su lápida). Cuenta quede como quede: a una cancelada todavía le puede entrar el efectivo que una caja sin
+ * internet no ha subido, y la llegada siguiente volvería a cobrar lo mismo (Codex r6 #1, r7 #5 y #6, r8 #1). Las que soltó o canceló un
+ * deshacer anterior de ESTA reserva son historia.
  */
-const loSuyoEnOtraCuenta = (
-  db: Pick<Prisma.TransactionClient, 'order'>,
+async function loSuyoEnOtraCuenta(
+  db: Pick<Prisma.TransactionClient, 'order' | '$queryRaw'>,
   { venueId, reservationId }: Pick<UndoCheckInCommand, 'reservationId' | 'venueId'>,
-) =>
-  db.order.findFirst({
-    where: {
-      venueId,
-      ...whereTraeLoReservado(reservationId),
-      OR: [{ reservationId: null }, { reservationId: { not: reservationId } }],
-      ...whereCuentaNoAnuladaPorElDeshacer,
-    },
-    select: { id: true, orderNumber: true },
-  })
+) {
+  const marcas = marcasDeLaLlegada(reservationId)
+  const otraQue = (where: Prisma.OrderWhereInput) =>
+    db.order.findFirst({
+      where: {
+        venueId,
+        ...where,
+        OR: [{ reservationId: null }, { reservationId: { not: reservationId } }],
+        NOT: { tags: { has: etiquetaDeSuLlegadaDeshecha(reservationId) } },
+      },
+      select: { id: true, orderNumber: true },
+    })
+  const loTrae = await otraQue({ items: { some: { externalId: { in: marcas } } } })
+  if (loTrae) return loTrae
+  const { consultaDeLapidasDelNegocio } = await import('@/services/tpv/order.tpv.service')
+  const anulado = await db.$queryRaw<{ orderId: string }[]>(consultaDeLapidasDelNegocio(venueId, marcas))
+  return anulado.length > 0 ? otraQue({ id: { in: anulado.map(a => a.orderId) } }) : null
+}
 
 /**
  * hz:fa9494ad:D14 · Los cobros de la cuenta que abrió la llegada, en lo que frena y el anticipo que se anula: un cobro real con dinero
@@ -1088,7 +1099,7 @@ export async function undoCheckInConSello(tx: TxConReintento, cmd: UndoCheckInCo
  */
 export async function deshacerCancelaCuentaAjena(
   a: { venueId: string; reservationId: string; staffId: string },
-  db: Pick<Prisma.TransactionClient, 'reservation' | 'order'> = prisma,
+  db: Pick<Prisma.TransactionClient, 'reservation' | 'order' | '$queryRaw'> = prisma,
 ): Promise<boolean> {
   const ajena = await db.reservation.findFirst({
     where: {
