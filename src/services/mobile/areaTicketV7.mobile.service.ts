@@ -1725,6 +1725,10 @@ export async function removeTicketFromCheckout(venueId: string, sessionId: strin
       select: { id: true, status: true, version: true },
     })
     if (!current) throw new NotFoundError('La sesión de caja no existe.')
+    // Ya no existe (venció o se canceló): se vuelve a escanear. «Congelada» es otra cosa: el cobro empezó.
+    if (current.status === AreaTicketCheckoutStatus.EXPIRED || current.status === AreaTicketCheckoutStatus.CANCELLED) {
+      throw domainError(409, 'CHECKOUT_SESSION_STALE', 'La sesión de caja venció. Abre una nueva.')
+    }
     if (current.status !== AreaTicketCheckoutStatus.OPEN) {
       throw domainError(409, 'CHECKOUT_SESSION_FROZEN', 'La sesión ya se congeló; no puedes retirar vales.')
     }

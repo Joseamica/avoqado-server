@@ -515,6 +515,9 @@ describe('Vales V7 — quitar un renglón del vale, o bajarle piezas, en la caja
     await heartbeatAreaTicketCheckout(venueId, vencida.id, base()).catch(() => undefined)
     expect((await prisma.areaTicketCheckoutSession.findUniqueOrThrow({ where: { id: vencida.id } })).status).toBe('EXPIRED')
     await expect(fijar(vencida.id, otro, otro.lines[0], 8)).rejects.toMatchObject({ statusCode: 409, code: 'CHECKOUT_SESSION_STALE' })
+    // Quitar el vale completo dice lo mismo: vencida o cancelada se vuelve a escanear; con el cobro armado, no.
+    await expect(removeTicketFromCheckout(venueId, vencida.id, otro.id, base())).rejects.toMatchObject({ code: 'CHECKOUT_SESSION_STALE' })
+    await expect(removeTicketFromCheckout(venueId, sesion.id, vale.id, base())).rejects.toMatchObject({ code: 'CHECKOUT_SESSION_FROZEN' })
   })
 
   it('un latido a la vez no pierde el cambio', async () => {
