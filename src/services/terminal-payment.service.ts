@@ -6975,6 +6975,9 @@ class TerminalPaymentService {
     // autorizan otra ejecución.
     const AUTORIZA_EJECUCION: TerminalPaymentRequestStatus[] = [TerminalPaymentRequestStatus.PENDING, TerminalPaymentRequestStatus.SENT]
     const veredicto = async (outcome: 'LINKED' | 'ALREADY_LINKED' | 'LATE_EVIDENCE'): Promise<AttemptLinkAck> => {
+      // hz:a001a134:D14: abrir un intento PRUEBA que el cobro llegó, aunque su acuse se haya perdido: una PENDING pasa a SENT como si
+      // hubiera acusado. Va ANTES de leer el permiso: o el acuse vencido ya ganó (UNKNOWN: no se autoriza), o ya no puede cerrarla.
+      await this.markDelivered(requestId, terminal.venueId)
       const vigente = await prisma.terminalPaymentRequest.findFirst({
         where: { requestId, venueId: terminal.venueId },
         select: { status: true },

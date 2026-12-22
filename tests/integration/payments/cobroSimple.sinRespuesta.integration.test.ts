@@ -1061,4 +1061,37 @@ describe('hz:a001a134:D14 · el silencio de un envío sólo habla de ESE envío'
     await decisiones(1)
     expect(await fila(pos.requestId)).toMatchObject({ status: 'UNKNOWN', failureCode: 'ACK_TIMEOUT', deliveryAttempts: 1 })
   })
+
+  /** El CLIENTE ya había tocado: la terminal, de vuelta por B, abre su intento y pregunta si puede cobrar. */
+  const abrirIntento = (requestId: string) =>
+    svc.handleAttemptOpenedFromSocket({ requestId, attemptId: randomUUID() }, { ...tpv(), socketId: 'conexion-B' })
+
+  it('10 · la terminal vuelve por B y abre su intento antes de que su reentrega se grabe: se le autoriza, y el acuse vencido de A ya no lo cierra', async () => {
+    const a = conectar('conexion-A')
+    const pos = mandarCobro()
+    await hasta(() => a.acuses.length === 1)
+    conectar('conexion-B')
+    expect(await abrirIntento(pos.requestId)).toMatchObject({ success: true, outcome: 'LINKED', executionAuthorized: true })
+    vencer(a.acuses[0])
+    await decisiones(1)
+    await sigueVivo(pos.requestId, 'SENT')
+    expect(pos.contestado).toBe(false)
+  })
+
+  it('11 · el acuse de A vence justo antes de marcar el intento: queda «sin respuesta» y NO se autoriza cobrar', async () => {
+    const a = conectar('conexion-A')
+    const pos = mandarCobro()
+    await hasta(() => a.acuses.length === 1)
+    conectar('conexion-B')
+    const marcar = svc.markDelivered.bind(svc)
+    espias.push(
+      jest.spyOn(svc, 'markDelivered').mockImplementationOnce(async (...args: unknown[]) => {
+        vencer(a.acuses[0])
+        await decisiones(1)
+        return marcar(...args)
+      }),
+    )
+    expect(await abrirIntento(pos.requestId)).toMatchObject({ success: true, requestStatus: 'UNKNOWN', executionAuthorized: false })
+    expect(await fila(pos.requestId)).toMatchObject({ status: 'UNKNOWN', failureCode: 'ACK_TIMEOUT' })
+  })
 })
