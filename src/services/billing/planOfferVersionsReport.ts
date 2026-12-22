@@ -101,7 +101,7 @@ export function resultadoDeHoySql(
   rechazadosV2: readonly string[] = [],
   ilegibles: readonly string[] = [],
 ): Prisma.Sql {
-  // La pausa de retención de ESA sucursal y ESA suscripción, todavía sin reanudar (la escribe `applyRetentionOffer`).
+  // La pausa de retención de ESA sucursal y ESA suscripción, todavía sin reanudar. La oferta se quitó el 21-dic: ya nadie la escribe.
   const pausaVigente = Prisma.sql`EXISTS (
     SELECT 1 FROM "ActivityLog" al
     WHERE al."venueId" = v."id" AND al."action" = 'PLAN_RETENTION_PAUSE'

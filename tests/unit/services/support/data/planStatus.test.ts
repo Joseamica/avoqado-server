@@ -410,7 +410,7 @@ it('read asks the panel for the plan of the venue of the scope, without the paus
   ;(getPlanState as jest.Mock).mockResolvedValueOnce(state)
   // B4: el estado, más el nombre de cada plan de la versión vigente
   expect(await planStatus.read(scope, {})).toEqual({ ...state, nombres: { FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' } })
-  expect(getPlanState).toHaveBeenCalledWith(scope.venueId, { skipPauseOffer: true, stripeTimeoutMs: 3000, degradar: true })
+  expect(getPlanState).toHaveBeenCalledWith(scope.venueId, { stripeTimeoutMs: 3000, degradar: true })
 })
 
 it('render is renderPlan', () => {
@@ -527,7 +527,7 @@ describe('coherencia #4: el plan nuevo que manda', () => {
     try {
       const leido = await planStatus.read(scope, {})
       expect(leido).not.toHaveProperty('planesLibres')
-      expect(getPlanState).toHaveBeenLastCalledWith(scope.venueId, { skipPauseOffer: true, stripeTimeoutMs: 3000, degradar: true })
+      expect(getPlanState).toHaveBeenLastCalledWith(scope.venueId, { stripeTimeoutMs: 3000, degradar: true })
       expect(text(leido)).toBe(PLAN_LINE)
     } finally {
       mockListos = false
@@ -554,12 +554,11 @@ describe('coherencia #4: el plan nuevo que manda', () => {
   it('(ola r3 #8) read pide a «Tu plan» lo de la tarjeta sólo con el interruptor prendido (apagado, la llamada de hoy)', async () => {
     ;(getPlanState as jest.Mock).mockResolvedValue(base())
     await planStatus.read(scope, {})
-    expect(getPlanState).toHaveBeenLastCalledWith(scope.venueId, { skipPauseOffer: true, stripeTimeoutMs: 3000, degradar: true })
+    expect(getPlanState).toHaveBeenLastCalledWith(scope.venueId, { stripeTimeoutMs: 3000, degradar: true })
     mockListos = true
     try {
       await planStatus.read(scope, {})
       expect(getPlanState).toHaveBeenLastCalledWith(scope.venueId, {
-        skipPauseOffer: true,
         stripeTimeoutMs: 3000,
         degradar: true,
         conBotones: true,

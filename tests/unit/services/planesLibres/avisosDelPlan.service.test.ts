@@ -1230,7 +1230,7 @@ describe('(ola r6 G, ola r10 B) el botón del cobro fallido es el que la dueña 
     expect(enviado().botones).toEqual([{ label, url: expect.stringMatching(url) }])
     expect(mockAcepta).toHaveBeenCalledWith(V, TRAS_EL_FIN)
     // «Tu plan» sólo se lee si «Pagar ahora» no lo acepta y el interruptor está prendido.
-    if (!acepta && prendido) expect(mockTuPlan).toHaveBeenCalledWith(V, { skipPauseOffer: true, degradar: true, conBotones: true })
+    if (!acepta && prendido) expect(mockTuPlan).toHaveBeenCalledWith(V, { degradar: true, conBotones: true })
     else expect(mockTuPlan).not.toHaveBeenCalled()
   })
 

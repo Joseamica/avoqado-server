@@ -2736,7 +2736,7 @@ async function exigirSinAceptacionPendiente(venueId: string, customerId: string)
   if (!viva) return null
   let pendiente: { id: string; tier: string; interval: string } | null
   try {
-    const { planState, suscripcion } = await getPlanStateYSuscripcion(venueId, { skipPauseOffer: true })
+    const { planState, suscripcion } = await getPlanStateYSuscripcion(venueId)
     pendiente = await aceptacionSinUsar(venueId, planState, suscripcion, customerId, ahora, {})
   } catch (error) {
     logger.warn('plan-checkout: no se pudo saber si la aceptación de la demo ya se usó; se trata como sin usar', {
