@@ -87,26 +87,35 @@ export function llegadaDeLaPeticion(siNoHay?: Date): Date {
   return typeof t === 'number' && Number.isFinite(t) ? new Date(t) : (siNoHay ?? new Date())
 }
 
+/** Con el reloj del aparato en la mano se le cree una semana: el local cerró sin internet y no subió nada hasta después de descansar. */
+const ESPERA_CON_SU_RELOJ_MS = 7 * VENTANA_HORA_DEL_APARATO_MS
+
 /**
  * A qué hora se hizo en el aparato lo que llega ahora (hz:nube0000:na45839e), aunque su reloj esté corrido: la llegada menos lo que
- * esperó en él, y esa espera la miden dos horas del MISMO reloj. Sin `x-device-time` se le cree al aparato. Si la espera no cabe en la
- * ventana (o la hora no se lee), `null`: no se sabe.
+ * esperó en él, y esa espera la miden dos horas del MISMO reloj. Sin `x-device-time` se le cree al aparato, y sólo 24 h. Si la espera
+ * no cabe en la ventana (o la hora no se lee), `null`: no se sabe.
  */
 export function horaDelToque(createdAtLocal: unknown): Date | null {
   const tocada = leerHora(createdAtLocal)
   if (!tocada) return null
   const llegada = llegadaDeLaPeticion().getTime()
-  const espera = (getContext()?.relojDelAparato ?? llegada) - tocada.getTime()
-  return espera >= 0 && espera < VENTANA_HORA_DEL_APARATO_MS ? new Date(llegada - espera) : null
+  const reloj = getContext()?.relojDelAparato
+  const espera = (reloj ?? llegada) - tocada.getTime()
+  const tope = reloj === undefined ? VENTANA_HORA_DEL_APARATO_MS : ESPERA_CON_SU_RELOJ_MS
+  return espera >= 0 && espera < tope ? new Date(llegada - espera) : null
 }
 
 /**
- * La hora de una marca de cocina sobre una comanda que entró a las `entro`: la del toque o, si no se supo, la llegada. Un toque más de un
- * minuto ANTES de que la comanda existiera no es creíble; uno apenas antes (dos aparatos) queda en la entrada.
+ * La hora de una marca de cocina sobre una comanda que entró a las `entro`, o `null`: un toque más de un minuto ANTES de que la comanda
+ * existiera no es creíble; uno apenas antes (dos aparatos) queda en la entrada.
  */
+export function marcaCreible(hora: Date | null | undefined, entro: Date): Date | null {
+  return hora && hora.getTime() >= entro.getTime() - 60_000 ? new Date(Math.max(hora.getTime(), entro.getTime())) : null
+}
+
+/** La hora de la marca que llega ahora: la de su toque o, si no se supo o no se cree, la llegada. */
 export function horaDeLaMarca(entro: Date): Date {
-  const hora = getContext()?.toque?.hora
-  return hora && hora.getTime() >= entro.getTime() - 60_000 ? new Date(Math.max(hora.getTime(), entro.getTime())) : llegadaDeLaPeticion()
+  return marcaCreible(getContext()?.toque?.hora, entro) ?? llegadaDeLaPeticion()
 }
 
 /** `{ clientCreatedAt }` para un `create`, o `{}` (la llamada queda idéntica a la de hoy). */

@@ -12,6 +12,7 @@ UPDATE "KdsOrder" k SET "sentAt" = k."createdAt",
 WHERE k."hadDisplay" IS NULL;
 
 -- La hora de cada pieza, de la bitácora: la n-ésima es la última marca que pasó de menos de n a n o más. Lo cancelado no las mueve; lo que ya estaba suelto al entrar lleva la de su comanda.
+-- Sólo llena lo vacío (si se corre otra vez, la hora del toque se queda) y, como `horaPorPieza`, no guarda ninguna de un producto de más de 999 piezas.
 WITH marcas AS (
   SELECT x->>'id' AS renglon, (x->>'revision')::int AS rev, a."createdAt" AS llego, n.*
   FROM "ActivityLog" a CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(a.data->'items') = 'array' THEN a.data->'items' ELSE '[]' END) x
@@ -24,9 +25,10 @@ WITH marcas AS (
 ), piezas AS (
   SELECT q.renglon, q.listas, n, COALESCE((array_agg(m.llego ORDER BY m.rev DESC) FILTER (WHERE m."sueltasAntes" < n AND m."sueltasDespues" >= n))[1], k."sentAt") AS suelta,
          (array_agg(m.llego ORDER BY m.rev DESC) FILTER (WHERE m."listasAntes" < n AND m."listasDespues" >= n))[1] AS lista
-  FROM quedo q JOIN "KdsOrderItem" i ON i.id = q.renglon JOIN "KdsOrder" k ON k.id = i."kdsOrderId" CROSS JOIN LATERAL generate_series(1, q.sueltas) n JOIN marcas m ON m.renglon = q.renglon
+  FROM quedo q JOIN "KdsOrderItem" i ON i.id = q.renglon AND i.quantity <= 999 JOIN "KdsOrder" k ON k.id = i."kdsOrderId" CROSS JOIN LATERAL generate_series(1, q.sueltas) n JOIN marcas m ON m.renglon = q.renglon
   GROUP BY q.renglon, q.listas, n, k."sentAt"
 ), horas AS (
   SELECT renglon, array_agg(suelta ORDER BY n) AS sueltas, array_agg(lista ORDER BY n) FILTER (WHERE n <= listas AND lista IS NOT NULL) AS listas FROM piezas GROUP BY renglon
 )
-UPDATE "KdsOrderItem" i SET "releasedTimes" = h.sueltas, "readyTimes" = COALESCE(h.listas, '{}') FROM horas h WHERE h.renglon = i.id AND cardinality(i."readyTimes") = 0;
+UPDATE "KdsOrderItem" i SET "releasedTimes" = CASE WHEN i."releasedTimes" = '{}' THEN h.sueltas ELSE i."releasedTimes" END, "readyTimes" = COALESCE(h.listas, '{}')
+FROM horas h WHERE h.renglon = i.id AND cardinality(i."readyTimes") = 0;

@@ -224,6 +224,18 @@ describe('la hora del toque', () => {
       expect(tocar(a('15:00:00').getTime() - VENTANA_HORA_DEL_APARATO_MS + 1)).not.toBeNull()
       for (const v of ['ayer', '', undefined, null, {}]) expect(tocar(v)).toBeNull()
     })
+
+    it('cerraron el sábado sin internet y la tablet sube el lunes: con su reloj se cree hasta 7 días; sin él, 24 horas', () => {
+      const [sabado, lunes] = [new Date('2026-12-20T04:10:00Z'), new Date('2026-12-21T19:00:00Z')] // 22:10 y 13:00 en CDMX
+      const subir = (tocada: Date, reloj?: Date) =>
+        en({ llegadaAt: lunes.getTime(), relojDelAparato: reloj?.getTime() }, () => horaDelToque(tocada.getTime()))
+      expect(subir(sabado, lunes)).toEqual(sabado)
+      expect(subir(sabado)).toBeNull()
+
+      const haceSieteDias = lunes.getTime() - 7 * 24 * 60 * 60 * 1000
+      expect(subir(new Date(haceSieteDias + 1), lunes)).toEqual(new Date(haceSieteDias + 1))
+      expect(subir(new Date(haceSieteDias), lunes)).toBeNull()
+    })
   })
 
   describe('horaDeLaMarca de una comanda que entró a las 14:00, llegando a las 14:55', () => {

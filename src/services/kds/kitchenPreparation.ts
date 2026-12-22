@@ -172,6 +172,16 @@ export function trabajoDeCocina(c: PreparationCounts): number {
   return c.PENDING + c.PREPARING
 }
 
+/** Las que caben en la casilla de la caja (tres cifras). Un producto con más se cocina igual, pero no guarda sus horas. */
+const PIEZAS_CON_HORA = 999
+
+/**
+ * `hora` para cada una de `piezas`, de un producto que lleva `cantidad`: el único lugar que arma una lista por pieza (hz:nube0000:na45839e).
+ * La caja manda la cantidad sin tope, y una de millones sería una lista de millones en la memoria del servidor.
+ */
+export const horaPorPieza = (hora: Date, piezas: number, cantidad = piezas): Date[] =>
+  cantidad > PIEZAS_CON_HORA ? [] : Array<Date>(piezas).fill(hora)
+
 const listas = (c: PreparationCounts) => c.READY + c.DELIVERED
 const sueltas = (c: PreparationCounts) => c.PENDING + c.PREPARING + listas(c)
 
@@ -186,10 +196,11 @@ export function horasDelProducto(
   hora: Date,
 ): { releasedTimes?: Date[]; readyTimes?: Date[] } {
   if (ahora.CANCELLED > antes.CANCELLED) return {}
+  const cantidad = PREPARATION_STATES.reduce((n, s) => n + ahora[s], 0)
   const porPieza = (guardadas: Date[], habia: number, hay: number) => {
     const quedan = guardadas.slice(0, Math.min(habia, hay))
     // Si a una pieza anterior le falta su hora, la nueva tampoco se guarda: quedaría en el lugar de la que falta.
-    return quedan.length < habia ? quedan : [...quedan, ...Array<Date>(hay - habia).fill(hora)]
+    return quedan.length < habia ? quedan : [...quedan, ...horaPorPieza(hora, hay - habia, cantidad)]
   }
   return {
     releasedTimes: porPieza(horas.releasedTimes, sueltas(antes), sueltas(ahora)),

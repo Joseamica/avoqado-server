@@ -109,6 +109,10 @@ const marca = (orderId: string, id: string, action: string, revision: number, to
     tocada,
   )
 
+/** La marca de una comanda entera, por su folio: «Listo» o «salió en papel». */
+const marcaDeFolio = (sourceKey: string | null, action: 'BUMP' | 'FALLBACK_PRINTED', tocada: Date) =>
+  intento('KDS_TICKET_MARK', { sourceKey, stationId: normal.cocina, action }, tocada)
+
 /** Lo que una tablet sube junto por la cola. */
 async function cola(
   intents: ReturnType<typeof intento>[],
@@ -175,6 +179,22 @@ async function conTiempos() {
 }
 const horasDe = (id: string) => prisma.kdsOrderItem.findUniqueOrThrow({ where: { id }, select: { releasedTimes: true, readyTimes: true } })
 
+/** Dos piezas mandadas hace 40 minutos sin internet, y la marca de la pantalla de cocina sube antes que ellas. */
+async function marcadaAntes(action: 'BUMP' | 'FALLBACK_PRINTED', tocada: Date, renglon: Record<string, unknown> = {}) {
+  const orderId = await cuentaDeMesa()
+  const mandada = hace(40)
+  const suya = ronda(orderId, mandada, { quantity: 2, ...renglon })
+  await cola([marcaDeFolio(`round:${suya.id}:${normal.cocina}`, action, tocada)], { deviceId: 'pantalla' })
+  await cola([suya])
+  // La cabecera que dejó la marca se queda sin productos: la que importa es la otra.
+  return { mandada, comanda: (await comandas(orderId)).find(k => k.items.length)! }
+}
+
+const RELLENO = path.resolve(process.cwd(), 'prisma/migrations/20261222100100_cocina_guarda_sus_horas_relleno/migration.sql')
+async function rellenar() {
+  for (const sentencia of readFileSync(RELLENO, 'utf8').split(/;\s*\n/)) if (sentencia.trim()) await prisma.$executeRawUnsafe(sentencia)
+}
+
 describe('a qué hora entró la comanda', () => {
   it('una ronda sin internet entra a la hora en que se tocó; la llegada sigue siendo la llegada', async () => {
     const orderId = await cuentaDeMesa()
@@ -197,6 +217,18 @@ describe('a qué hora entró la comanda', () => {
     const [a, b, c] = await comandas(orderId)
     expect([a.sentAt, b.sentAt]).toEqual([primera, segunda])
     expect(c.sentAt.getTime()).toBeGreaterThanOrEqual(antes)
+  })
+
+  it('una ronda sin internet que sube 39 horas después (cerraron) entra a su hora si el aparato manda su reloj; si no, a su llegada', async () => {
+    const tocada = hace(39 * 60)
+    const conReloj = await cuentaDeMesa()
+    const ahora = Date.now()
+    await cola([ronda(conReloj, tocada)], { llegadaAt: ahora, relojDelAparato: ahora })
+    expect((await comandas(conReloj)).map(k => k.sentAt)).toEqual([tocada])
+
+    const sinReloj = await cuentaDeMesa()
+    await cola([ronda(sinReloj, tocada)])
+    expect((await comandas(sinReloj))[0].sentAt.getTime()).toBeGreaterThanOrEqual(ahora)
   })
 
   it('una venta de mostrador cobrada sin internet entra a la hora del cobro; una guardada y pagada con internet, a la del pago', async () => {
@@ -346,19 +378,94 @@ describe('a qué hora se soltó y quedó lista cada pieza', () => {
     await cobrar(orderId, { isOfflineReplay: true, createdAtLocal: hace(50).getTime() })
     const [{ id, sourceKey }] = await comandas(orderId)
     const lista = hace(40)
-    await cola([intento('KDS_TICKET_MARK', { sourceKey, stationId: normal.cocina, action: 'BUMP' }, lista)])
+    await cola([marcaDeFolio(sourceKey, 'BUMP', lista)])
     await updateKdsOrderStatus(normal.venueId, id, 'COMPLETED')
     await bumpKdsOrder(normal.venueId, id)
     expect((await comandas(orderId)).map(k => [k.status, k.completedAt])).toEqual([['COMPLETED', lista]])
   })
 })
 
-describe('el relleno de lo que ya existía', () => {
-  const RELLENO = path.resolve(process.cwd(), 'prisma/migrations/20261222100100_cocina_guarda_sus_horas_relleno/migration.sql')
-  async function rellenar() {
-    for (const sentencia of readFileSync(RELLENO, 'utf8').split(/;\s*\n/)) if (sentencia.trim()) await prisma.$executeRawUnsafe(sentencia)
-  }
+describe('la marca que sube antes que su venta', () => {
+  it('«Listo»: la cocina la vuelve a ver como nueva, y cada pieza ya guarda la hora en que se marcó, aunque la marquen otra vez', async () => {
+    const lista = hace(25)
+    const { comanda, mandada } = await marcadaAntes('BUMP', lista)
+    expect(comanda).toMatchObject({ status: 'NEW', completedAt: null, sentAt: mandada, hadDisplay: true })
+    expect(comanda.items[0].readyTimes).toEqual([lista, lista])
 
+    const otraVez = hace(5)
+    await cola([marcaDeFolio(comanda.sourceKey, 'BUMP', otraVez)], { deviceId: 'pantalla' })
+    const despues = await prisma.kdsOrder.findUniqueOrThrow({ where: { id: comanda.id }, include: { items: true } })
+    expect(despues).toMatchObject({ status: 'COMPLETED', completedAt: otraVez })
+    expect(despues.items[0].readyTimes).toEqual([lista, lista])
+  })
+
+  it('en mostrador también: la venta cobrada sin internet entra a la hora de su cobro, con la hora en que la cocina la marcó', async () => {
+    const [cobrada, lista] = [hace(40), hace(25)]
+    const orderId = await venta()
+    const { externalId } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+    await cola([marcaDeFolio(`sale:${externalId}:${normal.cocina}`, 'BUMP', lista)], { deviceId: 'pantalla' })
+    await cobrar(orderId, { isOfflineReplay: true, createdAtLocal: cobrada.getTime() })
+    const comanda = (await comandas(orderId)).find(k => k.items.length)!
+    expect(comanda).toMatchObject({ status: 'NEW', completedAt: null, sentAt: cobrada })
+    expect(comanda.items[0].readyTimes).toEqual([lista])
+  })
+
+  it('«Listo» unos segundos antes de la ronda (dos aparatos) queda en la hora de la ronda; más de un minuto antes no se cree', async () => {
+    const { comanda, mandada } = await marcadaAntes('BUMP', hace(40.5))
+    expect(comanda.items[0].readyTimes).toEqual([mandada, mandada])
+    expect((await marcadaAntes('BUMP', hace(42))).comanda.items[0].readyTimes).toEqual([])
+  })
+
+  it('el papel: la cocina la vuelve a ver, pero el historial no la cuenta', async () => {
+    const { comanda } = await marcadaAntes('FALLBACK_PRINTED', hace(39))
+    expect(comanda).toMatchObject({ status: 'NEW', fallbackPrintedAt: null, hadDisplay: false })
+    expect(comanda.items[0].readyTimes).toEqual([])
+  })
+
+  it('con tiempos, la marca de la comanda entera no dice nada de cada producto', async () => {
+    const { comanda, mandada } = await marcadaAntes('BUMP', hace(25), { serviceCourse: INMEDIATO })
+    expect(comanda.items[0]).toMatchObject({ releasedTimes: [mandada, mandada], readyTimes: [] })
+  })
+
+  it('si la comanda de ese folio ya tenía productos, lo que se agrega nace sin hora: la marca no dice si lo cubría', async () => {
+    const orderId = await venta() // En mostrador, todo lo de la venta comparte folio.
+    await authorKitchenTickets({ venueId: normal.venueId, orderId, trigger: 'ROUND' })
+    const [{ sourceKey }] = await comandas(orderId)
+    await cola([marcaDeFolio(sourceKey, 'BUMP', hace(20))], { deviceId: 'pantalla' })
+    await prisma.orderItem.create({
+      data: { orderId, productId: normal.taco, productName: 'Taco', quantity: 1, unitPrice: 50, taxAmount: 0, total: 50 },
+    })
+    await cobrar(orderId, { isOfflineReplay: true, createdAtLocal: hace(30).getTime() })
+    expect((await comandas(orderId)).map(k => k.items.map(i => i.readyTimes))).toEqual([[[]], [[]]])
+  })
+})
+
+describe('una cantidad imposible', () => {
+  // Se comparan los largos: un millón de fechas en el mensaje de error tumbaría la prueba.
+  it.each([
+    [999, 999],
+    [1_000, 0],
+    [1_000_000, 0],
+  ])('%i piezas de un producto: la comanda, sus marcas y el relleno entran igual, con %i horas', async (quantity, horas) => {
+    const orderId = await cuentaDeMesa()
+    await cola([ronda(orderId, hace(10), { quantity, serviceCourse: INMEDIATO })])
+    const { id } = (await comandas(orderId))[0].items[0]
+    await cola([marca(orderId, id, 'START', 0, hace(8), quantity), marca(orderId, id, 'READY', 1, hace(5), quantity)])
+    const alMarcar = await horasDe(id)
+    const { comanda: yaLista } = await marcadaAntes('BUMP', hace(25), { quantity })
+
+    await prisma.kdsOrderItem.update({ where: { id }, data: { releasedTimes: [], readyTimes: [] } })
+    await rellenar()
+    const alRellenar = await horasDe(id)
+    expect(
+      [alMarcar.releasedTimes, alMarcar.readyTimes, yaLista.items[0].readyTimes, alRellenar.releasedTimes, alRellenar.readyTimes].map(
+        h => h.length,
+      ),
+    ).toEqual([horas, horas, horas, horas, horas])
+  })
+})
+
+describe('el relleno de lo que ya existía', () => {
   it('toma sus horas de la bitácora, no toca lo que ya guardó la suya y correrlo otra vez no cambia nada', async () => {
     const { venueId, cocina, taco } = await negocio()
     const a = (hora: string) => new Date(`2026-12-10T${hora}:00-06:00`)
@@ -448,5 +555,26 @@ describe('el relleno de lo que ya existía', () => {
     expect(await quedo()).toEqual(esperado)
     await rellenar()
     expect(await quedo()).toEqual(esperado)
+  })
+
+  it('quien ya guardó a qué hora se soltó la conserva; si le falta la de «Listo», toma sólo ésa', async () => {
+    const [soltada, llegada, lista] = [hace(30), hace(20), hace(10)]
+    const sinListo = await conTiempos()
+    const conListo = await conTiempos()
+    for (const { orderId, id } of [sinListo, conListo]) await cola([marca(orderId, id, 'RELEASE', 0, soltada, 2)])
+    await cola([
+      marca(conListo.orderId, conListo.id, 'START', 1, hace(11), 2),
+      marca(conListo.orderId, conListo.id, 'READY', 2, hace(11), 2),
+    ])
+
+    // La bitácora guarda la llegada. «Listo» la marcó la versión anterior, en los minutos en que conviven: su hora sólo está ahí.
+    const deEstas = { venueId: normal.venueId, entityId: { in: [sinListo.orderId, conListo.orderId] } }
+    await prisma.activityLog.updateMany({ where: deEstas, data: { createdAt: llegada } })
+    await prisma.activityLog.updateMany({ where: { ...deEstas, action: 'KITCHEN_READY' }, data: { createdAt: lista } })
+    await prisma.kdsOrderItem.update({ where: { id: conListo.id }, data: { readyTimes: [] } })
+
+    await rellenar()
+    expect(await horasDe(sinListo.id)).toEqual({ releasedTimes: [soltada, soltada], readyTimes: [] })
+    expect(await horasDe(conListo.id)).toEqual({ releasedTimes: [soltada, soltada], readyTimes: [lista, lista] })
   })
 })

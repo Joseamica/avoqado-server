@@ -183,5 +183,18 @@ describe('kitchen preparation by product and station', () => {
       const sinHoras = { releasedTimes: [], readyTimes: [] }
       expect(horasDelProducto(sinHoras, antes, ahora, a('14:20'))).toEqual(sinHoras)
     })
+
+    it.each([
+      [999, 999, 999],
+      [1_000, 1_000, 0],
+      [1_000_000, 1_000_000, 0],
+      [1_000_000, 5, 0],
+    ])('🔴 de un producto de %i piezas se marcan %i: %i horas (una cantidad imposible no llena la memoria)', (cantidad, n, horas) => {
+      const p = producto(cantidad, 'STANDARD')
+      p.pasa('RELEASE', n, '14:05')
+      p.pasa('START', n, '14:07')
+      const { releasedTimes, readyTimes } = p.pasa('READY', n, '14:10')
+      expect([releasedTimes.length, readyTimes.length]).toEqual([horas, horas])
+    })
   })
 })

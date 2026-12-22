@@ -16,9 +16,10 @@ import { toKdsModifierLabels } from './kdsModifierLabels'
 import { cocinaEnPantalla, estacionesDelNegocio } from './kitchenDisplayStations'
 import { nombreEnCocina } from './nombreEnCocina'
 import { origenDeLaDiferencia, planKitchenTickets, type KitchenLine } from './kitchenTicketPlanning'
-import { initialPreparation, parsePreparation, PREPARATION_VERSION, recalculoDeComanda } from './kitchenPreparation'
+import { horaPorPieza, initialPreparation, parsePreparation, PREPARATION_VERSION, recalculoDeComanda } from './kitchenPreparation'
 import { ConflictError } from '../../errors/AppError'
 import { parseServiceCourseSnapshot } from '../service-courses/serviceCourseContract'
+import { marcaCreible } from '../shared/horaRealDelAparato'
 import { esRenglonDeVale } from '../shared/renglonDeVale'
 import { cobradoATiempoEnTx } from '../shared/cuentaCancelada'
 
@@ -289,7 +290,16 @@ export async function authorKitchenTickets(params: {
         // este candado y sin decir qué cubría: lo agregado quedaría escondido. Lo de este armado sale en una comanda nueva y visible
         // (el folio de su diferencia), aunque repita algo que la marca ya cubría («en duda, manda»). Así es cada envío en Square.
         let kdsOrderId = await cabeceraPorFolio(tx, { ...cabecera, sourceKey: plan.sourceKey }, creadas)
+        let lista: Date | null = null
         if (!creadas.has(kdsOrderId)) {
+          // La que no tiene platillos la dejó una marca que subió antes que esta venta (hz:nube0000:na45839e): la cocina la vuelve a ver
+          // igual, y el historial ya sabe a qué hora quedó lista o que salió en papel. Con platillos no se sabe si cubría lo nuevo.
+          const marca = await tx.kdsOrder.findFirst({
+            where: { id: kdsOrderId, items: { none: {} } },
+            select: { completedAt: true, fallbackPrintedAt: true },
+          })
+          if (marca?.fallbackPrintedAt) cabecera.hadDisplay = false
+          if (!preparationVersion) lista = marcaCreible(marca?.completedAt, sentAt)
           const folioNuevo = `${origenDeLaDiferencia(order, startedAt)}:${plan.stationId ?? 'none'}`
           kdsOrderId = await cabeceraPorFolio(tx, { ...cabecera, sourceKey: folioNuevo }, creadas)
           // Sólo si ese folio ya existía de otro armado en el mismo milisegundo: se revierte todo y el barrido reintenta con otro sello.
@@ -311,7 +321,8 @@ export async function authorKitchenTickets(params: {
             orderPromotionId: l.orderPromotionId ?? null,
             preparation: preparationVersion ? (alNacer(l) as Prisma.InputJsonValue) : Prisma.DbNull,
             // Lo que no nace retenido está suelto desde que entró.
-            releasedTimes: preparationVersion ? Array<Date>(l.quantity - alNacer(l).HELD).fill(sentAt) : [],
+            releasedTimes: preparationVersion ? horaPorPieza(sentAt, l.quantity - alNacer(l).HELD) : [],
+            readyTimes: lista ? horaPorPieza(lista, l.quantity) : [],
           })),
         })
         ids.add(kdsOrderId)
