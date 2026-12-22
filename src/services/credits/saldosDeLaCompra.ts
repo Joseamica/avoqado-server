@@ -30,6 +30,20 @@ export function clasesAEntregar(
   return primera ? { productId: primera, alsoProductIds: clases.filter(id => id !== primera) } : null
 }
 
+/** Los renglones de una foto, para entregarlos completos: `null` si a alguno no le queda ninguna clase. */
+export function renglonesDeLaFoto(
+  items: Omit<RenglonVendido, 'id' | 'quedan'>[],
+  existe: (id: string) => boolean,
+): RenglonVendido[] | null {
+  const renglones: RenglonVendido[] = []
+  for (const i of items) {
+    const clases = clasesAEntregar(i, existe)
+    if (!clases) return null
+    renglones.push({ id: null, ...clases, quantity: i.quantity, unlimited: i.unlimited })
+  }
+  return renglones
+}
+
 export function datosDelSaldo({ productId, alsoProductIds, quantity, unlimited, quedan = quantity }: Omit<RenglonVendido, 'id'>) {
   return {
     productId,

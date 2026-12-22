@@ -16,7 +16,7 @@ import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError
 import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import { OTRAS_IDS, otrasClases } from '@/services/credits/coberturaDelSaldo'
 import { vigenciaAlEntregar } from '@/services/credits/ilimitado'
-import { clasesAEntregar, crearSaldos, type RenglonVendido } from '@/services/credits/saldosDeLaCompra'
+import { crearSaldos, renglonesDeLaFoto, type RenglonVendido } from '@/services/credits/saldosDeLaCompra'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { fichaVigenteEnTx, idVigente } from '@/services/customer/fichaVigente'
@@ -83,7 +83,7 @@ export async function grantPackInTx(
     }
   }
 
-  // D679 (Codex código r1 #3): un renglón Ilimitado sin vigencia es una lectura partida del paquete; se relee en esta transacción.
+  // D679 (Codex código r1 #3): con un renglón Ilimitado sin vigencia, la vigente se relee en esta transacción.
   // hz:79185340:D6: con «desde la primera clase» la compra nace sin estrenar (sin fecha, con sus días).
   const { expiresAt, daysFromFirstClass } = await vigenciaAlEntregar(tx, pack)
 
@@ -244,12 +244,9 @@ export async function sellPackInPerson(
     // SIN filtrar active/deletedAt: un producto archivado se entrega igual; sólo falta si se borró de verdad o es de otro negocio.
     const ids = foto.items.flatMap(i => [i.productId, ...(i.alsoProductIds ?? [])])
     const productos = await prisma.product.findMany({ where: { id: { in: ids }, venueId }, select: { id: true }, take: ids.length })
-    const existe = (id: string) => productos.some(x => x.id === id)
-    items = foto.items.flatMap(i => {
-      const clases = clasesAEntregar(i, existe)
-      return clases ? [{ id: null, ...clases, quantity: i.quantity, unlimited: i.unlimited }] : []
-    })
-    if (items.length !== foto.items.length) throw new BadRequestError('Un producto del paquete vendido ya no existe en este negocio')
+    const vendidos = renglonesDeLaFoto(foto.items, id => productos.some(x => x.id === id))
+    if (!vendidos) throw new BadRequestError('Un producto del paquete vendido ya no existe en este negocio')
+    items = vendidos
   }
 
   // 🔴 El monto lo pone el SERVIDOR, nunca quien llama. Antes venía en el body
