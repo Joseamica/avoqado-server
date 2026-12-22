@@ -9,7 +9,14 @@ import { BadRequestError } from '../../errors/AppError'
 import { utcTs } from '../../utils/sqlDates'
 import type { PAID_PLAN_TIER_CODES } from '../access/basePlan.service'
 import type { CrmAccess } from './access.service'
-import { altaPropiaPendienteSql, clientFactsLateral, ingresoSql, transaccionesEnOtraMonedaSql, transaccionesSql } from './clientFacts'
+import {
+  altaPropiaPendienteSql,
+  clientFactsLateral,
+  conFilaSql,
+  ingresoSql,
+  transaccionesEnOtraMonedaSql,
+  transaccionesSql,
+} from './clientFacts'
 import {
   MOTIVOS_DEL_ALTA,
   PISTAS_DE_INGRESO,
@@ -63,7 +70,8 @@ export function planVigenteSql(now: Date, plans: readonly PaidPlan[] = ['PRO', '
 /**
  * Ruling 35: who is a client — over an Organization aliased `o`, in ONE bounded query over the tables `getPlanState`
  * reads, never `getPlanState` per row: a REAL venue that charged real money, holds a paid plan in force (`planVigenteSql`)
- * or a commercial contract in force; or a CRM account a seller won. Never the sales team's own organization (ruling 14).
+ * or a commercial contract in force, or paid a new plan (its foto's `yaPago`, however old the foto: a late pass never takes a client
+ * out); or a CRM account a seller won. Never the sales team's own organization (ruling 14).
  *
  * Raw SQL with correlated EXISTS (ruling 51): as Prisma relation filters inside this OR, «charged real money» became a
  * hashed subplan over every completed payment of the platform, on every page and every total. Each EXISTS here stops at
@@ -77,6 +85,7 @@ export function clientSql(teamOrgId: string | null, now: Date): Prisma.Sql {
         AND (
           ${VENUE_HAS_MONEY_SQL}
           OR ${planVigenteSql(now)}
+          OR ${conFilaSql(Prisma.sql`fp."yaPago"`)}
         )
     )
     OR EXISTS (
@@ -100,8 +109,10 @@ export function clientsFilter(
 ): Prisma.Sql {
   const hidden = Prisma.sql`EXISTS (SELECT 1 FROM "CrmHiddenClient" h WHERE h."organizationId" = o."id")`
   // The stalled signups (P1 = A) join only when the request asks; `clientSql` itself never changes (campaigns read it).
+  // También quien ya tiene un plan nuevo aunque no venda ni pague. Se pregunta por su foto y no por la marca: antes de la pasada no sale.
+  const conFila = Prisma.sql`EXISTS (SELECT 1 FROM "Venue" v WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL} AND ${conFilaSql(Prisma.sql`true`)})`
   const universe = opts.conAltas
-    ? Prisma.sql`(${clientSql(teamOrgId, now)} OR (${teamOrgId ? Prisma.sql`o."id" <> ${teamOrgId} AND ` : Prisma.empty}${altaPropiaPendienteSql()}))`
+    ? Prisma.sql`(${clientSql(teamOrgId, now)} OR (${teamOrgId ? Prisma.sql`o."id" <> ${teamOrgId} AND ` : Prisma.empty}(${altaPropiaPendienteSql()} OR ${conFila})))`
     : clientSql(teamOrgId, now)
   return Prisma.sql`${universe}
     AND ${opts.onlyHidden ? hidden : Prisma.sql`NOT ${hidden}`}${opts.q ? Prisma.sql` AND o."name" ILIKE ${likeContaining(opts.q)}` : Prisma.empty}`
@@ -198,7 +209,7 @@ export function ingresoColumnas(now: Date, conVentas: boolean, visible: Prisma.S
   const ingreso = ingresoSql(now)
   const dinero = (expr: Prisma.Sql, tipo: Prisma.Sql) =>
     conVentas ? Prisma.sql`CASE WHEN ${visible} THEN ${expr} END` : Prisma.sql`NULL::${tipo}`
-  return Prisma.sql`${ingreso.ingreso} AS "ingreso", ${ingreso.mensualidad} AS "mensualidad", ${ingreso.pista} AS "pistaIngreso",
+  return Prisma.sql`${ingreso.ingreso} AS "ingreso", ${ingreso.mensualidad} AS "mensualidad", ${ingreso.nueva} AS "mensualidadNueva", ${ingreso.pista} AS "pistaIngreso",
     ${dinero(transaccionesSql(now), Prisma.raw('numeric'))} AS "transacciones30d",
     ${dinero(transaccionesEnOtraMonedaSql(now), Prisma.raw('boolean'))} AS "otraMoneda"`
 }
@@ -210,11 +221,13 @@ export function ingresoDeOrganizacionSql(organizationId: string, now: Date, conV
 
 /**
  * C2 Tarea 5: «Usa» and «Estado» of ONE organization for its ficha, with the SAME lateral and columns as the row of
- * «Clientes» (`clientsQueries().page`), so the ficha and the list never say different things.
+ * «Clientes» (`clientsQueries().page`), so the ficha and the list never say different things. Con contratos nuevos (`conPlanNuevo`)
+ * la ficha lleva además la celda del plan, con este `nivel`; sin ellos es la de siempre.
  */
 export function hechosDeUnaOrganizacion(organizationId: string, now: Date): Prisma.Sql {
   return Prisma.sql`SELECT f."usaMedido", ${USA_VISTO} AS "usaVisto", ${USA_AVISO} AS "usaAviso", ca."usaManual" IS NOT NULL AS "usaEscrito",
-      f."estado", f."ultimoCobroAt"
+      f."estado", f."ultimoCobroAt", f."nivel",
+      EXISTS (SELECT 1 FROM "Venue" v WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL} AND v."conContratosNuevos") AS "conPlanNuevo"
     FROM "Organization" o
     LEFT JOIN "CrmAccount" ca ON ca."organizationId" = o."id"
     ${clientFactsLateral(now)}

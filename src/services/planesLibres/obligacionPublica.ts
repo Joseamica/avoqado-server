@@ -8,6 +8,7 @@ import prisma from '@/utils/prismaClient'
 import { vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
 import { leerDefinicionGuardada } from '@/services/billing/planOffer'
 import { aV2, baseTierDelPlan, planDe } from '@/services/billing/planOfferV2'
+import { nivelDe, type NivelDelPlan } from './fotoDelPlan'
 import type { ObligacionDeCobro, PlanQueManda } from './planQueManda'
 
 export interface ObligacionPublica {
@@ -37,10 +38,6 @@ export function obligacionPublica(ob: ObligacionDeCobro, planName: string): Obli
 }
 
 type DeUnNegocio = { ob: ObligacionDeCobro; manda: Pick<PlanQueManda, 'contratoId' | 'planName'> }
-
-/** El nivel de un plan para clasificarlo: `OTRO` no llega a Pro (Gratis, Básico y los que vengan). */
-export type NivelDelPlan = 'PRO' | 'PREMIUM' | 'OTRO'
-export const nivelDe = (baseTier: PlanQueManda['baseTier']): NivelDelPlan => (baseTier === 'FREE' ? 'OTRO' : baseTier)
 
 /**
  * El nombre y el nivel de las obligaciones de varios negocios, en lote (una lectura de la oferta vigente y UNA de las versiones

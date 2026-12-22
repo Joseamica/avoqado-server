@@ -47,6 +47,7 @@ import {
   USA,
   type Condicion,
   type Estado,
+  type Nivel,
   type Usa,
 } from '@/services/crm/clientCodes'
 import { listClients } from '@/services/crm/clients.service'
@@ -106,13 +107,21 @@ const USA_TEXTO: Record<Usa, string> = {
 const CONDICION_TEXTO: Record<Condicion, string> = {
   PAGADO: 'pagado',
   CAMPANA: 'campaña',
+  POR_RENOVAR: 'en sus 3 días para renovar',
   PRUEBA_CON_TARJETA: 'prueba con tarjeta',
   PRUEBA_SIN_TARJETA: 'prueba sin tarjeta',
   CORTESIA: 'cortesía',
+  PRORROGA: 'prórroga',
   DE_ANTES: 'cliente de antes',
   GRATIS: 'gratis',
 }
-const NIVEL_TEXTO = { FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' } as const
+const NIVEL_TEXTO: Record<Nivel, string> = {
+  FREE: 'Gratis',
+  PRO: 'Pro',
+  PREMIUM: 'Premium',
+  OTRO: 'Otro plan',
+  POR_CONFIRMAR: 'Plan por confirmar',
+}
 const ESTADO_TEXTO: Record<Estado, string> = {
   ALTA_SIN_TARJETA: 'Alta sin tarjeta',
   COBRA: 'Cobra (último cobro en 30 días)',
@@ -120,10 +129,12 @@ const ESTADO_TEXTO: Record<Estado, string> = {
   NUNCA: 'Nunca ha cobrado',
 }
 const usaTexto = (value: string) => USA_TEXTO[value as Usa] ?? value
-/** C1b: what the client leaves Avoqado, said in words (the level only: the monthly amount is known only to Stripe). */
+/** C1b: what the client leaves Avoqado, said in words (the plan only: the monthly amount is known only to Stripe). */
 function ingresoTexto(ingreso: FilaDeClientes['ingreso'] | undefined): string | null {
   if (!ingreso) return null
-  const mensualidad = ingreso.mensualidad ? `Mensualidad (${NIVEL_TEXTO[ingreso.mensualidad as keyof typeof NIVEL_TEXTO]})` : ''
+  const mensualidad = ingreso.mensualidad
+    ? `Mensualidad (${ingreso.mensualidadNombre ?? NIVEL_TEXTO[ingreso.mensualidad as Nivel] ?? NIVEL_TEXTO.OTRO})`
+    : ''
   switch (ingreso.codigo) {
     case 'AMBOS':
       return `${mensualidad} y transacciones con tarjeta por Avoqado`
@@ -155,7 +166,7 @@ function cliente(row: FilaDeClientes) {
     organizacion: row.name,
     usa: usaTexto(usa.visto),
     aviso: usa.aviso ? `Escrito a mano: ${usaTexto(usa.visto)}; lo medido dice: ${usaTexto(usa.medido)}` : null,
-    plan: `${NIVEL_TEXTO[plan.nivel]}${condicion}${plan.pagoVencido ? ' · pago vencido' : ''}${plan.variaPorSucursal ? ' · varía por sucursal' : ''}${campana}`,
+    plan: `${plan.nombre ?? NIVEL_TEXTO[plan.nivel]}${condicion}${plan.pagoVencido ? ' · pago vencido' : ''}${plan.variaPorSucursal ? ' · varía por sucursal' : ''}${campana}`,
     estado: ESTADO_TEXTO[estado.codigo as Estado] ?? estado.codigo,
     ultimoCobro: fecha(estado.ultimoCobroAt, 'yyyy-MM-dd'),
     dueno: row.cuenta ? (row.cuenta.owner?.name ?? 'Sin dueño') : row.cuentaAjena ? 'De otra persona' : 'Sin cuenta en el CRM',
@@ -943,7 +954,12 @@ export function registerCrmTools(server: McpServer, scope: McpScope): void {
         .enum([...USA, 'AVISO'], { errorMap: () => ({ message: `Usa es ${[...USA, 'AVISO'].join(', ')}` }) })
         .optional()
         .describe('Qué usa: AMBOS, TERMINAL, POS, NO_IDENTIFICADO, NINGUNO, o AVISO (alguien lo escribió a mano y difiere de lo medido)'),
-      nivel: z.enum(NIVELES, { errorMap: () => ({ message: `El nivel es ${NIVELES.join(', ')}` }) }).optional(),
+      nivel: z
+        .enum(NIVELES, { errorMap: () => ({ message: `El nivel es ${NIVELES.join(', ')}` }) })
+        .optional()
+        .describe(
+          'FREE, PRO, PREMIUM, OTRO (otro plan de pago: su nombre sale en «plan») o POR_CONFIRMAR (acaba de contratar o no se pudo leer)',
+        ),
       estado: z
         .enum(ESTADOS, { errorMap: () => ({ message: `El estado es ${ESTADOS.join(', ')}` }) })
         .optional()

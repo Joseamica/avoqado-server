@@ -2,9 +2,14 @@
  * Planes libres B4 (P5 T1): `FotoDelPlan`, el plan de cada negocio con la marca `conContratosNuevos` como lo leyó la última pasada del
  * conciliador. Existe para lo que no puede preguntarle al lector negocio por negocio: listas, filtros, totales y envíos en SQL. Aquí
  * vive lo que dice cada columna, sin leer ni escribir nada; la escribe SÓLO `conciliarTiers`. Una operación de dinero nunca la lee.
+ *
+ * Una HOJA: sólo importa tipos, porque la cargan los SQL de «Clientes», que se imprimen sin `.env` ni base.
  */
-import { nivelDe, type NivelDelPlan } from './obligacionPublica'
 import type { EstadoDelPlan, ObligacionDeCobro, PlanQueManda } from './planQueManda'
+
+/** El nivel de un plan para clasificarlo: `OTRO` no llega a Pro (Gratis, Básico y los que vengan). */
+export type NivelDelPlan = 'PRO' | 'PREMIUM' | 'OTRO'
+export const nivelDe = (baseTier: PlanQueManda['baseTier']): NivelDelPlan => (baseTier === 'FREE' ? 'OTRO' : baseTier)
 
 /**
  * Cuánto vale una foto desde su `leidaEn`: tres pasadas del conciliador (cada 5 min). Un negocio con la marca y sin una foto legible de

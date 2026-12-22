@@ -371,6 +371,33 @@ describe('CRM MCP — crm_list_clients', () => {
     })
   })
 
+  it('planes nuevos: dice el nombre real del plan y de la mensualidad; sin nombre, «Otro plan», nunca undefined', async () => {
+    const [fila] = PAGE.rows
+    const con = (plan: object, ingreso: object) => ({ ...fila, plan: { ...fila.plan, ...plan }, ingreso: { ...fila.ingreso, ...ingreso } })
+    const mensualidad = { codigo: 'MENSUALIDAD', mensualidad: 'OTRO' }
+    ;(listClients as jest.Mock).mockResolvedValue({
+      ...PAGE,
+      rows: [
+        con({ nivel: 'OTRO', nombre: 'Básico', condicion: 'PAGADO' }, { ...mensualidad, mensualidadNombre: 'Básico' }),
+        con({ nivel: 'OTRO', condicion: 'POR_RENOVAR', pagoVencido: true }, mensualidad),
+        con({ nivel: 'PRO', nombre: 'Pro Plus', condicion: 'PRORROGA' }, { mensualidad: 'PRO', mensualidadNombre: 'Pro Plus' }),
+        con({ nivel: 'POR_CONFIRMAR', condicion: null }, { codigo: 'NINGUNO', mensualidad: null }),
+        con({ nivel: 'PREMIUM', condicion: 'PAGADO' }, { ...mensualidad, mensualidad: 'PREMIUM' }),
+      ],
+    })
+    const { call } = setup()
+    const answer = await call('crm_list_clients', { nivel: 'OTRO' })
+    expect(listClients).toHaveBeenCalledWith(ADMIN, expect.objectContaining({ nivel: 'OTRO' }))
+    expect(answer.clientes.map((c: { plan: string; ingreso: string }) => [c.plan, c.ingreso])).toEqual([
+      ['Básico · pagado', 'Mensualidad (Básico)'],
+      ['Otro plan · en sus 3 días para renovar · pago vencido', 'Mensualidad (Otro plan)'],
+      ['Pro Plus · prórroga', 'Mensualidad (Pro Plus) y transacciones con tarjeta por Avoqado'],
+      ['Plan por confirmar', 'Sin ingreso (ni plan pagado ni tarjeta por Avoqado en 30 días)'],
+      ['Premium · pagado', 'Mensualidad (Premium)'],
+    ])
+    expect(JSON.stringify(answer)).not.toContain('undefined')
+  })
+
   it('C1b: sin ingreso en la fila (servidor sin C1b en el arreglo de prueba) no inventa nada', async () => {
     ;(listClients as jest.Mock).mockResolvedValue({ ...PAGE, rows: [{ ...PAGE.rows[0], ingreso: undefined }] })
     const { call } = setup()

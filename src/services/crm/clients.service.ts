@@ -33,6 +33,8 @@ import {
   type IngresoDeLaFila,
   planDeLaFila,
   planDeLaPagina,
+  type PlanDeLaSucursal,
+  planesPorSucursal,
   ultimosComentarios,
   usaDeLaFila,
   type UsaDeLaFila,
@@ -179,6 +181,10 @@ function effectivePlan(state: PlanState) {
   return { tier: state.planTier ?? state.origin?.tier ?? null, origen: state.origin?.kind ?? 'NONE', estado: state.state }
 }
 
+/** Lo que leyó la lista de una sucursal cuya organización tiene contratos nuevos; sin ellos, nada. */
+const planDeLaSucursal = (leida: PlanDeLaSucursal | undefined) =>
+  leida && { nivel: leida.nivel, condicion: leida.condicion, nombre: leida.nombre }
+
 /** This month on Mexico City's calendar: from day 1 at 00:00 up to — not including — day 1 of the next one. */
 function teamMonth(now: Date): { gte: Date; lt: Date } {
   const [year, month] = formatInVenueTimezone(now, DEFAULT_TIMEZONE, 'yyyy-MM').split('-').map(Number)
@@ -278,16 +284,34 @@ export async function getClientLive(access: CrmAccess, organizationId: string, n
   return liveOf(access, organizationId, now)
 }
 
+/** Planes libres B4: la celda que pinta la lista para UNA organización con contratos nuevos, y lo que leyó de cada sucursal. */
+async function planNuevoDe(organizationId: string, nivel: Nivel, now: Date) {
+  const leidas = await planesPorSucursal([organizationId], now)
+  const plan = (await planDeLaPagina([organizationId], now, leidas)).get(organizationId)
+  return { plan: planDeLaFila(organizationId, nivel, plan), porSucursal: new Map(leidas.map(leida => [leida.venueId, leida])) }
+}
+
 /** What is live in Avoqado for one Organization, read when the ficha opens (see `getLive`). */
 async function liveOf(access: CrmAccess, organizationId: string, now: Date) {
-  const [venues, sucursales, owner, onboarding, terminales, ventasMes, altaFacts, org, [ingreso]] = await Promise.all([
+  // «Ingreso», «Usa» and «Estado» with the same lateral and columns as the row of «Clientes» (C1b, C2 Tarea 5).
+  // Van primero porque dicen si hay contratos nuevos, y de eso depende qué sucursales se enseñan.
+  const [[ingreso], [hechos], sucursales] = await Promise.all([
+    prisma.$queryRaw<IngresoDeLaFila[]>(ingresoDeOrganizacionSql(organizationId, now, access.ventas)),
+    prisma.$queryRaw<Array<UsaDeLaFila & { estado: string; ultimoCobroAt: Date | null; nivel: Nivel; conPlanNuevo: boolean }>>(
+      hechosDeUnaOrganizacion(organizationId, now),
+    ),
+    prisma.venue.count({ where: { organizationId } }),
+  ])
+  const nuevo = hechos?.conPlanNuevo ? await planNuevoDe(organizationId, hechos.nivel, now) : null
+  // Si no caben todas, las que leyó la lista: la que decide el plan nunca se queda fuera.
+  const lasDeLaLista = nuevo && sucursales > VENUES_CAP ? { id: { in: [...nuevo.porSucursal.keys()] } } : {}
+  const [venues, owner, onboarding, terminales, ventasMes, altaFacts, org] = await Promise.all([
     prisma.venue.findMany({
-      where: { organizationId },
+      where: { organizationId, ...lasDeLaLista },
       select: { id: true, name: true, status: true, kycStatus: true, demoExpiresAt: true, _count: { select: { terminals: true } } },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: VENUES_CAP,
     }),
-    prisma.venue.count({ where: { organizationId } }),
     prisma.staffOrganization.findFirst({
       where: { organizationId, role: OrgRole.OWNER, isActive: true },
       select: { staff: { select: { firstName: true, lastName: true, lastLoginAt: true } } },
@@ -298,13 +322,10 @@ async function liveOf(access: CrmAccess, organizationId: string, now: Date) {
     access.ventas ? monthSales(organizationId, now) : null,
     altaFactsOf([organizationId]),
     prisma.organization.findUnique({ where: { id: organizationId }, select: { seatCapExempt: true } }),
-    // C1b: «Ingreso» with the same lateral and columns as the row of «Clientes».
-    prisma.$queryRaw<IngresoDeLaFila[]>(ingresoDeOrganizacionSql(organizationId, now, access.ventas)),
   ])
-  // C2 Tarea 5: «Usa» and «Estado» as the list paints them, the money of 30 days and the RFC — a fixed number of queries.
-  const [plans, [hechos], visibles, aparatos, cobrado30, fiscal] = await Promise.all([
+  // C2 Tarea 5: the money of 30 days and the RFC — a fixed number of queries.
+  const [plans, visibles, aparatos, cobrado30, fiscal] = await Promise.all([
     enParaleloAcotado(venues, PLANS_AT_ONCE, venue => getPlanState(venue.id, { degradar: true })),
-    prisma.$queryRaw<Array<UsaDeLaFila & { estado: string; ultimoCobroAt: Date | null }>>(hechosDeUnaOrganizacion(organizationId, now)),
     // Who wrote the ✋ and why, only from an account in the caller's «Ver» (as the list).
     prisma.crmAccount.findMany({
       where: { AND: [{ organizationId }, scopeWhere(access, 'ver')] },
@@ -325,6 +346,8 @@ async function liveOf(access: CrmAccess, organizationId: string, now: Date) {
     organizationId,
     // «Cliente de antes» is the organization's mark (what `plan/grandfathered` writes), not a plan condition of one store.
     deAntes: org?.seatCapExempt === true,
+    /** Opcional, sólo con contratos nuevos: la MISMA celda que pinta la lista. */
+    plan: nuevo?.plan,
     venues: venues.map((venue, i) => ({
       id: venue.id,
       name: venue.name,
@@ -334,7 +357,7 @@ async function liveOf(access: CrmAccess, organizationId: string, now: Date) {
       // Spec §5.10 (ruling 40): the seller never sees KYC, not even its status. Sólo «Configurar el CRM» (L7).
       ...(access.configurar ? { kycStatus: venue.kycStatus } : {}),
       terminales: venue._count.terminals,
-      plan: effectivePlan(plans[i]),
+      plan: { ...effectivePlan(plans[i]), ...planDeLaSucursal(nuevo?.porSucursal.get(venue.id)) },
     })),
     sucursales,
     terminales,
