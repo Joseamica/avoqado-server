@@ -55,7 +55,12 @@ export function validarCambioDeDescuento(guardado: Guardado | null, cambio: Reco
   if (targetCategoryIds !== undefined && !(Array.isArray(targetCategoryIds) && targetCategoryIds.every(c => typeof c === 'string')))
     return FORMA_INVALIDA
 
-  if (guardado?.type === 'COMP' && type !== undefined && type !== 'COMP' && (value === undefined || value === null)) return FALTA_EL_VALOR
+  if (guardado?.type === 'COMP') {
+    const dejaDeSerloSinNumero = type !== undefined && type !== 'COMP' && (value === undefined || value === null)
+    // Sólo un número: quien lo manda abrió el descuento antes de que fuera cortesía (Codex r2 #1).
+    const soloUnNumero = type === undefined && value !== undefined && Number(value) !== 100
+    if (dejaDeSerloSinNumero || soloUnNumero) return FALTA_EL_VALOR
+  }
 
   const scopeFinal = scope ?? guardado?.scope ?? 'ORDER'
   const categoriasFinal = targetCategoryIds ?? guardado?.targetCategoryIds ?? []

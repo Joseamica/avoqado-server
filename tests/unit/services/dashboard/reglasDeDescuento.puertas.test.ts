@@ -330,8 +330,18 @@ describe('hz:ca356e9f:D1 · «Cortesía» siempre guarda 100, también al editar
     expect(await guardado(puerta, fijo, { type: 'COMP' })).toEqual({ type: 'COMP', value: 100 })
   })
 
-  it.each(puertas)('%s: mandar sólo un número a una cortesía la deja en 100', async (_n, puerta) => {
-    expect(await guardado(puerta, cortesia, { value: 30 })).toEqual({ value: 100 })
+  // Codex r2 #1: el panel esconde el número de una cortesía; quien manda sólo un número abrió el descuento antes de que lo fuera.
+  it('🔴 mandar sólo un número a una cortesía → 400, no un «guardado» que regala todo; con 100 pasa', async () => {
+    prismaMock.discount.findFirst.mockResolvedValue(cortesia)
+    await expect(updateDiscount('v1', 'd1', { value: 30 } as any)).rejects.toThrow(FALTA_EL_VALOR)
+    const res = respuesta()
+    await movilDescuentos.updateDiscount(pedido({ value: 30 }, editar), res)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ message: FALTA_EL_VALOR }))
+    expect(prismaMock.discount.update).not.toHaveBeenCalled()
+    for (const [, puerta] of puertas) {
+      prismaMock.discount.update.mockClear()
+      expect(await guardado(puerta, cortesia, { value: 100 })).toEqual({ value: 100 })
+    }
   })
 
   it.each(puertas)('%s: de «Cortesía» a fijo guarda el número nuevo', async (_n, puerta) => {
