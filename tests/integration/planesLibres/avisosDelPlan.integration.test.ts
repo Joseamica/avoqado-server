@@ -3,8 +3,8 @@
 // pasada); un aviso que ya no aplica queda DESCARTADO sin mandar; y con un Pro clásico que sigue después de una cortesía Premium local
 // no hay «vence» (Codex b1d r2 #5). Codex b1d r4 #2: un prepago que empieza dentro de la gracia de la cortesía (hueco de 2 días) no recibe
 // «vence»; con un hueco de 4 días, sí. Codex b1d r5 #2: corregir el fin fuera de la pasada (p. ej. a las 21:00) para que termine hoy deja el
-// VENCE_HOY PENDIENTE al momento y el reintento de 5 min lo manda; a una fecha lejana, nada. Sólo se simulan el envío a Resend, la
-// destinataria y la oferta vigente.
+// VENCE_HOY PENDIENTE al momento y el reintento de 5 min lo manda; a una fecha lejana, nada. Codex P5 r2 #1: a quien está comprando un plan
+// no le llega «Regresa a…». Sólo se simulan el envío a Resend, la destinataria y la oferta vigente.
 import prisma from '@/utils/prismaClient'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import emailService from '@/services/email.service'
@@ -71,6 +71,11 @@ afterAll(async () => {
     await prisma.capabilityGrant.deleteMany({ where: deEstos })
     await prisma.contratoLocal.deleteMany({ where: deEstos })
     await prisma.venueFeature.deleteMany({ where: deEstos })
+    // La compra es inmutable por trigger: se borra con los triggers apagados SÓLO aquí y SÓLO lo sembrado.
+    await prisma.$transaction(async tx => {
+      await tx.$executeRaw`SET LOCAL session_replication_role = replica`
+      await tx.hybridPurchase.deleteMany({ where: deEstos })
+    })
     await prisma.venue.deleteMany({ where: { id: { in: ids.venues } } })
   }
   if (ids.orgs.length) await prisma.organization.deleteMany({ where: { id: { in: ids.orgs } } })
@@ -80,20 +85,26 @@ afterAll(async () => {
   await prisma.$disconnect()
 })
 
-/** Un negocio con un plan local (Básico, si no se dice otro) que termina dentro de `diasParaElFin` días (a esta misma hora). */
-async function negocioConPlan(
-  diasParaElFin: number,
-  plan: { planId: string; featureCodes: string[] } = { planId: 'BASICO_2', featureCodes: ['LOYALTY_PROGRAM'] },
-) {
+/** Un negocio sin plan (Gratis). */
+async function negocio(): Promise<string> {
   const id = `neg-d4${stamp}-${++n}`
   const org = await prisma.organization.create({ data: { name: `Org ${id}`, email: `${id}@example.test`, phone: '5550000000' } })
   const venue = await prisma.venue.create({ data: { organizationId: org.id, name: `Negocio ${id}`, slug: id, timezone: ZONA } })
   ids.orgs.push(org.id)
   ids.venues.push(venue.id)
+  return venue.id
+}
+
+/** Un negocio con un plan local (Básico, si no se dice otro) que termina dentro de `diasParaElFin` días (a esta misma hora). */
+async function negocioConPlan(
+  diasParaElFin: number,
+  plan: { planId: string; featureCodes: string[] } = { planId: 'BASICO_2', featureCodes: ['LOYALTY_PROGRAM'] },
+) {
+  const venueId = await negocio()
   const endsAt = new Date(Date.now() + diasParaElFin * DIA)
   const contrato = await prisma.$transaction(tx =>
     crearContratoLocal(tx, {
-      venueId: venue.id,
+      venueId,
       tipo: 'CORTESIA',
       ofertaNumero: OFERTA,
       ...plan,
@@ -102,7 +113,7 @@ async function negocioConPlan(
       endsAt,
     }),
   )
-  return { venueId: venue.id, endsAt, contrato }
+  return { venueId, endsAt, contrato }
 }
 
 const filas = (venueId: string) => prisma.avisoDelPlan.findMany({ where: { venueId }, take: 10 })
@@ -234,6 +245,38 @@ describe('D4 · el correo del plan sale una vez (Postgres de verdad)', () => {
     expect(await filas(venueId)).toEqual([])
     expect(envio).not.toHaveBeenCalled()
   }, 30_000)
+})
+
+// Codex P5 r2 #1: la dueña en Gratis volvió a contratar y dejó a medias el pago: ese día no se le pide que regrese.
+describe('🔴 GRATIS_7D: qué compra cuenta como «está comprando», con filas de verdad', () => {
+  it.each([
+    ['su compra ACCEPTED', 'DESCARTADO'],
+    ['su compra EXPIRED (no terminó de pagar)', 'ENVIADO'],
+    ['la compra ACCEPTED de otro negocio', 'ENVIADO'],
+  ])(
+    '%s: %s',
+    async (cual, estado) => {
+      const venueId = await negocio()
+      await prisma.hybridPurchase.create({
+        data: {
+          venueId: cual.startsWith('su compra') ? venueId : await negocio(),
+          quotedById: stamp,
+          quote: {},
+          quoteHash: stamp,
+          quoteExpiresAt: new Date(Date.now() + DIA),
+          status: cual.includes('EXPIRED') ? 'EXPIRED' : 'ACCEPTED',
+        },
+      })
+      const paraFecha = diaLocal(new Date(Date.now() - 7 * DIA), ZONA)
+      await prisma.avisoDelPlan.create({ data: { venueId, tipo: 'PASO_A_GRATIS', paraFecha, planId: 'BASICO_2', estado: 'ENVIADO' } })
+
+      expect(await mandarAviso(venueId, 'GRATIS_7D', paraFecha)).toBe(estado === 'ENVIADO')
+
+      expect(envio).toHaveBeenCalledTimes(estado === 'ENVIADO' ? 1 : 0)
+      expect((await filas(venueId)).find(f => f.tipo === 'GRATIS_7D')).toMatchObject({ estado, intentos: 0 })
+    },
+    30_000,
+  )
 })
 
 // Ola 11 (Codex b1d r11 #2): con un contrato vivo cuya versión no se puede leer, ningún correo del plan se decide con esa lectura: no se

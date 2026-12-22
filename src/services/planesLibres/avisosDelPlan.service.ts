@@ -9,15 +9,18 @@
  *     después, avisa ella (ola 14, Codex b1d r14 #1). Dicen lo del diseño (§3.2), «Tu plan vence el 4-ene», sin el nombre del plan.
  *     Fecha y «Paga 12 meses» salen de UNA lectura (`loQueVence`, Codex b1d r2 #1); «¿queda otro plan?», del lector en el fin del acceso.
  *   - PASO_A_GRATIS lo registra PENDIENTE el barrido (D2), con el plan que terminó en ESE corte en la fila (`planId`), y lo manda el
- *     reintento del trabajo; GRATIS_7D sale 7 días después del PASO_A_GRATIS enviado MÁS RECIENTE del negocio, y al mandarlo se vuelve a
- *     comprobar que lo sigue siendo (Codex b1d r1 #4, r2 #2). Los dos sólo si el negocio sigue sin plan (fuente NINGUNO), y nombran el
- *     plan de la fila del corte, nunca el de los contratos.
+ *     reintento del trabajo; GRATIS_7D sale 7 días después del PASO_A_GRATIS MÁS RECIENTE del negocio, enviado o descartado, y al mandarlo
+ *     se vuelve a comprobar que lo sigue siendo (Codex b1d r1 #4, r2 #2). Los dos sólo si el negocio sigue sin plan (fuente NINGUNO) y no
+ *     está comprando uno (`COMPRA_SIN_TERMINAR`), y nombran el plan de la fila del corte, nunca el de los contratos.
  *   - COBRO_FALLIDO (E5): la tarjeta guardada no se pudo cobrar al terminar el plan. Lo registra el cobro al vencer en su
  *     transacción, para el día en que terminó la cobertura, y sale mientras ese apunte sea el último del negocio, el fin no se haya
- *     movido y siga en sus 3 días. También la renovación rechazada de una suscripción v2 (E9), conciliada con Stripe antes de mandar.
+ *     movido y siga en sus 3 días. También la renovación rechazada de una suscripción v2 (E9), que concilia además la compra de su contrato.
  *   - IMPORTE_CAMBIO (E6): el cobro sin la dueña no se hizo porque la factura pasaba del tope o ya no era la cotizada. Lo registra el
  *     cobro en la transacción que deja el apunte en REVISAR, con su importe en la fila (`importeCents`), para el día en que terminó la
  *     cobertura, y sale mientras el último apunte del negocio siga en REVISAR.
+ *
+ * Antes de decidir cualquiera se concilia con Stripe la compra a medias del negocio, si ya tiene factura (Codex P5 r2 #1 y #2): pudo
+ * haberse cobrado sin que aquí se sepa. Pagada, se entrega y cada aviso se decide con lo recién leído.
  *
  * Una vez, aunque el proceso muera o se pierda la respuesta: la fila `AvisoDelPlan` (única por negocio, tipo y `paraFecha`) se registra,
  * se reclama con un CAS, se vuelve a comprobar que aplica y se manda con la llave `aviso-<id>`, siempre la misma para esa fila (Resend
@@ -35,6 +38,7 @@ import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { conNegocio } from '@/services/demo/candadoDemo'
 import { fechaCorta, registroEstrenado } from '@/services/depositos/depositos.service'
 import emailService from '@/services/email.service'
+import { COMPRA_SIN_TERMINAR } from '@/services/launchCampaigns/launchCampaignEnums'
 import { billingPageUrl } from '@/utils/dashboardLinks'
 import { DEFAULT_TIMEZONE, zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
@@ -174,29 +178,31 @@ interface Correo {
 }
 
 /**
- * Antes de decir «No pudimos cobrar» de una suscripción se concilia SU compra: si Stripe la cobró en otro intento, eso entrega el periodo
- * pagado. Si no se puede, lanza y el aviso espera al reintento de cada 5 min; en el último intento sale sin comprobarlo: callarlo dejaría
- * a la dueña perder su plan al tercer día sin saber que no se pudo cobrar.
+ * Un correo del plan no se decide sin preguntarle a Stripe por la compra que se está cobrando: si ya la cobró, conciliarla entrega el
+ * periodo pagado. Si no se puede, lanza y el aviso espera al reintento de cada 5 min; en el último intento se decide sin comprobarlo:
+ * callar «No pudimos cobrar» dejaría a la dueña perder su plan al tercer día sin saberlo.
  */
-async function conciliarLaRenovacion(venueId: string, contratoId: string, ultimoIntento: boolean): Promise<void> {
-  const contrato = await prisma.hybridContract.findFirst({
-    where: { id: contratoId, venueId, endedAt: null, planId: { not: null }, purchase: { status: 'COMPLETED' } },
-    select: { purchaseId: true },
-  })
-  if (!contrato) return
+async function conciliarLaCompra(venueId: string, purchaseId: string, ultimoIntento: boolean): Promise<void> {
   try {
     // Import dinámico: el conciliador importa la entrega, y la entrega a este archivo.
     const { reconcileHybridPurchase } = await import('@/services/launchCampaigns/hybridLifecycle.service')
-    await reconcileHybridPurchase(venueId, contrato.purchaseId)
+    await reconcileHybridPurchase(venueId, purchaseId)
   } catch (error) {
     if (!ultimoIntento) throw error
-    logger.warn('Avisos del plan: último intento sin poder conciliar la renovación; «No pudimos cobrar» sale sin comprobarlo', {
+    logger.warn('Avisos del plan: último intento sin poder conciliar la compra; el correo se decide sin comprobarla', {
       venueId,
-      contratoId,
+      purchaseId,
       error,
     })
   }
 }
+
+/** La compra aceptada y sin terminar del negocio (a lo más una: su índice único parcial). */
+const compraSinTerminar = (venueId: string) =>
+  prisma.hybridPurchase.findFirst({
+    where: { venueId, status: { in: COMPRA_SIN_TERMINAR } },
+    select: { id: true, initialInvoiceId: true },
+  })
 
 /** El correo de ese aviso, o null si ya no aplica (pagó entre medio, el fin se movió, volvió a tener plan). */
 async function armarCorreo(
@@ -210,7 +216,14 @@ async function armarCorreo(
 ): Promise<Correo | null> {
   const liga = (accion?: string) => billingPageUrl(venue.slug, accion ? `?accion=${accion}` : '')
 
+  // 🔴 Sólo con su factura anotada: `provisionHybridPurchase` manda su «No pudimos cobrar» antes de anotarla, y conciliar una compra sin
+  // factura la aprovisiona otra vez.
+  const compra = await compraSinTerminar(venueId)
+  if (compra?.initialInvoiceId) await conciliarLaCompra(venueId, compra.id, ultimoIntento)
+
   if (tipo === 'PASO_A_GRATIS' || tipo === 'GRATIS_7D') {
+    // Está comprando un plan: no se le pide que regrese. Antes que el plan: si se entrega entre las dos lecturas, la segunda ya lo ve.
+    if (await compraSinTerminar(venueId)) return null
     if ((await planQueManda(venueId, ahora)).fuente !== 'NINGUNO') return null
     // El plan que terminó en ESE corte lo guardó el barrido en la fila PASO_A_GRATIS del día `dia` (Codex b1d r2 #2), nunca los
     // contratos: después del corte, ese mismo día, pudo terminarse otro. Un GRATIS_7D, además, sólo si ese corte sigue siendo el más
@@ -260,7 +273,11 @@ async function armarCorreo(
     let sigue = await sigueSinPagar()
     // Lo que falló es la renovación de una suscripción: el texto sale de lo que se lee DESPUÉS de conciliarla. Ya pagada, no sale.
     if (sigue?.contratoId) {
-      await conciliarLaRenovacion(venueId, sigue.contratoId, ultimoIntento)
+      const contrato = await prisma.hybridContract.findFirst({
+        where: { id: sigue.contratoId, venueId, endedAt: null, planId: { not: null }, purchase: { status: 'COMPLETED' } },
+        select: { purchaseId: true },
+      })
+      if (contrato) await conciliarLaCompra(venueId, contrato.purchaseId, ultimoIntento)
       sigue = await sigueSinPagar()
     }
     if (!sigue) return null
@@ -553,8 +570,9 @@ export async function mandarAvisosDelDia(ahora: Date): Promise<{ enviados: numbe
     async v => registrarAvisoDelDia(v.id, ahora, prisma, v.timezone),
   )
 
-  // GRATIS_7D: un PASO_A_GRATIS enviado hace 7 a 9 días (unas pasadas perdidas no lo dejan fuera; la fila única evita repetirlo), si es
-  // el más reciente del negocio: tras otro corte, el de ese otro lo da (Codex b1d r1 #4). Al mandarlo se vuelve a comprobar.
+  // GRATIS_7D: un PASO_A_GRATIS de hace 7 a 9 días (unas pasadas perdidas no lo dejan fuera; la fila única evita repetirlo), si es el más
+  // reciente del negocio: tras otro corte, el de ese otro lo da (Codex b1d r1 #4). También el descartado: ese día pudo estar comprando y no
+  // terminar de pagar, y se quedaría sin los dos. Al mandarlo se vuelve a comprobar todo.
   // «Hoy» es la fecha de Ciudad de México: a la hora del job (9:20–20:20) es la misma en todas las zonas de México.
   const hoy = diaLocal(ahora, DEFAULT_TIMEZONE).getTime()
   await porLotes(
@@ -563,7 +581,7 @@ export async function mandarAvisosDelDia(ahora: Date): Promise<{ enviados: numbe
         where: {
           ...(despuesDe ? { id: { gt: despuesDe } } : {}),
           tipo: 'PASO_A_GRATIS',
-          estado: 'ENVIADO',
+          estado: { in: ['ENVIADO', 'DESCARTADO'] },
           paraFecha: { gte: new Date(hoy - 9 * DIA_MS), lte: new Date(hoy - 7 * DIA_MS) },
         },
         select: { id: true, venueId: true, paraFecha: true },
