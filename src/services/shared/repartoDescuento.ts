@@ -61,9 +61,11 @@ export type RepartoDescuento = {
    */
   sobreLoRebajado?: boolean
   /**
-   * hz:2a215c44:D6: sólo DIRIGIDO. Un FIJO de producto, categoría o extras del motor (D1: guarda lo que el reparto le pone, nunca más).
+   * hz:2a215c44:D6: DIRIGIDO. Un FIJO de producto, categoría o extras del motor (D1: guarda lo que el reparto le pone, nunca más).
    * Si un recálculo le quita lugar (una ronda le da un centavo más a un % que se sirve antes), `importesDeLasFilas` lo baja a lo que
    * reparte; nunca lo sube. Ausente = conserva su importe como siempre (el 2×1 de «Monto fijo», R10, y los fijos de antes de D6).
+   * hz:a3cf9914:D15: también la cortesía de CUENTA con tope que llega de la cola con lo que veía la caja (`base`): si anulan lo visto,
+   * baja con ello y no se pasa a lo que otra caja agregó.
    */
   guardaLoQueCabe?: boolean
 }
@@ -186,6 +188,7 @@ export function nuevoRepartoDeCuenta(o: {
   base?: string[] | null
   tope?: number | null
   sobreLoRebajado?: boolean
+  guardaLoQueCabe?: boolean
 }): RepartoDescuento {
   const base = o.base && o.base.length > 0 ? [...new Set(o.base)].sort(porId) : null
   return {
@@ -197,6 +200,7 @@ export function nuevoRepartoDeCuenta(o: {
     renglones: {},
     ...(o.tope != null ? { tope: o.tope } : {}),
     ...(o.sobreLoRebajado !== false ? { sobreLoRebajado: true } : {}),
+    ...(o.guardaLoQueCabe ? { guardaLoQueCabe: true } : {}),
   }
 }
 

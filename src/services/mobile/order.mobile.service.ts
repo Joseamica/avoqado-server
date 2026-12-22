@@ -5017,7 +5017,9 @@ export async function applyOrderDiscountInTransaction(
       value: discount.value,
       amount,
       // Su recálculo, en esta misma tx, la sincroniza (y la vuelve regla de recálculo) respetando el tope.
-      reparto: comoJson(nuevoRepartoDeCuenta({ conPromociones: true, tope, ...(vistos ? { base: vistos.map(v => v.id) } : {}) })),
+      reparto: comoJson(
+        nuevoRepartoDeCuenta({ conPromociones: true, tope, ...(vistos ? { base: vistos.map(v => v.id), guardaLoQueCabe: true } : {}) }),
+      ),
       appliedById: aplico,
       ...(aprobo ? { authorizedById: aprobo } : {}),
       ...motivo,

@@ -8,6 +8,7 @@ import {
   aCentavos,
   importesDeLasFilas,
   leerReparto,
+  nuevoRepartoDeCuenta,
   nuevoRepartoDirigido,
   repartosDeLaOrden,
   type FilaParaReparto,
@@ -183,5 +184,42 @@ describe('🔴 hz:2a215c44:D6 — un fijo que llena su producto no pierde un cen
     const otra = guardado([a, b, d], anulado.filas)
     expect(otra.descuento).toBe(290)
     expect(otra.filas.map(f => aCentavos(f.amount))).toEqual(anulado.filas.map(f => aCentavos(f.amount)))
+  })
+})
+
+/**
+ * hz:a3cf9914:D15 — la cortesía CON tope dada sin red cubre sólo lo que la caja veía (`base`). MESERO la da sobre A ($40); otra caja
+ * agrega B ($90) y luego anula A: sin la marca, los $40 seguían en la cabecera y la ronda nueva se cobraba a $50.
+ */
+describe('D15 · una fila de cuenta con base y la marca no se pasa a lo que no veía', () => {
+  const vista = rp('A', 40, 'pA', 'X')
+  const nueva = rp('B', 90, 'pB', 'X')
+  const cortesia = (marca: boolean): FilaParaReparto => ({
+    id: 'cortesia',
+    type: 'COMP',
+    value: 100,
+    amount: 40,
+    appliedToItemIds: [],
+    reparto: nuevoRepartoDeCuenta({ conPromociones: true, base: ['A'], ...(marca ? { guardaLoQueCabe: true } : {}) }),
+    createdAt: new Date('2026-12-21T10:00:00Z'),
+  })
+
+  it('🔴 anulan lo que veía la caja ⇒ la cortesía baja a $0 y la ronda nueva se cobra entera; otra pasada da lo mismo', () => {
+    expect(guardado([vista, nueva], [cortesia(true)]).descuento).toBe(40)
+    const anulado = guardado([nueva], [cortesia(true)])
+    expect(anulado.descuento).toBe(0)
+    expect(leerReparto(anulado.filas[0].reparto)).toMatchObject({ base: ['A'], guardaLoQueCabe: true, renglones: {} })
+    expect(guardado([nueva], anulado.filas).descuento).toBe(0)
+  })
+
+  it('anulan una parte ⇒ baja a lo que queda de lo visto', () => {
+    const otraVista = rp('A2', 15, 'pA', 'X')
+    const f = { ...cortesia(true), reparto: nuevoRepartoDeCuenta({ conPromociones: true, base: ['A', 'A2'], guardaLoQueCabe: true }) }
+    expect(guardado([otraVista, nueva], [f]).descuento).toBe(15)
+  })
+
+  it('control: una fila de cuenta sin la marca conserva su importe, como siempre', () => {
+    expect(nuevoRepartoDeCuenta({ conPromociones: true })).not.toHaveProperty('guardaLoQueCabe')
+    expect(guardado([nueva], [cortesia(false)]).descuento).toBe(40)
   })
 })
