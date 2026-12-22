@@ -102,6 +102,7 @@ describe('exportActivityLog', () => {
   it('la descarga dice el nombre en «Detalle»', async () => {
     const GERENTE = `c${'g'.repeat(24)}`
     const SIN_NOMBRE = `c${'x'.repeat(24)}`
+    const CAJERA = `c${'k'.repeat(24)}`
     const renglon = (id: string, authorizedByStaffVenueId: string) => ({
       id,
       action: 'PERMISSION_OVERRIDE_USED',
@@ -114,9 +115,13 @@ describe('exportActivityLog', () => {
       venueId: 'v1',
     })
     prismaMock.venue.findUnique.mockResolvedValue({ name: 'Sucursal Centro', timezone: 'America/Mexico_City' })
-    prismaMock.activityLog.count.mockResolvedValue(2)
-    prismaMock.activityLog.findMany.mockResolvedValue([renglon('a1', GERENTE), renglon('a2', SIN_NOMBRE)])
-    prismaMock.staffVenue.findMany.mockResolvedValue([{ id: GERENTE, staff: { firstName: 'Gerente', lastName: 'Prueba' } }])
+    const descuento = { ...renglon('a3', ''), action: 'DISCOUNT_APPLIED', data: { aplicadoPor: CAJERA, autorizadoPor: GERENTE } }
+    prismaMock.activityLog.count.mockResolvedValue(3)
+    prismaMock.activityLog.findMany.mockResolvedValue([renglon('a1', GERENTE), renglon('a2', SIN_NOMBRE), descuento])
+    prismaMock.staffVenue.findMany.mockResolvedValue([
+      { id: GERENTE, staff: { firstName: 'Gerente', lastName: 'Prueba' } },
+      { id: CAJERA, staff: { firstName: 'Cajera', lastName: 'Prueba' } },
+    ])
     const res = { setHeader: jest.fn(), status: jest.fn().mockReturnThis(), send: jest.fn() }
     const next = jest.fn()
 
@@ -128,7 +133,9 @@ describe('exportActivityLog', () => {
       `permission: orders:comp · authorizedByStaffVenueId: Gerente Prueba,${json(GERENTE)}`,
       // Sin nombre que poner (membresía borrada): se queda el id, como hoy.
       `permission: orders:comp · authorizedByStaffVenueId: ${SIN_NOMBRE},${json(SIN_NOMBRE)}`,
+      // Quien puso el descuento y quien lo autorizó van en el mismo renglón: los dos con su nombre.
+      `aplicadoPor: Cajera Prueba · autorizadoPor: Gerente Prueba,"{""aplicadoPor"":""${CAJERA}"",""autorizadoPor"":""${GERENTE}""}"`,
     ])
-    expect(prismaMock.staffVenue.findMany.mock.calls[0][0].where).toEqual({ id: { in: [GERENTE, SIN_NOMBRE] }, venueId: 'v1' })
+    expect(prismaMock.staffVenue.findMany.mock.calls[0][0].where).toEqual({ id: { in: [GERENTE, SIN_NOMBRE, CAJERA] }, venueId: 'v1' })
   })
 })

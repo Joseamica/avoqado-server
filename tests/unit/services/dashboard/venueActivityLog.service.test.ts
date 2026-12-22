@@ -103,31 +103,36 @@ describe('queryVenueActivityLogs · personas (quién autorizó)', () => {
   const buscados = () => mockPrisma.staffVenue.findMany.mock.calls.map(([q]) => q.where.id.in)
 
   it('la bitácora de la sucursal trae personas con el nombre de quien autorizó y data sin cambiar', async () => {
-    // Un renglón por cada nombre con que hoy se guarda la membresía de quien autorizó.
+    // Un renglón por cada nombre con que hoy se guarda la membresía de quien autorizó (y de quien puso el descuento).
     const data = [
-      { total: 800.5, autorizadoPor: id('a') },
+      { amount: 80.5, aplicadoPor: id('c'), autorizadoPor: id('a') },
       { totalCents: 99900, aprobadoPor: id('b') },
       { motivo: 'PRINT', overrideAuthorizedBy: id('d') },
       { permission: 'orders:comp', authorizedByStaffVenueId: id('e') },
       { autorizadoPorStaffVenueId: id('f'), autorizadoPor: 'Gerente F' },
       { autorizoStaffVenueId: id('h'), otraVez: false },
+      { reason: 'cliente recurrente', managerStaffVenueId: id('i') },
     ]
     const result = await leer(data, {
       [id('a')]: ['Gerente', 'A'],
       [id('b')]: ['Gerente', 'B'],
+      [id('c')]: ['Cajera', 'C'],
       [id('d')]: ['Gerente', 'D'],
       [id('e')]: ['Gerente', 'E'],
       [id('f')]: ['Gerente', 'F'],
       [id('h')]: ['Gerente', 'H'],
+      [id('i')]: ['Gerente', 'I'],
     })
 
     expect(result.personas).toEqual({
       [id('a')]: 'Gerente A',
       [id('b')]: 'Gerente B',
+      [id('c')]: 'Cajera C',
       [id('d')]: 'Gerente D',
       [id('e')]: 'Gerente E',
       [id('f')]: 'Gerente F',
       [id('h')]: 'Gerente H',
+      [id('i')]: 'Gerente I',
     })
     expect(result.logs.map(l => l.data)).toEqual(data)
   })
@@ -145,6 +150,12 @@ describe('queryVenueActivityLogs · personas (quién autorizó)', () => {
 
     expect(result.personas).toEqual({})
     expect(mockPrisma.staffVenue.findMany).not.toHaveBeenCalled()
+  })
+
+  it('un id que no es de persona (orderId, discountId) no se manda a la consulta', async () => {
+    await leer([{ orderId: id('o'), discountId: id('k'), aplicadoPor: id('c'), autorizadoPor: GERENTE }])
+
+    expect(buscados()).toEqual([[id('c'), GERENTE]])
   })
 
   it('dos renglones del mismo gerente: una consulta con un solo id', async () => {

@@ -39,23 +39,19 @@ export function redactSensitive(value: unknown): unknown {
   return value
 }
 
-/** Permisos 4e-3 (hz:1c2e2347:D7): donde la bitácora guarda la membresía (`StaffVenue.id`) de quien autorizó, con su PIN o su sesión. */
-export const LLAVES_CON_MEMBRESIA = [
-  'autorizadoPor',
-  'aprobadoPor',
-  'overrideAuthorizedBy',
-  'authorizedByStaffVenueId',
-  'autorizadoPorStaffVenueId',
-  'autorizoStaffVenueId',
-] as const
+/**
+ * Permisos 4e-3 (hz:1c2e2347:D7): las llaves donde la bitácora guarda a una persona. Que case de más no estorba: sólo sale un nombre si
+ * ese id ES una membresía de sus sucursales (`personasDeLaBitacora`). El filtro sólo evita mandar cada folio a la consulta.
+ */
+const LLAVE_DE_PERSONA_RE = /(staffVenueId|por|overrideAuthorizedBy)$/i
 
 /** Sólo un cuid: el corte de turno de la TPV guarda el NOMBRE en `autorizadoPor`, y ése ya se lee solo. */
 const ID_RE = /^c[a-z0-9]{24}$/
 
 const esMembresia = (llave: string, valor: unknown): valor is string =>
-  (LLAVES_CON_MEMBRESIA as readonly string[]).includes(llave) && typeof valor === 'string' && ID_RE.test(valor)
+  LLAVE_DE_PERSONA_RE.test(llave) && typeof valor === 'string' && ID_RE.test(valor)
 
-/** Las membresías de quienes autorizaron esos renglones, sin repetir: a quién hay que buscarle el nombre. */
+/** Las personas que traen esos renglones, sin repetir: a quién hay que buscarle el nombre. */
 export function membresiasEnLosDatos(filas: { data: unknown }[]): string[] {
   const ids = filas.flatMap(({ data }) =>
     Object.entries(data ?? {}).flatMap(([llave, valor]) => (esMembresia(llave, valor) ? [valor] : [])),
@@ -71,7 +67,7 @@ export function membresiasEnLosDatos(filas: { data: unknown }[]): string[] {
  * the reader knows there is more without drowning in it. The untouched JSON still travels in
  * its own column for whoever needs it.
  *
- * Permisos 4e-3 (hz:1c2e2347:D7): con `personas`, quien autorizó sale con su nombre en vez del id de su membresía.
+ * Permisos 4e-3 (hz:1c2e2347:D7): con `personas`, cada persona sale con su nombre en vez del id de su membresía.
  */
 export function summarizeLogData(data: unknown, maxChars = 300, personas: Record<string, string> = {}): string {
   const safe = redactSensitive(data)

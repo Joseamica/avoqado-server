@@ -169,7 +169,7 @@ export interface ActivityLogEntry {
 
 export interface PaginatedActivityLogs {
   logs: ActivityLogEntry[]
-  /** Permisos 4e-3 (hz:1c2e2347:D7): membresía de quien autorizó con su PIN → «Nombre Apellido». `data` conserva el id. */
+  /** Permisos 4e-3 (hz:1c2e2347:D7): membresía de cada persona que viene en `data` → «Nombre Apellido». `data` conserva el id. */
   personas: Record<string, string>
   pagination: {
     page: number

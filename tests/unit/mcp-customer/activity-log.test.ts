@@ -1,6 +1,5 @@
 import { registerActivityLogTools } from '../../../src/mcp/tools/activity-log'
 import type { McpScope } from '../../../src/mcp/scope'
-import { LLAVES_CON_MEMBRESIA } from '../../../src/services/dashboard/activityLog.format'
 import { z } from 'zod'
 
 const mockFindMany = jest.fn()
@@ -133,8 +132,9 @@ describe('get_activity_log', () => {
     expect(mockMembresias.mock.calls.map(([q]) => q.where)).toEqual([{ id: { in: [GERENTE] }, venueId: { in: ['v1'] } }])
     expect(out.personas).toEqual({ [GERENTE]: 'Gerente Prueba' })
     expect(out.logs[0].data).toEqual({ authorizedByStaffVenueId: GERENTE })
-    // La descripción nombra cada llave que `personas` traduce.
-    for (const llave of ['personas', ...LLAVES_CON_MEMBRESIA]) expect(descriptions.get('get_activity_log')).toContain(llave)
+    // La descripción dice la regla: `personas` y las terminaciones, como palabras sueltas (no dentro de `autorizadoPor`).
+    for (const palabra of ['personas', 'Por', 'StaffVenueId', 'overrideAuthorizedBy'])
+      expect(descriptions.get('get_activity_log')).toMatch(new RegExp(`\\b${palabra}\\b`))
   })
 
   it('applies action filter when provided', async () => {
