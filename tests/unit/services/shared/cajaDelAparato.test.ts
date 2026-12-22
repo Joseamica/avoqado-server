@@ -47,8 +47,14 @@ describe('cajaEfectiva', () => {
 })
 
 describe('VERSION_MINIMA_VARIAS_CAJAS', () => {
-  it('por defecto ningún tipo tiene mínima (las apps aún no salen)', () => {
-    for (const v of Object.values(VERSION_MINIMA_VARIAS_CAJAS)) expect(v).toBeNull()
+  it('sólo el POS de ANDROID y WINDOWS está prendido, desde la 2.25.84 (código 154 de Play)', () => {
+    const { POS_ANDROID, ...lasDemas } = VERSION_MINIMA_VARIAS_CAJAS
+    expect(POS_ANDROID).toBe(154)
+    for (const v of Object.values(lasDemas)) expect(v).toBeNull()
+  })
+  it('la 2.25.82 (153), el número del archivo (73) y una versión desconocida siguen como antes; la 2.25.84 usa la caja de su ficha', () => {
+    for (const vieja of [153, 73, 55, null]) expect(cajaEfectiva(t('POS_ANDROID', null, true), vieja)).toEqual({ tipo: 'PRINCIPAL' })
+    expect(cajaEfectiva(t('POS_ANDROID', null, true), 154)).toEqual({ tipo: 'NINGUNA' })
   })
 })
 

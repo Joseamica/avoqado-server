@@ -952,6 +952,9 @@ export function desenlaceCanonico(row: FilaDeDesenlace): TerminalPaymentDesenlac
   }
 }
 
+/** Lo único que deja a la terminal ejecutar el cobro de una solicitud: que siga en vuelo de verdad. Lo contestan S1 y la consulta por solicitud. */
+const AUTORIZA_EJECUCION: TerminalPaymentRequestStatus[] = [TerminalPaymentRequestStatus.PENDING, TerminalPaymentRequestStatus.SENT]
+
 /**
  * `cancelDisposition` tal como lo ve el cliente. Android 2.18.x e iOS 1.10.x evalúan `ACTIVE` ANTES que `status`, así
  * que una fila cerrada por otra vía con un `ACTIVE` viejo encima les dice «el cobro sigue activo» PARA SIEMPRE y su
@@ -6973,7 +6976,6 @@ class TerminalPaymentService {
     // confirmación entre la lectura y la escritura no puede colarse como «autorizado»), y sólo lo da una solicitud en
     // vuelo de verdad (PENDING/SENT): CANCEL_REQUESTED y UNKNOWN retienen la ranura y conservan la evidencia, pero no
     // autorizan otra ejecución.
-    const AUTORIZA_EJECUCION: TerminalPaymentRequestStatus[] = [TerminalPaymentRequestStatus.PENDING, TerminalPaymentRequestStatus.SENT]
     const veredicto = async (outcome: 'LINKED' | 'ALREADY_LINKED' | 'LATE_EVIDENCE'): Promise<AttemptLinkAck> => {
       // hz:a001a134:D14: abrir un intento PRUEBA que el cobro llegó, aunque su acuse se haya perdido: una PENDING pasa a SENT como si
       // hubiera acusado. Va ANTES de leer el permiso: o el acuse vencido ya ganó (UNKNOWN: no se autoriza), o ya no puede cerrarla.
@@ -7170,7 +7172,7 @@ class TerminalPaymentService {
     requestId: string
     venueId: string
     terminalSerial: string
-  }): Promise<{ request: TerminalPaymentStatus & { closedVia: string | null }; resuelta: boolean } | null> {
+  }): Promise<{ request: TerminalPaymentStatus & { closedVia: string | null }; resuelta: boolean; ejecutable: boolean } | null> {
     const terminalKey = typeof input.terminalSerial === 'string' ? normalizeTerminalId(input.terminalSerial) : ''
     const requestId = typeof input.requestId === 'string' ? input.requestId.trim() : ''
     if (!requestId || !terminalKey || !input.venueId) return null
@@ -7204,6 +7206,9 @@ class TerminalPaymentService {
     return {
       request: { ...proyectarEstado(row), closedVia: row.closedVia ?? null },
       resuelta: sinDesenlace === 0 && evidencia?.hay !== true,
+      // hz:29b088b2:D1: con el estado GUARDADO, no con el proyectado: en los 10 s de «sin respuesta» la fila se enseña SENT aunque ya
+      // se va a soltar. La PAX no anuncia su intento (S1) y lo pregunta aquí antes de abrir el lector.
+      ejecutable: AUTORIZA_EJECUCION.includes(row.status),
     }
   }
 
