@@ -1085,7 +1085,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "6a8337fce5b3779f683eed1cba50cb17f9e008aa57992cd56ac1b7481231d3e5",
+      "sha256": "4190f13dab238c3b2f25d23e9c213a6327c3916e4eb83f506ab59b4fd1c6b627",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"

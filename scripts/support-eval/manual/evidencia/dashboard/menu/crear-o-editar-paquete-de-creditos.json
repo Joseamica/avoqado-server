@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "0cbf99e1b3e5a2e014c81617bc98968113d9a9b1",
+  "sourceRef": "7f15597d104aee414f4ce096cdf9b4f9b5040d8d",
   "version": "develop (sin publicar; hz:b32ef103:D3 y hz:b32ef103:D1 y hz:c222f6db:D2)",
   "pasos": [
     {
@@ -768,7 +768,7 @@
     {
       "ruta": "«Cambiar vencimiento»: «Vence el», «Razón del cambio» y «Guardar»",
       "archivo": "src/pages/CreditPacks/CambiarVencimiento.tsx",
-      "linea": 78
+      "linea": 79
     },
     {
       "ruta": "«Cambiar vencimiento»: de hoy a 5 años",
