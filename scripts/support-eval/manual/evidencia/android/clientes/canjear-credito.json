@@ -218,9 +218,7 @@
       "docs/audit/2026-12-21-canje-de-creditos-una-vez/full-testing/capturas/t17-ilimitado.jpg",
       "docs/audit/2026-12-21-canje-de-creditos-una-vez/full-testing/capturas/t18-pin.jpg"
     ],
-    "filasCreadas": [
-      "CreditTransaction REDEEM (uno por toque) sobre los saldos de prueba FTD3, en la base aislada"
-    ],
+    "filasCreadas": ["CreditTransaction REDEEM (uno por toque) sobre los saldos de prueba FTD3, en la base aislada"],
     "nota": "19 casos: canje normal en ficha y carrito, respuesta perdida, «¿Es otro?» con «No, ya quedó» y «Sí, canjear otro», lo que ya hizo el panel, red lenta, servidor colgado, WiFi apagado, app cerrada en la duda, último crédito, Ilimitado y PIN. No se vio «Tu puesto no tiene permiso para ver las membresías.» (lo cubren las pruebas de la app)."
   },
   "codex": {
