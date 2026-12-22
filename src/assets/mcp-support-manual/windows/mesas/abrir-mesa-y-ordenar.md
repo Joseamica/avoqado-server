@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: TABLE_SERVICE
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 681013d98ffb699e53cb476ff384fbdfad8114b6
+sourceRef: d717a728330e5bd9bcb1008fe834d39a099b366d
 keywords:
   - la ronda se quedó por sincronizar
   - la ronda quedó en otra cuenta
@@ -21,6 +21,9 @@ keywords:
   - la pistola no agrega a la mesa
   - escanear en la mesa
   - lector de códigos en mesas
+  - cambié un precio y la mesa sigue abierta
+  - revisa el precio
+  - bajó de precio
   - ronda
 ---
 
@@ -40,6 +43,7 @@ keywords:
 ## Problemas frecuentes
 
 - *Pagar* no responde mientras haya productos sin enviar: toca primero *Enviar*.
+- Cambiaron un precio en el panel con la mesa abierta: lo que ya enviaste no cambia. Lo que estaba sin enviar, o guardado sin internet, se cobra al más bajo de los dos precios: el que mostraba la computadora o el nuevo. Si sale «Revisa el precio» («… bajó de precio: ahora cuesta $…»), la cuenta ya quedó con ese precio. En versiones anteriores del POS se cobra el precio nuevo: actualízalo.
 - Si al salir aparece «Productos sin enviar» (antes «Artículos sin enviar»), *Descartar y salir* borra lo que no enviaste; para conservarlo, cierra el aviso y toca *Enviar*.
 - La pistola de códigos no agrega a la mesa: toca *Acciones* › *Escanear* y vuelve a disparar. Si así sí entra, el POS es de una versión anterior: actualízalo. Tampoco agrega si el cobro u otra ventana está encima: ciérrala y vuelve a disparar (con un aviso encima, como «marcaba 0», sí agrega). Con el cursor en *Buscar* sí agrega y lo escrito se queda (hasta la 2.25.81 lo escribía en la búsqueda: actualiza el POS). Un código de 4 o 5 letras sí se queda escrito en *Buscar*: toca el producto en los resultados.
 - Si al disparar aparece «Producto no encontrado», ese código no está guardado en ningún producto.
