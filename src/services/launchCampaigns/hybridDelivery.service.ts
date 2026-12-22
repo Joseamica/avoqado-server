@@ -4,6 +4,7 @@ import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
 import { fromStripeAmount } from '@/services/payments/providers/money'
+import { subscriptionPeriod } from '@/utils/stripeSubscriptionPeriod'
 import { anotarObservada, hybridHash, recordedStripeWrite } from './hybridProvider'
 import { hybridFundingReader } from './hybridFundingGraph'
 import { readHybridCreditSource } from './hybridSources'
@@ -336,6 +337,25 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
         ),
       ])
     if (yaNoCobra) await anotarObservada(tx, purchaseId, 'CANCEL_AT_CUT', { subscriptionId: sub.id }, sub.id)
+    // B4 P6: la baja que alguien programa (o quita) en el panel de Stripe. Dentro del periodo que corre ya no hay otro cobro, y lo pagado se
+    // respeta: su fin. Sin baja, o con una fecha más adelante, todavía le va a cobrar. «Quitar tarjeta» deja ahí la misma fecha: no se
+    // reescribe. No sube `revision`: abajo se compara con la que se leyó.
+    const finDelPeriodo = esV2 && sub.status !== 'canceled' ? subscriptionPeriod(sub).end : null
+    if (finDelPeriodo) {
+      const cancelAt = sub.cancel_at && sub.cancel_at * 1000 <= finDelPeriodo.getTime() ? finDelPeriodo : null
+      for (const contrato of contracts.filter(c => c.cancelAt?.getTime() !== cancelAt?.getTime())) {
+        await tx.hybridContract.update({ where: { id: contrato.id }, data: { cancelAt } })
+        await tx.activityLog.create({
+          data: {
+            venueId,
+            action: cancelAt ? 'HYBRID_RENEWAL_CANCELLED' : 'HYBRID_RENEWAL_RESUMED',
+            entity: 'HybridContract',
+            entityId: contrato.id,
+            data: { cancelAt, desde: 'STRIPE' },
+          },
+        })
+      }
+    }
     if (invalid) {
       const revoked = await tx.capabilityGrant.updateMany({
         where: { venueId, paymentPeriodId: period.id, revokedAt: null },

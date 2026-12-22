@@ -16,6 +16,7 @@ import prisma from '@/utils/prismaClient'
 const subscriptions = new Map<string, any>()
 const invoices = new Map<string, any>()
 const payments = new Map<string, any[]>()
+const schedules = new Map<string, any>()
 let mockSiguiente: string | undefined
 jest.mock('@/services/stripe.service', () => ({
   stripe: {
@@ -27,6 +28,30 @@ jest.mock('@/services/stripe.service', () => ({
       }),
       list: jest.fn(async () => ({ data: [], has_more: false })),
       create: jest.fn(async () => subscriptions.get(mockSiguiente!)),
+    },
+    // B4 P6: el programa de «Quitar tarjeta». Al configurarlo, Stripe deja su fin en `cancel_at` de la suscripción (medido con Stripe de prueba).
+    subscriptionSchedules: {
+      retrieve: jest.fn(async (id: string) => schedules.get(id)),
+      create: jest.fn(async ({ from_subscription }: { from_subscription: string }) => {
+        const { id, customer, items } = subscriptions.get(from_subscription)
+        const [item] = items.data
+        const fase = {
+          start_date: item.current_period_start,
+          end_date: item.current_period_end,
+          items: [{ price: item.price.id, quantity: item.quantity }],
+        }
+        const programa = { id: `sched_${id}`, customer, subscription: id, end_behavior: 'release', phases: [fase] }
+        schedules.set(programa.id, programa)
+        return programa
+      }),
+      update: jest.fn(async (id: string, params: any) => {
+        const programa = Object.assign(schedules.get(id), params)
+        Object.assign(subscriptions.get(programa.subscription), {
+          cancel_at: programa.end_behavior === 'cancel' ? programa.phases.at(-1).end_date : null,
+          cancel_at_period_end: false,
+        })
+        return programa
+      }),
     },
     invoices: { retrieve: jest.fn(async (id: string) => invoices.get(id)) },
     // La factura, su cobro y su pago comparten la llave: `in_X`, `ch_X` y `pi_X`.
@@ -63,7 +88,10 @@ jest.mock('@/services/billing/planOffer', () => {
 })
 import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
 import emailService from '@/services/email.service'
+import { getPlanState } from '@/services/dashboard/planState.service'
+import { fechaCorta } from '@/services/depositos/depositos.service'
 import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
+import { quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
 import * as fundingGraph from '@/services/launchCampaigns/hybridFundingGraph'
 import { handleHybridStripeEvent, reconcileHybridBatch } from '@/services/launchCampaigns/hybridLifecycle.service'
 import * as avisosDelPlan from '@/services/planesLibres/avisosDelPlan.service'
@@ -1418,6 +1446,149 @@ describe('(ola r10, A2) la factura pagada sin cubrir: una sola regla', () => {
         revertidoAt: expect.any(Date),
       })
       expect([await anotadas(c.purchaseId), await anotadas(otro.purchaseId)]).toEqual([1, 0])
+    }, 60_000)
+  })
+
+  // B4 P6 (T3 e): Avoqado también programa la baja, o la quita, en el panel de Stripe. `cancelAt` sólo lo escribía «Quitar tarjeta»: «Tu plan»
+  // seguía diciendo que se cobra ese día, le llegaba «Tu tarjeta se cobrará el…», no se cobraba nada y a los 3 días estaba en Gratis.
+  describe('(B4 P6) la baja que alguien programa (o quita) en el panel de Stripe', () => {
+    /** Alguien la cambia en Stripe, y Stripe lo avisa. */
+    const enStripe = async (sub: object, cambio: object = {}) => {
+      Object.assign(sub, cambio)
+      const aviso = { type: 'customer.subscription.updated', data: { object: sub } }
+      await expect(handleHybridStripeEvent(aviso as never)).resolves.toBe(true)
+    }
+    const contratoDe = (id: string) => prisma.hybridContract.findUniqueOrThrow({ where: { id } })
+    const bitacora = (contractId: string) =>
+      prisma.activityLog.findMany({
+        where: { entity: 'HybridContract', entityId: contractId },
+        select: { action: true, venueId: true, staffId: true, data: true },
+        orderBy: { createdAt: 'asc' },
+        take: 9,
+      })
+    const cobro = async (venueId: string) => (await estadoDelPlan(venueId, new Date())).obligacion
+    const cambios = (venueId: string, fin: Date) => ({
+      PROGRAMADA: {
+        action: 'HYBRID_RENEWAL_CANCELLED',
+        venueId,
+        staffId: null,
+        data: { cancelAt: fin.toISOString(), desde: 'STRIPE' },
+      },
+      REANUDADA: { action: 'HYBRID_RENEWAL_RESUMED', venueId, staffId: null, data: { cancelAt: null, desde: 'STRIPE' } },
+    })
+
+    it('se programa: ya no hay cobro y «Tu plan» lo dice; repetido, ni una escritura; se reanuda: vuelve su cobro con su fecha', async () => {
+      const venueId = await negocio()
+      const { c, contrato } = await basicoEntregado(venueId)
+      const fin = new Date(c.fin * 1000)
+      const { PROGRAMADA, REANUDADA } = cambios(venueId, fin)
+      const SE_COBRA = { tipo: 'SUSCRIPCION', estado: 'AL_DIA', seCobraEl: fin }
+      expect(await cobro(venueId)).toMatchObject(SE_COBRA)
+
+      // Sigue viva y ya trae motivo (medido con Stripe de prueba): no es una cancelada, y al reanudarla su cobro tiene que volver.
+      const motivo = { cancellation_details: { reason: 'cancellation_requested' } }
+      await enStripe(c.sub, { cancel_at: c.fin, cancel_at_period_end: true, ...motivo })
+      const baja = await contratoDe(contrato.id)
+      expect(baja).toMatchObject({ cancelAt: fin, endedAt: null, revision: contrato.revision })
+      expect(await cobro(venueId)).toBeNull()
+      expect(await bitacora(contrato.id)).toEqual([PROGRAMADA])
+      // «Tu plan», con planes libres prendido.
+      mockListos = true
+      mockVigente = { number: c.numero, definition: definicionV2DePrueba(), respaldo: false }
+      try {
+        const { mensajeDelCobro, botones } = await getPlanState(venueId, { degradar: true, conBotones: true })
+        expect(mensajeDelCobro).toContain(`Pagado hasta el ${fechaCorta(fin, 'America/Mexico_City')} · sin cobro automático`)
+        expect(botones).toContain('GUARDAR_TARJETA')
+        expect(botones).not.toContain('QUITAR_TARJETA')
+      } finally {
+        mockListos = false
+        mockVigente = null
+      }
+
+      await enStripe(c.sub)
+      expect(await contratoDe(contrato.id)).toEqual(baja)
+      expect(await bitacora(contrato.id)).toEqual([PROGRAMADA])
+
+      await enStripe(c.sub, { cancel_at: null, cancel_at_period_end: false })
+      expect(await contratoDe(contrato.id)).toMatchObject({ cancelAt: null, revision: contrato.revision })
+      expect(await cobro(venueId)).toMatchObject(SE_COBRA)
+      expect(await bitacora(contrato.id)).toEqual([PROGRAMADA, REANUDADA])
+    }, 60_000)
+
+    it('con una fecha más allá del periodo todavía le falta un cobro; a media, ya no, y lo pagado se respeta', async () => {
+      const venueId = await negocio()
+      const { c, contrato } = await basicoEntregado(venueId)
+      const fin = new Date(c.fin * 1000)
+      const { PROGRAMADA, REANUDADA } = cambios(venueId, fin)
+
+      await enStripe(c.sub, { cancel_at: c.fin + 1 })
+      expect((await contratoDe(contrato.id)).cancelAt).toBeNull()
+      expect(await bitacora(contrato.id)).toEqual([])
+
+      await enStripe(c.sub, { cancel_at: c.fin - 10 * 86400 })
+      expect((await contratoDe(contrato.id)).cancelAt).toEqual(fin)
+      expect(await bitacora(contrato.id)).toEqual([PROGRAMADA])
+
+      await enStripe(c.sub, { cancel_at: c.fin + 30 * 86400 })
+      expect((await contratoDe(contrato.id)).cancelAt).toBeNull()
+      expect(await bitacora(contrato.id)).toEqual([PROGRAMADA, REANUDADA])
+    }, 60_000)
+
+    it('después de «Quitar tarjeta», Stripe trae la misma fecha: ni una escritura', async () => {
+      const venueId = await negocio()
+      const { c, contrato } = await basicoEntregado(venueId)
+      await expect(quitarTarjeta(venueId, quien)).resolves.toMatchObject({ quitada: true })
+      expect(c.sub).toMatchObject({ cancel_at: c.fin, cancel_at_period_end: false })
+      const quitada = await contratoDe(contrato.id)
+      expect(quitada).toMatchObject({ cancelAt: new Date(c.fin * 1000), revision: contrato.revision + 1 })
+      const suya = await bitacora(contrato.id)
+      expect(suya).toMatchObject([{ action: 'HYBRID_RENEWAL_CANCELLED', staffId: quien }])
+
+      await enStripe(c.sub)
+      expect(await contratoDe(contrato.id)).toEqual(quitada)
+      expect(await bitacora(contrato.id)).toEqual(suya)
+    }, 60_000)
+
+    it('devuelta y con la baja programada: también se guarda, y ya no hay cobro', async () => {
+      const venueId = await negocio()
+      const { c, contrato } = await basicoDevuelto(venueId)
+      const fin = new Date(c.fin * 1000)
+      expect(await cobro(venueId)).toMatchObject({ estado: 'AL_DIA', seCobraEl: fin })
+      await enStripe(c.sub, { cancel_at: c.fin, cancel_at_period_end: true })
+      expect((await contratoDe(contrato.id)).cancelAt).toEqual(fin)
+      expect(await cobro(venueId)).toBeNull()
+      expect(await bitacora(contrato.id)).toEqual([cambios(venueId, fin).PROGRAMADA])
+    }, 60_000)
+
+    // Sin una suscripción viva, o sin saber cuándo termina su periodo, lo que ya decía el contrato se queda.
+    it.each<[string, (sub: any) => object]>([
+      ['Stripe ya la canceló', () => ({ status: 'canceled', cancel_at: null })],
+      [
+        'sin un fin de periodo legible',
+        sub => ({ cancel_at: null, items: { data: [{ ...sub.items.data[0], current_period_end: undefined }] } }),
+      ],
+    ])(
+      'no se toca: %s',
+      async (_caso, cambio) => {
+        const venueId = await negocio()
+        const { c, contrato } = await basicoEntregado(venueId)
+        await enStripe(c.sub, { cancel_at: c.fin, cancel_at_period_end: true })
+        const baja = await contratoDe(contrato.id)
+        expect(baja.cancelAt).toEqual(new Date(c.fin * 1000))
+        await enStripe(c.sub, cambio(c.sub))
+        expect(await contratoDe(contrato.id)).toEqual(baja)
+        expect(await bitacora(contrato.id)).toHaveLength(1)
+      },
+      60_000,
+    )
+
+    it('(REGRESIÓN) un contrato de campaña o de función suelta sigue como hoy: no se escribe nada', async () => {
+      const venueId = await negocio()
+      const { c, contrato } = await basicoEntregado(venueId, { clasica: true })
+      const antes = await contratoDe(contrato.id)
+      await enStripe(c.sub, { cancel_at: c.fin, cancel_at_period_end: true })
+      expect(await contratoDe(contrato.id)).toEqual(antes)
+      expect(await bitacora(contrato.id)).toEqual([])
     }, 60_000)
   })
 })
