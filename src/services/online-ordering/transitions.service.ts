@@ -513,6 +513,15 @@ export async function acceptOnlineOrder(i: AcceptInput): Promise<TransitionResul
   return siYaLoAplicoReleyendo(i, await aceptarPorSuCamino(i), ESTADOS_DE_ACEPTADO)
 }
 
+/** Shake al salir (hz:a5bfc2b4:D1): «Preparar ya»: aceptar uno de salida sin esperar su hora. Uno que no es de salida no existe aquí. */
+export async function prepararYaMismo(i: AccionDePersona): Promise<TransitionResult> {
+  const deSalida = await prisma.onlineOrder.count({ where: { orderId: i.orderId, venueId: i.venueId, salidaDeReservaId: { not: null } } })
+  if (deSalida === 0) return { outcome: 'NOT_FOUND' }
+  // Dinámico: `folios.service` importa esta máquina de estados.
+  const { prepararFolioPagado } = await import('./folios.service')
+  return siYaLoAplicoReleyendo(i, await prepararFolioPagado({ ...i, yaMismo: true }), ESTADOS_DE_ACEPTADO)
+}
+
 async function aceptarPorSuCamino(i: AcceptInput): Promise<TransitionResult> {
   // Permisos 4e-1 (hz:1c2e2347:D7): «abrirPagadoEnLinea» con PIN lo rechaza el esquema de la ruta del POS (acceptConPinSchema), la única
   // puerta que trae «autorizacion»; un PIN de aceptar nunca abre ni cobra.
@@ -808,9 +817,9 @@ const ESTADOS_DE_ACEPTADO: OnlineOrderStatus[] = [
 ]
 
 /**
- * Permisos 4e-1 (hz:1c2e2347:D7): «Aceptar» y «Rechazar». No cambió nada (STALE) y el MISMO PIN ya gastó su llave: el éxito de la primera
- * vez, pero SÓLO si el pedido sigue en un estado de esa acción y sin «No lo recogió» ni devolución (se relee: con tarjeta la respuesta no
- * trae las marcas). Si no (la captura falló después, se venció, se devolvió), el 409 de hoy.
+ * Permisos 4e-1 (hz:1c2e2347:D7): «Aceptar» (también «Preparar ya») y «Rechazar». No cambió nada (STALE) y el MISMO PIN ya gastó su llave:
+ * el éxito de la primera vez, pero SÓLO si el pedido sigue en un estado de esa acción y sin «No lo recogió» ni devolución (se relee: con
+ * tarjeta la respuesta no trae las marcas). Si no (la captura falló después, se venció, se devolvió), el 409 de hoy.
  */
 async function siYaLoAplicoReleyendo(i: AccionDePersona, r: TransitionResult, estados: OnlineOrderStatus[]): Promise<TransitionResult> {
   if (r.outcome !== 'STALE' || !i.autorizacion) return r

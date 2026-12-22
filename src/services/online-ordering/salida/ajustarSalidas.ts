@@ -42,7 +42,7 @@ export async function ajustarSalidas(reloj: Reloj, readCandidates: ReadCandidate
  * Todas las páginas, por llave estable (fecha, id). Sin tope a propósito: sólo entra lo vivo, que ya acota la barra de cada negocio, y un
  * tope dejaría a los últimos sin revisar en todas las pasadas. Uno que truena se registra y la pasada sigue.
  */
-async function porPaginas<F extends { id: string; venueId: string }, P>(o: {
+export async function porPaginas<F extends { id: string; venueId: string }, P>(o: {
   readCandidates: ReadCandidates
   leer: (despues: CursorDeVencer | null) => Promise<F[]>
   llave: (fila: F) => Date

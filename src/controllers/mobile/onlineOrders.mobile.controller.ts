@@ -33,6 +33,7 @@ import {
   cancelOnlineOrderByStaff,
   markOnlineOrderDelivered,
   markOnlineOrderReady,
+  prepararYaMismo,
   rejectOnlineOrder,
   type TransitionResult,
 } from '@/services/online-ordering/transitions.service'
@@ -107,6 +108,12 @@ function reply(res: Response, r: TransitionResult, accion: 'entregado' | 'listo'
       throw new Error(`Resultado de transición desconocido: ${String((r as { outcome?: unknown }).outcome)}`)
   }
 }
+
+/** Aceptar sólo puede exigir pago en un folio (QR o liga): se cobra antes de prepararlo. */
+const replyDeAceptar = (res: Response, r: TransitionResult) =>
+  r.outcome === 'PAYMENT_REQUIRED'
+    ? res.status(409).json({ success: false, code: 'PAYMENT_REQUIRED', error: 'Este pedido se cobra antes de prepararlo' })
+    : reply(res, r)
 
 /**
  * H3 (r2): ¿quien consulta tiene `permission` EFECTIVO en ESTE negocio? Misma resolución que `checkPermission` (rol en el negocio +
@@ -314,11 +321,7 @@ const makeAccept = (desdeCaja: boolean) => async (req: Request, res: Response, n
       // Permisos 4e-1 (hz:1c2e2347:D7): el PIN de un gerente atado a ESTE pedido (sólo lo pone la ruta del POS).
       autorizacion: autorizacionDelRequest(req),
     })
-    // Aceptar sólo puede exigir pago en un folio (QR o liga): se cobra antes de prepararlo.
-    if (r.outcome === 'PAYMENT_REQUIRED') {
-      return res.status(409).json({ success: false, code: 'PAYMENT_REQUIRED', error: 'Este pedido se cobra antes de prepararlo' })
-    }
-    return reply(res, r)
+    return replyDeAceptar(res, r)
   } catch (e) {
     return next(e)
   }
@@ -342,6 +345,19 @@ export const accept = async (req: Request, res: Response, next: NextFunction) =>
 }
 /** Panel: la MISMA aceptación, pero nunca abre (cobra) un pedido pagado con tarjeta en «Nadie». */
 export const acceptPanel = makeAccept(false)
+
+/** Shake al salir (hz:a5bfc2b4:D1): la barra no espera a la salida de su clase. Contesta como «Aceptar». */
+export const prepararYa = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { venueId, orderId } = req.params
+    return replyDeAceptar(
+      res,
+      await prepararYaMismo({ venueId, orderId, staffId: staffOf(req), autorizacion: autorizacionDelRequest(req) }),
+    )
+  } catch (e) {
+    return next(e)
+  }
+}
 
 export const reject = async (req: Request, res: Response, next: NextFunction) => {
   try {

@@ -231,7 +231,7 @@ export async function prepararFolioPagado(i: {
   now?: Date
   /** R52: el reloj de la pasada que lo llama; se lee bajo el candado. */
   reloj?: Reloj
-  /** Permisos 4e-1 (hz:1c2e2347:D7): el PIN de un gerente atado a «aceptar» ESTE folio (sólo el «Aceptar» del POS; nunca las pasadas). */
+  /** Permisos 4e-1 (hz:1c2e2347:D7): el PIN de un gerente atado a ESTE folio y a «Aceptar» o a «Preparar ya»; nunca las pasadas. */
   autorizacion?: AutorizacionAtada
   /** Shake al salir (hz:a5bfc2b4:D1): «prepararlo ya», sin esperar su hora. */
   yaMismo?: true
