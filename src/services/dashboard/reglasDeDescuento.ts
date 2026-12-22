@@ -9,12 +9,15 @@
  * - Familia C (D37, 21-nov): «Válido desde» no queda después de «Válido hasta». El panel manda sólo la fecha que se cambió, así que
  *   con la otra guardada (quizá por otra persona en medio) el resultado podía quedar al revés y el cupón nunca aplicaba. Uno viejo
  *   que YA está así se conserva mientras no se le manden fechas.
+ * - Familia D (hz:ca356e9f:D1): el tipo y su número van en pareja. Una cortesía siempre guarda 100 (`valorAlEditar`), así que dejar de
+ *   serlo exige decir el número: heredar ese 100 volvía «50 %» un descuento del 100 %.
  */
-import { DiscountScope } from '@prisma/client'
+import { DiscountScope, DiscountType } from '@prisma/client'
 
 export const SIN_CATEGORIAS = 'Elige al menos una categoría para un descuento por categorías'
 export const LIMITE_INVALIDO = 'Los límites de uso van de 1 en adelante; déjalo vacío para que sea ilimitado'
-export const FORMA_INVALIDA = 'El alcance, las categorías o los límites de uso no tienen el formato correcto'
+export const FORMA_INVALIDA = 'El tipo, el alcance, las categorías o los límites de uso no tienen el formato correcto'
+export const FALTA_EL_VALOR = 'Este descuento está guardado como cortesía; vuelve a abrirlo y escribe su nuevo valor'
 export const CAMBIO_CRUZADO = 'Alguien más lo cambió mientras lo editabas; vuelve a abrirlo e inténtalo otra vez'
 export const RANGO_AL_REVES =
   '«Válido desde» tiene que ser antes de «Válido hasta». Revisa las fechas (si alguien más las cambió, vuelve a abrirlo)'
@@ -22,10 +25,12 @@ export const RANGO_AL_REVES =
 const LIMITES = ['maxTotalUses', 'maxUsesPerCustomer', 'maxUses'] as const
 const REGLA = ['scope', 'targetCategoryIds', ...LIMITES] as const
 const ALCANCES = new Set<unknown>(Object.values(DiscountScope))
+const TIPOS = new Set<unknown>(Object.values(DiscountType))
+const PAREJA = ['type', 'value'] as const
 
 const FECHAS = ['validFrom', 'validUntil'] as const
 
-type Guardado = Partial<Record<(typeof REGLA)[number] | (typeof FECHAS)[number], unknown>>
+type Guardado = Partial<Record<(typeof REGLA)[number] | (typeof FECHAS)[number] | (typeof PAREJA)[number], unknown>>
 
 /**
  * Un extremo de la vigencia en ms, leído IGUAL que lo guardan las puertas (`valor ? new Date(valor) : null`): un falso (null, '', 0)
@@ -43,11 +48,14 @@ const sinCategorias = (scope: unknown, categorias: unknown) =>
 
 /** Devuelve el mensaje (en español) si el resultado no vale, o null si vale. */
 export function validarCambioDeDescuento(guardado: Guardado | null, cambio: Record<string, unknown>): string | null {
-  const { scope, targetCategoryIds } = cambio
+  const { scope, targetCategoryIds, type, value } = cambio
   // Forma: las apps no pasan por Zod y Prisma aceptaría `{ set: … }` (Codex r2 #2, r3 #1).
   if (scope !== undefined && !ALCANCES.has(scope)) return FORMA_INVALIDA
+  if (type !== undefined && !TIPOS.has(type)) return FORMA_INVALIDA
   if (targetCategoryIds !== undefined && !(Array.isArray(targetCategoryIds) && targetCategoryIds.every(c => typeof c === 'string')))
     return FORMA_INVALIDA
+
+  if (guardado?.type === 'COMP' && type !== undefined && type !== 'COMP' && (value === undefined || value === null)) return FALTA_EL_VALOR
 
   const scopeFinal = scope ?? guardado?.scope ?? 'ORDER'
   const categoriasFinal = targetCategoryIds ?? guardado?.targetCategoryIds ?? []
@@ -82,10 +90,11 @@ export function validarCambioDeDescuento(guardado: Guardado | null, cambio: Reco
  */
 export function dondeEscribir(id: string, guardado: Guardado, cambio: Record<string, unknown>) {
   const where: Record<string, unknown> = { id }
-  // Dos grupos, cada uno protegido SÓLO si el cambio lo trae: la regla (alcance, categorías, límites) y, aparte, las fechas de la
-  // vigencia (D37, Codex r3 #1: dos guardados a la vez no dejan «desde» después de «hasta»). Separados para que guardar un límite no
-  // choque con otra persona que sólo movió una fecha, ni al revés (r4 #2).
-  for (const grupo of [REGLA, FECHAS] as const) {
+  // Tres grupos, cada uno protegido SÓLO si el cambio lo trae: la regla (alcance, categorías, límites); la pareja tipo y número (sin
+  // ella, dos guardados a la vez dejaban una cortesía en 30 o un fijo de $30 en $100); y las fechas de la vigencia (D37, Codex r3 #1:
+  // no dejan «desde» después de «hasta»). Separados para que guardar un límite no choque con otra persona que sólo movió una fecha,
+  // ni al revés (r4 #2).
+  for (const grupo of [REGLA, PAREJA, FECHAS] as const) {
     if (!grupo.some(campo => cambio[campo] !== undefined)) continue
     for (const campo of grupo) {
       if (!(campo in guardado)) continue

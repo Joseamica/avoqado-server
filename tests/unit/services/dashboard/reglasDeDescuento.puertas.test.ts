@@ -17,6 +17,7 @@ import { createDiscountBodySchema, updateDiscountBodySchema } from '../../../../
 import { createCouponBodySchema, updateCouponBodySchema } from '../../../../src/schemas/dashboard/coupon.schema'
 import {
   CAMBIO_CRUZADO,
+  FALTA_EL_VALOR,
   FORMA_INVALIDA,
   LIMITE_INVALIDO,
   RANGO_AL_REVES,
@@ -340,5 +341,38 @@ describe('hz:ca356e9f:D1 · «Cortesía» siempre guarda 100, también al editar
   // Si otra persona la vuelve fijo en ese instante, un 100 de más sería un descuento de $100.
   it.each(puertas)('%s: cambiar sólo el nombre de una cortesía no escribe el número', async (_n, puerta) => {
     expect(await guardado(puerta, cortesia, { name: 'Casa' })).toEqual({ name: 'Casa' })
+  })
+
+  it('🔴 Codex r1 #1: tipo y número se escriben sólo si siguen como se leyeron; otro guardado en medio → 409', async () => {
+    prismaMock.discount.findFirst.mockResolvedValue(fijo)
+    prismaMock.discount.update.mockRejectedValue(p2025)
+    for (const cambio of [{ value: 30 }, { type: 'COMP' }]) {
+      prismaMock.discount.update.mockClear()
+      await expect(updateDiscount('v1', 'd1', cambio as any)).rejects.toMatchObject({ statusCode: 409, message: CAMBIO_CRUZADO })
+      expect(prismaMock.discount.update.mock.calls[0][0].where).toEqual({ id: 'd1', type: 'FIXED_AMOUNT', value: 50 })
+      const res = respuesta()
+      await movilDescuentos.updateDiscount(pedido(cambio, editar), res)
+      expect(res.status).toHaveBeenCalledWith(409)
+      expect(prismaMock.discount.update.mock.calls[1][0].where).toEqual({ id: 'd1', type: 'FIXED_AMOUNT', value: 50 })
+    }
+  })
+
+  it('🔴 Codex r1 #2: dejar de ser cortesía sin decir el número → 400; nunca hereda el 100', async () => {
+    prismaMock.discount.findFirst.mockResolvedValue(cortesia)
+    await expect(updateDiscount('v1', 'd1', { type: 'PERCENTAGE' } as any)).rejects.toThrow(FALTA_EL_VALOR)
+    const res = respuesta()
+    await movilDescuentos.updateDiscount(pedido({ type: 'PERCENTAGE' }, editar), res)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ message: FALTA_EL_VALOR }))
+    expect(prismaMock.discount.update).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex r1 #3: la ruta de las apps no acepta un tipo que no sea uno de los tres', async () => {
+    prismaMock.discount.findFirst.mockResolvedValue(fijo)
+    for (const type of [{ set: 'COMP' }, 'GRATIS', null]) {
+      const res = respuesta()
+      await movilDescuentos.updateDiscount(pedido({ type, value: 50 }, editar), res)
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ message: FORMA_INVALIDA }))
+    }
+    expect(prismaMock.discount.update).not.toHaveBeenCalled()
   })
 })
