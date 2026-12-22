@@ -456,19 +456,24 @@ describe('W7 A1 · diferencial contra develop (61125d8e0)', () => {
 
   // hz:39c8d06e:D4, la regla del founder dicha como propiedad: un premio de sellos del P % y un Q % de toda la cuenta cobran lo mismo en
   // cualquier orden (salvo centavos de redondeo), con combos y con un producto ya rebajado. El importe del premio lo pone el canje: P % de
-  // lo que la cuenta debe en ese momento.
+  // lo que la cuenta debe en ese momento. No vale con un FIJO de cuenta anterior ni con un % con tope: el canje va sobre lo que se debe y
+  // el % de cuenta ignora el fijo (founder, 9-dic), así que ahí el orden sí cuenta, como contaba ya.
+  // El redondeo: el reparto le da los centavos que sobran a los renglones con más fracción. Si todos caen del lado de los productos (o del
+  // de los combos) se corren hasta un cuarto de los renglones, más el centavo del propio %. El caso 0 es el de Codex r1 #3 (4 centavos).
   it('premio del P % y Q % de toda la cuenta: en los dos órdenes se cobra lo mismo, y el segundo descuento nunca sube la cuenta', () => {
     const azar = mulberry32(22122026)
     const entero = (min: number, max: number) => min + Math.floor(azar() * (max - min + 1))
     const reloj = (k: number) => new Date(Date.UTC(2026, 11, 22, 0, 0, k))
     for (let i = 0; i < 5_000; i++) {
-      const renglones: RenglonParaReparto[] = Array.from({ length: entero(1, 4) }, (_, k) => {
-        const total = entero(100, 50_000) / 100
-        const combo = azar() < 0.3 // su total ya es neto (`aportacionCents`): nunca lleva rebaja propia
+      const parejo = i === 0
+      const cuantos = parejo ? 32 : azar() < 0.05 ? entero(5, 40) : entero(1, 4)
+      const renglones: RenglonParaReparto[] = Array.from({ length: cuantos }, (_, k) => {
+        const combo = parejo ? k >= 16 : azar() < 0.3 // su total ya es neto (`aportacionCents`): nunca lleva rebaja propia
+        const total = parejo ? (combo ? 19.9 : 29.9) : entero(100, 50_000) / 100
         return {
           id: `r${k}`,
           total,
-          discountAmount: !combo && azar() < 0.2 ? entero(0, Math.floor(total * 50)) / 100 : 0,
+          discountAmount: !parejo && !combo && azar() < 0.2 ? entero(0, Math.floor(total * 50)) / 100 : 0,
           orderPromotionId: combo ? 'op' : null,
           isCortesia: false,
           productId: `p${k}`,
@@ -489,7 +494,7 @@ describe('W7 A1 · diferencial contra develop (61125d8e0)', () => {
         }))
       const subtotal = renglones.reduce((s, r) => s + aCentavos(r.total), 0)
       const debe = (filas: FilaParaRecorte[]) => subtotal - aCentavos(importesDeLasFilas(renglones, filas).descuento)
-      const [p, q] = [entero(1, 90), entero(1, 90)]
+      const [p, q] = parejo ? [15, 50] : [entero(1, 90), entero(1, 90)]
       const premio = (sobreCents: number, k: number): FilaParaRecorte => {
         const amount = Math.round((sobreCents * p) / 100) / 100
         const reparto = nuevoRepartoDeCuenta({ conPromociones: true, naceDePorcentaje: true })
@@ -509,7 +514,8 @@ describe('W7 A1 · diferencial contra develop (61125d8e0)', () => {
       const cuentaPrimero = [...propias, deCuenta(1)]
       const a = debe([...premioPrimero, deCuenta(2)])
       const b = debe([...cuentaPrimero, premio(debe(cuentaPrimero), 2)])
-      expect({ caso: i, p, q, cerca: Math.abs(a - b) <= 3 }).toEqual({ caso: i, p, q, cerca: true })
+      expect({ caso: i, p, q, cerca: Math.abs(a - b) <= Math.ceil(cuantos / 4) + 1 }).toEqual({ caso: i, p, q, cerca: true })
+      if (parejo) expect([a, b]).toEqual([47_400, 47_396])
       expect(a).toBeLessThanOrEqual(debe(premioPrimero))
       expect(a).toBeGreaterThanOrEqual(0)
     }
