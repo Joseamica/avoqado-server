@@ -10,6 +10,7 @@ import {
   redeemBodySchema,
   adjustBodySchema,
   refundBodySchema,
+  changeExpirationBodySchema,
   purchasesQuerySchema,
   transactionsQuerySchema,
 } from '../../schemas/dashboard/creditPack.schema'
@@ -40,6 +41,14 @@ router.post(
   checkPermission('creditPacks:delete'),
   validateRequest(refundBodySchema),
   controller.refundPurchase,
+)
+
+// Corregir el vencimiento es administrar, como «Ajustar» (hz:c222f6db:D2).
+router.put(
+  '/purchases/:purchaseId/expiration',
+  checkPermission('creditPacks:update'),
+  validateRequest(changeExpirationBodySchema),
+  controller.changeExpiration,
 )
 
 // ---- Transactions (MUST be before /:packId to avoid shadowing) ----

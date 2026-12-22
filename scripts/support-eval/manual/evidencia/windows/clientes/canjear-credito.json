@@ -134,9 +134,14 @@
       "linea": 1277
     },
     {
-      "afirmacion": "Si se cerró la ventana o la app: es otro intento, y el SERVIDOR pregunta «¿Es otro?» sin descontar",
-      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
-      "linea": 155
+      "afirmacion": "Si la ventana ya se cerró: entrar otra vez a la ficha vuelve a pedir el saldo al SERVIDOR (igual en la 2.25.58 y en la 2.25.84)",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 68
+    },
+    {
+      "afirmacion": "En versiones anteriores la ventana se cierra al tocar «Canjear» y si falla no lo dice ni vuelve a pedir el saldo (etiqueta v2.25.84-154; tampoco manda llave, así que el SERVIDOR no pregunta «¿Es otro?»)",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 158
     },
     {
       "afirmacion": "Si era el último crédito, el SERVIDOR ya no manda ese servicio: no sale en «Membresías»",

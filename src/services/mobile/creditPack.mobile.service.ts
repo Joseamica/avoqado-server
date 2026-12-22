@@ -58,9 +58,11 @@ export async function grantPackInTx(
     countSpend?: boolean
     /** hz:e681e423:D2: ya se cobró (venta del carrito con llave). Pasar el máximo no rechaza: queda escrito en el movimiento. */
     topeSoloAviso?: boolean
+    /** hz:c222f6db:D1: se compró en otro sistema. Trae su fecha, su vencimiento y lo que le queda (`null` = Ilimitado, completo). */
+    traido?: { purchasedAt: Date; expiresAt: Date | null; daysFromFirstClass: number | null; remaining: number | null }
   },
 ) {
-  const { pack, venueId, staffId, amountPaid, orderItemId, deliveryKey, countSpend = true, topeSoloAviso } = args
+  const { pack, venueId, staffId, amountPaid, orderItemId, deliveryKey, countSpend = true, topeSoloAviso, traido } = args
   let { note } = args
   // hz:95925cb6:D13 (dirección 1; Codex r5 #3): el máximo por clienta se cuenta con las compras de la ficha que quedó.
   const customerId = (await fichaVigenteEnTx(tx, venueId, args.customerId)).id
@@ -84,7 +86,7 @@ export async function grantPackInTx(
 
   // D679 (Codex código r1 #3): un renglón Ilimitado sin vigencia es una lectura partida del paquete; se relee en esta transacción.
   // hz:79185340:D6: con «desde la primera clase» la compra nace sin estrenar (sin fecha, con sus días).
-  const { expiresAt, daysFromFirstClass } = await vigenciaAlEntregar(tx, pack)
+  const { expiresAt, daysFromFirstClass } = traido ?? (await vigenciaAlEntregar(tx, pack))
 
   const newPurchase = await tx.creditPackPurchase.create({
     data: {
@@ -92,6 +94,7 @@ export async function grantPackInTx(
       customerId,
       creditPackId: pack.id,
       amountPaid,
+      ...(traido ? { purchasedAt: traido.purchasedAt } : {}),
       expiresAt,
       ...(daysFromFirstClass ? { daysFromFirstClass } : {}),
       status: CreditPurchaseStatus.ACTIVE,
@@ -102,13 +105,15 @@ export async function grantPackInTx(
 
   const vivos = await renglonesVivos(tx, pack.items)
   for (const item of pack.items) {
+    // Un solo movimiento por lo que le queda: sin un ajuste aparte, el primer canje a mano no pregunta «¿Es otro?».
+    const leQuedan = traido?.remaining ?? item.quantity
     const balance = await tx.creditItemBalance.create({
       data: {
         creditPackPurchaseId: newPurchase.id,
         creditPackItemId: item.id && vivos.has(item.id) ? item.id : null,
         productId: item.productId,
         originalQuantity: item.quantity,
-        remainingQuantity: item.quantity,
+        remainingQuantity: leQuedan,
         // D679 (W7): el saldo copia la marca de lo vendido (renglón del catálogo o foto) y nunca la cambia.
         ...(item.unlimited === true ? { unlimited: true } : {}),
       },
@@ -121,7 +126,7 @@ export async function grantPackInTx(
         creditPackPurchaseId: newPurchase.id,
         creditItemBalanceId: balance.id,
         type: 'PURCHASE',
-        quantity: item.quantity,
+        quantity: leQuedan,
         reason: note,
         createdById: staffId ?? undefined,
       },

@@ -98,6 +98,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   create_category: 'write',
   create_coupon: 'write',
   create_customer: 'write',
+  import_customers: 'write',
   create_discount: 'write',
   create_document_request: 'write',
   create_inter_venue_transfer: 'write',
@@ -497,6 +498,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   assign_staff_position: 'write',
   end_staff_assignment: 'write',
   change_staff_assignment: 'write',
+  change_credit_pack_expiration: 'write',
   change_reservation_class: 'write',
   stamp_card_status: 'read',
   stamp_payroll_receipts: 'write',
@@ -703,6 +705,8 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             'resolvedOrderItemId',
             // «Canjear crédito» (`redeem_credit`, hz:b32ef103:D1): se descuenta del paquete que se VIO, no de otro de la misma clienta.
             'resolvedBalanceId',
+            // «Cambiar vencimiento» (`change_credit_pack_expiration`, hz:c222f6db:D2): se cambia la compra que se VIO.
+            'purchaseId',
             // …y con el último canje que se VIO (hz:16b4e757:D3): si hay uno más nuevo, no se descuenta y se pregunta «¿Es otro?».
             'lastSeenTransactionId',
             // Apagador del SDK propio (`set_terminal_in_house_sdk`): se prende la terminal con la serie que se VIO; si cambió, 409.
