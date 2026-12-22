@@ -1,9 +1,6 @@
 {
   "version": 1,
-  "retired": {
-    "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
-    "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
-  },
+  "retired": {},
   "guides": {
     "android/ayuda/actualizar-la-app": {
       "sha256": "2a3a9c9a5c4f37ff022b519cc73f62d24208b86dc15d7ce64ecb7e305c36eba8",
@@ -78,7 +75,7 @@
       ]
     },
     "android/clientes/canjear-credito": {
-      "sha256": "149b61d14a28b3c81613aa379d04dcb4412cdce4517cd182f784fc7d769860cf",
+      "sha256": "f4f7ab9be190f2d0b6b55ac16fdcb00e93fd83a57d66485bb8901db2be7fb355",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
@@ -121,6 +118,12 @@
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
+      ]
+    },
+    "android/cobro/caja-cerrada-al-cobrar": {
+      "sha256": "517c36684e0af8c7ec82dca5a2a385d3c8ceb18d4b142529c6544710bcede919",
+      "requiredPermissions": [
+        "payments:create"
       ]
     },
     "android/cobro/cancelar-cobro-en-la-terminal": {
@@ -1371,6 +1374,10 @@
         "giftCards:manage"
       ]
     },
+    "dashboard/terminales/elegir-caja-de-un-aparato": {
+      "sha256": "335cb5221b1aef5b5a73eb467d7e14502fae9e86921f06b4d1f4a2b8abb3ff1f",
+      "requiredPermissions": []
+    },
     "dashboard/terminales/gestionar-terminales": {
       "sha256": "7f5e66858e1c6a4eaa65867f24cec29fbf71144df4c4da2c9bff15bb2989508f",
       "requiredPermissions": [
@@ -1787,7 +1794,7 @@
       ]
     },
     "windows/clientes/canjear-credito": {
-      "sha256": "8d9398e1edad5d23acad958c4bf98eccfc0a5926fac244004c7a1295d01c6cbe",
+      "sha256": "6c3c9c4ab73e7e4f58856931578e3678513bd4a0aea82506f2f387177b5d64ce",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
