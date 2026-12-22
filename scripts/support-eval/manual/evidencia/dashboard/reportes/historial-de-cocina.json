@@ -1,0 +1,226 @@
+{
+  "pagina": "dashboard/reportes/historial-de-cocina",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "14bb4ce1a23b10ce6a55ceca47e66a723729fbc2",
+  "version": "rama feat/historial-de-cocina, sin publicar",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 967,
+      "cita": "title: t('sidebar:reportsMenu.kitchenHistory'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 126,
+      "cita": "\"kitchenHistory\": \"Historial de cocina\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Reports/KitchenHistory.tsx",
+      "linea": 122,
+      "cita": "<DateRangePicker"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Reports/KitchenHistory.tsx",
+      "linea": 44,
+      "cita": "const DIAS_MAXIMOS = 92"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/common.json",
+      "linea": 280,
+      "cita": "\"leyendaDelCorte\": \"Días de 4:00 a. m. a 4:00 a. m. del día siguiente\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reports/KitchenHistory.tsx",
+      "linea": 161,
+      "cita": "placeholder={t('kitchenHistory.filters.search')}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 1731,
+      "cita": "\"search\": \"Buscar por mesa, nombre o folio\""
+    },
+    {
+      "paso": 2,
+      "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
+      "linea": 131,
+      "cita": "const mesa = /^(?:mesa\\s+)?(\\d{1,3})$|^mesa\\s+(\\d+)$/.exec(texto)"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Reports/KitchenHistory.tsx",
+      "linea": 327,
+      "cita": "const columnas = (['in', 'order', 'items', 'ready', 'took'] as const).map(c => t(`kitchenHistory.columns.${c}`))"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 1734,
+      "cita": "\"in\": \"Entró\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 1737,
+      "cita": "\"ready\": \"Lista\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 1738,
+      "cita": "\"took\": \"Tardó\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Reports/KitchenHistory.tsx",
+      "linea": 386,
+      "cita": "onClick={alternar}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Reports/KitchenHistory.tsx",
+      "linea": 471,
+      "cita": "{p.empezo && <span>{t('kitchenHistory.detail.started', { time: formatTime(p.empezo) })}</span>}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 1748,
+      "cita": "\"started\": \"Empezó {{time}}\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Reports/KitchenHistory.tsx",
+      "linea": 288,
+      "cita": "label: t('kitchenHistory.cards.tickets'),"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 1713,
+      "cita": "\"tickets\": \"Comandas\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 1718,
+      "cita": "\"typical\": \"Tiempo típico\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 1723,
+      "cita": "\"allAtOnce\": \"Marcadas de golpe\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 1725,
+      "cita": "\"unmarked\": \"Sin marcar\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "reports:read",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 970
+    },
+    {
+      "permiso": "reports:read",
+      "archivo": "avoqado-server/src/routes/dashboard/reports.routes.ts",
+      "linea": 189
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "KITCHEN_DISPLAY",
+      "archivo": "src/pages/Reports/KitchenHistory.tsx",
+      "linea": 52
+    },
+    {
+      "featureCode": "KITCHEN_DISPLAY",
+      "archivo": "avoqado-server/src/routes/dashboard/reports.routes.ts",
+      "linea": 189
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Antes: Viene en el plan Pro",
+      "archivo": "src/config/plan-catalog.ts",
+      "linea": 88
+    },
+    {
+      "ruta": "Problema: Sin marcar es la que ya no es de hoy (o se archivó) y sigue debiendo",
+      "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
+      "linea": 206
+    },
+    {
+      "ruta": "Problema: En cocina es la de hoy pendiente",
+      "archivo": "src/locales/es/reports.json",
+      "linea": 1742
+    },
+    {
+      "ruta": "Problema: De golpe son 5 o más de la misma estación a ±30 s",
+      "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
+      "linea": 215
+    },
+    {
+      "ruta": "Problema: «—» es dato desconocido",
+      "archivo": "src/pages/Reports/KitchenHistory.tsx",
+      "linea": 262
+    },
+    {
+      "ruta": "Problema: si un producto esperó su tiempo, la comanda no se mide",
+      "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
+      "linea": 214
+    },
+    {
+      "ruta": "Problema: Tiempo típico es la mediana sin las de golpe",
+      "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
+      "linea": 236
+    },
+    {
+      "ruta": "Problema: con menos de 5 medidas no sale",
+      "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
+      "linea": 22
+    },
+    {
+      "ruta": "Problema: cuenta desde la primera pantalla de cocina",
+      "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
+      "linea": 174
+    },
+    {
+      "ruta": "Problema: lo que salió en papel de respaldo no cuenta",
+      "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
+      "linea": 174
+    },
+    {
+      "ruta": "Problema: sin pantalla de cocina lo dice la página",
+      "archivo": "src/locales/es/reports.json",
+      "linea": 1764
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": [],
+    "nota": "La página se recorrió en el navegador contra el servidor local (docs/audit/2026-12-21-historial-de-cocina/recorrido-temprano.md, DASHBOARD f58ee5bad), antes de escribir esta guía; los pasos de la guía no se han seguido tal cual."
+  },
+  "codex": {
+    "lote": 3,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

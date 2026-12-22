@@ -1220,6 +1220,12 @@
         "reports:read"
       ]
     },
+    "dashboard/reportes/historial-de-cocina": {
+      "sha256": "07dcebe2e1b99ee730023bb396ed6cdea721130218ee83f737df47b42954cae4",
+      "requiredPermissions": [
+        "reports:read"
+      ]
+    },
     "dashboard/reportes/reporte-de-promociones": {
       "sha256": "a31c210dd2a7fee03010a4e4869132846274c59492027338948cf439952c6cb5",
       "requiredPermissions": [
