@@ -203,6 +203,31 @@ const bitacoraDeLaCortesia = (
   },
 })
 
+/** Los renglones que nombra la lista de la caja: por su id del SERVIDOR o por la llave con que se enviaron sin red. */
+const deLaLista = (lista: string[]) => ({ OR: [{ id: { in: lista } }, { externalId: { in: lista } }] })
+
+const nuncaSeSeparo = async (tx: TxConReintento, venueId: string, orderId: string) =>
+  (await tx.activityLog.count({
+    where: { venueId, entity: 'Order', entityId: orderId, action: { in: ['ORDER_SPLIT', 'ORDER_SPLIT_BY_SEAT'] } },
+  })) === 0
+
+/**
+ * Permisos 4e-5 (hz:1c2e2347:D7): no queda nada pendiente en la lista de la caja; ¿porque ESTA cortesía ya había entrado? Sí, si algo de la
+ * lista está regalado por este motivo y al separar no se llevaron nada suyo: todos siguen aquí (también un paquete, que no se regala) o la
+ * cuenta nunca se separó.
+ */
+async function yaEntroConSuLista(tx: TxConReintento, p: { venueId: string; orderId: string; reason: string }, lista: string[]) {
+  const quedan = await tx.orderItem.findMany({
+    where: { orderId: p.orderId, ...deLaLista(lista) },
+    select: { id: true, externalId: true, isCortesia: true, cortesiaReason: true },
+    take: 2 * lista.length, // no recorta nada: cada uno casa a lo más con un `id` y con una llave de esta cuenta
+  })
+  return (
+    quedan.some(r => r.isCortesia && (r.cortesiaReason === p.reason || r.cortesiaReason === p.reason.trim())) &&
+    (lista.every(visto => quedan.some(r => r.id === visto || r.externalId === visto)) || (await nuncaSeSeparo(tx, p.venueId, p.orderId)))
+  )
+}
+
 /**
  * Square's "Cortesía en la cuenta": comps EVERY not-yet-comped line of the
  * open order with one reason, then recomputes totals once. Same money guards
@@ -288,27 +313,14 @@ export async function compWholeOrderInTransaction(
   // Permisos 4e-5 (hz:1c2e2347:D7): la cuenta ya no es la que vio el gerente. Bajo su candado y antes de escribir.
   if (conPin && order.version !== conPin.version) throw new AutorizacionNoSirveError('CUENTA_CAMBIO', conPin.autorizacion.llave)
 
-  const deLaLista = soloRenglones ? { OR: [{ id: { in: soloRenglones } }, { externalId: { in: soloRenglones } }] } : {}
   // hz:433063d4:D18: «Cortesía en la cuenta» salta el renglón del paquete (se cobra a su precio): el folio sigue debiéndolo.
   const items = await tx.orderItem.findMany({
-    where: { orderId, isCortesia: false, creditPackId: null, ...deLaLista },
+    where: { orderId, isCortesia: false, creditPackId: null, ...(soloRenglones ? deLaLista(soloRenglones) : {}) },
     select: { id: true, total: true },
   })
-  const nuncaSeSeparo = async () =>
-    (await tx.activityLog.count({
-      where: { venueId, entity: 'Order', entityId: orderId, action: { in: ['ORDER_SPLIT', 'ORDER_SPLIT_BY_SEAT'] } },
-    })) === 0
   // hz:a3cf9914:D15: con la lista, «ninguno» = lo que veía la caja se quitó o ya se regaló. Sin código, para que la cola lo deje a la vista.
   if (items.length === 0 && soloRenglones) {
-    // Permisos 4e-5 (hz:1c2e2347:D7): salvo que ESTA cortesía ya hubiera entrado: algo de la lista está regalado por este motivo y al
-    // separar no se llevaron nada suyo (todos siguen aquí, también el paquete, que no se regala; o la cuenta nunca se separó).
-    const quedan = await tx.orderItem.findMany({
-      where: { orderId, ...deLaLista },
-      select: { id: true, externalId: true, isCortesia: true, cortesiaReason: true },
-    })
-    const yaDada =
-      quedan.some(r => r.isCortesia && (r.cortesiaReason === reason || r.cortesiaReason === reason.trim())) &&
-      (soloRenglones.every(visto => quedan.some(r => r.id === visto || r.externalId === visto)) || (await nuncaSeSeparo()))
+    const yaDada = await yaEntroConSuLista(tx, params, soloRenglones)
     throw new BadRequestError('Los productos de la cortesía ya no están en la cuenta', yaDada ? CUENTA_YA_DE_CORTESIA : undefined)
   }
   if (items.length === 0) {
@@ -318,7 +330,7 @@ export async function compWholeOrderInTransaction(
     // regaló (Codex r1 #1, r2 #1 a #3). En la duda, el rechazo de siempre, que se ve.
     const yaDada =
       (await tx.orderItem.count({ where: { orderId, isCortesia: true, cortesiaReason: { in: [reason, reason.trim()] } } })) > 0 &&
-      (await nuncaSeSeparo())
+      (await nuncaSeSeparo(tx, venueId, orderId))
     throw new BadRequestError('La cuenta no tiene productos por dar de cortesía', yaDada ? CUENTA_YA_DE_CORTESIA : undefined)
   }
 
