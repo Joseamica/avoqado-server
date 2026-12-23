@@ -1,6 +1,7 @@
 import { StaffRole, PlanTier, VenueType, Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { venueTypeToCategory } from '../../utils/venueTypeCategory'
+import { planMasAltoWhere } from '../access/basePlan.service'
 import { sinPlanNuevoWhere } from '../crm/clientFacts'
 
 export interface AudienceFilters {
@@ -13,6 +14,20 @@ export interface AudienceFilters {
 export interface AudienceMember {
   staffId: string
   venueId: string
+}
+
+/**
+ * Los negocios a los que les toca un anuncio para `tier`: los que USAN ese plan hoy, no los que dice `Venue.planTier`. Esa columna está
+ * vacía en los Premium regalados (les llegaba «Sube a Pro») y sigue en Pro en quien ya se quedó sin plan (no le llegaba). Un negocio sin
+ * plan cuenta como «Gratis» (founder, 27-ago). Con contratos nuevos sí vale la columna: la pone al día su conciliador.
+ */
+function delPlanWhere(tier: PlanTier, now: Date): Prisma.VenueWhereInput {
+  // Enterprise no tiene fila ni contrato que leer.
+  if (tier === PlanTier.ENTERPRISE) return { planTier: tier }
+  if (tier === PlanTier.GRATIS) return { AND: [planMasAltoWhere('FREE', now), sinPlanNuevoWhere(now)] }
+  return {
+    OR: [{ conContratosNuevos: true, planTier: tier }, { AND: [{ conContratosNuevos: false }, planMasAltoWhere(tier, now)] }],
+  }
 }
 
 /**
@@ -29,24 +44,8 @@ function buildWhere(f: AudienceFilters): Prisma.StaffVenueWhereInput {
   if (f.targetVenueIds.length > 0) venue.id = { in: f.targetVenueIds }
 
   if (f.targetPlanTiers.length > 0) {
-    // 🔴 Un venue SIN plan (`planTier` NULL) cuenta como GRATIS. Decisión del founder
-    // (2026-08-27) tras un caso real: publicó filtrando por GRATIS y no le llegó a 11 de
-    // sus 14 negocios activos, porque tienen el plan vacío en la base. El dashboard les
-    // pinta la etiqueta "Free", así que desde afuera la diferencia es invisible — y
-    // filtrar dejaba fuera al 79% sin avisar.
-    //
-    // Sólo aplica cuando GRATIS está en el filtro: pedir PRO o PREMIUM no debe arrastrar
-    // a los que no tienen plan asignado.
-    venue.planTier = { in: f.targetPlanTiers }
-    if (f.targetPlanTiers.includes(PlanTier.GRATIS)) {
-      delete venue.planTier
-      venue.OR = [{ planTier: { in: f.targetPlanTiers } }, { planTier: null }]
-      // Planes libres B4: quien paga Básico tiene `planTier` GRATIS, y no es a quien se le ofrece un plan. A los de otro nivel pedido
-      // no se les agrega nada.
-      const otros = f.targetPlanTiers.filter(tier => tier !== PlanTier.GRATIS)
-      const sinPlanNuevo = sinPlanNuevoWhere(new Date())
-      venue.AND = [otros.length ? { OR: [{ planTier: { in: otros } }, sinPlanNuevo] } : sinPlanNuevo]
-    }
+    const now = new Date()
+    venue.OR = f.targetPlanTiers.map(tier => delPlanWhere(tier, now))
   }
   if (f.targetCategories.length > 0) {
     const tipos = (Object.keys(venueTypeToCategory) as VenueType[]).filter(t => f.targetCategories.includes(venueTypeToCategory[t]))
