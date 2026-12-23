@@ -371,7 +371,7 @@ export async function aplicarTarjeta(setupIntentId: string, venueId?: string): P
 }
 
 type Camino =
-  | { tipo: 'APUNTE'; tarjeta: string }
+  | { tipo: 'APUNTE'; tarjeta: string; pendiente: boolean }
   | { tipo: 'COMPRA'; purchaseId: string; apunteId: string | null; tarjeta: string | null }
   | { tipo: 'CONTRATO'; contractId: string; revision: number }
   | { tipo: 'CONTRATO_EN_GRACIA'; id: string; purchaseId: string; stripeSubscriptionId: string }
@@ -424,8 +424,8 @@ export async function quitarTarjeta(
       camino = { tipo: 'COMPRA', purchaseId, apunteId, tarjeta: apunte?.stripePaymentMethodId ?? null }
     } else if (guardada && (c.obligacionId === undefined || c.obligacionId === guardada.id)) {
       laQueVio(guardada.id, guardada.revision)
+      camino = { tipo: 'APUNTE', tarjeta: guardada.stripePaymentMethodId, pendiente: guardada.estado === 'PENDIENTE' }
       await tx.cobroAlVencer.update({ where: { id: guardada.id }, data: { estado: 'QUITADO', revision: { increment: 1 } } })
-      camino = { tipo: 'APUNTE', tarjeta: guardada.stripePaymentMethodId }
     } else {
       // B4 P6: aquí también si lo que vio no es la guardada: su suscripción, reanudada en Stripe después de guardar otra tarjeta. Se quita la
       // que vio y la guardada se queda.
@@ -497,8 +497,8 @@ export async function quitarTarjeta(
   const planSigue = () => ({ mensaje: YA_SE_HABIA_COBRADO, quitada: false })
   if (camino.tipo === 'APUNTE') {
     await desligarSiNadieLaUsa(venueId, camino.tarjeta)
-    // Con el fin ya pasado está en sus 3 días.
-    if (fin && fin <= ahora) return { mensaje: noVolveremos, quitada: true }
+    // Con el fin ya pasado está en sus 3 días. Todavía PENDIENTE, nadie intentó cobrarla: su tarjeta no falló.
+    if (fin && fin <= ahora) return { mensaje: camino.pendiente ? yaNoSeCobra : noVolveremos, quitada: true }
     return {
       mensaje: fin && sigueHasta ? `Listo. Ya no se cobrará el ${f(fin)}. Tu plan sigue hasta el ${f(sigueHasta)}` : yaNoSeCobra,
       quitada: true,

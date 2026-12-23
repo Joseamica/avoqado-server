@@ -781,11 +781,11 @@ describe('M4 · «Quitar tarjeta» con una cadena: la fecha del cobro', () => {
     expect(r.mensaje).toBe('Listo. Ya no se cobrará el 6-feb. Tu plan sigue hasta el 6-feb')
   })
 
-  it('REGRESIÓN: pasado el fin de la cadena, en sus 3 días: «No volveremos a intentar el cobro», sin fecha', async () => {
+  it('pasado el fin de la cadena y todavía PENDIENTE (nadie intentó el cobro): «Ya no se cobrará tu plan», sin fecha', async () => {
     jest.setSystemTime(new Date('2027-02-07T18:00:00.000Z'))
     apuntes.push(apunte())
     const r = await quitarTarjeta(VENUE, 'staff_1')
-    expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro')
+    expect(r.mensaje).toBe('Listo. Ya no se cobrará tu plan')
   })
 })
 
