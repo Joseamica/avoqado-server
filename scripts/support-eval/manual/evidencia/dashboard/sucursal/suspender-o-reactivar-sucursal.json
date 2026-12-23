@@ -146,6 +146,31 @@
       "ruta": "Problema: suspendida por el administrador, sin botón",
       "archivo": "src/dashboard.tsx",
       "linea": 346
+    },
+    {
+      "ruta": "Antes: el personal no puede entrar a la terminal con la sucursal suspendida",
+      "archivo": "avoqado-server/src/services/tpv/auth.tpv.service.ts",
+      "linea": 88
+    },
+    {
+      "ruta": "Problema: la terminal se entera sola, con su latido",
+      "archivo": "avoqado-server/src/controllers/tpv/heartbeat.tpv.controller.ts",
+      "linea": 268
+    },
+    {
+      "ruta": "Problema: lo que dice la terminal con la sucursal suspendida",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/permissions/presentation/PermisoDeCobrar.kt",
+      "linea": 27
+    },
+    {
+      "ruta": "Problema: el cobro que manda la tablet no sale",
+      "archivo": "avoqado-server/src/services/terminal-payment.service.ts",
+      "linea": 1958
+    },
+    {
+      "ruta": "Problema: al reactivar la terminal vuelve sola",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/data/repository/HeartbeatRepository.kt",
+      "linea": 176
     }
   ],
   "aparato": {
