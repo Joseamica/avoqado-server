@@ -1793,7 +1793,7 @@
       "nombre": "Cerrar caja",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt:173",
       "quienLaVe": "En «Caja» (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:699): rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) y la entrada no se escondió en «Personalizar menú» (PreferenciasDelMenu.visible, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:270), con el turno abierto (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:1080); pide «Conteo real ($)» (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt:134).",
-      "paginas": ["windows/caja/abrir-y-cerrar-caja", "windows/caja/faltante-o-sobrante-del-corte", "windows/caja/llego-despues-del-corte"]
+      "paginas": ["windows/caja/abrir-y-cerrar-caja", "windows/caja/faltante-o-sobrante-del-corte", "windows/caja/llego-despues-del-corte", "windows/caja/ventas-por-categoria-del-corte"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/imprimir-corte",
@@ -1801,7 +1801,7 @@
       "nombre": "Imprimir corte",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt:465",
       "quienLaVe": "En «Caja» (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:699): rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) y la entrada no se escondió en «Personalizar menú» (PreferenciasDelMenu.visible, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:270), en el reporte del turno (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:135). En Windows imprime por las impresoras de Windows (desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/impresion/ImpresorasDeWindows.kt).",
-      "paginas": ["windows/caja/abrir-y-cerrar-caja", "windows/caja/faltante-o-sobrante-del-corte", "windows/caja/llego-despues-del-corte"]
+      "paginas": ["windows/caja/abrir-y-cerrar-caja", "windows/caja/faltante-o-sobrante-del-corte", "windows/caja/llego-despues-del-corte", "windows/caja/ventas-por-categoria-del-corte"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/ver-corte-de-un-turno-cerrado",

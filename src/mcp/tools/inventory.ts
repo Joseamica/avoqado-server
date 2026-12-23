@@ -428,7 +428,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'update_raw_material',
-    'Edit the name, description, cost per BASE UNIT, reorder thresholds, warehouse location (storageLocation) or «Lo hacemos aquí» (producedInHouse) of ONE existing ingredient. Obtain its exact id with list_raw_materials. Cost changes recalculate related recipe costs through the shared inventory service. Does NOT change stock (use adjust_raw_material_stock) nor the unit: the unit is fixed when the ingredient is created; if it is wrong, create a new ingredient with the right unit and swap it in its recipes. Never create a duplicate to rename or change a cost. Show current → new values, then confirm with the returned arguments and token. Requires inventory:update, mcp:write and PREMIUM (INVENTORY_TRACKING). Costs are pesos per base unit, with at most 8 decimals; stock thresholds at most 3 decimals.',
+    'Edit the name, description, cost per BASE UNIT, reorder thresholds, warehouse location (storageLocation) or «Lo hacemos aquí» (producedInHouse) of ONE existing ingredient. Obtain its exact id with list_raw_materials. Cost changes recalculate related recipe costs through the shared inventory service, and what is already in stock takes the new cost too (except what came in with a purchase order, from another venue, or is quarantined; past sales never change). Does NOT change stock quantities (use adjust_raw_material_stock) nor the unit: the unit is fixed when the ingredient is created; if it is wrong, create a new ingredient with the right unit and swap it in its recipes. Never create a duplicate to rename or change a cost. Show current → new values, then confirm with the returned arguments and token. Requires inventory:update, mcp:write and PREMIUM (INVENTORY_TRACKING). Costs are pesos per base unit, with at most 8 decimals; stock thresholds at most 3 decimals.',
     {
       venueId: z.string().min(1),
       rawMaterialId: z.string().min(1),
@@ -492,7 +492,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
             ),
             to: changes,
           },
-          message: `Editar "${existing.name}" en esta sucursal (${existing.unit}). Cambiar costos recalcula las recetas relacionadas; no modifica existencias, unidades ni ventas anteriores. Confirma los valores mostrados.`,
+          message: `Editar "${existing.name}" en esta sucursal (${existing.unit}). Cambiar costos recalcula las recetas relacionadas y lo que ya tienes pasa a valer el costo nuevo, salvo lo que entró con orden de compra, llegó de otra sucursal o está retenido; no modifica cantidades, unidades ni ventas anteriores. Confirma los valores mostrados.`,
         })
       if (!expectedUpdatedAt) return text({ ok: false, needsInput: true, error: 'Solicita una nueva vista previa.' })
       const updated = await updateRawMaterial(venueId, rawMaterialId, changes, scope.staffId, expectedUpdatedAt)
@@ -507,6 +507,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
         reorderPoint: Number(updated.reorderPoint),
         producedInHouse: updated.producedInHouse,
         storageLocation: updated.storageLocation,
+        ...(updated.stockCostCorrection && { stockCostCorrection: updated.stockCostCorrection }), // pesos
       })
     },
   )
@@ -1040,7 +1041,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
   )
   server.tool(
     'stock_batches',
-    'Lotes de un insumo en una sucursal a la que tengas acceso, del más viejo al más nuevo (el orden real en que se van a consumir: PEPS). Devuelve número de lote, cantidad inicial y remanente, costo unitario, fecha de recepción, caducidad, estado (activo / agotado / caducado / retenido) y la orden de compra que lo trajo. Responde "¿qué lotes tengo?", "¿qué se me caduca primero?", "¿de qué compra vino este lote?". El insumo se busca por nombre; si coincide con varios, los devuelve para que seas específico.',
+    'Lotes de un insumo en una sucursal a la que tengas acceso, del más viejo al más nuevo (el orden real en que se van a consumir: PEPS). Devuelve número de lote, cantidad inicial y remanente, costo unitario con el que entró, lo que vale hoy lo que queda (valeHoy), fecha de recepción, caducidad, estado (activo / agotado / caducado / retenido) y la orden de compra que lo trajo. Responde "¿qué lotes tengo?", "¿qué se me caduca primero?", "¿de qué compra vino este lote?". El insumo se busca por nombre; si coincide con varios, los devuelve para que seas específico.',
     {
       venueId: z.string().describe('Sucursal dueña del insumo (debe estar en tu alcance)'),
       material: z.string().min(1).describe('Nombre del insumo o parte de él'),
@@ -1082,7 +1083,8 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
           id: b.id,
           cantidadInicial: Number(b.initialQuantity),
           remanente: Number(b.remainingQuantity),
-          costoUnitario: Number(b.costPerUnit), // pesos, 1:1
+          costoUnitario: Number(b.costPerUnit), // pesos, 1:1: con el que entró
+          valeHoy: b.remainingValue == null ? null : Number(b.remainingValue), // lo que queda, con el costo ya corregido
           recibido: b.receivedDate,
           caduca: b.expirationDate ?? null,
           estado: BATCH_STATUS_LABEL[b.status as keyof typeof BATCH_STATUS_LABEL] ?? b.status,

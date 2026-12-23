@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 4062f18e19ccaa61ad42b6aa4c7a915128426e5e
+sourceRef: 73dd321c273c87eee51568679098a5d808ae01dd
 keywords:
   - la reserva ahora es de 2 personas
   - cambiaron las personas de la reserva
@@ -19,6 +19,8 @@ keywords:
   - check-in
   - registrar llegada
   - completar cita
+  - completé la cita y no la cobré
+  - falta cobrar la cita
   - no se presentó
   - no show
   - no me deja marcar llegada sin internet
@@ -49,9 +51,16 @@ keywords:
   - cobrar un extra junto con la cita
   - la clienta quiere otra cosa además de su cita
   - quitar un producto de la cuenta de la cita
+  - agregué un producto por error a la cita
+  - cancelar producto de la cita
+  - no me sale cancelar producto
+  - no sabemos si se canceló
   - no me sale agregar productos
   - la cuenta de la cita cambió
   - no sabemos si se agregó
+  - no me sale el botón de check-in
+  - no me sale completar
+  - la cita no trae botones
 ---
 
 ## Antes de empezar
@@ -69,11 +78,12 @@ keywords:
 
 ## Problemas frecuentes
 
-- Cada botón se prende sólo en su momento: *Confirmar* en una cita pendiente, *Check-in* y *No se presentó* antes de la llegada, y *Completar* después del *Check-in*.
-- Sin el permiso de editar reservaciones, los botones salen apagados.
+- Desde la versión 2.25.85 sólo salen los botones que puedes usar en ese momento: *Confirmar* en una cita pendiente, *Check-in* y *No se presentó* antes de la llegada, y *Completar* después del *Check-in*. En una versión anterior salen todos, en gris los que no puedes usar.
+- Si no sale ningún botón, la cita ya se completó, se canceló o se marcó *No se presentó*, o no tienes permiso de editar reservaciones (con el de cancelar, sólo sale *Cancelar*).
+- *Completar* no cobra. Desde la versión 2.25.85, si la cuenta que se abrió al llegar sigue sin cobrar, la cita dice «Falta cobrar $… de su cuenta RES-….» desde la llegada, y otra vez al tocar *Completar*: toca *Cobrar $…* ahí mismo, o cóbrala en *Más*, *Cuentas*. Si dice «Está en una mesa: cóbrala en Mesas.», hazlo en *Mesas*. Sin internet, ese *Cobrar* sale apagado. Si no dice nada, esa cuenta ya no debe o la cita no tiene cuenta. Una versión anterior no avisa: revisa *Más*, *Cuentas*.
 - *Deshacer llegada* (desde la versión 2.25.85) regresa la cita a como estaba antes de marcarla. Si al llegar se abrió su cuenta y sigue sin cobrar, también se cancela y el aviso dice cuál («Llegada deshecha», «Se canceló su cuenta RES-….»). El anticipo pagado en línea se queda en la cita. La comanda que ya salió no se regresa: avísale a quien la iba a atender.
 - *Deshacer llegada* no sale si la cita ya se completó, si no tienes permiso de editar reservaciones, si esa llegada corrigió un *No se presentó* o si es de un pase como TotalPass o Wellhub. En una versión anterior a la 2.25.85 tampoco sale: actualiza la app o hazlo en el panel.
-- Si al deshacerla sale «Esta reserva ya tiene un cobro: mientras lo tenga, la llegada no se puede deshacer.», revisa si la clienta sí vino: entonces la llegada está bien. Si ese cobro también fue un error, reembólsalo y vuelve a tocar *Deshacer llegada*. Si sale «Su cuenta … ya no trae sólo lo de la reserva: mientras siga así, la llegada no se puede deshacer.», alguien le agregó o le quitó algo a esa cuenta: ábrela en *Más*, *Cuentas*, para ver qué trae. Si sale «Su cuenta se separó o se juntó con otra (…): mientras siga así, la llegada no se puede deshacer.», no canceles ni reembolses esa cuenta para poder deshacerla: ahí puede haber cosas de otra persona. La cita se queda *En curso* y se puede completar. En los tres casos no cambió nada.
+- Si al deshacerla sale «Esta reserva ya tiene un cobro: mientras lo tenga, la llegada no se puede deshacer.», revisa si la clienta sí vino: entonces la llegada está bien. Si ese cobro también fue un error, reembólsalo y vuelve a tocar *Deshacer llegada*. Si sale «Su cuenta … ya no trae sólo lo de la reserva: mientras siga así, la llegada no se puede deshacer.», alguien le agregó o le quitó algo a esa cuenta: ábrela en *Más*, *Cuentas*, para ver qué trae; si fue algo agregado por error, *Cancelar producto* lo quita y ya se puede deshacer. Si sale «Su cuenta se separó o se juntó con otra (…): mientras siga así, la llegada no se puede deshacer.», no canceles ni reembolses esa cuenta para poder deshacerla: ahí puede haber cosas de otra persona. La cita se queda *En curso* y se puede completar. En los tres casos no cambió nada.
 - Si la llegada la marcó otra persona (o la clienta en el kiosco) y su cuenta sigue sin cobrar, sale el teclado para que un gerente ponga su código. Si nadie lo pone, sale «Esta llegada la marcó otra persona y su cuenta sigue sin cobrar: para deshacerla hace falta un gerente.» y no cambia nada.
 - La comanda de la llegada sale una sola vez, al tocar *Check-in* con la cita abierta. Si no salió (la impresora estaba apagada o sin papel, o cerraste la cita antes de que terminara de guardar), no se vuelve a imprimir desde la cita: avísale a quien la va a atender.
 - Si la clienta pagó en línea al reservar, al tocar *Check-in* su cuenta se abre con ese pago ya puesto («Pagado en línea»): cobra sólo lo que falta. En *Más*, *Cuentas*, la cuenta dice «Pagado en línea» debajo del total (una versión anterior no lo dice), y el botón *Cobrar* trae sólo lo que falta; si ya está todo pagado, no hay botón. Ese pago no lo cobró nadie en la caja ni entra a tu caja; en *Ventas* (si tu puesto tiene «Ventas») sale como «Pagado en línea» (en una versión anterior, «Otro»). Si lo pagado es más que la cuenta, la cuenta sólo toma lo que cubre: no devuelvas la diferencia por tu cuenta, pide que lo revise una persona del equipo de Avoqado.
@@ -85,7 +95,10 @@ keywords:
 - Para cobrar un extra junto con la cita (desde la versión 2.25.85): en *Más*, *Cuentas*, abre la cuenta que se abrió al llegar (empieza con «RES-») y toca *Agregar productos*. Toca o escanea lo que lleva y luego *Agregar $… a la cuenta*: *Cobrar* ya trae todo junto. Su comanda sale en ese momento; si la cocina usa pantalla, aparece ahí al cobrar. Lo que se vende por peso y los combos no salen: cóbralos aparte, en *Cobrar*. En una versión anterior no hay ese botón: cobra el extra en una venta nueva.
 - *Agregar productos* sólo sale en la cuenta que se abrió al marcar la llegada y mientras no esté pagada. La de una cita con mesa se atiende en *Mesas*. Sale apagado, y dice por qué, sin internet, si tu puesto no puede crear ventas o si el plan no lo incluye.
 - Si al agregar dice «Esta cuenta cambió: ahora dice $…. Revísala antes de agregar.», alguien le agregó o le quitó algo mientras elegías: mira lo que ya trae y, si todavía falta lo tuyo, toca *Agregar $… a la cuenta* otra vez. Si dice «No sabemos si se agregó. Toca «Agregar» otra vez: no se duplica.», hazlo así; si saliste sin hacerlo y el producto sí quedó en la cuenta, saca su comanda con *Reimprimir comanda*. Si dice «Esta cuenta ya se cobró. No se agregó: cóbralo en una venta nueva.», cobra el extra aparte.
-- Si agregaste algo por error, ya en la cuenta no se quita desde el POS. Sin anticipo: en el panel, *Reportes*, *Cuentas por cobrar*, toca ⋯ y *Cancelar orden*; luego *Deshacer llegada* y marca su llegada otra vez. Con anticipo: cobra la cuenta y un encargado reembolsa ese producto. Antes de tocar *Agregar* sí se quita, con el botón de menos.
+- Si agregaste algo por error (desde la versión 2.25.85): en *Más*, *Cuentas*, abre la cuenta «RES-…», toca *Cancelar producto* debajo de ese producto, elige el motivo y toca *Cancelar producto*. *Cobrar* baja solo. Si tu puesto no puede cancelar productos, sale el teclado para que un gerente ponga su código. La comanda que ya salió no se regresa: avísale a quien lo prepara. Antes de tocar *Agregar* se quita con el botón de menos.
+- *Cancelar producto* sólo sale en lo que se agregó después, no en lo que la clienta reservó. Sale apagado, y dice por qué, sin internet, si el plan no lo incluye o si la cuenta ya tiene un pago hecho en caja («Esta cuenta ya tiene un pago hecho en caja: para cancelar un producto, primero devuelve ese pago.»). El anticipo pagado en línea no estorba.
+- Si al cancelar dice «No sabemos si se canceló. Tócalo otra vez: no se quita dos veces.», hazlo así. Si dice «Ese producto ya no está en la cuenta.», ya se quitó. Si dice «Esta cuenta cambió: ahora dice $…. Cierra esta ventana y revísala antes de cancelar.», alguien la movió mientras elegías: ciérrala y mira qué trae.
+- En una versión anterior no sale *Cancelar producto*. Sin anticipo: en el panel, *Reportes*, *Cuentas por cobrar*, toca ⋯ y *Cancelar orden*; luego *Deshacer llegada* y marca su llegada otra vez. Con anticipo: cobra la cuenta y un encargado reembolsa ese producto.
 - Si dejas una clase para después con *Pagar después*, su cuenta queda ligada a la cita: al tocar *Check-in* se usa esa misma cuenta y no se abre otra. Si antes quitaste la clase del carrito, la cuenta ya no va con la cita. En una versión anterior (o con una venta que se guardó en *Carritos guardados* con una versión anterior), *Pagar después* abre una cuenta aparte y al llegar se abre otra con la misma clase: cobra sólo una.
 - Si al tocar *Pagar después* con una clase sale «No se pudo diferir el pago» con «Esta cita ya tiene su cuenta …: cóbrala ahí.», no se creó otra cuenta y la clase sigue en el carrito: toca *Entendido*, vacía el carrito y cobra la cuenta del aviso en *Más*, *Cuentas*. Si la dejaste para después sin internet y al volver el internet la cita ya tenía su cuenta, la venta vuelve a *Carritos guardados* con «No se pudo dejar para después: …»: tampoco se creó otra cuenta.
 - Si dice «La reserva de … ahora es de 2 personas y el carrito trae 1. Ajusta el carrito y vuelve a cobrar.» (con los números de esa cita), alguien cambió las personas de la reserva después de que armaste el carrito: toca *Volver al carrito*, pon en la clase la cantidad de personas que dice el aviso y cobra otra vez. Si además dice «Si ya recibiste el dinero, no quedó registrado.», ese dinero no entró a ninguna venta: úsalo en ese nuevo cobro: pide sólo lo que falta o regresa lo que sobra. Sin internet no sale: se cobra lo que trae el carrito y una persona del equipo de Avoqado revisa la diferencia.
@@ -99,4 +112,4 @@ keywords:
 - Si al marcar la llegada sale «Ya estaba así: no se cambió nada.», la llegada ya estaba marcada (otra computadora, una tablet, el kiosco o tu toque anterior): no sale otra comanda.
 - Si al marcar la llegada sale «Se registró la llegada, pero no se abrió su cuenta. Revisa la cita antes de cobrarla.», la llegada sí quedó pero su cuenta no se abrió sola: revisa la cita antes de cobrar nada. Si la visita ya está pagada (con un pase como TotalPass o Wellhub, o con créditos de un paquete), no se cobra.
 - Si marcas la llegada de una cita de otra sucursal (no la que tienes abierta), la comanda no sale en las impresoras de la tuya: avísale a quien la va a atender.
-- En una versión anterior a la 2.25.76, sin internet sale «Sin conexión: … al volver el internet.» (o «Guardado sin conexión» al crear o editar): el cambio quedó guardado en el computadora para mandarse después. Al actualizar, lo que haya quedado guardado así ya no se manda solo: sale en *Operaciones por revisar* con «Se guardó sin internet en una versión anterior: revisa la reserva y repítelo si hace falta.» (o «Pudo haber llegado al servidor: revisa la reserva antes de repetirla.»). Abre la cita en *Calendario*, hazlo otra vez sólo si no quedó, y descarta la fila.
+- En una versión anterior a la 2.25.76, sin internet sale «Sin conexión: … al volver el internet.» (o «Guardado sin conexión» al crear o editar): el cambio quedó guardado en la computadora para mandarse después. Al actualizar, lo que haya quedado guardado así ya no se manda solo: sale en *Operaciones por revisar* con «Se guardó sin internet en una versión anterior: revisa la reserva y repítelo si hace falta.» (o «Pudo haber llegado al servidor: revisa la reserva antes de repetirla.»). Abre la cita en *Calendario*, hazlo otra vez sólo si no quedó, y descarta la fila.

@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.22
 sourceRepo: avoqado-android
-sourceRef: 24f2c1ed9570fef9783760ed4a7b5862c4327d46
+sourceRef: 217e15168f44865ee10b37b68ef282215d5f859d
 deviceTested: 2026-12-21
 keywords:
   - cancelar cuenta
@@ -43,7 +43,7 @@ Si el negocio tiene prendido el PIN de gerente, los dos botones salen aunque tu 
 ## Problemas frecuentes
 
 - Si sale «No tienes permiso para cancelar cuentas. Pídeselo a tu gerente.» o «No tienes permiso para regresar el saldo. Pídeselo a tu gerente.», tu usuario no tiene ese permiso y el negocio tiene apagado el PIN de gerente: que lo haga un gerente.
-- Si el teclado dice «Ese código no autoriza «cancelar una cuenta sin cobrar»» o «Ese código no autoriza «cobrar con tarjeta de regalo»», el código no es de alguien que pueda hacer esa acción: que lo ponga otro gerente o el dueño. También puede decir «Código incorrecto» o «Demasiados intentos. Espera 15 minutos.».
+- Si el teclado dice «Ese PIN no autoriza «cancelar una cuenta sin cobrar»» o «Ese PIN no autoriza «cobrar con tarjeta de regalo»» (en versiones anteriores, «Ese código no autoriza…»), el PIN no es de alguien que pueda hacer esa acción: que lo ponga otro gerente o el dueño. También puede decir «PIN incorrecto» (en versiones anteriores, «Código incorrecto») o «Demasiados intentos. Espera 15 minutos.».
 - Si sale «No pudimos confirmar si la cuenta se canceló. Vuelve a intentarlo.» o «No pudimos confirmar si el saldo regresó. Vuelve a intentarlo.», la red se cortó a media respuesta: toca el botón otra vez. No se cancela ni se regresa dos veces, y no pide otro código.
 - Si sale *Volver a consultar*, el POS no pudo leer la cuenta: tócalo antes de regresar el saldo.
 - Si sale «Esta cuenta no tiene saldo pendiente.», otra caja ya la cobró o la canceló: no hay nada que regresar.

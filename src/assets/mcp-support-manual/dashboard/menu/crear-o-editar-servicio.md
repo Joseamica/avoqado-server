@@ -7,7 +7,7 @@ task: crear-o-editar-servicio
 requiredPermissions:
   - menu:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 60803518a3a0d48109f2ad624bd000a47541a185
+sourceRef: d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd
 keywords:
   - crear servicio
   - agregar clase
@@ -19,7 +19,7 @@ keywords:
 
 ## Antes de empezar
 
-Crear un servicio nuevo pide permiso para crear productos y para editar el inventario, y que tu negocio tenga incluida la función de inventario. Editar uno que ya existe pide permiso para editar productos; si ahí mismo creas una categoría con «(Crear categoría)», también necesitas permiso para crear.
+Crear un servicio nuevo pide permiso para crear productos y para editar el inventario. Editar uno que ya existe pide permiso para editar productos; si ahí mismo creas una categoría con «(Crear categoría)», también necesitas permiso para crear.
 
 ## Pasos
 
@@ -32,6 +32,7 @@ Crear un servicio nuevo pide permiso para crear productos y para editar el inven
 ## Problemas frecuentes
 
 - Debajo del campo sale lo que falta: «El nombre es requerido.», «El precio debe ser mayor que cero.» o «Selecciona una categoría.»
-- Al apagar *Acepta paquetes de créditos* sale «Está en 1 paquete (…): no se vende mientras esto siga apagado.» (o «Está en N paquetes…»): esos paquetes dejan de salir en la caja, en tu página de reservas y en el kiosco mientras siga apagado. Al prenderlo otra vez, revisa en *Paquetes* que ya no diga «No se vende»: si otro servicio del mismo paquete también está apagado, lo sigue frenando. Quien ya compró uno conserva su saldo. El aviso sólo sale si tienes permiso para ver paquetes.
-- Si sale «Error» con «No se pudo completar la operación. Intenta de nuevo.», el panel no dice la razón: revisa los permisos y que tu negocio tenga la función de inventario.
+- Al apagar *Acepta paquetes de créditos* en algo que va solo en su renglón del paquete (o si ninguna otra de ese renglón los acepta), sale «Está en 1 paquete (…): no se vende mientras esto siga apagado.» (o «Está en N paquetes…»): esos paquetes dejan de salir en la caja, en tu página de reservas y en el kiosco mientras siga apagado. Al prenderlo otra vez, revisa en *Paquetes* que ya no diga «No se vende»: si a otro de sus renglones tampoco le queda nada que los acepte, lo sigue frenando. Quien ya compró uno conserva su saldo. El aviso sólo sale si tienes permiso para ver paquetes.
+- Al apagar *Acepta paquetes de créditos* en una clase que en el paquete comparte renglón con otras que sí los aceptan (un solo total para varias clases), sale «“8 Clases” ya no servirá para Yin mientras esto siga apagado.»: ese paquete se sigue vendiendo, pero nadie puede reservar esa clase con él mientras siga apagado, tampoco quien ya lo compró. Lo que ya se reservó se respeta.
+- Si sale «Error» con «No se pudo completar la operación. Intenta de nuevo.», el panel no dice la razón: revisa los permisos.
 - Si al tocar *Crear* sale cualquier «Error», no lo vuelvas a crear: pudo quedar creado en un primer intento. Pide que lo revise una persona del equipo de Avoqado.

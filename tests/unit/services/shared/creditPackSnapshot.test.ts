@@ -1,5 +1,10 @@
 import { Prisma } from '@prisma/client'
-import { buildCreditPackSnapshot, CreditPackSnapshotSchema } from '@/services/shared/creditPacksOnPaidOrder'
+import {
+  buildCreditPackSnapshot,
+  CreditPackSnapshotSchema,
+  firmarFotoDelPaquete,
+  leerFotoDelPaquete,
+} from '@/services/shared/creditPacksOnPaidOrder'
 
 /**
  * La foto del paquete trae su factura (tienda en línea, hz:433063d4:D18): clave SAT, unidad e IVA de cada producto, opcionales.
@@ -84,5 +89,31 @@ describe('Foto del paquete: vigencia desde la primera clase (hz:79185340:D6)', (
     expect(CreditPackSnapshotSchema.safeParse({ ...JSON.parse(HOY), validityDays: null, validityStartsOnFirstClass: true }).success).toBe(
       false,
     )
+  })
+
+  /** hz:cf6cbc51:D5: un renglón puede servir para varias clases; las que no son la primera van en `alsoProductIds`. */
+  describe('renglón para varias clases', () => {
+    const compartido = { ...pack, items: [{ productId: 'h', quantity: 8, alsoProductIds: ['y', 'a'] }] }
+
+    it('las otras clases van al final del renglón, ordenadas, sin tocar el arreglo recibido', () => {
+      expect(JSON.stringify(buildCreditPackSnapshot(compartido).items)).toBe('[{"productId":"h","quantity":8,"alsoProductIds":["a","y"]}]')
+      expect(compartido.items[0].alsoProductIds).toEqual(['y', 'a'])
+    })
+
+    it('con la lista vacía sale byte por byte como hoy', () => {
+      expect(JSON.stringify(buildCreditPackSnapshot({ ...pack, items: [{ productId: 'p', quantity: 10, alsoProductIds: [] }] }))).toBe(HOY)
+    })
+
+    it('una clase en dos renglones no es una foto válida', () => {
+      const items = [
+        { productId: 'h', quantity: 8, alsoProductIds: ['y'] },
+        { productId: 'y', quantity: 1 },
+      ]
+      expect(CreditPackSnapshotSchema.safeParse({ ...JSON.parse(HOY), items }).success).toBe(false)
+    })
+
+    it('la firma va y vuelve con la lista', () => {
+      expect(leerFotoDelPaquete(firmarFotoDelPaquete(compartido))!.items[0].alsoProductIds).toEqual(['a', 'y'])
+    })
   })
 })

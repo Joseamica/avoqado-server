@@ -147,10 +147,11 @@ describe('D679 · Ilimitado en el carril en línea', () => {
   // renglón Ilimitado sin vigencia no se ofrece.
   describe('getAvailablePacks', () => {
     it('lee paquetes y renglones en una sola foto de la base (REPEATABLE READ) y no ofrece un Ilimitado sin vigencia', async () => {
+      const product = { id: 'p1', name: 'Hatha', type: 'CLASS' }
       prismaMock.creditPack.findMany.mockResolvedValue([
-        { id: 'ok', validityDays: 30, items: [{ productId: 'p1', quantity: 99999, unlimited: true }] },
-        { id: 'roto', validityDays: null, items: [{ productId: 'p1', quantity: 99999, unlimited: true }] },
-        { id: 'normal', validityDays: null, items: [{ productId: 'p1', quantity: 5, unlimited: false }] },
+        { id: 'ok', validityDays: 30, items: [{ productId: 'p1', quantity: 99999, unlimited: true, product }] },
+        { id: 'roto', validityDays: null, items: [{ productId: 'p1', quantity: 99999, unlimited: true, product }] },
+        { id: 'normal', validityDays: null, items: [{ productId: 'p1', quantity: 5, unlimited: false, product }] },
       ])
       const packs = await getAvailablePacks(VENUE_ID)
       expect(packs.map((p: any) => p.id)).toEqual(['ok', 'normal'])

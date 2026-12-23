@@ -51,6 +51,8 @@ export const createCreditPackSchema = z.object({
             // D679: un renglón Ilimitado no trae cantidad (la pone el servidor). Uno normal sin cantidad lo rechaza el servicio.
             quantity: z.number().int().positive('La cantidad debe ser mayor a 0').optional(),
             unlimited: z.boolean({ invalid_type_error: 'Ilimitado debe ser sí o no' }).optional(),
+            // hz:cf6cbc51:D5: las demás clases del mismo total. El panel la manda siempre (`[]` = una sola); la tablet vieja, nunca.
+            alsoProductIds: z.array(z.string().min(1, 'La clase es requerida')).optional(),
           }),
           { required_error: 'Agrega al menos un producto al paquete' },
         )
@@ -156,6 +158,8 @@ export const updateCreditPackSchema = z.object({
             // D679: un renglón Ilimitado no trae cantidad (la pone el servidor). Uno normal sin cantidad lo rechaza el servicio.
             quantity: z.number().int().positive('La cantidad debe ser mayor a 0').optional(),
             unlimited: z.boolean({ invalid_type_error: 'Ilimitado debe ser sí o no' }).optional(),
+            // hz:cf6cbc51:D5: las demás clases del mismo total. El panel la manda siempre (`[]` = una sola); la tablet vieja, nunca.
+            alsoProductIds: z.array(z.string().min(1, 'La clase es requerida')).optional(),
           }),
         )
         .min(1, 'El paquete debe tener al menos un producto')
@@ -287,7 +291,8 @@ export const transactionsQuerySchema = z.object({
 
 /**
  * Lo que la lista enseñó antes de cobrar (kiosco y página de reservas). Si el paquete ya no es eso, 409 `KIOSK_PACK_CHANGED`.
- * `startsOnFirstClass` es opcional: un cliente anterior no lo manda y compra como antes (hz:79185340:D6).
+ * `startsOnFirstClass` es opcional: un cliente anterior no lo manda y compra como antes (hz:79185340:D6). Igual `version`, la que venía en
+ * la lista (hz:cf6cbc51:D5).
  */
 export const paqueteMostradoSchema = z.object(
   {
@@ -300,6 +305,7 @@ export const paqueteMostradoSchema = z.object(
       .int('Vigencia mostrada inválida')
       .nullable(),
     startsOnFirstClass: z.boolean({ invalid_type_error: 'La vigencia desde la primera clase debe ser sí o no' }).optional(),
+    version: z.string({ invalid_type_error: 'Versión mostrada inválida' }).max(64, 'Versión mostrada inválida').optional(),
   },
   { invalid_type_error: 'Paquete mostrado inválido' },
 )

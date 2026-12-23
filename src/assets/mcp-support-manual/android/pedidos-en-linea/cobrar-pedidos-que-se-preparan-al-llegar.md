@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.72
 sourceRepo: avoqado-android
-sourceRef: c568227518429d618f571cf1453f367c91724311
+sourceRef: 217e15168f44865ee10b37b68ef282215d5f859d
 deviceTested: 2026-12-05
 keywords:
   - se prepara al llegar
@@ -61,7 +61,7 @@ Cada pedido muestra su folio, el nombre de la clienta, lo que pidió, el total y
 - «Este pedido ya se entregó», «Este pedido se canceló» o «La clienta ya lo había cancelado»: no hay nada que cobrar.
 - «Tu puesto ya no puede cobrar pedidos en línea» o «Tu puesto ya no puede cancelar pedidos»: a tu puesto le quitaron ese permiso. Pide a un gerente que lo haga.
 - «No sé cómo quedó el pedido …: revisa con el gerente antes de cobrar» o «Este pedido ya llegó a caja como folio …»: no lo cobres; que un gerente lo revise.
-- «Ese código no autoriza «…»» (con el nombre de la acción, por ejemplo «modificar la cuenta», «cobrar» o «cancelar una cuenta sin cobrar»): el código que puso el gerente no es de alguien que pueda hacerlo. Que lo ponga otro gerente o el dueño. «Código incorrecto» quiere decir que se tecleó mal.
+- «Ese PIN no autoriza «…»» (con el nombre de la acción, por ejemplo «modificar la cuenta», «cobrar» o «cancelar una cuenta sin cobrar»; en versiones anteriores, «Ese código no autoriza…»): el PIN que puso el gerente no es de alguien que pueda hacerlo. Que lo ponga otro gerente o el dueño. «PIN incorrecto» (en versiones anteriores, «Código incorrecto») quiere decir que se tecleó mal.
 - «Necesitas conexión para pedir autorización»: sin internet no se puede pedir el código y no se guarda nada para después. Vuelve a tocar el botón cuando regrese la conexión.
 - «La autorización ya no sirve. Pide el PIN otra vez.» (o «La autorización ya no sirve para este pedido. Pide el PIN otra vez.»): el pedido cambió o el código ya no vale. Vuelve a tocar el botón y que un gerente ponga su código. Si se perdió la respuesta con el código ya puesto, tocar otra vez no lo pide de nuevo mientras siga en el aparato la misma persona.
 - Si la clienta dice que pidió de mañana y el POS dice «Cambió desde la noche», es el mismo aviso: el total cambió desde que pidió.

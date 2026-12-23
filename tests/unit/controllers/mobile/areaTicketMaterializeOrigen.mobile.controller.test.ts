@@ -73,6 +73,14 @@ describe('materialize-order: origen de la orden del cobro de vales', () => {
     expect(materializeMock.mock.calls[0][2].source).toBe(source)
   })
 
+  it('hz:310453f8:D2: pasa los renglones que la caja tiene en pantalla; si la app no los manda, nada', async () => {
+    const renglones = [{ lineId: 'cl1', totalCents: 3500, discountCents: 0 }]
+    await cobrar({ expectedAreaTicketLines: renglones })
+    await cobrar({})
+
+    expect(materializeMock.mock.calls.map(llamada => llamada[2].expectedAreaTicketLines)).toEqual([renglones, undefined])
+  })
+
   it('regresión: sin origen se queda el de siempre del servicio (no se inventa uno)', async () => {
     await cobrar({})
 

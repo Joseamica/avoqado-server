@@ -12,22 +12,47 @@ import { auditMcpWrite, mcpProvenance } from '../audit'
 import { CreditPurchaseStatus, Prisma } from '@prisma/client'
 import AppError from '@/errors/AppError'
 import { cambiarVencimiento } from '@/services/credits/cambiarVencimiento'
+import {
+  type Banderas,
+  CLASE_CON_BANDERAS,
+  OTRAS_CLASES,
+  OTRAS_NOMBRES,
+  clasesCompradas,
+  clasesDe,
+  conNombreJunto,
+  conTodasSusClases,
+  enOrden,
+} from '@/services/credits/coberturaDelSaldo'
 import { ultimoMovimiento, yaMovido } from '@/services/credits/llaveDelMovimiento'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es } from 'date-fns/locale'
-import { clasesQueNoAceptanPaquetes } from '@/services/credits/paqueteVendible'
+import { aceptaPaquetes, clasesQueNoAceptanPaquetes } from '@/services/credits/paqueteVendible'
 
 // Credit packs ("paquete de 10 clases / 10 masajes" — buy N, redeem over time): core to the
 // appointment-services ICP. Gated by creditPacks:read (mirrors the dashboard route). Money PESOS.
 const num = (v: unknown): number | null => (v == null ? null : Number(v))
 
+// hz:cf6cbc51:D5: lo que sirve para VARIAS clases con un solo total dice cuáles, al final; lo de una sola sale como siempre.
+const sirvePara = (clases?: { name: string }[]) => (clases ? { goodFor: enOrden(clases.map(c => c.name)) } : {})
+
 // D679 · paquete Ilimitado: por dentro es un saldo de 99,999. Tanda certificada (Codex código r1 #8): ningún campo que ya existía
 // cambia de tipo —`credits`, `remaining`, `original` y `after` siguen siendo números—; lo nuevo va en campos que se agregan
 // (`unlimited: true`, `display: 'Ilimitado…'`, `used`), que le dicen al modelo que ese número no es un saldo. Normales, igual.
-const renglonDelPaquete = (it: { product?: { name?: string } | null; quantity: number; unlimited?: boolean }) =>
-  it.unlimited
-    ? { product: it.product?.name ?? null, credits: it.quantity, unlimited: true, display: 'Ilimitado' }
-    : { product: it.product?.name ?? null, credits: it.quantity }
+const renglonDelPaquete = (it: {
+  product?: { name?: string } | null
+  quantity: number
+  unlimited?: boolean
+  covers?: ({ name: string } & Partial<Banderas>)[]
+}) => {
+  // Las que HOY aceptan paquetes, como en el nombre junto. Si ninguna, todas: que no se vende ya lo dice `notSellableBecause`.
+  const hoy = it.covers?.filter(c => aceptaPaquetes(c as Banderas))
+  return {
+    product: it.product?.name ?? null,
+    credits: it.quantity,
+    ...(it.unlimited ? { unlimited: true, display: 'Ilimitado' } : {}),
+    ...sirvePara(hoy?.length ? hoy : it.covers),
+  }
+}
 const fechaDelNegocio = (d: Date, tz: string) => formatInTimeZone(d, tz, "d 'de' MMMM 'de' yyyy", { locale: es })
 const dias = (n: number) => `${n} ${n === 1 ? 'día' : 'días'}`
 const zonaDe = async (venueId: string) =>
@@ -41,12 +66,12 @@ async function canjeHecho(where: Prisma.CreditTransactionWhereUniqueInput) {
       id: true,
       quantity: true,
       customer: { select: { firstName: true, lastName: true } },
-      creditItemBalance: { select: { remainingQuantity: true, unlimited: true, product: { select: { name: true } } } },
+      creditItemBalance: { select: { remainingQuantity: true, unlimited: true, product: { select: { name: true } }, ...OTRAS_NOMBRES } },
       creditPackPurchase: { select: { creditPack: { select: { name: true } } } },
     },
   })
   if (!tx) return null
-  const { remainingQuantity, unlimited, product } = tx.creditItemBalance
+  const { remainingQuantity, unlimited, product } = conNombreJunto(tx.creditItemBalance)
   return {
     customer: `${tx.customer.firstName ?? ''} ${tx.customer.lastName ?? ''}`.trim() || '(sin nombre)',
     product: product?.name ?? '(servicio)',
@@ -63,7 +88,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'list_credit_packs',
-    'Prepaid credit packs / bundles (paquetes) a venue you can access sells — e.g. "Paquete 10 clases", "5 masajes": each with its name, price (pesos), what it INCLUDES (each product/service + how many credits, e.g. 10 classes), whether active, which included classes/services currently block selling it (notSellableBecause: deleted or not accepting packs), and how many have been SOLD. Answers "¿qué paquetes vendo? ¿cuánto cuesta el de 10 clases? ¿qué incluye?". Pass venueId. Requires creditPacks:read. For one customer\'s remaining balance use customer_credit_balance.',
+    'Prepaid credit packs / bundles (paquetes) a venue you can access sells — e.g. "Paquete 10 clases", "5 masajes": each with its name, price (pesos), what it INCLUDES (each product/service + how many credits, e.g. 10 classes), whether active, which included classes/services currently block selling it (notSellableBecause: deleted or not accepting packs), and how many have been SOLD. A pack may be good for several classes with ONE shared total: `goodFor` lists them and `credits` is that total, not one per class. Answers "¿qué paquetes vendo? ¿cuánto cuesta el de 10 clases? ¿qué incluye?". Pass venueId. Requires creditPacks:read. For one customer\'s remaining balance use customer_credit_balance.',
     {
       venueId: z.string().describe('Venue whose credit packs to list (must be in your scope)'),
       includeInactive: z.boolean().optional().describe('Also include inactive packs (default: all packs are returned)'),
@@ -98,7 +123,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'customer_credit_balance',
-    'A customer\'s remaining prepaid CREDITS / pack balance in a venue you can access — answers "¿cuántas clases/sesiones le quedan a Juan de su paquete?". Find them by name/email/phone; returns each pack they bought with its status (active/exhausted/expired/refunded), purchase + expiry dates, amount paid (pesos), and per item how many credits REMAIN vs the original. Defaults to ACTIVE packs. If the search matches several customers it returns them so you can be specific. Pass venueId + a search term. Requires creditPacks:read.',
+    'A customer\'s remaining prepaid CREDITS / pack balance in a venue you can access — answers "¿cuántas clases/sesiones le quedan a Juan de su paquete?". Find them by name/email/phone; returns each pack they bought with its status (active/exhausted/expired/refunded), purchase + expiry dates, amount paid (pesos), and per item how many credits REMAIN vs the original. A pack may be good for several classes with ONE shared total: `goodFor` lists them and `remaining` is what is left for all of them together. Defaults to ACTIVE packs. If the search matches several customers it returns them so you can be specific. Pass venueId + a search term. Requires creditPacks:read.',
     {
       venueId: z.string().describe('Venue that owns the customer (must be in your scope)'),
       search: z.string().min(1).describe('Customer name, email or phone (partial, case-insensitive)'),
@@ -137,7 +162,13 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         ...(includeInactive ? {} : { status: CreditPurchaseStatus.ACTIVE }),
         limit: 50,
       })
-      type Saldo = { product?: { name?: string } | null; remainingQuantity: number; originalQuantity: number; unlimited?: boolean }
+      type Saldo = {
+        product?: { name?: string } | null
+        remainingQuantity: number
+        originalQuantity: number
+        unlimited?: boolean
+        covers?: { name: string }[]
+      }
       const saldos = (p: unknown) => (p as { itemBalances?: Saldo[] }).itemBalances ?? []
       const tz = result.purchases.some(p => saldos(p).some(b => b.unlimited)) ? await zonaDe(venueId) : null
       return text({
@@ -159,7 +190,14 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
             ...(p.daysFromFirstClass != null ? { daysFromFirstClass: p.daysFromFirstClass } : {}),
             amountPaid: num(p.amountPaid), // pesos
             items: saldos(p).map(b => {
-              if (!b.unlimited) return { product: b.product?.name ?? null, remaining: b.remainingQuantity, original: b.originalQuantity }
+              if (!b.unlimited) {
+                return {
+                  product: b.product?.name ?? null,
+                  remaining: b.remainingQuantity,
+                  original: b.originalQuantity,
+                  ...sirvePara(b.covers),
+                }
+              }
               // Reembolsado: su saldo quedó en 0 y «usó 99,999» mentiría.
               if (p.status === CreditPurchaseStatus.REFUNDED) {
                 return {
@@ -168,6 +206,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
                   original: b.originalQuantity,
                   unlimited: true,
                   display: 'Ilimitado · reembolsado',
+                  ...sirvePara(b.covers),
                 }
               }
               return {
@@ -181,6 +220,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
                   : p.daysFromFirstClass
                     ? `Ilimitado · empieza en su primera clase · ${dias(p.daysFromFirstClass)}`
                     : 'Ilimitado',
+                ...sirvePara(b.covers),
               }
             }),
             // D679: las faltas de un Ilimitado (no llegó / canceló tarde), por reserva. Sólo se cuentan.
@@ -193,7 +233,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'redeem_credit',
-    'Redeem prepaid credits from a customer\'s pack in a venue you can access — ONE by default, or `quantity` of them at once — e.g. mark that they used a class/session today ("redime una clase a Juan", "redímele 3 shakes"). Find the customer by name/email/phone; if their pack covers several services pass `product` to pick which credit to use. Because it CONSUMES a prepaid credit (customer value, not trivially reversible), by DEFAULT it only PREVIEWS (remaining → remaining after); call again with confirm:true to apply. If somebody already redeemed that service for that customer in the last 12 hours, or their booking for today already used the credit, the preview says so: ask the operator whether this is ANOTHER one before confirming. This WRITES — requires creditPacks:redeem.',
+    'Redeem prepaid credits from a customer\'s pack in a venue you can access — ONE by default, or `quantity` of them at once — e.g. mark that they used a class/session today ("redime una clase a Juan", "redímele 3 shakes"). Find the customer by name/email/phone; if their pack covers several services pass `product` to pick which credit to use. A pack may be good for several classes with ONE shared total: as `product` pass the class they used ("Yin", never the joined name "Hatha o Yin") and it comes out of that total. Because it CONSUMES a prepaid credit (customer value, not trivially reversible), by DEFAULT it only PREVIEWS (remaining → remaining after); call again with confirm:true to apply. If somebody already redeemed that service for that customer in the last 12 hours, or their booking for today already used the credit, the preview says so: ask the operator whether this is ANOTHER one before confirming. This WRITES — requires creditPacks:redeem.',
     {
       venueId: z.string().describe('Venue that owns the customer (must be in your scope)'),
       search: z.string().min(1).describe('Customer name, email or phone (partial, case-insensitive)'),
@@ -271,7 +311,11 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       // por qué ya no se puede lo dice el servicio, que antes pregunta si no es el mismo canje (Codex código r8 #4).
       const elVisto = confirm ? resolvedBalanceId : undefined
       // «Yoga» también encuentra «Yoga prenatal»: si la clienta tiene o tuvo uno que se llama justo así, es ése (Codex código r11 #1).
-      const justoAsi = { product: { name: { equals: product, mode: 'insensitive' as const } } }
+      // Y puede ser la primera clase del saldo o cualquiera de las que comparten su total (hz:cf6cbc51:D5).
+      const queSirvaPara = (name: Prisma.StringFilter<'Product'>): Prisma.CreditItemBalanceWhereInput => ({
+        OR: [{ product: { name } }, { alsoCovers: { some: { product: { name } } } }],
+      })
+      const justoAsi = queSirvaPara({ equals: product, mode: 'insensitive' })
       const loHaTenido =
         product &&
         !elVisto &&
@@ -279,7 +323,11 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           where: { creditPackPurchase: { venueId, customerId: c.id }, ...justoAsi },
           select: { id: true },
         }))
-      const delServicio = !product ? {} : loHaTenido ? justoAsi : { product: { name: { contains: product, mode: 'insensitive' as const } } }
+      const delServicio: Prisma.CreditItemBalanceWhereInput = !product
+        ? {}
+        : loHaTenido
+          ? justoAsi
+          : queSirvaPara({ contains: product, mode: 'insensitive' })
       const balances = await prisma.creditItemBalance.findMany({
         where: {
           ...(elVisto ? { id: elVisto } : { remainingQuantity: { gt: 0 } }),
@@ -296,6 +344,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           remainingQuantity: true,
           unlimited: true,
           product: { select: { name: true } },
+          ...OTRAS_NOMBRES,
           creditPackPurchase: { select: { expiresAt: true, daysFromFirstClass: true, creditPack: { select: { name: true } } } },
         },
       })
@@ -327,13 +376,14 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         })
       }
       // If no product filter and the customer has credits for several DIFFERENT services, ask which.
-      const distinctProducts = [...new Set(balances.map(b => b.product?.name ?? ''))]
-      if (!product && distinctProducts.length > 1) {
+      // hz:cf6cbc51:D5: dos sirven para lo mismo si sus clases, por nombre, son las mismas; uno solo para varias no pregunta.
+      const clases = balances.map(b => enOrden(clasesCompradas(b).map(c => c.name)))
+      if (!product && new Set(clases.map(c => JSON.stringify(c))).size > 1) {
         return text({
           ok: false,
           ambiguous: true,
           error: `${name} tiene créditos de varios servicios — especifica cuál con "product".`,
-          available: distinctProducts,
+          available: enOrden(clases.flat()),
         })
       }
       // Auto-pick the soonest-expiring matching balance (nulls last) — shown in the preview so the
@@ -342,11 +392,24 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       // para decirlo abajo: nunca se juntan créditos de dos paquetes.
       const alcanzan = balances.filter(b => b.remainingQuantity >= cantidad && !(b.unlimited && cantidad > 1))
       const venceEn = (b: (typeof balances)[number]) => b.creditPackPurchase.expiresAt?.getTime() ?? Infinity
+      const sinEstrenar = ({ creditPackPurchase: c }: (typeof balances)[number]) => c.daysFromFirstClass != null && !c.expiresAt
+      // hz:cf6cbc51:D5: si vencen igual: al final el que sigue sin estrenar (este canje le pondría a correr sus días); luego el Ilimitado
+      // (no gasta nada), el que sirve para menos clases (deja libre el más flexible), el que tiene menos y al final por id.
+      // Dos sin vencimiento restan `NaN`, y el `||` lo pasa al siguiente criterio.
       const target =
         alcanzan.length > 0
-          ? alcanzan.sort((a, b) => venceEn(a) - venceEn(b))[0]
+          ? alcanzan.sort(
+              (a, b) =>
+                venceEn(a) - venceEn(b) ||
+                Number(sinEstrenar(a)) - Number(sinEstrenar(b)) ||
+                Number(!!b.unlimited) - Number(!!a.unlimited) ||
+                clasesDe(a).length - clasesDe(b).length ||
+                a.remainingQuantity - b.remainingQuantity ||
+                a.id.localeCompare(b.id),
+            )[0]
           : [...balances].sort((a, b) => Number(!!a.unlimited) - Number(!!b.unlimited) || b.remainingQuantity - a.remainingQuantity)[0]
-      const productName = target.product?.name ?? '(servicio)'
+      const productName = conNombreJunto(target).product?.name ?? '(servicio)'
+      const suyas = sirvePara(target.alsoCovers?.length ? clasesCompradas(target) : undefined)
       const packName = target.creditPackPurchase.creditPack?.name ?? '(paquete)'
 
       // D679: un Ilimitado no tiene «restante»: se registra un uso.
@@ -356,11 +419,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       // Lo que ya se le canjeó hace rato se dice desde aquí: confirmar esta vista previa es decir que es otro (hz:16b4e757:D3).
       const previo = confirm
         ? null
-        : await ultimoMovimiento(
-            prisma,
-            { ...target, product: { name: productName }, creditPackPurchase: { venueId, customerId: c.id } },
-            -cantidad,
-          )
+        : await ultimoMovimiento(prisma, { ...target, creditPackPurchase: { venueId, customerId: c.id } }, -cantidad)
       // Leído junto con lo descontado: el de arriba es de antes, y una reserva que quedó en medio lo desmentía.
       const saldo = previo?.remaining ?? target.remainingQuantity
       if (!confirm && saldo < cantidad) {
@@ -402,6 +461,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
             remaining: target.remainingQuantity,
             after: restante,
             unlimited: true,
+            ...suyas,
           },
           message: `${aviso}Esto REGISTRARÁ 1 uso de "${productName}" (Ilimitado${vence ? `, vence el ${vence}` : ''}) de ${name}.${estrena} Vuelve a llamar con confirm:true para aplicar.`,
         })
@@ -421,6 +481,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
             expiresAt: target.creditPackPurchase.expiresAt?.toISOString() ?? null,
             remaining: saldo,
             after: restante,
+            ...suyas,
           },
           message: `${aviso}Esto CANJEARÁ ${cantidad} ${cantidad === 1 ? 'crédito' : 'créditos'} de "${productName}" (paquete "${packName}") de ${name}: ${saldo} → ${restante}.${estrena} Vuelve a llamar con confirm:true para aplicar.`,
         })
@@ -459,7 +520,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'sell_credit_pack',
-    'Sell a prepaid pack to a customer IN PERSON in a venue you can access — grants the credits after they pay at the POS ("véndele el paquete de 10 clases a Juan"). Find the customer by name/email/phone and the pack by name. Because it CREATES a paid purchase (records the pack list price + grants credits), by DEFAULT it only PREVIEWS; call again with confirm:true to apply. The amount is ALWAYS the pack list price — it cannot be overridden from here; for a discounted sale, record the payment in the POS instead. This WRITES — requires creditPacks:sell.',
+    'Sell a prepaid pack to a customer IN PERSON in a venue you can access — grants the credits after they pay at the POS ("véndele el paquete de 10 clases a Juan"). Find the customer by name/email/phone and the pack by name. A pack may be good for several classes with ONE shared total: `goodFor` in the preview lists them. Because it CREATES a paid purchase (records the pack list price + grants credits), by DEFAULT it only PREVIEWS; call again with confirm:true to apply. The amount is ALWAYS the pack list price — it cannot be overridden from here; for a discounted sale, record the payment in the POS instead. This WRITES — requires creditPacks:sell.',
     {
       venueId: z.string().describe('Venue that owns the customer + pack (must be in your scope)'),
       customerSearch: z.string().min(1).describe('Customer name, email or phone (partial, case-insensitive)'),
@@ -508,9 +569,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           maxPerCustomer: true,
           validityDays: true,
           validityStartsOnFirstClass: true,
-          items: {
-            select: { quantity: true, unlimited: true, product: { select: { name: true, allowCreditRedemption: true, deletedAt: true } } },
-          },
+          items: { select: { quantity: true, unlimited: true, product: { select: CLASE_CON_BANDERAS }, ...OTRAS_CLASES } },
         },
         take: 5,
       })
@@ -524,9 +583,10 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         })
       }
       const pack = packs[0]
+      const items = pack.items.map(i => conTodasSusClases(i, aceptaPaquetes))
       // hz:3a184f5b:D5: SÓLO en la vista previa: con ella la cajera cobra por fuera (Codex D5 r1 #4). Al confirmar ya cobró:
       // se entrega aunque la clase se haya apagado entre medias (Codex D5 r2 #1), como toda entrega de lo cobrado.
-      const noAceptan = confirm ? [] : clasesQueNoAceptanPaquetes(pack.items)
+      const noAceptan = confirm ? [] : clasesQueNoAceptanPaquetes(items)
       if (noAceptan.length > 0) {
         return text({
           ok: false,
@@ -563,7 +623,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
             customer: customerName,
             pack: pack.name,
             amountPaid: price,
-            includes: pack.items.map(renglonDelPaquete),
+            includes: items.map(renglonDelPaquete),
           },
           message: `Esto VENDERÁ el paquete "${pack.name}" a ${customerName} por $${price} y le otorgará los créditos${vigencia}. Vuelve a llamar con confirm:true para aplicar.`,
         })

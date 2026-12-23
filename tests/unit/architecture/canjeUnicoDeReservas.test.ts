@@ -141,3 +141,34 @@ describe('hz:79185340:D6 · quien escribe un REDEEM o un REFUND de crédito reca
     }
   })
 })
+
+/**
+ * hz:cf6cbc51:D5 · un saldo puede servir para varias clases, y quien lo crea a mano se olvida de las demás. Los que nacen de una venta los
+ * crea `crearSaldos`; el del renglón retirado, que nace en 0 y sin movimiento, va con los mismos `datosDelSaldo` dentro de su compra.
+ */
+const CREA_SALDO = /\bcreditItemBalance\s*\.\s*(?:create|createMany|createManyAndReturn|upsert)\s*\(/
+const CREA_SALDO_EN_SU_COMPRA = /\bitemBalances\s*:\s*\{\s*(?:create|createMany|connectOrCreate|upsert)\b/
+
+describe('hz:cf6cbc51:D5 · un solo lugar crea los saldos de lo que se vende', () => {
+  const losQue = (crea: RegExp) =>
+    archivos(SRC)
+      .filter(f => crea.test(fs.readFileSync(f, 'utf8')))
+      .map(f => path.relative(SRC, f).split(path.sep).join('/'))
+      .sort()
+
+  it('los detectores ven las formas de crearlo, y no leerlo ni bajarlo', () => {
+    for (const x of ['tx.creditItemBalance.create({', 'conexion.creditItemBalance\n  .createMany({', 'prisma.creditItemBalance.upsert('])
+      expect(CREA_SALDO.test(x)).toBe(true)
+    for (const x of ['tx.creditItemBalance.findMany({', 'tx.creditItemBalance.updateMany({', 'tx.creditItemBalanceProduct.create({'])
+      expect(CREA_SALDO.test(x)).toBe(false)
+    expect(CREA_SALDO_EN_SU_COMPRA.test('itemBalances: {\n  create: vendidas')).toBe(true)
+    expect(CREA_SALDO_EN_SU_COMPRA.test('itemBalances: { select: { id: true } }')).toBe(false)
+  })
+
+  it('sólo `crearSaldos`', () => expect(losQue(CREA_SALDO)).toEqual(['services/credits/saldosDeLaCompra.ts']))
+
+  it('dentro de su compra, sólo el retiro del folio, con `datosDelSaldo`', () => {
+    expect(losQue(CREA_SALDO_EN_SU_COMPRA)).toEqual(['services/creditPacks/puertaDelPaquete.ts'])
+    expect(losQue(/\bdatosDelSaldo\(/)).toContain('services/creditPacks/puertaDelPaquete.ts')
+  })
+})
