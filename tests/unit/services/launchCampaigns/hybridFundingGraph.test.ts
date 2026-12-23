@@ -49,22 +49,24 @@ function invoice(id: string, total: number, charge = total) {
   )
   return value
 }
-function transfer(target: string, source: string, amount: string, usado = 100, dura = 200) {
+/** El crédito que `source` le dio a la compra `target`. Al cotizar, su pago era de `funded` y ya se había devuelto `refunded`. */
+function transfer(target: string, source: string, amount: string, { funded = String(Number(amount) * 2), refunded = '0.00' } = {}) {
   purchases.set(target, {
     venueId: 'venue',
     stripeCustomerId: 'cus',
     quote: {
       credit: amount,
-      effectiveAt: usado,
+      effectiveAt: 100,
       sources: [
         {
           sourceInvoiceId: source,
           sourceCustomerId: 'cus',
           amount,
-          funded: String(Number(amount) * 2),
+          funded,
+          refunded,
           alreadyCredited: '0.00',
           startsAt: new Date(0).toISOString(),
-          endsAt: new Date(dura * 1000).toISOString(),
+          endsAt: new Date(200_000).toISOString(),
         },
       ],
     },
@@ -80,6 +82,7 @@ const mov = (type: string, amount: number, ending_balance: number, de?: string) 
   ending_balance,
   ...(de ? { invoice: de } : {}),
 })
+const devolver = (factura: string, centavos: number) => (paid.get(factura)![0].payment.charge.amount_refunded = centavos)
 beforeEach(() => {
   invoices.clear()
   paid.clear()
@@ -96,13 +99,25 @@ it('revalidates transferred money through multiple invoices after a partial or f
   const target = invoice('target', 0)
   transfer('target', 'source', '100.00')
   expect(await hybridFundingReader('venue').invoice(target)).toMatchObject({ funded: '100.00', impaired: false })
-  paid.get('source')![0].payment.charge.amount_refunded = 10000
-  expect(await hybridFundingReader('venue').invoice(target)).toMatchObject({ funded: '50.00', impaired: true })
+  paid.get('source')![0].payment.charge.amount_refunded = 3000
+  expect(await hybridFundingReader('venue').invoice(target)).toMatchObject({ funded: '70.00', impaired: true })
   const descendant = invoice('descendant', 0)
   transfer('descendant', 'target', '50.00')
-  expect(await hybridFundingReader('venue').invoice(descendant)).toMatchObject({ funded: '25.00', impaired: true })
+  expect(await hybridFundingReader('venue').invoice(descendant)).toMatchObject({ funded: '20.00', impaired: true })
   paid.get('source')![0].payment.charge.amount_refunded = 20000
   expect(await hybridFundingReader('venue').invoice(descendant)).toMatchObject({ funded: '0.00', impaired: true })
+})
+it.each([
+  ['lo mismo que ya se había devuelto al cotizar: no se descuenta otra vez', 5000, '175.00'],
+  ['$30.00 más que al cotizar: salen enteros, no sólo la parte de sus días', 8000, '145.00'],
+  ['todo: pierde su crédito, no lo que pagó con tarjeta', 30000, '100.00'],
+  ['nada, porque la devolución falló y ese dinero volvió: su crédito no sube', 0, '175.00'],
+])('pagó $100.00 con tarjeta y $75.00 con el crédito de otro pago, del que se devolvió %s', async (_caso, devuelto, cubre) => {
+  invoice('source', 30000) // Con $100.00 de otra cosa: su crédito sólo cuenta los $200.00 de su plan.
+  const target = invoice('target', 10000)
+  transfer('target', 'source', '75.00', { funded: '200.00', refunded: '50.00' })
+  devolver('source', devuelto)
+  expect((await hybridFundingReader('venue').invoice(target)).funded).toBe(cubre)
 })
 it('tracks overflow credit into a later invoice while preserving service and unrelated cash-funded coverage', async () => {
   invoice('source', 30000)
@@ -125,8 +140,8 @@ it('tracks overflow credit into a later invoice while preserving service and unr
   ]
   expect(await hybridFundingReader('venue').invoice(renewal)).toMatchObject({ funded: '80.00', impaired: false })
   paid.get('source')![0].payment.charge.amount_refunded = 6000
-  expect(await hybridFundingReader('venue').invoice(overflow)).toMatchObject({ funded: '100.00', impaired: true })
-  expect(await hybridFundingReader('venue').invoice(renewal)).toMatchObject({ funded: '50.00', impaired: true })
+  expect(await hybridFundingReader('venue').invoice(overflow)).toMatchObject({ funded: '90.00', impaired: true })
+  expect(await hybridFundingReader('venue').invoice(renewal)).toMatchObject({ funded: '30.00', impaired: true })
   expect(await hybridFundingReader('venue').invoice(invoice('cash', 8000))).toMatchObject({ funded: '80.00', impaired: false })
 })
 // B4 P6, medido en Stripe de prueba: la renovación de $578.84 con $575.00 a favor. Stripe apunta los $3.84 que no cobra ANTES de aplicar
@@ -169,9 +184,9 @@ describe('una renovación que el saldo a favor no alcanza a cubrir por menos de 
     expect(await hybridFundingReader('venue').invoice(renovacion())).toMatchObject({ funded: '578.84', impaired: false })
     paid.get('origen')![0].payment.charge.amount_refunded = 20000
     expect(await hybridFundingReader('venue').invoice(renovacion())).toMatchObject({
-      funded: '478.84',
+      funded: '378.84',
       impaired: true,
-      creditLoss: '100.00',
+      creditLoss: '200.00',
     })
   })
 })
@@ -224,7 +239,7 @@ describe('la primera factura de una compra', () => {
     const compra = primera(-57500, 57884, 0, 384)
     expect(await hybridFundingReader('venue').invoice(compra)).toMatchObject({ funded: '578.84', impaired: false })
     paid.get('origen')![0].payment.charge.amount_refunded = 20000
-    expect(await hybridFundingReader('venue').invoice(compra)).toMatchObject({ funded: '478.84', impaired: true, creditLoss: '100.00' })
+    expect(await hybridFundingReader('venue').invoice(compra)).toMatchObject({ funded: '378.84', impaired: true, creditLoss: '200.00' })
   })
 })
 // Planes libres B4, medido en Stripe de prueba: lo que sobra de un cambio de plan, Stripe lo apunta en la factura de la compra como un
@@ -235,7 +250,7 @@ describe('el saldo a favor que sobra de un cambio de plan', () => {
     invoice('anual', 578840)
     const compra = invoice('compra', -476640)
     compra.ending_balance = -476640
-    transfer('compra', 'anual', '5693.24', 6, 365)
+    transfer('compra', 'anual', '5693.24', { funded: '5788.40' })
     balance = [mov('applied_to_invoice', -476640, -476640, 'compra')]
     return compra
   }
@@ -255,7 +270,6 @@ describe('el saldo a favor que sobra de un cambio de plan', () => {
       balance.push(mov('applied_to_invoice', usa, deja, renovacion.id))
       return renovacion
     })
-  const devolver = (factura: string, centavos: number) => (paid.get(factura)![0].payment.charge.amount_refunded = centavos)
   /** Stripe deja el cobro marcado aunque la disputa ya se haya ganado: lo que cuenta es su estado. */
   const disputar = (factura: string, status: string) => {
     paid.get(factura)![0].payment.charge.disputed = true
@@ -265,7 +279,7 @@ describe('el saldo a favor que sobra de un cambio de plan', () => {
   it.each<[string, number | string, string[]]>([
     ['sigue con Avoqado: las seis quedan cubiertas', 0, ['926.84', '926.84', '926.84', '926.84', '926.84', '926.84']],
     ['se devolvió entero: sólo cuenta lo que pagó con tarjeta', 578840, ['0.00', '0.00', '0.00', '0.00', '0.00', '794.64']],
-    ['se devolvió en parte: gasta primero lo que tiene respaldo', 300000, ['926.84', '888.88', '0.00', '0.00', '0.00', '794.64']],
+    ['se devolvió en parte: gasta primero lo que tiene respaldo', 300000, ['926.84', '839.56', '0.00', '0.00', '0.00', '794.64']],
     ['está en disputa: deja de contar entero', 'needs_response', ['0.00', '0.00', '0.00', '0.00', '0.00', '794.64']],
     ['estuvo en disputa y Avoqado la ganó: vuelve a contar', 'won', ['926.84', '926.84', '926.84', '926.84', '926.84', '926.84']],
   ])('c22, y el pago de donde salió %s', async (_caso, devueltoODisputa, cubre) => {
@@ -278,7 +292,7 @@ describe('el saldo a favor que sobra de un cambio de plan', () => {
     for (const renovacion of renovaciones) leido.push(await leer(renovacion))
     expect(leido.map(r => r.funded)).toEqual(cubre)
     expect(leido.map(r => r.impaired)).toEqual(cubre.map(monto => monto !== '926.84'))
-    // El mes que compró se cubre primero: sólo se pierde si no queda nada.
+    // El mes que compró se cubre primero: sólo se pierde si se devuelve más de lo que le sobró.
     expect((await leer(compra)).funded).toBe(cubre[0])
   })
 
@@ -286,11 +300,11 @@ describe('el saldo a favor que sobra de un cambio de plan', () => {
     invoice('grande', 92684)
     const baja = invoice('baja', -34542)
     baja.ending_balance = -34542
-    transfer('baja', 'grande', '924.26', 1, 360)
+    transfer('baja', 'grande', '924.26', { funded: '926.84' })
     const regreso = invoice('regreso', 34961, 0)
     regreso.starting_balance = -34542
     regreso.ending_balance = 419
-    transfer('regreso', 'baja', '577.23', 1, 360)
+    transfer('regreso', 'baja', '577.23', { funded: '578.84' })
     const renovacion = invoice('renovacion', 92684, 93103)
     renovacion.starting_balance = 419
     balance = [
@@ -323,9 +337,43 @@ describe('el saldo a favor que sobra de un cambio de plan', () => {
       compraDeC22()
       expect(await leer()).toEqual({ saldo: '4766.40', conRespaldo: '4766.40', ultimo: 'cbtxn_compra', leidas: ['compra', 'anual'] })
       devolver('anual', 300000)
-      expect(await leer()).toMatchObject({ saldo: '4766.40', conRespaldo: '1815.72' })
+      expect(await leer()).toMatchObject({ saldo: '4766.40', conRespaldo: '1766.40' })
       devolver('anual', 578840)
       expect(await leer()).toMatchObject({ saldo: '4766.40', conRespaldo: '0.00' })
+    })
+
+    it('se devolvió justo lo que le sobró: ese saldo se queda sin respaldo y el mes que compró sigue cubierto; con un centavo más, ya no', async () => {
+      const compra = compraDeC22()
+      const mesQueCompro = async () => (await hybridFundingReader('venue').invoice(compra)).funded
+      devolver('anual', 476640)
+      expect(await leer()).toMatchObject({ saldo: '4766.40', conRespaldo: '0.00' })
+      expect(await mesQueCompro()).toBe('926.84')
+      devolver('anual', 476641)
+      expect(await mesQueCompro()).toBe('926.83')
+    })
+
+    // B4 P6, medido en Stripe de prueba (c22): al anular una factura, el saldo que usó vuelve como un `unapplied_from_invoice`.
+    it('de un cambio de plan que no pagó y Stripe anuló: es suyo, aunque después se devuelva el pago de su plan anterior', async () => {
+      invoice('anterior', 57884)
+      const cambio = invoice('cambio', 63742, 0)
+      Object.assign(cambio, { status: 'void', starting_balance: -13220 })
+      transfer('cambio', 'anterior', '289.42')
+      balance = [
+        mov('adjustment', -13220, -13220),
+        mov('applied_to_invoice', 13220, 0, 'cambio'),
+        mov('unapplied_from_invoice', -13220, -13220, 'cambio'),
+      ]
+      devolver('anterior', 57884)
+      expect(await leer()).toMatchObject({ saldo: '132.20', conRespaldo: '132.20' })
+    })
+
+    it('de una renovación que Stripe anuló: lo que ya no tenía respaldo vuelve igual, sin respaldo', async () => {
+      compraDeC22()
+      renovacionesDeC22().at(-1)!.status = 'void'
+      balance.push(mov('unapplied_from_invoice', -13220, -13220, 'r6'))
+      expect(await leer()).toMatchObject({ saldo: '132.20', conRespaldo: '132.20' })
+      devolver('anual', 578840)
+      expect(await leer()).toMatchObject({ saldo: '132.20', conRespaldo: '0.00' })
     })
 
     it('agregado a mano o por una nota de crédito: vale entero, sin leer de dónde salió', async () => {
@@ -359,7 +407,7 @@ describe('el saldo a favor que sobra de un cambio de plan', () => {
               category: 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR',
               stripeEventId: 'saldo-sin-respaldo:cbtxn_compra',
               venueId: 'venue',
-              amount: '2950.68',
+              amount: '3000.00',
             }),
           ],
           skipDuplicates: true,
@@ -374,26 +422,29 @@ describe('el saldo a favor que sobra de un cambio de plan', () => {
       expect(casos()).toEqual([])
     })
 
-    // Con $3,000 devueltos, su caso dice $2,950.68. Ya quitados, los $1,815.72 que quedan son de ella.
+    // Con $3,000 devueltos, su caso dice $3,000.00. Ya quitados, los $1,766.40 que quedan son de ella.
     it.each<[string, Array<[number, number]>]>([
-      ['justo lo que dice su caso', [[295068, -181572]]],
+      ['justo lo que dice su caso', [[300000, -176640]]],
+      ['más de lo que dice su caso: lo demás sale de lo que sí tiene respaldo', [[400000, -76640]]],
       [
         'todo, y le agrega lo que sí es suyo',
         [
           [476640, 0],
-          [-181572, -181572],
+          [-176640, -176640],
         ],
       ],
     ])('una persona le quitó %s: la deja, sin otro caso, y ese saldo paga su siguiente mes', async (_cuanto, ajustes) => {
       compraDeC22()
       devolver('anual', 300000)
       balance.push(...ajustes.map(([monto, queda]) => mov('adjustment', monto, queda)))
-      await expect(assertHybridBalanceUsable('venue', 'cus', -181572)).resolves.toBeUndefined()
+      const [, saldo] = ajustes.at(-1)!
+      await expect(assertHybridBalanceUsable('venue', 'cus', saldo)).resolves.toBeUndefined()
       expect(casos()).toEqual([])
-      const renovacion = invoice('r1', 92684, 0)
-      renovacion.starting_balance = -181572
-      renovacion.ending_balance = -88888
-      balance.push(mov('applied_to_invoice', 92684, -88888, 'r1'))
+      const usa = Math.min(92684, -saldo)
+      const renovacion = invoice('r1', 92684, 92684 - usa)
+      renovacion.starting_balance = saldo
+      renovacion.ending_balance = saldo + usa
+      balance.push(mov('applied_to_invoice', usa, saldo + usa, 'r1'))
       expect(await hybridFundingReader('venue').invoice(renovacion)).toMatchObject({ funded: '926.84', impaired: false })
     })
 
@@ -405,9 +456,9 @@ describe('el saldo a favor que sobra de un cambio de plan', () => {
       balance = [
         mov('adjustment', -50000, -50000),
         mov('applied_to_invoice', -476640, -526640, 'compra'),
-        mov('adjustment', 295068, -231572),
+        mov('adjustment', 300000, -226640),
       ]
-      await expect(assertHybridBalanceUsable('venue', 'cus', -231572)).resolves.toBeUndefined()
+      await expect(assertHybridBalanceUsable('venue', 'cus', -226640)).resolves.toBeUndefined()
       expect(casos()).toEqual([])
     })
 
