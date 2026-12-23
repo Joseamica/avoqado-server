@@ -20,8 +20,11 @@ describe('reservationBrandingBodySchema · fontFamily', () => {
     }
   })
 
-  it('sigue rechazando una fuente fuera de la lista', () => {
-    expect(reservationBrandingBodySchema.safeParse({ fontFamily: 'Comic Sans MS' }).success).toBe(false)
+  it('sigue rechazando una fuente fuera de la lista (o ninguna), y lo dice sin recitar las 42', () => {
+    for (const fontFamily of ['Comic Sans MS', '']) {
+      const { error } = reservationBrandingBodySchema.safeParse({ fontFamily })
+      expect(error?.issues.map(i => i.message)).toEqual(['Elige un tipo de letra de la lista'])
+    }
   })
 
   it('no cambia las demás reglas: color HEX de 6 dígitos y forma del botón', () => {

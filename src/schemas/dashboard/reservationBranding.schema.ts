@@ -14,7 +14,7 @@ export const reservationBrandingBodySchema = z.object({
     .nullable()
     .optional(),
   buttonShape: z.enum(['rounded', 'square', 'pill']).optional(),
-  fontFamily: z.enum(FUENTES_DE_RESERVACIONES).optional(),
+  fontFamily: z.enum(FUENTES_DE_RESERVACIONES, { errorMap: () => ({ message: 'Elige un tipo de letra de la lista' }) }).optional(),
   showHeroImage: z.boolean().optional(),
   showDescriptions: z.boolean().optional(),
   showDuration: z.boolean().optional(),
