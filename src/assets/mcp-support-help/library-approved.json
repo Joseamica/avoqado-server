@@ -165,7 +165,7 @@
       ]
     },
     "android/cobro/dividir-la-cuenta": {
-      "sha256": "07c62b6529fc63be4d1df83b4cbd6b22db13a0c9584439a9ae013fbf69d95f3c",
+      "sha256": "a629cf8a2611751c90064dcc7f8d2f15c894413de4a1c184cb482ea0078b75bf",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -412,7 +412,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "91e25a195e080bb9ab962afee0c66e5c0a12c59e14c9d4716bff19c96710a8ae",
+      "sha256": "96566b84da1dc14c1bf6fce3c8e09d03895fd0983b3bf54dc1d4a8af2e2548c1",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -1949,7 +1949,7 @@
       ]
     },
     "windows/cobro/dividir-la-cuenta": {
-      "sha256": "d86e9bb36c5e4c6511534608318b44f9b90b10bd01b99513397f9856434644aa",
+      "sha256": "f41f171451d55d4713c0ec96f2d34dba28a065e3d1e8da1654f48ac0e41cf8d0",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2193,7 +2193,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "caf10dafbacd759453cc7a641f3fe9f977952a55b8919faeffcdee5d78bbb6a8",
+      "sha256": "f657190249764d25fd980f6dc061ae2864c4e7dba11e85f489985efe0cc8b731",
       "requiredPermissions": [
         "orders:read",
         "orders:update"

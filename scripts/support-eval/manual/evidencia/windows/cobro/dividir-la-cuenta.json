@@ -136,12 +136,12 @@
       "linea": 3018
     },
     {
-      "ruta": "Problema (desde la 2.25.86): la comanda sale completa con el primer cobro y lo que queda no se manda otra vez",
+      "ruta": "Problema (desde la 2.25.87): la comanda sale completa con el primer cobro y lo que queda no se manda otra vez",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
       "linea": 3400
     },
     {
-      "ruta": "Problema (desde la 2.25.86): en el siguiente cobro sólo va a cocina lo agregado o lo que cambió de nota",
+      "ruta": "Problema (desde la 2.25.87): en el siguiente cobro sólo va a cocina lo agregado o lo que cambió de nota",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
       "linea": 10130
     }

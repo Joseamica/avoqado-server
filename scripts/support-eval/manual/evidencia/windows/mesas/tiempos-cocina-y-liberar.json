@@ -2,7 +2,7 @@
   "pagina": "windows/mesas/tiempos-cocina-y-liberar",
   "sourceRepo": "avoqado-android",
   "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622",
-  "version": "2.25.86",
+  "version": "2.25.87",
   "pasos": [
     {
       "paso": 1,
@@ -236,12 +236,12 @@
   ],
   "rutas": [
     {
-      "ruta": "Problema (desde la 2.25.86): «Falta en …» nombra sólo la estación que no salió y se guarda sólo lo que falta",
+      "ruta": "Problema (desde la 2.25.87): «Falta en …» nombra sólo la estación que no salió y se guarda sólo lo que falta",
       "archivo": "app/src/main/java/com/avoqado/pos/kds/data/PreparationDeliveryService.kt",
       "linea": 410
     },
     {
-      "ruta": "Problema (desde la 2.25.86): *Reimprimir* lee otra vez las impresoras del panel antes de imprimir",
+      "ruta": "Problema (desde la 2.25.87): *Reimprimir* lee otra vez las impresoras del panel antes de imprimir",
       "archivo": "app/src/main/java/com/avoqado/pos/kds/data/PreparationDeliveryService.kt",
       "linea": 139
     },

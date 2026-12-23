@@ -40,7 +40,7 @@ En el carrito de *Cobrar*, usa *Dividir importe* para cobrar por separado. Para 
 - Si en *Partes iguales* vuelve a salir *Número de personas* en vez de *Faltan por pagar*, lo que se debe cambió (pidieron algo más u otra caja cobró) o saliste de la mesa: pon cuántas personas faltan y sigue.
 - Si tu versión es anterior a la 2.25.81, después de cada cobro el *Número de personas* empieza otra vez en 2: ajústalo a las que faltan.
 - En una mesa, si en *Acciones* › *Dividir la cuenta* › *En partes iguales* sale «Hay pagos preparados sin registrar…», toca *Pagar*, regístralos o quítalos, y luego divide la cuenta.
-- Al dividir *Por producto* en *Cobrar*, la cocina recibe todos los productos con el primer cobro. Desde la 2.25.86, los cobros que siguen no los repiten: si entre uno y otro agregas un producto o le cambias la nota a uno, sale otra comanda sólo con eso. Con una versión anterior, la cocina recibe otra vez lo que faltaba por cobrar: avísale que no lo prepare de nuevo y actualiza la app.
+- Al dividir *Por producto* en *Cobrar*, la cocina recibe todos los productos con el primer cobro. Desde la 2.25.87, los cobros que siguen no los repiten: si entre uno y otro agregas un producto o le cambias la nota a uno, sale otra comanda sólo con eso. Con una versión anterior, la cocina recibe otra vez lo que faltaba por cobrar: avísale que no lo prepare de nuevo y actualiza la app.
 - Con un solo renglón en la venta no sale *Por producto*: usa *Partes iguales* o *Monto personalizado*.
 - Si la venta lleva una membresía, sale «Las membresías se cobran en un solo pago…»: cóbrala por separado o quítala del carrito para dividir.
 
