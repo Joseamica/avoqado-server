@@ -533,7 +533,8 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       return updated
     })
 
-    registrarEnBitacora('PRODUCT_UPDATED', venueId, productId, actor, { changes: Object.keys(data), ...cambios })
+    // Con el nombre, para que el dueño sepa cuál: la Bitácora sólo pinta la clave del producto.
+    registrarEnBitacora('PRODUCT_UPDATED', venueId, productId, actor, { name: product.name, changes: Object.keys(data), ...cambios })
     return res.json({ success: true, data: withAvailableQuantity(product) })
   } catch (error) {
     const meta = {

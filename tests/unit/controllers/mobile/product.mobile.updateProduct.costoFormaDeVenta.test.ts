@@ -125,19 +125,21 @@ describe('editar desde el POS queda en la Bitácora (hz:00e03653:D3)', () => {
     const { res } = await editar({ price: '200.50' })
 
     expect(res.json).toHaveBeenCalled()
-    expect(mockLog.mock.calls).toEqual([[fila({ changes: ['price'], price: { from: 180, to: 200.5 } })]])
+    expect(mockLog.mock.calls).toEqual([[fila({ name: 'Queso Oaxaca', changes: ['price'], price: { from: 180, to: 200.5 } })]])
   })
 
   it('la app manda la ficha entera con el mismo precio: no inventa un cambio de precio', async () => {
     await editar({ name: 'Queso', price: 180, campoDesconocido: 1 })
 
-    expect(mockLog.mock.calls).toEqual([[fila({ changes: ['name', 'price'] })]])
+    expect(mockLog.mock.calls).toEqual([[fila({ name: 'Queso', changes: ['name', 'price'] })]])
   })
 
   it('pieza ↔ peso sin costo nuevo: dice el costo que se vació', async () => {
     await editar({ soldByWeight: true })
 
-    expect(mockLog.mock.calls).toEqual([[fila({ changes: ['soldByWeight'], costCleared: { from: 40, reason: 'SOLD_BY_WEIGHT_CHANGED' } })]])
+    expect(mockLog.mock.calls).toEqual([
+      [fila({ name: 'Queso Oaxaca', changes: ['soldByWeight'], costCleared: { from: 40, reason: 'SOLD_BY_WEIGHT_CHANGED' } })],
+    ])
   })
 
   it('un cambio revertido (400) no deja fila', async () => {
