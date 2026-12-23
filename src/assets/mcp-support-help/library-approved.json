@@ -411,7 +411,7 @@
       ]
     },
     "android/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "22f659fa81d20f38f3cf1f989134bfa0915b964c972a1a79f0af561b698de86f",
+      "sha256": "de8ef9f28065f81d83d835fe4c6a2b67d837fb222bcf26851a5a55041cbf5502",
       "requiredPermissions": []
     },
     "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
@@ -2121,7 +2121,7 @@
       ]
     },
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "3703524c6e8dbd79726ff8697a352547fe7e3bc652192c5d31e0496216b15205",
+      "sha256": "afcd642ba25cb4136fa10f0fc0b44dc425feceb8bd164bd92b743a14a02e81d1",
       "requiredPermissions": []
     },
     "windows/personal/bloqueo-de-pantalla": {
