@@ -8,7 +8,14 @@ import { esImportada } from '@/services/customers/importar/marcaDeImportada'
 const TZ = 'America/Mexico_City'
 const AHORA = new Date('2026-12-22T18:00:00Z') // mediodía del 22 de diciembre en México
 
-const clase = (extra: object = {}) => ({ name: 'Yoga', allowCreditRedemption: true, active: true, deletedAt: null, ...extra })
+const clase = (extra: object = {}) => ({
+  name: 'Yoga',
+  type: 'CLASS',
+  allowCreditRedemption: true,
+  active: true,
+  deletedAt: null,
+  ...extra,
+})
 const paquete = (id: string, name: string, item: object = {}, extra: object = {}) => ({
   id,
   venueId: 'v1',
@@ -162,6 +169,47 @@ describe('desde la primera clase', () => {
     const d = uno(r({ paquete: 'Primer mes', fechaDeCompra: '15/12/2026' }))
     expect(d.estado).toBe('POR_REVISAR')
     expect(codigos(d)).toEqual(['SIN_ESTRENAR'])
+  })
+})
+
+// hz:05efe1a4:D2: un paquete también sirve para citas; el de puras clases lee lo de siempre.
+describe('la palabra de lo que trae el paquete', () => {
+  const facial = clase({ name: 'Facial', type: 'APPOINTMENTS_SERVICE' })
+  const conFacial = { alsoCovers: [{ productId: 'facial', product: facial }] }
+  const con = (item: object, extra: object = {}) => estado({ paquetes: [paquete('p', 'P', item, extra)] as never })
+  const p = (extra: object = {}) => r({ paquete: 'P', fechaDeCompra: '2026-12-15', ...extra })
+  const primera = { validityStartsOnFirstClass: true }
+
+  it.each([
+    ['clases', {}, 'clase', 'cuántas clases', 'clases', 'vacías las clases', 'por clase'],
+    ['citas', { product: facial }, 'cita', 'cuántos créditos', 'créditos', 'vacíos los créditos', 'por producto'],
+    [
+      'una clase y una cita en el mismo renglón',
+      conFacial,
+      'clase o cita',
+      'cuántos créditos',
+      'créditos',
+      'vacíos los créditos',
+      'por producto',
+    ],
+  ])('%s', (_caso, item, reserva, cuantas, unidad, vacias, cuentas) => {
+    const ilimitado = { ...item, unlimited: true }
+    expect(uno(p(), con(item)).error).toBe(`Escribe ${cuantas} le quedan (de 0 a 8)`)
+    expect(uno(p({ quedan: '5' }), con(item, primera)).error).toBe(`Ya usó ${unidad}: escribe cuándo vence`)
+    expect(uno(p({ quedan: '5' }), con(ilimitado)).error).toBe(`Es ilimitado: deja ${vacias} que le quedan`)
+    expect(uno(p(), con(ilimitado, primera)).avisos[0].texto).toBe(
+      `¿Todavía no toma su primera ${reserva}? Si ya empezó, escribe cuándo vence`,
+    )
+    const dos = paquete('p', 'P', item)
+    dos.items.push({ ...dos.items[0], id: 'x', productId: 'otro' })
+    expect(uno(p(), estado({ paquetes: [dos] as never })).error).toContain(`lleva cuentas separadas ${cuentas} y todavía`)
+  })
+
+  it('un paquete que hoy no se puede usar lo dice con su palabra, y la respuesta lleva los tipos', () => {
+    const apagado = { product: { ...facial, allowCreditRedemption: false } }
+    const d = uno(p({ quedan: '5' }), con(apagado))
+    expect(d.avisos).toEqual([{ codigo: 'NO_SE_PUEDE_USAR', texto: 'Hoy ninguna cita acepta este paquete: no podría reservar con él' }])
+    expect(d.paquete!.productTypes).toEqual(['APPOINTMENTS_SERVICE'])
   })
 })
 
