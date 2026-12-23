@@ -202,7 +202,7 @@ function extractBackendGates(): PermUsage[] {
   const usages: PermUsage[] = []
   walkDir(path.join(ROOT, 'src/routes'), ['.ts'], file => {
     const content = fs.readFileSync(file, 'utf8')
-    const matches = content.matchAll(/checkPermission\(['"`]([a-z][a-zA-Z0-9_:.-]+:[a-z][a-zA-Z0-9_-]+)['"`]\)/g)
+    const matches = content.matchAll(/checkPermission\(['"`]([a-z][a-zA-Z0-9_:.-]+:[a-z][a-zA-Z0-9_-]+)['"`]\s*[,)]/g)
     for (const m of matches) {
       usages.push({ perm: m[1], location: path.relative(ROOT, file), kind: 'checkPermission' })
     }
