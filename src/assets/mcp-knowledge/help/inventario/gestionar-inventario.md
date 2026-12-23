@@ -29,8 +29,8 @@ Inventario combina varias piezas: existencias actuales, ingredientes, recetas, p
 de ajustar stock, identifica si el articulo se controla por cantidad directa o por receta. Cambiar inventario sin revisar el metodo puede
 producir diferencias en reportes de costo o disponibilidad.
 
-Tambien confirma que estas trabajando en la sucursal correcta. El stock es local: un mismo insumo puede tener existencias diferentes
-por ubicacion.
+Tambien confirma que estas trabajando en la sucursal correcta. El stock es local: un mismo insumo puede tener existencias diferentes por
+ubicacion.
 
 ## Pasos
 
@@ -72,8 +72,9 @@ plan correspondiente.
 - `create_recipe` muestra una vista previa y necesita confirmación. Si el seguimiento está apagado, `enable_recipe_inventory` muestra otra
   vista previa para activar el descuento en ventas futuras pagadas. La activación no cambia ventas anteriores ni existencias actuales.
 - `list_raw_materials` devuelve el total y páginas. `update_raw_material` permite cambiar nombres, costos y umbrales sin crear duplicados;
-  cambiar costos recalcula las recetas relacionadas. Las existencias se modifican por separado con `adjust_raw_material_stock`, y los
-  cambios de unidad se revisan en el dashboard.
+  cambiar costos recalcula las recetas relacionadas, y lo que ya tienes pasa a valer el costo nuevo, salvo lo que entró con orden de compra,
+  llegó de otra sucursal o está retenido. Las existencias se modifican por separado con `adjust_raw_material_stock`, y los cambios de unidad
+  se revisan en el dashboard.
 - `list_suppliers` permite buscar y continuar con la siguiente página. `create_supplier` prepara el alta para confirmación y rechaza
   proveedores que ya existen.
 

@@ -56,6 +56,13 @@ describe('getGlobalMovements — el historial no puede mentir', () => {
     prismaMock.rawMaterialMovement.findMany.mockResolvedValue([rawMovement()] as any)
     prismaMock.inventoryMovement.count.mockResolvedValue(120)
     prismaMock.rawMaterialMovement.count.mockResolvedValue(35)
+    prismaMock.staff.findMany.mockResolvedValue([{ id: 'staff-1', firstName: 'Ana', lastName: 'Ruiz' }] as any)
+  })
+
+  it('dice quién hizo cada movimiento, y null si no fue nadie de este negocio (hz:bda06625:D1)', async () => {
+    prismaMock.rawMaterialMovement.findMany.mockResolvedValue([rawMovement({ createdBy: 'staff-ajeno' })] as any)
+    const { data } = await getGlobalMovements(venueId, { page: 1, limit: 50 })
+    expect(data.map((r: any) => r.staffName)).toEqual(['Ana Ruiz', null])
   })
 
   it('devuelve el total REAL, no un número inventado', async () => {

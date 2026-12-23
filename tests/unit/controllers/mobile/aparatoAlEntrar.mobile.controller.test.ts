@@ -10,10 +10,12 @@
 import type { NextFunction, Request, Response } from 'express'
 
 const registerDeviceSeenMock = jest.fn()
+const anotarEntradaMock = jest.fn()
 jest.mock('@/services/mobile/deviceRegistry.service', () => ({
   __esModule: true,
   ensureDeviceTerminal: (...args: unknown[]) => registerDeviceSeenMock(...args),
   registerDeviceSeen: (...args: unknown[]) => registerDeviceSeenMock(...args),
+  anotarEntradaDelPos: (...args: unknown[]) => anotarEntradaMock(...args),
   registerPosSinAparato: jest.fn(),
   POS_SIN_APARATO_MUESTREO_MS: 3_600_000,
 }))
@@ -123,6 +125,21 @@ describe('Al entrar, el aparato se da de alta ANTES de contestar', () => {
   it('el refresh de cada 10 min (sin cambio de sucursal) NO toca el registro: lo hace el pasivo como siempre', async () => {
     await refresh(req({ refreshToken: 'r' }), res([]), next)
     expect(registerDeviceSeenMock).not.toHaveBeenCalled()
+  })
+
+  it('sólo entrar o cambiarse de sucursal anota a dónde entra el aparato la próxima vez (hz:23ae0a89:D1)', async () => {
+    const antes = Date.now()
+    await login(req({ email: 'a@b.com', password: 'x' }), res([]), next)
+    await refresh(req({ refreshToken: 'r', venueId: VENUE }), res([]), next)
+    expect(anotarEntradaMock.mock.calls.map(c => c.slice(0, 2))).toEqual([
+      [VENUE, DEVICE],
+      [VENUE, DEVICE],
+    ])
+    expect(anotarEntradaMock.mock.calls[0][2].getTime()).toBeGreaterThanOrEqual(antes)
+
+    anotarEntradaMock.mockClear()
+    await refresh(req({ refreshToken: 'r' }), res([]), next) // el refresco de cada 10 min
+    expect(anotarEntradaMock).not.toHaveBeenCalled()
   })
 
   it('una app vieja sin identidad de aparato entra igual, sin alta', async () => {

@@ -102,7 +102,7 @@ describe('apagado: el regreso es el de hoy, al pie de la letra', () => {
     for (const f of [ventaDelReembolso, claseDeLaVenta, creditoDeVentaNueva, guardarCreditoDelRegreso]) expect(f).not.toHaveBeenCalled()
   })
 
-  it('🔴 D30 (sin renglón): el costo vigente sin redondear, sin candado extra ni búsqueda del reembolso', async () => {
+  it('🔴 D30 (sin renglón): el costo vigente sin redondear, sin búsqueda del reembolso', async () => {
     fijarInterruptorDeLotes(null)
     await adjustStock(VENUE, RM, ajuste(2), 'staff-1')
 
@@ -110,7 +110,6 @@ describe('apagado: el regreso es el de hoy, al pie de la letra', () => {
     expect(movimiento().data).toEqual(
       expect.objectContaining({ costImpact: new Decimal(110), reference: REEMBOLSO, postingLineId: undefined }),
     )
-    expect(leerSaldoConCandado).not.toHaveBeenCalled()
     for (const f of [ventaDelReembolso, claseDeLaVenta, creditoDeVentaNueva, guardarCreditoDelRegreso, valorDelRegreso])
       expect(f).not.toHaveBeenCalled()
   })
@@ -182,12 +181,13 @@ describe('prendido: la venta nueva toma su crédito del fondo; la de antes sigue
     expect(guardarCreditoDelRegreso).not.toHaveBeenCalled()
   })
 
-  it('un ajuste que agrega sin reembolso (E14) no toma candado extra ni busca una clase', async () => {
+  it('un ajuste que agrega sin reembolso (E14) no busca una clase, y toma el insumo antes de leer su costo (hz:bda06625:D1)', async () => {
     m(ventaDelReembolso).mockResolvedValue(null)
 
     await adjustStock(VENUE, RM, ajuste(1), 'staff-1')
 
-    expect(leerSaldoConCandado).not.toHaveBeenCalled()
+    // El mismo candado que toma el lote al crearse, adelantado: el costo se lee ya con el insumo tomado.
+    expect(leerSaldoConCandado).toHaveBeenCalledTimes(1)
     expect(claseDeLaVenta).not.toHaveBeenCalled()
     expect(movimiento().data).toEqual(expect.objectContaining({ costImpact: new Decimal('55.00') }))
   })

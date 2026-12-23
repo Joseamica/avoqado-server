@@ -1,5 +1,6 @@
-import { Prisma } from '@prisma/client'
-import AppError, { ConflictError } from '@/errors/AppError'
+import { Prisma, VenueStatus } from '@prisma/client'
+import AppError, { BadRequestError, ConflictError } from '@/errors/AppError'
+import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import prisma from '@/utils/prismaClient'
 
 type VenueReader = Pick<Prisma.TransactionClient, 'venue'>
@@ -28,6 +29,27 @@ export async function assertVenueSalesEnabled(venueId: string, client: VenueRead
 /** El 403 de siempre de una sucursal con las ventas apagadas, para quien ya leyó la sucursal. */
 export const ventasApagadasEn = (nombre: string) =>
   new AppError(`La sucursal "${nombre}" no está habilitada para registrar ventas`, 403, true, 'VENUE_SALES_DISABLED')
+
+/** 400 si la sucursal está suspendida o cerrada, para quien ya leyó su estado. Es 400 porque la página de pago sólo enseña ese mensaje. */
+export function assertVenueOperational(status: VenueStatus | undefined): void {
+  if (status && NON_OPERATIONAL_VENUE_STATUSES.includes(status)) {
+    throw new BadRequestError(
+      'Este negocio no está recibiendo pagos en línea por ahora. Comunícate con el negocio.',
+      'VENUE_NOT_OPERATIONAL',
+    )
+  }
+}
+
+/**
+ * hz:77a30fe8:D1: el candado de las entradas donde un CLIENTE paga en línea: el de siempre más «suspendida o cerrada no cobra».
+ * No va dentro de `assertVenueSalesEnabled` porque por ése pasan también el efectivo sin red que sube tarde y las tarjetas ya
+ * aprobadas: rechazarlos perdería dinero que ya se cobró.
+ */
+export async function assertVenueTakesOnlinePayments(venueId: string): Promise<void> {
+  await assertVenueSalesEnabled(venueId)
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true } })
+  assertVenueOperational(venue?.status)
+}
 
 /**
  * hz:ddfcd1d0:D5 (rumbo A, 8-dic): «Ventas habilitadas» sólo se apaga (a mano o al volverla almacén) en una sucursal SIN ESTRENAR, que

@@ -104,7 +104,9 @@ const OMITTED_OUTPUT_DEEP: Record<string, ReadonlySet<string>> = {
   ...Object.fromEntries(HERRAMIENTAS_DE_TRASLADOS.map(tool => [tool, LLAVES_DEL_SURTIDO])),
   raw_material_presentations: new Set(['precioDeSurtido']),
   set_raw_material_presentations: new Set(['precioDeSurtido']),
-  update_raw_material: new Set(['storageLocation']),
+  // hz:bda06625:D1: lo que cambió de valor lo que hay, y lo que vale hoy cada lote, nacen sólo en el MCP libre.
+  update_raw_material: new Set(['storageLocation', 'stockCostCorrection']),
+  stock_batches: new Set(['valeHoy']),
 }
 
 const UPSELL = / ?El dueño puede subir de plan en el dashboard \(Configuración → Plan\)\./g

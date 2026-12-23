@@ -1,7 +1,7 @@
 /**
  * PRINT_STATIONS — MCP read tools (feature gratis/core, sin plan gate).
  *
- * Lectura (list_printers · list_print_stations · print_routing_preview · list_kitchen_tickets) + DOS escrituras, en 2
+ * Lectura (list_printers · list_print_stations · print_routing_preview · list_kitchen_tickets · list_unprinted_kitchen_tickets) + DOS escrituras, en 2
  * pasos (invariante MCP #4): la casilla de pantalla de cocina (set_print_station_kitchen_display), con la MISMA puerta
  * que el dashboard (sólo Avoqado hasta la fase 3.6; después, dueños con Pro), y crear una estación «No lleva comanda»
  * (create_no_comanda_print_station, plan 2026-11-10). El resto de la configuración se hace desde el dashboard.
@@ -22,6 +22,7 @@ import {
   previewRouting,
   setKitchenDisplay,
 } from '@/services/dashboard/printStation.dashboard.service'
+import { getKitchenPendingAlerts } from '@/services/printing/kitchenPending.service'
 import { auditMcpWrite } from '../audit'
 import { createGuard } from '../guard'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
@@ -238,6 +239,26 @@ export function registerPrinterTools(server: McpServer, scope: McpScope): void {
         data: { name: creada.name, sendsComanda: false },
       })
       return text({ ok: true, station: { id: creada.id, name: creada.name, sendsComanda: creada.sendsComanda }, siguiente })
+    },
+  )
+
+  server.tool(
+    'list_unprinted_kitchen_tickets',
+    'Which kitchen printers of a venue are NOT printing right now: one alert per station with the time of the first failure, the total and the kitchen tickets still missing (order number, table, items), as reported by each POS device. stale=true means that device stopped reporting over 10 minutes ago: it is the last thing known, not a current fact. An empty list does NOT prove every printer works: older POS versions do not report, and online or delivery orders, area vouchers and stations with no printer assigned are not included. Read-only — requires printers:read.',
+    {
+      venueId: z.string().describe('Venue to inspect (must be in your scope)'),
+    },
+    async ({ venueId }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('printers:read', venueId)
+      const { alerts } = await getKitchenPendingAlerts(venueId)
+      return text({
+        ok: true,
+        avisos: alerts.map(({ key: _key, ...a }) => a),
+        nota: alerts.length
+          ? undefined
+          : 'Ningún aparato reporta comandas sin imprimir. Las versiones viejas del POS no reportan, así que esto no confirma que todas las impresoras funcionen.',
+      })
     },
   )
 
