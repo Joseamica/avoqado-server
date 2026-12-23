@@ -1409,7 +1409,7 @@ async function applyIntent(ctx: {
       error instanceof OrderTableTopologyChanged ||
       esErrorTransitorio(error) ||
       preparationDependency ||
-      (await esperaAlCobroDeLaTerminal(intent.type, venueId, error))
+      (await esperaAlCobroDeLaTerminal(intent, venueId, error))
     ) {
       logger.info(`🔁 [POS SYNC] Intent ${intent.type} ${intent.id} transitorio (${errorCode}) — reintentar`)
       return { ...rechazo, status: 'RETRY', message: error?.message ?? 'Condición transitoria — reintentar' }
@@ -1451,8 +1451,10 @@ const TIPOS_QUE_ESPERAN_A_LA_TERMINAL: ReadonlySet<string> = new Set([
 ])
 const ESPERA_MAXIMA_A_LA_TERMINAL_MS = 5 * 60_000
 
-async function esperaAlCobroDeLaTerminal(tipo: string, venueId: string, error: unknown): Promise<boolean> {
-  if (!TIPOS_QUE_ESPERAN_A_LA_TERMINAL.has(tipo) || !(error instanceof AppError)) return false
+async function esperaAlCobroDeLaTerminal({ type, payload }: SyncIntentInput, venueId: string, error: unknown): Promise<boolean> {
+  if (!TIPOS_QUE_ESPERAN_A_LA_TERMINAL.has(type) || !(error instanceof AppError)) return false
+  // hz:14c40593:D4: la app ya le dijo al mesero «No se pudo separar»; si se queda esperando, después se separaría sola.
+  if (type === 'SPLIT_ORDER' && payload.rechazarSiCobraLaTerminal === true) return false
   if (error.code !== 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE') return false
   const requestId = (error.details as { requestId?: unknown } | undefined)?.requestId
   if (typeof requestId !== 'string') return false
@@ -3308,7 +3310,8 @@ async function resolveItemIds(orderId: string, refs: unknown): Promise<{ ids: st
  * SPLIT_ORDER — payload: {
  *   orderId | localOrderId,                              // cheque origen
  *   itemRefs: [{ id? } | { externalId? } | "itemId"],    // qué se separa
- *   newLocalOrderId?                                     // id local del cheque nuevo
+ *   newLocalOrderId?,                                    // id local del cheque nuevo
+ *   rechazarSiCobraLaTerminal?: true                     // con la terminal cobrándola se rechaza, no espera (`esperaAlCobroDeLaTerminal`)
  * }
  *
  * Delega en el MISMO splitOrderItems que la ruta online, así que hereda sus
