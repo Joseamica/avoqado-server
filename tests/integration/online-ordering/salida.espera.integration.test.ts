@@ -885,7 +885,9 @@ describe('Shake al salir: «aceptar» espera o suelta (integración, base real)'
         const sesion = await clase(hace(120))
         const r = await reserva(sesion, { customerId: ana.id })
         const orderId = await llega((await m.apuntar(r.id, deElla())).id, hace(125))
-        return { sesion, orderId, nota: `Para la salida de las ${formatInTimeZone(sesion.endsAt, TZ, 'HH:mm')}` }
+        // Pasada la medianoche esa clase fue ayer, y la nota dice de qué día.
+        const nota = expect.stringMatching(`^Para la salida de(l \\S+ \\d+ a)? las ${formatInTimeZone(sesion.endsAt, TZ, 'HH:mm')}$`)
+        return { sesion, orderId, nota }
       }
       /** La cancelaron hace 20 min: cuando la caja le cobró, hace 15, ya lo estaba. */
       const yaSeCancelo = async () => {
