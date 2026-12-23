@@ -1007,7 +1007,9 @@ describe('un pedido ya pagado que espera la salida de su clase', () => {
   })
 
   describe('online_ordering_settings', () => {
-    const AVISO = /todavía no.*actualiza la terminal o el POS y ábrelo una vez/
+    const AVISO = /todavía no.*actualiza la terminal o el POS y ábrelo una vez con alguien que pueda cobrar\.$/
+    const suClase = (fila: { id: string } | null) => prismaMock.product.findFirst.mockResolvedValue(fila as never)
+    beforeEach(() => suClase({ id: 'clase' }))
     const ajustes = async (config: Record<string, unknown> = {}) => {
       mockGetSettings.mockResolvedValue({ ...AJUSTES, requiresAcceptance: false, prepareOnArrival: true, bebidasPorSalida: 6, ...config })
       return parse(await call('online_ordering_settings', { venueId: 'v1' }))
@@ -1016,11 +1018,18 @@ describe('un pedido ya pagado que espera la salida de su clase', () => {
     it('sin una caja que los muestre, dice en palabras por qué las clientas todavía no lo ven; con una, sólo el dato', async () => {
       mockMuestraSalidas.mockResolvedValue(false)
       const sin = await ajustes()
-      expect(sin.salidas).toEqual({ cajaCapaz: false, aviso: expect.stringMatching(AVISO) })
+      expect(sin.salidas).toEqual({ cajaCapaz: false, hayClases: true, aviso: expect.stringMatching(AVISO) })
       expect(sin.ajustes).not.toHaveProperty('salidas')
       mockMuestraSalidas.mockResolvedValue(true)
-      expect((await ajustes()).salidas).toEqual({ cajaCapaz: true })
+      expect((await ajustes()).salidas).toEqual({ cajaCapaz: true, hayClases: true })
       expect(descriptions.get('online_ordering_settings')).toMatch(/salidas\.cajaCapaz/)
+    })
+
+    it('un negocio sin clases lo dice y no lleva el aviso: no hay salida para la que pedir', async () => {
+      suClase(null)
+      mockMuestraSalidas.mockResolvedValue(false)
+      expect((await ajustes()).salidas).toEqual({ cajaCapaz: false, hayClases: false })
+      expect(descriptions.get('online_ordering_settings')).toMatch(/salidas\.hayClases/)
     })
 
     it.each([
@@ -1028,7 +1037,7 @@ describe('un pedido ya pagado que espera la salida de su clase', () => {
       ['si alguien acepta los pedidos', { requiresAcceptance: true }],
     ])('%s no culpa a la caja: la tienda no lo ofrece por otra razón', async (_caso, config) => {
       mockMuestraSalidas.mockResolvedValue(false)
-      expect((await ajustes(config)).salidas).toEqual({ cajaCapaz: false })
+      expect((await ajustes(config)).salidas).toEqual({ cajaCapaz: false, hayClases: true })
     })
   })
 })
