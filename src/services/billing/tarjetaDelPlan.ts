@@ -11,46 +11,59 @@ import { estadoDelPlan, type ObligacionDeCobro } from '@/services/planesLibres/p
 import { stripeAfirmaQueNoExiste, suscripcionConTopeCorto } from '@/services/stripe.service'
 import prisma from '@/utils/prismaClient'
 import { subscriptionPeriod } from '@/utils/stripeSubscriptionPeriod'
-import { tarjetaDe } from './faltaTarjeta'
 import { noHabraCobro } from './siguienteCobro'
-import { clienteDeStripeVivo, LECTURA_ACOTADA } from './tarjetaQueCobraria'
+import { clienteDeStripeVivo, LECTURA_ACOTADA, tarjetaQueCobraria, type TarjetaVisible } from './tarjetaQueCobraria'
 
-/** El próximo cobro del plan con esa tarjeta: el mismo día que dice «Tu plan», o `null` si no hay una fecha segura (cobrándose o atrasado). */
 export interface CobroDelPlan {
+  /** El próximo cobro: el mismo día que dice «Tu plan», o `null` si no hay una fecha segura (cobrándose o atrasado). */
   fecha: string | null
+  /** Con cuál se cobraría si la elimina; `null` = con ninguna. */
+  siSeElimina: TarjetaVisible | null
+  /** Es la que guardó para cuando termine su prueba o su cortesía: se cambia en «Tu plan»; marcar otra «Predeterminado» no la mueve. */
+  seCambiaEnTuPlan: boolean
 }
 type Cobro = [tarjetaId: string, cobro: CobroDelPlan]
 
 /** Los estados en que Stripe cobra solo: al fin del periodo, o los reintentos de un pago atrasado. En `unpaid` ya no lo intenta. */
 const COBRA_SOLA: Stripe.Subscription.Status[] = ['active', 'trialing', 'past_due']
 
-const cobro = (tarjetaId: string, dia: Date | null, alDia: boolean): Cobro => [
-  tarjetaId,
-  { fecha: alDia ? (dia?.toISOString() ?? null) : null },
-]
-
 /** Con `ob` (un plan nuevo) el día es el de su obligación, el de «Tu plan»; en el plan de hoy, el fin del periodo en Stripe. */
 async function deLaSuscripcion(id: string, ob?: ObligacionDeCobro): Promise<Cobro | null> {
-  const sub = await suscripcionConTopeCorto(id).catch(error => {
+  // Su tarjeta viene en la misma lectura, y la del cliente en la suya: dos en total, las mismas que hace la lista.
+  const sub = await suscripcionConTopeCorto(id, { expand: ['default_payment_method'] }).catch(error => {
     if (stripeAfirmaQueNoExiste(error)) return null
     throw error
   })
   if (!sub || !COBRA_SOLA.includes(sub.status) || sub.collection_method === 'send_invoice') return null
   const { end } = subscriptionPeriod(sub)
   if (noHabraCobro(sub, end?.getTime() ?? Date.now())) return null
-  const tarjeta = await tarjetaDe(sub, clienteDeStripeVivo)
+  const customer = await clienteDeStripeVivo(sub.customer as string)
+  const tarjeta = customer && (await tarjetaQueCobraria({ sub, customer }))
   if (!tarjeta) return null
-  return ob ? cobro(tarjeta.id, ob.seCobraEl, ob.estado === 'AL_DIA') : cobro(tarjeta.id, end, sub.status !== 'past_due')
+  const otra = await tarjetaQueCobraria({ sub, customer, sinEsta: tarjeta.id })
+  const alDia = ob ? ob.estado === 'AL_DIA' : sub.status !== 'past_due'
+  const dia = ob ? ob.seCobraEl : end
+  return [
+    tarjeta.id,
+    {
+      fecha: alDia ? (dia?.toISOString() ?? null) : null,
+      siSeElimina: otra && { brand: otra.brand, last4: otra.last4 },
+      seCambiaEnTuPlan: false,
+    },
+  ]
 }
 
-/** La tarjeta guardada para cuando termine su prueba o su cortesía. En FALLO o REVISAR ya nadie la cobra sola: se paga con «Pagar ahora». */
+/**
+ * La tarjeta guardada para cuando termine su prueba o su cortesía. Si la borra, ese día no se cobra con otra: el cobro queda en FALLO y se
+ * le avisa (`cobrar.service`, TARJETA_NO_LIGADA). En FALLO o REVISAR ya nadie la cobra sola: se paga con «Pagar ahora».
+ * ponytail: con la MISMA tarjeta física ligada dos veces sí se cobraría con la otra; el webhook quita la repetida al agregarla.
+ */
 async function delApunte(venueId: string, ob: ObligacionDeCobro): Promise<Cobro | null> {
-  if (ob.estado !== 'AL_DIA' && ob.estado !== 'COBRANDO') return null
   const apunte = await prisma.cobroAlVencer.findFirst({ where: { id: ob.id, venueId }, select: { stripePaymentMethodId: true } })
-  return apunte && cobro(apunte.stripePaymentMethodId, ob.seCobraEl, ob.estado === 'AL_DIA')
+  return apunte && [apunte.stripePaymentMethodId, { fecha: ob.seCobraEl!.toISOString(), siSeElimina: null, seCambiaEnTuPlan: true }]
 }
 
-async function leer(venueId: string, conContratosNuevos: boolean): Promise<Map<string, CobroDelPlan>> {
+async function leer(venueId: string, conContratosNuevos: boolean): Promise<Map<string, CobroDelPlan> | undefined> {
   const [clasicas, estado] = await Promise.all([
     prisma.venueFeature.findMany({
       where: { venueId, stripeSubscriptionId: { not: null }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
@@ -61,10 +74,13 @@ async function leer(venueId: string, conContratosNuevos: boolean): Promise<Map<s
     conContratosNuevos ? estadoDelPlan(venueId, new Date()) : null,
   ])
   const ob = estado?.obligacion
+  const guardada = ob?.tipo === 'APUNTE' && ob.estado !== 'FALLO' && ob.estado !== 'REVISAR' ? ob : null
+  // Se está cobrando, le toca en esta pasada o no tiene día (sucursal suspendida): no se sabe si borrarla todavía cambia algo.
+  if (guardada && (guardada.estado === 'COBRANDO' || !guardada.seCobraEl || guardada.seCobraEl <= new Date())) return undefined
   const cobros = await Promise.all([
     ...clasicas.map(c => deLaSuscripcion(c.stripeSubscriptionId!)),
     ob?.tipo === 'SUSCRIPCION' && ob.stripeSubscriptionId ? deLaSuscripcion(ob.stripeSubscriptionId, ob) : null,
-    ob?.tipo === 'APUNTE' ? delApunte(venueId, ob) : null,
+    guardada && delApunte(venueId, guardada),
   ])
   // Con dos cobros a la misma tarjeta queda el último: el más próximo, o el que no tiene fecha segura.
   return new Map(cobros.filter(c => c !== null).sort(([, a], [, b]) => (b.fecha ?? '').localeCompare(a.fecha ?? '')))

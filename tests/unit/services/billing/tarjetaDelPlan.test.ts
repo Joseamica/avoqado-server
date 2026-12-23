@@ -25,7 +25,23 @@ import { tarjetasDelPlan } from '@/services/billing/tarjetaDelPlan'
 
 const FIN = new Date('2027-01-23T06:00:00.000Z')
 const enSegundos = (d: Date) => d.getTime() / 1000
-const tarjeta = (id: string) => ({ id, object: 'payment_method', type: 'card', card: { brand: 'visa', last4: '4242' } })
+const tarjeta = (id: string, last4 = '4242') => ({
+  id,
+  object: 'payment_method',
+  type: 'card',
+  customer: 'cus_1' as string | null,
+  card: { brand: 'visa', last4 },
+})
+/** La que la dueña borró: Stripe la sigue contestando, sin cliente, y la suscripción se queda con su id. */
+const borrada = { ...tarjeta('pm_borrada'), customer: null }
+/** Lo que el SERVIDOR dice de la tarjeta del plan: sin otra con qué cobrarlo, salvo que se diga. */
+const cobro = (fecha: Date | null, siSeElimina: object | null = null) => ({
+  fecha: fecha?.toISOString() ?? null,
+  siSeElimina,
+  seCambiaEnTuPlan: false,
+})
+const conPredeterminada = (pm: unknown) =>
+  mockCustomerRetrieve.mockResolvedValue({ id: 'cus_1', object: 'customer', invoice_settings: { default_payment_method: pm } })
 const sub = (o: Record<string, unknown> = {}) => ({
   id: 'sub_1',
   customer: 'cus_1',
@@ -46,9 +62,8 @@ const leer = async (conContratosNuevos = false) => {
 beforeEach(() => {
   mockSubRetrieve.mockReset().mockResolvedValue(sub())
   mockPmRetrieve.mockReset().mockImplementation(async (id: string) => tarjeta(id))
-  mockCustomerRetrieve
-    .mockReset()
-    .mockResolvedValue({ id: 'cus_1', object: 'customer', invoice_settings: { default_payment_method: tarjeta('pm_cliente') } })
+  mockCustomerRetrieve.mockReset()
+  conPredeterminada(tarjeta('pm_cliente', '4444'))
   mockEstadoDelPlan.mockReset().mockResolvedValue({ obligacion: null })
   prismaMock.venueFeature.findMany.mockReset().mockResolvedValue([{ stripeSubscriptionId: 'sub_1' }] as never)
   prismaMock.cobroAlVencer.findFirst.mockReset().mockResolvedValue({ stripePaymentMethodId: 'pm_guardada' } as never)
@@ -57,23 +72,42 @@ afterEach(() => jest.useRealTimers())
 
 describe('tarjetasDelPlan · plan de hoy (suscripción clásica)', () => {
   it('sin tarjeta propia, la paga la predeterminada del cliente, el día en que termina su periodo', async () => {
-    expect(await leer()).toEqual({ pm_cliente: { fecha: FIN.toISOString() } })
+    expect(await leer()).toEqual({ pm_cliente: cobro(FIN) })
     expect(mockEstadoDelPlan).not.toHaveBeenCalled()
   })
 
-  it('con tarjeta propia, la paga ésa y no la predeterminada', async () => {
-    mockSubRetrieve.mockResolvedValue(sub({ default_payment_method: 'pm_sub' }))
-    expect(await leer()).toEqual({ pm_sub: { fecha: FIN.toISOString() } })
+  it('con tarjeta propia, la paga ésa; si la elimina, se cobra con la predeterminada', async () => {
+    mockSubRetrieve.mockResolvedValue(sub({ default_payment_method: tarjeta('pm_sub') }))
+    expect(await leer()).toEqual({ pm_sub: cobro(FIN, { brand: 'visa', last4: '4444' }) })
+    // Dos lecturas en total: la suscripción (con su tarjeta) y el cliente (con la suya).
+    expect(mockSubRetrieve.mock.calls[0][1]).toEqual({ expand: ['default_payment_method'] })
+    expect(mockPmRetrieve).not.toHaveBeenCalled()
+  })
+
+  it('con tarjeta propia y ninguna otra predeterminada: si la elimina, con ninguna', async () => {
+    mockSubRetrieve.mockResolvedValue(sub({ default_payment_method: tarjeta('pm_sub') }))
+    conPredeterminada(null)
+    expect(await leer()).toEqual({ pm_sub: cobro(FIN) })
+    // Es también la predeterminada del cliente: borrarla la quita de los dos lados.
+    conPredeterminada(tarjeta('pm_sub'))
+    expect(await leer()).toEqual({ pm_sub: cobro(FIN) })
+  })
+
+  it('ya borró la de su suscripción: la marca pasa a la que de verdad se cobra, o a ninguna', async () => {
+    mockSubRetrieve.mockResolvedValue(sub({ default_payment_method: borrada }))
+    expect(await leer()).toEqual({ pm_cliente: cobro(FIN) })
+    conPredeterminada(null)
+    expect(await leer()).toEqual({})
   })
 
   it('en prueba con tarjeta: el día en que termina la prueba', async () => {
     mockSubRetrieve.mockResolvedValue(sub({ status: 'trialing' }))
-    expect(await leer()).toEqual({ pm_cliente: { fecha: FIN.toISOString() } })
+    expect(await leer()).toEqual({ pm_cliente: cobro(FIN) })
   })
 
   it('con el pago atrasado, Stripe la sigue intentando: es la del plan, pero sin fecha', async () => {
     mockSubRetrieve.mockResolvedValue(sub({ status: 'past_due' }))
-    expect(await leer()).toEqual({ pm_cliente: { fecha: null } })
+    expect(await leer()).toEqual({ pm_cliente: cobro(null) })
   })
 
   it.each([
@@ -102,20 +136,20 @@ describe('tarjetasDelPlan · planes nuevos', () => {
   it('la suscripción que paga su plan, con el día que dice «Tu plan»', async () => {
     const dia = new Date('2027-02-01T06:00:00.000Z')
     mockEstadoDelPlan.mockResolvedValue(obligacion({ seCobraEl: dia }))
-    expect(await leer(true)).toEqual({ pm_cliente: { fecha: dia.toISOString() } })
+    expect(await leer(true)).toEqual({ pm_cliente: cobro(dia) })
     expect(mockSubRetrieve.mock.calls[0][0]).toBe('sub_nueva')
   })
 
   it('cobrándose o con el cobro rechazado, sin fecha', async () => {
     for (const estado of ['COBRANDO', 'FALLO']) {
       mockEstadoDelPlan.mockResolvedValue(obligacion({ estado }))
-      expect(await leer(true)).toEqual({ pm_cliente: { fecha: null } })
+      expect(await leer(true)).toEqual({ pm_cliente: cobro(null) })
     }
   })
 
-  it('la tarjeta guardada para cuando termine su prueba, por su id', async () => {
+  it('la tarjeta guardada para cuando termine su prueba, por su id: se cambia en «Tu plan» y ninguna otra la reemplaza', async () => {
     mockEstadoDelPlan.mockResolvedValue(obligacion({ tipo: 'APUNTE', id: 'a1', stripeSubscriptionId: undefined }))
-    expect(await leer(true)).toEqual({ pm_guardada: { fecha: FIN.toISOString() } })
+    expect(await leer(true)).toEqual({ pm_guardada: { ...cobro(FIN), seCambiaEnTuPlan: true } })
     expect(prismaMock.cobroAlVencer.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'a1', venueId: 'v1' } }))
     expect(mockSubRetrieve).not.toHaveBeenCalled()
   })
@@ -125,10 +159,18 @@ describe('tarjetasDelPlan · planes nuevos', () => {
     expect(await leer(true)).toEqual({})
   })
 
+  it('la guardada que se está cobrando, o a punto: no se sabe qué pasaría si la borra', async () => {
+    const guardada = { tipo: 'APUNTE', id: 'a1' }
+    for (const o of [{ estado: 'COBRANDO' }, { seCobraEl: new Date(Date.now() - 60_000) }, { seCobraEl: null }]) {
+      mockEstadoDelPlan.mockResolvedValue(obligacion({ ...guardada, ...o }))
+      expect(await leer(true)).toBeUndefined()
+    }
+  })
+
   it('si la misma tarjeta tiene dos cobros, dice el más próximo', async () => {
     prismaMock.venueFeature.findMany.mockResolvedValue([{ stripeSubscriptionId: 'sub_1' }] as never)
     mockEstadoDelPlan.mockResolvedValue(obligacion({ seCobraEl: new Date('2027-01-05T06:00:00.000Z') }))
-    expect(await leer(true)).toEqual({ pm_cliente: { fecha: '2027-01-05T06:00:00.000Z' } })
+    expect(await leer(true)).toEqual({ pm_cliente: cobro(new Date('2027-01-05T06:00:00.000Z')) })
   })
 })
 
@@ -139,6 +181,12 @@ describe('tarjetasDelPlan · no se sabe (nunca lanza ni inventa)', () => {
     mockSubRetrieve.mockResolvedValue(sub())
     mockEstadoDelPlan.mockRejectedValue(new Error('LECTURA_INCOMPLETA'))
     expect(await leer(true)).toBeUndefined()
+  })
+
+  it('se sabe con cuál se cobra pero no con cuál se cobraría sin ella: no se dice nada', async () => {
+    mockSubRetrieve.mockResolvedValue(sub({ default_payment_method: tarjeta('pm_sub') }))
+    mockCustomerRetrieve.mockRejectedValue(new Error('Stripe no contesta'))
+    expect(await leer()).toBeUndefined()
   })
 
   it('Stripe se queda callado: a los 5 segundos deja de esperar', async () => {

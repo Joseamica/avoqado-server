@@ -2661,6 +2661,14 @@ router.post(
  *                         description: Con esta tarjeta se cobra el plan de la sucursal. null = con ésta no; si el campo no viene, no se pudo saber.
  *                         properties:
  *                           fecha: { type: string, format: date-time, nullable: true, description: Próximo cobro; null si no hay una fecha segura }
+ *                           siSeElimina:
+ *                             type: object
+ *                             nullable: true
+ *                             description: Con qué otra tarjeta se cobraría si ésta se elimina; null = con ninguna.
+ *                             properties:
+ *                               brand: { type: string, nullable: true, example: "mastercard" }
+ *                               last4: { type: string, nullable: true, example: "4444" }
+ *                           seCambiaEnTuPlan: { type: boolean, description: Es la guardada para cuando termine la prueba o la cortesía; se cambia en «Tu plan» }
  *       401: { $ref: '#/components/responses/UnauthorizedError' }
  *       403: { $ref: '#/components/responses/ForbiddenError' }
  *       404: { $ref: '#/components/responses/NotFoundError' }
