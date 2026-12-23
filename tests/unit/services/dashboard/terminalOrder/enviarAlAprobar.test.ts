@@ -8,7 +8,7 @@ jest.mock('@/utils/prismaClient', () => ({
     terminal: { findFirst: jest.fn(), createMany: jest.fn() },
     venue: { findUnique: jest.fn() },
     staffVenue: { findFirst: jest.fn() },
-    moneyAnomaly: { findMany: jest.fn() },
+    moneyAnomaly: { findMany: jest.fn(), updateMany: jest.fn() },
     $transaction: jest.fn(),
   },
 }))
@@ -103,6 +103,7 @@ describe('entre asignar y enviar', () => {
     db.terminalOrder.findUnique.mockResolvedValue(ASIGNADO)
     db.terminalOrder.updateMany.mockResolvedValue({ count: 1 })
     db.terminalOrder.update.mockResolvedValue({ id: 'ord_1' })
+    db.$transaction.mockImplementation((cb: any) => cb(db))
   })
 
   it('si se devolvió el dinero, no se marca enviada y el pedido queda cancelado', async () => {
@@ -129,6 +130,11 @@ describe('entre asignar y enviar', () => {
       id: 'ord_1',
       paymentStatus: 'PAID',
       fulfillmentStatus: 'SERIALS_ASSIGNED',
+    })
+    // Si tenía un caso «no se ha enviado», se cierra con el envío.
+    expect(db.moneyAnomaly.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ category: 'TERMINAL_PAID_NOT_SHIPPED', resolvedAt: null }),
+      data: expect.objectContaining({ resolutionKind: 'EXPLICADO', resolution: 'La terminal ya se envió (DHL T1)', resolvedBy: 'SYSTEM' }),
     })
   })
 })

@@ -16,6 +16,7 @@ jest.mock('../../../../../src/utils/prismaClient', () => ({
       findUniqueOrThrow: jest.fn().mockResolvedValue({ slug: 'test-venue' }),
       findUnique: jest.fn().mockResolvedValue({ slug: 'test-venue', kycStatus: 'VERIFIED' }),
     },
+    moneyAnomaly: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
     $transaction: jest.fn(),
   },
 }))
@@ -43,6 +44,7 @@ const uploadFileMock = jest.fn()
 jest.mock('@/services/dashboard/terminalOrder/puedeSalir', () => ({
   porQueNoSale: jest.fn(async () => null),
   faltanDocumentos: jest.fn(async () => false),
+  cerrarCasoDelPedido: jest.fn(async () => ({ count: 0 })),
 }))
 jest.mock('@/services/storage.service', () => ({
   uploadFileToStorage: (...args: any[]) => uploadFileMock(...args),
@@ -310,6 +312,7 @@ describe('markShipped', () => {
       fulfillmentStatus: 'SERIALS_ASSIGNED',
     })
     ;(prisma.terminalOrder.update as jest.Mock).mockResolvedValue({ id: 'o' })
+    ;(prisma as any).$transaction = jest.fn(async (fn: any) => fn(prisma))
     await markShipped({ orderId: 'o', trackingNumber: 'T1', carrier: 'DHL' })
     expect(prisma.terminalOrder.update).toHaveBeenCalledWith({
       where: { id: 'o', paymentStatus: 'PAID', fulfillmentStatus: 'SERIALS_ASSIGNED' },

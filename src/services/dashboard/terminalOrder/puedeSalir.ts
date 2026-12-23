@@ -7,7 +7,7 @@
  * prendido el aviso de las devoluciones o de las disputas.
  */
 import Stripe from 'stripe'
-import type { TerminalOrder } from '@prisma/client'
+import type { Prisma, TerminalOrder } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
@@ -21,7 +21,7 @@ type Pedido = Pick<
   TerminalOrder,
   'id' | 'venueId' | 'orderNumber' | 'paymentMethod' | 'stripePaymentIntentId' | 'fulfillmentStatus' | 'totalCents'
 >
-type Freno = { motivo: string; devuelto: boolean }
+type Freno = { motivo: string; devuelto: boolean; disputa?: boolean; sinRespuesta?: boolean }
 
 /** Pagada y sin salir: alguien del equipo la envía o devuelve el dinero. A lo más uno abierto por pedido, en «Casos de dinero». */
 const CATEGORIA_SIN_ENVIAR = 'TERMINAL_PAID_NOT_SHIPPED'
@@ -40,10 +40,12 @@ export async function esperaDocumentos(venueId: string): Promise<boolean> {
   return faltanDocumentos(venueId, venue?.kycStatus)
 }
 
-/** Disputas que ya no se llevan el dinero. Cualquier otro estado (abierta, en revisión o perdida) detiene el envío. */
-const DISPUTA_CERRADA_A_FAVOR = ['won', 'warning_closed', 'prevented']
+/** Disputas que ya no se llevan el dinero. Cualquier otro estado detiene el envío. */
+const DISPUTA_CERRADA_A_FAVOR = ['won', 'warning_closed']
 
-async function comoSigueElCobro(paymentIntentId: string | null): Promise<'COBRADO' | 'DEVUELTO' | 'EN_DISPUTA' | 'SIN_COBRAR'> {
+async function comoSigueElCobro(
+  paymentIntentId: string | null,
+): Promise<'COBRADO' | 'DEVUELTO' | 'EN_DISPUTA' | 'PERDIDO_EN_PARTE' | 'SIN_COBRAR'> {
   if (!paymentIntentId) return 'SIN_COBRAR'
   const intento = await stripe.paymentIntents.retrieve(paymentIntentId, { expand: ['latest_charge'] })
   const cargo = intento.latest_charge as Stripe.Charge | null
@@ -52,14 +54,41 @@ async function comoSigueElCobro(paymentIntentId: string | null): Promise<'COBRAD
   if (cargo.refunded) return 'DEVUELTO'
   if (!cargo.disputed) return 'COBRADO'
   const { data } = await stripe.disputes.list({ charge: cargo.id, limit: 100 })
+  // Lo que el banco ya le regresó, más lo que se le había devuelto: si es todo, es una devolución; si es una parte, decide una persona.
+  const perdido = data.filter(d => d.status === 'lost').reduce((suma, d) => suma + d.amount, 0)
+  if (perdido > 0) return perdido + (cargo.amount_refunded ?? 0) >= cargo.amount ? 'DEVUELTO' : 'PERDIDO_EN_PARTE'
   return data.length > 0 && data.every(d => DISPUTA_CERRADA_A_FAVOR.includes(d.status)) ? 'COBRADO' : 'EN_DISPUTA'
 }
 
+/** El pedido terminó (salió o se devolvió): su caso abierto se cierra en el mismo paso, para que no siga dando órdenes. */
+export const cerrarCasoDelPedido = (
+  db: Pick<Prisma.TransactionClient, 'moneyAnomaly'>,
+  orderId: string,
+  cierre: { resolutionKind: 'DEVUELTO' | 'EXPLICADO'; resolution: string },
+) =>
+  db.moneyAnomaly.updateMany({
+    where: { category: CATEGORIA_SIN_ENVIAR, stripeEventId: { startsWith: llaveDelCaso(orderId) }, resolvedAt: null },
+    data: { ...cierre, resolvedAt: new Date(), resolvedBy: 'SYSTEM' },
+  })
+
 /** El pedido queda reembolsado y cancelado (sólo se llama con pedidos que no han salido). */
 async function registrarDevolucion(pedido: Pedido): Promise<void> {
-  const { count } = await prisma.terminalOrder.updateMany({
-    where: { id: pedido.id, paymentStatus: 'PAID', fulfillmentStatus: pedido.fulfillmentStatus },
-    data: { paymentStatus: 'REFUNDED', fulfillmentStatus: 'CANCELLED', serialAssignmentToken: null, serialAssignmentTokenExpiresAt: null },
+  const { count } = await prisma.$transaction(async tx => {
+    const cancelado = await tx.terminalOrder.updateMany({
+      where: { id: pedido.id, paymentStatus: 'PAID', fulfillmentStatus: pedido.fulfillmentStatus },
+      data: {
+        paymentStatus: 'REFUNDED',
+        fulfillmentStatus: 'CANCELLED',
+        serialAssignmentToken: null,
+        serialAssignmentTokenExpiresAt: null,
+      },
+    })
+    if (cancelado.count === 1)
+      await cerrarCasoDelPedido(tx, pedido.id, {
+        resolutionKind: 'DEVUELTO',
+        resolution: 'Se devolvió todo el dinero; el pedido se canceló',
+      })
+    return cancelado
   })
   if (count !== 1) return // Otro lo cambió en ese instante: la siguiente revisión lo ve.
   void logAction({
@@ -76,17 +105,17 @@ async function registrarDevolucion(pedido: Pedido): Promise<void> {
 const casosDelPedido = (orderId: string) =>
   prisma.moneyAnomaly.findMany({
     where: { category: CATEGORIA_SIN_ENVIAR, stripeEventId: { startsWith: llaveDelCaso(orderId) } },
-    select: { resolvedAt: true, resolutionKind: true },
+    select: { id: true, resolvedAt: true, resolutionKind: true, observedState: true },
     orderBy: { detectedAt: 'desc' },
     take: 100,
   })
 
 /** ¿El dinero sigue aquí? Si Stripe no contesta, LANZA: con la duda no se envía. */
 async function frenoDelCobro(pedido: Pedido): Promise<Freno | null> {
-  // Una tarjeta la decide Stripe; un SPEI se devuelve desde el banco y sólo lo sabe quien cerró el caso como «Devuelto».
-  const dichoDevuelto = (await casosDelPedido(pedido.id)).some(c => c.resolutionKind === 'DEVUELTO')
-  let estado: Awaited<ReturnType<typeof comoSigueElCobro>> = dichoDevuelto ? 'DEVUELTO' : 'COBRADO'
-  if (pedido.paymentMethod === 'CARD_STRIPE') {
+  let estado: Awaited<ReturnType<typeof comoSigueElCobro>> = 'COBRADO'
+  // Quien cerró su caso como «Devuelto» lo confirmó con su referencia (pudo devolverlo por transferencia): el pedido termina ahí.
+  if ((await casosDelPedido(pedido.id)).some(c => c.resolutionKind === 'DEVUELTO')) estado = 'DEVUELTO'
+  else if (pedido.paymentMethod === 'CARD_STRIPE') {
     try {
       estado = await comoSigueElCobro(pedido.stripePaymentIntentId)
     } catch (err) {
@@ -99,62 +128,79 @@ async function frenoDelCobro(pedido: Pedido): Promise<Freno | null> {
     return { devuelto: true, motivo: 'No la envíes: ya se devolvió todo el dinero de este pedido.' }
   }
   if (estado === 'EN_DISPUTA')
-    return { devuelto: false, motivo: 'No la envíes todavía: el cliente reclamó este cobro con su banco. Revisa la disputa en Stripe.' }
+    return {
+      devuelto: false,
+      disputa: true,
+      motivo: 'No la envíes todavía: el cliente reclamó este cobro con su banco. Revisa la disputa en Stripe.',
+    }
+  if (estado === 'PERDIDO_EN_PARTE')
+    return { devuelto: false, motivo: 'No la envíes: el banco ya le regresó al cliente una parte de este cobro. Devuélvele lo que falte.' }
   if (estado === 'SIN_COBRAR')
     return {
       devuelto: false,
       motivo: 'No la envíes todavía: en Stripe este pago no aparece cobrado. Revísalo antes de asignar las series.',
     }
-  if (dichoDevuelto)
-    return {
-      devuelto: false,
-      motivo: 'No la envíes: su caso se cerró como «Devuelto», pero en Stripe el cobro sigue en pie. Devuélvelo en Stripe.',
-    }
   return null
 }
 
-/** Por qué todavía no puede salir, dicho para el equipo; `null` = ya puede. Lo comparten asignar series, marcar enviada y el correo. */
-export async function porQueNoSale(pedido: Pedido): Promise<Freno | null> {
-  const venue = await prisma.venue.findUnique({ where: { id: pedido.venueId }, select: { kycStatus: true, status: true } })
+/** ¿El negocio puede recibirla? `null` = sí. */
+async function frenoDelNegocio(venueId: string): Promise<Freno | null> {
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { kycStatus: true, status: true } })
   if (venue && NON_OPERATIONAL_VENUE_STATUSES.includes(venue.status))
     return {
       devuelto: false,
       motivo:
         'No la envíes todavía: este negocio está suspendido o cerrado. Si se reactiva, asigna las series; si no va a volver, devuélvele todo su dinero.',
     }
-  if (await faltanDocumentos(pedido.venueId, venue?.kycStatus))
+  if (await faltanDocumentos(venueId, venue?.kycStatus))
     return {
       devuelto: false,
       motivo:
-        'No la envíes todavía: este negocio todavía no tiene aprobados sus documentos y no podría cobrar con tarjeta. Al aprobarlos te llega el aviso.',
+        'No la envíes todavía: este negocio todavía no tiene aprobados sus documentos y no podría cobrar con tarjeta. Pídele los que falten; al aprobarlos te llega el aviso.',
     }
-  return frenoDelCobro(pedido)
+  return null
+}
+
+/** Por qué todavía no puede salir, dicho para el equipo; `null` = ya puede. Lo comparten asignar series, marcar enviada y el correo. */
+export async function porQueNoSale(pedido: Pedido): Promise<Freno | null> {
+  return (await frenoDelNegocio(pedido.venueId)) ?? frenoDelCobro(pedido)
 }
 
 /**
  * Cada 6 horas (`tpv-order-expiry`), con los pedidos pagados que no han salido: registra lo que ya se devolvió y abre un caso de dinero
  * por lo que está en disputa o lleva 14 días sin enviarse (no mandó sus documentos, no se aprobaron o se olvidó): se envía o se devuelve.
- * Cerrarlo como «Explicado» lo pospone: si a los 14 días sigue sin salir, nace otro.
+ * El caso abierto dice siempre el motivo de HOY. Cerrarlo como «Explicado» lo pospone: a los 14 días sin salir nace otro; una disputa que
+ * ese caso no conocía no espera.
  */
 export async function revisarPagadosSinEnviar(pedidos: (Pedido & { createdAt: Date })[]): Promise<void> {
   const dias = (desde: Date) => Math.floor((Date.now() - desde.getTime()) / (24 * 60 * 60 * 1000))
   for (const pedido of pedidos) {
     try {
       const viejo = dias(pedido.createdAt) >= DIAS_SIN_ENVIAR
-      // Si Stripe no contesta, un pedido viejo abre su caso igual: el dinero no puede quedarse sin responsable por eso.
-      const freno = await frenoDelCobro(pedido).catch((err: Error) => (viejo ? { devuelto: false, motivo: err.message } : null))
-      if (freno?.devuelto || (!freno && !viejo)) continue
+      const cobro = await frenoDelCobro(pedido).catch((err: Error): Freno => ({ devuelto: false, sinRespuesta: true, motivo: err.message }))
+      if (cobro?.devuelto) continue
       const casos = await casosDelPedido(pedido.id)
-      if (casos.some(c => !c.resolvedAt || dias(c.resolvedAt) < DIAS_SIN_ENVIAR)) continue
-      const queHacer =
-        freno?.motivo ??
-        ((await esperaDocumentos(pedido.venueId))
-          ? 'Pide los documentos que falten, o devuelve todo el dinero.'
-          : 'Ya puede salir: envíala y márcala como enviada, o devuelve todo el dinero.')
-      const alDevolver =
-        pedido.paymentMethod === 'SPEI'
-          ? 'Si le devuelves el dinero, cierra este caso como «Devuelto»: el pedido se cancela y ya no se puede enviar.'
-          : 'Si le devuelves el dinero en Stripe, el pedido se cancela solo.'
+      const abierto = casos.find(c => !c.resolvedAt)
+      // Sin respuesta de Stripe, lo que ya decía el caso vale más que la duda; un pedido viejo sin caso lo abre igual, para tener responsable.
+      if (cobro?.sinRespuesta ? abierto || !viejo : !cobro && !viejo && !abierto) continue
+      const motivo =
+        (cobro ?? (await frenoDelNegocio(pedido.venueId)))?.motivo ??
+        'Ya puede salir: envíala y márcala como enviada. Si ya la entregaste, sólo márcala.'
+      const siNoSale = cobro?.disputa
+        ? 'No devuelvas el dinero por otro lado: si el banco se lo regresa todo, el pedido se cancela solo.'
+        : cobro?.sinRespuesta
+          ? 'Se vuelve a revisar solo en unas horas.'
+          : 'Si no va a salir, devuelve todo el dinero y cierra este caso como «Devuelto»: el pedido se cancela.'
+      const observedState = {
+        texto: `El pedido ${pedido.orderNumber} está pagado y no ha salido (${dias(pedido.createdAt)} días desde que se hizo). ${motivo} ${siNoSale}`,
+        ...(cobro?.disputa ? { disputa: 'Sí' } : {}),
+      }
+      if (abierto) {
+        await prisma.moneyAnomaly.updateMany({ where: { id: abierto.id, resolvedAt: null }, data: { observedState } })
+        continue
+      }
+      const disputaNueva = cobro?.disputa && !casos.some(c => (c.observedState as { disputa?: string } | null)?.disputa)
+      if (!disputaNueva && casos.some(c => dias(c.resolvedAt!) < DIAS_SIN_ENVIAR)) continue
       await abrirCasos(prisma, [
         {
           category: CATEGORIA_SIN_ENVIAR,
@@ -162,9 +208,7 @@ export async function revisarPagadosSinEnviar(pedidos: (Pedido & { createdAt: Da
           venueId: pedido.venueId,
           amount: (pedido.totalCents / 100).toFixed(2),
           expectedState: { texto: 'Una terminal pagada se envía, o se devuelve todo el dinero' },
-          observedState: {
-            texto: `El pedido ${pedido.orderNumber} está pagado y no ha salido (${dias(pedido.createdAt)} días desde que se hizo). ${queHacer} ${alDevolver}`,
-          },
+          observedState,
         },
       ])
     } catch (err) {
