@@ -43,6 +43,7 @@ jest.mock('@/utils/prismaClient', () => ({
     payment: { findUnique: jest.fn() },
     orderItem: { findMany: jest.fn() },
     kdsOrder: { findFirst: jest.fn() },
+    staff: { findUnique: jest.fn() },
   },
 }))
 jest.mock('@/services/access/access.service', () => ({
@@ -299,7 +300,13 @@ describe('replay de la cola de la TERMINAL: lo hecho sin red es de quien lo hizo
       if (!permisos[quien]) throw new Error(`User ${quien} has no access to venue ${VENUE}`)
       return accesoCon(quien, permisos[quien])
     })
+    ;(prisma.staff.findUnique as jest.Mock).mockResolvedValue({ firstName: 'Ana', lastName: 'Ruiz' })
   })
+  /** La nota se escribe sin hacer esperar la respuesta. */
+  const notas = async () => {
+    await new Promise(setImmediate)
+    return (logAction as jest.Mock).mock.calls.map(([nota]) => nota)
+  }
 
   it('cobró Ana, sube COCINA (que no puede cobrar) → se registra ya, a nombre de Ana, y la bitácora dice quién lo entregó', async () => {
     const { body } = await replay(COCINA, [conFirma('d7-cobro', firmaDe(CAJERA_A))], SERIAL)
@@ -314,14 +321,29 @@ describe('replay de la cola de la TERMINAL: lo hecho sin red es de quien lo hizo
     expect(prisma.posSyncIntent.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ staffId: CAJERA_A }) }),
     )
-    expect(logAction).toHaveBeenCalledWith(
+    expect(await notas()).toEqual([
       expect.objectContaining({
         action: 'POS_SYNC_DELIVERED_BY_OTHER',
         staffId: COCINA,
         entityId: 'd7-cobro',
-        data: expect.objectContaining({ hechoPor: CAJERA_A, intentType: 'PAY_CASH' }),
+        data: expect.objectContaining({ hizo: 'Ana Ruiz', hizoId: CAJERA_A, quedoASuNombre: true, intentType: 'PAY_CASH' }),
       }),
-    )
+    ])
+  })
+
+  it('se perdió la respuesta y la terminal lo vuelve a subir → contesta lo mismo, sin otro cobro ni otra nota', async () => {
+    ;(prisma.posSyncIntent.findUnique as jest.Mock).mockResolvedValue({
+      idempotencyKey: 'd7-otra-vez',
+      type: 'PAY_CASH',
+      status: 'ACKED',
+      staffId: CAJERA_A,
+      createdAt: new Date(),
+      resultJson: { orderId: 'order-mesa-4', paymentId: 'pay-1' },
+    })
+    const { body } = await replay(COCINA, [conFirma('d7-otra-vez', firmaDe(CAJERA_A))], SERIAL)
+    expect(body.data?.[0]).toMatchObject({ id: 'd7-otra-vez', status: 'ACKED' })
+    expect(orderMobileService.payCashOrder).not.toHaveBeenCalled()
+    expect(await notas()).toEqual([])
   })
 
   it('sube otra persona que SÍ puede cobrar → también queda a nombre de Ana', async () => {
@@ -332,7 +354,7 @@ describe('replay de la cola de la TERMINAL: lo hecho sin red es de quien lo hizo
   it('una sola persona: igual que siempre y sin nota en la bitácora', async () => {
     const { body } = await replay(CAJERA_A, [conFirma('d7-misma', firmaDe(CAJERA_A))], SERIAL)
     expect(body.data?.[0]).toMatchObject({ status: 'ACKED' })
-    expect(logAction).not.toHaveBeenCalled()
+    expect(await notas()).toEqual([])
     expect(getUserAccess).toHaveBeenCalledTimes(1)
   })
 
@@ -380,13 +402,13 @@ describe('replay de la cola de la TERMINAL: lo hecho sin red es de quien lo hizo
     const { body } = await replay(CAJERO_B, [conFirma('d7-baja', firmaDe('staff-ya-no-esta'))], SERIAL)
     expect(body.data?.[0]).toMatchObject({ status: 'ACKED' })
     expect(orderMobileService.payCashOrder).toHaveBeenCalledWith(VENUE, 'order-mesa-4', expect.objectContaining({ staffId: CAJERO_B }))
-    expect(logAction).toHaveBeenCalledWith(
+    expect(await notas()).toEqual([
       expect.objectContaining({
         action: 'POS_SYNC_DELIVERED_BY_OTHER',
         staffId: CAJERO_B,
-        data: expect.objectContaining({ hechoPor: 'staff-ya-no-esta', quedoASuNombre: false }),
+        data: expect.objectContaining({ hizoId: 'staff-ya-no-esta', quedoASuNombre: false }),
       }),
-    )
+    ])
   })
 
   it('un error de la base al leer los permisos de Ana es transitorio (500): no se rechaza el cobro', async () => {

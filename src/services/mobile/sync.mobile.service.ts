@@ -142,6 +142,8 @@ export interface SyncIntentInput {
 export interface ActorDelIntent {
   staffId: string
   authorizeIntent: (intent: SyncIntentInput, requiredPermission: string) => boolean
+  /** La entregó la sesión de otra persona: quién la hizo y si quedó a su nombre. Al aplicarse deja UNA nota en la bitácora. */
+  entregadaPorOtra?: { hizoId: string; quedoASuNombre: boolean }
 }
 
 export interface SyncIntentAck {
@@ -726,7 +728,7 @@ export async function processIntents(params: {
   for (const intent of intents) {
     // hz:14c40593:D7 (founder, 22-dic: docs/audit/2026-12-22-efectivo-espera-permiso): la operación entera es de quien la hizo, como si
     // esa persona la hubiera subido. Ni quien entró después le presta su permiso, ni se lo quita.
-    const { staffId, authorizeIntent } = params.actorDe?.(intent) ?? params
+    const { staffId, authorizeIntent, entregadaPorOtra }: ActorDelIntent = params.actorDe?.(intent) ?? params
     // Varias cajas (vc-r1 #8): la caja del cobro sale del payload de ESTE intento, nunca del lote; todo lo de la cola es «de la cola».
     marcarCobroDeLaPeticion({ cajaDelCobro: cajaDelCobroDelPayload(intent.payload?.cajaDelCobro, intent.id), deLaCola: true })
     const lane = intent.type === 'KDS_ITEM_PROGRESS' ? 'preparation' : 'financial'
@@ -1026,12 +1028,38 @@ export async function processIntents(params: {
     }
 
     acks.push(ack)
+    if (entregadaPorOtra && ack.status === 'ACKED') void anotarQuienLaEntrego(venueId, params.staffId, deviceId, intent, entregadaPorOtra)
   }
 
   acks.push(...enEspera)
   const rejected = acks.filter(a => a.status === 'REJECTED').length
   logger.info(`🔁 [POS SYNC] Batch listo: ${acks.length - rejected} ACKED, ${rejected} REJECTED`)
   return acks
+}
+
+/** hz:14c40593:D7: la operación quedó a nombre de quien la hizo; la bitácora guarda además con la sesión de quién llegó. */
+async function anotarQuienLaEntrego(
+  venueId: string,
+  entrega: string,
+  deviceId: string,
+  intent: SyncIntentInput,
+  { hizoId, quedoASuNombre }: NonNullable<ActorDelIntent['entregadaPorOtra']>,
+): Promise<void> {
+  const quien = await prisma.staff.findUnique({ where: { id: hizoId }, select: { firstName: true, lastName: true } }).catch(() => null)
+  await logAction({
+    staffId: entrega,
+    venueId,
+    action: 'POS_SYNC_DELIVERED_BY_OTHER',
+    entity: 'pos-sync-intent',
+    entityId: intent.id,
+    data: {
+      hizo: quien ? `${quien.firstName} ${quien.lastName}`.trim() : null,
+      hizoId,
+      quedoASuNombre,
+      intentType: intent.type,
+      deviceId,
+    },
+  })
 }
 
 // ─── Retoma de una reserva huérfana ─────────────────────────────────────────

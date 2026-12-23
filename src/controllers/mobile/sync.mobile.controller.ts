@@ -16,7 +16,6 @@ import { getUserAccess, hasPermission } from '../../services/access/access.servi
 import { operaConTodosLosPermisos } from '../../services/access/marcaBlanca'
 import { customerAttributionActor } from '../../middlewares/customerAttribution.middleware'
 import { autorDeLaFirmaTpv } from '../../security'
-import { logAction } from '../../services/dashboard/activity-log.service'
 
 const MAX_BATCH = 100
 
@@ -85,40 +84,29 @@ export async function syncIntents(req: Request, res: Response): Promise<void> {
     )
       ? await customerAttributionActor(req)
       : {}
+    const authorizeIntent = (_intent: unknown, requiredPermission: string) =>
+      requiredPermission === 'orders:attach-customer' ? customerActor.canAssignHistorical === true : puede(access, requiredPermission)
     const acks = await syncService.processIntents({
       venueId,
       staffId,
       deviceId,
       intents,
       terminalSerialNumber,
-      authorizeIntent: (_intent, requiredPermission) =>
-        requiredPermission === 'orders:attach-customer' ? customerActor.canAssignHistorical === true : puede(access, requiredPermission),
+      authorizeIntent,
       actorDe: intent => {
         const autor = autores.get(intent.id)
-        const suyo = autor ? accesos.get(autor) : null
+        if (!autor) return null
+        const suyo = accesos.get(autor) ?? null
+        const entregadaPorOtra = { hizoId: autor, quedoASuNombre: suyo !== null }
+        if (!suyo) return { staffId, authorizeIntent, entregadaPorOtra }
         // `orders:attach-customer` se midió sobre la sesión: no se le presta a otra persona (la terminal no liga clientes por esta cola).
-        return autor && suyo
-          ? { staffId: autor, authorizeIntent: (_i, permiso) => permiso !== 'orders:attach-customer' && puede(suyo, permiso) }
-          : null
+        return {
+          staffId: autor,
+          authorizeIntent: (_i, permiso) => permiso !== 'orders:attach-customer' && puede(suyo, permiso),
+          entregadaPorOtra,
+        }
       },
     })
-    for (const ack of acks) {
-      const autor = autores.get(ack.id)
-      if (!autor || ack.status !== 'ACKED') continue
-      void logAction({
-        staffId,
-        venueId,
-        action: 'POS_SYNC_DELIVERED_BY_OTHER',
-        entity: 'pos-sync-intent',
-        entityId: ack.id,
-        data: {
-          hechoPor: autor,
-          quedoASuNombre: accesos.get(autor) !== null,
-          intentType: intents.find((i: { id: string }) => i.id === ack.id)?.type,
-          deviceId,
-        },
-      })
-    }
     res.status(200).json({ success: true, data: acks })
   } catch (error: any) {
     logger.error(`[SYNC MOBILE CONTROLLER] Error procesando intents: ${error.message}`)
