@@ -16,7 +16,7 @@ function sentencias(sql: string): string[] {
 describe('migración paquete_para_varias_clases', () => {
   let sql: string[]
   beforeAll(() => {
-    sql = sentencias(leer('20261222140000_paquete_para_varias_clases'))
+    sql = sentencias(leer('20261223000000_paquete_para_varias_clases'))
   })
 
   it('pone el lock_timeout antes que nada', () => expect(sql[0]).toBe("SET LOCAL lock_timeout = '5s'"))
