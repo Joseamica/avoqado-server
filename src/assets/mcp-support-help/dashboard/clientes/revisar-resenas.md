@@ -34,7 +34,7 @@ Si las reseñas vienen de una integración externa, como Google, la sincronizaci
 ## Pasos
 
 1. Abre **Clientes > Reseñas**.
-2. Elige el período arriba a la derecha y toca **Aplicar**. Al entrar enseña el último año, y los días son completos, de medianoche a medianoche.
+2. Toca las fechas de arriba y elige el período. Los atajos, como **Últimos 7 días**, se aplican solos; si marcas los días a mano, toca **Aplicar**. Al entrar enseña el último año, y los días son completos, de medianoche a medianoche.
 3. Revisa **Total de Reseñas**, **Calificación Promedio**, **Distribución** y **Sentimiento**: cuentan todas las reseñas del período, no sólo las que ves en la página.
 4. Para encontrar las que necesitan seguimiento, filtra por estrellas o por sentimiento, busca una palabra del comentario o cambia **Ordenar por**. Los totales también cambian con los filtros.
 5. La lista va de 20 en 20: toca **Siguiente** para ver las demás. Cada tarjeta ya trae la fecha, la fuente, las estrellas y el comentario.
@@ -42,7 +42,7 @@ Si las reseñas vienen de una integración externa, como Google, la sincronizaci
 
 ## Problemas frecuentes
 
-Si no aparecen reseñas o faltan algunas, revisa primero el período de arriba a la derecha, los filtros (**Resetear** los quita) y la sucursal. Si la que falta viene de una fuente externa, espera la sincronización o revísala ahí. Por ahora el panel no tiene botón para responder reseñas: contesta al cliente por otro canal. Si una reseña negativa se repite, documenta el patrón y revisa operación antes de responder de forma genérica.
+Si no aparecen reseñas o faltan algunas, revisa primero las fechas de arriba, los filtros (**Resetear** los quita) y la sucursal. Si la que falta viene de una fuente externa, espera la sincronización o revísala ahí. Por ahora el panel no tiene botón para responder reseñas: contesta al cliente por otro canal. Si una reseña negativa se repite, documenta el patrón y revisa operación antes de responder de forma genérica.
 
 Para seguimiento, registra quién tomó el caso, qué acción se hará y si se necesita contactar al cliente por otro canal.
 
