@@ -1,5 +1,5 @@
 /**
- * Planes libres B4 (P6), la prueba conjunta a): un plan de 3 usuarios que pasa a 5 (con otro nombre y una función más) y luego se retira.
+ * Planes libres B4 (P6), la prueba conjunta a): un plan de 3 usuarios pasa a 5 (otro nombre, otro precio y una función más) y se retira.
  * Quien ya lo tenía conserva SU versión (usuarios, funciones, precio y el nombre de lo que se le cobra) y renueva aunque esté retirado;
  * quien lo compra después se lleva la nueva; quien sólo lo había cotizado ya no lo puede comprar. Lo esperado se escribió antes de correr.
  */
@@ -46,7 +46,13 @@ const conBasico = (cambio: Partial<EntradaDelPlanV2> = {}) => {
   const entrada = entradaV2Valida()
   return { ...entrada, planes: entrada.planes.map(p => (p.id === 'BASICO_2' ? { ...p, ...cambio } : p)) }
 }
-const DE_5 = { displayName: 'Básico Más', usuarios: 5, features: ['LOYALTY_PROGRAM', 'PROMOTIONS', 'RESERVATIONS'] }
+const DE_5 = {
+  displayName: 'Básico Más',
+  usuarios: 5,
+  features: ['LOYALTY_PROGRAM', 'PROMOTIONS', 'RESERVATIONS'],
+  monthlyNetCents: 59900,
+  annualNetCents: 599000,
+}
 
 const invitarAlCuarto = ({ venueId, duena }: Negocio) =>
   inviteTeamMember(venueId, duena, { email: `${unico('cuarto')}@correo.mx`, firstName: 'Cuarto', lastName: 'X', role: 'WAITER' })
@@ -63,19 +69,19 @@ const loQueUsa = async ({ venueId }: Negocio) => {
     funciones: await funcionesDe(venueId),
   }
 }
-/** Las cuatro lecturas de quien paga el plan. Usa el nombre de hoy; se le cobra el que contrató. */
-const pagando = (contratado: string, el: Date) => ({
+/** Las cuatro lecturas de quien paga el plan. Usa el nombre de hoy; se le cobra el que contrató, a su precio. */
+const pagando = (contratado: string, importe: number, el: Date) => ({
   usa: { planId: 'BASICO_2', planName: 'Básico Más', origen: 'SUSCRIPCION' },
   cobro: {
     tipo: 'SUSCRIPCION',
     planId: 'BASICO_2',
     planName: contratado,
-    importe: 578.84,
+    importe,
     estado: 'AL_DIA',
     el: el.toISOString(),
   },
   fin: el.toISOString(),
-  ingreso: 578.84,
+  ingreso: importe,
   clientes: ['OTRO', 'PAGADO', 'OTRO'],
   versiones: 'PAGA_PLAN:BASICO_2',
 })
@@ -96,21 +102,23 @@ it('rige la 1 (3 usuarios): A lo compra y su cuarta persona no cabe; C sólo lo 
   deA = await comprar(a, MENSUAL)
   c = await negocio(['OWNER'])
   vistaEnLa1 = await cotizarPlan(c.venueId, c.duena, MENSUAL)
+  expect(vistaEnLa1.quote).toMatchObject({ dueNow: '578.84' })
 
   await expect(invitarAlCuarto(a)).rejects.toMatchObject(noCabe('Básico'))
   expect(await loQueUsa(a)).toEqual({ planName: 'Básico', cobra: ['Básico', 57884, 'AL_DIA'], usuarios: 3, funciones: DE_LA_1 })
   expect(await loQueUsa(c)).toEqual({ planName: 'Gratis', cobra: null, usuarios: 2, funciones: [] })
 })
 
-it('rige la 2 («Básico Más», 5 usuarios y Promociones): A sigue con lo suyo; B compra la nueva y su cuarta persona cabe', async () => {
+it('rige la 2 («Básico Más», 5 usuarios, Promociones y $694.84): A sigue con lo suyo; B compra la nueva y su cuarta persona cabe', async () => {
   await publicar(conBasico(DE_5))
   b = await negocio()
   deB = await comprar(b, MENSUAL)
   d = await negocio(['OWNER'])
   vistaEnLa2 = await cotizarPlan(d.venueId, d.duena, MENSUAL)
+  expect(vistaEnLa2.quote).toMatchObject({ dueNow: '694.84' })
 
   await invitarAlCuarto(b)
-  expect(await loQueUsa(b)).toEqual({ planName: 'Básico Más', cobra: ['Básico Más', 57884, 'AL_DIA'], usuarios: 5, funciones: DE_LA_2 })
+  expect(await loQueUsa(b)).toEqual({ planName: 'Básico Más', cobra: ['Básico Más', 69484, 'AL_DIA'], usuarios: 5, funciones: DE_LA_2 })
   expect(await loQueUsa(a)).toEqual({ planName: 'Básico Más', cobra: ['Básico', 57884, 'AL_DIA'], usuarios: 3, funciones: DE_LA_1 })
   await expect(invitarAlCuarto(a)).rejects.toMatchObject(noCabe('Básico Más'))
 })
@@ -145,8 +153,8 @@ it('rige la 3 (retirado): ni la cotización de antes ni una nueva se pueden comp
 
 it('rige la 3: B sigue en 5 y paga la suya; «Versiones» cuenta a cada quien en la versión con la que llegó', async () => {
   const el = finDe(deB)
-  expect(await loQueUsa(b)).toEqual({ planName: 'Básico Más', cobra: ['Básico Más', 57884, 'AL_DIA'], usuarios: 5, funciones: DE_LA_2 })
-  expect(await renglon(b.venueId, vigente)).toEqual(pagando('Básico Más', el))
+  expect(await loQueUsa(b)).toEqual({ planName: 'Básico Más', cobra: ['Básico Más', 69484, 'AL_DIA'], usuarios: 5, funciones: DE_LA_2 })
+  expect(await renglon(b.venueId, vigente)).toEqual(pagando('Básico Más', 694.84, el))
   expect(await bot(b.venueId)).toBe(`Plan de Negocio de prueba: Básico Más. Se renueva el ${fecha(el)}.`)
 
   const { versiones } = await versionesConResultados({ page: 1 })
@@ -162,7 +170,7 @@ it('rige la 3: A renueva el plan retirado con lo suyo: otro periodo de $578.84, 
   await enElMomento(antes.getTime() + MINUTO, async () => {
     await avisar('invoice.paid', cobrar(otroCiclo(deA).id, TARJETA))
     const el = finDe(deA)
-    expect(cargos.map(x => x.centavos)).toEqual([57884, 57884, 57884])
+    expect(cargos.map(x => x.centavos)).toEqual([57884, 69484, 57884])
     expect(
       await prisma.hybridPaymentPeriod.findMany({
         where: { venueId: a.venueId },
@@ -176,7 +184,7 @@ it('rige la 3: A renueva el plan retirado con lo suyo: otro periodo de $578.84, 
     ])
     expect(await loQueUsa(a)).toEqual({ planName: 'Básico Más', cobra: ['Básico', 57884, 'AL_DIA'], usuarios: 3, funciones: DE_LA_1 })
     await expect(invitarAlCuarto(a)).rejects.toMatchObject(noCabe('Básico Más'))
-    expect(await renglon(a.venueId, vigente)).toEqual(pagando('Básico', el))
+    expect(await renglon(a.venueId, vigente)).toEqual(pagando('Básico', 578.84, el))
     expect(await bot(a.venueId)).toBe(`Plan de Negocio de prueba: Básico Más. Se renueva el ${fecha(el)}.`)
   })
 })
