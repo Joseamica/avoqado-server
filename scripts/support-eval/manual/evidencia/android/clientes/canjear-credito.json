@@ -241,7 +241,7 @@
       "linea": 387
     },
     {
-      "ruta": "Problema: «Hatha o Yin»; con cuatro o más, «Ashtanga, Hatha y 4 más»",
+      "ruta": "Problema: el renglón dice «Hatha o Yin»",
       "archivo": "avoqado-server/src/services/credits/coberturaDelSaldo.ts",
       "linea": 70
     },
@@ -249,31 +249,6 @@
       "ruta": "Problema: canjear gasta de ese total, sea para la clase que sea",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
       "linea": 877
-    },
-    {
-      "ruta": "Problema: la lista completa, en su cuenta de la página de reservas: «Sirve para …» (hz:cf6cbc51:D5)",
-      "archivo": "avoqado-booking-widget/src/components/CustomerPortal.tsx",
-      "linea": 1188
-    },
-    {
-      "ruta": "Problema: son las que compró, menos las que hoy no aceptan paquetes",
-      "archivo": "avoqado-server/src/services/public/customerPortal.public.service.ts",
-      "linea": 320
-    },
-    {
-      "ruta": "Problema: «Editar» pide permiso para editar paquetes",
-      "archivo": "avoqado-web-dashboard/src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 321
-    },
-    {
-      "ruta": "Problema: la de hoy, en el panel › Editar",
-      "archivo": "avoqado-web-dashboard/src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 635
-    },
-    {
-      "ruta": "Problema: la compra conserva las clases con que se vendió",
-      "archivo": "avoqado-server/src/services/credits/saldosDeLaCompra.ts",
-      "linea": 55
     }
   ],
   "aparato": {

@@ -83,7 +83,7 @@
       ]
     },
     "android/clientes/canjear-credito": {
-      "sha256": "c60810295f10fa04c868fb8f02c11ec3e95926ab11e8b18599c2c3d9e176b513",
+      "sha256": "2c9559a8ae65a55e7edc02f541cf17916de37c01098b12f41b1ece5165555290",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
@@ -1853,7 +1853,7 @@
       ]
     },
     "windows/clientes/canjear-credito": {
-      "sha256": "f4a7c75434a390631fdf38fab17c6a67499d783b972f10920265c257449e4dff",
+      "sha256": "ab573ea41b002ecda8faaa5fe4dde4955d6c6b82d006538e647e741527d63aff",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",

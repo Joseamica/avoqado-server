@@ -7767,16 +7767,6 @@
         "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
       }
     ],
-    "avoqado-android:avoqado-booking-widget/src/components/CustomerPortal.tsx": [
-      {
-        "pagina": "android/clientes/canjear-credito",
-        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
-      },
-      {
-        "pagina": "windows/clientes/canjear-credito",
-        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
-      }
-    ],
     "avoqado-android:avoqado-booking-widget/src/order/i18n/es.json": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
@@ -8521,16 +8511,6 @@
         "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       }
     ],
-    "avoqado-android:avoqado-server/src/services/credits/saldosDeLaCompra.ts": [
-      {
-        "pagina": "android/clientes/canjear-credito",
-        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
-      },
-      {
-        "pagina": "windows/clientes/canjear-credito",
-        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
-      }
-    ],
     "avoqado-android:avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts": [
       {
         "pagina": "android/inventario/enviar-orden-de-compra",
@@ -8955,16 +8935,6 @@
         "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       }
     ],
-    "avoqado-android:avoqado-server/src/services/public/customerPortal.public.service.ts": [
-      {
-        "pagina": "android/clientes/canjear-credito",
-        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
-      },
-      {
-        "pagina": "windows/clientes/canjear-credito",
-        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
-      }
-    ],
     "avoqado-android:avoqado-server/src/services/reservation/checkIn.service.ts": [
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -9223,27 +9193,7 @@
         "sourceRef": "8f540228321648fb2d945cd76e86d5efa4c53fee"
       }
     ],
-    "avoqado-android:avoqado-web-dashboard/src/pages/CreditPacks/CreditPackForm.tsx": [
-      {
-        "pagina": "android/clientes/canjear-credito",
-        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
-      },
-      {
-        "pagina": "windows/clientes/canjear-credito",
-        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
-      }
-    ],
     "avoqado-android:avoqado-web-dashboard/src/pages/CreditPacks/CreditPackPurchases.tsx": [
-      {
-        "pagina": "android/clientes/canjear-credito",
-        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
-      },
-      {
-        "pagina": "windows/clientes/canjear-credito",
-        "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
-      }
-    ],
-    "avoqado-android:avoqado-web-dashboard/src/pages/CreditPacks/CreditPacks.tsx": [
       {
         "pagina": "android/clientes/canjear-credito",
         "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
