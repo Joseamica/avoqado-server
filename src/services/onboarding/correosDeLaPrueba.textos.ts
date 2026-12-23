@@ -164,7 +164,7 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
         boton: whatsapp,
         nota: {
           antes:
-            'También puedes responder a este correo con tu duda. Por seguridad, no nos mandes tus documentos por WhatsApp ni por correo: ',
+            'También puedes responder a este correo con tu duda. Por seguridad, no nos mandes tus documentos por WhatsApp ni por correo; ',
           liga: 'súbelos en tu panel',
           url: subir,
         },
