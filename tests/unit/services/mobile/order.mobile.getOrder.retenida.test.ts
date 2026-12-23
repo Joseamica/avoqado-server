@@ -73,6 +73,10 @@ describe('getOrder del POS: retenidaHastaLlegada', () => {
     const venta = await getOrder('v1', 'o1')
     expect(venta.retenidaHastaLlegada).toBe(true)
     expect(notas(venta)).toEqual(['Pagado: se prepara cuando llegue', 'Pagado: se prepara cuando llegue · Sin nuez'])
+    // Mientras el banco confirma (la cuenta sigue PENDING), nunca dice «Pagado».
+    prismaMock.order.findUnique.mockResolvedValue({ ...orden('WEB'), status: 'PENDING', paymentStatus: 'PENDING' })
+    expect(notas(await getOrder('v1', 'o1'))).toEqual(['Se prepara cuando llegue', 'Se prepara cuando llegue · Sin nuez'])
+    prismaMock.order.findUnique.mockResolvedValue(orden('WEB'))
     prismaMock.onlineOrder.findFirst.mockResolvedValue({ ...alLlegar, status: 'ACCEPTED', arrivedAt: new Date(0) })
     expect(await getOrder('v1', 'o1')).not.toHaveProperty('retenidaHastaLlegada')
   })

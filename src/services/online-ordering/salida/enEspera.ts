@@ -67,7 +67,12 @@ export async function retenidaHastaSuHora(
     select: { id: true, venueId: true, orderId: true, status: true, salidaDeReservaId: true, arrivedAt: true, pickupDeadlineAt: true },
   })
   if (!p) return null
-  if (!p.salidaDeReservaId) return comandaRetenida(p) ? { aviso: esperaLlegada(p) ? 'Pagado: se prepara cuando llegue' : undefined } : null
+  if (!p.salidaDeReservaId) {
+    if (!comandaRetenida(p)) return null
+    if (!esperaLlegada(p)) return {}
+    // Mientras el banco confirma el cargo todavía no está pagado: no se dice.
+    return { aviso: esVentaCerrada(venta.paymentStatus) ? 'Pagado: se prepara cuando llegue' : 'Se prepara cuando llegue' }
+  }
   const espera =
     comandaRetenida(p) ||
     (p.status === OnlineOrderStatus.PENDING_ACCEPTANCE && esVentaCerrada(venta.paymentStatus) && (await esperaSuHora(db, p, ahora)))

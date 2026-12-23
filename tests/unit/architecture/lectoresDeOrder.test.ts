@@ -13,7 +13,8 @@
  *
  * Los archivos MIXTOS se clasifican por función. Si esta prueba falla, un archivo empezó (o dejó) de leer cuentas: decide y anótalo.
  *
- * 🔴 Lo que NO atrapa: una consulta operativa nueva en un archivo ya `FINANCIERO`; `findFirst` y `findUnique`; lecturas por `Payment`,
+ * 🔴 Lo que NO atrapa: una consulta operativa nueva en CUALQUIER archivo clasificado entero (no sólo en los `FINANCIERO`: los `NO-APLICA`,
+ * `CUBIERTO` u `OPERATIVO` tampoco avisan); `findFirst` y `findUnique`; lecturas por `Payment`,
  * `OrderItem` u `OnlineOrder` con `order:` anidado (las de hoy que importan van en `A_MANO`); y SQL con el nombre de la tabla dinámico.
  */
 import fs from 'fs'
@@ -31,7 +32,8 @@ type Inventario = Record<string, Decision | Record<string, Decision>>
 
 const LECTORES: Inventario = {
   'config/chatbot/schema-context-generator.ts': 'NO-APLICA: ejemplos de SQL para el modelo',
-  'config/chatbot/tables/order.table.ts': 'NO-APLICA: ejemplos de SQL para el modelo',
+  'config/chatbot/tables/order.table.ts':
+    'NO-APLICA: ejemplos de SQL para el modelo; llama abiertas a PENDING…READY, que sólo importa mientras el banco confirma. Chatbot legacy: no se arregla',
   'config/chatbot/tables/staff.table.ts': 'NO-APLICA: ejemplos de SQL para el modelo',
   'jobs/abandoned-orders-cleanup.job.ts': 'CUBIERTO: sólo cuentas vacías, sin renglones; un pedido en línea siempre trae',
   'jobs/blumon-payment-audit.job.ts': 'FINANCIERO: audita cobros con terminal',
@@ -106,7 +108,8 @@ const LECTORES: Inventario = {
   'services/dashboard/staffPay/fuentesVenta.ts': 'FINANCIERO: pago al personal',
   'services/dashboard/superadmin.service.ts': 'FINANCIERO: volumen de la plataforma',
   'services/dashboard/team.dashboard.service.ts': 'FINANCIERO: ventas por persona',
-  'services/dashboard/text-to-sql-assistant.service.ts': 'FINANCIERO: ventas que contesta el asistente',
+  'services/dashboard/text-to-sql-assistant.service.ts':
+    'FINANCIERO: ventas que contesta el asistente; su prompt llama abiertas a PENDING…READY, que sólo importa mientras el banco confirma. Chatbot legacy: no se arregla',
   'services/dashboard/tpv.dashboard.service.ts': 'NO-APLICA: ¿la terminal tiene historial?',
   'services/dashboard/venue.dashboard.service.ts': 'NO-APLICA: borrar una sucursal',
   'services/delivery-channels/core/deliveryCashPending.service.ts': 'NO-APLICA: sólo pedidos de reparto de terceros',
@@ -198,6 +201,10 @@ const LECTORES: Inventario = {
 /** Leen la cuenta por otro camino (por id, o desde el cobro o el pedido): el detector no los agarra, y varios ofrecen reimprimir. */
 const A_MANO: Record<string, Decision> = {
   'services/online-ordering/salida/enEspera.ts#retenidaHastaSuHora': 'OPERATIVO: si el detalle de la caja ofrece la comanda',
+  'services/dashboard/openOrders.service.ts#openOrdersWhere':
+    'OPERATIVO: la definición de «cuenta abierta»; listOpenOrdersBrief sólo la llama',
+  'services/dashboard/salesSummaryPoblacion.ts#sqlEsCuenta':
+    'PENDIENTE: Task 7 · es FINANCIERO, pero mientras el banco confirma (CAPTURING) no debe contarla en «Sin cobrar»',
   'services/mobile/order.mobile.service.ts#getOrder': 'OPERATIVO: el detalle de la caja, con «Reimprimir comanda»',
   'services/tpv/order.tpv.service.ts#getOrder': 'PENDIENTE: Task 7 · el detalle de la terminal, con reimpresión',
   'services/mobile/transaction.mobile.service.ts#getTransactions': 'PENDIENTE: Task 7 · historial de la caja, con reimpresión',

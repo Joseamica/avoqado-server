@@ -39,7 +39,10 @@ export const NO_RETENIDA_HASTA_LLEGADA = {
   NOT: { onlineOrder: { is: { pickupDeadlineAt: { not: null }, arrivedAt: null, salidaDeReservaId: null } } },
 } satisfies Prisma.OrderWhereInput
 
-/** ¿Se retiene su comanda? La única que llena el campo `retenidaHastaLlegada` de las respuestas; aquí sí entra el de salida que espera. */
+/**
+ * ¿Se retiene su comanda? Llena el campo `retenidaHastaLlegada` de las respuestas; aquí sí entra el de salida que espera. No es la única:
+ * `retenidaHastaSuHora` (`salida/enEspera.ts`) también lo pone en la de salida `PENDING_ACCEPTANCE` ya pagada.
+ */
 export const comandaRetenida = (oo: (Espera & Llegada) | null | undefined): boolean =>
   retenidaHastaLlegada(oo) || (!!oo?.salidaDeReservaId && oo.status === OnlineOrderStatus.AWAITING_ARRIVAL)
 
