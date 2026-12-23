@@ -81,6 +81,30 @@ describe('tras un reinicio de la base', () => {
     for (let i = 0; i < 12; i++) await expect(codigo(prisma.$queryRaw`SELECT 1`)).resolves.toBe('bien')
   })
 
+  // Lo que hacía fallar a ratos a las vecinas (hz:10fba840:D3): la despedida de Postgres (57P01) no se reconocía, y una sana recién usada
+  // tapaba a las muertas de abajo. Aquí se arma siempre igual: cuatro muertas, una sana encima y la limpieza la dispara un 57P01.
+  it('con una sana encima de las muertas, la limpieza las saca todas y seis a la vez salen bien', async () => {
+    const antes = veces()
+    await Promise.all(Array.from({ length: 6 }, () => prisma.$queryRaw`SELECT pg_sleep(0.15)::text`))
+    const cortada = Promise.resolve(prisma.$queryRaw`SELECT pg_sleep(20)::text`).then(() => 'bien', String)
+    await espera(50)
+    const [{ sana }] = await prisma.$queryRaw<{ sana: number }[]>`SELECT pg_backend_pid() AS sana`
+    const terminar = (estado: string) =>
+      admin.query(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1 AND state = $2 AND pid <> $3`, [
+        APLICACION,
+        estado,
+        sana,
+      ])
+    expect((await terminar('idle')).rowCount).toBe(4)
+    await espera(50)
+    await terminar('active')
+    await expect(cortada).resolves.toContain('57P01')
+    await yaLimpio()
+    expect(veces()).toBe(antes + 1)
+    const r = await Promise.all(Array.from({ length: 6 }, () => codigo(prisma.venue.count())))
+    expect(r).toEqual(Array(6).fill('bien'))
+  })
+
   it('una escritura suelta contesta su error, no se repite, y la siguiente entra una vez', async () => {
     await reiniciarLaBase()
     await expect(codigo(escribir(prisma, 'a'))).resolves.toBe('P1017')
