@@ -426,6 +426,42 @@ export function generateRefreshToken(payload: TokenPayload): string {
   })
 }
 
+const AUDIENCIA_DEL_AUTOR_TPV = 'avoqado-autor-tpv'
+
+/**
+ * hz:14c40593:D7 — la firma de autor de la TPV. La terminal la recibe al entrar alguien con su PIN y la guarda en cada operación de su cola
+ * sin red: así, aunque la suba otra persona, el SERVIDOR sabe quién la hizo sin creerle a la app (aquí el autor SÍ decide el permiso, y un id
+ * suelto lo podría mandar cualquiera). No abre sesión: lleva `type` (lo rechaza `esTokenDeLaApi`) y su propia audiencia (la rechaza
+ * `verifyToken`). Sin vencimiento: una cola puede tardar días, y quien la usa lee de la base si la persona sigue activa y qué puede hacer.
+ */
+export function firmarAutorTpv(autor: { staffId: string; venueId: string; terminalSerialNumber: string }): string {
+  const secret = process.env.ACCESS_TOKEN_SECRET
+  if (!secret) throw new Error('ACCESS_TOKEN_SECRET environment variable is not set')
+  return jwt.sign(
+    { sub: autor.staffId, venueId: autor.venueId, terminalSerialNumber: autor.terminalSerialNumber, type: 'autor-tpv' },
+    secret,
+    { algorithm: 'HS256', issuer: 'avoqado-api', audience: AUDIENCIA_DEL_AUTOR_TPV },
+  )
+}
+
+/** Quién hizo la operación según su firma, o `null` si no viene, no es válida o no es de ESTA terminal y ESTE negocio. */
+export function autorDeLaFirmaTpv(firma: unknown, sesion: { venueId: string; terminalSerialNumber?: string }): string | null {
+  const secret = process.env.ACCESS_TOKEN_SECRET
+  if (typeof firma !== 'string' || !sesion.terminalSerialNumber || !secret) return null
+  try {
+    const autor = jwt.verify(firma, secret, {
+      algorithms: ['HS256'],
+      issuer: 'avoqado-api',
+      audience: AUDIENCIA_DEL_AUTOR_TPV,
+    }) as jwt.JwtPayload
+    const vale =
+      autor.type === 'autor-tpv' && autor.venueId === sesion.venueId && autor.terminalSerialNumber === sesion.terminalSerialNumber
+    return vale && autor.sub ? autor.sub : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * Verify and decode a JWT token
  * @param token JWT token string

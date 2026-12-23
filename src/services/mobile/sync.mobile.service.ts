@@ -134,6 +134,14 @@ export interface SyncIntentInput {
   staffId?: string
   /** Epoch ms del reloj local al crear el intent (informativo, NUNCA ordena). */
   createdAtLocal?: number
+  /** TPV: quién hizo la operación, firmado por este SERVIDOR (`firmarAutorTpv`). La resuelve el controller. */
+  firmaDeAutor?: unknown
+}
+
+/** De quién es una operación de la cola: su permiso y su autor. */
+export interface ActorDelIntent {
+  staffId: string
+  authorizeIntent: (intent: SyncIntentInput, requiredPermission: string) => boolean
 }
 
 export interface SyncIntentAck {
@@ -695,8 +703,10 @@ export async function processIntents(params: {
   /** Terminal serial from the authenticated session, never deviceId or payload. */
   terminalSerialNumber?: string
   authorizeIntent: (intent: SyncIntentInput, requiredPermission: string) => boolean
+  /** hz:14c40593:D7: quién la hizo, si no fue la sesión que sube (TPV). `null` = la sesión, como siempre. */
+  actorDe?: (intent: SyncIntentInput) => ActorDelIntent | null
 }): Promise<SyncIntentAck[]> {
-  const { venueId, staffId, deviceId, authorizeIntent } = params
+  const { venueId, deviceId } = params
   const acks: SyncIntentAck[] = []
   /** localRef (UUID del dispositivo) → orderId de server, dentro del batch. */
   const localRefMap = new Map<string, string>()
@@ -711,9 +721,12 @@ export async function processIntents(params: {
   // Sin esto, un ADD_ITEMS que llegara antes que su OPEN_TABLE se rechazaría.
   const intents = [...params.intents].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
 
-  logger.info(`🔁 [POS SYNC] Replay de ${intents.length} intents | venue=${venueId} device=${deviceId} staff=${staffId}`)
+  logger.info(`🔁 [POS SYNC] Replay de ${intents.length} intents | venue=${venueId} device=${deviceId} staff=${params.staffId}`)
 
   for (const intent of intents) {
+    // hz:14c40593:D7 (founder, 22-dic: docs/audit/2026-12-22-efectivo-espera-permiso): la operación entera es de quien la hizo, como si
+    // esa persona la hubiera subido. Ni quien entró después le presta su permiso, ni se lo quita.
+    const { staffId, authorizeIntent } = params.actorDe?.(intent) ?? params
     // Varias cajas (vc-r1 #8): la caja del cobro sale del payload de ESTE intento, nunca del lote; todo lo de la cola es «de la cola».
     marcarCobroDeLaPeticion({ cajaDelCobro: cajaDelCobroDelPayload(intent.payload?.cajaDelCobro, intent.id), deLaCola: true })
     const lane = intent.type === 'KDS_ITEM_PROGRESS' ? 'preparation' : 'financial'
