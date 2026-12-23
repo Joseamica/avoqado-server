@@ -1,0 +1,5 @@
+{
+  "//": "Parte 2 de 2 de `npm run typecheck`: tests/unit (con src, por sus tipos globales). Una carpeta nueva bajo tests/unit entra aquí sola.",
+  "extends": "./tsconfig.ts7.json",
+  "include": ["src/**/*.ts", "tests/unit/**/*.ts"]
+}

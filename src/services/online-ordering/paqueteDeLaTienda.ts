@@ -5,6 +5,7 @@ import { clavesSatDelProducto } from '@/services/fiscal/satCatalog'
 import logger from '@/config/logger'
 import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { CLASE_CON_BANDERAS, comoSeOfrece, otrasClases, type Banderas } from '@/services/credits/coberturaDelSaldo'
+import { SE_RESERVA } from '@/services/credits/palabrasDelPaquete'
 import { aceptaPaquetes, alMenosUna, CANJEABLE } from '@/services/credits/paqueteVendible'
 import { buildCreditPackSnapshot, type CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 
@@ -16,8 +17,6 @@ type DbDeLectura = Pick<Prisma.TransactionClient, 'creditPack' | 'venue'>
  * pasa de aquí queda un aviso en el log y toca paginar la carta. Con `ids` (la cotización) el tope es el número de ids.
  */
 const MAX_CANDIDATOS = 500
-
-const SE_RESERVA: ProductType[] = ['CLASS', 'APPOINTMENTS_SERVICE', 'EVENT']
 
 /**
  * Una clase, servicio o producto del paquete se podrá usar: la regla de la caja (`CANJEABLE`) y, además, `active` sólo en lo que se RESERVA

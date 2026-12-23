@@ -7435,7 +7435,7 @@ model AvisoDelPlan {
   createdAt    DateTime  @default(now())
   /// Sólo PASO_A_GRATIS: el plan que terminó en ESE corte (lo escribe el barrido); el correo y el GRATIS_7D lo leen de aquí. Null en los demás.
   planId       String?
-  /// Sólo IMPORTE_CAMBIO (E6): el importe nuevo de la factura, en centavos, para el correo y su reintento. Null en los demás.
+  /// Sólo IMPORTE_CAMBIO (E6): el importe de la factura que no se cobró, en centavos, como constancia (el correo no lo dice). Null en los demás.
   importeCents Int?
 
   @@unique([venueId, tipo, paraFecha])

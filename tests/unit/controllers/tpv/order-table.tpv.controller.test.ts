@@ -39,6 +39,8 @@ const splitOrderItemsMock = orderMobileService.splitOrderItems as jest.Mock
 const splitOrderBySeatMock = orderMobileService.splitOrderBySeat as jest.Mock
 const mergeOrdersMock = orderMobileService.mergeOrdersInTransaction as jest.Mock
 const cancelOrderMock = orderMobileService.cancelOrderInTransaction as jest.Mock
+// hz:14c40593:D4: la que ya se juntó con otra no contesta «cancelada».
+const DE_UNA_PERSONA = { rechazarJuntada: true }
 const applyServiceChargeMock = serviceChargeMobileService.applyServiceCharge as jest.Mock
 const publishMergedOrdersMock = orderMobileService.publishMergedOrders as jest.Mock
 const publishCancelledOrderMock = orderMobileService.publishCancelledOrder as jest.Mock
@@ -346,7 +348,15 @@ describe('order-table.tpv.controller — cancelOrder', () => {
 
     await controller.cancelOrder(req, mockRes())
 
-    expect(cancelOrderMock).toHaveBeenCalledWith(prismaMock, 'venue-a', 'orden-1', 'Cliente se fue', 'staff-real')
+    expect(cancelOrderMock).toHaveBeenCalledWith(
+      prismaMock,
+      'venue-a',
+      'orden-1',
+      'Cliente se fue',
+      'staff-real',
+      undefined,
+      DE_UNA_PERSONA,
+    )
   })
 
   it('delega los argumentos en el orden exacto (venueId, orderId, reason, staffId)', async () => {
@@ -359,7 +369,15 @@ describe('order-table.tpv.controller — cancelOrder', () => {
 
     await controller.cancelOrder(req, mockRes())
 
-    expect(cancelOrderMock.mock.calls[0]).toEqual([prismaMock, 'venue-a', 'orden-1', 'Cliente se fue', 'staff-real'])
+    expect(cancelOrderMock.mock.calls[0]).toEqual([
+      prismaMock,
+      'venue-a',
+      'orden-1',
+      'Cliente se fue',
+      'staff-real',
+      undefined,
+      DE_UNA_PERSONA,
+    ])
   })
 
   it('pasa reason undefined (no un string vacío ni null) cuando el body no trae reason', async () => {
@@ -368,7 +386,7 @@ describe('order-table.tpv.controller — cancelOrder', () => {
 
     await controller.cancelOrder(req, mockRes())
 
-    expect(cancelOrderMock).toHaveBeenCalledWith(prismaMock, 'v', 'o', undefined, 's')
+    expect(cancelOrderMock).toHaveBeenCalledWith(prismaMock, 'v', 'o', undefined, 's', undefined, DE_UNA_PERSONA)
   })
 
   it('responde 400 en español cuando el servicio rechaza (p.ej. cuenta ya pagada)', async () => {

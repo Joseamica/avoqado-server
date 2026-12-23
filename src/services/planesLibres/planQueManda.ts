@@ -11,7 +11,7 @@
  *   - CLASICO: filas PLAN_PRO/PLAN_PREMIUM en ventana de acceso y contratos híbridos sin `planId` de Pro/Premium con concesión viva.
  * Todo con el `db` y el `ahora` de quien llama (una transacción ve lo suyo). Lo leen el tope de usuarios, /plan-tier y «Tu plan» (B4).
  */
-import { Prisma, type CobroAlVencer, type PlanTier, type PrismaClient } from '@prisma/client'
+import { Prisma, type CobroAlVencer, type PlanTier, type PrismaClient, type VenueStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import AppError from '@/errors/AppError'
@@ -33,6 +33,7 @@ import { lockSeatCap } from '@/services/access/seatCap.service'
 import { esEsperaVencida } from '@/utils/esperaDeCandados'
 import { isDatabaseUnavailableError } from '@/utils/serializableRetry'
 import { zonaValida } from '@/utils/datetime'
+import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { formatInTimeZone } from 'date-fns-tz'
 
 export const GRACIA_DIAS = 3
@@ -100,7 +101,7 @@ interface CobroDelContrato {
   paidThrough: Date | null
   revision: number
   publication: { definition: unknown } | null
-  venue: { timezone: string | null } | null
+  venue: { timezone: string | null; status: VenueStatus } | null
   purchase: { status: string; operations: { id: string }[] } | null
 }
 interface ContratoV2 {
@@ -113,6 +114,8 @@ interface ContratoV2 {
   featureCodes: string[]
   seatCap: number | null
   periodos: Tramo[]
+  /** El fin de su último periodo, también uno devuelto (que no da acceso): el día en que Stripe cobra otra vez y del que cuenta el corte. */
+  finDelCiclo: Date | null
 }
 interface Leido {
   locales: Local[]
@@ -281,7 +284,6 @@ async function leerLote(
           where: {
             venueId: { in: [...new Set(v2.map(c => c.venueId))] },
             stripeSubscriptionId: { in: [...new Set(v2.map(c => c.stripeSubscriptionId))] },
-            revertidoAt: null,
             endsAt: { gt: desde },
           },
           select: { venueId: true, stripeSubscriptionId: true, startsAt: true, endsAt: true, composition: true, revertidoAt: true },
@@ -289,7 +291,7 @@ async function leerLote(
           take: topePeriodos + 1,
         }),
         topePeriodos,
-      ).filter(p => !p.revertidoAt)
+      )
     : []
   const llave = (x: { venueId: string; stripeSubscriptionId: string }) => `${x.venueId} ${x.stripeSubscriptionId}`
   const periodosDe = new Map<string, typeof periodos>()
@@ -302,7 +304,8 @@ async function leerLote(
     Array.isArray(composition) && composition.some(l => (l as { contractId?: unknown } | null)?.contractId === contractId)
 
   for (const c of locales) porNegocio.get(c.venueId)?.locales.push(c as Local)
-  for (const c of v2)
+  for (const c of v2) {
+    const suyos = periodosDe.get(llave(c)) ?? []
     porNegocio.get(c.venueId)?.hibridos.push({
       id: c.id,
       stripeSubscriptionId: c.stripeSubscriptionId,
@@ -311,10 +314,10 @@ async function leerLote(
       ofertaNumero: c.ofertaNumero,
       featureCodes: c.featureCodes,
       seatCap: c.seatCap,
-      periodos: (periodosDe.get(llave(c)) ?? [])
-        .filter(p => nombra(p.composition, c.id))
-        .map(p => ({ startsAt: p.startsAt, endsAt: p.endsAt })),
+      periodos: suyos.filter(p => !p.revertidoAt && nombra(p.composition, c.id)).map(p => ({ startsAt: p.startsAt, endsAt: p.endsAt })),
+      finDelCiclo: suyos.reduce<Date | null>((fin, p) => (fin && fin >= p.endsAt ? fin : p.endsAt), null),
     })
+  }
 
   if (conClasico) {
     const tiers = new Map<string, string[]>()
@@ -636,13 +639,17 @@ export async function finDeLaGraciaPagada(
   return fin && fin > ahora ? fin : null
 }
 
+/** El fin del último periodo VÁLIDO de una suscripción (el lote no trae los sellados), o null sin ninguno. */
+const finDeLoValido = (c: { periodos: { endsAt: Date }[] }) =>
+  c.periodos.reduce<Date | null>((m, p) => (!m || p.endsAt > m ? p.endsAt : m), null)
+
 /** Cada contrato de plan v2 vivo con el fin de su último periodo válido que el lector ve (los que terminan en la gracia, también). */
 async function ultimosPeriodosValidos(venueId: string, ahora: Date, db: Db) {
   const lectura = lecturaPara({})
   const l = (await leerLote([venueId], ahora, db, false, lectura)).get(venueId) as Leido
   exigir(lectura, [venueId], {})
   return l.hibridos.flatMap(c => {
-    const hasta = c.periodos.reduce<Date | null>((m, p) => (!m || p.endsAt > m ? p.endsAt : m), null)
+    const hasta = finDeLoValido(c)
     return hasta ? [{ planId: c.planId, stripeSubscriptionId: c.stripeSubscriptionId, hasta }] : []
   })
 }
@@ -764,8 +771,9 @@ export type ApunteDeLaObligacion = Pick<
 
 /**
  * Lo que la dueña autorizó pagar, nunca una cortesía (que sólo mueve la fecha del apunte):
- * - `SUSCRIPCION`: el contrato v2 más nuevo sin terminar ni baja programada. Se cobra cuando termina SU periodo (lo renueva Stripe),
- *   aunque otro plan dé acceso encima. `FALLO` cuando su periodo ya terminó y sigue en sus 3 días (la renovación no se cobró).
+ * - `SUSCRIPCION`: el contrato v2 más nuevo sin terminar ni baja programada. Se cobra cuando termina SU último periodo, también uno que se
+ *   le devolvió (lo renueva Stripe), dé acceso otro plan o ninguno. `FALLO` cuando ese periodo ya terminó y sigue en sus 3 días (la
+ *   renovación no se cobró).
  * - `APUNTE`: la tarjeta guardada para el fin de la cobertura continua (R34): pendiente o cobrándose, o su FALLO/REVISAR de ESTE ciclo
  *   en la gracia. Si la cobertura la termina otro plan que ella pagó (prepago o compra), no es obligación: el cobro la reemplaza.
  * Sin ninguna: `null` (Gratis, prueba o cortesía sin tarjeta, suscripción con baja programada).
@@ -781,10 +789,18 @@ export interface ObligacionDeCobro {
   intervalo: 'MONTHLY' | 'YEARLY' | null
   /** Con IVA: el del apunte, o el de la suscripción en la versión de su contrato (ola r5, D); null si esa versión no se puede leer. */
   importeCents: number | null
-  /** El próximo cobro (o el que no pasó): el fin del periodo de la suscripción, o el fin de la cobertura continua del apunte. */
+  /**
+   * El próximo cobro (o el que no pasó): el fin del último periodo de la suscripción, o el fin de la cobertura continua del apunte. Null si
+   * no se sabe, o si está al día y la sucursal suspendida (no se cobra mientras siga así).
+   */
   seCobraEl: Date | null
-  /** `seCobraEl` + 3 días. */
+  /** Ese fin + 3 días, también con la sucursal suspendida. */
   hasta: Date | null
+  /**
+   * B4 P6: hasta cuándo llega lo que ya pagó (o su prueba) de ESTE plan, si es después de ahora; si no, null. No es `seCobraEl`: con la
+   * renovación devuelta se cobra el mes que viene y ya no hay nada pagado; con otro plan al final de la cobertura, ese día no es suyo.
+   */
+  sigueHasta: Date | null
   estado: 'AL_DIA' | 'COBRANDO' | 'FALLO' | 'REVISAR'
   stripeSubscriptionId?: string
   apunte?: ApunteDeLaObligacion
@@ -855,7 +871,7 @@ const intervaloDe = (definition: unknown): ObligacionDeCobro['intervalo'] => {
 }
 
 /** Ola r5 (A): una compra que ya se pagó; las demás (su primera factura abierta o rechazada, o cerrada) no son una suscripción que cobre. */
-const COMPRA_PAGADA = ['PAID', 'DELIVERING', 'COMPLETED']
+export const COMPRA_PAGADA = ['PAID', 'DELIVERING', 'COMPLETED']
 
 /** La fecha de calendario de `instante` en `zona`, como medianoche UTC: la llave `paraFecha` de los avisos (`avisosDelPlan.diaLocal`). */
 const diaDelAviso = (instante: Date, zona: string | null | undefined) =>
@@ -890,6 +906,8 @@ interface DatosDelCobro {
   cobros: Map<string, CobroDelContrato>
   /** El apunte vivo más recientemente tocado. */
   apunte?: ApunteDeLaObligacion | null
+  /** La sucursal de ese apunte está suspendida. */
+  suspendida?: boolean
   /** El `acceptedAt` de la compra automática de ese apunte. */
   compraAceptadaEn?: Date | null
   /** Stripe avisó de un intento rechazado en ESTE ciclo. */
@@ -897,6 +915,10 @@ interface DatosDelCobro {
 }
 type Pide = { pide: 'APUNTE' } | { pide: 'COMPRA'; purchaseId: string } | ({ pide: 'AVISO' } & ReturnType<typeof ventanaDelAviso>)
 type Cobro = Pick<EstadoDelPlan, 'obligacion' | 'porCortar'>
+
+/** B4 P6 (founder, 22-dic): con la sucursal suspendida no se cobra su plan; decir el día sería prometer un cobro que no va a pasar. */
+export const estaSuspendida = (venue: { status: VenueStatus } | null | undefined) =>
+  !!venue && NON_OPERATIONAL_VENUE_STATUSES.includes(venue.status)
 
 /** Pura: la obligación de la tarjeta guardada, `null` si no lo es, o lo que falta leer para saberlo. */
 function decidirApunte(vence: LoQueVence, ahora: Date, d: DatosDelCobro): ObligacionDeCobro | Pide | null {
@@ -911,12 +933,14 @@ function decidirApunte(vence: LoQueVence, ahora: Date, d: DatosDelCobro): Obliga
     ofertaNumero: apunte.ofertaNumero,
     intervalo: apunte.intervalo === 'YEARLY' ? ('YEARLY' as const) : ('MONTHLY' as const),
     importeCents: apunte.importeCents,
+    sigueHasta: vence.fin && vence.fin > ahora && vence.alFin?.planId === apunte.planId ? vence.fin : null,
     apunte,
   }
   if (apunte.estado === 'PENDIENTE' || apunte.estado === 'COBRANDO') {
     if (apunte.estado === 'PENDIENTE' && loReemplazaOtroPlan(vence.alFin, apunte)) return null
-    const seCobraEl = vence.fin
-    return { ...base, seCobraEl, hasta: seCobraEl && masGracia(seCobraEl), estado: apunte.estado === 'PENDIENTE' ? 'AL_DIA' : 'COBRANDO' }
+    const { fin } = vence
+    const alDia = apunte.estado === 'PENDIENTE'
+    return { ...base, seCobraEl: alDia && d.suspendida ? null : fin, hasta: fin && masGracia(fin), estado: alDia ? 'AL_DIA' : 'COBRANDO' }
   }
   // FALLO o REVISAR: sólo en la gracia de la cobertura y si es de ESTE ciclo (`esDeEsteCiclo`, lo que acepta «Pagar ahora»).
   const cobertura = vence.manda.finDeCobertura
@@ -949,14 +973,11 @@ function decidirCobro(l: Leido, vence: LoQueVence, ahora: Date, versiones: Versi
   for (const sub of puedenCobrar(l)) {
     const c = d.cobros.get(sub.id)
     if (!c?.purchase || !COMPRA_PAGADA.includes(c.purchase.status) || c.purchase.operations.length) continue
-    const finDelPeriodo = sub.periodos.reduce<number | null>(
-      (m, p) => (m === null || p.endsAt.getTime() > m ? p.endsAt.getTime() : m),
-      null,
-    )
-    const seCobraEl = finDelPeriodo === null ? null : new Date(finDelPeriodo)
+    // B4 P6: devuelto o no, Stripe cobra otra vez al fin de su último periodo.
+    const seCobraEl = sub.finDelCiclo
     const hasta = seCobraEl && masGracia(seCobraEl)
     // Pasados sus 3 días el barrido la corta: ya no se cobra. El lote sólo trae los periodos que siguen en su gracia: sin ninguno, lo
-    // entregado (`paidThrough`) dice si ya venció; si no (aún sin entregar, o revertido), se cobra sin fecha conocida.
+    // entregado (`paidThrough`) dice si ya venció; si no (aún sin entregar), se cobra sin fecha conocida.
     const vencida = hasta ? hasta <= ahora : !!c.paidThrough && masGracia(c.paidThrough) <= ahora
     // Ola r6 (O): una vencida queda «por cortar» y se sigue: una más vieja que sigue viva es la que cobra.
     if (vencida) {
@@ -974,6 +995,7 @@ function decidirCobro(l: Leido, vence: LoQueVence, ahora: Date, versiones: Versi
       if (d.avisoDeFallo === undefined) return { pide: 'AVISO', ...ventanaDelAviso(seCobraEl, c.venue?.timezone) }
     }
     const intervalo = intervaloDe(c.publication?.definition)
+    const pagado = finDeLoValido(sub)
     return {
       obligacion: {
         tipo: 'SUSCRIPCION',
@@ -983,8 +1005,9 @@ function decidirCobro(l: Leido, vence: LoQueVence, ahora: Date, versiones: Versi
         ofertaNumero: sub.ofertaNumero,
         intervalo,
         importeCents: importeDeLaSuscripcion(versiones, sub, intervalo),
-        seCobraEl,
+        seCobraEl: !terminado && estaSuspendida(c.venue) ? null : seCobraEl,
         hasta,
+        sigueHasta: pagado && pagado > ahora ? pagado : null,
         estado: !terminado ? 'AL_DIA' : d.avisoDeFallo ? 'FALLO' : 'COBRANDO',
         stripeSubscriptionId: sub.stripeSubscriptionId,
       },
@@ -1005,7 +1028,7 @@ async function leerCobros(contratos: { id: string; venueId: string }[], db: Db):
       paidThrough: true,
       revision: true,
       publication: { select: { definition: true } },
-      venue: { select: { timezone: true } },
+      venue: { select: { timezone: true, status: true } },
       purchase: {
         select: { status: true, operations: { where: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' }, select: { id: true }, take: 1 } },
       },
@@ -1053,11 +1076,11 @@ async function leerEstados(
       // son cientos por negocio, `DISTINCT ON` en SQL.
       distinct: ['venueId'],
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
-      select: { ...SELECT_APUNTE, venueId: true },
+      select: { ...SELECT_APUNTE, venueId: true, venue: { select: { status: true } } },
       take: sinApunte.length,
     })
-    const vivos = new Map(filas.map(({ venueId, ...apunte }) => [venueId, apunte]))
-    for (const { venueId } of sinApunte) datosDe(venueId).apunte = vivos.get(venueId) ?? null
+    const vivos = new Map(filas.map(({ venueId, venue, ...apunte }) => [venueId, { apunte, suspendida: estaSuspendida(venue) }]))
+    for (const { venueId } of sinApunte) datos.set(venueId, { cobros, apunte: null, ...vivos.get(venueId) })
   }
 
   const sinCompra = losQuePiden('COMPRA')

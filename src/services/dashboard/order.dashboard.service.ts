@@ -1065,6 +1065,7 @@ export async function cancelarCuentaSinCobrar(
       }
       return cancelOrderInTransaction(tx, venueId, orderId, undefined, staffId, undefined, {
         contarPagosRegistrados: true,
+        rechazarJuntada: true,
         rechazarYaCancelada: true,
         rechazarCuentaDeMesa: true,
         mensajeConDinero:
@@ -1173,6 +1174,7 @@ export async function settleOrder(
             version: true,
             status: true,
             thirdPartyCashDue: true,
+            mergedIntoOrderId: true,
           },
         })
         if (!fresh) return null
@@ -1183,7 +1185,7 @@ export async function settleOrder(
         // 🔴 Founder 3-oct / Codex r13 #3: «liquidar» crea en este momento un efectivo a nombre del negocio: es un cobro NUEVO. Sobre una
         // cancelada o borrada ⇒ 400 con el texto del founder, dentro de la transacción y bajo el candado: nada se escribe. (No hay llave
         // que resolver: la liquidación no la recibe.)
-        rechazarCobroNuevoSobreCancelada(fresh.status)
+        rechazarCobroNuevoSobreCancelada(fresh.status, fresh.mergedIntoOrderId)
         const freshRemaining = Number(fresh.remainingBalance)
         if (freshRemaining <= 0 || fresh.paymentStatus === 'PAID') return null
 

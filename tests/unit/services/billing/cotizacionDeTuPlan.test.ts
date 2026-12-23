@@ -593,7 +593,7 @@ describe('coherencia #6: «Tu plan» no ofrece lo que la compra niega', () => {
     expect(c!.planes.PREMIUM).toMatchObject({ vendible: false, monthly: null, annual: null })
     expect(c!.noSeVende).toEqual({
       code: 'PLAN_YA_CONTRATADO',
-      mensaje: 'Este negocio ya tiene un plan que Stripe sigue cobrando (aunque esté suspendido). Para cambiarlo, usa el cambio de plan.',
+      mensaje: 'Tu negocio ya paga un plan con su tarjeta. Escríbenos y hacemos el cambio contigo; no se cobró nada.',
     })
     expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { venueId: 'v1', planId: { not: null }, endedAt: null } }),

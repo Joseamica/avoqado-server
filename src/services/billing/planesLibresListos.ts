@@ -41,8 +41,8 @@ export const PLANES_LIBRES_LISTOS: boolean = false
 // salieron: Codex b2-s1 r2 y r3 los dan por cerrados (`direccion.md` del workspace, 20-dic). P2 (la suscripción del
 // SUPERADMIN y `subscription_status` leen el contrato nuevo) y P4 («Versiones») salieron en B4: una sola lectura por lotes del estado común.
 // P5 también salió en B4: la guardia por fuente de datos, en vez de por nombre de función, es `FUENTES` (`lectoresDelPlan.test.ts`).
+// P6 también salió en B4: es la prueba conjunta de escenarios.
 export const PENDIENTES_PARA_PRENDER: readonly string[] = [
-  'P6', // prueba conjunta de escenarios.
   'P7', // coherencia y tarjeta con 0 bloqueantes, y recorrido completo.
 ]
 

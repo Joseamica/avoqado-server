@@ -173,6 +173,7 @@ export interface PlanState {
   cobroAlVencer?: LoDeLaTarjeta['cobroAlVencer']
   pagoManual?: LoDeLaTarjeta['pagoManual']
   botones?: LoDeLaTarjeta['botones']
+  puedeElegirOtroPlan?: LoDeLaTarjeta['puedeElegirOtroPlan']
   /**
    * B2-S2 (Codex d3 plan r2 H5): sólo para quien pinta «Tu plan» (`conBotones`) y con el interruptor prendido. LIBRES = la página nueva;
    * CLASICO = la de hoy (también el negocio grandfathered); DESCONOCIDO = la oferta no se pudo leer. Sin el campo, la de hoy.
@@ -195,7 +196,10 @@ export interface PlanOrigin {
   /** Pesos: IVA-inclusive `gross`, ex-IVA `base`. CONTRACT: what its last paid period charged (offer price before any; null if unreadable). */
   price: { base: number; gross: number; currency: 'MXN' } | null
   interval: 'month' | 'year' | null
-  /** End of the paid period (CLASSIC: Stripe; CONTRACT: paidThrough; COMP: until when, null = no end date). */
+  /**
+   * End of the paid period (CLASSIC: Stripe; CONTRACT: paidThrough, or with `planId` the end of the period that gives access: a refunded
+   * renewal leaves paidThrough ahead; COMP: until when, null = no end date).
+   */
   currentPeriodEnd: string | null
   /** When it stops renewing, if that is scheduled. */
   cancelAt: string | null
@@ -599,7 +603,8 @@ async function origenDelPlanV2ConTarjeta(venueId: string, p: PlanQueManda): Prom
   const terms = (contract.publication.definition as { terms?: { interval?: unknown } } | null)?.terms
   const tier = tierParaAppsViejas(p.featureCodes ?? [])
   const origen = await origenDelContrato(venueId, contract, tier === 'FREE' ? null : tier, terms?.interval === 'YEARLY' ? 'year' : 'month')
-  return { ...origen, planId: p.planId }
+  // B4 P6: hasta cuándo tiene acceso; `paidThrough` se queda adelante cuando se le devuelve la renovación.
+  return { ...origen, currentPeriodEnd: p.finDelContrato?.toISOString() ?? null, planId: p.planId }
 }
 
 /** B4: lo que «Tu plan» dice de un contrato nuevo que manda: su plan (el nombre de SU versión si se retiró) y hasta cuándo. */

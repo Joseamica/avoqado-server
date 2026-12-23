@@ -6,7 +6,7 @@ import {
   RESERVATION_PREPAYMENT_NEEDS_CHECK_IN,
   reservaTraeAnticipoPorAplicar,
 } from '@/services/reservation/reservationPrepaymentPredicates'
-import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
+import { bloquearCuentaParaEditar, MENSAJE_CUENTA_JUNTADA, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
 import { declararVersionPropia } from '../shared/versionDeLaCuenta'
 import { AlcanceDeHistorial, whereOrdenesVisibles } from '@/services/shared/alcanceDeHistorial'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
@@ -24,7 +24,7 @@ import { rechazarLlaveDeCambio, WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO } from '..
 import { esLlaveDeRonda } from './llaveDeRonda'
 import { candadoDeLaLlave, rechazarSiLaLlaveSeCerroEnTx } from './pagarDespuesLlave'
 import type { ExchangeTxInput } from '../exchanges/exchange.service'
-import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
+import { lockTableOrderScope, OrderTableTopologyChanged } from '@/services/shared/tableOrderLock'
 import {
   ALIVE_ORDER_EXCLUDED_STATUSES,
   cuentaUnidaDeLaLlegada,
@@ -57,6 +57,8 @@ import logger from '../../config/logger'
 import type { DejarHuella } from './sync.mobile.service'
 import { desenlaceDeLaLlave } from './separarCuenta/desenlaceDeLaLlave'
 import { huellaDeLaCuentaEnTx } from './separarCuenta/huellaDeLaCuenta'
+import { exigirQueSePuedaSeparar, noSePuedeSeparar } from './separarCuenta/noSePuedeSeparar'
+import { partesDeLosRenglones } from './separarCuenta/parteDelRenglon'
 import { partirCargo, partirDescuento } from './separarCuenta/partirAplicacion'
 import { baseDelCargo, seRetiraSolo } from '../shared/cargoPorRenglones'
 import { exigirQueLaSeparacionCuadre, TOPE_DE_FILAS_AL_SEPARAR } from './separarCuenta/separacionCuadra'
@@ -69,6 +71,7 @@ import {
   tomarLlaveDeSeparar,
   type CerrarRechazo,
 } from './separarCuenta/separarEnLaCola'
+import { exigirSeparacionesRevisadasEnTx, juntarLoQueNoVioElCobro, SeSeparoLaCuenta } from './separarCuenta/juntarLoQueNoVio'
 import {
   exigirQueNadaCambioEnTx,
   fundirPartesEnTx,
@@ -76,8 +79,11 @@ import {
   partesQueSeJuntanEnTx,
   reglasDeSusSeparacionesEnTx,
   reponerLoDeAntesEnTx,
+  SEPARACION_CON_ABONO,
+  separadaDe,
   type PedidoDeUnir,
 } from './separarCuenta/unirPartes'
+import { anotarCobroEnCuentaJuntada, cuentaDeLoQueYaPaso, juntadaCon, SeJuntoLaCuenta } from '../shared/cuentaUnida'
 import { leerCobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { tasaDelRenglon } from '../fiscal/ivaDeOrden'
 import AppError, {
@@ -175,14 +181,12 @@ import {
   leerReparto,
   nuevoRepartoDeCuenta,
   porcentajeEnCentavos,
-  reduccionesQueNoVuelven,
   repartirConTopes,
   seRecalculaComoPorcentajeDeCuenta,
 } from '../shared/repartoDescuento'
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
 import {
   conservarDescuentoHistorico,
-  rechazarSiRestaronIvaConLaReglaAnterior,
   revertirDescuentoDelRenglon,
   sincronizarRepartos,
   type ResultadoDeRecorte,
@@ -355,7 +359,6 @@ import {
   CUENTA_CON_ABONO_SIN_DESCUENTOS,
   CUENTA_CON_ABONO_SIN_QUITAR_DESCUENTO,
   CUENTA_CON_COBRO_SIN_DIVIDIR,
-  CUENTA_CON_COBRO_SIN_SEPARAR,
   CUENTA_DEVUELTA_SIN_QUITAR_DESCUENTO,
   abonoDeLaCuentaEnTx,
   alBajarElTotalEnTx,
@@ -879,9 +882,24 @@ export interface OrderDetailResponse {
     createdAt: Date
     isCortesia: boolean
     cortesiaReason: string | null
+    /**
+     * hz:14c40593:D4 (aditivo): lo que vale este producto en su cuenta, en CENTAVOS, con su parte de los descuentos y de los cargos por
+     * servicio: lo que se cobraría si se separa solo. null (en todos) = no se puede decir al centavo.
+     */
+    parteCents?: number | null
     /** hz:97e5caff:D4 (aditivo): se agregó a la cuenta de una cita desde el POS y todavía se puede cancelar (`voidOrderItem`). */
     sePuedeCancelar?: boolean
   }>
+  /** hz:14c40593:D4 (aditivo): por qué esta cuenta no se puede separar, con el texto que contestaría separar; null = se puede. */
+  noSePuedeSeparar?: string | null
+  /**
+   * hz:14c40593:D4 (aditivo): de qué cuenta se separó ésta y con qué llave, para ofrecer «Deshacer separación» en cualquier aparato; null = de
+   * ninguna. `noSePuedeDeshacer`: por qué ya no, con el texto que contestaría deshacer (la otra ya se cobró o se cerró, o una de las dos tiene
+   * un abono); null = se puede.
+   */
+  separadaDe?: { orderId: string; orderNumber: string; newLocalOrderId: string | null; noSePuedeDeshacer: string | null } | null
+  /** hz:14c40593:D4 (aditivo): la cuenta donde hoy se cobra lo de ésta, si se juntó con otra; null = no se juntó. */
+  juntadaCon?: { orderId: string; orderNumber: string } | null
   payments: Array<{
     id: string
     amount: number
@@ -4093,8 +4111,19 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       },
       // D15: el reparto sólo para decir qué fila quedó fija al cobrar vales (`congeladoPorVales`); no viaja.
       orderDiscounts: {
-        select: { id: true, amount: true, reparto: true, ...NOMBRE_DEL_DESCUENTO_SELECT },
+        select: {
+          id: true,
+          amount: true,
+          reparto: true,
+          type: true,
+          aplicacionId: true,
+          taxReduction: true,
+          ...NOMBRE_DEL_DESCUENTO_SELECT,
+        },
       },
+      // Sólo para saber si la cuenta se puede separar (`noSePuedeSeparar`); no viajan.
+      orderCustomers: { select: { customerId: true, isPrimary: true } },
+      areaTicketCheckoutSession: { select: { id: true } },
       // Promociones vendidas en la cuenta — el POS agrupa sus líneas bajo el
       // nombre del combo tal como se cobró (snapshot), no el nombre vivo.
       promotions: {
@@ -4132,6 +4161,20 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
   // Rappi 2b: un pedido con repartidor propio en efectivo debe además propina y tarifa de Rappi (null en todo lo demás). Una venta ya
   // cerrada no vuelve a pedir nada a la caja (Codex código r1 #5): si se saldó con otro medio, la tarifa la concilia el gerente.
   const reparto = esVentaCerrada(flattenedOrder.paymentStatus) ? null : saldoDeCobroDeReparto(flattenedOrder, completados)
+  // hz:14c40593:D4: lo que vale cada producto en una cuenta aparte y por qué ésta no se puede separar, con las cuentas y la regla de separar.
+  const partes = partesDeLosRenglones(order)
+  const [porQueNo, salioDe, quedoEn] = await Promise.all([
+    noSePuedeSeparar(prisma, order, order.orderDiscounts ?? [], order.serviceCharges ?? [], () => balance.paidAmount.greaterThan(0)).catch(
+      error => {
+        // Un dato raro no impide abrir la cuenta ni cobrarla; separar lo vuelve a revisar.
+        logger.error(`[ORDER.MOBILE] No se pudo saber si ${orderId} se puede separar; la cuenta abre sin decirlo`, { venueId, error })
+        return null
+      },
+    ),
+    // De cuál salió y con cuál se juntó no se callan: sin eso, el aparato no reconoce su propia cuenta y la podría cobrar otra vez.
+    separadaDe(prisma, venueId, order),
+    juntadaCon(prisma, venueId, order.mergedIntoOrderId),
+  ])
   const aceptaProductos =
     esCuentaDeUnaLlegada(flattenedOrder) &&
     !esVentaCerrada(flattenedOrder.paymentStatus) &&
@@ -4239,8 +4282,12 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       sentToKitchenAt: item.sentToKitchenAt ?? null,
       isCortesia: item.isCortesia ?? false,
       cortesiaReason: item.cortesiaReason ?? null,
+      parteCents: partes?.get(item.id) ?? null,
       sePuedeCancelar: aceptaProductos && esLlaveDeRonda(item.externalId) && !item.orderPromotionId,
     })),
+    noSePuedeSeparar: porQueNo,
+    separadaDe: salioDe,
+    juntadaCon: quedoEn,
     payments: (flattenedOrder.payments || [])
       .filter((p: any) => !esAnticipoEnLinea(p))
       .map((p: any) => ({
@@ -5435,9 +5482,6 @@ export type RespuestaDeSeparar = {
   movedPromotionIds: string[]
 }
 
-const QUITA_LOS_DESCUENTOS_PARA_SEPARAR =
-  'Quita los descuentos (o la recompensa) antes de separar la cuenta: su monto se calculó sobre la cuenta completa.'
-
 export async function splitOrderItemsInTransaction(
   tx: TxConReintento,
   venueId: string,
@@ -5513,6 +5557,7 @@ export async function splitOrderItemsInTransaction(
       customerId: true,
       orderCustomers: { select: { customerId: true, isPrimary: true } },
       originSystem: true,
+      mergedIntoOrderId: true,
       // Ficha de barra: el nombre de la cuenta viaja a la parte separada.
       customerName: true,
       table: { select: { isTabSlot: true } },
@@ -5533,6 +5578,7 @@ export async function splitOrderItemsInTransaction(
           orderPromotionId: true,
           areaTicketLineId: true,
           releasedAreaTicketLineId: true,
+          giftCardId: true,
           total: true,
           discountAmount: true,
           creditPackId: true,
@@ -5563,44 +5609,9 @@ export async function splitOrderItemsInTransaction(
     take: TOPE_DE_FILAS_AL_SEPARAR,
   })
 
-  if (source.payLater === true) {
-    exigirClientesApartados(clientesApartados, source, 'dividía')
-    clienteDelFiado(source) // una cuenta con dos clientes no se divide (FIADO_CON_DOS_CLIENTES)
-  }
-  // R11 (Codex r5): la cabecera de una importada manda y sus renglones traen el IVA dentro y por pieza; rearmarla aquí cobraría
-  // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
-  rechazarSiEsImportada(source)
-  await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'divisiones de cuenta')
-  if (['COMPLETED', 'CANCELLED', 'DELETED'].includes(source.status)) {
-    throw new BadRequestError('La cuenta ya está cerrada')
-  }
-  // D3 (Codex r4 #1): también con un cobro registrado que la cabecera aún no refleja (cripto con el cierre fallido, vales).
-  if (source.paymentStatus === 'PAID' || source.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, source))) {
-    // hz:26a49023:D7: con un abono la cuenta todavía debe; sólo PAID dice «ya pagada». Lo que se rechaza no cambia.
-    throw new BadRequestError(source.paymentStatus === 'PAID' ? 'No se puede separar una cuenta ya pagada' : CUENTA_CON_COBRO_SIN_SEPARAR)
-  }
-  // 🔴 R14-1 (founder, 17-oct): una cuenta con vales de mostrador no se separa; se paga con abonos en la misma cuenta.
-  rechazarSiLaCuentaTieneVales(source)
-  // (4) Un descuento de CUENTA (cupón, %, fijo) se parte por producto; lo demás se sigue rechazando como antes (premio, cortesía de
-  // cuenta, canje de puntos, dirigido a productos, filas sin reparto). El IVA que restó con la regla anterior no se sabe repartir.
-  rechazarSiRestaronIvaConLaReglaAnterior(reduccionesQueNoVuelven(source.contratoDePrecio, filas))
-  const conPremio =
-    filas.length > 0
-      ? await tx.stampReward.findFirst({ where: { orderDiscountId: { in: filas.map(f => f.id) } }, select: { id: true } })
-      : null
-  // R7-1: un resto que sólo vive en la cabecera no tiene fila que partir; separarlo no cuadraba y pedía «intenta otra vez» sin remedio.
-  const soloEnLaCabecera = aCentavos(source.discountAmount) > filas.reduce((s, f) => s + aCentavos(f.amount), 0)
-  if (soloEnLaCabecera || conPremio || filas.some(f => !sePuedePartir(f))) throw new BadRequestError(QUITA_LOS_DESCUENTOS_PARA_SEPARAR)
-  // La base de cada renglón para un cargo es lo que cobra ya descontado, en el orden de la original. Un renglón en cortesía no pone base.
-  const base = baseDelCargo(
-    source.items,
-    filas.map(f => leerReparto(f.reparto)),
-  )
-  // Con todo en cortesía, un monto fijo sin partir no tiene a qué producto ir (`partirCargo`): también hay que quitarlo.
-  const sinDonde = (sc: (typeof cargos)[number]) => sc.renglones == null && aCentavos(sc.amount) !== 0 && Object.keys(base).length === 0
-  if (cargos.some(sc => !sc.isAutomatic || sinDonde(sc))) {
-    throw new BadRequestError('Quita los cobros por servicio antes de separar la cuenta.')
-  }
+  if (source.payLater === true) exigirClientesApartados(clientesApartados, source, 'dividía')
+  // (4) Lo que la cuenta trae y no deja separarla: la misma regla que `getOrder` dice antes de cobrar.
+  const base = await exigirQueSePuedaSeparar(tx, source, filas, cargos, () => abonoDeLaCuentaEnTx(tx, venueId, source))
 
   // Todo o nada, venga por donde venga: si otro aparato ya se llevó uno de los elegidos, no se separa ninguno.
   const sourceItemIds = new Set(source.items.map(i => i.id))
@@ -5818,27 +5829,6 @@ export async function splitOrderItemsInTransaction(
   // (8)
   await opciones.dejarHuella?.(tx, { orderId: source.id, separacionId: separacion.id })
   return { ...respuesta, repetida: false }
-}
-
-/**
- * Un descuento que se parte por producto (T-S): de toda la cuenta (cupón, %, fijo) o ya partido antes, con su reparto que suma su
- * importe. Lo demás se sigue rechazando: premio, cortesía de cuenta, canje de puntos, vales, espejo de un producto o dirigido.
- */
-function sePuedePartir(f: {
-  type: unknown
-  amount: unknown
-  reparto: unknown
-  isComp: boolean
-  loyaltyTransactionId: string | null
-  aplicacionId: string | null
-}) {
-  // La cortesía de cuenta del catálogo se guarda con `type: 'COMP'` y sin `isComp` (Mesas y el cupón de la terminal).
-  if (f.isComp || f.type === 'COMP' || f.loyaltyTransactionId != null) return false
-  const reparto = leerReparto(f.reparto)
-  if (!reparto) return false
-  if (Object.values(reparto.renglones).reduce((s, c) => s + c, 0) !== aCentavos(f.amount)) return false
-  if (f.aplicacionId != null) return true
-  return reparto.alcance === 'CUENTA' && !reparto.espejo && !reparto.regalo && !reparto.deValeV7
 }
 
 export async function splitOrderItems(
@@ -6128,6 +6118,10 @@ export async function mergeOrdersInTransaction(
     const kdsOrderIds = [targetOrderId, ...(await cuentasDeSusComandas(tx, venueId, sourceOrderId))]
     scope = await lockTableOrderScope(tx, { venueId, orderIds: [targetOrderId, sourceOrderId], kdsOrderIds })
   } catch (error) {
+    // «Deshacer» que esperó mientras la cobraban: igual que abajo, la pareja se contesta antes que el lugar.
+    if (unir?.deshacerSeparacion && error instanceof OrderTableTopologyChanged) {
+      await laParejaSeparadaEnTx(tx, venueId, targetOrderId, sourceOrderId)
+    }
     // Ola 5: con `esperado`, la cuenta que desapareció o cambió de mesa mientras se tomaban los candados ⇒ ORDER_MOVED definitivo.
     if (esperados) await juzgarFalloDelCandado(tx, venueId, esperados, error)
     // Failed topology discovery performs no mutation; identify the original missing-side DTO.
@@ -6140,7 +6134,7 @@ export async function mergeOrdersInTransaction(
     throw error
   }
   // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
-  // «Deshacer»: la pareja se contesta antes que el lugar o una cuenta ya cancelada (la repetición sin recibo dice que ya se deshizo).
+  // «Deshacer»: la pareja se contesta antes que el lugar o una cuenta ya cancelada (ya se deshizo, o una de las dos ya se cobró o se cerró).
   const separacion = unir?.deshacerSeparacion ? await laParejaSeparadaEnTx(tx, venueId, targetOrderId, sourceOrderId) : null
   // Ola 4: bajo ese mismo candado y antes de escribir, el destino y el origen siguen vivos donde el POS los vio (409 ORDER_MOVED).
   if (esperados) await exigirLugarEsperado(tx, venueId, esperados)
@@ -6213,7 +6207,8 @@ export async function mergeOrdersInTransaction(
     }
     // D3 (Codex r4 #1): también con un cobro registrado que la cabecera aún no refleja (las dos, bajo el candado de arriba).
     if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, order))) {
-      throw new BadRequestError(`La cuenta ${label} ya tiene pagos; no se puede fusionar`)
+      if (separacion) throw new ConflictError(SEPARACION_CON_ABONO, 'SEPARACION_COBRADA')
+      throw new BadRequestError(`La cuenta ${label} ya tiene pagos; no se puede fusionar. Cobra lo que falte de cada una por separado.`)
     }
   }
   // 🔴 R14-1 (founder, 17-oct): ni la venta de vales se junta en otra (su sesión quedaba huérfana y sus renglones fuera de su vale) ni
@@ -6535,6 +6530,7 @@ export async function publishMergedOrders(
   venueId: string,
   result: Awaited<ReturnType<typeof mergeOrdersInTransaction>>,
   staffId?: string,
+  motivo?: string,
 ): Promise<void> {
   const { source, target, itemsCount } = result
   // D2 (Codex r4 #3): la cuenta destino cambió de total (productos y quizá el cargo por comensales); la de origen avisa abajo.
@@ -6570,16 +6566,25 @@ export async function publishMergedOrders(
       sourceOrderNumber: source.orderNumber,
       items: itemsCount,
       ...(result.separacionId ? { deshacerSeparacion: true, separacionId: result.separacionId } : {}),
+      ...(motivo ? { motivo } : {}),
     },
   })
 }
 
-export async function mergeOrders(venueId: string, targetOrderId: string, sourceOrderId: string, staffId?: string, unir?: PedidoDeUnir) {
+/** `motivo`: por qué se juntaron sin que nadie lo pidiera (`juntarLoQueNoVioElCobro`), para la bitácora. */
+export async function mergeOrders(
+  venueId: string,
+  targetOrderId: string,
+  sourceOrderId: string,
+  staffId?: string,
+  unir?: PedidoDeUnir,
+  motivo?: string,
+) {
   const result = await withDeadlockRetry(tx => mergeOrdersInTransaction(tx, venueId, targetOrderId, sourceOrderId, staffId, unir), {
     etiqueta: 'mergeOrders',
     ...ORDER_LOCK_WAIT_BUDGET,
   })
-  await publishMergedOrders(venueId, result, staffId)
+  await publishMergedOrders(venueId, result, staffId, motivo)
   return result.data
 }
 
@@ -6650,6 +6655,11 @@ export interface CashPaymentInput {
    */
   mesaAjena?: { ownerId: string; ownerName: string }
   /**
+   * S7: la cuenta que cobró el aparato, si se juntó con ésta mientras el dinero viajaba. Con ella ya se sabe que es dinero ya cobrado.
+   * Marca INTERNA, nunca del body.
+   */
+  cuentaPedida?: string
+  /**
    * 🔴 R5-1 (Codex r4): la propiedad de mesa dejó pasar esta petición SÓLO para recuperar el pago que ya tiene su llave (el reintento
    * de un cobro confirmado sobre una mesa que ahora es de otro). Marca INTERNA: la pone `checkTableOwnership` en `res.locals` o el
    * reducer, nunca el body. Si ese pago ya no es un cobro completado de esta orden (lo borraron entre la consulta del middleware y
@@ -6707,6 +6717,13 @@ export interface CashPaymentInput {
    */
   saldoEsperadoSinRed?: { antesCents: number; deviceId: string | null }
   /**
+   * S11: el saldo y la versión de la cuenta que tenía en pantalla quien cobró, y su aparato. Sólo dicen si conocía una separación que hizo
+   * otro (`juntarLoQueNoVioElCobro`); nunca rechazan el cobro ni cambian su importe.
+   */
+  loQueVio?: { saldoCents?: number; version?: number; aparato: string | null }
+  /** S11: cuántas separaciones de esta cuenta ya se revisaron para este cobro. Marca INTERNA, nunca del body. */
+  separacionesRevisadas?: number
+  /**
    * 🔴 hz:52819893:D3 · lo que faltaba de la cuenta (centavos, sin propina) según la caja que armó ESTE cobro: el
    * `preBillBalance.remainingBalanceCents` que leyó justo antes (ANDROID, pago mixto de Mesas; el mismo dato que su tarjeta manda a
    * `terminal-payment`). Sólo pesa en el efectivo de cajón EN VIVO: si desde esa lectura lo que falta BAJÓ (otra caja abonó) y este
@@ -6721,12 +6738,16 @@ export interface CashPaymentInput {
    */
   cashRoundingCents?: number
   cashRoundingMode?: CashRoundingModeTS
+  /** Las estrellas del cliente (1 a 5, ya leídas con `calificacionDelCobro`). Dejan la reseña del pago, como con tarjeta. */
+  reviewRating?: number
 }
 
 export interface CashPaymentResponse {
   paymentId: string
   orderId: string
   orderNumber: string
+  /** S7: dónde quedó el dinero, si la cuenta pedida (`orderId`) se juntó con otra. El folio y el saldo son de ésta. */
+  cuentaAparte?: { orderId: string; orderNumber: string }
   /** Lo REGISTRADO como pago, en centavos. Efectivo de cajón se limita al saldo; capturas externas conservan el importe real. */
   amount: number
   tipAmount: number
@@ -7032,6 +7053,8 @@ export interface CuentaBajoCandado {
     discountAmount: Prisma.Decimal
     serviceChargeAmount: Prisma.Decimal
     status: OrderStatus
+    mergedIntoOrderId: string | null
+    remainingBalance: Prisma.Decimal | null
     contratoDePrecio: ContratoDePrecio
     taxAmount: Prisma.Decimal
     originSystem: OriginSystem
@@ -7041,6 +7064,8 @@ export interface CuentaBajoCandado {
     /** Rappi 2b: el carril de efectivo con dinero de terceros (lo lee el cobro con saldo para rechazarlo). */
     thirdPartyCashDue: Prisma.Decimal | null
   }>
+  /** `esCobroNuevo`, ya con el medio resuelto: false = dinero ya cobrado. */
+  readonly cobroNuevo: boolean
   readonly previousPayments: ReadonlyArray<
     Readonly<{
       amount: Prisma.Decimal
@@ -7130,6 +7155,8 @@ export interface AbonoEnTxEntrada {
   turnoDelServidor?: boolean
   /** hz:52819893:D3: `CashPaymentInput.expectedRemainingCents`. */
   expectedRemainingCents?: number
+  /** `CashPaymentInput.reviewRating`. */
+  reviewRating?: number
 }
 
 export interface AbonoEnTx {
@@ -7340,6 +7367,8 @@ export async function registrarAbonoEnTx(
       // P12 (Codex r2, r5): el saldo suma el IVA que va aparte y una cancelada no lo debe; sin estas tres el cobro
       // móvil daba por saldada con $100 una cuenta de $100 + $16.
       status: true,
+      mergedIntoOrderId: true,
+      remainingBalance: true,
       contratoDePrecio: true,
       taxAmount: true,
       // Tarea 6a: una cancelada de Avoqado se reabre con cualquier dinero ya capturado; una externa, sólo cuando hoy salía
@@ -7427,7 +7456,7 @@ export async function registrarAbonoEnTx(
 
   // Tarea A7: el cobro con saldo bloquea aquí sus sobres (Order → sobres → turno) y valida el monto contra el saldo.
   // `payCashOrder` consulta aquí la terminal antes del primer cierre en $0.
-  await entrada.trasCandadoDeOrden?.(tx, { fresh, previousPayments })
+  await entrada.trasCandadoDeOrden?.(tx, { fresh, previousPayments, cobroNuevo })
 
   // 🔴 La aritmética canónica, ya no una copia local en FLOAT.
   //
@@ -7457,7 +7486,7 @@ export async function registrarAbonoEnTx(
   // hz:52819893:D6 (Codex r2 #1): este rechazo NO se recuerda: una cancelada se reabre con dinero ya capturado y ANDROID conserva la
   // llave en «Reintentar»; su reenvío de la cola con dinero real recibiría el 400 viejo.
   if (cobroNuevo && claseDeEstado(fresh.status) === 'CANCELADA') {
-    rechazarCobroNuevoSobreCancelada(fresh.status)
+    rechazarCobroNuevoSobreCancelada(fresh.status, fresh.mergedIntoOrderId)
   }
   // Codex r13 #1: ¿lo cobrado cubre lo que la cuenta debe TAL COMO ESTÁ? Es lo que hoy decide el cierre. Con el importe bruto:
   // el recorte al saldo (abajo) da el mismo `isFullyPaid`.
@@ -7932,6 +7961,17 @@ export async function registrarAbonoEnTx(
       },
     })
   }
+  // hz:e37ffebf:D4: la calificación del cliente, con el mismo efecto durable y la misma llave que la terminal: una reseña por pago.
+  if (entrada.reviewRating !== undefined) {
+    await enqueuePaymentEffect(tx, {
+      venueId,
+      paymentId: newPayment.id,
+      orderId,
+      kind: 'REVIEW',
+      dedupeKey: 'review:' + newPayment.id + ':v1',
+      payload: { rating: entrada.reviewRating, servedById: effectiveStaffId ?? null },
+    })
+  }
   // Referido: obligación durable con el dinero, como la terminal (`payment.tpv.service.ts`). Si el proceso muere antes
   // de la llamada directa de abajo, el worker de efectos la completa; el consumidor deduplica.
   if (efectosDeSaldar) {
@@ -8060,11 +8100,31 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
       createdById: true,
       venue: { select: { salesEnabled: true } },
       originSystem: true,
+      mergedIntoOrderId: true,
     },
   })
 
   if (!order) {
     throw new NotFoundError('Order not found')
+  }
+  // S7 (hz:14c40593:D4): se juntó mientras el dinero viajaba ⇒ se cobra donde quedaron sus productos. Un $0 no es dinero: como hoy.
+  // En vivo, si es un cobro nuevo o dinero ya cobrado (una transferencia) se sabe bajo el candado: ahí se lanza `SeJuntoLaCuenta`.
+  const cuentaPedida = input.cuentaPedida ?? orderId
+  const sigueASusProductos = cuentaPedida !== orderId
+  const yaCobrado = input.isOfflineReplay === true || input.cuentaPedida !== undefined
+  const quedoEn = hayDineroQueSeGuarda(amount, tip)
+    ? await cuentaDeLoQueYaPaso(prisma, venueId, order, input.idempotencyKey, !yaCobrado)
+    : null
+  if (quedoEn) {
+    const cobro = await payCashOrder(venueId, quedoEn.id, {
+      ...input,
+      mesaAjena: undefined,
+      separacionesRevisadas: undefined,
+      // La versión que leyó es de la cuenta que pidió: con la de otra no se compara.
+      loQueVio: input.loQueVio && { ...input.loQueVio, version: undefined },
+      cuentaPedida,
+    })
+    return { ...cobro, orderId, cuentaAparte: cobro.cuentaAparte ?? { orderId: quedoEn.id, orderNumber: quedoEn.orderNumber } }
   }
   if (order.areaTicketCheckoutSession && !input.idempotencyKey) {
     throw new BadRequestError('Las ventas con vales requieren idempotencyKey. Reintenta el mismo pago con una llave estable.')
@@ -8096,7 +8156,8 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
     // hz:bdd815fd:D2 (encargo 8cfa9e): un saldo que la terminal ya sabía que iba a quedar (abono parcial de Mesas, que la TPV manda
     // por la cola también con red) no es «una venta sin conexión que no cuadra». Lo decide `abonoEsperadoAlCobrar`, sólo en el cobro
     // nuevo; el reintento avisa como antes. El sobrepago avisa siempre, como antes.
-    if ((saldoCents > 1 && !abonoQueLaTerminalEsperaba) || sobrepagoCents > 1) {
+    // S7: lo que falta en la cuenta a la que siguió a sus productos tampoco es un saldo que no cuadre.
+    if ((saldoCents > 1 && !abonoQueLaTerminalEsperaba && !sigueASusProductos) || sobrepagoCents > 1) {
       avisarSiEsDeLaColaDeTerminal(venueId, input, 'PRECIO_CAMBIADO', {
         ...delAviso,
         motivo:
@@ -8273,12 +8334,16 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   })
   const effectiveStaffId = vendedor.staffId
   const vendedorDeBaja = vendedor.deBaja
-  const dentroDeLaTx: CashPaymentInput['dentroDeLaTx'] = vendedorDeBaja
-    ? async (tx, cobro) => {
-        await input.dentroDeLaTx?.(tx, cobro)
-        await anotarVendedorDeBajaEnTx(tx, venueId, vendedorDeBaja, { ...cobro, sesion: input.sesionStaffId })
-      }
-    : input.dentroDeLaTx
+  const dentroDeLaTx: CashPaymentInput['dentroDeLaTx'] =
+    vendedorDeBaja || sigueASusProductos
+      ? async (tx, cobro) => {
+          await input.dentroDeLaTx?.(tx, cobro)
+          if (vendedorDeBaja) await anotarVendedorDeBajaEnTx(tx, venueId, vendedorDeBaja, { ...cobro, sesion: input.sesionStaffId })
+          if (sigueASusProductos) {
+            await anotarCobroEnCuentaJuntada(tx, { venueId, staffId: effectiveStaffId, cuentaPedida, ...cobro, importe: amount / 100 })
+          }
+        }
+      : input.dentroDeLaTx
   // El gate se resuelve una sola vez y FUERA de la transacción monetaria: una
   // caída de settings jamás revierte un Payment real.
   const reconciliationEnabled = await resolvePaymentShiftReconciliationEnabled(prisma, venueId)
@@ -8327,6 +8392,9 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   // 🔴 R2-1: la cola de Android/Windows ≤ 2.23 (H1) manda el TOTAL de la cuenta; para ella, el cobro de antes de S1/S2 (el núcleo lo
   // decide con `colaConDefectoH1`; aquí, el aviso de sobrepago de después del commit).
   const conH1 = input.isOfflineReplay === true && input.colaConDefectoH1 === true
+  // S11: sólo dinero ya cobrado, y no el de esa cola vieja, que siempre manda el total.
+  const vio =
+    input.isOfflineReplay === true && !conH1 ? { ...input.loQueVio, cents: Math.max(amount, input.loQueVio?.saldoCents ?? 0) } : null
   const tenderRef =
     input.tenderTypeId != null && input.tenderRevision != null ? { ref: { id: input.tenderTypeId, revision: input.tenderRevision } } : null
   let paymentResult: AbonoEnTx | undefined
@@ -8367,6 +8435,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
               terminalId,
               lineasDelTicket: input.lineasDelTicket,
               expectedRemainingCents: input.expectedRemainingCents,
+              reviewRating: input.reviewRating,
               trasCandadoDeOrden:
                 amount === 0 && tip === 0
                   ? txCandado =>
@@ -8377,7 +8446,11 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
                           mensaje: 'Hay un cobro en curso en la terminal. Espera su resultado antes de cerrar esta cuenta en $0.',
                         },
                       )
-                  : undefined,
+                  : async (txCandado, { fresh, cobroNuevo }) => {
+                      const yaSeBusco = yaCobrado && order.mergedIntoOrderId
+                      if (fresh.mergedIntoOrderId && !cobroNuevo && !yaSeBusco) throw new SeJuntoLaCuenta()
+                      if (vio) await exigirSeparacionesRevisadasEnTx(txCandado, venueId, fresh, vio, input.separacionesRevisadas)
+                    },
             },
             reconciliationEnabled,
           )
@@ -8386,6 +8459,11 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
       )
       break // ganamos la transición
     } catch (err: any) {
+      if (err instanceof SeJuntoLaCuenta) return payCashOrder(venueId, orderId, { ...input, cuentaPedida })
+      if (err instanceof SeSeparoLaCuenta && vio) {
+        const separacionesRevisadas = await juntarLoQueNoVioElCobro(venueId, orderId, effectiveStaffId, vio)
+        return payCashOrder(venueId, orderId, { ...input, separacionesRevisadas })
+      }
       // 🛡️ Carrera IDEMPOTENTE: si dos requests con la MISMA idempotencyKey pasan
       // el findUnique de arriba (ninguna había commiteado aún), la segunda choca
       // en el índice único (P2002); la atrapamos y devolvemos el pago ganador —
@@ -8507,7 +8585,8 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   // 🔴 D5 · bloque P: la tablet cobró la mesa sin red creyendo otro saldo (otra tablet le agregó o le cobró algo, o una escritura
   // propia de desenlace incierto). Sólo rastro para el gerente, después del commit: el cobro ya quedó como siempre. No reemplaza al
   // aviso de sobrepago. Sólo aquí: los retornos idempotentes de arriba no crearon un cobro nuevo. Montos en pesos, como la bitácora.
-  const esperado = input.saldoEsperadoSinRed
+  // S7: si siguió a sus productos a otra cuenta, el saldo de ésta no es el que esperaba el aparato: no se comparan.
+  const esperado = sigueASusProductos ? undefined : input.saldoEsperadoSinRed
   if (esperado && Math.abs(esperado.antesCents - paymentResult.saldoAntesCents) > 1) {
     void (await import('../dashboard/activity-log.service')).logAction({
       action: 'COBRO_SIN_RED_CON_DIFERENCIA',
@@ -9216,7 +9295,7 @@ export async function prepararAbonoConSaldoEnTx(
       // pagar y se bloquea el sobre (E4: Order → sobre → turno; ruling 5). Después del turno no se toma ningún sobre.
       trasCandadoDeOrden: async (txCandado, cuenta) => {
         // Un cobro con saldo es un cobro NUEVO: sobre una cancelada no se registra (el núcleo la reabriría).
-        rechazarCobroNuevoSobreCancelada(cuenta.fresh.status)
+        rechazarCobroNuevoSobreCancelada(cuenta.fresh.status, cuenta.fresh.mergedIntoOrderId)
         // Rappi 2b (T7): releído bajo el candado (la lectura de arriba fue sin él).
         rechazarAccionDeCobroSobreRappiEnEfectivo(cuenta.fresh)
         // Codex #1 (cierre): el candado de la Order serializa escrituras, no el desenlace del banco. Con un cobro de terminal
@@ -10996,6 +11075,8 @@ export async function cancelOrderInTransaction(
     comprobarBajoElCandado?: (tx: TxConReintento) => Promise<void>
     /** Ola 4: dónde vio la cuenta quien anula (el POS); ver `exigirLugarEsperado`. */
     esperado?: EsperadoDeAnular
+    /** «Cancelar cuenta» de una PERSONA: la que se juntó se rechaza. Lo que cancela el sistema (una cita, la limpieza) no lo pasa. */
+    rechazarJuntada?: boolean
   },
 ) {
   logger.info(`📱 [ORDER.MOBILE] Cancelling order ${orderId} | venue=${venueId} | reason=${reason || 'none'}`)
@@ -11021,11 +11102,14 @@ export async function cancelOrderInTransaction(
   // Ola 4: bajo el candado de la anulación y antes de escribir, la cuenta sigue viva donde el POS la vio (409 ORDER_MOVED).
   // hz:95925cb6:D16: la que ya está anulada no «cambió de lugar»: es la misma anulación repetida (D1), no una franja por revisar.
   // La que se UNIÓ a otra también queda CANCELLED, pero nadie anuló sus productos: sigue siendo ORDER_MOVED (Codex r1 #2).
-  if (
-    opcionesDeGuardia?.esperado &&
-    (!yaEstabaCancelada || (await tx.order.count({ where: { id: orderId, venueId, mergedIntoOrderId: { not: null } } })) > 0)
-  )
+  const seJunto =
+    yaEstabaCancelada &&
+    (opcionesDeGuardia?.esperado || opcionesDeGuardia?.rechazarJuntada) &&
+    (await tx.order.count({ where: { id: orderId, venueId, mergedIntoOrderId: { not: null } } })) > 0
+  if (opcionesDeGuardia?.esperado && (!yaEstabaCancelada || seJunto))
     await exigirLugarEsperado(tx, venueId, [{ orderId, tableId: opcionesDeGuardia.esperado.tableId }])
+  // hz:14c40593:D4: contestar «cancelada» era falso: sus productos se siguen cobrando en la otra.
+  if (seJunto) throw new BadRequestError(MENSAJE_CUENTA_JUNTADA, 'ORDER_CANCELLED_NO_EDIT')
   const kds = await retirarComandasDeVentaAnulada(tx, venueId, orderId, { staffId: performedBy, reason })
   await assertOrderCancellableUnderLock(tx, { venueId, orderId }, opcionesDeGuardia)
   // 🔴 D2: una venta de vales queda como por la ruta de vales: sus vales vuelven a poder cobrarse (sin esperar por ellos).
@@ -11211,7 +11295,8 @@ export async function cancelOrder(
       }
     : dentroDeLaTx
   const result = await withDeadlockRetry(
-    tx => cancelOrderInTransaction(tx, venueId, orderId, reason, performedBy, hook, esperado ? { esperado } : undefined),
+    // «Pedidos en línea» también entra por aquí, y un folio nunca se junta (`assertNotFolioInTx`).
+    tx => cancelOrderInTransaction(tx, venueId, orderId, reason, performedBy, hook, { esperado, rechazarJuntada: true }),
     { etiqueta: 'cancelOrder', ...ORDER_LOCK_WAIT_BUDGET },
   )
   await publishCancelledOrder(venueId, result, performedBy, reason, undefined, {
