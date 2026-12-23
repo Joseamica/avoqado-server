@@ -493,12 +493,14 @@ const prismaMock: any = {
   // Credit Pack models
   creditPack: createMockModel(),
   creditPackItem: createMockModel(),
+  creditPackItemProduct: createMockModel(),
   creditPackPurchase: createMockModel(),
   creditPackLineTitular: createMockModel(),
   folioPackAbsorption: createMockModel(),
   folioPackNotice: createMockModel(),
   externalRefundCapture: createMockModel(),
   creditItemBalance: createMockModel(),
+  creditItemBalanceProduct: createMockModel(),
   creditTransaction: createMockModel(),
   // Catálogo central. 🔴 Faltaban, y el mock tiene LISTA FIJA: en cuanto la limpieza de demos
   // empezó a borrarlos, sus pruebas tronaban con «Cannot read properties of undefined».

@@ -103,3 +103,14 @@ describe('vigencia desde la primera clase (hz:79185340:D6)', () => {
     expect(contenidoDelPaquete(foto)).not.toHaveProperty('startsOnFirstClass')
   })
 })
+
+/** hz:cf6cbc51:D5: las otras clases de un renglón son parte de lo que se compra; su orden no. La de un paquete normal, la de arriba. */
+describe('renglón para varias clases (hz:cf6cbc51:D5)', () => {
+  const con = (alsoProductIds: string[]): CreditPackSnapshot => ({ ...foto, items: [{ ...yoga, alsoProductIds }, pilates] })
+
+  it('la huella cambia con una clase, no con su orden', () => {
+    expect(versionDelPaquete(con(['y', 'a']))).toBe(versionDelPaquete(con(['a', 'y'])))
+    expect(versionDelPaquete(con(['a']))).not.toBe(versionDelPaquete(con(['a', 'y'])))
+    expect(versionDelPaquete(con(['a']))).not.toBe(versionDelPaquete(foto))
+  })
+})

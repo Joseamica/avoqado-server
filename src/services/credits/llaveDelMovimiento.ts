@@ -2,8 +2,10 @@ import type { CreditItemBalance, CreditTransaction, Prisma } from '@prisma/clien
 import type { Request, RequestHandler } from 'express'
 import logger from '@/config/logger'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
+import { productIdsDeLaReserva } from '@/services/reservation/loYaPagadoDeLaReserva'
 import { venueEndOfDay, venueStartOfDay, zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
+import { clasesDe, conNombreJunto, listaDeNombres, nombresQueCubre, OTRAS_NOMBRES } from './coberturaDelSaldo'
 
 /** La llave del toque (`Idempotency-Key`), opcional: las apps viejas y iOS no la mandan. */
 export function llaveDeLaPeticion(req: Request): string | undefined {
@@ -90,16 +92,20 @@ const aManoHaceRato = (quantity: number): Prisma.CreditTransactionWhereInput => 
 
 type Saldo = Pick<CreditItemBalance, 'id' | 'productId' | 'unlimited'> & {
   product: { name: string }
+  alsoCovers: { productId: string; product: { name: string } }[]
   creditPackPurchase: { venueId: string; customerId: string }
 }
 
-/** Los movimientos de una clienta en un servicio. De aquí cuelgan lo hecho a mano y lo de sus reservas. */
+/**
+ * Los movimientos de una clienta en las clases de un saldo. De aquí cuelgan lo hecho a mano y lo de sus reservas. Cuentan los de CUALQUIER paquete
+ * que pague alguna de esas clases: con «8 clases de Hatha o Yin» y «4 de Yin», la misma Yin pudo salir de los dos (hz:cf6cbc51:D5).
+ */
 type Servicio = { venueId: string; customerId: string; creditItemBalance: Prisma.CreditItemBalanceWhereInput }
-const servicioDe = ({ productId, creditPackPurchase: { venueId, customerId } }: Saldo): Servicio => ({
-  venueId,
-  customerId,
-  creditItemBalance: { productId },
-})
+const servicioDe = (saldo: Saldo): Servicio => {
+  const { venueId, customerId } = saldo.creditPackPurchase
+  const productId = { in: clasesDe(saldo) }
+  return { venueId, customerId, creditItemBalance: { OR: [{ productId }, { alsoCovers: { some: { productId } } }] } }
+}
 
 /**
  * Sus reservas de HOY, en la zona del negocio: lo descontado y lo devuelto. Manda la hora de la CLASE: si el estudio la mueve, sus «No llegó» se quedan
@@ -133,24 +139,47 @@ export async function yaMovido(db: Prisma.TransactionClient, servicio: Servicio,
         quantity: true,
         createdAt: true,
         reservationId: true,
-        creditItemBalance: { select: { id: true, productId: true, unlimited: true, product: { select: { name: true } } } },
+        creditItemBalance: {
+          select: { id: true, productId: true, unlimited: true, product: { select: { name: true } }, ...OTRAS_NOMBRES },
+        },
         createdBy: { select: { staff: { select: { firstName: true, lastName: true } } } },
-        reservation: { select: { startsAt: true, classSession: { select: { startsAt: true, product: { select: { name: true } } } } } },
+        reservation: {
+          select: {
+            startsAt: true,
+            productId: true,
+            productIds: true,
+            classSession: { select: { startsAt: true, product: { select: { name: true } } } },
+          },
+        },
       },
     })
   // Aparte: con un solo tope, lo hecho a mano podía sacar de la lista a una reserva (Codex D4 r2 #3).
   const aMano = await buscar(aManoHaceRato(quantity))
   const deReservas = quantity < 0 ? await buscar(deSusReservasDeHoy(zona)) : []
-  // Por reserva y servicio, lo descontado menos lo devuelto: un «No llegó» con su crédito devuelto queda en 0 y no cuenta.
-  const cual = (m: (typeof deReservas)[number]) => `${m.reservationId} ${m.creditItemBalance.productId}`
-  const reservas = [...new Set(deReservas.map(cual))].map(una => deReservas.filter(m => cual(m) === una)).filter(suyos => suma(suyos) < 0)
-  const cuentan = [...aMano, ...reservas.flat()].sort((a, b) => +b.createdAt - +a.createdAt)
+  // Por reserva y paquete, lo descontado menos lo devuelto: un «No llegó» con su crédito devuelto queda en 0 y no cuenta.
+  const cual = (m: (typeof deReservas)[number]) => `${m.reservationId} ${m.creditItemBalance.id}`
+  const descontados = deReservas.filter(m => suma(deReservas.filter(otro => cual(otro) === cual(m))) < 0)
+  // Lo que sigue descontado, sólo por reserva: una cita que se pagó con dos paquetes es UNA (hz:cf6cbc51:D5).
+  const reservas = [...new Set(descontados.map(m => m.reservationId))].map(id => descontados.filter(m => m.reservationId === id))
+  const cuentan = [...aMano, ...descontados].sort((a, b) => +b.createdAt - +a.createdAt)
   return cuentan.length ? { zona, cuentan, aMano, reservas } : null
 }
 
+type Movimiento = NonNullable<Awaited<ReturnType<typeof yaMovido>>>['cuentan'][number]
+
+const nombreDe = (saldo: Pick<Saldo, 'product' | 'alsoCovers'>) => conNombreJunto(saldo).product.name
+
+/** De qué fue una reserva: su clase o, si es cita, los servicios que pagó. Si ya no cubren ninguno (se lo cambiaron), el nombre de lo que la pagó. */
+function deQueFue(suyos: Movimiento[]): string[] {
+  const { classSession, ...cita } = suyos[0].reservation!
+  if (classSession) return [classSession.product.name]
+  const pagados = suyos.flatMap(m => nombresQueCubre(m.creditItemBalance, productIdsDeLaReserva(cita)))
+  return pagados.length ? pagados : suyos.map(m => nombreDe(m.creditItemBalance))
+}
+
 /**
- * Lo mismo, con el texto que lo cuenta: quién hizo a mano lo último, cuántos, a qué hora y cuántos más hubo antes; cuántos descontaron sus reservas de
- * hoy, y si fue en otro de sus paquetes.
+ * Lo mismo, con el texto que lo cuenta: quién hizo a mano lo último, cuántos, de qué, a qué hora y cuántos más hubo antes; cuántos descontaron sus
+ * reservas de hoy, y si fue en otro de sus paquetes. El nombre es el de lo que YA se movió, no el del saldo que se está moviendo (hz:cf6cbc51:D5).
  */
 export async function ultimoMovimiento(db: Prisma.TransactionClient, saldo: Saldo, quantity: number) {
   const ya = await yaMovido(db, servicioDe(saldo), quantity)
@@ -164,26 +193,28 @@ export async function ultimoMovimiento(db: Prisma.TransactionClient, saldo: Sald
   const hechoPor = (ultimo ?? cuentan[0]).createdBy?.staff
   const createdByName = [hechoPor?.firstName, hechoPor?.lastName].filter(Boolean).join(' ') || null
   const hora = (cuando: Date) => cuando.toLocaleTimeString('es-MX', { timeStyle: 'short', timeZone: ya.zona })
-  const servicio = saldo.product.name
+  const deAMano = ultimo && nombreDe(ultimo.creditItemBalance)
   const deAntes = Math.abs(suma(antes))
   const deReservas = -suma(reservas.flat())
   const reservada = reservas[0]?.[0].reservation
   const laUltima = reservada && {
-    clase: reservada.classSession?.product.name ?? servicio,
+    clases: listaDeNombres(reservas.flatMap(deQueFue)),
     empieza: (reservada.classSession ?? reservada).startsAt,
   }
   // Lo que se quedó descontado en cada paquete: el que pagó una reserva que luego se pasó a otro ya no cuenta.
   const otherPack = suma(cuentan.filter(m => m.creditItemBalance.id === saldo.id)) === 0
   const frases = [
     ultimo &&
-      `${createdByName ?? 'Alguien'} ya ${quantity < 0 ? 'descontó' : 'agregó'} ${Math.abs(ultimo.quantity)} de ${servicio} a las ${hora(ultimo.createdAt)}`,
+      `${createdByName ?? 'Alguien'} ya ${quantity < 0 ? 'descontó' : 'agregó'} ${Math.abs(ultimo.quantity)} de ${deAMano} a las ${hora(ultimo.createdAt)}`,
     deAntes > 0 && `Antes ya se ${deAntes === 1 ? 'había' : 'habían'} ${quantity < 0 ? 'descontado' : 'agregado'} ${deAntes} más.`,
     laUltima &&
       (reservas.length > 1
-        ? `Sus ${reservas.length} reservas de ${servicio} de hoy ya descontaron ${deReservas}.`
-        : `Su reserva de ${laUltima.clase} de hoy a las ${hora(laUltima.empieza)} ya descontó ${deReservas}.`),
+        ? `Sus ${reservas.length} reservas de ${laUltima.clases} de hoy ya descontaron ${deReservas}.`
+        : `Su reserva de ${laUltima.clases} de hoy a las ${hora(laUltima.empieza)} ya descontó ${deReservas}.`),
     otherPack && 'Fue en otro de sus paquetes.',
   ]
+  // La pantalla arma su texto con el nombre del paquete que está moviendo: sólo hace falta decirle el que NO es ése.
+  const siNoEsEste = (nombre: string | undefined) => (nombre === nombreDe(saldo) ? undefined : nombre)
   return {
     texto: frases.filter(Boolean).join(' '),
     /** Todo lo que cuenta esta pregunta. La pantalla lo regresa tal cual con su «Sí» (`lastSeenTransactionId`): no lo interpreta. */
@@ -195,6 +226,8 @@ export async function ultimoMovimiento(db: Prisma.TransactionClient, saldo: Sald
     quantity: ultimo?.quantity ?? -deReservas,
     createdAt: (ultimo ?? cuentan[0]).createdAt.toISOString(),
     createdByName,
+    /** De qué fue lo hecho a mano. */
+    productName: siNoEsEste(deAMano),
     /** A mano, antes de ése. */
     earlierQuantity: antes.length ? suma(antes) : undefined,
     // Los de ESTE paquete. No se dicen en un Ilimitado (por dentro es 99,999; D679) ni si nada salió de él: no explicarían nada.
@@ -206,14 +239,17 @@ export async function ultimoMovimiento(db: Prisma.TransactionClient, saldo: Sald
       quantity: -deReservas,
       startsAt: laUltima.empieza.toISOString(),
       only: !ultimo,
+      /** De qué son; con varias, la lista. */
+      productName: siNoEsEste(laUltima.clases),
     },
   }
 }
 
-function cuantosQuedan(remaining: number | null) {
+/** `deEste`: de qué es el paquete que se mueve, si antes se nombró otro. Sin él, «Quedan 3» parecería de aquél. */
+function cuantosQuedan(remaining: number | null, deEste: string) {
   if (remaining === null) return ''
-  if (remaining <= 0) return ' Ya no queda ninguno.'
-  return remaining === 1 ? ' Queda 1.' : ` Quedan ${remaining}.`
+  if (remaining <= 0) return ` Ya no queda ninguno${deEste}.`
+  return remaining === 1 ? ` Queda 1${deEste}.` : ` Quedan ${remaining}${deEste}.`
 }
 
 /**
@@ -222,21 +258,24 @@ function cuantosQuedan(remaining: number | null) {
  * pantalla pregunta. `visto` = lo que la ventana ya enseñó (`null`: nada): el «Sí» vale para eso, y si hay algo que no enseñó se vuelve a preguntar.
  * Sin `visto` (iOS y las versiones viejas) no se pregunta: no sabrían contestar.
  *
- * Va al principio de la transacción, con un candado por clienta y servicio: dos cajas con dos paquetes distintos de la misma clienta tampoco se cruzan.
+ * Va al principio de la transacción, con un candado por clienta: dos cajas con dos paquetes distintos de la misma clienta tampoco se cruzan. No es
+ * por servicio porque dos paquetes pueden compartir sólo algunas de sus clases (hz:cf6cbc51:D5).
  */
 export async function preguntarSiEsOtro(tx: Prisma.TransactionClient, saldo: Saldo, quantity: number, visto: string | null | undefined) {
   const { venueId, customerId } = saldo.creditPackPurchase
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`creditos-a-mano:${venueId}:${customerId}:${saldo.productId}`}, 0))`
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`creditos-a-mano:${venueId}:${customerId}`}, 0))`
   if (visto === undefined) return
-  // La reserva que está descontando en este instante todavía no se ve: sus saldos se esperan antes de leer. Por id, como todos los que toman varios.
+  // La reserva que está descontando en este instante todavía no se ve: se esperan TODOS los saldos de la clienta antes de leer. Por id, como todos
+  // los que toman varios.
   await tx.$queryRaw`
     SELECT b.id FROM "CreditItemBalance" b JOIN "CreditPackPurchase" p ON p.id = b."creditPackPurchaseId"
-    WHERE p."customerId" = ${customerId} AND p."venueId" = ${venueId} AND b."productId" = ${saldo.productId}
+    WHERE p."customerId" = ${customerId} AND p."venueId" = ${venueId}
     ORDER BY b.id FOR UPDATE OF b`
   const ya = await ultimoMovimiento(tx, saldo, quantity)
   if (!ya) return
   const { texto, ...details } = ya
   const vistos = visto?.split(',') ?? []
   if (details.lastTransactionId.split(',').every(id => vistos.includes(id))) return
-  throw new ConflictError(texto + cuantosQuedan(details.remaining), 'CREDIT_LOOKS_REPEATED', details)
+  const deEste = details.productName || details.reservations?.productName ? ` de ${nombreDe(saldo)}` : ''
+  throw new ConflictError(texto + cuantosQuedan(details.remaining, deEste), 'CREDIT_LOOKS_REPEATED', details)
 }

@@ -38,7 +38,9 @@ export async function getAvailablePacks(req: Request, res: Response, next: NextF
       hora ? { startsAt: hora.startsAt, seats: seats ? Math.max(1, parseInt(seats, 10) || 1) : undefined, productId } : undefined,
     )
 
-    res.json(packs)
+    // hz:cf6cbc51:D5: `version` dice qué se compra, con todas sus clases. La página la regresa al pagar: si el paquete cambió, 409. El que
+    // no la tiene (`undefined`) sale sin el campo.
+    res.json(packs.map(pack => ({ ...pack, version: creditPackPublicService.versionDeLoMostrado(pack) })))
   } catch (error) {
     next(error)
   }
