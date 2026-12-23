@@ -4222,7 +4222,8 @@ export async function recordOrderPayment(
             })
           }
           ligarSolicitud = arbitraje.kind === 'WINNER'
-          if (arbitraje.kind === 'WINNER') solicitudGanada = arbitraje.row.id
+          // El efectivo no puede ligarse a la solicitud: con su llave taparía el caso de la tarjeta que sí llegue después.
+          if (arbitraje.kind === 'WINNER' && classicMethod !== 'CASH') solicitudGanada = arbitraje.row.id
         }
         // Codex R4-6: la colisión de referencia (decidida ANTES de la transacción, bajo el candado del candidato) se
         // guarda como evidencia PENDING sobre ESTA venta — nunca como una segunda venta ni como el existente.
