@@ -2139,6 +2139,16 @@ describe('Reservation Dashboard Service', () => {
     // y es idempotente. Sus tests: tests/unit/services/reservation/checkIn.*.test.ts.
 
     describe('completeReservation', () => {
+      it('si ya estaba completada, el error lleva código y estado, con el mismo texto de siempre', async () => {
+        prismaMock.reservation.findFirst.mockResolvedValue(createMockReservation({ status: 'COMPLETED' }))
+
+        await expect(completeReservation(VENUE_ID, 'r1', 'staff-1')).rejects.toMatchObject({
+          message: 'No se puede cambiar de COMPLETED a COMPLETED. Transiciones validas: ninguna',
+          code: 'RESERVATION_INVALID_TRANSITION',
+          details: { status: 'COMPLETED' },
+        })
+      })
+
       it('should transition CHECKED_IN -> COMPLETED', async () => {
         prismaMock.reservation.findFirst.mockResolvedValue(createMockReservation({ status: 'CHECKED_IN' }))
         prismaMock.reservation.update.mockResolvedValue(createMockReservation({ status: 'COMPLETED' }))
