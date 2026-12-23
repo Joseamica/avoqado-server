@@ -272,6 +272,7 @@ class CaptureNotAccepted extends Error {}
 
 /**
  * Stripe ya cobró: en UNA transacción, cargo `CAPTURED`, el `Payment`, la cuenta pagada, su vale de inventario y la aceptación.
+ * Salvo el que espera a que ella llegue (hz:be9ff982:D1): pagado y cerrado, sin vale ni aceptación.
  * La aceptación DEBE ganar; si no, se lanza para revertir todo (nunca un `Payment` sobre un pedido no aceptado) y el cargo queda
  * `CAPTURING`: el conciliador alerta 🚨 a los 15 min. La usa también el conciliador (tarea 7).
  */
@@ -339,6 +340,7 @@ export async function finishCapture(
             total: true,
             paidAmount: true,
             paymentStatus: true,
+            completedAt: true,
             onlineOrder: { select: { status: true, salidaDeReservaId: true } },
             items: { include: { modifiers: { include: { modifier: true } } } },
           },
@@ -365,7 +367,7 @@ export async function finishCapture(
             paymentStatus: PaymentStatus.PAID,
             paidAmount: yaCobrado.plus(capturedAmount),
             remainingBalance: 0,
-            ...(enEspera ? { status: OrderStatus.COMPLETED, completedAt: escritura } : {}),
+            ...(enEspera ? { status: OrderStatus.COMPLETED, completedAt: order.completedAt ?? escritura } : {}),
             ...(order.paymentStatus !== PaymentStatus.PAID && new Prisma.Decimal(order.total).gt(0)
               ? { loyaltyEligibleAt: new Date(), loyaltyStaffId: meta.staffId }
               : {}),

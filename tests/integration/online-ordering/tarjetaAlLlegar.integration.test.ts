@@ -479,6 +479,18 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
     }
   })
 
+  it('una cuenta que ya tenía hora de cierre la conserva: registrar el cobro no la pisa', async () => {
+    const b = await cobradoSinRegistrar()
+    const cierre = hace(30 * MIN)
+    await prisma.order.update({ where: { id: b.orderId }, data: { completedAt: cierre } })
+    await finishCapture(b.chargeId, leerPi(b.pi) as any, meta)
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: b.orderId } })).toMatchObject({
+      status: 'COMPLETED',
+      paymentStatus: 'PAID',
+      completedAt: cierre,
+    })
+  })
+
   it('🔴 el proceso muere después de que Stripe cobró y antes del Payment: el conciliador lo registra sin volver a cobrar', async () => {
     const b = await cobradoSinRegistrar()
     await conciliar(b.chargeId)
@@ -683,6 +695,9 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
     for (const orderId of suyos) expect(texto).not.toContain(orderId)
     expect(texto).not.toContain('AWAITING_ARRIVAL')
     expect(listas[0]).toMatchObject({ toPay: [], toDeliver: [] })
+    // El mismo pedido, ya aceptado, sí sale «Por entregar»: lo que lo esconde es su estado, no los datos de la prueba.
+    await prisma.onlineOrder.updateMany({ where: { orderId: suyos[1] }, data: { status: 'ACCEPTED', acceptedAt: new Date() } })
+    expect((await listFolios({ venueId: m.venueId })).toDeliver.map(f => f.orderId)).toEqual([suyos[1]])
   })
 
   it('ningún evento de socket lleva onlineStatus AWAITING_ARRIVAL, tampoco si quien lo emite se lo pasa', () => {
