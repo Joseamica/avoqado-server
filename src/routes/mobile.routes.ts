@@ -4206,6 +4206,7 @@ router.get(
 router.get(
   '/venues/:venueId/cash-drawer/category-breakdown',
   authenticateTokenMiddleware,
+  // En todos los planes, también cortes de días anteriores (founder, 22-dic-2026): hz:310453f8:D3
   checkPermission('payments:read'),
   // No bloquea: con la caja abierta y sin el permiso, los importes no viajan (conteo ciego).
   marcarPermiso(PERMISO_VER_ESPERADO, 'puedeVerEsperado'),
