@@ -139,7 +139,7 @@ import {
   cerrarCompraVencidaDeApunte,
   provisionHybridPurchase,
 } from '@/services/launchCampaigns/hybridProvision.service'
-import { acceptHybridQuote } from '@/services/launchCampaigns/hybridPurchase.service'
+import { acceptHybridQuote, createHybridQuote, hybridPurchaseView } from '@/services/launchCampaigns/hybridPurchase.service'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { olvidarRepartos } from '@/services/access/repartosDeLaOferta'
 import { cotizarPlan } from '@/services/planesLibres/compraDePlan.service'
@@ -183,6 +183,7 @@ afterAll(async () => {
     await tx.hybridPaymentPeriod.deleteMany({ where: { venueId: { in: ids.venues } } })
     await tx.hybridBillingOperation.deleteMany({ where: { purchaseId: { in: ids.purchases } } })
     await tx.hybridCreditAllocation.deleteMany({ where: { purchaseId: { in: ids.purchases } } })
+    await tx.hybridRedemption.deleteMany({ where: { purchaseId: { in: ids.purchases } } })
     await tx.hybridContract.deleteMany({ where: { venueId: { in: ids.venues } } })
     await tx.hybridPurchase.deleteMany({ where: { id: { in: ids.purchases } } })
     await tx.hybridOfferPublication.deleteMany({ where: { id: { in: ids.publications } } })
@@ -283,6 +284,7 @@ async function compraDeBasico(
     replaces?: string[]
     /** Ola r13 (A): una compra híbrida CLÁSICA (funciones sueltas, sin plan): su contrato no trae `planId`. */
     clasica?: boolean
+    centavos?: number
   } = {},
 ) {
   const funciones = o.funciones ?? BASICO
@@ -290,7 +292,7 @@ async function compraDeBasico(
   const ahora = Math.floor(Date.now() / 1000)
   const inicio = o.inicio ?? ahora
   const fin = o.fin ?? inicio + (o.anual ? 365 : 30) * 86400
-  const centavos = o.anual ? 578840 : 57884
+  const centavos = o.centavos ?? (o.anual ? 578840 : 57884)
   const terms = {
     currency: 'MXN',
     interval: o.anual ? 'YEARLY' : 'MONTHLY',
@@ -2095,9 +2097,8 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
     const vivas = () => [...subscriptions.values()].filter(s => s.customer === customer && s.status === 'active').map(s => s.id)
     return { venueId, customer, vivas }
   }
-  /** La cotización de «Pagar con tarjeta», su aceptación y su suscripción en Stripe; la entrega se pide aparte. */
-  const comprar = async (venueId: string, planId: string, intervalo: 'MONTHLY' | 'YEARLY' = 'MONTHLY') => {
-    const { id, quoteHash, quote, aviso, paymentCard } = await cotizarPlan(venueId, quien, { planId, intervalo })
+  /** Acepta su cotización y abre su suscripción en Stripe; la entrega se pide aparte. */
+  const aceptar = async (venueId: string, { id, quoteHash, quote, aviso, paymentCard }: Awaited<ReturnType<typeof cotizarPlan>>) => {
     ids.purchases.push(id)
     await acceptHybridQuote(venueId, quien, id, { quoteHash, clientKey: id })
     await provisionHybridPurchase(venueId, id)
@@ -2106,6 +2107,9 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
     const entregar = () => reconcileHybridInvoice(venueId, id, factura.id)
     return { id, quote: quote as unknown as { credit: string }, aviso, paymentCard, sub, factura, entregar }
   }
+  /** «Pagar con tarjeta»: su cotización, y la acepta. */
+  const comprar = async (venueId: string, planId: string, intervalo: 'MONTHLY' | 'YEARLY' = 'MONTHLY') =>
+    aceptar(venueId, await cotizarPlan(venueId, quien, { planId, intervalo }))
   const pagoDe = (factura: { id: string }) => prisma.hybridPaymentPeriod.findUniqueOrThrow({ where: { stripeInvoiceId: factura.id } })
   const casos = (venueId: string) =>
     prisma.moneyAnomaly.findMany({
@@ -2783,6 +2787,42 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
           expect(await casos(venueId)).toEqual([casoDelSaldo(customer, '4629.55')])
         }
       }, 60_000)
+
+      /** Contrata al mes una campaña de funciones sueltas, sin ningún plan (aquí se publica), en lugar de las que `reemplaza`. */
+      const comprarCampana = async (venueId: string, centavos: number, ...reemplaza: string[]) => {
+        const { publicationId, sub } = await compraDeBasico(await negocio(), { clasica: true, centavos })
+        precios.set(sub.items.data[0].price.id, { centavos, dias: 30 })
+        await prisma.hybridCampaign.updateMany({
+          where: { publications: { some: { id: publicationId } } },
+          data: { status: 'ACTIVE', currentPublicationId: publicationId },
+        })
+        const pedido = { lines: [{ publicationId }], replaceSubscriptionIds: reemplaza }
+        return aceptar(venueId, hybridPurchaseView(await createHybridQuote(venueId, quien, pedido)))
+      }
+
+      // La regla es una sola para toda compra híbrida: sin su caso, Avoqado se enteraba hasta que ella quisiera contratar otra cosa.
+      it('la de una campaña: el mes que ya pagó ese saldo deja de contar, y la siguiente vuelta deja UN caso', async () => {
+        const { venueId, customer } = await conCliente()
+        const vieja = await comprarCampana(venueId, 10_000)
+        await vieja.entregar()
+        const nueva = await comprarCampana(venueId, 2_000, vieja.sub.id)
+        empezoHace(nueva, 31)
+        await expect(nueva.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+        const { factura: segunda } = renovar(nueva)
+        expect(segunda).toMatchObject({ amount_paid: 0, ending_balance: -5_999 })
+        const vuelta = () => otraVuelta(HORA, nueva.id)
+        const funcionesDeHoy = () => prisma.capabilityGrant.count({ where: { venueId, revokedAt: null, endsAt: { gt: new Date() } } })
+        expect(await vuelta()).toMatchObject({ status: 'COMPLETED', lastIssue: null })
+        expect(await funcionesDeHoy()).toBe(BASICO.length)
+        expect(await casos(venueId)).toEqual([])
+
+        devolver(vieja)
+        for (let otra = 0; otra < 2; otra++) {
+          expect(await vuelta()).toMatchObject({ status: 'COMPLETED', lastIssue: 'HYBRID_TRANSFER_REVERSED' })
+          expect(await funcionesDeHoy()).toBe(0)
+          expect(await casos(venueId)).toEqual([casoDelSaldo(customer, '59.99')])
+        }
+      }, 60_000)
     })
 
     // La entrega falló un mes y Stripe cobró la renovación: devolver sólo la primera dejaba ese dinero en Avoqado sin nadie que lo mirara.
@@ -3182,7 +3222,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       )
 
       it.each(['cancelada', 'viva'])(
-        'una de campaña (%s) se queda como hoy',
+        'una de campaña (%s) se queda como hoy: sólo se lee su saldo',
         async como => {
           const venueId = await negocio()
           const c = await compraDeBasico(venueId, { clasica: true })
@@ -3193,7 +3233,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
           if (como === 'cancelada') cancelada(c)
           conFacturas(c)
           expect(await otraVuelta(HORA + 3 * DIA + MINUTO, c.purchaseId)).toMatchObject({ status: 'PAID' })
-          expect(leerLibro).not.toHaveBeenCalled()
+          expect(leerLibro.mock.calls.map(([de]) => de)).toEqual([factura.customer])
           expect(cancelar).not.toHaveBeenCalled()
           expect(await cierres(c.purchaseId)).toEqual([])
           expect(await casos(venueId)).toEqual([])

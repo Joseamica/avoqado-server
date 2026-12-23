@@ -371,7 +371,7 @@ export async function reconcileHybridBatch() {
           nextAttemptAt: { lte: new Date() },
           OR: [{ status: { in: COMPRA_SIN_TERMINAR } }, { status: 'COMPLETED', contracts: { some: { endedAt: null } } }, ...deV2],
         },
-        select: { id: true, venueId: true, status: true, nextAttemptAt: true, attemptCount: true, stripeCustomerId: true, quote: true },
+        select: { id: true, venueId: true, status: true, nextAttemptAt: true, attemptCount: true, stripeCustomerId: true },
         orderBy: [{ nextAttemptAt: 'asc' }, { id: 'asc' }],
         take: 10,
       }),
@@ -425,9 +425,9 @@ export async function reconcileHybridBatch() {
           .then(m => m.abrirCasoDeCompraPagadaSinEntregar(row.venueId, row.id, code))
           .catch(detectorError => logger.warn('Hybrid purchase money-case check failed', { purchaseId: row.id, error: detectorError }))
     }
-    // B4 P6: su saldo a favor, si el pago de donde salió ya no lo tiene Avoqado, deja su caso. Antes de terminarla: ya cerrada, nadie la
-    // vuelve a visitar. Aparte de lo demás: un saldo que no se pudo leer no la deja abierta.
-    if (row.stripeCustomerId && llevaPlanNuevo(row.quote))
+    // B4 P6: su saldo a favor, si el pago de donde salió ya no lo tiene Avoqado, deja su caso, sea de un plan o de una campaña. Antes de
+    // terminarla: ya cerrada, nadie la vuelve a visitar. Aparte de lo demás: un saldo que no se pudo leer no la deja abierta.
+    if (row.stripeCustomerId)
       await revisarSaldoAFavor(row.venueId, row.stripeCustomerId).catch(error =>
         logger.warn('Conciliador híbrido: no se pudo revisar su saldo a favor', {
           venueId: row.venueId,
