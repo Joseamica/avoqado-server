@@ -35,9 +35,11 @@ import {
   listaDeNombres,
   OTRAS_CLASES,
   OTRAS_IDS,
+  OTRAS_NOMBRES,
   otrasClases,
   saldosQueCubren,
 } from '@/services/credits/coberturaDelSaldo'
+import { palabrasDelPaquete, tiposDe, type Tipo } from '@/services/credits/palabrasDelPaquete'
 import { clasesAEntregar, crearSaldos, type RenglonVendido } from '@/services/credits/saldosDeLaCompra'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
 import { noAntesDe, recalcularVigencia, usosVivos } from '@/services/credits/vigenciaDesdePrimeraClase'
@@ -285,11 +287,22 @@ export async function lookupCustomerCredits(
     for (const p of conPeriodo) desdeDe.set(p.id, noAntesDe(usos.get(p.id) ?? [], p.expiresAt, p.daysFromFirstClass!, timezone))
   }
 
+  // hz:05efe1a4:D2: «Empieza en tu primera clase/cita» habla de TODO lo que trae la compra, no sólo de los saldos que dejó pasar el filtro.
+  const sinEstrenar = purchases.filter(p => p.daysFromFirstClass != null && !p.expiresAt).map(p => p.id)
+  const renglonesDe = sinEstrenar.length
+    ? await prisma.creditItemBalance.findMany({
+        where: { creditPackPurchaseId: { in: sinEstrenar } },
+        select: { creditPackPurchaseId: true, product: { select: { type: true } }, ...OTRAS_NOMBRES },
+        orderBy: { id: 'asc' },
+      })
+    : []
+
   // Annotate each balance with `sufficient` flag when seats was requested.
   // Drop empty purchases (no matching balances) when productId filter was applied.
   const annotated = purchases
     .map(({ _count, ...p }) => ({
       ...p,
+      ...(sinEstrenar.includes(p.id) ? { productTypes: tiposDe(renglonesDe.filter(r => r.creditPackPurchaseId === p.id)) } : {}),
       itemBalances: p.itemBalances.map(b => ({
         ...comoSeOfrece(b, aceptaPaquetes),
         // D679 (N2): un Ilimitado es personal, cubre 1 lugar; su 99,999 no cuenta como «alcanza para 2».
@@ -603,7 +616,7 @@ const RECIBO_SELECT = {
   creditPack: { select: { name: true, currency: true } },
   venue: { select: { name: true, timezone: true } },
   itemBalances: {
-    select: { originalQuantity: true, unlimited: true, product: { select: { name: true } } },
+    select: { originalQuantity: true, unlimited: true, product: { select: { name: true, type: true } }, ...OTRAS_NOMBRES },
     orderBy: { id: 'asc' },
   },
 } satisfies Prisma.CreditPackPurchaseSelect
@@ -639,6 +652,8 @@ export interface ReciboDeCompra {
   expiresAt: string | null
   /** hz:79185340:D6: sin estrenar (expiresAt null) sus días corren desde su primera clase. Sólo viene en esa compra. */
   daysFromFirstClass?: number
+  /** hz:05efe1a4:D2: los tipos de todo lo que trae, sin repetir: con ellos la pantalla dice «clase», «cita» o «créditos». */
+  productTypes: Tipo[]
   purchasedAt: string
   venueName: string
   /** La zona de la sucursal: las fechas se formatean como en la D3 (r1 #14). */
@@ -683,6 +698,7 @@ function reciboDeCompra(c: CompraParaRecibo): ReciboDeCompra {
     currency: monedaDeLaCompra(c),
     expiresAt: c.expiresAt ? c.expiresAt.toISOString() : null,
     ...(c.daysFromFirstClass != null ? { daysFromFirstClass: c.daysFromFirstClass } : {}),
+    productTypes: tiposDe(c.itemBalances),
     purchasedAt: c.purchasedAt.toISOString(),
     venueName: c.venue.name,
     timeZone: c.venue.timezone || DEFAULT_TIMEZONE,
@@ -956,7 +972,7 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
       : { ...vigente, validityStartsOnFirstClass: false }
 
   // Create everything in a transaction
-  const { purchase, receiptSnapshot } = await withDeadlockRetry(
+  const { purchase, receiptSnapshot, tipos } = await withDeadlockRetry(
     async tx => {
       // Calculate expiration. D679 (Codex código r1 #3): un renglón Ilimitado sin vigencia es una lectura partida; se relee aquí.
       const { expiresAt, daysFromFirstClass } = await vigenciaAlEntregar(tx, entregar)
@@ -1010,7 +1026,7 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
         packName: entregar.name,
         items: aEntregar.map(({ productId, alsoProductIds, quantity, unlimited }) => {
           const clases = [productId, ...alsoProductIds].map(id => productos.get(id))
-          const unidad: RenglonDelRecibo['unidad'] = clases.every(c => c?.type === 'CLASS') ? 'clases' : 'créditos'
+          const { unidad } = palabrasDelPaquete(clases.map(c => c?.type))
           return {
             // Con «o»: el kiosco ya publicado escribe «8 x <nombre>», y con «y» se lee como 8 de cada una.
             name: listaDeNombres(
@@ -1067,7 +1083,8 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
         },
       })
 
-      return { purchase: newPurchase, receiptSnapshot: foto }
+      const tipos = aEntregar.flatMap(i => [i.productId, ...i.alsoProductIds]).map(id => productos.get(id)?.type)
+      return { purchase: newPurchase, receiptSnapshot: foto, tipos }
     },
     { etiqueta: 'fulfillPurchase' },
   )
@@ -1139,6 +1156,7 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
           currency: moneda,
           validUntilIso: purchase.expiresAt ? purchase.expiresAt.toISOString() : null,
           daysFromFirstClass: purchase.daysFromFirstClass,
+          reserva: palabrasDelPaquete(tipos).reserva,
           purchaseRef: refDeCompra(purchase.id),
           // La vigencia en la zona de la sucursal, como la D3 y el celular (r2 #23).
           timeZone: venue?.timezone || DEFAULT_TIMEZONE,
