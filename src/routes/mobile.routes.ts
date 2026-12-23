@@ -124,6 +124,7 @@ import {
   llaveDeVenderTarjetas,
 } from '../lib/llavesDeTarjetas'
 import { llaveDeLaVentaDeTarjetas } from '../services/giftCards/giftCardCuenta.service'
+import { llaveDeRegistrarMerma } from '../services/shared/wasteKey'
 import { BadRequestError } from '../errors/AppError'
 import { z } from 'zod'
 import { marcarPermiso, PERMISO_VER_ESPERADO } from '../middlewares/permissionFlag.middleware'
@@ -3543,6 +3544,7 @@ router.get(
  * 🔴 PIN de gerente (Ruling 18): TODO rechazo va ANTES de `checkPermission` —la query y la
  * activación/cuenta (`requireActivation`)— porque `checkPermission` gasta el token de un solo uso
  * de `X-Permission-Override`. Después de él sólo queda leer.
+ * Permisos 4e-4 (hz:1c2e2347:D7): con `X-Autorizacion-Atada` y `?folio`, el PIN atado a ESA merma abre la lista sin gastarse.
  */
 router.get(
   '/venues/:venueId/inventory/waste-items',
@@ -3551,7 +3553,10 @@ router.get(
   wasteController.parseItemsQuery,
   checkFeatureAccess('INVENTORY_TRACKING'),
   wasteController.requireActivation,
-  checkPermission('inventory:log-waste'),
+  // Un `folio` que no es UN texto (falta, repetido o `folio[x]=…`) no arma ninguna llave que exista.
+  conAutorizacionAtada(['inventory:log-waste'], req => llaveDeRegistrarMerma(typeof req.query.folio === 'string' ? req.query.folio : ''), {
+    enEncabezado: true,
+  }),
   wasteController.listItems,
 )
 
@@ -3584,6 +3589,8 @@ router.get(
  * el permiso o venciera el plan, pero nunca por quien ya no pertenece al venue.
  * 🔴 PIN de gerente (Ruling 18): el permiso lo decide SÓLO `checkPermission` (respeta
  * `X-Permission-Override`); la activación va ANTES para que su 403 no queme el token.
+ * Permisos 4e-4 (hz:1c2e2347:D7): con `autorizacion` en el cuerpo, el PIN va atado a este folio (`merma:<folio>`) y lo gasta `logWaste`
+ * en su transacción; sin ella, la misma cadena de hoy.
  */
 router.post(
   '/venues/:venueId/inventory/waste',
@@ -3592,7 +3599,7 @@ router.post(
   wasteController.recover,
   checkFeatureAccess('INVENTORY_TRACKING'),
   wasteController.requireActivation,
-  checkPermission('inventory:log-waste'),
+  conAutorizacionAtada(['inventory:log-waste'], req => llaveDeRegistrarMerma(req.body.idempotencyKey)),
   wasteController.create,
 )
 
@@ -3600,7 +3607,8 @@ router.post(
  * POST /api/v1/mobile/venues/:venueId/inventory/waste/void — body `{ idempotencyKey }`
  * Anula un folio cuyo envío quedó con desenlace desconocido: `{ outcome: 'VOIDED', … }` o
  * `{ outcome: 'ALREADY_APPLIED', report? }`. 🔴 SIN `checkFeatureAccess` ni `checkPermission` a
- * propósito (Ruling 12): la autorización es de `voidWasteKey` (membresía + log-waste O adjust).
+ * propósito (Ruling 12): la autorización es de `voidWasteKey` — membresía vigente y (`inventory:log-waste`, `inventory:adjust` O
+ * haber pedido el PIN de ese folio, vencido o no: permisos 4e-4, hz:1c2e2347:D7).
  * Un candado aquí dejaría en el aparato folios imposibles de cerrar, y un `checkPermission`
  * dejaría fuera al gerente que sólo tiene `inventory:adjust`.
  */
@@ -4197,6 +4205,20 @@ router.get(
   authenticateTokenMiddleware,
   checkPermission('payments:read'),
   cashDrawerMobileController.getTenderBreakdown,
+)
+
+/**
+ * GET /api/v1/mobile/venues/:venueId/cash-drawer/category-breakdown?sesionId=
+ * «Ventas por categoría» del corte de ESA caja (hz:310453f8:D3). Mismo permiso que el desglose por forma de pago: no pide `reports:read`.
+ */
+router.get(
+  '/venues/:venueId/cash-drawer/category-breakdown',
+  authenticateTokenMiddleware,
+  // En todos los planes, también cortes de días anteriores (founder, 22-dic-2026): hz:310453f8:D3
+  checkPermission('payments:read'),
+  // No bloquea: con la caja abierta y sin el permiso, los importes no viajan (conteo ciego).
+  marcarPermiso(PERMISO_VER_ESPERADO, 'puedeVerEsperado'),
+  cashDrawerMobileController.getCategoryBreakdown,
 )
 
 /**

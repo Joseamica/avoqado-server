@@ -14,7 +14,7 @@ import logger from '../../../../src/config/logger'
 import { prismaMock } from '../../../__helpers__/setup'
 import { NotFoundError } from '../../../../src/errors/AppError'
 import { Decimal } from '@prisma/client/runtime/library'
-import { DiscountType, DiscountScope } from '@prisma/client'
+import { DiscountType, DiscountScope, Prisma } from '@prisma/client'
 
 // D1 (hz:bfdfe409:D1): el motor pregunta por el abono leyendo los cobros (`payment.groupBy`); en estas pruebas la cuenta no tiene ninguno.
 beforeEach(() => {
@@ -230,8 +230,11 @@ describe('Discount Engine Service', () => {
       expect((await getEligibleDiscounts('venue-123')).map(d => d.id)).toEqual(['d2'])
       expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1)
       const [sql, ...valores] = prismaMock.$queryRaw.mock.calls[0]
-      expect((sql as unknown as string[]).join('?')).toMatch(/"CouponRedemption"/)
-      expect(valores).toContainEqual(['d1', 'd2'])
+      // T-S (hz:cf2c4372:D4): el «sin canje» y «la parte cuenta» van como fragmentos; se lee la consulta ya armada.
+      const armada = Prisma.sql(sql as unknown as string[], ...valores)
+      expect(armada.sql).toMatch(/"CouponRedemption"/)
+      expect(armada.sql).toMatch(/count\(DISTINCT COALESCE\(od\."aplicacionId", od\.id\)\)/)
+      expect(armada.values).toContainEqual(['d1', 'd2'])
     })
 
     it('D9 (Codex r3 #2): compara contra el tope del mismo instante en que contó, no contra el del catálogo leído antes', async () => {
@@ -423,14 +426,20 @@ describe('Discount Engine Service', () => {
 
       expect(await getCustomerDiscounts('venue-123', 'customer-123')).toHaveLength(0)
       const [sql, ...valores] = prismaMock.$queryRaw.mock.calls[0]
+      const armada = Prisma.sql(sql as unknown as string[], ...valores)
       // Una por venta y sin las anuladas: el conteo real lo prueba la integración contra PostgreSQL.
-      expect(sql.join('?')).toMatch(/count\(DISTINCT o\.id\)[\s\S]*NOT IN \('CANCELLED', 'DELETED'\)/)
+      expect(armada.sql).toMatch(/count\(DISTINCT o\.id\)[\s\S]*NOT IN \('CANCELLED', 'DELETED'\)/)
+      // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): sus cuentas sin separar y, aparte, las aplicaciones
+      // separadas cuya beneficiaria congelada es ella.
       // D13-B (Codex de publicación r8 #3): también la constancia de la cortesía sin tope de Mesas (negocio, actor y texto por descuento).
       // Codex r12 / CI R5': la constancia se busca desde las del negocio (una lista de textos), no una por cuenta × descuento.
-      expect(valores).toEqual([
+      expect(armada.values).toEqual([
         ['discount-1'],
         'customer-123',
         'venue-123',
+        'customer-123',
+        'venue-123',
+        ['discount-1'],
         'venue-123',
         'pos-mesas',
         ['POST /mobile/discounts/discount-1/cortesia-de-mesa'],
@@ -1227,6 +1236,55 @@ describe('Discount Engine Service', () => {
       expect(result).toHaveLength(1)
       expect(result[0].discountId).toBe('d1')
       expect(result[0].amount).toBe(10) // 10% of 100
+    })
+
+    // hz:a9657299:D2: «50 % en leches» sobre 2 cafés con leche bajaba una sola leche. Cuántas veces se cobró el extra lo dice el renglón.
+    describe('un descuento dirigido a un extra cuenta lo que el renglón cobró por él', () => {
+      const leche = (price: number, quantity = 1, id: string | null = 'leche') => ({
+        price: new Decimal(price),
+        quantity,
+        modifier: id ? { id, groupId: 'leches' } : null,
+      })
+      const evaluar = async (renglon: Record<string, any>, regla: Record<string, any> = {}) => {
+        prismaMock.order.findUnique.mockResolvedValue({
+          id: 'order-123',
+          venueId: 'venue-123',
+          customerId: null,
+          subtotal: new Decimal(renglon.total),
+          items: [
+            {
+              id: 'item-1',
+              productId: 'p1',
+              originSystem: 'AVOQADO',
+              unitPrice: new Decimal(15),
+              product: { id: 'p1', categoryId: 'c1', taxRate: new Decimal(0.16) },
+              ...renglon,
+              total: new Decimal(renglon.total),
+            },
+          ],
+          orderDiscounts: [],
+        } as any)
+        prismaMock.discount.findMany.mockResolvedValue([
+          createMockDbDiscount({ value: new Decimal(50), scope: 'MODIFIER', targetModifierIds: ['leche'], ...regla }),
+        ])
+        const [r] = await evaluateAutomaticDiscounts('order-123')
+        return { baja: r?.amount, pesos: r?.pesosPorRenglon }
+      }
+      const porGrupo = { scope: 'MODIFIER_GROUP', targetModifierIds: [], targetModifierGroupIds: ['leches'] }
+
+      it.each([
+        ['1 pieza', { quantity: 1, total: 30, modifiers: [leche(15)] }, {}, 7.5, 15],
+        ['2 piezas', { quantity: 2, total: 60, modifiers: [leche(15)] }, {}, 15, 30],
+        ['2 piezas, por grupo', { quantity: 2, total: 80, modifiers: [leche(15), leche(10, 1, 'coco')] }, porGrupo, 25, 50],
+        ['el extra guardado con cantidad 2, en 2 piezas', { quantity: 2, total: 90, modifiers: [leche(15, 2)] }, {}, 30, 60],
+        // El extra borrado del menú no lleva descuento, pero sí cuenta para saber que el renglón se cobró por pieza.
+        ['junto a un extra ya borrado', { quantity: 2, total: 70, modifiers: [leche(15), leche(5, 1, null)] }, {}, 15, 30],
+        ['delivery: por renglón', { quantity: 2, total: 60, originSystem: 'DELIVERY_PLATFORM', modifiers: [leche(15)] }, {}, 7.5, 15],
+        ['reserva: por renglón', { quantity: 2, total: 60, modifiers: [leche(30)] }, {}, 15, 30],
+        ['por peso', { quantity: 1, weightQuantity: new Decimal(0.5), total: 22.5, modifiers: [leche(15)] }, {}, 7.5, 15],
+      ])('%s', async (_caso, renglon, regla, baja, cobrado) => {
+        expect(await evaluar(renglon, regla)).toEqual({ baja, pesos: { 'item-1': cobrado } })
+      })
     })
 
     it('should throw NotFoundError for non-existent order', async () => {
