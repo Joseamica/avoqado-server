@@ -1,0 +1,204 @@
+{
+  "pagina": "tpv/mesas/separar-cuenta",
+  "sourceRepo": "avoqado-tpv",
+  "sourceRef": "4feb2a8faba07d4bac47e18b3eb0e71087ab11be",
+  "version": "2.25.0",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
+      "linea": 997,
+      "cita": "Icon(Icons.Default.MoreVert, contentDescription = \"Más acciones\")"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
+      "linea": 1007,
+      "cita": "text = { Text(\"Separar cuenta\") },"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/SplitOrderSheet.kt",
+      "linea": 71,
+      "cita": "text = \"Elige qué productos se mueven a una cuenta nueva.\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/SplitOrderSheet.kt",
+      "linea": 101,
+      "cita": "text = if (selected.isNotEmpty()) \"Separar ${selected.size} producto${if (selected.size == 1) \"\" else \"s\"} · ${moneyDisplay(selectedTotal)}\" else \"Separar cuenta\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
+      "linea": 1006,
+      "cita": "\"Cuenta separada\" + (outcome.createdOrderNumber?.let { \" — nueva cuenta $it\" } ?: \"\")"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt",
+      "linea": 390,
+      "cita": "text = \"${cuentas.size} cuentas abiertas\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt",
+      "linea": 401,
+      "cita": "text = \"Elige cuál quieres ver o cobrar.\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
+      "linea": 1141,
+      "cita": "text = \"Pagar · ${moneyDisplay(checkTotal ?: BigDecimal.ZERO)}\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "orders:update",
+      "archivo": "avoqado-server/src/routes/tpv.routes.ts",
+      "linea": 4529
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "TABLE_SERVICE",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
+      "linea": 606
+    },
+    {
+      "featureCode": "TABLE_SERVICE",
+      "archivo": "avoqado-server/src/routes/tpv.routes.ts",
+      "linea": 4528
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin red, separar se guarda en la cola de la terminal (SPLIT_ORDER)",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
+      "linea": 862
+    },
+    {
+      "afirmacion": "El aviso de la separación guardada",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
+      "linea": 1004
+    },
+    {
+      "afirmacion": "Con la separación sin subir, la mesa no se cobra",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/SaldoDeMesaSinRed.kt",
+      "linea": 32
+    },
+    {
+      "afirmacion": "Lo que el servidor no aceptó sale en «Acciones rechazadas»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/QuarantineSheet.kt",
+      "linea": 92
+    },
+    {
+      "afirmacion": "Ahí la separación se llama «Dividir cuenta»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/QuarantineViewModel.kt",
+      "linea": 189
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Antes: «Ver cuenta» desde la mesa",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt",
+      "linea": 330
+    },
+    {
+      "ruta": "Antes: debe quedar al menos un producto en la cuenta",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/SplitOrderSheet.kt",
+      "linea": 110
+    },
+    {
+      "ruta": "La lista enseña el precio de cada producto sin el descuento de la cuenta",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/SplitOrderSheet.kt",
+      "linea": 137
+    },
+    {
+      "ruta": "Problema: en gris sin productos enviados o de solo lectura",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
+      "linea": 599
+    },
+    {
+      "ruta": "Problema: «Quitar» un descuento o un cargo puesto a mano, en Pagar",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
+      "linea": 977
+    },
+    {
+      "ruta": "Problema: volver a poner el descuento",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
+      "linea": 539
+    },
+    {
+      "ruta": "Problema: volver a poner el cobro por servicio",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
+      "linea": 551
+    },
+    {
+      "ruta": "Problema: la lista de Fusionar cuentas no trae la misma mesa",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
+      "linea": 1287
+    },
+    {
+      "ruta": "Problema: con un cobro registrado no se separa",
+      "archivo": "avoqado-server/src/services/shared/cuentaConAbono.ts",
+      "linea": 185
+    },
+    {
+      "ruta": "Problema: al devolver ese cobro la cuenta sigue como pagada en parte (paymentStatus no se toca)",
+      "archivo": "avoqado-server/src/services/shared/saldoReabiertoAlReembolsar.ts",
+      "linea": 177
+    },
+    {
+      "ruta": "Problema: con pago parcial (PARTIAL) separar se rechaza aunque el cobro se haya devuelto",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 5570
+    },
+    {
+      "ruta": "Con descuento: qué descuentos se parten por producto (de toda la cuenta) y cuáles no",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 5819
+    },
+    {
+      "ruta": "Problema: el texto de quitar los descuentos",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 5431
+    },
+    {
+      "ruta": "Problema: un cobro por servicio puesto a mano se quita antes",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 5594
+    },
+    {
+      "ruta": "Problema: una promoción se mueve completa",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 5625
+    },
+    {
+      "ruta": "Con cobro por servicio: la app enseña «Quitar» si el SERVIDOR no lo manda como automático",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
+      "linea": 868
+    },
+    {
+      "ruta": "Con cobro por servicio: el SERVIDOR sólo dice «automático» (que la app no deja quitar) si la cuenta no se ha separado",
+      "archivo": "avoqado-server/src/services/shared/cargoPorRenglones.ts",
+      "linea": 29
+    },
+    {
+      "ruta": "Problema: uno de los productos ya no está en la cuenta (otra persona lo movió o lo quitó): no se separa nada",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 5603
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 5,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

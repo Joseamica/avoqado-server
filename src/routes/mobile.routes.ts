@@ -4204,6 +4204,20 @@ router.get(
 )
 
 /**
+ * GET /api/v1/mobile/venues/:venueId/cash-drawer/category-breakdown?sesionId=
+ * «Ventas por categoría» del corte de ESA caja (hz:310453f8:D3). Mismo permiso que el desglose por forma de pago: no pide `reports:read`.
+ */
+router.get(
+  '/venues/:venueId/cash-drawer/category-breakdown',
+  authenticateTokenMiddleware,
+  // En todos los planes, también cortes de días anteriores (founder, 22-dic-2026): hz:310453f8:D3
+  checkPermission('payments:read'),
+  // No bloquea: con la caja abierta y sin el permiso, los importes no viajan (conteo ciego).
+  marcarPermiso(PERMISO_VER_ESPERADO, 'puedeVerEsperado'),
+  cashDrawerMobileController.getCategoryBreakdown,
+)
+
+/**
  * POST /api/v1/mobile/venues/:venueId/cash-drawer/sync
  * Bulk sync events from mobile (offline-first support).
  * Body: { events: Array<{ type, amount, note?, staffId, staffName, orderId?, createdAt? }> }

@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: TABLE_SERVICE
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: d717a728330e5bd9bcb1008fe834d39a099b366d
+sourceRef: bd641f12bf8ff165ae1317633c8789685258efee
 keywords:
   - la ronda se quedó por sincronizar
   - la ronda quedó en otra cuenta
@@ -25,6 +25,10 @@ keywords:
   - revisa el precio
   - bajó de precio
   - ronda
+  - vender por kilo en la mesa
+  - producto por peso en mesas
+  - no me pide el peso
+  - falta el peso de
 ---
 
 ## Antes de empezar
@@ -35,7 +39,7 @@ keywords:
 
 1. En *Mesas*, toca una mesa libre.
 2. Ajusta los *Comensales* con − y + y toca *Abrir mesa y ordenar*, o toca *Sin comensales*.
-3. Toca los productos para agregarlos; si un producto tiene opciones, elígelas y toca *Agregar al carrito*. En versiones nuevas, también con la pistola de códigos.
+3. Toca los productos; si tienen opciones, elígelas y toca *Agregar al carrito*; si van por kilo, escribe el *Peso* o usa la báscula y toca *Agregar*. En versiones nuevas, también con la pistola de códigos.
 4. Toca *Enviar* para mandar la ronda a cocina. Si la ventana está angosta, toca antes *Ver cheque*.
 5. Toca *Guardar* para regresar a *Mesas*.
 6. Para otra ronda, toca la mesa ocupada, agrega los productos y vuelve a tocar *Enviar*.
@@ -48,6 +52,9 @@ keywords:
 - La pistola de códigos no agrega a la mesa: toca *Acciones* › *Escanear* y vuelve a disparar. Si así sí entra, el POS es de una versión anterior: actualízalo. Tampoco agrega si el cobro u otra ventana está encima: ciérrala y vuelve a disparar (con un aviso encima, como «marcaba 0», sí agrega). Con el cursor en *Buscar* sí agrega y lo escrito se queda (hasta la 2.25.81 lo escribía en la búsqueda: actualiza el POS). Un código de 4 o 5 letras sí se queda escrito en *Buscar*: toca el producto en los resultados.
 - Si al disparar aparece «Producto no encontrado», ese código no está guardado en ningún producto.
 - Una mesa reservada no se abre aquí: se abre desde el check-in de su reservación.
+- Un producto por kilo no pide el peso y *Enviar* falla: el POS es de una versión anterior; actualízalo.
+- «Falta el peso de …»: ese producto quedó guardado sin kilos. Quítalo, agrégalo otra vez y pésalo.
+- *Repetir* no copia los kilos: pide el peso de cada pieza («Pieza 1 de 2»). Si dice «cambia la pieza de la báscula», quita la anterior y pon la siguiente. La X salta esa pieza.
 - Si aparece «… está atendiendo esta mesa en otro dispositivo», otro aparato ya tiene esa mesa: aquí no se abre.
 - Si aparece «Mesa de … — solo lectura», la mesa es de otro mesero: pídele a él que agregue los productos.
 

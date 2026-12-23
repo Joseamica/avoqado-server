@@ -6,7 +6,7 @@ category: impresoras
 task: la-comanda-no-sale
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: 530c362e3e056981aa0a64763a942583f2d5aa95
+sourceRef: 7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b
 keywords:
   - la comanda no sale
   - salió una comanda atrasada
@@ -28,6 +28,7 @@ keywords:
   - ver la que falta
   - hay otra comanda sin salir
   - falta también lo de
+  - en cuanto la prendan la comanda le llega sola
 ---
 
 ## Antes de empezar
@@ -48,10 +49,11 @@ El aviso «No salió la comanda de: …» dice qué no salió. Ese aviso no canc
 - *Cuentas* pide el permiso de ver pedidos: sin él, que reimprima la comanda alguien que lo tenga.
 - Desde la 2.25.68, *Reimprimir comanda* no sale en *Cuentas* si el negocio no tiene cocina (ninguna estación que mande comanda ni impresora de cocina en esta caja): ahí sólo sale *Imprimir ticket*. Si el dueño acaba de agregar su primera cocina en el panel, el botón aparece después de la siguiente venta con productos o al volver a abrir la app.
 - Si aparece «Esa estación no tiene impresora: revisa la configuración de impresoras.», no sale *Volver a imprimir*: esa estación necesita una impresora.
-- Con una estación que sólo tiene pantalla de cocina, desde la 2.25.55 ya no sale «Esa estación no tiene impresora…» al mandar una ronda ni al liberar un tiempo si hay internet: la cocina lo ve en su pantalla. Si la caja no tiene internet y la pantalla de cocina tampoco le contesta por el WiFi del local, sí sale: en la cuenta como «No salió la comanda de: …» (se queda cerca de un minuto) y al liberar, en *Servicio y entregas*, a los pocos segundos. Avisa a cocina; al volver la red se manda una sola vez.
+- Con una estación que sólo tiene pantalla de cocina, desde la 2.25.55 ya no sale «Esa estación no tiene impresora…» al mandar una ronda ni al liberar un tiempo si hay internet: la cocina lo ve en su pantalla. Si la caja no tiene internet y la pantalla de cocina tampoco le contesta por el WiFi del local, sí sale: en la cuenta como «No salió la comanda de: …» (se queda cerca de un minuto) y al liberar, en *Servicio y entregas*, a los pocos segundos. Desde la 2.25.85, en lugar de eso dice «Su pantalla no contesta. En cuanto la prendan, la comanda le llega sola.»: abre esa pantalla y la caja se la manda por el WiFi, también sin internet. Mientras tanto, avisa a cocina; al volver la red se manda una sola vez.
 - Desde la 2.25.81, si fallan varias, el aviso que estás leyendo no cambia solo: dice «Hay otra comanda sin salir.» y la siguiente sale al resolver ésa. Si aparece «Ya no está pendiente la comanda de: …» (en el plano o en *Cobrar*), esa ya salió o pasó de 8 horas: no la cantes sin preguntar en cocina. Toca *Ver la que falta* para ver la siguiente.
 - Si el aviso dice «Falta también lo de: …», esa estación no tiene impresora y sus productos no vienen en la lista: abre la cuenta, mira cuáles son y avísale a esa estación.
 - Tocar fuera del aviso sólo lo esconde: no la da por resuelta.
+- Después de *Ya la canté* esa comanda ya no se imprime, pero si su estación tiene pantalla de cocina ahí sí sale (desde la 2.25.85, también al abrirla tarde y sin internet). Si ya la hicieron, que toquen *Terminar comanda* o *Listo*.
 - Si el aviso trae *Volver a imprimir*, esa comanda se vuelve a intentar sola y sale en cuanto la impresora responde. Desde la 2.25.81 no se pierde aunque cierren la app, apaguen el aparato o cambien la impresora: al volver sale una vez, con «ATRASADA · se pidió a las …» y la hora en que se pidió. Si la cocina ya tiene todo, toca *Ya la canté* para que no salga. Se guardan todas, de la más vieja a la más nueva, durante 8 horas; después, reimprímela desde *Cuentas* o desde la mesa.
 - Desde la 2.25.81, si cancelaron un producto o toda la cuenta antes de que saliera la comanda, la hoja atrasada sale sin lo cancelado, o no sale si se canceló todo. El aviso en la pantalla puede seguir enlistándolo: si vas a cantarla, no menciones lo que ya cancelaron. Sin internet sale completa, y también puede salir algo que cancelaron en el primer minuto: avísale a la cocina.
 - En una versión anterior a la 2.25.81, si cierran la app mientras insiste, la comanda puede no salir: reimprímela desde *Cuentas* o desde la mesa.

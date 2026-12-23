@@ -1848,7 +1848,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt:817",
       "quienLaVe": "Todos con la mesa abierta, en el menú de tres puntos, salvo «solo lectura» (TableOrderScreen.kt:453-482); con productos ya enviados (TableOrderScreen.kt:476)",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": []
+      "paginas": ["tpv/mesas/separar-cuenta"]
     },
     {
       "id": "nav:Tables",

@@ -1428,3 +1428,165 @@ describe('🔴 D4 (hz:518a5782) — el ámbito de un % dirigido se congela por r
     expect(mismoReparto(leerReparto(con), leerReparto(base))).toBe(false)
   })
 })
+
+// Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+describe('🔴 T-S Task 2 — reduccionPorRenglon: los centavos de IVA que cada producto ya restó', () => {
+  const dirigido = (renglones: Record<string, number>, extra: Record<string, unknown> = {}) => ({
+    v: 1,
+    alcance: 'DIRIGIDO',
+    conPromociones: null,
+    espejo: false,
+    renglones,
+    guardaLoQueCabe: true,
+    ...extra,
+  })
+  const sale = (id: string) => ({ id, appliedDiscountId: null, isCortesia: false, discountAmount: 0 })
+
+  it('leerReparto conserva reduccionPorRenglon y mismoReparto lo compara', () => {
+    const con = dirigido({ a: 500, b: 500 }, { reduccionPorRenglon: { a: 97, b: 96 } })
+    expect(leerReparto(con)).toEqual(con)
+    expect(leerReparto(con)?.reduccionPorRenglon).toEqual({ a: 97, b: 96 })
+    // Mismo contenido en otro orden de llaves: igual; otro centavo: distinto; con y sin mapa: distinto; mapa vacío ≠ sin mapa.
+    expect(mismoReparto(leerReparto(con), leerReparto(dirigido({ b: 500, a: 500 }, { reduccionPorRenglon: { b: 96, a: 97 } })))).toBe(true)
+    expect(mismoReparto(leerReparto(con), leerReparto(dirigido({ a: 500, b: 500 }, { reduccionPorRenglon: { a: 96, b: 97 } })))).toBe(false)
+    expect(mismoReparto(leerReparto(con), leerReparto(dirigido({ a: 500, b: 500 })))).toBe(false)
+    expect(mismoReparto(leerReparto(dirigido({ a: 500 })), leerReparto(dirigido({ a: 500 }, { reduccionPorRenglon: {} })))).toBe(false)
+    expect(mismoReparto(leerReparto(con), leerReparto(con))).toBe(true)
+  })
+
+  it('leerReparto sólo toma enteros ≥ 0 de renglones del propio reparto; lo demás se ignora sin invalidar el reparto', () => {
+    const lee = (mapa: unknown) => leerReparto(dirigido({ a: 500, b: 500 }, { reduccionPorRenglon: mapa }))
+    expect(lee({ a: 97, fuera: 5 })?.reduccionPorRenglon).toEqual({ a: 97 }) // «fuera» no es renglón del reparto
+    expect(lee({ a: 97, b: -1 })?.reduccionPorRenglon).toEqual({ a: 97 })
+    expect(lee({ a: 97, b: 0.5 })?.reduccionPorRenglon).toEqual({ a: 97 })
+    expect(lee({ a: 97, b: '96' })?.reduccionPorRenglon).toEqual({ a: 97 })
+    expect(lee({ constructor: 1, a: 3 })?.reduccionPorRenglon).toEqual({ a: 3 }) // ni los nombres del prototipo cuentan como renglón
+    expect(lee({ a: 0 })?.reduccionPorRenglon).toEqual({ a: 0 })
+    for (const basura of [null, 'x', 5, ['a'], undefined]) {
+      expect(lee(basura)).toEqual(dirigido({ a: 500, b: 500 })) // sin mapa, y el reparto sigue valiendo
+      expect(lee(basura)).not.toHaveProperty('reduccionPorRenglon')
+    }
+  })
+
+  it('el recorte quita los renglones que se van: la fila que queda conserva sólo los centavos de IVA de los que siguen', () => {
+    const f = fila('cta', 10, dirigido({ a: 500, b: 500 }, { reduccionPorRenglon: { a: 97, b: 96 } }))
+    expect(recorteDeFila(f, [sale('a')])).toEqual({
+      accion: 'RECORTAR',
+      quitaCents: 500,
+      amountCents: 500,
+      appliedToItemIds: [],
+      reparto: dirigido({ b: 500 }, { reduccionPorRenglon: { b: 96 } }),
+    })
+    // Sin mapa, el recorte no lo inventa.
+    const sinMapa = recorteDeFila(fila('cta', 10, dirigido({ a: 500, b: 500 })), [sale('a')])
+    expect(sinMapa).toMatchObject({ accion: 'RECORTAR' })
+    expect((sinMapa as { reparto: object }).reparto).not.toHaveProperty('reduccionPorRenglon')
+    // Si salen todos los destinos, la fila se retira entera como siempre.
+    expect(recorteDeFila(f, [sale('a'), sale('b')])).toEqual({ accion: 'RETIRAR', quitaCents: 1000 })
+  })
+
+  it('el reparto canónico de la orden no pierde el mapa de una fila dirigida', () => {
+    const f = fila('cta', 10, dirigido({ a: 500, b: 500 }, { reduccionPorRenglon: { a: 97, b: 96 } }))
+    const finales = repartosDeLaOrden([r('a', 10), r('b', 10)], [f])
+    expect(finales.get('cta')?.reduccionPorRenglon).toEqual({ a: 97, b: 96 })
+    expect(mismoReparto(leerReparto(f.reparto), finales.get('cta') ?? null)).toBe(true)
+  })
+})
+
+// hz:a9657299:D2 (founder, 22-dic: «A»): el tope de cada extra. En centavos: `costo` lo cobrado, `parte` lo que la fila le rebaja.
+describe('una fila a extras', () => {
+  const extrasDe = (costos: Record<string, Record<string, number>>) =>
+    Object.fromEntries(
+      Object.entries(costos).map(([id, suyos]) => [id, Object.fromEntries(Object.entries(suyos).map(([m, costo]) => [m, { costo }]))]),
+    )
+  /** La fila como nace en el motor: sin partes. */
+  const enExtras = (id: string, amount: number, costos: Record<string, Record<string, number>>, mas: Record<string, unknown> = {}) =>
+    fila(
+      id,
+      amount,
+      nuevoRepartoDirigido(amount, Object.fromEntries(Object.keys(costos).map(k => [k, 1])), {
+        espejo: false,
+        guardaLoQueCabe: true,
+        extras: extrasDe(costos),
+      }),
+      mas,
+    )
+  const FIJO = { type: 'FIXED_AMOUNT' }
+  const MITAD = { type: 'PERCENTAGE', value: 50 }
+  /** `renglón|extra` → lo que rebaja. */
+  const partes = (reparto: unknown) =>
+    Object.fromEntries(
+      Object.entries(leerReparto(reparto)!.extras!).flatMap(([id, suyos]) =>
+        Object.entries(suyos).map(([m, x]) => [`${id}|${m}`, x.parte] as const),
+      ),
+    )
+
+  it('un % no llena a otro extra con lo que a uno no le cabe; un fijo sí', () => {
+    const cuenta = [r('a', 60), r('b', 60)]
+    const costos = { a: { avena: 3000 }, b: { avena: 3000 } }
+    const alCafe = fila('0', 50, nuevoRepartoDirigido(50, { a: 50 }, { espejo: false }), FIJO)
+    const mitad = repartosDeLaOrden(cuenta, [alCafe, enExtras('1', 30, costos, MITAD)]).get('1')
+    expect(partes(mitad)).toEqual({ 'a|avena': 1000, 'b|avena': 1500 })
+    const fijo = repartosDeLaOrden(cuenta, [alCafe, enExtras('1', 35, costos, FIJO)]).get('1')
+    expect(partes(fijo)).toEqual({ 'a|avena': 1000, 'b|avena': 2500 })
+  })
+
+  it('dos filas al mismo extra nunca pasan de lo que costó; otro extra del mismo renglón sigue con lo suyo', () => {
+    const cuenta = [r('a', 60)]
+    const primera = enExtras('1', 25, { a: { avena: 3000 } }, FIJO)
+    const segunda = enExtras('2', 40, { a: { avena: 3000, coco: 1000 } }, FIJO)
+    const finales = repartosDeLaOrden(cuenta, [primera, segunda])
+    expect(partes(finales.get('1'))).toEqual({ 'a|avena': 2500 })
+    expect(partes(finales.get('2'))).toEqual({ 'a|avena': 500, 'a|coco': 1000 })
+    expect(finales.get('2')!.renglones).toEqual({ a: 1500 })
+  })
+
+  it('ya nacida, cada extra conserva su parte o baja: ni sube al haber lugar ni la recibe otro', () => {
+    const costos = { a: { avena: 3000 }, b: { avena: 3000 } }
+    const nacida = repartosDeLaOrden([r('a', 60), r('b', 60)], [enExtras('1', 30, costos, MITAD)]).get('1')!
+    expect(partes(nacida)).toEqual({ 'a|avena': 1500, 'b|avena': 1500 })
+    const guardada = { ...enExtras('1', 30, costos, MITAD), reparto: nacida }
+    const alCafe = fila('0', 55, nuevoRepartoDirigido(55, { a: 55 }, { espejo: false }), FIJO)
+    const { montosRederivados } = importesDeLasFilas([r('a', 60), r('b', 60)], [alCafe, guardada])
+    expect(montosRederivados.get('1')).toBe(20)
+    const bajada = repartosDeLaOrden([r('a', 60), r('b', 60)], [alCafe, { ...guardada, amount: 20 }]).get('1')!
+    expect(partes(bajada)).toEqual({ 'a|avena': 500, 'b|avena': 1500 })
+    // Se quita el otro descuento: hay lugar otra vez, y no crece.
+    const sola = [{ ...guardada, amount: 20, reparto: bajada }]
+    expect(mismoReparto(repartosDeLaOrden([r('a', 60), r('b', 60)], sola).get('1')!, bajada)).toBe(true)
+  })
+
+  it('un renglón que sale se lleva sus extras', () => {
+    const costos = { a: { avena: 3000 }, b: { avena: 3000 } }
+    const f = enExtras('1', 30, costos, MITAD)
+    const reparto = repartosDeLaOrden([r('a', 60), r('b', 60)], [f]).get('1')!
+    const recorte = recorteDeFila({ ...f, reparto }, [{ id: 'a', discountAmount: 0 }])
+    expect(recorte).toMatchObject({ accion: 'RECORTAR', amountCents: 1500 })
+    expect((recorte as { reparto: unknown }).reparto).toMatchObject({
+      renglones: { b: 1500 },
+      extras: { b: { avena: { costo: 3000, parte: 1500 } } },
+    })
+    expect(partes((recorte as { reparto: unknown }).reparto)).toEqual({ 'b|avena': 1500 })
+  })
+
+  it.each([
+    ['texto', 'x'],
+    ['lista', []],
+    ['renglón que no es objeto', { a: 1 }],
+    ['sin costo', { a: { avena: { parte: 1 } } }],
+    ['con fracción de centavo', { a: { avena: { costo: 1.5 } } }],
+    ['parte negativa', { a: { avena: { costo: 10, parte: -1 } } }],
+  ])('un mapa de extras mal formado (%s) se ignora: la cuenta se lee y la fila sigue topada a su producto', (_caso, extras) => {
+    const base = nuevoRepartoDirigido(5, { a: 5 }, { espejo: false, guardaLoQueCabe: true })
+    expect(leerReparto({ ...base, extras })).toEqual(base)
+    expect(repartosDeLaOrden([r('a', 60)], [fila('1', 5, { ...base, extras }, FIJO)]).get('1')).toEqual(base)
+  })
+
+  it('mismoReparto compara los extras, sin importar el orden de sus llaves', () => {
+    const con = (extras: unknown) => leerReparto({ ...nuevoRepartoDirigido(5, { a: 5 }, { espejo: false }), extras })
+    const uno = { a: { avena: { costo: 3000, parte: 500 }, coco: { costo: 1000, parte: 0 } } }
+    expect(mismoReparto(con(uno), con({ a: { coco: { parte: 0, costo: 1000 }, avena: { parte: 500, costo: 3000 } } }))).toBe(true)
+    expect(mismoReparto(con(uno), con({ a: { ...uno.a, coco: { costo: 1000, parte: 1 } } }))).toBe(false)
+    expect(mismoReparto(con(uno), con(undefined))).toBe(false)
+  })
+})
