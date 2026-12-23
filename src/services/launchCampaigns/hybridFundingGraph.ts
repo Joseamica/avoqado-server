@@ -4,6 +4,8 @@ import prisma from '@/utils/prismaClient'
 import { ConflictError } from '@/errors/AppError'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO as options } from '@/services/stripe.service'
 import { fromStripeAmount } from '@/services/payments/providers/money'
+import { abrirCasos } from '@/services/moneyCases/abrirCasos'
+import { casoDeSaldoSinRespaldo } from '@/services/moneyCases/facturaPagadaSinEntregar'
 import { invoiceFunding, resolveHybridPaymentDisputes } from './hybridInvoiceFunding'
 import { unusedPaidCredit } from './hybridQuote'
 import type { HybridQuoteSnapshot } from './hybridPurchase.service'
@@ -84,6 +86,9 @@ export function hybridFundingReader(venueId: string) {
     withinBudget()
     // ponytail: last 100 movements; persist funded balance lots if long-lived credit cycles exceed this ceiling.
     const response = await stripe.customers.listBalanceTransactions(customerId, { limit: 100 }, options)
+    const ultimo = response.data[0]
+    // Su saldo entero: si nunca tuvo o ya se gastó, no hay de dónde buscar.
+    if (!invoiceId && (!ultimo || ultimo.ending_balance >= 0)) return { nominal: new Decimal(0), valid: new Decimal(0), ultimo: ultimo?.id }
     const chronological = [...response.data].reverse()
     // El uso que una factura hizo del saldo es su `applied_to_invoice`. Lo que falta por menos de $10 Stripe no lo cobra: lo pasa al siguiente
     // cobro con un `invoice_too_small` positivo. En una renovación va aparte y no gasta el saldo; en la primera factura de una compra es su
@@ -116,7 +121,12 @@ export function hybridFundingReader(venueId: string) {
         const nominal = fromStripeAmount(Math.min(-row.amount, Math.max(0, -row.ending_balance)))
         let loss = new Decimal(0)
         const originId = idOf(row.invoice)
-        if (originId && ['invoice_too_small', 'invoice_overpaid', 'unapplied_from_invoice'].includes(row.type)) {
+        // El sobrante de un cambio de plan es un `applied_to_invoice` negativo (medido en Stripe). El que paga una deuda no deja saldo.
+        if (
+          originId &&
+          nominal.gt(0) &&
+          ['applied_to_invoice', 'invoice_too_small', 'invoice_overpaid', 'unapplied_from_invoice'].includes(row.type)
+        ) {
           const origin = await stripe.invoices.retrieve(originId, {}, options)
           if (idOf(origin.customer) !== customerId) throw unverified()
           const source = await readInvoice(origin)
@@ -147,15 +157,26 @@ export function hybridFundingReader(venueId: string) {
       : {
           nominal: lots.reduce((sum, lot) => sum.add(lot.nominal), new Decimal(0)),
           valid: lots.reduce((sum, lot) => sum.add(lot.valid), new Decimal(0)),
+          ultimo: ultimo.id,
         }
   }
   return { invoice: readInvoice, balance: readBalance }
 }
 
+/**
+ * El saldo a favor de un cliente y cuánto sigue respaldado. Si el pago de donde salió se devolvió o está en disputa, deja su caso: lo quita
+ * una persona, en Stripe. Con `prisma`, no con la transacción de quien pregunta: al negarle la compra, ésa se revierte.
+ */
+export async function revisarSaldoAFavor(venueId: string, customerId: string) {
+  const saldo = await hybridFundingReader(venueId).balance(customerId)
+  if (saldo.valid.lt(saldo.nominal)) await abrirCasos(prisma, [casoDeSaldoSinRespaldo(venueId, customerId, saldo)])
+  return saldo
+}
+
 /** A reversed transfer is not a usable discount for another subscription. No automatic debt or new charge is created. */
 export async function assertHybridBalanceUsable(venueId: string, customerId: string, balance: number) {
   if (balance >= 0) return
-  const observed = await hybridFundingReader(venueId).balance(customerId)
+  const observed = await revisarSaldoAFavor(venueId, customerId)
   if (!observed.nominal.eq(fromStripeAmount(-balance))) throw unverified()
   if (!observed.valid.eq(observed.nominal))
     throw new ConflictError(

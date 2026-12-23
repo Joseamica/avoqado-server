@@ -3,7 +3,12 @@
  * periodo decía antes con lo que acaba de escribir la entrega: cada evidencia es su propio caso, y lo que no trae dinero nuevo no abre nada.
  */
 import { Prisma } from '@prisma/client'
-import { casoDeDisputaGanada, casoDeFacturaSinEntregar, llaveDelCaso } from '@/services/moneyCases/facturaPagadaSinEntregar'
+import {
+  casoDeDisputaGanada,
+  casoDeFacturaSinEntregar,
+  casoDeSaldoSinRespaldo,
+  llaveDelCaso,
+} from '@/services/moneyCases/facturaPagadaSinEntregar'
 
 const SELLO = new Date('2026-12-01T10:00:00.000Z')
 const AHORA = new Date('2026-12-05T12:00:00.123Z')
@@ -104,6 +109,28 @@ describe('casoDeFacturaSinEntregar: el mismo caso lo abra quien lo abra', () => 
           'Avoqado ganó la disputa y ese dinero volvió, pero su compra ya había terminado: hoy no respalda un plan. Revisa en Stripe cuánto sigue con Avoqado: devuélvelo o dale una cortesía.',
         factura: 'in_1',
         disputa: 'dp_1',
+      },
+    })
+  })
+
+  it('el del saldo a favor cuyo pago ya no tiene Avoqado: la llave de ese estado del saldo, lo que perdió y todo lo que hay que quitar', () => {
+    expect(
+      casoDeSaldoSinRespaldo('venue', 'cus_1', {
+        nominal: new Prisma.Decimal('4766.4'),
+        valid: new Prisma.Decimal('1815.72'),
+        ultimo: 'cbtxn_1',
+      }),
+    ).toEqual({
+      category: 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR',
+      key: 'saldo-sin-respaldo:cbtxn_1',
+      venueId: 'venue',
+      amount: '2950.68',
+      expectedState: { texto: 'Su saldo a favor en Stripe viene de un pago que sigue con Avoqado' },
+      observedState: {
+        texto:
+          'Le sobró saldo a favor al cambiar de plan, y el pago de donde salió ya se devolvió o está en disputa. Quítale ese saldo en Stripe, en la página de su cliente, antes de su siguiente cobro: si se queda, ese cobro no le da su plan y no puede contratar otro. Si una parte sí es suya, quítalo todo y vuelve a agregarle esa parte. Si era una disputa y Avoqado la gana, regrésaselo.',
+        cliente: 'cus_1',
+        saldoAFavor: '4766.40',
       },
     })
   })
