@@ -2157,6 +2157,42 @@ describe('Reservation Dashboard Service', () => {
         )
       })
 
+      // hz:97e5caff:D1: los casos con dinero de verdad van en tests/integration/reservations/completar-cuenta-sin-cobrar.
+      it('🔴 dice la cuenta que sigue sin cobrar; si no se pudo leer, no inventa que no debe nada', async () => {
+        prismaMock.reservation.findFirst.mockResolvedValue(createMockReservation({ status: 'CHECKED_IN' }))
+        prismaMock.reservation.update.mockResolvedValue(createMockReservation({ status: 'COMPLETED' }))
+        prismaMock.reservation.findUniqueOrThrow.mockResolvedValue(createMockReservation({ status: 'COMPLETED' }))
+        const cuenta = {
+          id: 'o-1',
+          orderNumber: 'RES-1',
+          status: 'PENDING',
+          paymentStatus: 'PENDING',
+          subtotal: 200,
+          discountAmount: 0,
+          serviceChargeAmount: 0,
+          taxAmount: 0,
+          contratoDePrecio: null,
+          thirdPartyCashDue: null,
+          cashTipDue: null,
+          tableId: null,
+          payments: [],
+        }
+        prismaMock.order.findFirst
+          .mockResolvedValueOnce(null) // no se juntó con otra
+          .mockResolvedValueOnce({ id: 'o-1' })
+          .mockResolvedValueOnce(cuenta)
+        expect(await completeReservation(VENUE_ID, 'res-1')).toMatchObject({
+          status: 'COMPLETED',
+          unpaidOrder: { id: 'o-1', orderNumber: 'RES-1', amountDueCents: 20000, isTableOrder: false },
+        })
+
+        prismaMock.order.findFirst.mockReset()
+        prismaMock.order.findFirst.mockRejectedValueOnce(new Error('sin base'))
+        const res = await completeReservation(VENUE_ID, 'res-1')
+        expect(res.status).toBe('COMPLETED')
+        expect(res).not.toHaveProperty('unpaidOrder')
+      })
+
       it('should reject CONFIRMED -> COMPLETED (must check in first)', async () => {
         prismaMock.reservation.findFirst.mockResolvedValue(createMockReservation({ status: 'CONFIRMED' }))
 

@@ -26,16 +26,16 @@ import { Prisma } from '@prisma/client'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { descuentoSinUsos } from './discount.service'
-
-/** Lo que un cupón ya apartó del mismo descuento: una venta con cupón sin pagar (el canje sube el contador al cobrar). */
-const APARTADO_DEL_CUPON = { status: { notIn: ['CANCELLED', 'DELETED'] }, couponRedemption: { is: null } } satisfies Prisma.OrderWhereInput
+import { apartadosDeCupones, PARTE_QUE_CUENTA, SIN_CANJE_DE_LA_APLICACION } from './aplicacionDelDescuento'
 
 /**
  * Los usos del tope del catálogo que los cupones de ESE descuento ya apartaron en ventas vivas sin canje. Lo suman a `currentUses` el
  * cupón (`apartarCupon`) y Mesas (abajo); el motor de automáticos usa `usosOcupadosDelTope`, que lee varios a la vez.
  */
-export function usosApartadosPorCupones(db: Pick<Prisma.TransactionClient, 'orderDiscount'>, venueId: string, discountId: string) {
-  return db.orderDiscount.count({ where: { couponCode: { discountId }, order: { venueId, ...APARTADO_DEL_CUPON } } })
+export function usosApartadosPorCupones(db: Pick<Prisma.TransactionClient, '$queryRaw'>, venueId: string, discountId: string) {
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Una aplicación separada en dos cuentas aparta UNO (sus partes que cuentan, sin canje de la aplicación).
+  return apartadosDeCupones(db, venueId, { discountId })
 }
 
 /**
@@ -56,12 +56,13 @@ export async function usosOcupadosDelTope(
     SELECT d.id, (d."currentUses" + a.n)::int AS ocupados, d."maxTotalUses" AS tope
     FROM "Discount" d
     CROSS JOIN LATERAL (
-      SELECT count(*)::int AS n
+      -- Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+      -- Una vez por aplicación: separar la cuenta no ocupa otro lugar del tope.
+      SELECT count(DISTINCT COALESCE(od."aplicacionId", od.id))::int AS n
       FROM "CouponCode" cc
       JOIN "OrderDiscount" od ON od."couponCodeId" = cc.id
       JOIN "Order" o ON o.id = od."orderId"
-      WHERE cc."discountId" = d.id AND o."venueId" = ${venueId} AND o.status::text NOT IN ('CANCELLED', 'DELETED')
-        AND NOT EXISTS (SELECT 1 FROM "CouponRedemption" cr WHERE cr."orderId" = o.id)
+      WHERE cc."discountId" = d.id AND o."venueId" = ${venueId} AND ${PARTE_QUE_CUENTA} AND ${SIN_CANJE_DE_LA_APLICACION}
     ) a
     WHERE d."venueId" = ${venueId} AND d.id = ANY(${ids}::text[])`
   return new Map((filas ?? []).map(f => [f.id, { ocupados: f.ocupados, tope: f.tope }]))
@@ -71,7 +72,7 @@ type FilaDelContador = { id: string; name: string; currentUses: number; maxTotal
 type Camino = 'mesa' | 'mostrador'
 
 /** Las filas `Discount`, tomadas en UNA pasada por id ascendente (`FOR NO KEY UPDATE`, el modo del UPDATE del contador). */
-async function tomarFilas(tx: TxConReintento, venueId: string, ids: string[]): Promise<FilaDelContador[]> {
+export async function tomarFilas(tx: TxConReintento, venueId: string, ids: string[]): Promise<FilaDelContador[]> {
   if (ids.length === 0) return []
   const filas = await tx.$queryRaw<FilaDelContador[]>`
     SELECT id, name, "currentUses", "maxTotalUses" FROM "Discount"
@@ -234,6 +235,94 @@ export async function devolverUsoDelDescuentoEnTx(tx: TxConReintento, venueId: s
 
 const PAGINA = 200
 
+type ParteQueSale = { id: string; orderId: string; discountId: string | null; aplicacionId: string | null; usoContado: boolean }
+
+/**
+ * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+ *
+ * Una parte de una aplicación separada sale (se anula o se borra su cuenta, o se quita la fila). La aplicación sostiene UN uso mientras
+ * alguna parte en OTRA cuenta viva todavía descuenta algo (`PARTE_QUE_CUENTA`):
+ * - con una hermana que cuenta: la marca de la que sale pasa a ella (sólo se escribe `usoContado`, sin tocar llaves foráneas) y no se
+ *   devuelve nada;
+ * - sin ninguna: se devuelve el uso de la que sale (si lo sostenía) y el de una hermana que se quedó con la marca y ya no cuenta (bajó a
+ *   $0): ésa pierde la marca aquí y queda con `usoDevueltoAlAnular`.
+ *
+ * 🔴 Quien llama YA tomó la fila `Discount` (`tomarFilas`): aquí se relee la marca y las hermanas DESPUÉS del candado, así que dos cuentas
+ * de la misma aplicación que se anulan a la vez se forman una detrás de otra y la segunda ve lo que dejó la primera (R6-2).
+ * `sostiene`: `marca` = el uso lo sostiene `usoContado` (Mesas); `siempre` = la fila lo sostiene por su camino (el motor de la TPV);
+ * `soloPasar` = la fila se retira sin devolver nada (RETIRAR, como hoy): sólo pasa su marca. Devuelve cuántos usos bajar y si la fila
+ * que sale devolvió el suyo.
+ */
+async function salidaDeLaParteEnTx(
+  tx: TxConReintento,
+  venueId: string,
+  fila: ParteQueSale,
+  sostiene: 'marca' | 'siempre' | 'soloPasar',
+): Promise<{ usos: number; propia: boolean }> {
+  const ninguno = { usos: 0, propia: false }
+  if (!fila.discountId || !fila.aplicacionId) return ninguno
+  // La fila puede ya no existir (el motor la borra antes): entonces vale lo que se leyó.
+  const actual = await tx.orderDiscount.findFirst({ where: { id: fila.id }, select: { usoContado: true } })
+  const marcada = actual ? actual.usoContado : fila.usoContado
+  const hermanas = await tx.orderDiscount.findMany({
+    where: { aplicacionId: fila.aplicacionId, orderId: { not: fila.orderId }, order: { venueId } },
+    select: { id: true, usoContado: true, amount: true, order: { select: { status: true } } },
+    orderBy: { id: 'asc' },
+    take: PAGINA,
+  })
+  const cuentan = hermanas.filter(h => Number(h.amount) > 0 && h.order.status !== 'CANCELLED' && h.order.status !== 'DELETED')
+  if (cuentan.length > 0) {
+    const destino = cuentan.find(h => !h.usoContado)
+    if (marcada && destino) {
+      await tx.orderDiscount.update({ where: { id: destino.id }, data: { usoContado: true } })
+      if (actual) await tx.orderDiscount.update({ where: { id: fila.id }, data: { usoContado: false } })
+      return ninguno
+    }
+    // Todas las que cuentan ya sostienen una marca: la de la que sale sobra y se devuelve.
+    return marcada && sostiene === 'marca' ? { usos: 1, propia: true } : ninguno
+  }
+  if (sostiene === 'soloPasar') return ninguno
+  // Nadie más descuenta: la aplicación ya no sostiene nada. Las marcas que quedaron en hermanas que no cuentan regresan también.
+  const huerfanas = hermanas.filter(h => h.usoContado).map(h => h.id)
+  if (huerfanas.length > 0) {
+    await tx.orderDiscount.updateMany({ where: { id: { in: huerfanas } }, data: { usoContado: false, usoDevueltoAlAnular: true } })
+  }
+  // Si una hermana se quedó con la marca, ESA marca era el uso de la aplicación y ya regresa arriba: la que sale por el motor
+  // (`siempre`) no devuelve otro. Sin marcas en ninguna parte, el motor devuelve el suyo, como sin separar (revisión de Task 5).
+  const propia = marcada || (sostiene === 'siempre' && huerfanas.length === 0)
+  return { usos: huerfanas.length + (propia ? 1 : 0), propia }
+}
+
+/**
+ * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+ * Se QUITA una fila de su cuenta (Mesas: `sostiene` = `marca`; el motor de la TPV: `siempre`). Una fila que nunca se separó, como hoy:
+ * devuelve un uso si lo sostenía. Una parte de una aplicación separada toma su `Discount` y decide con `salidaDeLaParteEnTx`.
+ */
+export async function devolverUsoDeLaFilaQueSeQuitaEnTx(
+  tx: TxConReintento,
+  venueId: string,
+  fila: ParteQueSale,
+  sostiene: 'marca' | 'siempre',
+): Promise<void> {
+  if (!fila.discountId) return
+  if (!fila.aplicacionId) {
+    if (sostiene === 'siempre' || fila.usoContado) await devolverUsoDelDescuentoEnTx(tx, venueId, fila.discountId)
+    return
+  }
+  await tomarFilas(tx, venueId, [fila.discountId])
+  const { usos } = await salidaDeLaParteEnTx(tx, venueId, fila, sostiene)
+  for (let i = 0; i < usos; i++) await devolverUsoDelDescuentoEnTx(tx, venueId, fila.discountId)
+}
+
+/**
+ * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+ * RETIRAR (la fila se borra porque todos sus productos salen de la cuenta) no devuelve el uso, como hoy; pero si la fila sostenía la
+ * marca de una aplicación que sigue descontando en otra cuenta, se la pasa. Quien llama ya tomó las filas `Discount`.
+ */
+export async function pasarLaMarcaDeLaParteEnTx(tx: TxConReintento, venueId: string, fila: ParteQueSale): Promise<void> {
+  await salidaDeLaParteEnTx(tx, venueId, fila, 'soloPasar')
+}
+
 /**
  * Todas las filas de la cuenta con `usoContado` devuelven su uso en esta transacción (por páginas, sin tope que deje usos ocupados).
  * Las filas `Discount` se toman en una pasada ascendente y cada una baja lo suyo de una vez, sin bajar de 0. Con `soltarMarca` (la
@@ -242,6 +331,10 @@ const PAGINA = 200
  * dinero tardío) ya no devuelven otra vez. La marca se suelta DESPUÉS de tomar las filas `Discount` (como quitar la fila: Discount
  * antes que escribir cualquier fila de la cuenta, Codex r1 #6 de D19). Devuelve lo que de verdad bajó cada contador (Codex D24 r1 #3:
  * un contador que ya estaba en 0 no «devuelve» nada).
+ *
+ * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+ * También se toman las filas `Discount` de las partes de una aplicación separada SIN marca (otra anulación puede pasarles la suya en este
+ * instante), y cada parte decide después del candado (`salidaDeLaParteEnTx`).
  */
 async function devolverUsosMarcadosEnTx(
   tx: TxConReintento,
@@ -249,29 +342,43 @@ async function devolverUsosMarcadosEnTx(
   orderId: string,
   opciones: { soltarMarca: boolean },
 ): Promise<Map<string, number>> {
-  const marcadas = { orderId, order: { venueId }, usoContado: true, discountId: { not: null } } satisfies Prisma.OrderDiscountWhereInput
-  const usos = new Map<string, number>()
-  for (let despues: string | null = null; ;) {
-    const pagina: Array<{ id: string; discountId: string | null }> = await tx.orderDiscount.findMany({
-      where: { ...marcadas, ...(despues ? { id: { gt: despues } } : {}) },
-      select: { id: true, discountId: true },
+  const candidatas: ParteQueSale[] = []
+  for (let despues: string | null = null; ; ) {
+    const pagina: ParteQueSale[] = await tx.orderDiscount.findMany({
+      where: {
+        orderId,
+        order: { venueId },
+        discountId: { not: null },
+        OR: [{ usoContado: true }, { aplicacionId: { not: null } }],
+        ...(despues ? { id: { gt: despues } } : {}),
+      },
+      select: { id: true, orderId: true, discountId: true, aplicacionId: true, usoContado: true },
       orderBy: { id: 'asc' },
       take: PAGINA,
     })
-    for (const f of pagina) usos.set(f.discountId!, (usos.get(f.discountId!) ?? 0) + 1)
+    candidatas.push(...pagina)
     if (pagina.length < PAGINA) break
     despues = pagina[pagina.length - 1].id
   }
+  // Un descuento que ya no está en el catálogo (o es de otro negocio) no tiene contador que bajar.
+  const tomadas = await tomarFilas(tx, venueId, [...new Set(candidatas.map(f => f.discountId!))].sort())
+  const usos = new Map<string, number>()
+  const devueltas: string[] = []
+  for (const f of candidatas) {
+    const r = f.aplicacionId ? await salidaDeLaParteEnTx(tx, venueId, f, 'marca') : { usos: f.usoContado ? 1 : 0, propia: f.usoContado }
+    if (r.usos > 0) usos.set(f.discountId!, (usos.get(f.discountId!) ?? 0) + r.usos)
+    if (r.propia) devueltas.push(f.id)
+  }
   const devueltos = new Map<string, number>()
-  // Un descuento que ya no está en el catálogo (o es de otro negocio) no tiene contador que bajar. El piso es 0, como siempre: un
-  // contador que otro camino dejó abajo de 0 queda en 0 (Codex D24 r2 #4), y lo devuelto es sólo lo que de verdad bajó (r1 #3).
-  for (const d of await tomarFilas(tx, venueId, [...usos.keys()].sort())) {
+  // El piso es 0, como siempre: un contador que otro camino dejó abajo de 0 queda en 0 (Codex D24 r2 #4), y lo devuelto es sólo lo que
+  // de verdad bajó (r1 #3).
+  for (const d of tomadas) {
     const nuevo = Math.max(0, d.currentUses - (usos.get(d.id) ?? 0))
     if (nuevo !== d.currentUses) await tx.discount.update({ where: { id: d.id }, data: { currentUses: nuevo } })
     if (d.currentUses > nuevo) devueltos.set(d.id, d.currentUses - nuevo)
   }
-  if (opciones.soltarMarca && usos.size > 0) {
-    await tx.orderDiscount.updateMany({ where: marcadas, data: { usoContado: false, usoDevueltoAlAnular: true } })
+  if (opciones.soltarMarca && devueltas.length > 0) {
+    await tx.orderDiscount.updateMany({ where: { id: { in: devueltas }, orderId }, data: { usoContado: false, usoDevueltoAlAnular: true } })
   }
   return devueltos
 }

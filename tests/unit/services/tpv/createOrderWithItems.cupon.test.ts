@@ -81,11 +81,14 @@ beforeEach(() => {
     },
   }
   prismaMock.$transaction.mockImplementation(async (cb: any) => cb(tx))
+  prismaMock.$queryRaw.mockResolvedValue([])
   prismaMock.order.findUnique.mockResolvedValue(null)
   prismaMock.order.create.mockResolvedValue({ id: 'order-1', orderNumber: 'ORD-1', table: null, items: [], payments: [] } as any)
   prismaMock.order.findUniqueOrThrow.mockResolvedValue({ id: 'order-1', orderNumber: 'ORD-1', table: null, items: [], payments: [] } as any)
   prismaMock.staffVenue.findUnique.mockResolvedValue({ id: 'sv-1', active: true, staff: { id: 'staff-1', active: true } } as any)
-  prismaMock.product.findMany.mockResolvedValue([{ id: 'cafe', name: 'Café', price: 100, categoryId: 'c1', category: { name: 'B' } }] as any)
+  prismaMock.product.findMany.mockResolvedValue([
+    { id: 'cafe', name: 'Café', price: 100, categoryId: 'c1', category: { name: 'B' } },
+  ] as any)
   prismaMock.modifier.findMany.mockResolvedValue([])
   prismaMock.discount.findMany.mockResolvedValue([])
   prismaMock.shift.findFirst.mockResolvedValue(null)
@@ -107,7 +110,9 @@ it('liga la fila al cupón con el nombre del ticket, y no cuenta el uso al crear
 })
 
 it('al centavo: 10 % de $21.35 son $2.14, lo mismo que calculó la caja', async () => {
-  prismaMock.product.findMany.mockResolvedValue([{ id: 'cafe', name: 'Café', price: 21.35, categoryId: 'c1', category: { name: 'B' } }] as any)
+  prismaMock.product.findMany.mockResolvedValue([
+    { id: 'cafe', name: 'Café', price: 21.35, categoryId: 'c1', category: { name: 'B' } },
+  ] as any)
   await venta({ subtotal: 21.35, discount: 2.14, total: 19.21 })
   expect(Number(creadas[0].amount)).toBe(2.14)
 })
@@ -123,9 +128,17 @@ it('carrito gratis: nace pagado y su canje va en la MISMA transacción (Codex r2
   conDescuento(descuento({ value: new Prisma.Decimal(100) }))
   prismaMock.payment.create.mockResolvedValue({ id: 'p-1' } as any)
   ;(prismaMock as any).paymentAllocation.create.mockResolvedValue({ id: 'pa-1' })
+  prismaMock.couponRedemption.create.mockResolvedValue({ id: 'canje-1' } as any)
   await venta({ discount: 100, total: 0 })
   expect(prismaMock.couponRedemption.create).toHaveBeenCalledWith({
-    data: { couponCodeId: 'cup-1', orderId: 'order-1', customerId: null, amountSaved: new Prisma.Decimal(100) },
+    data: {
+      couponCodeId: 'cup-1',
+      orderId: 'order-1',
+      customerId: null,
+      amountSaved: new Prisma.Decimal(100),
+      redeemedAt: expect.any(Date),
+    },
+    select: { id: true },
   })
   expect(prismaMock.couponCode.update).toHaveBeenCalledWith({ where: { id: 'cup-1' }, data: { currentUses: { increment: 1 } } })
   expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
@@ -159,19 +172,25 @@ it('sin cupón no cambia nada: el descuento libre sigue siendo el de hoy', async
 
 it('Codex r1 #1: aparta el cupón dentro de su transacción; sin cupo no crea la venta', async () => {
   prismaMock.couponCode.findFirst.mockResolvedValue({ ...cupon(), maxUses: 1 } as any)
-  prismaMock.orderDiscount.count.mockResolvedValue(1)
+  // Los usos apartados se cuentan por aplicación en la base (`apartadosDeCupones`, hz:cf2c4372:D4).
+  prismaMock.$queryRaw.mockResolvedValue([{ n: 1 }])
   await expect(venta()).rejects.toMatchObject({ statusCode: 400, message: 'Este cupón ya alcanzó su límite de usos.' })
   expect(prismaMock.order.create).not.toHaveBeenCalled()
 })
 
 it('Codex r3 #7: el reintento con la misma llave que choca con el apartado de SU venta recibe esa venta', async () => {
   prismaMock.couponCode.findFirst.mockResolvedValue({ ...cupon(), maxUses: 1 } as any)
-  prismaMock.orderDiscount.count.mockResolvedValue(1)
+  prismaMock.$queryRaw.mockResolvedValue([{ n: 1 }])
   // Primera lectura (antes de crear): todavía no existe; después del rechazo: la ganadora.
   prismaMock.order.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'order-ganadora' } as any)
-  prismaMock.order.findUniqueOrThrow.mockResolvedValue({ id: 'order-ganadora', orderNumber: 'ORD-1', table: null, items: [], payments: [] } as any)
+  prismaMock.order.findUniqueOrThrow.mockResolvedValue({
+    id: 'order-ganadora',
+    orderNumber: 'ORD-1',
+    table: null,
+    items: [],
+    payments: [],
+  } as any)
   const r = await venta({ externalId: 'llave-1' })
   expect(r.id).toBe('order-ganadora')
   expect(prismaMock.order.create).not.toHaveBeenCalled()
 })
-

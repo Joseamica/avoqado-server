@@ -50,6 +50,14 @@ jest.mock('@/services/shared/orderCancelGuard', () => ({
   assertNoLiveTerminalCharge: jest.fn(async () => undefined),
 }))
 jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomerPassUpdated: jest.fn() }))
+// T-S (hz:cf2c4372:D4): la invariante, la huella y lo cobrado por renglón se prueban contra la base (separarCuenta.int); aquí sólo
+// importa el orden de los candados y de las escrituras de separar.
+jest.mock('@/services/mobile/separarCuenta/separacionCuadra', () => ({
+  TOPE_DE_FILAS_AL_SEPARAR: 2001,
+  exigirQueLaSeparacionCuadre: jest.fn(async () => undefined),
+}))
+jest.mock('@/services/mobile/separarCuenta/huellaDeLaCuenta', () => ({ huellaDeLaCuentaEnTx: jest.fn(async () => 'huella') }))
+jest.mock('@/services/fiscal/cobradoDeLaOrden', () => ({ leerCobradoDeLaOrden: jest.fn(async () => ({ cobradoCents: new Map() })) }))
 jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 
@@ -155,6 +163,8 @@ const MODELS = [
   'shift',
   // D6 (hz:1d10e3f9:D6): el rastro del descuento de cuenta de la venta nueva va en la transacción de la creación.
   'activityLog',
+  // T-S (hz:cf2c4372:D4): separar deja su desenlace (`SeparacionDeCuenta`) en la misma transacción.
+  'separacionDeCuenta',
 ]
 const WRITES = ['create', 'createMany', 'update', 'updateMany', 'delete', 'deleteMany']
 
@@ -241,6 +251,9 @@ function paidOrder() {
   tx.order.findFirst.mockResolvedValue({ ...ORDER, paymentStatus: 'PAID' })
   tx.orderPromotion.findFirst.mockResolvedValue({ id: 'op', order: { paymentStatus: 'PAID', discountAmount: 20, paidAmount: 150 } })
 }
+// Codex r1 P1: la cabecera genérica del doble ($20 sin ninguna fila) es la de una orden HISTÓRICA y gana antes su fila «Descuento
+// anterior»; separar la rechaza (ver su describe, abajo). Las pruebas que miran la fila del escritor, o que separan, usan una cuenta sana.
+const cuentaSana = () => tx.order.findFirst.mockResolvedValue({ ...ORDER, discountAmount: 0 })
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -321,6 +334,8 @@ beforeEach(() => {
   // D3 (21-oct): devolver un premio canjeado lee su cartilla; llena = el premio vuelve por cobrar (el caso de estas pruebas).
   tx.stampCard.findUnique.mockResolvedValue({ id: 'sc', stampsEarned: 7, stampsRequired: 7 })
   tx.shift.findFirst.mockResolvedValue(null)
+  tx.separacionDeCuenta.findMany.mockResolvedValue([]) // la cuenta nunca se había separado
+  tx.separacionDeCuenta.create.mockResolvedValue({ id: 'sep' })
 
   prismaMock.$transaction.mockImplementation(async (callback: any) => {
     const result = await callback(tx)
@@ -357,6 +372,7 @@ beforeEach(() => {
 
 describe('locked mobile writers', () => {
   it.each(ALL)('%s locks the route venue Order before domain access and recalculates on that tx with locked paidAmount', async name => {
+    if (name === 'split') cuentaSana()
     await writers[name]()
 
     expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
@@ -487,6 +503,7 @@ describe('locked mobile writers', () => {
   })
 
   it.each(AUDITED)('%s propagates a failed total write before commit and never audits it', async name => {
+    if (name === 'split') cuentaSana()
     tx.order.update.mockRejectedValue(new Error('total write failed'))
 
     await expect(writers[name]()).rejects.toThrow('total write failed')
@@ -498,9 +515,6 @@ describe('locked mobile writers', () => {
 })
 
 describe('writer-specific fresh decisions', () => {
-  // Codex r1 P1: la cabecera genérica del doble ($20 sin ninguna fila) es la de una orden HISTÓRICA y gana antes su fila
-  // «Descuento anterior» (ver el describe de abajo). Las pruebas que miran la fila del escritor usan una cuenta sana.
-  const cuentaSana = () => tx.order.findFirst.mockResolvedValue({ ...ORDER, discountAmount: 0 })
   it('applyDiscount caps against the locked subtotal/discount and reads the catalog rule on the tx', async () => {
     tx.order.findFirst.mockResolvedValue({ ...ORDER, subtotal: 150, discountAmount: 145 })
 
@@ -690,7 +704,7 @@ describe('writer-specific fresh decisions', () => {
   })
 
   it('split decides "at least one item stays" from the locked lines', async () => {
-    tx.order.findFirst.mockResolvedValue({ ...ORDER, items: [{ id: 'i1', orderPromotionId: null, seat: 1 }] })
+    tx.order.findFirst.mockResolvedValue({ ...ORDER, discountAmount: 0, items: [{ id: 'i1', orderPromotionId: null, seat: 1 }] })
 
     await expect(splitOrderItems('venue', 'order', ['i1'], 'staff')).rejects.toThrow(
       'Debe quedar al menos un producto en la cuenta original',
@@ -701,6 +715,7 @@ describe('writer-specific fresh decisions', () => {
   it('split moves a complete combo and its instance using the locked lines', async () => {
     tx.order.findFirst.mockResolvedValue({
       ...ORDER,
+      discountAmount: 0,
       items: [
         { id: 'c1', orderPromotionId: 'op1', seat: null },
         { id: 'c2', orderPromotionId: 'op1', seat: null },
@@ -708,7 +723,7 @@ describe('writer-specific fresh decisions', () => {
       ],
     })
 
-    await expect(splitOrderItems('venue', 'order', ['c1'], 'staff')).rejects.toThrow(/completa/)
+    await expect(splitOrderItems('venue', 'order', ['c1'], 'staff')).rejects.toThrow(/promoción se mueve completa/i)
     await splitOrderItems('venue', 'order', ['c1', 'c2'], 'staff')
 
     expect(tx.orderItem.updateMany).toHaveBeenCalledWith({
@@ -722,7 +737,7 @@ describe('writer-specific fresh decisions', () => {
   })
 
   it('🔴 split de un fiado: aparta al cliente ANTES que la mesa y la parte nueva nace con su cliente (D2)', async () => {
-    const FIADO = { ...ORDER, payLater: true, orderCustomers: [{ customerId: 'customer', isPrimary: true }] }
+    const FIADO = { ...ORDER, discountAmount: 0, payLater: true, orderCustomers: [{ customerId: 'customer', isPrimary: true }] }
     tx.order.findFirst.mockResolvedValue(FIADO)
 
     await splitOrderItems('venue', 'order', ['i2'], 'staff')
@@ -754,6 +769,30 @@ describe('writer-specific fresh decisions', () => {
     // La cola sin red lo reintenta (RETRY), no lo manda a cuarentena (Codex, revisión de apps viejas del 27-oct).
     expect(esErrorTransitorio(error)).toBe(true)
     expect(txWrites()).toEqual([])
+  })
+
+  it('🔴 split con un descuento del catálogo lee sus filas DESPUÉS del candado: otra mesa mueve `usoContado` bajo él (hz:cf2c4372:D4)', async () => {
+    tx.stampReward.findFirst.mockResolvedValue(null)
+    // Los $20 de la cabecera completos en su fila, repartidos entre los dos productos: esta cuenta sí se separa.
+    tx.orderDiscount.findMany.mockResolvedValue([
+      {
+        id: 'od',
+        discountId: 'disc',
+        type: 'FIXED_AMOUNT',
+        value: 20,
+        amount: 20,
+        appliedToItemIds: [],
+        reparto: { v: 1, alcance: 'CUENTA', conPromociones: false, espejo: false, renglones: { i1: 1333, i2: 667 } },
+      },
+    ])
+
+    await splitOrderItems('venue', 'order', ['i1'], 'staff')
+
+    const sql = tx.$queryRaw.mock.calls.map(([q]: any[]) => (Array.isArray(q) ? q.join('?') : q.sql))
+    const candado = tx.$queryRaw.mock.invocationCallOrder[sql.findIndex((s: string) => s.includes('FROM "Discount"'))]
+    const filasCompletas = tx.orderDiscount.findMany.mock.calls.findIndex(([args]: any[]) => !args.select)
+    expect(candado).toBeLessThan(tx.orderDiscount.findMany.mock.invocationCallOrder[filasCompletas])
+    expect(candado).toBeLessThan(tx.orderServiceCharge.findMany.mock.invocationCallOrder[0])
   })
 
   it('splitBySeat groups the locked seats', async () => {
@@ -997,6 +1036,15 @@ describe('descuento histórico de cabecera (Codex r1 P1)', () => {
     tx.orderDiscount.findMany.mockResolvedValue([{ id: 'od-20', type: 'FIXED_AMOUNT', value: 20, amount: 20, appliedToItemIds: [] }])
     await writers.applyDiscount()
     expect(tx.orderDiscount.create.mock.calls.map((c: any) => c[0].data.name)).toEqual(['Diez'])
+  })
+  it('🔴 split no lo congela: esos $20 no se pueden partir, así que rechaza sin escribir nada (hz:cf2c4372:D4)', async () => {
+    filasVivas()
+    await expect(writers.split()).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'Quita los descuentos (o la recompensa) antes de separar la cuenta: su monto se calculó sobre la cuenta completa.',
+    })
+    expect(committed).toBe(false)
+    expect(txWrites()).toEqual([])
   })
 })
 

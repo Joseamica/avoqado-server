@@ -523,6 +523,41 @@ const WRITERS: Record<string, Writer> = {
       '🔴 el panel devuelve el abono de $50: la cuenta vuelve a deber $100, guardado y calculado',
     ),
   },
+  // hz:cf2c4372:D4 (Task 4): una parte de un cargo separado cobra la suma de sus renglones vivos; la escriben los dos recalculadores,
+  // con el tx y el candado de quien los llama.
+  'src/services/shared/cargoPorRenglones.ts#guardarCargoPorRenglonesEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: [
+      'src/services/mobile/comp-item.mobile.service.ts#recalculateOrderTotals',
+      'src/services/shared/serviceCharges.ts#recalcularCargosPorServicio',
+    ],
+    proof: proof(
+      'tests/integration/mobile/separarCuentaDespues.int.test.ts',
+      'voidItems',
+      'anular el Pozole en «Mesa 4 - 2» queda $39.60 y su fila de servicio guarda amount 3.60',
+    ),
+  },
+  // hz:cf2c4372:D4 (T-S): el camino de regreso de una cuenta separada; las dos corren dentro de mergeOrders, con las dos cuentas tomadas.
+  'src/services/mobile/separarCuenta/unirPartes.ts#fundirPartesEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: ['src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction'],
+    proof: proof(
+      'tests/integration/mobile/deshacerSeparacion.int.test.ts',
+      'mergeOrders',
+      'juntar con IVA aparte vuelve a 3.85 y 34.65',
+      'juntar conserva el servicio: 10.80 + 11.70 = 22.50 en una fila con 3 renglones',
+    ),
+  },
+  'src/services/mobile/separarCuenta/unirPartes.ts#reponerLoDeAntesEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: ['src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction'],
+    proof: proof(
+      'tests/integration/mobile/deshacerSeparacion.int.test.ts',
+      'mergeOrders',
+      'con IVA aparte vuelve el IVA de antes, sin tocar un centavo',
+      'deshacer tras agregar un producto o borrar el descuento en el catálogo contesta 409 y no borra nada',
+    ),
+  },
   'src/services/shared/serviceCharges.ts#recalcularCargosPorServicio': {
     class: 'CALLER_LOCKED',
     callers: [
@@ -835,6 +870,14 @@ const WRITERS: Record<string, Writer> = {
       'only flips the bookkeeping flag usoContado of the account discount rows (and lowers Discount.currentUses): amount, taxReduction and reparto are untouched, so the documentary capture reads the same totals',
     residual:
       'with soltarMarca runs only inside devolverCanjesDeVentaAnuladaEnTx, under the Order lock of the cancelling writer (orderCancelWriters, PROTEGIDA); without it (the empty-order sweep) it writes no OrderDiscount row',
+  },
+  // hz:cf2c4372:D4 (T-S): la parte de una aplicación separada que sale pasa su marca a la hermana que sigue descontando, o la devuelve.
+  'src/services/shared/usoDelDescuento.ts#salidaDeLaParteEnTx': {
+    class: 'EXCLUDED',
+    reason:
+      'only flips the bookkeeping flags usoContado / usoDevueltoAlAnular of the parts of one split discount application: amount, taxReduction and reparto are untouched, so the documentary capture reads the same totals',
+    residual:
+      'runs with the Discount row already taken (tomarFilas), from the cancel/delete sweep of devolverUsosMarcadosEnTx, from removing one row (mobile and engine) and from RETIRAR, all under the Order lock of their writer',
   },
   // hz:b0c28cec:D17: la fila del importe libre recibe el id de su descuento del catálogo después de contar su uso.
   'src/services/shared/usoDelDescuento.ts#etiquetarFilaDelImporteLibreEnTx': {

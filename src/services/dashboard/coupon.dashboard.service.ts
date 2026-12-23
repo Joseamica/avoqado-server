@@ -17,6 +17,7 @@ import { DiscountType, Prisma } from '@prisma/client'
 import { logAction } from './activity-log.service'
 import { bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
+import { ahorroDeAplicaciones, ahorroDelCanje } from '../shared/aplicacionDelDescuento'
 
 // ==========================================
 // TYPES & INTERFACES
@@ -270,6 +271,13 @@ export async function getCouponCodeById(venueId: string, couponId: string) {
   if (!coupon) {
     throw new NotFoundError('El cupón no existe')
   }
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // El ahorro de un canje de una cuenta separada es la suma de sus partes pagadas.
+  const ahorros = await ahorroDeAplicaciones(
+    prisma,
+    venueId,
+    coupon.redemptions.flatMap(r => (r.aplicacionId ? [r.aplicacionId] : [])),
+  )
 
   return {
     ...coupon,
@@ -281,7 +289,7 @@ export async function getCouponCodeById(venueId: string, couponId: string) {
     minPurchaseAmount: coupon.minPurchaseAmount ? Number(coupon.minPurchaseAmount) : null,
     redemptions: coupon.redemptions.map(r => ({
       ...r,
-      amountSaved: Number(r.amountSaved),
+      amountSaved: ahorroDelCanje(r, ahorros),
       order: r.order
         ? {
             ...r.order,
@@ -856,15 +864,26 @@ export async function recordCouponRedemption(venueId: string, couponId: string, 
         throw new NotFoundError('Cliente no encontrado')
       }
 
-      // Create redemption record
-      const redemption = await tx.couponRedemption.create({
-        data: {
-          couponCodeId: couponId,
-          orderId,
-          customerId,
-          amountSaved,
-          redeemedAt: new Date(),
-        },
+      // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+      // El canje y los dos contadores van por `canjearCuponEnTx`: si la cuenta es una parte de una aplicación que ya tiene canje (la otra
+      // parte ya se cobró), no se crea otro ni se suben los contadores; se devuelve el de la aplicación. El uso es de su beneficiaria, no de
+      // la clienta que mande el panel: `validateCouponCode` cuenta el tope por clienta sobre estos canjes.
+      const { canjearCuponEnTx } = await import('../shared/cuponDeLaVenta') // ciclo: cuponDeLaVenta importa este módulo
+      const parte = await tx.orderDiscount.findFirst({
+        where: { orderId, couponCodeId: couponId },
+        select: { aplicacionId: true, beneficiarioCustomerId: true },
+        orderBy: { id: 'asc' },
+      })
+      const { id } = await canjearCuponEnTx(tx, {
+        couponCodeId: couponId,
+        orderId,
+        discountId: coupon.discountId,
+        customerId: parte?.aplicacionId ? parte.beneficiarioCustomerId : (customerId ?? null),
+        amountSaved,
+        aplicacionId: parte?.aplicacionId ?? null,
+      })
+      const redemption = await tx.couponRedemption.findUniqueOrThrow({
+        where: { id },
         include: {
           couponCode: {
             select: {
@@ -880,18 +899,6 @@ export async function recordCouponRedemption(venueId: string, couponId: string, 
             },
           },
         },
-      })
-
-      // Increment usage counter
-      await tx.couponCode.update({
-        where: { id: couponId },
-        data: { currentUses: { increment: 1 } },
-      })
-
-      // Also increment the parent discount's usage counter
-      await tx.discount.update({
-        where: { id: coupon.discountId },
-        data: { currentUses: { increment: 1 } },
       })
 
       return redemption
@@ -972,11 +979,17 @@ export async function getCouponRedemptions(
   ])
 
   const totalPages = Math.ceil(totalCount / pageSize)
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  const ahorros = await ahorroDeAplicaciones(
+    prisma,
+    venueId,
+    redemptions.flatMap(r => (r.aplicacionId ? [r.aplicacionId] : [])),
+  )
 
   return {
     data: redemptions.map(r => ({
       ...r,
-      amountSaved: Number(r.amountSaved),
+      amountSaved: ahorroDelCanje(r, ahorros),
       order: r.order
         ? {
             ...r.order,
@@ -1013,12 +1026,12 @@ export async function getCouponStats(venueId: string) {
       select: {
         amountSaved: true,
         couponCodeId: true,
+        aplicacionId: true,
       },
     }),
   ])
 
   const totalRedemptions = redemptions.length
-  const totalSaved = redemptions.reduce((sum, r) => sum + Number(r.amountSaved), 0)
 
   // Count redemptions per coupon
   const couponUsage = new Map<string, number>()
@@ -1045,6 +1058,14 @@ export async function getCouponStats(venueId: string) {
     orderBy: { currentUses: 'desc' },
     take: 5,
   })
+
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  const ahorros = await ahorroDeAplicaciones(
+    prisma,
+    venueId,
+    redemptions.flatMap(r => (r.aplicacionId ? [r.aplicacionId] : [])),
+  )
+  const totalSaved = redemptions.reduce((sum, r) => sum + ahorroDelCanje(r, ahorros), 0)
 
   return {
     totalCoupons,
