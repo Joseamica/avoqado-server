@@ -433,8 +433,8 @@
     "intro": null,
     "steps": [
       {
-        "text": "Para confirmar, marcar la llegada, completar o marcar que no se presentó necesitas permiso para editar reservaciones; para cancelar, permiso para cancelarlas.",
-        "quote": "Para confirmar, marcar la llegada, completar o marcar que no se presentó necesitas permiso para editar reservaciones; para cancelar, permiso para cancelarlas."
+        "text": "Para cancelar necesitas permiso para cancelarlas; para lo demás, permiso para editar reservaciones.",
+        "quote": "Para cancelar necesitas permiso para cancelarlas; para lo demás, permiso para editar reservaciones."
       },
       {
         "text": "En *Reservaciones* › *Resumen*, toca la reservación para abrirla.",

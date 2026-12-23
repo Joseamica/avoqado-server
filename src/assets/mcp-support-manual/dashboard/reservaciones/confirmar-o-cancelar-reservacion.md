@@ -36,14 +36,14 @@ keywords:
 
 ## Antes de empezar
 
-Reservaciones es para los negocios que tienen incluida esa función. Para confirmar, marcar la llegada, completar o marcar que no se presentó necesitas permiso para editar reservaciones; para cancelar, permiso para cancelarlas. Cada botón sale según el estado de la reservación.
+Reservaciones es para los negocios que tienen incluida esa función. Para cancelar necesitas permiso para cancelarlas; para lo demás, permiso para editar reservaciones. Cada botón sale según el estado de la reservación.
 
 ## Pasos
 
 1. En *Reservaciones* › *Resumen*, toca la reservación para abrirla.
 2. Si está pendiente, toca *Confirmar*: sale «Reservación confirmada».
 3. Cuando el cliente llegue, toca *Marcar llegada*. Al terminar, toca *Completar*.
-4. Si una reservación confirmada no llegó, toca *No se presentó* y confírmalo con *No se presentó*: mientras se guarda, el botón dice «Marcando…».
+4. Si una reservación confirmada no llegó, toca *No se presentó* y otra vez en la ventana que sale: mientras se guarda, el botón dice «Marcando…».
 5. Para cancelarla, toca *Cancelar* y luego *Confirmar Cancelación*: mientras se guarda, el botón dice «Cancelando…»; al terminar sale «Reservación cancelada».
 
 ## Problemas frecuentes
