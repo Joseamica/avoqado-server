@@ -63,7 +63,7 @@ export async function juntarLoQueNoVioElCobro(
   venueId: string,
   orderId: string,
   staffId: string | undefined,
-  vio: LoQueVio,
+  loQueVio: LoQueVio,
 ): Promise<number> {
   const { mergeOrders } = await import('../order.mobile.service')
   const where = susSeparaciones(venueId, orderId)
@@ -85,26 +85,36 @@ export async function juntarLoQueNoVioElCobro(
   const suyas = await lasDeEseAparato(
     venueId,
     separaciones.flatMap(s => s.newLocalOrderId ?? []),
-    vio.aparato,
+    loQueVio.aparato,
   )
-  /** Lo que ese aparato ya le había quitado a la cuenta con las suyas: en su pantalla ya no estaba. */
-  let yaQuitado = 0
-  for (const s of separaciones.filter(({ newOrderId }) => vivas.some(({ id }) => id === newOrderId))) {
+  const esSuya = (s: (typeof separaciones)[number]) => !!s.newLocalOrderId && suyas.has(s.newLocalOrderId)
+  const deLaMasNueva = separaciones.filter(({ newOrderId }) => vivas.some(({ id }) => id === newOrderId))
+  const hoy = await prisma.order.findUniqueOrThrow({ where: { id: orderId, venueId }, select: { total: true } })
+  const vio = (cents: number) => Math.abs(cents - loQueVio.cents) <= 1
+
+  // Hasta cuál no conocía (quien conoce una conoce las de antes). Sin la versión sólo se sabe si lo que vio es, al centavo, la cuenta de
+  // antes de separar o la de hoy más lo que se llevaron las ajenas (pidió algo más sin saberlo). Si no es ninguna, no se toca nada: pudo
+  // conocerla y que después cancelaran algo.
+  let cuantas = 0
+  let quitoEse = 0 // lo que ese mismo aparato separó: en su pantalla ya no estaba
+  let conLasAjenas = aCentavos(hoy.total)
+  deLaMasNueva.forEach((s, i) => {
+    const { sourceTotals, newTotals } = respuestaGuardada(s)
+    if (esSuya(s)) quitoEse += aCentavos(newTotals.total)
+    else conLasAjenas += aCentavos(newTotals.total)
+    const noLaConocia =
+      loQueVio.version !== undefined
+        ? loQueVio.version < sourceTotals.version
+        : vio(aCentavos(loDeAntes(s).cuenta.total) - quitoEse) || vio(conLasAjenas)
+    if (noLaConocia) cuantas = i + 1
+  })
+
+  for (const s of deLaMasNueva.slice(0, cuantas).filter(s => !esSuya(s))) {
     const { remainingBalance } = await prisma.order.findUniqueOrThrow({
       where: { id: orderId, venueId },
       select: { remainingBalance: true },
     })
-    if (!noCabe(vio, remainingBalance)) break
-    const { sourceTotals, newTotals } = respuestaGuardada(s)
-    if (s.newLocalOrderId && suyas.has(s.newLocalOrderId)) {
-      yaQuitado += aCentavos(newTotals.total)
-      continue
-    }
-    // Sin la versión (las apps instaladas), la conocía si vio menos de lo que valía la cuenta antes de ella. Quien conocía ésta conocía
-    // también las de antes.
-    const laConocia =
-      vio.version !== undefined ? vio.version >= sourceTotals.version : vio.cents + yaQuitado < aCentavos(loDeAntes(s).cuenta.total) - 1
-    if (laConocia) break
+    if (!noCabe(loQueVio, remainingBalance)) break
     const juntar = (deshacerSeparacion?: true) =>
       mergeOrders(venueId, orderId, s.newOrderId, staffId, { porCuenta: true, deshacerSeparacion }, 'COBRARON_LA_CUENTA_COMPLETA')
     try {

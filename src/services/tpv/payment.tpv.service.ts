@@ -429,7 +429,12 @@ import {
   salirSiLaLlaveYaTienePago,
 } from '../shared/cuentaCancelada'
 import { anotarCobroEnCuentaJuntada, cuentaDeLoQueYaPaso, SeJuntoLaCuenta } from '../shared/cuentaUnida'
-import { exigirSeparacionesRevisadasEnTx, juntarLoQueNoVioElCobro, SeSeparoLaCuenta } from '../mobile/separarCuenta/juntarLoQueNoVio'
+import {
+  enteroQueVio,
+  exigirSeparacionesRevisadasEnTx,
+  juntarLoQueNoVioElCobro,
+  SeSeparoLaCuenta,
+} from '../mobile/separarCuenta/juntarLoQueNoVio'
 import { horaDelIntentoParaGuardar, revisarTarjetaTardia } from '../shared/avisoDeTarjetaTardia'
 // El candado del toque repetido en «Efectivo». La regla vive AHÍ, pura y probada aparte.
 import { aplicaCandadoDeEfectivo, cobroEnEfectivoSobreOrdenSaldada } from '../shared/cobroEnEfectivoDuplicado'
@@ -3189,6 +3194,8 @@ interface PaymentCreationData {
    * puede decidirlo. Es el que arbitra a qué solicitud POS→terminal pertenece este registro.
    */
   authenticatedTerminalSerial?: string | null
+  /** S11: la versión de la cuenta que leyó la terminal antes de cobrar (`recordOrderPayment`; sin revisar: `enteroQueVio`). */
+  versionVista?: unknown
   /** D8: la marca de `checkPermission` (tarjeta ya aprobada registrada desde una sesión sin «Cobrar»). La pone el controlador. */
   cobroSinPermiso?: { staffId: string | null; rol: string | null; permiso: string; terminalSerial: string | null } | null
   /**
@@ -4132,7 +4139,11 @@ export async function recordOrderPayment(
   // Etapa 3 del KDS: FUERA de la transacción del dinero (nunca tumba un cobro).
   const marcarCocina = await debeMarcarCocina(venueId)
   // S11: la terminal que cobra sola no dice qué saldo vio; lo que cobró, sí.
-  const loQueVio = { cents: paymentData.amount, aparato: paymentData.authenticatedTerminalSerial }
+  const loQueVio = {
+    cents: paymentData.amount,
+    version: enteroQueVio('recordOrderPayment: versionVista', paymentData.versionVista, { venueId, orderId }),
+    aparato: paymentData.authenticatedTerminalSerial,
+  }
   try {
     payment = await timing.time('financial_commit', () =>
       prisma.$transaction(async tx => {

@@ -19,6 +19,7 @@ import {
   splitOrderItems,
   splitOrderItemsInTransaction,
 } from '@/services/mobile/order.mobile.service'
+import { recordPaymentBodySchema } from '@/schemas/tpv.schema'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { terminalRegistry } from '@/communication/sockets/terminal-registry'
@@ -301,5 +302,41 @@ describe('La terminal cobró la cuenta completa cuando otro aparato ya la había
     await registrar(rechazada.o, { attemptId: randomUUID(), amount: 22_000 }, { status: 'FAILED' })
 
     for (const id of [k, parte.k, rechazada.k]) expect(await quedo(id)).toEqual({ vale: 100, pide: 100 })
+  })
+
+  it('🔴 no se toca nada si la leyó ya separada, pidieron más y, mientras la tarjeta viajaba, otro aparato canceló algo', async () => {
+    const { o, k } = await separada()
+    const cervezas = [await renglon(o, 'Cerveza', 45, 0, 3), await renglon(o, 'Cerveza', 45, 0, 4), await renglon(o, 'Cerveza', 45, 0, 5)]
+    await recalcular(o)
+    expect(await quedo(o)).toEqual({ vale: 255, pide: 255 })
+    await prisma.orderItem.delete({ where: { id: cervezas[0] } })
+    await recalcular(o)
+    await registrar(o, { attemptId: randomUUID(), amount: 25_500 })
+    expect(await cobrado()).toEqual([[o, 'COMPLETED', 255]])
+    expect([await quedo(o), await quedo(k)]).toEqual([
+      { vale: 210, pide: 0 },
+      { vale: 100, pide: 100 },
+    ])
+  })
+
+  it('dice qué versión de la cuenta leyó: con la de antes se junta aunque cobre la mitad; con la de después, no', async () => {
+    const { o, refresco } = await completa()
+    const versionVista = (await cuenta(o)).version
+    const { created } = await splitOrderItems(f.venueId, o, [refresco], f.staffId, { newLocalOrderId: randomUUID() })
+    await registrar(o, { attemptId: randomUUID(), amount: 12_300 }, { versionVista })
+    expect([await quedo(o), await quedo(created.id)]).toEqual([{ vale: 220, pide: 97 }, 'juntada'])
+
+    const sabia = await separada()
+    await registrar(sabia.o, { attemptId: randomUUID(), amount: 22_000 }, { versionVista: (await cuenta(sabia.o)).version })
+    expect(await quedo(sabia.k)).toEqual({ vale: 100, pide: 100 })
+  })
+
+  it('una versión mal formada no rechaza el cobro: llega hasta el servicio y ahí se ignora', async () => {
+    const { o, k } = await separada()
+    const registro = f.registroDeLaTerminal({ attemptId: randomUUID(), amount: 22_000 })
+    const { body } = recordPaymentBodySchema.parse({ body: { ...registro, venueId: `c${'0'.repeat(24)}`, versionVista: 'dos' } })
+    expect(body.versionVista).toBe('dos')
+    await registrar(o, { attemptId: registro.idempotencyKey, amount: 22_000 }, { versionVista: body.versionVista })
+    expect([await quedo(o), await quedo(k)]).toEqual([{ vale: 220, pide: 0 }, 'juntada'])
   })
 })
