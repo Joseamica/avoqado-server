@@ -11732,7 +11732,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/inventory/productWizard.controller.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/payment.dashboard.controller.ts": [
@@ -11878,7 +11878,7 @@
     "avoqado-web-dashboard:avoqado-server/src/middlewares/checkPermission.middleware.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -11900,7 +11900,7 @@
     "avoqado-web-dashboard:avoqado-server/src/middlewares/validation.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard.routes.ts": [
@@ -12150,7 +12150,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/manualPayment.routes.ts": [
@@ -12250,13 +12250,13 @@
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/inventory.schema.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/access/basePlan.service.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/access/seatCap.service.ts": [
@@ -12522,7 +12522,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/productWizard.service.ts": [
@@ -13032,7 +13032,7 @@
     "avoqado-web-dashboard:avoqado-server/src/utils/zodEnEspanol.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       }
     ],
     "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt (origin/main d13a442f)": [
@@ -13090,7 +13090,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -13302,7 +13302,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -13490,7 +13490,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       }
     ],
     "avoqado-web-dashboard:src/context/AuthContext.tsx": [
@@ -13512,7 +13512,7 @@
     "avoqado-web-dashboard:src/features/master-catalog/errors.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       }
     ],
     "avoqado-web-dashboard:src/features/product-variants/components/VariantNotice.tsx": [
@@ -13702,7 +13702,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       },
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
@@ -13856,7 +13856,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/loyalty.json": [
@@ -13896,7 +13896,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -14886,13 +14886,13 @@
     "avoqado-web-dashboard:src/pages/Inventory/components/ProductOptionalSection.tsx": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/ProductTypeSelectorModal.tsx": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/ProductWizardDialog.tsx": [
@@ -14902,7 +14902,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/RawMaterialDialog.tsx": [
@@ -15036,7 +15036,7 @@
     "avoqado-web-dashboard:src/pages/Menu/Products/Products.tsx": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -15052,7 +15052,7 @@
     "avoqado-web-dashboard:src/pages/Menu/Products/components/MarcaDelProductoField.tsx": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Products/components/ProductGroupDialog.tsx": [
@@ -15874,7 +15874,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
@@ -15986,7 +15986,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       }
     ],
     "avoqado-web-dashboard:src/services/manualPayment.service.ts": [
