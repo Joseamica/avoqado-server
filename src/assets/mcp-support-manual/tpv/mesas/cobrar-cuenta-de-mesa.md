@@ -60,6 +60,8 @@ keywords:
   - no sale por producto en la Nexgo
   - sólo faltan por cobrar
   - la mesa dice sin subir
+  - esta cuenta ya está cobrada
+  - volver a mesas
 ---
 
 ## Antes de empezar
@@ -94,6 +96,7 @@ Abajo de las rondas, la cuenta enseña *Subtotal*, cada descuento con lo que de 
 - En versiones anteriores a la 2.21, al cobrar la cuenta en partes, lo escrito en *Propina (opcional)* se queda después de un cobro en efectivo y el siguiente cobro en efectivo lo vuelve a sumar: antes de cobrar la siguiente parte, revisa que la propina esté como debe.
 - Al cobrar con tarjeta, o con *Efectivo* en *Forma de pago*, regresa a *Cobrar* con «La cuenta cambió: ahora falta $…. Revisa antes de cobrar.»: otra caja cobró o cambió la cuenta mientras el cliente calificaba o elegía la propina. No se cobró nada. Toca *Entendido*, revisa *Restante* y cobra otra vez. En versiones anteriores, el *Efectivo* de *Forma de pago* no lo revisa: antes de tocarlo, confirma que nadie más esté cobrando esa mesa.
 - Al tocar *Efectivo* en *Forma de pago* sale «Revisando la cuenta…» y después la pregunta *Confirmar pago en efectivo* con lo que se debe. Si la pregunta se quita sola y vuelve a salir «Revisando la cuenta…», otra caja cambió la cuenta: espera a que termine y lee otra vez el importe. Mientras no toques *Confirmar*, no se cobra nada; si la pantalla se apagó antes, toca *Efectivo* otra vez.
+- En lugar de los botones de cobro sale «Esta cuenta ya está cobrada.», «Esta cuenta se canceló.» o «Esta cuenta se juntó con otra.» con *Volver a Mesas*: la cerraron desde otro aparato. No se cobró nada aquí. Si se juntó, cóbrala en la otra mesa.
 - Sale «Esta cuenta ya se cobró en otro aparato: no se cobró otra vez.»: la cuenta ya está pagada. Toca *Entendido*; no hay nada más que cobrar.
 - Sale «No se pudo confirmar la cuenta con el servidor: no se cobró con tarjeta. Revisa la conexión e intenta de nuevo»: la terminal no alcanzó a revisar la cuenta y no pidió la tarjeta. Toca *Tarjeta* otra vez o cobra en *Efectivo*.
 - Si te regresas sin cobrar, lo escrito en *Propina (opcional)* sigue ahí. Si ya se intentó cobrar la tarjeta, escríbelo otra vez. En versiones anteriores se borra al regresar.

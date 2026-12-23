@@ -36,6 +36,10 @@ keywords:
   - último plano guardado
   - enviada a cocina
   - falta cargar el resto de la cuenta
+  - se quitó un producto de la ronda
+  - ya no está disponible
+  - la cuenta se cerró sola
+  - volver a mesas
 ---
 
 ## Antes de empezar
@@ -59,6 +63,8 @@ En versiones anteriores a la 2.25.1: ajusta los *Comensales* y toca *Abrir mesa 
 - Cuentas con nombre, sin mesa (la barra): en *Mesas*, toca la pestaña *Sin mesa*. Ahí salen las abiertas, y *Abrir cuenta* abre una nueva. Para ponerle nombre, en la cuenta toca *Más acciones* (los tres puntos de arriba) y *Nombre y personas*.
 - «La cuenta cambió en otro aparato y ya se actualizó. Revísala y envía otra vez.»: primero busca tus productos en las rondas de la cuenta. Si ya están, la ronda sí llegó: no la envíes otra vez. Si no están, toca *Enviar ronda*.
 - «No se pudo cargar la cuenta — puede que ya tenga productos.»: toca *Reintentar* antes de agregar productos.
+- «… ya no está disponible: se quitó de la ronda.»: el negocio apagó ese producto en el menú mientras armabas la ronda. Lo demás sigue en *Por enviar*; ofrécele otra cosa al cliente.
+- «Esta cuenta ya está cobrada.», «Esta cuenta se canceló.» o «Esta cuenta se juntó con otra.», con *Volver a Mesas*: la cerraron desde otro aparato y ya no se le agrega nada. Si se juntó, sigue en la otra mesa. En versiones anteriores la cuenta parece abierta hasta que intentas cobrarla o enviar algo.
 - «Productos sin enviar» al salir de la mesa: lo que está en *Por enviar* todavía no llega a cocina. Toca *Volver a la cuenta* y luego *Enviar ronda*; con *Descartar y salir* se borra.
 - Saliste de la mesa y los productos ya no están: lo que no se envió con *Enviar ronda* se borra al salir. Las versiones anteriores no preguntan; envía la ronda antes de salir.
 - Después de *Enviar ronda* no hace falta esperar en la mesa: la terminal termina el envío aunque salgas.
