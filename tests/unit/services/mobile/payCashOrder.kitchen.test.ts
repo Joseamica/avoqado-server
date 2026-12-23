@@ -148,7 +148,7 @@ describe('payCashOrder — comanda de pantalla al saldar', () => {
     expect(armarMock).toHaveBeenCalledWith('venue-1', 'order-1', 'PAID')
   })
 
-  it('abono PARCIAL: ni marca ni comanda (la comanda nace al saldar)', async () => {
+  it('abono PARCIAL de una cuenta que no es de «Cobrar» de la app: ni marca ni comanda (la comanda nace al saldar)', async () => {
     seedOrder()
     debeMarcarCocinaMock.mockResolvedValue(true)
 
