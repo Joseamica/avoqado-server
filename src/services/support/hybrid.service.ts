@@ -899,8 +899,11 @@ export function savedGuidesNeed(
  * PIN del gerente en «Cancelar cuenta» (21-dic, hz:1c2e2347:D7): «Cancelar una cuenta de tarjetas de regalo o regresar su saldo»
  * lleva la app más grande a 209 (251 con el 20 %), así que sube a 260 (216 entre 1.2). La guía de más agrega ~70 tokens
  * (~US$0.000008 por mensaje sin caché), lejos del tope de la barra 7.
+ * Impresora de cocina que no imprime (22-dic, hz:ffa5d034:D3): «Aviso de que una impresora de cocina no imprime en el panel» lleva
+ * la app más grande (WINDOWS) a 217 (261 con el 20 %), así que sube a 270 (225 entre 1.2). La guía de más agrega ~70 tokens
+ * (~US$0.000008 por mensaje sin caché), lejos del tope de la barra 7.
  */
-export const UNDERSTAND_INDEX_CAP = 260
+export const UNDERSTAND_INDEX_CAP = 270
 /** Los ids de las guías que cita una respuesta guardada (`id@hash8`); una aclaración aporta sus opciones. */
 export const guideIdsOf = (sourceIds: string[]): string[] =>
   sourceIds.flatMap(ref => (ref === '#clarify' ? [] : (parseSourceRef(ref)?.id ?? [])))
