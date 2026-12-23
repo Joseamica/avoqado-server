@@ -3,6 +3,7 @@ import { exigirQueSePuedaConceder } from '../access/concederPlan'
 import prisma from '@/utils/prismaClient'
 import { subscriptionPeriod } from '@/utils/stripeSubscriptionPeriod'
 import logger from '@/config/logger'
+import type Stripe from 'stripe'
 import { Prisma, type VenueStatus } from '@prisma/client'
 import { addDays } from 'date-fns'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
@@ -313,7 +314,7 @@ async function mapVenueSubscription(v: VenueSubscriptionRow, nuevos?: PlanesNuev
   if (vf?.stripeSubscriptionId) {
     try {
       const sub = await suscripcionConTopeCorto(vf.stripeSubscriptionId, { expand: ['discounts.source.coupon.applies_to'] })
-      const { end } = subscriptionPeriod(sub)
+      const { start, end } = subscriptionPeriod(sub)
       const fin = end?.getTime() ?? Date.now()
       const termina = noHabraCobro({ ...sub, pause_collection: null }, fin)
       const enPausa = !termina && noHabraCobro(sub, fin)
@@ -324,8 +325,13 @@ async function mapVenueSubscription(v: VenueSubscriptionRow, nuevos?: PlanesNuev
         const price = sub.items?.data?.[0]?.price ?? null
         const producto = typeof price?.product === 'string' ? price.product : null
         const descuento = descuentoDelPlan(sub, producto)
+        // Un cupón de N meses puesto a medio año puede vencer sin tocar ningún cobro: ni el del periodo de hoy (con un día de margen para el
+        // puesto al comprar) ni el siguiente. `endsAt` sólo lo trae ése; si falta alguna fecha, se resta, como en «Tu plan».
+        const empezo = (sub.discounts?.[0] as Stripe.Discount | undefined)?.start
+        const tocaUnCobro =
+          !descuento?.endsAt || !start || !end || !empezo || empezo * 1000 <= addDays(start, 1).getTime() || descuento.endsAt > end
         mrr = monthlyMrrFromPrice(
-          price?.unit_amount != null && descuento
+          price?.unit_amount != null && descuento && tocaUnCobro
             ? { ...price, unit_amount: precioConDescuentoCents(price.unit_amount, descuento) }
             : price,
         )

@@ -304,6 +304,33 @@ describe('ingreso del mes: sólo lo que Stripe cobra hoy', () => {
     expect(resumen.mrr.total).toBe(esperado)
   })
 
+  // Ronda 2: un cupón de N meses sólo cuenta si toca un cobro, el del periodo de hoy o el siguiente. En días: el inicio y el fin del
+  // periodo, y el inicio y el fin del cupón (`null`: no trae la fecha).
+  it.each([
+    ['anual, 3 meses aceptados a la mitad: vence sin tocar un cobro', 'repeating', [-180, 185], [-1, 89], 965.7],
+    ['anual, vence justo al renovar: tampoco lo toca', 'repeating', [-275, 90], [-1, 90], 965.7],
+    ['anual, 3 meses aceptados a menos de 3 de renovar', 'repeating', [-300, 65], [-1, 89], 675.99],
+    ['anual comprado con el cupón, ya vencido', 'repeating', [-180, 185], [-180, -90], 675.99],
+    ['anual comprado con el cupón, puesto unas horas después', 'repeating', [-180, 185], [-179.5, -90], 675.99],
+    ['mensual en su último mes con cupón', 'repeating', [-10, 20], [-75, 15], 811.19],
+    ['anual, «una vez» puesto a medio periodo: espera al siguiente cobro', 'once', [-180, 185], [-1, null], 675.99],
+    ['anual, sin la fecha en que empezó: como «Tu plan»', 'repeating', [-180, 185], [null, 89], 675.99],
+  ] as const)('cupón del 30 %% · %s', async (_n, duration, periodo, cuando, esperado) => {
+    const hoy = Math.floor(Date.now() / 1000)
+    const dia = (n: number | null) => (n === null ? null : hoy + n * 86400)
+    const precio = periodo[1] - periodo[0] > 31 ? anual : { unit_amount: 115884, recurring: { interval: 'month', interval_count: 1 } }
+    const { fila } = await leer(
+      plan(),
+      stripeDice({
+        items: {
+          data: [{ current_period_start: dia(periodo[0]), current_period_end: dia(periodo[1]), price: { product: 'prod_pro', ...precio } }],
+        },
+        discounts: [{ source: { coupon: { percent_off: 30, duration } }, start: dia(cuando[0]), end: dia(cuando[1]) }],
+      }),
+    )
+    expect(fila).toMatchObject({ state: 'active', mrr: esperado })
+  })
+
   it('el cupón viene en la misma lectura, de 5 s y sin reintentos', async () => {
     const retrieve = conFin()
     await leer(plan(), retrieve)
