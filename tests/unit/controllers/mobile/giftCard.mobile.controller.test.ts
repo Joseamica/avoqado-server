@@ -632,6 +632,21 @@ describe('cobrar con saldo una venta nueva (pay-new-order)', () => {
     expect([status, pedida]).toEqual([200, 'NINGUNA'])
   })
 
+  // hz:e37ffebf:D4: también con saldo. Lo que no se entiende se ignora: nunca impide el cobro.
+  it.each([
+    ['una cuenta', '/orders/o9/pay-gift-card', payGiftCardBalanceOnOrder, COBRO, 2],
+    ['una venta nueva', '/gift-cards/pay-new-order', payGiftCardOnNewOrder, VENTA, 1],
+  ])('la calificación del cliente llega al cobro de %s', async (_que, ruta, servicio, cuerpo, posicion) => {
+    m(servicio).mockResolvedValue(RESULTADO)
+    for (const reviewRating of ['4', 5, 'mala', undefined]) {
+      const { status } = await request(app)
+        .post(B + ruta)
+        .send({ ...cuerpo, reviewRating })
+      expect(status).toBe(200)
+    }
+    expect(m(servicio).mock.calls.map(c => c[posicion].reviewRating)).toEqual([4, 5, undefined, undefined])
+  })
+
   it('la venta llega como en POST /orders (vendedor = la sesión, TAKEOUT); el cobro, aparte; `tip` es la propina DEL COBRO', async () => {
     m(payGiftCardOnNewOrder).mockResolvedValue(RESULTADO)
     const r = await request(app).post(`${B}/gift-cards/pay-new-order`).set('X-Device-Id', 'caja-1').send(VENTA)
