@@ -189,6 +189,8 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
     const {
       name,
       price,
+      cost,
+      active,
       sku,
       gtin,
       categoryId,
@@ -217,6 +219,12 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
     // Un precio que no cabe en la base contestaba 500, y la caja lo leería como «no sé si se guardó».
     if (price && !(Math.abs(parseFloat(price)) < 100_000_000)) {
       return res.status(400).json({ success: false, message: 'El precio no es válido: el máximo es $99,999,999.99' })
+    }
+    // hz:8241b8ca:D2: el costo se tiraba sin avisar. Misma lectura que `updateProduct`; vacío o ausente = sin costo.
+    const textoDelCosto = String(cost ?? '').trim()
+    const costo = textoDelCosto ? parseFloat(textoDelCosto) : null
+    if (costo !== null && !(costo >= 0 && costo <= 99_999_999.99)) {
+      return res.status(400).json({ success: false, message: 'El costo no es válido: va de $0 a $99,999,999.99' })
     }
 
     // Generate SKU if not provided
@@ -258,6 +266,9 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
             categoryId: finalCategoryId,
             type: type || 'FOOD_AND_BEV',
             price: price ? parseFloat(price) : 0,
+            cost: costo,
+            // Sólo nace apagado si se pidió: quien no manda `active` (Cobrar, iOS, apps viejas) sigue creando activo.
+            active: active !== false,
             trackInventory: trackInventory ?? false,
             // Android e iOS mandan el método al crear; antes se tiraba y el producto nacía sin él.
             inventoryMethod: inventoryMethodForNewProduct(trackInventory, inventoryMethod),

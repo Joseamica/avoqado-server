@@ -45,6 +45,7 @@ import {
   MENSAJE_IMPORTES_CON_FRACCION,
   type CashRoundingModeTS,
 } from '../shared/redondeoDeEfectivo'
+import { calificacionDelCobro } from '../shared/calificacionDelCobro'
 import { MAX_TERMINAL_PAYMENT_CENTS } from '../shared/inputCaps'
 import { esCobroCompletadoDeLaOrden } from '../shared/cuentaCancelada'
 import { ESTADOS_FUERA_DE_LA_MESA } from '../shared/cuentaEnLaMesa'
@@ -2849,6 +2850,7 @@ async function applyPayCash(
     tenderRevision: Number.isInteger(intent.payload.tenderRevision) ? (intent.payload.tenderRevision as number) : undefined,
     ...(cashRoundingCents != null ? { cashRoundingCents: cashRoundingCents as number } : {}),
     ...(cashRoundingMode != null ? { cashRoundingMode: cashRoundingMode as CashRoundingModeTS } : {}),
+    reviewRating: calificacionDelCobro(intent.payload.reviewRating),
     // La venta YA ocurrió: se honra su revisión aunque el catálogo haya cambiado
     // mientras el dispositivo estaba sin red.
     isOfflineReplay: true,
