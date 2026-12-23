@@ -35,6 +35,7 @@ import {
   resolveLegacyCatalogActor,
   writeLegacyServiceProductCreationAuditForVenue,
 } from '../../services/master-catalog/catalogGovernance.service'
+import type { CatalogActor } from '../../types/master-catalog'
 import { normalizarIvaDeProducto, traducirErrorDeIva } from '../../services/fiscal/normalizarIvaDeProducto'
 import { bloquearParaCambiarIva } from '../../services/fiscal/exclusionContable'
 import { registrarCambioDeIva } from '../../services/fiscal/encendidoIva.service'
@@ -81,6 +82,30 @@ const productInclude = {
       },
     },
   },
+}
+
+/**
+ * hz:00e03653:D3: el alta y la edición desde el POS dejan el MISMO renglón de la Bitácora que el panel
+ * (product.dashboard.service.ts). Se llama DESPUÉS del commit; `logAction` nunca lanza, así que no cambia la respuesta.
+ */
+function registrarEnBitacora(
+  action: 'PRODUCT_CREATED' | 'PRODUCT_UPDATED',
+  venueId: string,
+  productId: string,
+  actor: CatalogActor,
+  data: Prisma.InputJsonObject,
+) {
+  void logAction({
+    venueId,
+    staffId: actor.type === 'HUMAN' ? actor.staffId : undefined,
+    action,
+    entity: 'Product',
+    entityId: productId,
+    data: {
+      ...data,
+      ...(actor.type === 'SERVICE' ? { servicePrincipalId: actor.servicePrincipalId } : actor.impersonating ? { impersonating: true } : {}),
+    },
+  })
 }
 
 /** The only product types avoqado-android knows (ArticlesModels.kt `productType`); anything else it reads as REGULAR. */
@@ -314,6 +339,7 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
     })
     const product = await alta.catch((e: unknown) => explicarCodigoRepetido(e, venueId, finalSku, gtin?.trim()))
 
+    registrarEnBitacora('PRODUCT_CREATED', venueId, product.id, actor, { name: product.name })
     if (categoriaCreada) {
       void logAction({
         staffId: req.authContext?.userId,
@@ -432,6 +458,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
     await assertNoGroupOwnedChanges(prisma, existing, { ...data, ivaTratamiento: req.body?.ivaTratamiento, taxRate: req.body?.taxRate })
 
     const actor = resolveLegacyCatalogActor(req.authContext!.userId, Boolean(req.authContext?.isImpersonating))
+    const cambios: Record<string, Prisma.InputJsonValue> = {} // hz:00e03653:D3: para la Bitácora
     const product = await prisma.$transaction(async tx => {
       // Plan 4: con un campo de IVA, la organización se bloquea PRIMERO (orden del catálogo), antes del cerco negocio → producto.
       if ([req.body?.ivaTratamiento, req.body?.taxRate].some(v => v !== undefined && v !== null)) {
@@ -451,7 +478,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       // directo) — el trigger de Product deriva la tupla desde ese único valor.
       const actual = await tx.product.findFirstOrThrow({
         where: { id: productId, venueId },
-        select: { ivaTratamiento: true, taxRate: true, objetoImp: true, soldByWeight: true, cost: true },
+        select: { ivaTratamiento: true, taxRate: true, objetoImp: true, price: true, soldByWeight: true, cost: true },
       })
       const encendido = (await tx.venueIvaPorProducto.count({ where: { venueId } })) > 0
       Object.assign(
@@ -486,6 +513,11 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       // la ficha). Un costo ilegible («abc» → NaN) no es un costo escrito: `null` sí (vaciarlo a propósito).
       if (costoViejoNoAplica(actual, updated, data.cost === null || Number.isFinite(data.cost))) {
         updated = await tx.product.update({ where: { id: productId }, data: { cost: null }, include: productInclude })
+        cambios.costCleared = { from: Number(actual.cost), reason: 'SOLD_BY_WEIGHT_CHANGED' }
+      }
+      // Desde el precio vigente bajo el candado, y sólo si ESTA petición lo cambió (igual que el panel).
+      if (data.price !== undefined && Number(actual.price) !== Number(updated.price)) {
+        cambios.price = { from: Number(actual.price), to: Number(updated.price) }
       }
       // P1-2 (Shopify): pasar a kilo o «por peso», a receta o sin control de existencias suspende la pareja; volver a pieza
       // pide el cuadre. Después del Product y ANTES de Inventory (orden de candados del conector).
@@ -501,6 +533,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       return updated
     })
 
+    registrarEnBitacora('PRODUCT_UPDATED', venueId, productId, actor, { changes: Object.keys(data), ...cambios })
     return res.json({ success: true, data: withAvailableQuantity(product) })
   } catch (error) {
     const meta = {
@@ -543,7 +576,10 @@ export async function deleteProduct(req: Request, res: Response, next: NextFunct
     // variante viva, el padre se archiva con ella (decisión 3c).
     const staffId = req.authContext?.userId || null
     const padresArchivados: string[] = []
-    await prisma.$transaction(tx => archivarProductos(tx, { venueId, id: productId }, staffId, padresArchivados))
+    const archivados = await prisma.$transaction(tx => archivarProductos(tx, { venueId, id: productId }, staffId, padresArchivados))
+    if (archivados) {
+      void logAction({ staffId, venueId, action: 'PRODUCT_DELETED', entity: 'Product', entityId: productId, data: { name: existing.name } })
+    }
     // Ronda 1 (N2): el padre archivado con su última variante deja su renglón (después del commit).
     for (const groupId of padresArchivados) {
       void logAction({
