@@ -177,11 +177,11 @@
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
-      "sha256": "a3623835bbb8853ac347a745f8e34f4da5fe292b86e6ce89fc00f2033ce4b546",
+      "sha256": "4eb39e6562d86707ae6b475c26dda5474491b323a44513da39c99e7ecb621c48",
       "requiredPermissions": []
     },
     "android/impresoras/pantalla-de-cocina-sin-internet": {
-      "sha256": "341afd1cb500198364eebb15d024693db88c87147f0b5818ac9f44a03fc6902b",
+      "sha256": "30f763411921200840f1dfe8c67f4a3d30df83a9043b024330ad1671baa573f8",
       "requiredPermissions": [],
       "featureCode": "KITCHEN_DISPLAY",
       "gateKind": "FEATURE"
@@ -336,7 +336,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "42084b2e44a867dfd00d2ebdd4bebeea62e757543593fe05a5a35651e663e19f",
+      "sha256": "7711019ba60378bd5637be629aa70848228836d3927b762a12b4f94632f685bd",
       "requiredPermissions": [
         "tables:read",
         "menu:read",
@@ -396,7 +396,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "1dbd7a47df601c16bf15a0863b10b6eb678dcaf815e2f21283f62430c59c0976",
+      "sha256": "cc1ebbcd244109c828c5a7e953f17ee9d413de95d83a7374129bb422b77fa7b2",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -1368,6 +1368,12 @@
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
     },
+    "dashboard/sucursal/suspender-o-reactivar-sucursal": {
+      "sha256": "eb522b90db0c011718a671526117cf03385b1cafb8c3659f44e6b3526430a3b1",
+      "requiredPermissions": [
+        "venues:manage"
+      ]
+    },
     "dashboard/tarjetas-de-regalo/ajustar-bloquear-o-reponer-tarjeta-de-regalo": {
       "sha256": "3593815b9fceb0cf2f5e4a912a9c81dacdd197f7a626574d6d033f9070655a50",
       "requiredPermissions": [
@@ -1905,11 +1911,11 @@
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {
-      "sha256": "1367e7824d7e1770f69218fb4cad91de8bc134eaefd628d92d4af9bb6f197c13",
+      "sha256": "b4e022cd706257ed4f3a8975500f0e1aecf31c7e5e08039713f905e15c8e521e",
       "requiredPermissions": []
     },
     "windows/impresoras/pantalla-de-cocina-sin-internet": {
-      "sha256": "f9da196b1f29fd094b6839f6b627b3a161732015fd50f87ffeb4608b950cbc3c",
+      "sha256": "0d7dff70f41b7c9af7826ef24d7b951b6e781699200532241cc15e68f21a595f",
       "requiredPermissions": [],
       "featureCode": "KITCHEN_DISPLAY",
       "gateKind": "FEATURE"
@@ -2080,7 +2086,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "f27af999484deeb693800e40208cb0031db6eb809abab79a515803c511184204",
+      "sha256": "a2de7786e59a745f78a3dd35d3fa4dc6b7125e9f8f9bbb6dd3f890800596b7a9",
       "requiredPermissions": [
         "orders:create"
       ],
@@ -2121,7 +2127,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "b9f86cb7c1913e70f2f3afb6c1efacdda85feee5fe6b04e16c797283d8548946",
+      "sha256": "465759338696be3d55855183aa12914cac01a5233f3ece2d2f770ed70ec6b226",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
