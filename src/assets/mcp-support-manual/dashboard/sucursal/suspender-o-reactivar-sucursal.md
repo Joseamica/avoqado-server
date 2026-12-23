@@ -14,6 +14,8 @@ keywords:
   - suspender sucursal
   - reactivar sucursal
   - sucursal suspendida
+  - la tablet se salió sola y dice que la sucursal está suspendida
+  - la tablet no me deja cambiar de sucursal ni cerrar sesión
   - cierro por remodelación
   - cerrar un tiempo
   - me siguen cobrando si cierro
@@ -46,3 +48,14 @@ Suspender y reactivar lo hacen el dueño y el administrador. Mientras está susp
 - Si sale «No se pudo reactivar la sucursal», revisa tu conexión y vuelve a tocar *Reactivar sucursal*.
 - Si dice «Sucursal suspendida por el administrador», no sale el botón para reactivar: pide que lo revise una persona del equipo de Avoqado.
 - Si te cobraron una renovación mientras la sucursal estaba suspendida, pide que lo revise una persona del equipo de Avoqado.
+
+## En la tablet del personal
+
+- Quien está cobrando en la tablet sale solo a «Iniciar sesión» en 10 minutos o menos. Si la tablet no tiene internet, sale cuando vuelve. Con la aplicación actualizada, el aviso «Se cerró la sesión» dice que la sucursal está suspendida.
+- Si esa persona trabaja en otra sucursal que sí está abierta, vuelve a entrar con su contraseña y cae en ella.
+- Con la aplicación actualizada, la venta que estaba sin cobrar queda en *Carritos guardados* de la sucursal suspendida y se ve cuando la reactivas. Si tenía un cobro en curso no se guarda: revisa en *Ventas* de esa sucursal si se cobró antes de capturarla otra vez.
+- El efectivo que ya se cobró sin internet no se pierde: sube solo cuando vuelve a entrar en esa tablet alguien con acceso a la sucursal suspendida.
+- Si alguien se cambia a la sucursal suspendida en *Más* › *Sucursal*, *Cobrar* y *Mesas* dicen «Esta sucursal tiene las ventas apagadas: aquí no se vende.»
+- Lo que quedó sin subir de la caja, de *Pagar después* o de los paquetes sube al cambiarse a esa sucursal con internet, aunque siga suspendida. Lo de *Mesas* espera a que la reactives.
+- Si la tablet no deja cambiar de sucursal ni cerrar sesión porque hay operaciones pendientes, reactiva la sucursal un momento, espera a que suban y vuelve a suspenderla. También puedes sacar a la persona desde el panel de la organización: en *Dispositivos*, abre la tablet y toca *Cerrar sesiones*.
+- Un cambio de producto que cobra una diferencia en efectivo o con la terminal no se puede hacer mientras está suspendida. Un cambio parejo o que devuelve dinero, sí.
