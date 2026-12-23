@@ -294,6 +294,7 @@ export async function lookupCustomerCredits(
         where: { creditPackPurchaseId: { in: sinEstrenar } },
         select: { creditPackPurchaseId: true, product: { select: { type: true } }, ...OTRAS_NOMBRES },
         orderBy: { id: 'asc' },
+        take: 500, // de UNA clienta y sin estrenar; una compra que quedara fuera sólo diría «clase o cita»
       })
     : []
 

@@ -1047,7 +1047,7 @@ describe('Credit Pack Dashboard Service', () => {
             creditItemBalance: {
               include: {
                 product: { select: { id: true, name: true } },
-                alsoCovers: { select: { productId: true, product: { select: { name: true } } } },
+                alsoCovers: { select: { productId: true, product: { select: { name: true, type: true } } } },
               },
             },
             creditPackPurchase: {
