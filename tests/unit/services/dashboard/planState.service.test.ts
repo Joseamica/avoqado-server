@@ -1266,7 +1266,8 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     })
 
     it('pagado hasta las 0:00 del 5: «Pagado hasta el 4»', async () => {
-      mockVence.mockResolvedValue({ fin: new Date('2027-01-05T06:00:00.000Z'), alFin: ganador(SUYO) })
+      const fin = new Date('2027-01-05T06:00:00.000Z')
+      mockVence.mockResolvedValue({ fin, alFin: ganador({ ...SUYO, finDeCobertura: fin }) })
       expect((await estado()).mensajeDelCobro).toMatch(/^Pagado hasta el 4-ene ·/)
     })
 
