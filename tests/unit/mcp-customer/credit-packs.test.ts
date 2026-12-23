@@ -955,6 +955,15 @@ describe('hz:cf6cbc51:D5 · un paquete para varias clases con un solo total', ()
       )
     })
 
+    // Con cuatro o más, el nombre junto no deja ver si entra la que pidieron: «Yin» también encuentra «Yin restaurativo».
+    it('la vista previa dice para cuáles sirve; con una sola clase, igual que hoy', async () => {
+      const goodFor = ['Ashtanga', 'Hatha', 'Vinyasa', 'Yin restaurativo']
+      const cuatro = saldo('A', ['Yin restaurativo', 'Hatha', 'Vinyasa', 'Ashtanga'], 8)
+      expect((await canjear([cuatro], { product: 'yin' })).preview).toMatchObject({ product: 'Ashtanga, Hatha y 2 más', goodFor })
+      expect((await canjear([{ ...cuatro, unlimited: true }])).preview).toMatchObject({ unlimited: true, goodFor })
+      expect((await canjear([saldo('A', ['Yin'], 8)])).preview).not.toHaveProperty('goodFor')
+    })
+
     it('ya hecho, también dice el nombre junto', async () => {
       mockStaffVenueFindFirst.mockResolvedValueOnce({ id: 'sv-1' })
       mockRedeem.mockResolvedValueOnce({ id: 'txn1' })
@@ -998,8 +1007,9 @@ describe('hz:cf6cbc51:D5 · un paquete para varias clases con un solo total', ()
         ['vencen en el mismo instante', ENERO],
         ['ninguno vence', null],
       ])(
-        '%s: el que sirve para menos clases (deja libre el más flexible), luego el que tiene menos y al final por id',
+        '%s: el Ilimitado, el que sirve para menos clases (deja libre el más flexible), el que tiene menos y al final por id',
         async (_n, vence) => {
+          await elige({ ...saldo('B', ['Yin', 'Hatha'], 99_999, vence), unlimited: true }, saldo('A', ['Yin'], 1, vence))
           await elige(saldo('B', ['Yin'], 9, vence), saldo('A', ['Yin', 'Hatha'], 1, vence))
           await elige(saldo('B', ['Yin'], 3, vence), saldo('A', ['Yin'], 4, vence))
           await elige(saldo('A', ['Yin'], 3, vence), saldo('B', ['Yin'], 3, vence))

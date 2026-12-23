@@ -392,19 +392,22 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       // para decirlo abajo: nunca se juntan créditos de dos paquetes.
       const alcanzan = balances.filter(b => b.remainingQuantity >= cantidad && !(b.unlimited && cantidad > 1))
       const venceEn = (b: (typeof balances)[number]) => b.creditPackPurchase.expiresAt?.getTime() ?? Infinity
-      // hz:cf6cbc51:D5: si vencen igual, el que sirve para menos clases (deja libre el más flexible), el que tiene menos y al final por id.
+      // hz:cf6cbc51:D5: si vencen igual, el Ilimitado (no gasta nada), el que sirve para menos clases (deja libre el más flexible), el que
+      // tiene menos y al final por id.
       // Dos sin vencimiento restan `NaN`, y el `||` lo pasa al siguiente criterio.
       const target =
         alcanzan.length > 0
           ? alcanzan.sort(
               (a, b) =>
                 venceEn(a) - venceEn(b) ||
+                Number(!!b.unlimited) - Number(!!a.unlimited) ||
                 clasesDe(a).length - clasesDe(b).length ||
                 a.remainingQuantity - b.remainingQuantity ||
                 a.id.localeCompare(b.id),
             )[0]
           : [...balances].sort((a, b) => Number(!!a.unlimited) - Number(!!b.unlimited) || b.remainingQuantity - a.remainingQuantity)[0]
       const productName = conNombreJunto(target).product?.name ?? '(servicio)'
+      const suyas = sirvePara(target.alsoCovers?.length ? clasesCompradas(target) : undefined)
       const packName = target.creditPackPurchase.creditPack?.name ?? '(paquete)'
 
       // D679: un Ilimitado no tiene «restante»: se registra un uso.
@@ -456,6 +459,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
             remaining: target.remainingQuantity,
             after: restante,
             unlimited: true,
+            ...suyas,
           },
           message: `${aviso}Esto REGISTRARÁ 1 uso de "${productName}" (Ilimitado${vence ? `, vence el ${vence}` : ''}) de ${name}.${estrena} Vuelve a llamar con confirm:true para aplicar.`,
         })
@@ -475,6 +479,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
             expiresAt: target.creditPackPurchase.expiresAt?.toISOString() ?? null,
             remaining: saldo,
             after: restante,
+            ...suyas,
           },
           message: `${aviso}Esto CANJEARÁ ${cantidad} ${cantidad === 1 ? 'crédito' : 'créditos'} de "${productName}" (paquete "${packName}") de ${name}: ${saldo} → ${restante}.${estrena} Vuelve a llamar con confirm:true para aplicar.`,
         })
