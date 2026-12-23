@@ -19,12 +19,15 @@ import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import { aV2, planDe, planDisponibleParaVender } from '@/services/billing/planOfferV2'
 import { planNoDisponible } from '@/services/billing/opcionesDeCompra'
+import { clienteDeStripeVivo, tarjetaQueCobraria } from '@/services/billing/tarjetaQueCobraria'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { clasificarEstado } from '@/services/access/obligacionesDeCobro'
+import { ventanaDeAccesoWhere } from '@/services/access/ventanaDeAcceso'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO, stripeAfirmaQueNoExiste } from '@/services/stripe.service'
-import { estadoDelPlan, pagadoPorAdelantado } from './planQueManda'
+import { COMPRA_PAGADA, estadoDelPlan, pagadoPorAdelantado, type EstadoDelPlan } from './planQueManda'
 import { ofertaDeLaTitular } from './pagoManual/cotizacion'
-import type { hybridPurchaseView } from '@/services/launchCampaigns/hybridPurchase.service'
+import { tarjetaQueHereda } from '@/services/launchCampaigns/hybridSources'
+import type { hybridPurchaseView, HybridQuoteSnapshot } from '@/services/launchCampaigns/hybridPurchase.service'
 
 type Db = Prisma.TransactionClient | PrismaClient
 
@@ -92,7 +95,7 @@ export async function derechoALaPublicacion(
  * (`exigirQueSeCobreHoy`, en la cotización y en la aceptación), y «Tu plan» y los correos no ofrecen «Sube a…» (`sugerenciaDeSubida`).
  * Apagado, ninguno (develop).
  */
-export async function pagadosQueNoSeReemplazan(db: Db, venueId: string, ahora: Date, reemplaza: readonly string[] = []) {
+async function pagadosQueNoSeReemplazan(db: Db, venueId: string, ahora: Date, reemplaza: readonly string[] = []) {
   if (!PLANES_LIBRES_LISTOS) return []
   return (await pagadoPorAdelantado(venueId, ahora, db)).filter(p => !reemplaza.includes(p.stripeSubscriptionId))
 }
@@ -141,6 +144,41 @@ export async function exigirQueSeCobreHoy(
     )
 }
 
+/**
+ * La suscripción de su plan que reemplaza la compra de otro (o de los 12 meses), con crédito por lo no usado (R31); desde la prueba, ninguna.
+ * Ola E r4 (coherencia r2 #9): también la que COBRA con una cortesía mayor encima; si dejara dos planes cobrando, la compra la rechaza antes.
+ * B4 P6: y la que ya tiene su baja programada, que sigue viva en Stripe hasta su último día y no es ni lo uno ni lo otro. La que empezó a
+ * comprar y no pagó, no: la rechaza la compra. Tampoco la que Stripe ya canceló y la base lo sabe (R21): no hay qué reemplazar, y sus días
+ * pagados se respetan.
+ */
+export async function suscripcionQueReemplaza(
+  venueId: string,
+  { manda, obligacion }: Pick<EstadoDelPlan, 'manda' | 'obligacion'>,
+): Promise<string | null> {
+  const elQueManda = manda.fuente === 'HIBRIDO' ? manda.contratoId : null
+  if (!elQueManda && obligacion?.tipo === 'SUSCRIPCION' && obligacion.stripeSubscriptionId) return obligacion.stripeSubscriptionId
+  const sinCancelar = { operations: { none: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' } } } satisfies Prisma.HybridPurchaseWhereInput
+  const contrato = await prisma.hybridContract.findFirst({
+    where: elQueManda
+      ? { id: elQueManda, venueId, purchase: sinCancelar }
+      : { venueId, planId: { not: null }, endedAt: null, purchase: { status: { in: COMPRA_PAGADA }, ...sinCancelar } },
+    orderBy: { id: 'desc' },
+    select: { stripeSubscriptionId: true },
+  })
+  return contrato?.stripeSubscriptionId ?? null
+}
+
+/** ¿La compra de OTRO plan se le aceptaría hoy? La misma regla que la rechaza, con un id que no es de ningún plan; no le pregunta a Stripe. */
+export async function puedeComprarOtroPlan(venueId: string, ahora: Date, reemplaza: string | null): Promise<boolean> {
+  try {
+    await exigirQueSeCobreHoy(prisma, venueId, '', ahora, reemplaza ? [reemplaza] : [])
+    return true
+  } catch (error) {
+    if (error instanceof ConflictError) return false
+    throw error
+  }
+}
+
 export interface CotizarPlan {
   planId: string
   intervalo: 'MONTHLY' | 'YEARLY'
@@ -151,6 +189,19 @@ export interface CotizarPlan {
    * la compra híbrida: sin él, el 400 `HYBRID_PARTIAL_ABSORPTION` con la lista).
    */
   dropFeatureCodes?: string[]
+}
+
+/** Stripe no contestó: el mismo 503 del inventario. */
+const sinRevisar = (cause: unknown): never => {
+  throw Object.assign(
+    new AppError(
+      'No pudimos revisar todos los cobros de este negocio en Stripe (su plan actual). Inténtalo de nuevo en unos minutos.',
+      503,
+      true,
+      'OBLIGATIONS_UNVERIFIED',
+    ),
+    { cause },
+  )
 }
 
 /**
@@ -166,15 +217,7 @@ export async function sigueViva(
     return clasificarEstado((await stripe.subscriptions.retrieve(subscriptionId, {}, lectura)).status) !== 'TERMINAL'
   } catch (error) {
     if (stripeAfirmaQueNoExiste(error)) return false
-    throw Object.assign(
-      new AppError(
-        'No pudimos revisar todos los cobros de este negocio en Stripe (su plan actual). Inténtalo de nuevo en unos minutos.',
-        503,
-        true,
-        'OBLIGATIONS_UNVERIFIED',
-      ),
-      { cause: error },
-    )
+    return sinRevisar(error)
   }
 }
 
@@ -216,6 +259,18 @@ export async function quienSeQuedaAlComprar(
   return getDowngradePreview(venueId, tope === Infinity ? null : tope)
 }
 
+/**
+ * B4 P6: a qué tarjeta irán los siguientes cobros de una compra que hoy no cobra nada: la que hereda o, sin ella, la predeterminada del
+ * cliente, que es la que usa Stripe en una suscripción sin tarjeta propia. Por eso la entrega no la fija: así sigue la que ella marque después.
+ */
+async function tarjetaDeLosSiguientesCobros(venueId: string, origenes: HybridQuoteSnapshot['sources']) {
+  const heredada = await tarjetaQueHereda(origenes)
+  if (heredada) return heredada
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { stripeCustomerId: true } })
+  const customer = await clienteDeStripeVivo(venue?.stripeCustomerId ?? null)
+  return customer && tarjetaQueCobraria({ customer })
+}
+
 /** La cotización de un plan v2 con tarjeta (R31): la compra híbrida de hoy con UNA línea, la lista del plan en su intervalo. */
 export async function cotizarPlan(
   venueId: string,
@@ -226,18 +281,22 @@ export async function cotizarPlan(
   // Ola E r4: UNA lectura del estado común (lo que usa y lo que paga).
   const estado = await estadoDelPlan(venueId, ahora)
   const { publicationId, vigente } = await publicacionQueSeCotiza(venueId, i, ahora, estado)
-  // Desde una suscripción con su periodo pagado: se reemplaza, con crédito por lo no usado (R31). Desde la prueba, sin crédito. Ola E r4
-  // (coherencia r2 #9): también la que COBRA con una cortesía mayor encima; si dejara dos planes cobrando, la compra la rechaza antes.
   const { manda, obligacion } = estado
-  const contrato =
-    manda.fuente === 'HIBRIDO' && manda.contratoId
-      ? await prisma.hybridContract.findFirst({ where: { id: manda.contratoId, venueId }, select: { stripeSubscriptionId: true } })
-      : obligacion?.tipo === 'SUSCRIPCION' && obligacion.stripeSubscriptionId
-        ? { stripeSubscriptionId: obligacion.stripeSubscriptionId }
-        : null
+  const suya = await suscripcionQueReemplaza(venueId, estado)
   // Si la cobranza de Stripe ya la canceló (en sus 3 días el contrato sigue mandando), no hay qué reemplazar ni qué acreditar: la
   // dueña paga sin ella (E2 menor #1; sin esto, 400 «No encontramos una suscripción de origen»).
-  const origen = contrato && (await sigueViva(contrato.stripeSubscriptionId)) ? contrato : null
+  const origen = suya && (await sigueViva(suya)) ? suya : null
+  const plan = planDe(aV2(vigente.definition), i.planId)
+  const nombre = plan?.displayName ?? i.planId
+  // B4 P6: lo mismo que ya paga no se compra otra vez. En 12 meses, otro plan o con su renovación rechazada, sí.
+  if (
+    origen &&
+    obligacion?.estado === 'AL_DIA' &&
+    obligacion.stripeSubscriptionId === origen &&
+    obligacion.planId === i.planId &&
+    obligacion.intervalo === i.intervalo
+  )
+    throw new ConflictError(`Ya pagas ${nombre} con tu tarjeta y se renueva solo. Míralo en «Tu plan».`, 'PLAN_YA_CONTRATADO')
   // Import diferido: la compra híbrida importa este archivo (sus reglas de arriba).
   const compra = await import('@/services/launchCampaigns/hybridPurchase.service')
   const quote = await compra.createHybridQuote(
@@ -245,36 +304,54 @@ export async function cotizarPlan(
     staffId,
     {
       lines: [{ publicationId }],
-      ...(origen ? { replaceSubscriptionIds: [origen.stripeSubscriptionId] } : {}),
+      ...(origen ? { replaceSubscriptionIds: [origen] } : {}),
       ...(i.keepStaffVenueIds ? { keepStaffVenueIds: i.keepStaffVenueIds } : {}),
       ...(i.dropFeatureCodes?.length ? { dropFeatureCodes: i.dropFeatureCodes } : {}),
     },
     // E9 (E2 menor #2): una suelta viva que el plan ya trae se reemplaza con él, con crédito, en vez de rechazar la compra.
     { reemplazarSueltasQueTrae: true, ...(i.ligaToken ? { ligaToken: i.ligaToken } : {}) },
   )
-  const vista = compra.hybridPurchaseView(quote)
-  if (manda.fuente !== 'LOCAL' || manda.planId === i.planId) return vista
-  const plan = planDe(aV2(vigente.definition), i.planId)
-  const nombre = plan?.displayName ?? i.planId
-  // E2 (fallo del revisor): una cortesía de un plan mayor sigue mandando; el plan nuevo se cobra hoy y se usa cuando ella termine. La
-  // fecha es la de la cortesía, no la de la cobertura (que puede seguir con un prepago después).
-  if (manda.tipo === 'CORTESIA' && manda.contratoId && plan && manda.rango > plan.rango) {
-    const [cortesia, venue] = await Promise.all([
-      prisma.contratoLocal.findUnique({ where: { id: manda.contratoId }, select: { endsAt: true } }),
+  const { dueNow, creditBalanceAfter, seSumaAlSiguiente, sources } = quote.quote as unknown as HybridQuoteSnapshot
+  // B4 P6: con $0 hoy no se abre la página de Stripe, y los siguientes cobros van a una tarjeta que ya tenemos, también si la había quitado: se
+  // le dice antes cuál. Sólo en la respuesta: `paymentMethodId` en la cotización quiere decir «se cobra hoy a ésta».
+  const seCobraHoy = Number(dueNow) > 0
+  const tarjeta = seCobraHoy ? null : await tarjetaDeLosSiguientesCobros(venueId, sources).catch(sinRevisar)
+  const vista = compra.hybridPurchaseView({
+    ...quote,
+    paymentCard: tarjeta ? { last4: tarjeta.last4, brand: tarjeta.brand } : quote.paymentCard,
+  })
+  const avisos: string[] = []
+  // E2 (fallo del revisor): su cortesía sigue corriendo y el plan nuevo se cobra hoy, sin descuento: se le dice hasta cuándo, sea de un
+  // plan mayor (sigue mandando) o menor (R3-3). La del mismo plan no llega aquí mientras sigue (antes se le dice que guarde su tarjeta);
+  // ya terminada, en sus 3 días, no se dice nada: no «sigue» (R4-1). La fecha es la de la cortesía, no la de la cobertura (que puede
+  // seguir con un prepago después). B4 P6: también la cortesía o la prueba de hoy, sólo de un plan mayor, con la fecha de su fila.
+  const deHoy = manda.fuente === 'CLASICO'
+  const cortesiaViva = manda.tipo === 'CORTESIA' && !(manda.finDelContrato && manda.finDelContrato <= ahora)
+  if (plan && (deHoy ? manda.rango > plan.rango : cortesiaViva)) {
+    const [hasta, venue] = await Promise.all([
+      deHoy
+        ? prisma.venueFeature
+            .findFirst({
+              where: { venueId, ...ventanaDeAccesoWhere(ahora), feature: { code: `PLAN_${manda.baseTier}` } },
+              select: { endDate: true },
+            })
+            .then(fila => fila?.endDate)
+        : prisma.contratoLocal.findUnique({ where: { id: manda.contratoId! }, select: { endsAt: true } }).then(c => c?.endsAt),
       prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }),
     ])
     // Import diferido: la fecha corta vive con los depósitos (correo, almacenamiento), que esta cotización no necesita cargar.
     const { fechaCorta } = await import('@/services/depositos/depositos.service')
-    if (cortesia)
-      return {
-        ...vista,
-        aviso: `Tu cortesía de ${manda.planName} sigue hasta el ${fechaCorta(cortesia.endsAt, venue?.timezone)}; ${nombre} se cobra hoy`,
-      }
+    const suyo = deHoy ? `Tu ${manda.planName} de hoy` : `Tu cortesía de ${manda.planName}`
+    // El fin guardado es el primer instante SIN acceso: se dice el último día con él, como «Tu plan».
+    const ultimoDia = hasta && fechaCorta(new Date(hasta.getTime() - 1), venue?.timezone)
+    avisos.push(`${suyo} sigue${ultimoDia ? ` hasta el ${ultimoDia}` : ''}; ${nombre} ${seCobraHoy ? 'se cobra' : 'empieza'} hoy`)
   }
-  if (manda.tipo !== 'PRUEBA') return vista
-  const dueNow = (quote.quote as { dueNow?: string } | null)?.dueNow ?? '0'
-  return {
-    ...vista,
-    aviso: `${nombre} empieza hoy y se cobra hoy: ${formatoPesos(Number(dueNow))}. Tu prueba de ${manda.planName} termina`,
-  }
+  if (manda.tipo === 'PRUEBA' && manda.planId !== i.planId)
+    avisos.push(
+      `${nombre} empieza hoy${seCobraHoy ? ` y se cobra hoy: ${formatoPesos(Number(dueNow))}` : ''}. Tu prueba de ${manda.planName} termina`,
+    )
+  if (Number(creditBalanceAfter) > 0)
+    avisos.push(`Te quedan ${formatoPesos(Number(creditBalanceAfter))} a favor: se descuentan de tus siguientes cobros`)
+  if (seSumaAlSiguiente) avisos.push(`Los ${formatoPesos(Number(seSumaAlSiguiente))} que faltan se suman a tu siguiente cobro`)
+  return avisos.length ? { ...vista, aviso: avisos.join('. ') } : vista
 }

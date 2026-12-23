@@ -1306,7 +1306,7 @@ async function transitionReservation(
       const inicio = filas?.[0]?.startsAt
       const cambio = startsAtVisto ? inicio?.getTime() !== startsAtVisto.getTime() : !!inicio && inicio.getTime() > Date.now()
       if (inicio && cambio) {
-        throw new ConflictError('La reserva cambió de horario: todavía no le toca «No asistió».', 'NO_SHOW_NOT_DUE')
+        throw new ConflictError('La reserva cambió de horario: todavía no le toca «No se presentó».', 'NO_SHOW_NOT_DUE')
       }
       const llegadaPorConfirmar = await tx.aggregatorVisit.count({
         where: { reservationId, status: 'PENDING', deadlineAt: { gt: new Date() } },
