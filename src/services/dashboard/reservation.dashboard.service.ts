@@ -3,7 +3,11 @@ import { vencerLigasAlCancelar } from '@/services/reservation/vencerLigasAlCance
 import { avisarClaseCancelada } from '@/services/reservation/avisosDeClase'
 import { buscarCitaIgual, MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION } from '@/services/reservation/citaIgual'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
-import { ALIVE_ORDER_EXCLUDED_STATUSES, cuentaUnidaDeLaLlegada } from '@/services/reservation/createOrderFromReservation'
+import {
+  ALIVE_ORDER_EXCLUDED_STATUSES,
+  cuentaSinCobrarDeLaReserva,
+  cuentaUnidaDeLaLlegada,
+} from '@/services/reservation/createOrderFromReservation'
 import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA } from '@/services/reservation/choqueDeEspecialista'
 import { Prisma, ReservationStatus, ReservationChannel, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
@@ -100,7 +104,12 @@ const VALID_TRANSITIONS: Record<ReservationStatus, ReservationStatus[]> = {
 function validateTransition(current: ReservationStatus, target: ReservationStatus): void {
   const allowed = VALID_TRANSITIONS[current]
   if (!allowed || !allowed.includes(target)) {
-    throw new BadRequestError(`No se puede cambiar de ${current} a ${target}. Transiciones validas: ${allowed?.join(', ') || 'ninguna'}`)
+    // El texto no se toca: las apps ya instaladas lo leen. El código es para que el panel lo diga en llano.
+    throw new BadRequestError(
+      `No se puede cambiar de ${current} a ${target}. Transiciones validas: ${allowed?.join(', ') || 'ninguna'}`,
+      'RESERVATION_INVALID_TRANSITION',
+      { status: current },
+    )
   }
 }
 
@@ -1089,7 +1098,11 @@ export async function getReservationById(venueId: string, reservationId: string)
     },
   })
   if (!reservation) throw new NotFoundError('Reservacion no encontrada')
-  const withServices = await conNombresEnElHistorial(await attachServices(reservation))
+  const withServices = {
+    ...(await conNombresEnElHistorial(await attachServices(reservation))),
+    // hz:97e5caff:D1: la ficha dice si su cuenta sigue sin cobrar, también después de completarla.
+    unpaidOrder: await cuentaSinCobrarDeLaReserva(prisma, { reservationId, venueId }),
+  }
   if (!withServices.noShowCorrection) return { ...withServices, noShowCorrection: null }
   // La corrección no tiene relación con Staff: UNA lectura acotada (el detalle es de una sola reserva). El kiosco no tiene autor.
   const { actorStaffId, ...correction } = withServices.noShowCorrection
@@ -1439,7 +1452,14 @@ export async function confirmReservation(venueId: string, reservationId: string,
 // y el fallo de la orden se tragaba sin rastro.
 
 export async function completeReservation(venueId: string, reservationId: string) {
-  return transitionReservation(venueId, reservationId, 'COMPLETED', null)
+  const completada = await transitionReservation(venueId, reservationId, 'COMPLETED', null)
+  // hz:97e5caff:D1: ya quedó completada. Si leer su cuenta falla, va sin el campo («no se sabe»), nunca null («no debe nada»).
+  try {
+    return { ...completada, unpaidOrder: await cuentaSinCobrarDeLaReserva(prisma, { reservationId, venueId }) }
+  } catch (error) {
+    logger.error('[RESERVATION] Se completó, pero no se pudo leer si su cuenta sigue sin cobrar', { venueId, reservationId, error })
+    return completada
+  }
 }
 
 /** La devolución de la clase de un «No asistió» empieza con esto; «Sí llegó» (`undoNoShow.service.ts`) la busca por aquí. */

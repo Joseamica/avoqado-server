@@ -299,8 +299,14 @@ export async function authorKitchenTickets(params: {
         // (el folio de su diferencia), aunque repita algo que la marca ya cubría («en duda, manda»). Así es cada envío en Square.
         let kdsOrderId = await cabeceraPorFolio(tx, { ...cabecera, sourceKey: plan.sourceKey }, creadas)
         if (!creadas.has(kdsOrderId)) {
-          const folioNuevo = `${origenDeLaDiferencia(order, startedAt)}:${plan.stationId ?? 'none'}`
-          kdsOrderId = await cabeceraPorFolio(tx, { ...cabecera, sourceKey: folioNuevo }, creadas)
+          // hz:74e85c6b:D2: salvo la cabecera VACÍA que dejó un «salió en papel» que llegó antes que su venta, si ésta se prepara por
+          // producto: ahí la marca ya no esconde nada (sólo toca `preparationVersion: 0`) y la pantalla ya tiene la comanda por el WiFi
+          // del local. Se quita y la comanda nace con SU folio; con otro, la cocina la veía dos veces y perdía lo que ya había marcado.
+          const { count: vacia } = preparationVersion
+            ? await tx.kdsOrder.deleteMany({ where: { id: kdsOrderId, venueId, status: 'NEW', items: { none: {} } } })
+            : { count: 0 }
+          const sourceKey = vacia ? plan.sourceKey : `${origenDeLaDiferencia(order, startedAt)}:${plan.stationId ?? 'none'}`
+          kdsOrderId = await cabeceraPorFolio(tx, { ...cabecera, sourceKey }, creadas)
           // Sólo si ese folio ya existía de otro armado en el mismo milisegundo: se revierte todo y el barrido reintenta con otro sello.
           if (!creadas.has(kdsOrderId)) throw new ConflictError('La comanda nueva ya existía.', 'KDS_FOLIO_CONFLICT')
         }

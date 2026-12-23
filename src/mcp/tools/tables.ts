@@ -29,6 +29,20 @@ const STATUS_MAP: Record<string, TableStatus> = {
 
 const LIVE_CHECK_EXCLUDED = ['COMPLETED', 'CANCELLED', 'DELETED'] as const
 
+/**
+ * El rechazo de unir dos cuentas. Diseño §C.6: `code`/`details` aditivos — p. ej. `ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE` con el
+ * `requestId` del cobro de terminal vivo sobre la cuenta origen, o `SEPARACION_CAMBIO` — para que el agente no lo confunda con otro.
+ */
+function rechazoAlUnir(err: unknown) {
+  const dominio = err instanceof AppError ? err : null
+  return text({
+    ok: false,
+    error: (err as Error).message,
+    ...(dominio?.code ? { code: dominio.code } : {}),
+    ...(dominio && dominio.details !== undefined ? { details: dominio.details } : {}),
+  })
+}
+
 export function registerTableTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
 
@@ -627,7 +641,7 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'split_table_check',
-    'TABLE_SERVICE: split the open check of a table into a SECOND check on the SAME table by moving specific items. Pass venueId + table number + the item ids to move (list them first via tables_status/find_order). At least one item must stay. This WRITES; requires orders:update.',
+    'TABLE_SERVICE: split the open check of a table into a SECOND check on the SAME table by moving specific items. Pass venueId + table number + the item ids to move (list them first via tables_status/find_order). At least one item must stay. A percentage or fixed-amount discount on the whole check and the automatic service charge are divided between both checks with the items. Refused when the check has a payment, a loyalty reward, a courtesy recorded as a discount, a discount on only some items, a service charge added by hand, or a promotion that would be split. This WRITES; requires orders:update.',
     {
       venueId: z.string().describe('Venue that owns the table (must be in your scope)'),
       number: z.string().min(1).describe('Table number whose check to split, e.g. "8"'),
@@ -660,7 +674,7 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'split_table_check_by_seat',
-    'TABLE_SERVICE: split the open check of a table into ONE CHECK PER SEAT ("dividir por puesto") — every line tagged with a seat number moves to its own new check; lines with no seat stay put. Needs at least two seats with items. The LOWEST seat number stays on the original check; the rest become new checks. Blocked if the check already has discounts or manual service charges (their amount was calculated over the whole check). This WRITES; requires orders:update. Pass venueId + table number.',
+    'TABLE_SERVICE: split the open check of a table into ONE CHECK PER SEAT ("dividir por puesto") — every line tagged with a seat number moves to its own new check; lines with no seat stay put. Needs at least two seats with items. The LOWEST seat number stays on the original check; the rest become new checks. Blocked if the check already has discounts or manual service charges (their amount was calculated over the whole check), or if it was already split with its automatic service charge. This WRITES; requires orders:update. Pass venueId + table number.',
     {
       venueId: z.string().describe('Venue that owns the table (must be in your scope)'),
       number: z.string().min(1).describe('Table number whose check to divide by seat, e.g. "8"'),
@@ -692,7 +706,7 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'merge_table_check',
-    "TABLE_SERVICE: merge two open checks into one — every item from the SOURCE table's check moves onto the TARGET table's check, and the source check is cancelled and its table freed. Use when two tables' groups combine. Blocked if either check already has a payment, or if the source check has discounts/manual service charges (their amount was calculated over that check alone — remove them first, then merge). Also blocked (code ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE, details.requestId + details.orderId) while the SOURCE check has a card-terminal charge whose outcome is not yet confirmed — merging would cancel an order a charge can still land on; wait for or cancel that charge first. A live charge on the TARGET does not block. This WRITES; requires orders:merge (its OWN permission since 2026-08 — WAITER/CASHIER do not hold it, so the POS asks a manager for a PIN instead; there is no such prompt here). Pass venueId + the target table (whose check survives) + the source table (whose check disappears into it).",
+    "TABLE_SERVICE: merge two open checks into one — every item from the SOURCE table's check moves onto the TARGET table's check, and the source check is cancelled and its table freed. Use when two tables' groups combine; two checks of the SAME table are joined with undo_table_check_split instead. The shares of a discount or service charge left by an earlier split move with their items. Blocked if either check already has a payment, if the source check has any other discount or a service charge added by hand (their amount was calculated over that check alone — remove them first, then merge), or if those shares conflict with a discount or service charge of the target check. Also blocked (code ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE, details.requestId + details.orderId) while the SOURCE check has a card-terminal charge whose outcome is not yet confirmed — merging would cancel an order a charge can still land on; wait for or cancel that charge first. A live charge on the TARGET does not block. This WRITES; requires orders:merge (its OWN permission since 2026-08 — WAITER/CASHIER do not hold it, so the POS asks a manager for a PIN instead; there is no such prompt here). Pass venueId + the target table (whose check survives) + the source table (whose check disappears into it).",
     {
       venueId: z.string().describe('Venue that owns both tables (must be in your scope)'),
       targetNumber: z.string().min(1).describe('Table number whose check ABSORBS the other and survives, e.g. "12"'),
@@ -727,15 +741,64 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
         })
         return text({ ok: true, merged: result })
       } catch (err) {
-        // Diseño §C.6: `code`/`details` aditivos — p. ej. `ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE` con el `requestId`
-        // del cobro de terminal vivo sobre la cuenta origen, para que el agente no lo confunda con otro rechazo.
-        const dominio = err instanceof AppError ? err : null
+        return rechazoAlUnir(err)
+      }
+    },
+  )
+
+  server.tool(
+    'undo_table_check_split',
+    'TABLE_SERVICE: undo a split — the check that was split off goes back into the check it came from, on the SAME table, and that check returns to exactly what it was. Works only while NEITHER check has changed since the split; blocked if either already has a payment. Pass venueId + originalOrderId (the check that STAYS) + splitOrderId (the check the split created); both ids come from open_orders (id, orderNumber, table). If it answers code SEPARACION_CAMBIO (one of the checks changed) or SEPARACION_NO_ES_ESTA_PAREJA (they do not come from the same split: divided by seat, or split before undo existed): ask the operator whether to join them with the amounts they have now, and ONLY if they say yes call again with keepCurrentAmounts:true (that also joins any two open checks of the same table). This WRITES; requires orders:merge.',
+    {
+      venueId: z.string().describe('Venue that owns both checks (must be in your scope)'),
+      originalOrderId: z
+        .string()
+        .min(1)
+        .describe('Order id (from open_orders) of the check that was split; it STAYS and gets the items back'),
+      splitOrderId: z
+        .string()
+        .min(1)
+        .describe('Order id (from open_orders) of the check the split created; it disappears into the original'),
+      keepCurrentAmounts: z
+        .boolean()
+        .optional()
+        .describe('true = join both checks with the amounts they have NOW instead of undoing the split. Only after the operator agreed'),
+    },
+    async ({ venueId, originalOrderId, splitOrderId, keepCurrentAmounts }) => {
+      const where = guard.venueFilter(venueId)
+      guard.requirePermission('orders:merge', venueId) // el mismo que unir, como las rutas HTTP
+      // Por cuenta, `mergeOrders` junta cualquier pareja; esta tool, sólo las de una misma mesa. Si falta una de las dos, contesta él.
+      const cuentas = await prisma.order.findMany({
+        where: { ...where, id: { in: [originalOrderId, splitOrderId] } },
+        select: { id: true, tableId: true },
+        take: 2,
+      })
+      const estanLasDos = cuentas.length === 2
+      if (estanLasDos && (!cuentas[0].tableId || cuentas[0].tableId !== cuentas[1].tableId)) {
         return text({
           ok: false,
-          error: (err as Error).message,
-          ...(dominio?.code ? { code: dominio.code } : {}),
-          ...(dominio && dominio.details !== undefined ? { details: dominio.details } : {}),
+          error: 'Esas dos cuentas no están en la misma mesa, así que no se juntó nada. Para juntar dos mesas usa merge_table_check.',
         })
+      }
+      try {
+        const result = await mergeOrders(venueId, originalOrderId, splitOrderId, scope.staffId, {
+          porCuenta: true,
+          // Si alguien mueve una mientras tanto, se rechaza bajo su candado (`ORDER_MOVED`).
+          ...(estanLasDos
+            ? { esperado: { destino: { tableId: cuentas[0].tableId }, origenes: [{ orderId: splitOrderId, tableId: cuentas[0].tableId }] } }
+            : {}),
+          ...(keepCurrentAmounts ? {} : { deshacerSeparacion: true as const }),
+        })
+        await auditMcpWrite(scope, {
+          action: keepCurrentAmounts ? 'TABLE_CHECKS_MERGED' : 'TABLE_CHECK_SPLIT_UNDONE',
+          entity: 'Order',
+          entityId: originalOrderId,
+          venueId,
+          data: { originalOrderId, splitOrderId, items: result.merged.items },
+        })
+        return text({ ok: true, merged: result })
+      } catch (err) {
+        return rechazoAlUnir(err)
       }
     },
   )

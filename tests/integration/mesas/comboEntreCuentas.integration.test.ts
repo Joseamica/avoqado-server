@@ -164,7 +164,7 @@ describe('D34 · un combo que otra caja separó no se vuelve a crear con el reen
     expect(await fotoDe(b)).toMatchObject({ total: 90, renglones: 2 })
   })
 
-  it('separado a B y B juntada de vuelta en A (las piezas regresan, la instancia se queda en B cancelada): el reenvío no lo duplica', async () => {
+  it('separado a B y B juntada de vuelta en A (las piezas regresan con su instancia): el reenvío no lo duplica', async () => {
     const { a, b, r, instancia } = await comboSeparadoPorLaOtraCaja()
     await mergeOrders(venueId, a, b, caja)
     expect(await fotoDe(a)).toMatchObject({ total: 115, renglones: 3 })

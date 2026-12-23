@@ -27,8 +27,9 @@ export const createOverride = async (req: Request, res: Response, next: NextFunc
   const { pin, permission, operationKey } = req.body as { pin: string; permission: string; operationKey?: string }
 
   try {
-    // Quién estaba bloqueado. Es sólo para la bitácora: si no se resuelve, el
-    // override procede igual — la autorización no depende de este dato.
+    // Quién estaba bloqueado. 🔴 No es sólo para la bitácora: con `operationKey`, de este dato depende quién puede usar el PIN
+    // (`conAutorizacionAtada`, «Cerrar caja») y descartar su folio de merma (permisos 4e-4, hz:1c2e2347:D7). Por eso sale de la sesión
+    // y NUNCA del cuerpo. Si no se resuelve queda en null: el PIN suelto se crea igual; el atado, ahí, no le sirve a nadie.
     let requestedById: string | null = null
     const userId = (req as any).authContext?.userId
     if (userId) {

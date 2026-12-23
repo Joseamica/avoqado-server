@@ -1,7 +1,8 @@
 /**
  * S9 (P2-5, codex-faseA-r6 #6; decisión 28 del plan): las estadísticas de descuentos no cuentan las cuentas canceladas o borradas. La
  * cortesía de un folio que nunca se pagó sumaba un canje y su ahorro. Y ya no traen todas las filas del negocio para sumarlas en
- * memoria: los totales salen de `aggregate` y el top de `groupBy` (con tope), en la base.
+ * memoria: los totales y el top (con tope) salen de la base. T-S (21-dic-2026): los canjes cuentan APLICACIONES (una cuenta separada en
+ * dos es uno) y el ahorro suma sus partes.
  */
 import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
@@ -10,22 +11,21 @@ import { getDiscountStats } from '@/services/dashboard/discount.dashboard.servic
 const D = (v: number) => new Prisma.Decimal(v)
 const VENUE = 'venue-123'
 const VIVA = { venueId: VENUE, status: { notIn: ['CANCELLED', 'DELETED'] } }
+const sqlDe = (llamada: any[]) => Prisma.sql(llamada[0], ...llamada.slice(1))
 
 beforeEach(() => {
   prismaMock.discount.count.mockReset()
   prismaMock.discount.findMany.mockReset()
-  prismaMock.orderDiscount.aggregate.mockReset()
-  prismaMock.orderDiscount.groupBy.mockReset()
+  prismaMock.$queryRaw.mockReset()
   prismaMock.orderDiscount.findMany.mockReset()
 })
 
 describe('getDiscountStats (S9)', () => {
-  it('no cuenta cuentas CANCELLED ni DELETED y lee con aggregate/groupBy, sin traer las filas', async () => {
+  it('no cuenta cuentas CANCELLED ni DELETED y lee agregados en la base, sin traer las filas', async () => {
     prismaMock.discount.count.mockResolvedValueOnce(10).mockResolvedValueOnce(8).mockResolvedValueOnce(3)
-    prismaMock.orderDiscount.aggregate.mockResolvedValue({ _count: { _all: 3 }, _sum: { amount: D(30) } })
-    prismaMock.orderDiscount.groupBy.mockResolvedValue([
-      { discountId: 'd1', _count: { _all: 2 }, _sum: { amount: D(25) } },
-      { discountId: 'd2', _count: { _all: 1 }, _sum: { amount: D(5) } },
+    prismaMock.$queryRaw.mockResolvedValueOnce([{ canjes: 3, ahorro: D(30) }]).mockResolvedValueOnce([
+      { discountId: 'd1', canjes: 2, ahorro: D(25) },
+      { discountId: 'd2', canjes: 1, ahorro: D(5) },
     ])
     prismaMock.discount.findMany.mockResolvedValue([
       { id: 'd2', name: 'Discount 2', type: 'FIXED_AMOUNT' },
@@ -34,14 +34,15 @@ describe('getDiscountStats (S9)', () => {
 
     const r = await getDiscountStats(VENUE)
 
-    expect(prismaMock.orderDiscount.aggregate).toHaveBeenCalledWith({
-      where: { order: VIVA },
-      _count: { _all: true },
-      _sum: { amount: true },
-    })
-    expect(prismaMock.orderDiscount.groupBy).toHaveBeenCalledWith(
-      expect.objectContaining({ by: ['discountId'], where: { order: VIVA, discountId: { not: null } }, take: 5 }),
-    )
+    // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): los dos agregados cuentan por aplicación, sólo de ese negocio
+    // y de cuentas vivas; el top lleva tope.
+    const [totales, top] = prismaMock.$queryRaw.mock.calls.map(sqlDe)
+    for (const q of [totales, top]) {
+      expect(q.sql).toMatch(/count\(\*\) FILTER \(WHERE od\."aplicacionId" IS NULL.*\) \+ count\(DISTINCT od\."aplicacionId"\)/)
+      expect(q.sql).toMatch(/NOT IN \('CANCELLED', 'DELETED'\)/)
+      expect(q.values).toEqual([VENUE])
+    }
+    expect(top.sql).toMatch(/LIMIT 5/)
     expect(prismaMock.discount.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { venueId: VENUE, id: { in: ['d1', 'd2'] } } }),
     )
@@ -61,8 +62,7 @@ describe('getDiscountStats (S9)', () => {
 
   it('sin canjes: ceros y sin buscar nombres', async () => {
     prismaMock.discount.count.mockResolvedValue(0)
-    prismaMock.orderDiscount.aggregate.mockResolvedValue({ _count: { _all: 0 }, _sum: { amount: null } })
-    prismaMock.orderDiscount.groupBy.mockResolvedValue([])
+    prismaMock.$queryRaw.mockResolvedValueOnce([{ canjes: 0, ahorro: null }]).mockResolvedValueOnce([])
 
     const r = await getDiscountStats(VENUE)
 
@@ -72,10 +72,9 @@ describe('getDiscountStats (S9)', () => {
 
   it('un descuento del top que ya no existe (borrado) no sale en la lista', async () => {
     prismaMock.discount.count.mockResolvedValue(1)
-    prismaMock.orderDiscount.aggregate.mockResolvedValue({ _count: { _all: 2 }, _sum: { amount: D(20) } })
-    prismaMock.orderDiscount.groupBy.mockResolvedValue([
-      { discountId: 'd1', _count: { _all: 1 }, _sum: { amount: D(10) } },
-      { discountId: 'otro-negocio', _count: { _all: 1 }, _sum: { amount: D(10) } },
+    prismaMock.$queryRaw.mockResolvedValueOnce([{ canjes: 2, ahorro: D(20) }]).mockResolvedValueOnce([
+      { discountId: 'd1', canjes: 1, ahorro: D(10) },
+      { discountId: 'otro-negocio', canjes: 1, ahorro: D(10) },
     ])
     prismaMock.discount.findMany.mockResolvedValue([{ id: 'd1', name: 'Discount 1', type: 'PERCENTAGE' }])
 
@@ -95,8 +94,7 @@ describe('getDiscountStats · las cortesías de Mesas también cuentan (encargo 
 
   it('🔴 suma lo regalado en Mesas al ahorro; los canjes siguen siendo las filas', async () => {
     prismaMock.discount.count.mockResolvedValue(0)
-    prismaMock.orderDiscount.aggregate.mockResolvedValue({ _count: { _all: 2 }, _sum: { amount: D(25.5) } })
-    prismaMock.orderDiscount.groupBy.mockResolvedValue([])
+    prismaMock.$queryRaw.mockResolvedValueOnce([{ canjes: 2, ahorro: D(25.5) }]).mockResolvedValueOnce([])
     prismaMock.orderItem.aggregate.mockResolvedValue({ _sum: { discountAmount: D(20) } } as never)
 
     const r = await getDiscountStats(VENUE)
