@@ -5,17 +5,30 @@
  *
  * Sin red, la tableta separó Refresco y Pozole de la Mesa 4 ($247.50) y cobró «Mesa 4 - 2» en efectivo: $128.70. Ese cobro sólo sabe la
  * llave de la cuenta nueva. Al volver la red: ya separada ⇒ su cuenta; separándose ⇒ espera; rechazada ⇒ la original, porque el dinero
- * que ya está en el cajón nunca se descarta, aunque sus productos ya no estén ahí. El dinero de más lo abre sólo el vigilante.
+ * que ya está en el cajón nunca se descarta, aunque sus productos ya no estén ahí; y si la cuenta se juntó con otra mientras viajaba, la
+ * cuenta donde quedaron sus productos (S7). El dinero de más lo abre sólo el vigilante.
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { moneyIntegrityWatchdogJob } from '@/jobs/money-integrity-watchdog.job'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { mergeOrders, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { mergeOrders, mergeOrdersInTransaction, payCashOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { itemsSinResolver } from '@/services/mobile/separarCuenta/separarEnLaCola'
 import { processIntents, type SyncIntentAck, type SyncIntentInput } from '@/services/mobile/sync.mobile.service'
 import { CUENTA_CON_COBRO_SIN_SEPARAR } from '@/services/shared/cuentaConAbono'
-import { borrarLasMesas, delCatalogo, dinero, directaLenta, hastaQueAlguienEspere, linea, mesa4 } from '@tests/__helpers__/mesaSeparada'
+import type { TxConReintento } from '@/utils/serializableRetry'
+import {
+  borrarLasMesas,
+  delCatalogo,
+  dinero,
+  directaLenta,
+  hastaQueAlguienEspere,
+  linea,
+  mesa4,
+  pausa,
+  ronda,
+  tercera,
+} from '@tests/__helpers__/mesaSeparada'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomerPassUpdated: jest.fn() }))
@@ -31,8 +44,8 @@ afterAll(async () => {
 type Mesa = Awaited<ReturnType<typeof mesa>>
 
 /** La Mesa 4 en un negocio de prueba (TRIAL: sin candados de plan) y la llave con que la tableta nombró a «Mesa 4 - 2». */
-async function mesa() {
-  const m = await mesa4()
+async function mesa(opciones?: Parameters<typeof mesa4>[0]) {
+  const m = await mesa4(opciones)
   negocios.push(m.venueId)
   await prisma.venue.update({ where: { id: m.venueId }, data: { status: 'TRIAL' } })
   return { ...m, llave: randomUUID() }
@@ -261,19 +274,18 @@ describe('La cuenta del efectivo de una separación', () => {
     ['la cola', async (m: Mesa) => String((await subirUno(m, separar(m))).result!.createdOrderId)],
     ['la llamada directa', separarDirecto],
   ])(
-    'efectivo de «Mesa 4 - 2» que llega después de deshacer reabre «Mesa 4 - 2» con su aviso, como cualquier unión (separó %s)',
+    'efectivo de «Mesa 4 - 2» que llega después de deshacer se cobra en «Mesa 4» y no revive «Mesa 4 - 2» (separó %s)',
     async (_quien, separarla) => {
       const m = await mesa()
       const nueva = await separarla(m)
       await mergeOrders(m.venueId, m.orderId, nueva, m.staffId, { porCuenta: true, deshacerSeparacion: true })
-      expect((await cuenta(nueva)).status).toBe('CANCELLED')
 
-      expect(await subirUno(m, cobrar(m.llave))).toMatchObject({ status: 'ACKED', result: { orderId: nueva } })
-      expect(await cobros(m)).toEqual([[nueva, 128.7]])
-      expect((await cuenta(nueva)).status).not.toBe('CANCELLED')
-      expect(
-        await prisma.activityLog.count({ where: { venueId: m.venueId, entityId: nueva, action: 'ORDER_REOPENED_BY_CAPTURED_PAYMENT' } }),
-      ).toBe(1)
+      const [cobrada, liberada] = await subir(m, [cobrar(m.llave), intento('CLEAR_TABLE', { tableId: m.tableId, localOrderId: m.llave })])
+      expect(cobrada).toMatchObject({ status: 'ACKED', result: { orderId: nueva, cuentaAparte: { orderId: m.orderId } } })
+      // Su «Liberar mesa» no suelta la mesa: «Mesa 4» todavía debe lo de los demás.
+      expect(liberada).toMatchObject({ status: 'ACKED', result: { mesaSinCambios: true } })
+      expect(await cobros(m)).toEqual([[m.orderId, 128.7]])
+      expect((await cuenta(nueva)).status).toBe('CANCELLED')
     },
   )
 
@@ -418,6 +430,252 @@ describe('La llave de una separación rechazada no es otro nombre de «Mesa 4» 
       ['REJECTED', 'INVALID_PAYLOAD', 'MERGE_ORDERS requiere el cheque destino y el origen (orderId/localOrderId)'],
       ['REJECTED', 'INVALID_PAYLOAD', 'CANCEL_ORDER requiere orderId/localOrderId'],
     ])
+  })
+})
+
+describe('Las cuentas se juntaron mientras el dinero viajaba: sigue a sus productos (S7, hz:14c40593:D4)', () => {
+  const DESHACER = { porCuenta: true, deshacerSeparacion: true }
+
+  /** Las puertas del efectivo ya cobrado sin red: `PAY_CASH` y `POST /orders/:id/pay` con `isOfflineReplay` (la red se cayó a medio cobro). */
+  type Puerta = (m: Mesa, nueva: string, cents: number, id: string) => Promise<Record<string, unknown>>
+  const porLaCola = async (m: Mesa, cual: { orderId: string } | { localOrderId: string }, amountCents: number, id: string) => {
+    const ack = await subirUno(m, { id, type: 'PAY_CASH', payload: { ...cual, amountCents } })
+    expect(ack).toMatchObject({ status: 'ACKED' })
+    return ack.result!
+  }
+  const porPay: Puerta = async (m, nueva, amount, id) => ({
+    ...(await payCashOrder(m.venueId, nueva, { amount, staffId: m.staffId, idempotencyKey: id, isOfflineReplay: true })),
+  })
+  const PUERTAS: Array<[string, Puerta]> = [
+    ['la cola, por la llave', (m, _nueva, cents, id) => porLaCola(m, { localOrderId: m.llave }, cents, id)],
+    ['la cola, por el id', (m, orderId, cents, id) => porLaCola(m, { orderId }, cents, id)],
+    ['«/pay»', porPay],
+  ]
+
+  async function deshecha(opciones?: Parameters<typeof mesa4>[0]) {
+    const m = await mesa(opciones)
+    const nueva = await separarDirecto(m)
+    await mergeOrders(m.venueId, m.orderId, nueva, m.staffId, DESHACER)
+    return { m, nueva }
+  }
+  /** Cómo se juntó «Mesa 4 - 2», cuánto le cobraron antes y en qué cuenta quedaron sus productos. */
+  const UNIONES: Array<[string, () => Promise<{ m: Mesa; nueva: string; cents: number; final: string }>]> = [
+    [
+      'deshicieron la separación',
+      async () => {
+        const { m, nueva } = await deshecha()
+        return { m, nueva, cents: 12_870, final: m.orderId }
+      },
+    ],
+    [
+      'las juntaron con «Fusionar cuentas» después de pedir algo más',
+      async () => {
+        const m = await mesa()
+        const nueva = await separarDirecto(m)
+        await ronda(m.venueId, nueva, ['Café', 35])
+        const cents = Math.round(Number((await dinero(nueva)).total) * 100)
+        await mergeOrders(m.venueId, m.orderId, nueva, m.staffId)
+        return { m, nueva, cents, final: m.orderId }
+      },
+    ],
+    [
+      'la deshicieron y luego «Mesa 4» se juntó con otra cuenta',
+      async () => {
+        const { m, nueva } = await deshecha({ conCupon: false })
+        const { id: final } = await tercera(m, 60)
+        await mergeOrders(m.venueId, final, m.orderId, m.staffId)
+        return { m, nueva, cents: 14_300, final }
+      },
+    ],
+  ]
+  const rastro = (m: Mesa, action: string) =>
+    prisma.activityLog.findMany({
+      where: { venueId: m.venueId, action },
+      select: { entity: true, entityId: true, staffId: true, data: true },
+      take: 5,
+    })
+  const folio = async (id: string) => (await prisma.order.findUniqueOrThrow({ where: { id }, select: { orderNumber: true } })).orderNumber
+
+  it.each(UNIONES.flatMap(([como, juntar]) => PUERTAS.map(([puerta, mandar]) => ({ como, juntar, puerta, mandar }))))(
+    '$como: su efectivo, por $puerta, se cobra donde quedaron sus productos, una sola vez',
+    async ({ juntar, mandar }) => {
+      const { m, nueva, cents, final } = await juntar()
+      const seDebe = Number((await dinero(final)).total)
+      const cuentaAparte = { orderId: final, orderNumber: await folio(final) }
+      const id = randomUUID()
+
+      // La respuesta nombra la cuenta que pidió el aparato y, aparte, donde quedó; perdida y reenviada, contesta lo mismo.
+      const primera = await mandar(m, nueva, cents, id)
+      expect(primera).toMatchObject({ orderId: nueva, cuentaAparte })
+      expect(await mandar(m, nueva, cents, id)).toMatchObject({ orderId: nueva, cuentaAparte, paymentId: primera.paymentId })
+
+      expect(await cobros(m)).toEqual([[final, cents / 100]])
+      expect(Number((await cuenta(final)).remainingBalance)).toBeCloseTo(seDebe - cents / 100, 2)
+      expect((await cuenta(nueva)).status).toBe('CANCELLED')
+      expect(Number((await dinero(nueva)).total)).toBe(0)
+      expect(await rastro(m, 'ORDER_REOPENED_BY_CAPTURED_PAYMENT')).toEqual([])
+      expect(await rastro(m, 'COBRO_EN_CUENTA_JUNTADA')).toEqual([
+        {
+          entity: 'Order',
+          entityId: final,
+          staffId: m.staffId,
+          data: { cuentaPedida: nueva, paymentId: primera.paymentId, importe: cents / 100 },
+        },
+      ])
+    },
+  )
+
+  /** Se juntan justo cuando `mandar` ya leyó la cuenta y espera su candado. */
+  async function mientrasSeJuntan(m: Mesa, nueva: string, mandar: () => Promise<unknown>) {
+    const { espera: adentro, seguir: avisar } = pausa()
+    const { espera, seguir } = pausa()
+    const union = prisma.$transaction(
+      async tx => {
+        await mergeOrdersInTransaction(tx as TxConReintento, m.venueId, m.orderId, nueva, m.staffId, DESHACER)
+        avisar()
+        await espera
+      },
+      { timeout: 30_000 },
+    )
+    await Promise.race([adentro, union])
+    const mandado = mandar()
+    await hastaQueAlguienEspere()
+    seguir()
+    await union
+    return mandado
+  }
+
+  it.each(PUERTAS)('se juntan justo antes de tomar la cuenta: queda en «Mesa 4» y «Mesa 4 - 2» no revive (%s)', async (_puerta, mandar) => {
+    const m = await mesa()
+    const nueva = await separarDirecto(m)
+    const cobro = await mientrasSeJuntan(m, nueva, () => mandar(m, nueva, 12_870, randomUUID()))
+
+    expect(cobro).toMatchObject({ orderId: nueva, cuentaAparte: { orderId: m.orderId } })
+    expect(await cobros(m)).toEqual([[m.orderId, 128.7]])
+    expect((await cuenta(nueva)).status).toBe('CANCELLED')
+    expect(await rastro(m, 'COBRO_EN_CUENTA_JUNTADA')).toHaveLength(1)
+  })
+
+  it('«Mesa 4» ya se había cobrado completa: el efectivo queda ahí y el vigilante ve los $128.70 de más', async () => {
+    const { m, nueva } = await deshecha()
+    expect(await subirUno(m, intento('PAY_CASH', { orderId: m.orderId, amountCents: 24_750 }))).toMatchObject({ status: 'ACKED' })
+    expect(await subirUno(m, cobrar(m.llave))).toMatchObject({
+      status: 'ACKED',
+      result: { orderId: nueva, cuentaAparte: { orderId: m.orderId } },
+    })
+    expect(await cobros(m)).toEqual([
+      [m.orderId, 247.5],
+      [m.orderId, 128.7],
+    ])
+    await vigilar(m)
+    expect((await casos(m)).map(c => [c.category, (c.expectedState as { orderId: string }).orderId, c.amount?.toFixed(2)])).toEqual([
+      ['WATCHDOG_OVERPAYMENT', m.orderId, '128.70'],
+    ])
+  })
+
+  it('si ese cobro ya estaba registrado, manda la cuenta donde está: se contesta ahí y no se cobra otra vez', async () => {
+    // Uno de antes de este cambio, que revivió la que se juntó; y otro en una cuenta que después también se juntó.
+    for (const [cual, conAparte] of [
+      ['la que se juntó', false],
+      ['la de en medio', true],
+    ] as const) {
+      const m = await mesa({ conCupon: false })
+      const nueva = await separarDirecto(m)
+      const suya = conAparte ? m.orderId : nueva
+      const id = randomUUID()
+      const { paymentId } = await porPay(m, suya, 14_300, id)
+      const { id: otra } = await tercera(m, 60)
+      await prisma.order.update({ where: { id: nueva }, data: { mergedIntoOrderId: m.orderId } })
+      await prisma.order.update({ where: { id: m.orderId }, data: { mergedIntoOrderId: otra } })
+
+      const otraVez = await porPay(m, nueva, 14_300, id)
+      expect({ cual, ...otraVez }).toMatchObject({ cual, orderId: nueva, paymentId })
+      expect(otraVez.cuentaAparte).toEqual(conAparte ? { orderId: m.orderId, orderNumber: await folio(m.orderId) } : undefined)
+      expect(await cobros(m)).toEqual([[suya, 143]])
+    }
+  })
+
+  it('lo que no cambia: el efectivo en vivo y un $0 sobre la que se juntó', async () => {
+    const { m, nueva } = await deshecha()
+    const enVivo = { amount: 12_870, staffId: m.staffId, idempotencyKey: randomUUID() }
+    await expect(payCashOrder(m.venueId, nueva, enVivo)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.',
+    })
+    // Cerrar en $0 una que era toda de cortesía no es dinero cobrado: no toca «Mesa 4» ni se rechaza por lo que ella debe.
+    await prisma.order.update({ where: { id: nueva }, data: { remainingBalance: 0 } })
+    expect(await subirUno(m, cobrar(m.llave, 0))).toMatchObject({ status: 'ACKED', result: { orderId: nueva } })
+    expect(await cobros(m).then(filas => filas.filter(([orden]) => orden === m.orderId))).toEqual([])
+    expect((await cuenta(m.orderId)).paymentStatus).toBe('PENDING')
+  })
+
+  describe('una ronda de la que se juntó', () => {
+    const serviceCourse = { id: 'immediate', label: 'Inmediato', kind: 'IMMEDIATE', preparationVersion: 1 }
+    const tacosDe = (m: Mesa) =>
+      prisma.orderItem.findMany({ where: { order: { venueId: m.venueId }, productName: 'Tacos', id: { not: m.tacos } }, take: 5 })
+    const comandasDe = (toque: SyncIntentInput) =>
+      prisma.kdsOrder.findMany({ where: { sourceKey: { startsWith: `round:${toque.id}:` } }, select: { orderId: true }, take: 5 })
+    async function deTacos(m: Mesa, cual: Record<string, string>) {
+      const productId = await delCatalogo(m.venueId, m.tacos, 'Tacos', 120)
+      return intento('ADD_ITEMS', { ...cual, items: [{ productId, quantity: 1, serviceCourse }] })
+    }
+
+    it.each([
+      ['la llave', (m: Mesa) => ({ localOrderId: m.llave })],
+      ['el id', (_m: Mesa, orderId: string) => ({ orderId })],
+    ])('por %s: sus productos van a «Mesa 4», con una sola comanda, y reenviada no se repite', async (_por, cual) => {
+      const { m, nueva } = await deshecha()
+      const toque = await deTacos(m, cual(m, nueva))
+      const primera = await subirUno(m, toque)
+      const { version, total } = await dinero(m.orderId)
+      expect(primera).toMatchObject({
+        status: 'ACKED',
+        result: {
+          orderId: nueva,
+          total: 0,
+          cuentaAparte: { orderId: m.orderId, orderNumber: await folio(m.orderId), version, total: Number(total) },
+        },
+      })
+      // El reenvío con su acuse guardado, y el de una ronda que la ruta con red ya había guardado (no hay acuse de la cola).
+      expect(await subirUno(m, toque)).toEqual(primera)
+      await prisma.posSyncIntent.deleteMany({ where: { venueId: m.venueId, idempotencyKey: toque.id } })
+      expect(await subirUno(m, toque)).toMatchObject({ status: 'ACKED', result: { orderId: nueva } })
+
+      expect((await tacosDe(m)).map(r => r.orderId)).toEqual([m.orderId])
+      expect(await comandasDe(toque)).toEqual([{ orderId: m.orderId }])
+      expect((await cuenta(nueva)).status).toBe('CANCELLED')
+    })
+
+    it('se juntan justo antes de tomar la cuenta: entra en «Mesa 4», no se rechaza', async () => {
+      const m = await mesa()
+      const toque = await deTacos(m, { localOrderId: m.llave })
+      const nueva = await separarDirecto(m)
+
+      expect(await mientrasSeJuntan(m, nueva, () => subirUno(m, toque))).toMatchObject({
+        status: 'ACKED',
+        result: { orderId: nueva, cuentaAparte: { orderId: m.orderId } },
+      })
+      expect((await tacosDe(m)).map(r => r.orderId)).toEqual([m.orderId])
+    })
+
+    it('«Mesa 4» ya está cobrada: va a la cuenta aparte de siempre, y la respuesta nombra la que pidió el aparato', async () => {
+      const { m, nueva } = await deshecha()
+      expect(await subirUno(m, intento('PAY_CASH', { orderId: m.orderId, amountCents: 24_750 }))).toMatchObject({ status: 'ACKED' })
+      const toque = await deTacos(m, { localOrderId: m.llave })
+      const [servida, cobrada] = await subir(m, [toque, cobrar(m.llave, 12_000)])
+      const aparte = await prisma.order.findFirstOrThrow({
+        where: { venueId: m.venueId, rondaTardiaDeId: m.orderId },
+        select: { id: true },
+      })
+      expect(servida).toMatchObject({ status: 'ACKED', result: { orderId: nueva, cuentaAparte: { orderId: aparte.id, total: 120 } } })
+      expect((await tacosDe(m)).map(r => r.orderId)).toEqual([aparte.id])
+      // Y su efectivo sigue a su ronda, no a la que ya estaba cobrada.
+      expect(cobrada).toMatchObject({ status: 'ACKED', result: { orderId: nueva, cuentaAparte: { orderId: aparte.id } } })
+      expect(await cobros(m)).toEqual([
+        [m.orderId, 247.5],
+        [aparte.id, 120],
+      ])
+    })
   })
 })
 
@@ -611,25 +869,33 @@ describe('El dinero de más lo abre el vigilante (R6-9)', () => {
     }
   })
 
-  it('ninguna task crea MoneyAnomaly de otra categoría por esto', async () => {
-    // Cada camino del efectivo tardío: a la original, a la nueva y a una deshecha que se reabre.
+  it('el efectivo tardío que encuentra sus productos no abre ningún caso de dinero, de ninguna categoría', async () => {
+    // Cada camino del efectivo tardío: a la original, a la nueva y, si la deshicieron, otra vez a la original (por las dos colas).
     const rechazada = await mesa()
     await rechazar(rechazada, separar(rechazada))
     const aplicada = await mesa()
     await separarDirecto(aplicada)
-    const deshecha = await mesa()
-    await mergeOrders(deshecha.venueId, deshecha.orderId, await separarDirecto(deshecha), deshecha.staffId, {
-      porCuenta: true,
-      deshacerSeparacion: true,
+    const deshechas = [await mesa(), await mesa()]
+    const nuevas = await Promise.all(deshechas.map(separarDirecto))
+    for (const [i, m] of deshechas.entries()) {
+      await mergeOrders(m.venueId, m.orderId, nuevas[i], m.staffId, { porCuenta: true, deshacerSeparacion: true })
+    }
+    for (const m of [rechazada, aplicada, deshechas[0]]) expect(await subirUno(m, cobrar(m.llave))).toMatchObject({ status: 'ACKED' })
+    const porPay = deshechas[1]
+    await payCashOrder(porPay.venueId, nuevas[1], {
+      amount: 12_870,
+      staffId: porPay.staffId,
+      idempotencyKey: randomUUID(),
+      isOfflineReplay: true,
     })
-    const mesas = [rechazada, aplicada, deshecha]
-    for (const m of mesas) expect(await subirUno(m, cobrar(m.llave))).toMatchObject({ status: 'ACKED' })
-
-    const porCategoria = () =>
-      prisma.moneyAnomaly.groupBy({ by: ['category'], where: { venueId: { in: mesas.map(m => m.venueId) } }, _count: { _all: true } })
-    expect(await porCategoria()).toEqual([])
-    await vigilar(...mesas)
-    // Sólo la deshecha tiene de más: su cuenta quedó en $0 y sus productos volvieron a la original.
-    expect(await porCategoria()).toEqual([{ category: 'WATCHDOG_OVERPAYMENT', _count: { _all: 1 } }])
+    // Otra mesa a la que sí le sobra dinero: así se sabe que el vigilante ya pasó por éstas.
+    const conDeMas = await mesa()
+    await subir(
+      conDeMas,
+      [24_750, 100].map(amountCents => intento('PAY_CASH', { orderId: conDeMas.orderId, amountCents })),
+    )
+    await vigilar(rechazada, aplicada, ...deshechas, conDeMas)
+    expect(await casos(conDeMas)).toHaveLength(1)
+    for (const m of [rechazada, aplicada, ...deshechas]) expect(await casos(m)).toEqual([])
   })
 })

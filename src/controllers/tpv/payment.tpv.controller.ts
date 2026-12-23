@@ -6,6 +6,7 @@ import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import * as paymentTpvService from '../../services/tpv/payment.tpv.service'
 import * as saleVerificationService from '../../services/tpv/sale-verification.service'
 import * as receiptDashboardService from '../../services/dashboard/receipt.dashboard.service'
+import { cuentaDondeQuedo } from '../../services/shared/cuentaUnida'
 import { ticketTotalsDelSnapshot } from '../../services/shared/ticketTotals'
 import { sendReceiptWhatsApp } from '../../services/whatsapp.service'
 import prisma from '../../utils/prismaClient'
@@ -139,10 +140,20 @@ export async function recordPayment(req: Request, res: Response, next: NextFunct
       }
     }
 
+    // S7: la cuenta se juntó mientras el cobro viajaba. La respuesta nombra la que cobró la terminal y, aparte, donde quedó.
+    const pedida =
+      result.orderId && result.orderId !== orderId
+        ? await prisma.order.findUnique({ where: { id: orderId, venueId }, select: { mergedIntoOrderId: true } })
+        : null
+    const quedoEn = pedida && (await cuentaDondeQuedo(prisma, venueId, pedida.mergedIntoOrderId, result.orderId))
+
     // Send success response
     res.status(201).json({
       success: true,
-      data: result,
+      data:
+        quedoEn && quedoEn.id === result.orderId
+          ? { ...result, orderId, cuentaAparte: { orderId: quedoEn.id, orderNumber: quedoEn.orderNumber } }
+          : result,
       message: 'Payment recorded successfully',
     })
   } catch (error) {

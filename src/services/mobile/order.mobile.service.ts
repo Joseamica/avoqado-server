@@ -80,7 +80,7 @@ import {
   separadaDe,
   type PedidoDeUnir,
 } from './separarCuenta/unirPartes'
-import { juntadaCon } from '../shared/cuentaUnida'
+import { anotarCobroEnCuentaJuntada, cuentaDeLoQueYaPaso, juntadaCon, SeJuntoLaCuenta } from '../shared/cuentaUnida'
 import { leerCobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { tasaDelRenglon } from '../fiscal/ivaDeOrden'
 import AppError, {
@@ -6617,6 +6617,8 @@ export interface CashPaymentInput {
    * (decide quién INICIA un cobro, no quién registra dinero capturado); aquí sólo deja rastro en `ActivityLog`.
    */
   mesaAjena?: { ownerId: string; ownerName: string }
+  /** S7: la cuenta que cobró el aparato, si se juntó con ésta mientras el dinero viajaba. Marca INTERNA, nunca del body. */
+  cuentaPedida?: string
   /**
    * 🔴 R5-1 (Codex r4): la propiedad de mesa dejó pasar esta petición SÓLO para recuperar el pago que ya tiene su llave (el reintento
    * de un cobro confirmado sobre una mesa que ahora es de otro). Marca INTERNA: la pone `checkTableOwnership` en `res.locals` o el
@@ -6695,6 +6697,8 @@ export interface CashPaymentResponse {
   paymentId: string
   orderId: string
   orderNumber: string
+  /** S7: dónde quedó el dinero, si la cuenta pedida (`orderId`) se juntó con otra. El folio y el saldo son de ésta. */
+  cuentaAparte?: { orderId: string; orderNumber: string }
   /** Lo REGISTRADO como pago, en centavos. Efectivo de cajón se limita al saldo; capturas externas conservan el importe real. */
   amount: number
   tipAmount: number
@@ -8026,11 +8030,22 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
       createdById: true,
       venue: { select: { salesEnabled: true } },
       originSystem: true,
+      mergedIntoOrderId: true,
     },
   })
 
   if (!order) {
     throw new NotFoundError('Order not found')
+  }
+  // S7 (hz:14c40593:D4): se juntó mientras el dinero viajaba ⇒ se cobra donde quedaron sus productos. Un $0 no es dinero: como hoy.
+  const quedoEn =
+    input.isOfflineReplay && hayDineroQueSeGuarda(amount, tip)
+      ? await cuentaDeLoQueYaPaso(prisma, venueId, order, input.idempotencyKey)
+      : null
+  if (quedoEn) {
+    const cuentaPedida = input.cuentaPedida ?? orderId
+    const cobro = await payCashOrder(venueId, quedoEn.id, { ...input, mesaAjena: undefined, cuentaPedida })
+    return { ...cobro, orderId, cuentaAparte: cobro.cuentaAparte ?? { orderId: quedoEn.id, orderNumber: quedoEn.orderNumber } }
   }
   if (order.areaTicketCheckoutSession && !input.idempotencyKey) {
     throw new BadRequestError('Las ventas con vales requieren idempotencyKey. Reintenta el mismo pago con una llave estable.')
@@ -8239,12 +8254,17 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   })
   const effectiveStaffId = vendedor.staffId
   const vendedorDeBaja = vendedor.deBaja
-  const dentroDeLaTx: CashPaymentInput['dentroDeLaTx'] = vendedorDeBaja
-    ? async (tx, cobro) => {
-        await input.dentroDeLaTx?.(tx, cobro)
-        await anotarVendedorDeBajaEnTx(tx, venueId, vendedorDeBaja, { ...cobro, sesion: input.sesionStaffId })
-      }
-    : input.dentroDeLaTx
+  const { cuentaPedida } = input
+  const dentroDeLaTx: CashPaymentInput['dentroDeLaTx'] =
+    vendedorDeBaja || cuentaPedida
+      ? async (tx, cobro) => {
+          await input.dentroDeLaTx?.(tx, cobro)
+          if (vendedorDeBaja) await anotarVendedorDeBajaEnTx(tx, venueId, vendedorDeBaja, { ...cobro, sesion: input.sesionStaffId })
+          if (cuentaPedida) {
+            await anotarCobroEnCuentaJuntada(tx, { venueId, staffId: effectiveStaffId, cuentaPedida, ...cobro, importe: amount / 100 })
+          }
+        }
+      : input.dentroDeLaTx
   // El gate se resuelve una sola vez y FUERA de la transacción monetaria: una
   // caída de settings jamás revierte un Payment real.
   const reconciliationEnabled = await resolvePaymentShiftReconciliationEnabled(prisma, venueId)
@@ -8343,7 +8363,11 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
                           mensaje: 'Hay un cobro en curso en la terminal. Espera su resultado antes de cerrar esta cuenta en $0.',
                         },
                       )
-                  : undefined,
+                  : input.isOfflineReplay
+                    ? async (_tx, { fresh }) => {
+                        if (fresh.mergedIntoOrderId && !order.mergedIntoOrderId) throw new SeJuntoLaCuenta()
+                      }
+                    : undefined,
             },
             reconciliationEnabled,
           )
@@ -8352,6 +8376,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
       )
       break // ganamos la transición
     } catch (err: any) {
+      if (err instanceof SeJuntoLaCuenta) return payCashOrder(venueId, orderId, input)
       // 🛡️ Carrera IDEMPOTENTE: si dos requests con la MISMA idempotencyKey pasan
       // el findUnique de arriba (ninguna había commiteado aún), la segunda choca
       // en el índice único (P2002); la atrapamos y devolvemos el pago ganador —

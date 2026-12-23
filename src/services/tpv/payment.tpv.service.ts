@@ -428,6 +428,7 @@ import {
   renovarRecuperacionDeFolioEnTx,
   salirSiLaLlaveYaTienePago,
 } from '../shared/cuentaCancelada'
+import { anotarCobroEnCuentaJuntada, cuentaDeLoQueYaPaso, SeJuntoLaCuenta } from '../shared/cuentaUnida'
 import { horaDelIntentoParaGuardar, revisarTarjetaTardia } from '../shared/avisoDeTarjetaTardia'
 // El candado del toque repetido en «Efectivo». La regla vive AHÍ, pura y probada aparte.
 import { aplicaCandadoDeEfectivo, cobroEnEfectivoSobreOrdenSaldada } from '../shared/cobroEnEfectivoDuplicado'
@@ -3878,6 +3879,15 @@ export async function recordOrderPayment(
   ;(paymentData as RegistroEntrante).merchantAccountIdDelApk = afiliacion.merchantAccountIdDelApk ?? null
   fijarInternacionalidadDefinitiva(paymentData)
 
+  // S7 (hz:14c40593:D4): la cuenta se juntó mientras el cobro viajaba ⇒ se registra donde quedaron sus productos. Va antes de buscar por
+  // llave y por referencia, para que las dos huellas nombren la misma cuenta. El efectivo todavía por cobrar (`cobroNuevo`), como hoy.
+  const cuentaPedida = orderId
+  const yaCobrado = paymentData.status === 'COMPLETED' && paymentData.cobroNuevo !== true
+  if (yaCobrado) {
+    const pedida = await prisma.order.findUnique({ where: { id: orderId, venueId }, select: { id: true, mergedIntoOrderId: true } })
+    orderId = (pedida && (await cuentaDeLoQueYaPaso(prisma, venueId, pedida, paymentData.idempotencyKey)))?.id ?? orderId
+  }
+
   // 🛡️ IDEMPOTENCY CHECK - Layered defense (Stripe/Square/Toast pattern)
   // See recordFastPayment for full explanation. Both checks run in sequence to
   // handle the legacy→new TPV transition correctly.
@@ -4161,6 +4171,13 @@ export async function recordOrderPayment(
             'PAYMENT_ORDER_AUTHORITY_UNAVAILABLE',
           )
         }
+        if (yaCobrado) {
+          const { mergedIntoOrderId } = await tx.order.findUniqueOrThrow({
+            where: { id: activeOrder.id, venueId },
+            select: { mergedIntoOrderId: true },
+          })
+          if (mergedIntoOrderId && !activeOrder.mergedIntoOrderId) throw new SeJuntoLaCuenta()
+        }
 
         await tx.$executeRawUnsafe('SAVEPOINT exchange_sale_policy')
         try {
@@ -4193,6 +4210,13 @@ export async function recordOrderPayment(
         // de reclamar turno y antes de crear cualquier Payment. Ver `arbitrarRegistroDeSolicitud`.
         let ligarSolicitud = false
         if (paymentData.terminalPaymentRequestId) {
+          if (activeOrder.id !== cuentaPedida) {
+            // S7: la solicitud de ESTE cobro sigue a su dinero. Las demás de esa cuenta ya dijeron «no se cobró» (si no, no se juntaba).
+            await tx.terminalPaymentRequest.updateMany({
+              where: { requestId: paymentData.terminalPaymentRequestId, venueId, orderId: cuentaPedida },
+              data: { orderId: activeOrder.id },
+            })
+          }
           const arbitraje = await arbitrarSinPerderElCobro(tx, {
             requestId: paymentData.terminalPaymentRequestId,
             venueId,
@@ -4635,6 +4659,16 @@ export async function recordOrderPayment(
         }
 
         if (newPayment.status === 'COMPLETED') {
+          if (activeOrder.id !== cuentaPedida) {
+            await anotarCobroEnCuentaJuntada(tx, {
+              venueId,
+              staffId: validatedStaffId,
+              cuentaPedida,
+              orderId: activeOrder.id,
+              paymentId: newPayment.id,
+              importe: totalAmount,
+            })
+          }
           const paidOrder = await tx.order.findUniqueOrThrow({ where: { id: activeOrder.id, venueId } })
           // D36 (founder «B»): la venta ya cerrada, leída bajo el candado. Si ESTE cobro la reabrió, el aviso y el acuse dicen esto.
           if (committedStandaloneSettlement?.reabiertaDeCancelada) {
@@ -4680,6 +4714,11 @@ export async function recordOrderPayment(
       }, OPCIONES_DE_TRANSACCION_DEL_INTENTO),
     )
   } catch (error) {
+    if (error instanceof SeJuntoLaCuenta) {
+      // Se vuelve a resolver desde la cuenta pedida, con la afiliación como la mandó el aparato (arriba se reemplazó por la definitiva).
+      const comoLlego = { ...paymentData, merchantAccountId: afiliacion.merchantAccountIdDelApk ?? undefined }
+      return recordOrderPayment(venueId, cuentaPedida, comoLlego, userId, _orgId, llegada)
+    }
     if (error instanceof RegistroYaExistentePorReferencia) return devolverExistentePorReferencia(error.registro)
     if (error instanceof CobroDuplicadoEnEfectivo) {
       const existente = await prisma.payment.findUnique({ where: { id: error.existingPaymentId }, include: { receipts: RECIBO_CANONICO } })

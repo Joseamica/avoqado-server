@@ -43,6 +43,7 @@ jest.mock('@/utils/prismaClient', () => ({
     // findMany: ¿existen las dos cuentas de una unión? (aquí, siempre)
     order: {
       findFirst: jest.fn(),
+      findUnique: jest.fn(),
       updateMany: jest.fn(),
       findMany: jest.fn(async (a: any) => a.where.id.in.map((id: string) => ({ id }))),
     },

@@ -36,6 +36,7 @@ import { createHash } from 'crypto'
 import { esErrorTransitorio } from '../shared/erroresTransitorios'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
+import { cuentaDeLoQueYaPaso } from '../shared/cuentaUnida'
 import { hayDineroQueSeGuarda } from '../shared/orderBalance'
 import {
   esAjusteConForma,
@@ -1924,27 +1925,32 @@ async function cuentaDeLaLlave(
 
 /**
  * La cuenta de un efectivo o de una ronda: la que nombra o, si sólo trae la llave de una separación, la de `cuentaDeLaLlave`. Sólo esos
- * dos caen en la original de una separación rechazada (9-j.1); las demás operaciones se rechazan (9-k).
+ * dos caen en la original de una separación rechazada (9-j.1); las demás operaciones se rechazan (9-k). `quedoEn` (S7): si esa cuenta
+ * se juntó con otra mientras viajaban, dónde están hoy sus productos.
  */
 async function cuentaDelCobroODeLaRonda(
   venueId: string,
   intent: SyncIntentInput,
   localRefMap: Map<string, string>,
-): Promise<{ orderId: string | null } | { espera: SyncIntentAck }> {
-  const orderId = await resolveOrderId(venueId, intent.payload, localRefMap)
-  if (orderId || typeof intent.payload.localOrderId !== 'string') return { orderId }
-  const deLaLlave = await cuentaDeLaLlave(venueId, intent.payload.localOrderId, localRefMap)
-  if (deLaLlave && 'enCurso' in deLaLlave) {
-    return {
-      espera: {
-        id: intent.id,
-        status: 'RETRY',
-        errorCode: 'SEPARACION_EN_CURSO',
-        message: 'La cuenta todavía se está separando. Se registra en unos segundos.',
-      },
+): Promise<{ orderId: string | null; quedoEn: Awaited<ReturnType<typeof cuentaDeLoQueYaPaso>> } | { espera: SyncIntentAck }> {
+  let orderId = await resolveOrderId(venueId, intent.payload, localRefMap)
+  if (!orderId && typeof intent.payload.localOrderId === 'string') {
+    const deLaLlave = await cuentaDeLaLlave(venueId, intent.payload.localOrderId, localRefMap)
+    if (deLaLlave && 'enCurso' in deLaLlave) {
+      return {
+        espera: {
+          id: intent.id,
+          status: 'RETRY',
+          errorCode: 'SEPARACION_EN_CURSO',
+          message: 'La cuenta todavía se está separando. Se registra en unos segundos.',
+        },
+      }
     }
+    orderId = deLaLlave?.orderId ?? null
   }
-  return { orderId: deLaLlave?.orderId ?? null }
+  const cuenta =
+    orderId && (await prisma.order.findUnique({ where: { id: orderId, venueId }, select: { id: true, mergedIntoOrderId: true } }))
+  return { orderId, quedoEn: cuenta ? await cuentaDeLoQueYaPaso(prisma, venueId, cuenta, intent.id) : null }
 }
 
 const OFFLINE_GRACE_MS = 24 * 60 * 60 * 1000
@@ -2009,6 +2015,25 @@ async function applyAddItems(
   const invalidPromoReason = invalidPromotionLinesReason(items.filter(it => it.promotionRef))
   if (invalidPromoReason) {
     return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: invalidPromoReason }
+  }
+  if (cuenta.quedoEn) {
+    // S7: la cuenta se juntó mientras la ronda viajaba. Si ya estaba guardada, el acuse de siempre; si no, entra donde están sus
+    // productos con las reglas de ESA cuenta (dueño de la mesa, ya cobrada…). La respuesta nombra la que pidió el aparato, como D7.
+    const yaEstaba = await ackSiLaRondaYaEstaba({ code: 'ORDER_CANCELLED_NO_EDIT' }, venueId, orderId, intent.id, items)
+    if (yaEstaba) return yaEstaba
+    const { id, orderNumber } = cuenta.quedoEn
+    const alla = await applyAddItems(
+      venueId,
+      staffId,
+      { ...intent, payload: { ...intent.payload, orderId: id, localOrderId: undefined } },
+      localRefMap,
+      dejarHuella && ((tx, ronda) => dejarHuella(tx, { ...ronda, cuentaOriginal: orderId })),
+      deviceId,
+    )
+    if (alla.status !== 'ACKED') return alla
+    const { version, total, cuentaAparte = { orderId: id, orderNumber, version, total }, ...resto } = alla.result ?? {}
+    const pedida = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { version: true, total: true } })
+    return { ...alla, result: { ...resto, orderId, version: pedida?.version, total: Number(pedida?.total ?? 0), cuentaAparte } }
   }
   try {
     await assertOwnership(venueId, staffId, orderId)
@@ -2128,6 +2153,11 @@ async function applyAddItems(
     // La cuenta se canceló o se juntó en otra (también entre la lectura de arriba y la transacción): hz:ad478f92:D2.
     const yaEstaba = await ackSiLaRondaYaEstaba(error, venueId, orderId, intent.id, items)
     if (yaEstaba) return yaEstaba
+    // S7: se juntó justo entre las dos: la segunda vuelta ya la lee juntada y sigue a sus productos.
+    if ((error as any)?.code === 'ORDER_CANCELLED_NO_EDIT') {
+      const ahora = await cuentaDelCobroODeLaRonda(venueId, intent, localRefMap)
+      if ('quedoEn' in ahora && ahora.quedoEn) return applyAddItems(venueId, staffId, intent, localRefMap, dejarHuella, deviceId)
+    }
     throw error
   }
   return {
@@ -2472,8 +2502,8 @@ async function aplicarRondaTardia(p: {
  * la ÚLTIMA de su cadena (lo que la mesera cobró incluye esa ronda; si ya quedó saldada, lo de más se marca como sobrepago ahí, nunca
  * vuelve a la cobrada). Si el cobro de esta llave ya está en una cuenta de la cadena (reintento), ésa: el destino no depende de lo que
  * pasó después (Codex r0 #2, r1 #2). Sin cadena, o de otro aparato, null: el cobro de hoy (S1).
- * Si mientras viajaba la caja reorganizó la cuenta aparte con internet (la separó o la juntó), el cobro se comporta como el de
- * cualquier cuenta hoy: cae en la cuenta que nombra (Codex r3: misma familia que una cuenta normal; ver la promesa).
+ * Si mientras viajaba la caja reorganizó la cuenta aparte con internet, el cobro se comporta como el de cualquier cuenta: si la separó,
+ * cae en la que nombra (Codex r3); si la juntó, `payCashOrder` lo lleva a donde quedaron sus productos (S7).
  */
 async function cuentaAparteDelCobroTardio(venueId: string, orderId: string, aparato: string, intentId: string): Promise<string | null> {
   const cuenta = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { paymentStatus: true } })
@@ -2485,9 +2515,9 @@ async function cuentaAparteDelCobroTardio(venueId: string, orderId: string, apar
     select: { orderId: true },
   })
   if (pagoDeLaLlave && cadena.some(c => c.id === pagoDeLaLlave.orderId)) return pagoDeLaLlave.orderId
-  // Aunque esté anulada (Codex r3 #1: la caja la juntó con otra cuenta que ya traía su propio vínculo): es lo que hoy pasa con el
-  // cobro sin red de CUALQUIER cuenta que la caja anuló o juntó mientras viajaba (`reabrirSiRecibeDinero`, founder 3-oct, «como Square
-  // y Toast»): el dinero queda en la cuenta que el aparato cobró, con su aviso. Nunca vuelve a la cobrada.
+  // Aunque esté anulada: es lo que hoy pasa con el cobro sin red de CUALQUIER cuenta que la caja anuló mientras viajaba
+  // (`reabrirSiRecibeDinero`, founder 3-oct, «como Square y Toast»): el dinero queda en la cuenta que el aparato cobró, con su aviso. Si
+  // la juntó con otra que ya traía su propio vínculo (Codex r3 #1), sigue a sus productos (S7). Nunca vuelve a la cobrada.
   return cadena.at(-1)?.id ?? null
 }
 
@@ -2601,13 +2631,13 @@ async function applyPayCash(
   const cuenta = await cuentaDelCobroODeLaRonda(venueId, intent, localRefMap)
   if ('espera' in cuenta) return cuenta.espera
   const cuentaPedida = cuenta.orderId
-  // D7: si una ronda tardía de este aparato ya cayó en una cuenta aparte de esta cuenta cobrada, su cobro va con ella.
-  const cuentaAparte = cuentaPedida
-    ? await cuentaAparteDelCobroTardio(venueId, cuentaPedida, aparatoDeLaRonda(deviceId, staffId), intent.id)
-    : null
-  const orderId = cuentaAparte ?? cuentaPedida
   const amountCents = Number(intent.payload.amountCents ?? NaN)
   const tipCents = Number(intent.payload.tipCents ?? 0)
+  // S7: si se juntó mientras viajaba, el dinero va a donde quedaron sus productos (un $0 no es dinero: como hoy).
+  const quedoEn = hayDineroQueSeGuarda(amountCents, tipCents) ? cuenta.quedoEn : null
+  const hoy = quedoEn?.id ?? cuentaPedida
+  // D7: si una ronda tardía de este aparato ya cayó en una cuenta aparte de esta cuenta cobrada, su cobro va con ella.
+  const orderId = (hoy && (await cuentaAparteDelCobroTardio(venueId, hoy, aparatoDeLaRonda(deviceId, staffId), intent.id))) ?? hoy
   const method = intent.payload.method as PayCashMethod | undefined
   if (method !== undefined && !MANUAL_PAY_METHODS.includes(method)) {
     return {
@@ -2770,19 +2800,21 @@ async function applyPayCash(
     ...(antesCents !== undefined ? { saldoEsperadoSinRed: { antesCents, deviceId: deviceId ?? null } } : {}),
     ...marcaDeMesaAjena,
     ...propiedadDeMesa,
+    ...(quedoEn && cuentaPedida ? { cuentaPedida } : {}),
     ...(dejarHuella
       ? {
           dentroDeLaTx: (tx: Prisma.TransactionClient, cobro: { orderId: string; paymentId: string }) =>
-            dejarHuella(tx, cuentaAparte ? { ...cobro, cuentaOriginal: cuentaPedida } : cobro),
+            dejarHuella(tx, cobro.orderId === cuentaPedida ? cobro : { ...cobro, cuentaOriginal: cuentaPedida }),
         }
       : {}),
   })
-  return ackDelCobro(intent.id, cuentaAparte ? (cuentaPedida as string) : orderId, cuentaAparte, payment)
+  const dondeQuedo = payment.cuentaAparte?.orderId ?? orderId
+  return ackDelCobro(intent.id, cuentaPedida ?? orderId, dondeQuedo === cuentaPedida ? null : dondeQuedo, payment)
 }
 
 /**
  * El acuse de un cobro: la MISMA forma para el que se acaba de registrar y para el que ya estaba en la base (D20). `cuentaPedida` es la
- * cuenta que nombró el aparato; `cuentaAparte`, la de D7 cuando el cobro cayó ahí.
+ * cuenta que nombró el aparato; `cuentaAparte`, la de D7 o de S7 cuando el cobro cayó ahí.
  */
 function ackDelCobro(
   intentId: string,
@@ -2796,7 +2828,7 @@ function ackDelCobro(
     result: {
       // D7: el aparato conoce la cuenta que pidió; la aparte va nombrada y el saldo de abajo es el de ella.
       orderId: cuentaPedida,
-      ...(cuentaAparte ? { cuentaAparte: { orderId: cuentaAparte } } : {}),
+      ...(cuentaAparte ? { cuentaAparte: { orderId: cuentaAparte, orderNumber: payment.orderNumber } } : {}),
       paymentId: payment.paymentId,
       orderNumber: payment.orderNumber,
       digitalReceipt: payment.digitalReceipt ?? null,

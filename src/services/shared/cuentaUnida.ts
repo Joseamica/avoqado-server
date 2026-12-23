@@ -1,4 +1,5 @@
 import { OrderStatus, type PaymentStatus, type Prisma } from '@prisma/client'
+import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 
 /**
  * hz:e9a77248:D5 (3-dic-2026): una cuenta UNIDA a otra («Fusionar cuentas») NO es una cancelación. `mergeOrdersInTransaction` la deja
@@ -19,12 +20,13 @@ const UNIONES_SEGUIDAS_MAX = 10
 /**
  * Dónde se cobra hoy lo de una cuenta que se juntó: sigue `marca` (su `mergedIntoOrderId`) hasta la última, dentro del negocio. Manda la
  * MARCA, no el estado (Astra): si dinero tardío le cambia el estado a la que se juntó, sus productos siguen allá. null = no se juntó, o la
- * cuenta ya no está.
+ * cuenta ya no está. `hasta`: se detiene en ésa si está en el camino.
  */
 export async function cuentaDondeQuedo(
   db: Pick<Prisma.TransactionClient, 'order'>,
   venueId: string,
   marca: string | null | undefined,
+  hasta?: string | null,
 ): Promise<{ id: string; orderNumber: string; status: OrderStatus; paymentStatus: PaymentStatus } | null> {
   for (let salto = 0; marca && salto < UNIONES_SEGUIDAS_MAX; salto++) {
     const fila = await db.order.findFirst({
@@ -33,7 +35,7 @@ export async function cuentaDondeQuedo(
     })
     if (!fila) return null
     const { mergedIntoOrderId, ...cuenta } = fila
-    if (!mergedIntoOrderId) return cuenta
+    if (!mergedIntoOrderId || cuenta.id === hasta) return cuenta
     marca = mergedIntoOrderId
   }
   return null
@@ -47,4 +49,41 @@ export async function juntadaCon(
 ): Promise<{ orderId: string; orderNumber: string } | null> {
   const cuenta = await cuentaDondeQuedo(db, venueId, marca)
   return cuenta && { orderId: cuenta.id, orderNumber: cuenta.orderNumber }
+}
+
+/**
+ * S7 (hz:14c40593:D4): lo que ya pasó (dinero cobrado o una ronda servida) en una cuenta que se juntó mientras viajaba va a donde
+ * quedaron sus productos. Si su llave ya tiene pago, manda la cuenta de ese pago: un reenvío nunca crea otro. null = no se juntó, o su
+ * pago ya está en ella.
+ */
+export async function cuentaDeLoQueYaPaso(
+  db: Pick<Prisma.TransactionClient, 'order' | 'payment'>,
+  venueId: string,
+  cuenta: { id: string; mergedIntoOrderId: string | null },
+  llave: string | null | undefined,
+) {
+  if (!cuenta.mergedIntoOrderId) return null
+  const pago = llave
+    ? await db.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: llave } }, select: { orderId: true } })
+    : null
+  return pago?.orderId === cuenta.id ? null : cuentaDondeQuedo(db, venueId, cuenta.mergedIntoOrderId, pago?.orderId)
+}
+
+/** S7: la cuenta se juntó entre la lectura y el candado. Quien cobra la vuelve a resolver; nunca llega al usuario. */
+export class SeJuntoLaCuenta extends Error {}
+
+/** S7: el rastro del cobro que siguió a sus productos, en su misma transacción (un reenvío no cobra: no lo repite). */
+export function anotarCobroEnCuentaJuntada(
+  tx: Prisma.TransactionClient,
+  cobro: { venueId: string; staffId?: string | null; cuentaPedida: string; orderId: string; paymentId: string; importe: number },
+) {
+  const { venueId, staffId, orderId, ...data } = cobro
+  return writeLegacyActivityAuditTx(tx, {
+    staffId,
+    venueId,
+    action: 'COBRO_EN_CUENTA_JUNTADA',
+    entity: 'Order',
+    entityId: orderId,
+    data,
+  })
 }
