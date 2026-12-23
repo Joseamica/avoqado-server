@@ -38,6 +38,8 @@ keywords:
   - tarda en pedir la tarjeta
   - sincronizando cuenta
   - se borró la propina
+  - toco efectivo y no responde
+  - se cobró sola la mesa en efectivo
   - la cuenta cambió
   - no se pudo confirmar la cuenta
   - ya se cobró en otro aparato
@@ -82,6 +84,7 @@ Abajo de las rondas, la cuenta enseña *Subtotal*, cada descuento con lo que de 
 ## Problemas frecuentes
 
 - Los botones *Efectivo* y *Tarjeta* dicen lo que se va a cobrar ya con la propina, y debajo de *Propina (opcional)* sale «Se cobran $… con la propina». En versiones anteriores dicen la cuenta sola.
+- Tocas varias veces seguidas y *Efectivo*, *Cobrar $…* o *Enviar ronda* no responden: es a propósito, para que un toque de más no cobre ni mande la ronda. Suelta un momento y toca una sola vez.
 - Debajo de *Monto a cobrar* sale «Sólo faltan $… por cobrar»: escribiste más de lo que se debe, y los botones cobran sólo lo que falta. Si te dieron más, usa *Calcular el cambio*.
 - El cliente paga con un billete más grande: en lugar de *Efectivo*, toca *¿Le dieron más? Calcular el cambio*. Toca el billete o escribe *Otro monto*, mira el *Cambio* y toca *Cobrar $…*. El recibo en pantalla repite cuánto recibiste y el cambio. En la caja sólo queda lo cobrado. Mientras el teclado está abierto esa opción se esconde: ciérralo y sale. En versiones anteriores no existe.
 - Al tocar la mesa, el botón dice *Cobrar* sin importe: la terminal no ha confirmado cuánto falta, porque no tiene conexión o le falta enviar algo de esa cuenta. Dentro de la cuenta también dice «El total no incluye lo que está por sincronizar.». Tócalo: adentro sale lo que falta. Si ahí sale «Sin conexión: esta mesa se cobra cuando vuelva la conexión.», espera a que vuelva el internet y toca *Reintentar*.
