@@ -13,6 +13,7 @@ import {
   importesEnterosConAjuste,
   MENSAJE_IMPORTES_CON_FRACCION,
 } from '../../services/shared/redondeoDeEfectivo'
+import { calificacionDelCobro } from '../../services/shared/calificacionDelCobro'
 import { NextFunction, Request, Response } from 'express'
 import { customerAttributionActor } from '../../middlewares/customerAttribution.middleware'
 import logger from '../../config/logger'
@@ -880,6 +881,7 @@ export const payCash = async (req: Request, res: Response, next: NextFunction) =
       // D1 «fotocopia del ticket»: los renglones que imprimió este cobro, opcional. El servicio la guarda sólo si cuadra con lo cobrado.
       lineasDelTicket: req.body.lineasDelTicket,
       expectedRemainingCents: faltabaEnLaCaja,
+      reviewRating: calificacionDelCobro(req.body.reviewRating),
     })
 
     res.status(200).json({
