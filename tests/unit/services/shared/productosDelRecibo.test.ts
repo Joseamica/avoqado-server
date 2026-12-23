@@ -19,14 +19,45 @@ describe('productosDelSnapshot', () => {
     expect(
       productosDelSnapshot({
         order: { total: 50 },
-        items: [{ productName: 'Queso Oaxaca', quantity: 1, unitPrice: 100, total: 50, weightKg: 0.5, modifiers: [{ name: 'Extra', quantity: 2, price: 10 }] }],
+        items: [
+          {
+            productName: 'Queso Oaxaca',
+            quantity: 1,
+            unitPrice: 100,
+            total: 50,
+            weightKg: 0.5,
+            modifiers: [{ name: 'Extra', quantity: 2, price: 10 }],
+          },
+        ],
       }),
-    ).toEqual([{ name: 'Queso Oaxaca', quantity: 1, price: 100, totalPrice: 50, weightKg: 0.5, modifiers: [{ name: 'Extra', price: 10, quantity: 2 }] }])
+    ).toEqual([
+      {
+        name: 'Queso Oaxaca',
+        quantity: 1,
+        price: 100,
+        totalPrice: 50,
+        weightKg: 0.5,
+        modifiers: [{ name: 'Extra', price: 10, quantity: 2 }],
+      },
+    ])
+  })
+
+  it('🔴 hz:eee2741e:D2: la pieza de un combo conserva su marca (el correo la pinta sin precio)', () => {
+    const [combo, cafe] = productosDelSnapshot({
+      items: [
+        { productName: 'Combo', quantity: 1, unitPrice: 80, total: 80 },
+        { productName: 'Café', quantity: 1, unitPrice: 0, total: 0, pieza: true },
+      ],
+    })
+    expect(combo).not.toHaveProperty('pieza')
+    expect(cafe.pieza).toBe(true)
   })
 
   it('recibo del panel: conserva `order.items`', () => {
     const delPanel = [{ name: 'Gorra', quantity: 1, price: 400, totalPrice: 400, modifiers: [] }]
-    expect(productosDelSnapshot({ order: { items: delPanel }, items: [{ productName: 'Otro', quantity: 1, unitPrice: 1, total: 1 }] })).toBe(delPanel)
+    expect(
+      productosDelSnapshot({ order: { items: delPanel }, items: [{ productName: 'Otro', quantity: 1, unitPrice: 1, total: 1 }] }),
+    ).toBe(delPanel)
   })
 
   it('sin productos o sin snapshot: lista vacía', () => {
@@ -53,16 +84,19 @@ describe('productosDelSnapshot · parte de una venta dividida (D15)', () => {
   })
 
   it('recibo del panel de una parte: también «Pago parcial»', () => {
-    expect(productosDelSnapshot({ ticketTotals: parcial, order: { items: [{ name: 'Gorra', quantity: 1, price: 30, totalPrice: 30, modifiers: [] }] } })).toEqual(
-      pagoParcial,
-    )
+    expect(
+      productosDelSnapshot({
+        ticketTotals: parcial,
+        order: { items: [{ name: 'Gorra', quantity: 1, price: 30, totalPrice: 30, modifiers: [] }] },
+      }),
+    ).toEqual(pagoParcial)
   })
 
   it('sin la marca (venta completa o recibo viejo): sus productos, como hoy', () => {
     const sinMarca = { ...parcial, parcial: undefined, desglosado: false }
-    expect(productosDelSnapshot({ ticketTotals: sinMarca, items: [{ productName: 'Agua', quantity: 1, unitPrice: 20, total: 20 }] })).toEqual([
-      { name: 'Agua', quantity: 1, price: 20, totalPrice: 20, weightKg: null, modifiers: [] },
-    ])
+    expect(
+      productosDelSnapshot({ ticketTotals: sinMarca, items: [{ productName: 'Agua', quantity: 1, unitPrice: 20, total: 20 }] }),
+    ).toEqual([{ name: 'Agua', quantity: 1, price: 20, totalPrice: 20, weightKg: null, modifiers: [] }])
   })
 
   it('una parte sin productos guardados: lista vacía, como hoy', () => {

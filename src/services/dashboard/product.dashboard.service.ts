@@ -1,18 +1,21 @@
 import { Product, Prisma, ProductType } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
-import AppError, { ConflictError } from '../../errors/AppError'
+import AppError, { BadRequestError, ConflictError } from '../../errors/AppError'
 import { deleteFileFromStorage, estaEnLaCarpetaDelNegocio } from '../storage.service'
 import logger from '../../config/logger'
 import socketManager from '../../communication/sockets'
 import { logAction } from './activity-log.service'
+import { resolverMarca } from '../menus/marcaDelProducto'
 import { rearmCustomerReturnPostingsInTx } from '../inventory/inventoryPosting.service'
 import {
   ensureQuantityInventoryRow,
   inventoryMethodForNewProduct,
+  costoViejoNoAplica,
   isNonInventoriable,
   NON_INVENTORIABLE_MESSAGE,
 } from './quantityInventoryRow'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
+import { piezasQueAlcanzan, porPorcion } from './recipe-cost-calculator'
 import type { CatalogActor } from '../../types/master-catalog'
 import {
   assertLegacyCatalogGovernanceForVenue,
@@ -29,10 +32,14 @@ import { ajustarParejaAlProducto } from '../commerce-channels/shopify/shopify.st
 import { productGroupInclude, withVariantFields } from '../product-variants/variantPayload'
 import { assertLooseProductForModifiers, assertNoGroupOwnedChanges } from '../product-variants/groupOwnedFields'
 import { groupOwnedFieldError, isGroupWriterViolation } from '../product-variants/variantErrors'
+import { exigirGrupoVendible } from '../menus/minimoDelGrupo'
+import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 
 export interface CreateProductDto {
   name: string
   description?: string
+  /** Marca (hz:5fad4f26:D18), sólo para reportes. Vacía o null = sin marca; se guarda con `resolverMarca`. */
+  brand?: string | null
   price: number
   type: ProductType
   imageUrl?: string
@@ -71,6 +78,7 @@ export interface CreateProductDto {
   // Credit Packs
   allowCreditRedemption?: boolean
   requireCreditForBooking?: boolean
+  upfrontPolicy?: 'inherit' | 'required' | 'at_venue' | 'optional'
 
   // General-purpose duration
   durationMinutes?: number
@@ -100,6 +108,8 @@ export interface UpdateProductDto {
   expectedUpdatedAt?: string
   name?: string
   description?: string
+  /** Marca (hz:5fad4f26:D18), sólo para reportes. Vacía o null = sin marca; se guarda con `resolverMarca`. */
+  brand?: string | null
   price?: number
   type?: ProductType
   imageUrl?: string | null
@@ -121,6 +131,7 @@ export interface UpdateProductDto {
   duration?: number | null
   bufferAfterMin?: number | null
   soldByWeight?: boolean // Venta por peso: al activarlo, price = precio POR KG y unit se fuerza a KILOGRAM
+  cost?: number | null // Costo por unidad de venta (pieza, o kilo si se vende por peso). hz:fadcb147:D29
   unit?: string | null // Unidad de medida (forzada a KILOGRAM cuando soldByWeight pasa a true)
 
   // Event fields
@@ -143,6 +154,7 @@ export interface UpdateProductDto {
   // Credit Packs
   allowCreditRedemption?: boolean
   requireCreditForBooking?: boolean
+  upfrontPolicy?: 'inherit' | 'required' | 'at_venue' | 'optional'
 
   // General-purpose duration
   durationMinutes?: number | null
@@ -293,29 +305,35 @@ export function normalizeProductType(type: ProductType): ProductType {
  *     - Lettuce: 1500g ÷ 50g per burger = 30 portions
  *   Result: Math.min(15, 20, 30) = 15 burgers available
  */
+function tandaEnUnidadDelInsumo(line: any): Prisma.Decimal {
+  const q = new Prisma.Decimal(line.quantity ?? 0)
+  const lineUnit = line.unit
+  const rmUnit = line.rawMaterial?.unit ?? lineUnit
+  return lineUnit !== rmUnit && areUnitsCompatible(lineUnit, rmUnit) ? convertUnit(q, lineUnit, rmUnit) : q
+}
+
+/**
+ * Los renglones que limitan: los opcionales no (hz:67ccb3a5:D2), igual que la venta (`deductStockForRecipe`), la caja de la
+ * TPV (`getProductInventoryStatus`) y Uber/Rappi (`menuSync`). Un aguacate opcional agotado no deja el producto en 0.
+ * Si TODOS son opcionales, cuentan todos, como antes de D2: dejarlo en 0 hacía que la TPV dijera «No disponible» con insumos de
+ * sobra (Codex, auditoría de apps viejas, 2-dic).
+ */
+function renglonesQueLimitan(recipe: any): any[] {
+  const lines = recipe?.lines ?? []
+  const obligatorios = lines.filter((line: any) => !line.isOptional)
+  return obligatorios.length > 0 ? obligatorios : lines
+}
+
 function calculateAvailablePortions(recipe: any): number {
-  if (!recipe?.lines || recipe.lines.length === 0) {
-    return 0 // No ingredients = can't make any
+  const lines = renglonesQueLimitan(recipe)
+  if (lines.length === 0) {
+    return 0 // Receta sin renglones
   }
 
-  const portionsPerIngredient = recipe.lines.map((line: any) => {
-    const stock = Number(line.rawMaterial?.currentStock ?? 0)
-    const rawNeeded = Number(line.quantity ?? 0)
-
-    if (rawNeeded === 0) {
-      return Infinity // Optional ingredient (skip)
-    }
-
-    // Convert RecipeLine.unit → RawMaterial.unit before dividing — same fix as
-    // deductStockForRecipe / RecipeDetailDialog. Without this, "9210 GRAM stock /
-    // 0.062 KILOGRAM per portion" reports 148,544 portions instead of 148.
-    const lineUnit = line.unit
-    const rmUnit = line.rawMaterial?.unit ?? lineUnit
-    let needed = rawNeeded
-    if (lineUnit !== rmUnit && areUnitsCompatible(lineUnit, rmUnit)) {
-      needed = convertUnit(rawNeeded, lineUnit, rmUnit).toNumber()
-    }
-    return Math.floor(stock / needed)
+  const portionsPerIngredient = lines.map((line: any) => {
+    // La tanda en la unidad del insumo (receta en kg, insumo en g: sin esto «9210 g / 0.062 kg» daba 148,544) y cuántas
+    // piezas alcanzan con lo que rinde (D13). Tanda 0 = ingrediente que no limita.
+    return piezasQueAlcanzan(line.rawMaterial?.currentStock ?? 0, tandaEnUnidadDelInsumo(line), recipe.portionYield)
   })
 
   // Return minimum (bottleneck ingredient)
@@ -343,30 +361,24 @@ function computeRecipeShortage(recipe: any): {
   limitingIngredient: IngredientShortage | null
   insufficientIngredients: IngredientShortage[]
 } {
-  if (!recipe?.lines || recipe.lines.length === 0) {
+  const lines = renglonesQueLimitan(recipe)
+  if (lines.length === 0) {
     return { limitingIngredient: null, insufficientIngredients: [] }
   }
 
-  const yields: IngredientShortage[] = recipe.lines
+  const yields: IngredientShortage[] = lines
     .map((line: any): IngredientShortage | null => {
       const rm = line.rawMaterial
-      const rawNeeded = Number(line.quantity ?? 0)
-      if (rawNeeded === 0) return null // Optional ingredient (skip, same as calculateAvailablePortions)
-
+      const tanda = tandaEnUnidadDelInsumo(line)
+      if (tanda.isZero()) return null // Tanda 0 = no limita (skip, same as calculateAvailablePortions)
       const stock = Number(rm?.currentStock ?? 0)
-      const lineUnit = line.unit
-      const rmUnit = rm?.unit ?? lineUnit
-      let needed = rawNeeded
-      if (lineUnit !== rmUnit && areUnitsCompatible(lineUnit, rmUnit)) {
-        needed = convertUnit(rawNeeded, lineUnit, rmUnit).toNumber()
-      }
       return {
         rawMaterialId: rm?.id ?? '',
         name: rm?.name ?? 'Insumo',
-        required: needed,
+        required: porPorcion(tanda, recipe.portionYield).toNumber(), // por pieza (D13)
         available: stock,
-        unit: rmUnit,
-        maxPortions: Math.floor(stock / needed),
+        unit: rm?.unit ?? line.unit,
+        maxPortions: piezasQueAlcanzan(rm?.currentStock ?? 0, tanda, recipe.portionYield),
       }
     })
     .filter((y: IngredientShortage | null): y is IngredientShortage => y !== null)
@@ -528,7 +540,16 @@ export async function getProducts(
   // availableQuantity needs the recipe tree — only compute it when recipe was loaded. Light callers
   // (includeRecipe:false) don't use availableQuantity, so we skip the per-product availability work.
   const salida = includeRecipe ? products.map(product => ({ ...product, ...computeInventoryAvailability(product) })) : products
-  return salida.map(withVariantFields)
+  return salida.map(sinFilaDeReceta).map(withVariantFields)
+}
+
+/**
+ * hz:7dc9092c:D13: un producto que pasó a receta conserva su fila de cuando era por pieza (su historial). Esa fila no es su
+ * existencia ni su mínimo: el panel («Stock Bajo», la ficha, el CSV del menú) y la terminal la reciben como antes de conservarla,
+ * `null`. La existencia de una receta viaja en `availableQuantity`, que se calcula con el producto completo.
+ */
+function sinFilaDeReceta<T extends { inventoryMethod?: string | null; inventory?: unknown }>(product: T): T {
+  return product.inventoryMethod === 'RECIPE' ? { ...product, inventory: null } : product
 }
 
 /**
@@ -587,10 +608,12 @@ export async function getProduct(venueId: string, productId: string): Promise<an
   }
 
   // ✅ Calculate availableQuantity + ingredient shortage (Toast POS pattern)
-  return withVariantFields({
-    ...product,
-    ...computeInventoryAvailability(product), // availableQuantity + limitingIngredient + insufficientIngredients
-  })
+  return withVariantFields(
+    sinFilaDeReceta({
+      ...product,
+      ...computeInventoryAvailability(product), // availableQuantity + limitingIngredient + insufficientIngredients
+    }),
+  )
 }
 
 /**
@@ -631,6 +654,8 @@ export async function createProduct(venueId: string, productData: CreateProductD
           // negocio `FOR NO KEY UPDATE`: un borrado en curso termina antes. No tomar aquí `FOR SHARE`: subir el candado es deadlock.
           const vivos = await tx.modifierGroup.count({ where: { id: { in: modifierGroupIds }, venueId, active: true } })
           if (vivos !== new Set(modifierGroupIds).size) throw new AppError('Grupo de modificadores no encontrado', 404)
+          // hz:5fad4f26:D10 (Codex r1 #2): un grupo que la caja ya no puede cumplir no se liga al producto nuevo (en orden: candados).
+          for (const id of [...new Set(modifierGroupIds)].sort()) await exigirGrupoVendible(tx, id)
         }
         const maxOrder = await tx.product.findFirst({
           where: { venueId },
@@ -639,6 +664,10 @@ export async function createProduct(venueId: string, productData: CreateProductD
         })
 
         const displayOrder = (maxOrder?.displayOrder || 0) + 1
+
+        // Marca (hz:5fad4f26:D18): bajo la guardia del catálogo (ya tomó el negocio), reusando la forma que ya usa el negocio.
+        // Sin marca no viaja nada: el alta queda idéntica a la de siempre.
+        const marca = productFields.brand != null ? await resolverMarca(tx, venueId, productFields.brand) : null
 
         // IVA por producto: sólo se escribe `ivaTratamiento` (nunca `taxRate`/`objetoImp`
         // directo) — el trigger de Product deriva la tupla. `actual = null` porque el
@@ -657,6 +686,7 @@ export async function createProduct(venueId: string, productData: CreateProductD
               imageUrl: productFields.imageUrl,
               sku: productFields.sku,
               gtin: productFields.gtin,
+              ...(marca !== null ? { brand: marca } : {}),
               categoryId: productFields.categoryId,
               printStationId: productFields.printStationId ?? null,
               venueId,
@@ -704,6 +734,7 @@ export async function createProduct(venueId: string, productData: CreateProductD
               // Credit Packs
               allowCreditRedemption: productFields.allowCreditRedemption ?? true,
               requireCreditForBooking: productFields.requireCreditForBooking ?? false,
+              upfrontPolicy: productFields.upfrontPolicy,
 
               // General-purpose duration
               durationMinutes: productFields.durationMinutes,
@@ -913,6 +944,8 @@ export async function updateProduct(
   delete updateData.taxRate
   delete updateData.objetoImp
   delete updateData.ivaTratamiento
+  // Marca (hz:5fad4f26:D18): tampoco se copia tal cual; se resuelve dentro de la transacción (`resolverMarca`).
+  delete updateData.brand
 
   // ✅ WORLD-CLASS: If trackInventory is set to false, clear inventoryMethod
   if (productData.trackInventory === false) {
@@ -980,6 +1013,8 @@ export async function updateProduct(
   // El precio vigente BAJO el candado del catálogo (Codex 15-oct): `existingProduct` se leyó antes y otra edición pudo
   // cambiarlo en medio; la bitácora no debe atribuirle a esta persona un cambio de precio ajeno.
   let precioBajoCandado: Prisma.Decimal | undefined
+  let costoVaciadoDe: number | null = null // hz:fadcb147:D29: para la bitácora
+  let marcaAntes: string | null = null // hz:5fad4f26:D18: para la bitácora
   const product = await prisma.$transaction(async tx => {
     // Plan 6b (D10): encender toma la admisión exclusiva ANTES de la organización; sin encendido, el orden de siempre (plan 4).
     if (plan) await encenderBajoCandados(tx, { venueId, productId, plan, staffId, origen })
@@ -995,6 +1030,10 @@ export async function updateProduct(
     if (modifierGroupIds?.length) {
       const vivos = await tx.modifierGroup.count({ where: { id: { in: modifierGroupIds }, venueId, active: true } })
       if (vivos !== new Set(modifierGroupIds).size) throw new AppError(GRUPO_DE_MODIFICADORES_YA_NO_EXISTE, 400)
+      // hz:5fad4f26:D10 (Codex r1 #2): sólo los grupos NUEVOS en este producto tienen que poderse vender; lo que ya tenía se conserva.
+      const ya = await tx.productModifierGroup.findMany({ where: { productId }, select: { groupId: true }, take: 500 })
+      const tenia = new Set((ya ?? []).map(v => v.groupId))
+      for (const id of [...new Set(modifierGroupIds)].filter(id => !tenia.has(id)).sort()) await exigirGrupoVendible(tx, id)
     }
     await assertLegacyProductReferencesForVenue(tx, {
       venueId,
@@ -1029,9 +1068,14 @@ export async function updateProduct(
     // directo) — el trigger de Product deriva la tupla desde ese único valor.
     const actual = await tx.product.findFirstOrThrow({
       where: { id: productId, venueId },
-      select: { ivaTratamiento: true, taxRate: true, objetoImp: true, price: true },
+      select: { ivaTratamiento: true, taxRate: true, objetoImp: true, price: true, soldByWeight: true, cost: true, brand: true },
     })
     precioBajoCandado = actual.price
+    // Marca (hz:5fad4f26:D18): limpia, y si el negocio ya tiene una equivalente en OTRO producto, ésa (bajo la guardia del catálogo).
+    if (productFields.brand !== undefined) {
+      marcaAntes = actual.brand ?? null
+      updateData.brand = await resolverMarca(tx, venueId, productFields.brand, productId)
+    }
     const encendido = (await tx.venueIvaPorProducto.count({ where: { venueId } })) > 0
     Object.assign(
       updateData,
@@ -1042,6 +1086,7 @@ export async function updateProduct(
       ),
     )
 
+    const incluir = { category: true, modifierGroups: { include: { group: true } } } satisfies Prisma.ProductInclude
     let updated
     try {
       updated = await tx.product.update({
@@ -1052,14 +1097,7 @@ export async function updateProduct(
           ...(expectedUpdatedAt ? { updatedAt: new Date(expectedUpdatedAt) } : {}),
         },
         data: updateData,
-        include: {
-          category: true,
-          modifierGroups: {
-            include: {
-              group: true,
-            },
-          },
-        },
+        include: incluir,
       })
     } catch (e) {
       if (expectedState && (e as { code?: string }).code === 'P2025')
@@ -1072,6 +1110,9 @@ export async function updateProduct(
     }
     // Con el estado FINAL (el PATCH parcial puede no traer `type`): una cita o un evento no se inventaría. Revierte todo.
     if (isNonInventoriable(updated.type, updated.trackInventory)) throw new AppError(NON_INVENTORIABLE_MESSAGE, 400)
+    // hz:fadcb147:D29: pieza ↔ peso sin el costo nuevo ⇒ el costo viejo se vacía aquí mismo (nunca queda el de la pieza como el del kilo).
+    costoVaciadoDe = costoViejoNoAplica(actual, updated, productData.cost !== undefined) ? Number(actual.cost) : null
+    if (costoVaciadoDe != null) updated = await tx.product.update({ where: { id: productId }, data: { cost: null }, include: incluir })
     // P1-2 (Shopify): pasar a kilo, a receta o sin control de existencias suspende la pareja; volver a pieza pide el
     // cuadre. Después del Product y ANTES de Inventory (orden de candados del conector).
     await ajustarParejaAlProducto(tx, updated)
@@ -1188,6 +1229,11 @@ export async function updateProduct(
       ...(productData.price !== undefined && precioBajoCandado != null && Number(precioBajoCandado) !== Number(product.price)
         ? { price: { from: Number(precioBajoCandado), to: Number(product.price) } }
         : {}),
+      ...(costoVaciadoDe != null ? { costCleared: { from: costoVaciadoDe, reason: 'SOLD_BY_WEIGHT_CHANGED' } } : {}),
+      // Marca (hz:5fad4f26:D18): de cuál a cuál, sólo si ESTA petición la cambió.
+      ...(productData.brand !== undefined && marcaAntes !== ((product as { brand?: string | null }).brand ?? null)
+        ? { brand: { from: marcaAntes, to: (product as { brand?: string | null }).brand ?? null } }
+        : {}),
       ...(actor.type === 'SERVICE' ? { servicePrincipalId: actor.servicePrincipalId } : actor.impersonating ? { impersonating: true } : {}),
     },
   })
@@ -1252,6 +1298,27 @@ export async function archivarProductos(
   return count
 }
 
+/**
+ * hz:78d02b29:D1 (hermano de hz:e178c47d:D1 en insumos): borrar UN producto que viene en una orden de compra abierta escondía la
+ * mercancía al recibirla. Lo piden el borrado del panel y el del POS; NO «Reemplazar menú» (archivado masivo) ni Shopify (refleja lo
+ * que ya pasó en la tienda): ahí, y si una orden se crea en este mismo instante, frena la recepción (409 con el producto archivado).
+ * «Abierta» es la misma que el aviso de «ya pedido». Se importa al usarse: ese módulo carga el de compras.
+ */
+export async function negarSiVieneEnCompraAbierta(venueId: string, productId: string, nombre: string): Promise<void> {
+  const { pedidoEnOrdenesAbiertas } = await import('./purchaseOrderOnOrder.service')
+  const enCamino = (await pedidoEnOrdenesAbiertas(venueId, { productIds: [productId] }))[0]
+  if (!enCamino || enCamino.totalDeOrdenes === 0) return
+  const folios = enCamino.ordenes.map(o => o.orderNumber)
+  const resto = enCamino.totalDeOrdenes - folios.length
+  const donde =
+    enCamino.totalDeOrdenes === 1
+      ? `viene en la orden ${folios[0]} (${etiquetaDelEstadoDeLaOrden(enCamino.ordenes[0].status)})`
+      : `viene en ${enCamino.totalDeOrdenes} órdenes abiertas (${folios.join(', ')}${resto > 0 ? ` y ${resto} más` : ''})`
+  throw new BadRequestError(
+    `No se puede borrar «${nombre}»: ${donde}. Recíbela, márcalo «No se tramitará» o quítalo de la orden antes de borrarlo.`,
+  )
+}
+
 /** Plan 5 (D5): el código que lanza el trigger BEFORE DELETE de "Product" y lo que ve el usuario si alguna ruta lo alcanzara. */
 export const PRODUCTO_CON_VENTAS_NO_SE_BORRA = 'PRODUCTO_CON_VENTAS_NO_SE_BORRA'
 export const MENSAJE_PRODUCTO_CON_VENTAS =
@@ -1289,6 +1356,8 @@ export async function deleteProduct(venueId: string, productId: string, userId: 
   if (!existingProduct) {
     throw new AppError(`Product with ID ${productId} not found in venue ${venueId}`, 404)
   }
+
+  await negarSiVieneEnCompraAbierta(venueId, productId, existingProduct.name)
 
   // Delete image from Firebase Storage if nobody else uses it. Una variante (o una ya separada, auditoría A6) trae la foto del
   // padre: borrarla dejaría sin foto a la familia entera.
@@ -1492,10 +1561,12 @@ export async function getProductByBarcode(venueId: string, barcode: string): Pro
   }
 
   // ✅ Calculate availableQuantity + ingredient shortage (Toast POS pattern)
-  return withVariantFields({
-    ...product,
-    ...computeInventoryAvailability(product), // availableQuantity + limitingIngredient + insufficientIngredients
-  })
+  return withVariantFields(
+    sinFilaDeReceta({
+      ...product,
+      ...computeInventoryAvailability(product), // availableQuantity + limitingIngredient + insufficientIngredients
+    }),
+  )
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1525,7 +1596,7 @@ const PRODUCT_TYPE_CONFIGS: ProductTypeConfig[] = [
   {
     code: 'REGULAR' as ProductType,
     label: 'Regular Item',
-    labelEs: 'Artículo Regular',
+    labelEs: 'Producto regular',
     description: 'Physical products that can be tracked in inventory',
     descriptionEs: 'Productos físicos que pueden rastrearse en inventario',
     fields: ['sku', 'trackInventory', 'inventoryMethod'],
@@ -1535,7 +1606,7 @@ const PRODUCT_TYPE_CONFIGS: ProductTypeConfig[] = [
   {
     code: 'FOOD_AND_BEV' as ProductType,
     label: 'Food & Beverage',
-    labelEs: 'Comida y Bebida',
+    labelEs: 'Bebidas y alimentos preparados',
     description: 'Food, drinks, and alcoholic beverages',
     descriptionEs: 'Comida, bebidas y bebidas alcohólicas',
     hasAlcoholToggle: true,
@@ -1566,7 +1637,7 @@ const PRODUCT_TYPE_CONFIGS: ProductTypeConfig[] = [
   {
     code: 'EVENT' as ProductType,
     label: 'Event Ticket',
-    labelEs: 'Boleto de Evento',
+    labelEs: 'Boleto de evento',
     description: 'Tickets for events, shows, or workshops',
     descriptionEs: 'Boletos para eventos, shows o talleres',
     fields: ['eventDate', 'eventTime', 'eventEndTime', 'eventCapacity', 'eventLocation'],
@@ -1576,7 +1647,7 @@ const PRODUCT_TYPE_CONFIGS: ProductTypeConfig[] = [
   {
     code: 'DIGITAL' as ProductType,
     label: 'Digital Product',
-    labelEs: 'Producto Digital',
+    labelEs: 'Producto digital',
     description: 'Downloadable content, licenses, or subscriptions',
     descriptionEs: 'Contenido descargable, licencias o suscripciones',
     fields: ['downloadUrl', 'downloadLimit', 'fileSize'],

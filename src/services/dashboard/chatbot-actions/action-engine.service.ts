@@ -1,6 +1,7 @@
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
-import { evaluatePermissionList, hasPermission } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
+import { concedeElAsistente } from '@/services/access/marcaBlanca'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { actionRegistry } from './action-registry'
 import { ActionClassifierService } from './action-classifier.service'
@@ -941,7 +942,12 @@ export class ActionEngine {
       if (context.role === 'SUPERADMIN') {
         return true
       }
-      return evaluatePermissionList(context.permissions || [], requiredPermission)
+      return concedeElAsistente(
+        context.permissions || [],
+        context.permissionsAreExact === true,
+        context.apagadosPorMarcaBlanca ?? [],
+        requiredPermission,
+      )
     }
 
     return hasPermission(context.role, context.permissions, requiredPermission)

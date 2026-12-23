@@ -81,7 +81,7 @@ function mockStockPorPiezas(antes = 10) {
   let stock = antes
   prismaMock.$queryRaw.mockImplementation((async (strings: any, ...values: any[]) => {
     // La cerca del vale (postingFence) lee el sello del reclamo: es el nuestro.
-    if (String(strings?.join?.('') ?? '').includes('InventoryPosting')) return [{ updatedAt: options.fence.claimStamp }]
+    if (String(strings?.join?.('') ?? '').includes('InventoryPosting')) return [{ updatedAt: options.fence.claimStamp, status: 'APPLYING' }]
     const qty = Number(values[0])
     stock -= qty
     return [{ id: 'inv-papas', currentStock: new Decimal(stock), previousStock: new Decimal(stock + qty) }]

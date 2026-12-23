@@ -116,6 +116,23 @@ describe('POST /mobile/venues/:venueId/permission-overrides', () => {
     expect(logAction).not.toHaveBeenCalled()
   })
 
+  it('4d-3 · caja ya cerrada al dar el PIN de «Cerrar caja» → 409 CAJA_NO_ABIERTA en español', async () => {
+    ;(service.createPermissionOverride as jest.Mock).mockRejectedValue(new service.CajaNoAbiertaParaCerrarError())
+    await createOverride(req as Request, res as Response, next)
+    expect(status).toHaveBeenCalledWith(409)
+    expect(json).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'CAJA_NO_ABIERTA', message: 'Esa caja ya no está abierta. Vuelve a abrir Caja.' }),
+    )
+    expect(next).not.toHaveBeenCalled()
+  })
+
+  it('4d-3 · sin saber quién cierra → 400 CIERRE_SIN_QUIEN_LO_PIDE', async () => {
+    ;(service.createPermissionOverride as jest.Mock).mockRejectedValue(new service.CierreSinQuienLoPideError())
+    await createOverride(req as Request, res as Response, next)
+    expect(status).toHaveBeenCalledWith(400)
+    expect(json).toHaveBeenCalledWith(expect.objectContaining({ code: 'CIERRE_SIN_QUIEN_LO_PIDE' }))
+  })
+
   it('un error inesperado va a next() — no se traga como 401', async () => {
     const boom = new Error('db down')
     ;(service.createPermissionOverride as jest.Mock).mockRejectedValue(boom)

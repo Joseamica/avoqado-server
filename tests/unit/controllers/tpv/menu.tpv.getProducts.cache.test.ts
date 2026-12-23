@@ -30,7 +30,17 @@ const prismaMock = prisma as any
 const AHORA = new Date('2026-11-10T15:30:00.123Z')
 
 /** Un producto con lo que de verdad trae Prisma: Decimal, Date, categoría, inventario, modificadores, receta y precio especial. */
-function producto(id: string, o: { precio?: string; stock?: string; modificador?: string; precioEspecial?: string; insumo?: string } = {}) {
+function producto(
+  id: string,
+  o: {
+    precio?: string
+    stock?: string
+    modificador?: string
+    precioEspecial?: string
+    insumo?: string
+    metodo?: 'RECIPE' | 'QUANTITY'
+  } = {},
+) {
   return {
     id,
     venueId: 'v1',
@@ -42,7 +52,7 @@ function producto(id: string, o: { precio?: string; stock?: string; modificador?
     taxRate: new Prisma.Decimal('0.16'),
     ivaTratamiento: 'IVA_16',
     trackInventory: true,
-    inventoryMethod: 'RECIPE',
+    inventoryMethod: o.metodo ?? 'RECIPE',
     soldByWeight: false,
     active: true,
     deletedAt: null,
@@ -119,7 +129,11 @@ function app(correlationId: string | null = 'corr-1') {
 
 /** Cómo armaba el cuerpo el servidor antes de D20, sin pasar por el código nuevo. */
 function cuerpoDeAntes(productos: any[], catalogAt: string, venueId = 'v1', correlationId: string | null = 'corr-1') {
-  const data = productos.map(p => withVariantFields({ ...p, ...computeInventoryAvailability(p) })).map(toLegacyProductPayload)
+  // hz:7dc9092c:D13: la fila que conserva un producto por receta sale como `inventory: null`, igual que antes de conservarla.
+  const data = productos
+    .map(p => ({ ...p, ...computeInventoryAvailability(p), ...(p.inventoryMethod === 'RECIPE' ? { inventory: null } : {}) }))
+    .map(withVariantFields)
+    .map(toLegacyProductPayload)
   return JSON.stringify({ message: `Products for venue ${venueId}`, data, correlationId: correlationId ?? undefined, catalogAt }, replacer)
 }
 
@@ -189,7 +203,8 @@ describe('D20 — catálogo de la TPV: no se vuelve a armar si no cambió', () =
 
   it.each([
     ['el precio', { precio: '50' }, (b: any) => b.data[0].price, '50'],
-    ['la existencia', { stock: '3' }, (b: any) => b.data[0].inventory.currentStock, '3'],
+    // hz:7dc9092c:D13: la fila de un producto por receta no es su existencia y no viaja; la existencia se prueba por pieza.
+    ['la existencia', { stock: '3', metodo: 'QUANTITY' as const }, (b: any) => b.data[0].inventory.currentStock, '3'],
     ['un modificador', { modificador: '15' }, (b: any) => b.data[0].modifierGroups[0].group.modifiers[0].price, '15'],
     ['el precio especial', { precioEspecial: '39.9' }, (b: any) => b.data[0].pricingPolicy.currentPrice, '39.9'],
     ['la receta (existencia del insumo)', { insumo: '1' }, (b: any) => b.data[0].availableQuantity, 2],
@@ -199,7 +214,8 @@ describe('D20 — catálogo de la TPV: no se vuelve a armar si no cambió', () =
       .mockResolvedValueOnce([{ version: 'ver-1' }])
       .mockResolvedValueOnce([{ version: 'ver-1' }])
       .mockResolvedValue([{ version: 'ver-2' }])
-    prismaMock.product.findMany.mockResolvedValueOnce([producto('p1')]).mockResolvedValueOnce([producto('p1', cambio)])
+    const base = { metodo: (cambio as { metodo?: 'RECIPE' | 'QUANTITY' }).metodo }
+    prismaMock.product.findMany.mockResolvedValueOnce([producto('p1', base)]).mockResolvedValueOnce([producto('p1', cambio)])
     const a = app()
 
     const primera = JSON.parse((await pedir(a, '/tpv/venues/v1/products?includePricingPolicy=true')).text)

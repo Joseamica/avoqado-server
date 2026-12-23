@@ -73,6 +73,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   category_mix: 'read',
   cfdi_status: 'read',
   order_invoice_status: 'read',
+  products_with_generic_sat_key: 'read', // hz:0f68e878:D1: productos que salen con la clave genérica del SAT
   change_sim_category: 'write',
   channel_mix: 'read',
   chart_of_accounts: 'read',
@@ -85,6 +86,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   configure_kitchen_release: 'write',
   configure_loyalty: 'write',
   configure_receipt_layout: 'write',
+  costo_sugerido_de_compra: 'read',
   configure_service_courses: 'write',
   configure_referral: 'write',
   configure_reservations: 'write',
@@ -96,6 +98,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   create_category: 'write',
   create_coupon: 'write',
   create_customer: 'write',
+  import_customers: 'write',
   create_discount: 'write',
   create_document_request: 'write',
   create_inter_venue_transfer: 'write',
@@ -135,8 +138,12 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   create_raw_material: 'write',
   create_recipe: 'write',
   create_supplier: 'write',
+  update_supplier: 'write',
+  set_supplier_price: 'write',
   enable_recipe_inventory: 'write',
   update_raw_material: 'write',
+  set_raw_material_purchase_iva: 'write',
+  raw_material_purchase_iva: 'read',
   create_reservation: 'write',
   customer_credit_balance: 'read',
   customer_display_design: 'read',
@@ -217,6 +224,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   list_areas: 'read',
   list_asset_types: 'read',
   list_cash_drawer_sessions: 'read',
+  list_cash_without_drawer: 'read',
   list_catalog_items: 'read',
   list_class_sessions: 'read',
   list_commission_goals: 'read',
@@ -228,12 +236,14 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   list_devices: 'read',
   list_discounts: 'read',
   list_exchanges: 'read',
+  list_fingerprints: 'read',
   get_exchange: 'read',
   get_exchanges_setting: 'read',
   set_exchanges_setting: 'write',
   review_exchange: 'write',
   get_store_credit_settings: 'read',
   set_store_credit_only: 'write',
+  set_corte_que_cuadra: 'write',
   get_customer_store_credit: 'read',
   change_store_credit_phone: 'write',
   list_document_requests: 'read',
@@ -267,6 +277,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   list_print_stations: 'read',
   list_printers: 'read',
   list_promotions: 'read',
+  items_on_order: 'read',
   list_purchase_orders: 'read',
   list_raw_materials: 'read',
   list_product_recipes: 'read',
@@ -301,6 +312,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   online_ordering_pause: 'write',
   online_ordering_settings: 'read',
   online_orders_list: 'read',
+  online_saved_order_cancel: 'write',
   open_orders: 'read',
   package_component_sales: 'read',
   org_confirmed_sales_report: 'read',
@@ -337,6 +349,9 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   publish_hybrid_campaign: 'write',
   publish_plan_offer: 'write',
   purchase_order_detail: 'read',
+  close_purchase_order_remaining: 'write',
+  resend_purchase_order_email: 'write',
+  send_purchase_order_email: 'write',
   quarantine_batch: 'write',
   quote_hybrid_purchase: 'write',
   rappi_connect_link: 'write',
@@ -348,6 +363,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   collect_sims_from_supervisor: 'write',
   receipt_layout: 'read',
   service_courses: 'read',
+  reactivate_seat_cap_suspended_users: 'write',
   receive_inter_venue_transfer: 'write',
   recent_orders: 'read',
   record_manual_payment: 'write',
@@ -360,11 +376,14 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   refund_card_on_terminal: 'write',
   register_expense: 'write',
   register_fixed_asset: 'write',
+  register_production: 'write',
   reject_inter_venue_transfer: 'write',
   release_terminal_payment: 'write',
+  remove_fingerprint: 'write',
   reopen_accounting_period: 'write',
   reopen_sale_verification: 'write',
   reorder_suggestions: 'read',
+  pending_auto_reorder_orders: 'read',
   request_catalog_override: 'write',
   reschedule_reservation: 'write',
   reservation_detail: 'read',
@@ -380,6 +399,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   sales_by_channel: 'read',
   sales_by_payment_method: 'read',
   sales_comparison: 'read',
+  sales_per_labor_hour: 'read',
   sales_vs_target: 'read',
   save_hybrid_campaign: 'write',
   schedule_hybrid_selection: 'write',
@@ -402,9 +422,12 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   set_customer_tags: 'write',
   set_device_menus: 'write',
   set_device_screen_lock: 'write',
+  send_avoqado_feedback: 'write', // reportes de fallas (hz:ef2024dc:D1): sólo /mcp libre
+  set_device_cash_register: 'write',
   update_customer_contact: 'write',
   set_feature_list_price: 'write',
   set_fiscal_loss: 'write',
+  set_profit_coefficient: 'write',
   set_hybrid_campaign_status: 'write',
   set_launch_campaign_featured: 'write',
   set_launch_campaign_status: 'write',
@@ -428,6 +451,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   set_stock_by_code: 'write',
   set_table_check_details: 'write',
   set_table_status: 'write',
+  set_table_time_colors: 'write',
   set_terminal_in_house_sdk: 'write',
   set_terminal_payment_strict_mode: 'write',
   settlement_calendar: 'read',
@@ -446,6 +470,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   sim_custody: 'read',
   sim_pending_approvals: 'read',
   void_table_check_item: 'write',
+  voided_items: 'read',
   split_table_check: 'write',
   split_table_check_by_seat: 'write',
   staff_attendance: 'read',
@@ -473,6 +498,8 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   assign_staff_position: 'write',
   end_staff_assignment: 'write',
   change_staff_assignment: 'write',
+  change_credit_pack_expiration: 'write',
+  change_reservation_class: 'write',
   stamp_card_status: 'read',
   stamp_payroll_receipts: 'write',
   stock_batches: 'read',
@@ -486,6 +513,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   import_supplier_invoice_xml: 'write',
   identify_supplier_invoice_line: 'write',
   supplier_invoice_inventory: 'write',
+  supplied_by_area: 'read',
   tables_status: 'read',
   tender_commissions: 'read',
   terminal_checkout_screens: 'read',
@@ -497,6 +525,8 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   trial_balance: 'read',
   undo_check_in: 'write',
   undo_no_show: 'write',
+  undo_production: 'write',
+  undo_table_check_split: 'write',
   update_customer_display_design: 'write',
   update_fixed_asset: 'write',
   update_gift_card_settings: 'write',
@@ -556,7 +586,15 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
     const readOnly = effect === 'read'
     const title = config.title ?? name.replace(/_/g, ' ').replace(/^./, (c: string) => c.toUpperCase())
     // Existing durable catalog/waste workflows already bind a preview in their own service.
-    const needsPreview = !readOnly && config.inputSchema?.confirm && !config.inputSchema?.previewToken && !config.inputSchema?.previewDigest
+    // Una herramienta que declara su propio `confirmationToken` ya firma y revisa su confirmación: envolverla le cambiaba el token en la
+    // vista previa y se lo quitaba al confirmar, así que nunca se ejecutaba (hz:02084675:D1: devolver a tarjeta, cancelar un guardado,
+    // factura XML al inventario).
+    const needsPreview =
+      !readOnly &&
+      config.inputSchema?.confirm &&
+      !config.inputSchema?.previewToken &&
+      !config.inputSchema?.previewDigest &&
+      !config.inputSchema?.confirmationToken
     const baseInput = profile === 'directory' ? directoryInputSchema(name, config.inputSchema) : config.inputSchema
     const inputSchema = needsPreview
       ? {
@@ -570,7 +608,7 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
       : baseInput
     const included = profile === 'manual' || DIRECTORY_TOOLS.has(name)
     // Directory answers drop fiscal and third-party integration identifiers (see directory/redact.ts).
-    const run = profile === 'directory' ? async (...a: any[]) => redactDirectoryResult(await callback(...a)) : callback
+    const run = profile === 'directory' ? async (...a: any[]) => redactDirectoryResult(await callback(...a), name) : callback
     const granted = () => included && (scope.scopes ?? ['mcp:read']).includes(readOnly ? 'mcp:read' : 'mcp:write')
     const tool = register(
       name,
@@ -663,19 +701,40 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             'resolvedModifierId',
             // Repetir la misma opción (`configure_modifier_repeat`, encargo a508f4): se confirma sobre el grupo que se VIO.
             'resolvedGroupId',
-            // «Anular producto» (`void_table_check_item`, Codex r1 #5): se anula exactamente el renglón que se VIO.
+            // «Anular producto» (`void_table_check_item`, Codex r1 #5): se anula exactamente el renglón que se VIO. Y el premio de sellos
+            // (`redeem_stamp_reward`, Codex código r2 · R6) cae en el renglón que se VIO; si hoy cae en otro, no se aplica.
             'resolvedOrderItemId',
+            // «Canjear crédito» (`redeem_credit`, hz:b32ef103:D1): se descuenta del paquete que se VIO, no de otro de la misma clienta.
+            'resolvedBalanceId',
+            // «Cambiar vencimiento» (`change_credit_pack_expiration`, hz:c222f6db:D2): se cambia la compra que se VIO.
+            'purchaseId',
+            // …y con el último canje que se VIO (hz:16b4e757:D3): si hay uno más nuevo, no se descuenta y se pregunta «¿Es otro?».
+            'lastSeenTransactionId',
             // Apagador del SDK propio (`set_terminal_in_house_sdk`): se prende la terminal con la serie que se VIO; si cambió, 409.
             'expectedSerialNumber',
             // …y al ESTADO que se VIO (negocio, serie, tipo, marca y el ajuste, R2-2): si cambió cualquiera, 409.
             'expectedTerminalState',
             // Publicar una campaña (`set_launch_campaign_status`): con el precio de lista que se VIO, en pesos; si cambió, 409.
             'expectedListPrice',
+            // Canjear un premio de sellos (`redeem_stamp_reward`, Codex código r1 · H6): con el descuento que se VIO, en pesos; si la
+            // cuenta cambió, el canje no se aplica. `redeem_loyalty_on_check` no lo devuelve arriba en su vista previa: no la cambia.
+            'expectedDiscount',
+            // «Canjear crédito» y «Registrar producción» (`register_production`, hz:ddfcd1d0:D4): se confirma con la clave que se VIO; repetir la
+            // confirmación devuelve lo guardado en vez de sumar otra vez (Codex r3 #12 y r4 #6). Y con la última producción de cada
+            // insumo que se VIO: si ya hay otra, no se suma y se pregunta «¿Es otra tanda?» (dirección A, 7-dic; Codex r5 #9).
+            'idempotencyKey',
+            'expectedLastProductions',
+            // Precio de un proveedor (`set_supplier_price`, hz:b3f543f2:D2, Codex r1 #1): se cambia la tarifa que se VIO.
+            'expectedPricingId',
+            // «Volver a activarlas» (`reactivate_seat_cap_suspended_users`, hz:4f44541a:D13, Codex c3 #2): vuelven SÓLO las personas
+            // que la vista previa nombró, aunque después se libere más lugar. Sólo esa herramienta lo devuelve arriba.
+            'staffVenueIds',
           ]) {
             // `null` es un valor que se VIO (sin cartilla): esos campos se atan por presencia. Los demás siguen con `!= null`, para
             // no atar un `null` que el esquema de otra herramienta no acepta.
             const presente = NULLABLE_CONFIRMATION_FIELDS.has(field) ? field in data : data[field] != null
-            if (config.inputSchema?.[field] && presente) confirmationArguments[field] = data[field]
+            // Con la entrada de ESTE perfil: lo que el certificado no acepta se descarta al confirmar y la firma ya no casaría (hz:5e629f81:D4).
+            if (inputSchema?.[field] && presente) confirmationArguments[field] = data[field]
           }
           return structureToolResult(
             text({

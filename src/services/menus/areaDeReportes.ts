@@ -93,6 +93,22 @@ export function areaDeLaCategoria(areas: ReadonlyMap<string, string>, nombreDeCa
   return areas.get(nombreDeCategoria) ?? null
 }
 
+/** Cómo se enseñan las ventas sin categoría cuando una categoría real del reporte se llama igual que su etiqueta de siempre. */
+export const VENTAS_SIN_CATEGORIA = 'Ventas sin categoría'
+
+/**
+ * La etiqueta de las ventas sin categoría en un reporte agrupado por el dato de la categoría: la de siempre (`deSiempre`), salvo
+ * que entre sus renglones haya una categoría real que se llame exactamente así. Entonces serían dos renglones con el mismo nombre
+ * (la categoría del dueño y las ventas de ninguna), y el de las ventas sin categoría se enseña como «Ventas sin categoría».
+ */
+export function etiquetaDeSinCategoria(deSiempre: string, categorias: ReadonlyArray<string | null>): string {
+  if (!categorias.includes(deSiempre)) return deSiempre
+  // Si el dueño también tiene una categoría «Ventas sin categoría», se numera hasta dar con una libre (auditoría r5).
+  let etiqueta = VENTAS_SIN_CATEGORIA
+  for (let n = 2; categorias.includes(etiqueta); n++) etiqueta = `${VENTAS_SIN_CATEGORIA} (${n})`
+  return etiqueta
+}
+
 export interface TotalDeArea {
   /** `null` = las categorías sin área. */
   reportArea: string | null

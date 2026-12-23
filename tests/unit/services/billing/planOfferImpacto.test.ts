@@ -16,7 +16,7 @@ jest.mock('@/services/access/basePlan.service', () => ({
 }))
 
 import logger from '@/config/logger'
-import { REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
+import { funcionesClasicas, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
 import {
   impactoEnLosNegocios,
   pagadasAparteTrasPublicar,
@@ -30,8 +30,8 @@ import { prismaMock } from '@tests/__helpers__/setup'
 const REPARTOS: Repartos = {
   vigente: 2,
   versiones: [
-    { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
-    { numero: 2, publicadaEn: new Date('2026-12-01T00:00:00Z'), reparto: { ...REPARTO_V1, FREE: ['RESERVATIONS'] } },
+    { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
+    { numero: 2, publicadaEn: new Date('2026-12-01T00:00:00Z'), ...funcionesClasicas({ ...REPARTO_V1, FREE: ['RESERVATIONS'] }) },
   ],
 }
 const GANA_GRATIS = [{ plan: 'FREE' as const, gana: ['RESERVATIONS'], pierde: [] }]
@@ -113,5 +113,14 @@ describe('el aviso tras publicar', () => {
     expect(await pagadasAparteTrasPublicar(2)).toEqual([expect.objectContaining({ code: 'RESERVATIONS', plan: 'FREE', total: 2 })])
     // La v1 no metió nada a ningún plan.
     expect(await pagadasAparteTrasPublicar(1)).toBeUndefined()
+  })
+})
+
+describe('P3 (planes libres): un contrato de un plan v2 no es una función pagada aparte', () => {
+  it('sólo cuentan los contratos híbridos sin tier Y sin plan por su id (un Básico v2 trae `planId` y `planTier: null`)', async () => {
+    await pagadasAparteTrasPublicar(2)
+    expect(prismaMock.hybridContract.findMany).toHaveBeenCalled()
+    for (const [arg] of prismaMock.hybridContract.findMany.mock.calls)
+      expect((arg as { where: { AND: object[] } }).where.AND[0]).toEqual(expect.objectContaining({ planTier: null, planId: null }))
   })
 })

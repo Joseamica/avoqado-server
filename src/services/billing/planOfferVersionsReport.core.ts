@@ -42,7 +42,18 @@ export function versionDeLaFecha(ventanas: Ventana[], fecha: Date): number | nul
  * Dónde está hoy un registro; lo decide el SQL (dirección C) y aquí sólo se cuenta. `COBRO_RECHAZADO` = un cobro de su plan falló
  * y la sucursal conserva el acceso con la gracia puesta: es un registro, pero no paga (r3 #3).
  */
-export type ResultadoDeHoy = 'PAUSA' | 'PAGA_PREMIUM' | 'PAGA_PRO' | 'PRUEBA' | 'COBRO_RECHAZADO' | 'ALTA' | 'RESTO'
+export type ResultadoDeHoy =
+  | 'PAUSA'
+  | 'PAGA_PREMIUM'
+  | 'PAGA_PRO'
+  /** P4 (planes libres): paga un plan v2 (`PAGA_PLAN:<id>`, con su id: el Pro v2 es `PAGA_PLAN:PRO`). */
+  | `PAGA_PLAN:${string}`
+  | 'PRUEBA'
+  | 'COBRO_RECHAZADO'
+  | 'ALTA'
+  | 'RESTO'
+  /** B4: alguna de sus sucursales no se pudo leer con certeza y ninguna otra paga; cuenta como registro, no como «resto». */
+  | 'INDETERMINADA'
 /** Una fila por (versión, resultado) que devuelve el SQL. */
 export interface FilaDeConteo {
   number: number
@@ -52,9 +63,12 @@ export interface FilaDeConteo {
 export interface Conteo {
   registros: number
   enPrueba: number
-  pagan: { total: number; pro: number; premium: number }
+  /** `pro` y `premium` suman el clásico y el v2 del mismo id; `porPlan`, cada plan por su id (P4). */
+  pagan: { total: number; pro: number; premium: number; porPlan: Record<string, number> }
   enPausa: number
   cobroRechazado: number
+  /** B4: organizaciones cuyo resultado de hoy no se pudo decidir (una sucursal ilegible); suman en `registros`. */
+  indeterminadas: number
   seQuedaronEnElAlta: number
   pagaDeCada100: number | null
 }
@@ -64,16 +78,30 @@ export function armarConteos(numeros: number[], filas: FilaDeConteo[]): Map<numb
   const out = new Map<number, Conteo>()
   for (const number of numeros) {
     const de = (r: ResultadoDeHoy) => filas.filter(f => f.number === number && f.resultado === r).reduce((a, f) => a + f.n, 0)
-    const pro = de('PAGA_PRO')
-    const premium = de('PAGA_PREMIUM')
-    const total = pro + premium
-    const registros = de('PAUSA') + total + de('PRUEBA') + de('COBRO_RECHAZADO') + de('ALTA') + de('RESTO')
+    const porPlan: Record<string, number> = {}
+    for (const f of filas) {
+      if (f.number !== number) continue
+      const id =
+        f.resultado === 'PAGA_PRO'
+          ? 'PRO'
+          : f.resultado === 'PAGA_PREMIUM'
+            ? 'PREMIUM'
+            : f.resultado.startsWith('PAGA_PLAN:')
+              ? f.resultado.slice(10)
+              : null
+      if (id) porPlan[id] = (porPlan[id] ?? 0) + f.n
+    }
+    const pro = porPlan.PRO ?? 0
+    const premium = porPlan.PREMIUM ?? 0
+    const total = Object.values(porPlan).reduce((a, n) => a + n, 0)
+    const registros = de('PAUSA') + total + de('PRUEBA') + de('COBRO_RECHAZADO') + de('ALTA') + de('RESTO') + de('INDETERMINADA')
     out.set(number, {
       registros,
       enPrueba: de('PRUEBA'),
-      pagan: { total, pro, premium },
+      pagan: { total, pro, premium, porPlan },
       enPausa: de('PAUSA'),
       cobroRechazado: de('COBRO_RECHAZADO'),
+      indeterminadas: de('INDETERMINADA'),
       seQuedaronEnElAlta: de('ALTA'),
       pagaDeCada100: registros === 0 ? null : Math.round((100 * total) / registros),
     })

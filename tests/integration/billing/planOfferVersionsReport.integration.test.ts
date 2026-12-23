@@ -12,11 +12,27 @@
  * esa transacción, como `venueDuplication.service.test.ts`). Así el archivo se puede correr dos veces seguidas en la misma base.
  */
 import { Prisma, VenueStatus } from '@prisma/client'
+import cuid from 'cuid'
+import { formatInTimeZone } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
-import { definicionDePrueba } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDePrueba, definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
 import * as inbound from '@/services/crm/inbound.service'
+import * as registrosDelAlta from '@/services/superadmin/registrosDelAlta'
 import { duenoActivoSql, registroContableSql } from '@/services/superadmin/registrosDelAlta'
-import { resultadoDeHoySql, versionesConResultados } from '@/services/billing/planOfferVersionsReport'
+import { estadoDeLasCandidatas, resultadoDeHoySql, versionesConResultados } from '@/services/billing/planOfferVersionsReport'
+import { estadosDelPlanPorLote } from '@/services/planesLibres/planQueManda'
+
+/**
+ * B4 (plan v5): si el cobro v2 sigue rechazado lo dice el estado común, y aquí se lee DE VERDAD (contratos, periodos, avisos y tarjetas
+ * en Postgres), no simulado. Sólo se anota a qué sucursales se les preguntó.
+ */
+jest.mock('@/services/planesLibres/planQueManda', () => {
+  const real = jest.requireActual('@/services/planesLibres/planQueManda')
+  return { ...real, estadosDelPlanPorLote: jest.fn(real.estadosDelPlanPorLote) }
+})
+const elLote = estadosDelPlanPorLote as jest.Mock
+/** Las tandas de sucursales que se le han preguntado al estado común desde el último `elLote.mockClear()`. */
+const tandas = () => elLote.mock.calls.map(([ids]) => ids as string[])
 
 const suffix = `b3v${Date.now()}`
 const DIA = 86_400_000
@@ -86,12 +102,144 @@ async function org(a: Alta) {
   return id
 }
 
-async function venue(organizationId: string, status: VenueStatus = VenueStatus.ACTIVE) {
+/** P4: un contrato local de planes libres (prepago, prueba o cortesía); vigente en NOW si no se dice otra cosa. */
+async function contratoLocal(
+  venueId: string,
+  tipo: 'PREPAGO' | 'PRUEBA' | 'CORTESIA',
+  planId: string,
+  o: { ofertaNumero?: number; endsAt?: Date } = {},
+) {
+  await prisma.contratoLocal.create({
+    data: {
+      venueId,
+      tipo,
+      planId,
+      ofertaNumero: o.ofertaNumero ?? 12,
+      featureCodes: ['LOYALTY_PROGRAM'],
+      startsAt: hace(35 * DIA),
+      endsAt: o.endsAt ?? dentroDe(25 * DIA),
+    },
+  })
+}
+
+/** Una versión que nadie publicó: el contrato que la nombra es ilegible. */
+const VERSION_QUE_NO_EXISTE = 13
+
+const datosDelApunte = (publicationId: string) => ({
+  planId: 'PRO',
+  publicationId,
+  intervalo: 'MONTHLY',
+  importeCents: 115_884,
+  ofertaNumero: 12,
+  stripePaymentMethodId: `pm_${suffix}`,
+  tarjetaMarca: 'visa',
+  tarjetaUltimos4: '4242',
+  setupIntentId: `seti_${suffix}${++n}`,
+  revisionDeTarjeta: 0,
+})
+
+/**
+ * Planes libres: la renovación con tarjeta del Pro que el banco rechazó cuando terminó lo pagado (`fin`) en cada una de `suyas`: su compra
+ * ya pagada, su contrato, el periodo que terminó y el aviso COBRO_FALLIDO de ese día. Las comparte una sola publicación.
+ */
+async function renovacionRechazada(suyas: string[], fin: Date = hace(DIA)): Promise<{ publicationId: string }> {
+  const { campaignId, publicationId } = await publicacion('PRO')
+  const filas = suyas.map(venueId => {
+    const key = `b4${suffix}${++n}`
+    const cadena = { campaign: campaignId, publication: publicationId, purchase: cuid(), contract: cuid(), period: cuid() }
+    hibridos.push(cadena)
+    return { ...cadena, venueId, key, sub: `sub_${key}` }
+  })
+  const inicio = new Date(fin.getTime() - 30 * DIA)
+  await prisma.hybridPurchase.createMany({
+    data: filas.map(f => ({
+      id: f.purchase,
+      venueId: f.venueId,
+      quotedById: editorId,
+      quote: { schemaVersion: 1, lines: [] },
+      quoteHash: f.key,
+      quoteExpiresAt: inicio,
+      status: 'COMPLETED',
+      stripeCustomerId: `cus_${f.key}`,
+      stripeSubscriptionId: f.sub,
+      initialInvoiceId: `in_${f.key}`,
+    })),
+  })
+  await prisma.hybridContract.createMany({
+    data: filas.map(f => ({
+      id: f.contract,
+      venueId: f.venueId,
+      purchaseId: f.purchase,
+      publicationId,
+      stripeSubscriptionId: f.sub,
+      stripeItemId: `si_${f.key}`,
+      featureCodes: ['LOYALTY_PROGRAM'],
+      planId: 'PRO',
+      ofertaNumero: 12,
+      startsAt: inicio,
+      paidThrough: fin,
+    })),
+  })
+  await prisma.hybridPaymentPeriod.createMany({
+    data: filas.map(f => ({
+      id: f.period,
+      venueId: f.venueId,
+      stripeSubscriptionId: f.sub,
+      stripeInvoiceId: `inv_${f.key}`,
+      startsAt: inicio,
+      endsAt: fin,
+      fundedAmount: '1158.84',
+      composition: [{ contractId: f.contract }],
+    })),
+  })
+  const paraFecha = new Date(`${formatInTimeZone(fin, 'America/Mexico_City', 'yyyy-MM-dd')}T00:00:00.000Z`)
+  await prisma.avisoDelPlan.createMany({
+    data: filas.map(f => ({ venueId: f.venueId, tipo: 'COBRO_FALLIDO', paraFecha, createdAt: fin })),
+  })
+  return { publicationId }
+}
+
+async function venue(organizationId: string, status: VenueStatus = VenueStatus.ACTIVE, conContratosNuevos = false) {
   const key = `${suffix}${++n}`
-  const { id } = await prisma.venue.create({ data: { organizationId, name: `Negocio ${key}`, slug: `v-${key}`, status } })
+  const { id } = await prisma.venue.create({
+    data: { organizationId, name: `Negocio ${key}`, slug: `v-${key}`, status, conContratosNuevos },
+  })
   venueIds.push(id)
   return id
 }
+
+/** `cuantas` altas propias de la landing nacidas en `createdAt`, sin terminar. */
+async function organizaciones(cuantas: number, createdAt: Date): Promise<string[]> {
+  const ids = Array.from({ length: cuantas }, () => cuid())
+  organizationIds.push(...ids)
+  await prisma.organization.createMany({
+    data: ids.map(id => ({ id, name: `Org ${id}`, email: `org-${id}@test.mx`, phone: '5555555555', createdAt })),
+  })
+  await prisma.onboardingProgress.createMany({
+    data: ids.map(organizationId => ({
+      organizationId,
+      completedSteps: [],
+      acquisitionSource: 'landing_oferta',
+      startedAt: createdAt,
+      step2_onboardingType: 'REAL' as const,
+    })),
+  })
+  return ids
+}
+/** Una sucursal con la marca de contratos nuevos por cada organización de `orgs` (repetidas = varias sucursales de la misma). */
+async function sucursales(orgs: string[]): Promise<string[]> {
+  const filas = orgs.map(organizationId => ({ id: cuid(), organizationId }))
+  venueIds.push(...filas.map(f => f.id))
+  await prisma.venue.createMany({ data: filas.map(f => ({ ...f, name: `Negocio ${f.id}`, slug: `v-${f.id}`, conContratosNuevos: true })) })
+  return filas.map(f => f.id)
+}
+let deApuntes: Promise<{ publicationId: string }> | undefined
+/** La publicación que nombran las tarjetas guardadas: una para todas. */
+const publicacionDeApuntes = () =>
+  (deApuntes ??= publicacion('PRO').then(p => {
+    hibridos.push({ campaign: p.campaignId, publication: p.publicationId, purchase: '', contract: '' })
+    return p
+  }))
 
 async function planRow(
   venueId: string,
@@ -119,10 +267,9 @@ async function pausa(venueId: string, subscriptionId: string, resumesAt: Date) {
   })
 }
 
-/** Un contrato comercial de plan; con `concesion`, su periodo pagado y la concesión en `[inicio, fin]` (como en el CRM). */
-async function contrato(venueId: string, planTier: 'PRO' | 'PREMIUM', concesion: [Date, Date] | null) {
+/** Una publicación comercial de plan, con su campaña. */
+async function publicacion(planTier: 'PRO' | 'PREMIUM') {
   const key = `b3${suffix}${++n}`
-  const funciones = ['LOYALTY_PROGRAM']
   const terms = {
     currency: 'MXN',
     interval: 'MONTHLY',
@@ -152,17 +299,24 @@ async function contrato(venueId: string, planTier: 'PRO' | 'PREMIUM', concesion:
       name: key,
       definition,
       definitionHash: 'b'.repeat(64),
-      includedFeatureCodes: funciones,
+      includedFeatureCodes: ['LOYALTY_PROGRAM'],
       createdById: editorId,
       stripePriceId: `price_${key}`,
       stripeProductId: `prod_${key}`,
     },
   })
+  return { key, terms, campaignId: campaign.id, publicationId: publication.id }
+}
+
+/** Un contrato comercial de plan; con `concesion`, su periodo pagado y la concesión en `[inicio, fin]` (como en el CRM). */
+async function contrato(venueId: string, planTier: 'PRO' | 'PREMIUM', concesion: [Date, Date] | null, planIdV2?: string) {
+  const { key, terms, campaignId, publicationId } = await publicacion(planTier)
+  const funciones = ['LOYALTY_PROGRAM']
   const purchase = await prisma.hybridPurchase.create({
     data: {
       venueId,
       quotedById: editorId,
-      quote: { schemaVersion: 1, lines: [{ publicationId: publication.id, kind: 'PLAN', planTier, featureCodes: funciones, terms }] },
+      quote: { schemaVersion: 1, lines: [{ publicationId, kind: 'PLAN', planTier, featureCodes: funciones, terms }] },
       quoteHash: key,
       quoteExpiresAt: dentroDe(DIA),
       status: 'COMPLETED',
@@ -175,18 +329,19 @@ async function contrato(venueId: string, planTier: 'PRO' | 'PREMIUM', concesion:
     data: {
       venueId,
       purchaseId: purchase.id,
-      publicationId: publication.id,
+      publicationId,
       stripeSubscriptionId: `sub_${key}`,
       stripeItemId: `si_${key}`,
       featureCodes: funciones,
-      planTier,
+      // P4: un plan v2 pagado con tarjeta va sin tier y con su plan.
+      ...(planIdV2 ? { planTier: null, planId: planIdV2, ofertaNumero: 12 } : { planTier }),
       startsAt: concesion?.[0] ?? NOW,
       paidThrough: concesion?.[1] ?? NOW,
     },
   })
   const cadena = {
-    campaign: campaign.id,
-    publication: publication.id,
+    campaign: campaignId,
+    publication: publicationId,
     purchase: purchase.id,
     contract: created.id,
   } as (typeof hibridos)[number]
@@ -248,15 +403,23 @@ async function dueno(
 
 /** Cada organización de este archivo: si cuenta como registro y, si cuenta, dónde está hoy. */
 async function resultados(ids: string[]): Promise<Map<string, string>> {
+  const registros = {
+    de: Prisma.sql`"Organization" o`,
+    donde: Prisma.sql`o."id" IN (${Prisma.join(ids)}) AND ${await registroContableSql()}`,
+  }
+  const { rechazadas, ilegibles } = await estadoDeLasCandidatas(NOW, registros)
   const filas = await prisma.$queryRaw<Array<{ id: string; resultado: string }>>(
-    Prisma.sql`SELECT o."id", ${resultadoDeHoySql(NOW)} AS "resultado" FROM "Organization" o
-      WHERE o."id" IN (${Prisma.join(ids)}) AND ${await registroContableSql()}`,
+    Prisma.sql`SELECT o."id", ${resultadoDeHoySql(NOW, undefined, rechazadas, ilegibles)} AS "resultado"
+      FROM ${registros.de} WHERE ${registros.donde}`,
   )
   return new Map(filas.map(f => [f.id, f.resultado]))
 }
 
 const casos: Record<string, string> = {}
 const fuera: Record<string, string> = {}
+let rechazadaDeLaOculta: string
+/** La organización de la v6: cortesía Premium encima de una renovación rechazada. */
+let bajoCortesia: { venueId: string; publicationId: string }
 
 describe('«Versiones»: registros por versión y dónde están hoy (Postgres)', () => {
   beforeAll(async () => {
@@ -277,14 +440,14 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
     planProId = await plan('PLAN_PRO', 'Plan Pro', 999)
     planPremiumId = await plan('PLAN_PREMIUM', 'Plan Premium', 1699)
 
-    // 12 versiones publicadas (la 12 vigente) y una en preparación que no sale.
+    // 12 versiones publicadas (la 12, vigente, es una v2 con el Básico) y una en preparación que no sale.
     let vigenteId = ''
     for (let k = 1; k <= 12; k++) {
       const v = await prisma.planOfferVersion.create({
         data: {
           number: k,
           status: k === 12 ? 'PUBLISHED' : 'SUPERSEDED',
-          definition: definicionDePrueba({ netos: { 'PRO:monthly': 79900 + k * 100 } }),
+          definition: (k === 12 ? definicionV2DePrueba() : definicionDePrueba({ netos: { 'PRO:monthly': 79900 + k * 100 } })) as object,
           createdById: editorId,
           publishedById: editorId,
           publishedAt: publicada(k),
@@ -370,6 +533,8 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
     await dueno(fuera.duenoDePrueba, { email: `dueno-${suffix}@avoqado.io` })
     fuera.oculta = await org(enV2())
     await prisma.crmHiddenClient.create({ data: { organizationId: fuera.oculta } })
+    rechazadaDeLaOculta = await venue(fuera.oculta, VenueStatus.ACTIVE, true)
+    await renovacionRechazada([rechazadaDeLaOculta])
     fuera.sinOrigen = await org({ ...enV2(), acquisitionSource: null })
     // Hecha a mano en la v2; abre el asistente un día después (`dashboard_attach`): no es un alta de esa versión.
     const aMano = enV2()
@@ -387,6 +552,81 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
     })
     // Un tabulador y un espacio duro alrededor no esconden un correo de prueba (`BTRIM` recorta lo mismo que `trim()` de JS).
     fuera.correoDePruebaConEspacios = await org({ ...enV2(), email: `\talguien-${suffix}@resend.dev\u00a0\n` })
+
+    // ── P4 (planes libres), en la ventana de la v5: planes v2 por prepago, tarjeta, prueba y cortesía ─────────────────
+    let m5 = 0
+    const enV5 = async (nombre: string, build: (venueId: string) => Promise<unknown>, terminada = false) => {
+      casos[nombre] = await org({ createdAt: enLaVentana(5, ++m5), terminada })
+      await build(await venue(casos[nombre], VenueStatus.ACTIVE, true))
+    }
+    const otraSucursalDe = (nombre: string) => venue(casos[nombre], VenueStatus.ACTIVE, true)
+    await enV5('v2PrepagoBasico', v => contratoLocal(v, 'PREPAGO', 'BASICO_2'))
+    await enV5('v2TarjetaPro', v => contrato(v, 'PRO', [hace(10 * DIA), dentroDe(20 * DIA)], 'PRO'))
+    await enV5('v2PruebaLocal', v => contratoLocal(v, 'PRUEBA', 'BASICO_2'))
+    // Una cortesía no es pago ni prueba.
+    await enV5('v2Cortesia', v => contratoLocal(v, 'CORTESIA', 'PREMIUM'), true)
+    // Codex b2-s1 r1 #6: Pro clásico en una sucursal y Premium v2 en otra: cuenta el de rango más alto.
+    await enV5('proClasicoYPremiumV2', async v => {
+      await planRow(v, 'PRO')
+      await contratoLocal(await otraSucursalDe('proClasicoYPremiumV2'), 'PREPAGO', 'PREMIUM')
+    })
+    // B4 (Codex código r1 #6): una sucursal ilegible (su contrato nombra una versión que no existe) con un prepago vigente NO cuenta como
+    // pago: la organización es INDETERMINADA…
+    await enV5('v2IlegibleConPrepago', v => contratoLocal(v, 'PREPAGO', 'BASICO_2', { ofertaNumero: VERSION_QUE_NO_EXISTE }))
+    // …pero si otra sucursal DETERMINADA de la misma organización paga, esa gana.
+    await enV5('v2IlegibleYOtraPaga', async v => {
+      await contratoLocal(v, 'PREPAGO', 'BASICO_2', { ofertaNumero: VERSION_QUE_NO_EXISTE })
+      await contratoLocal(await otraSucursalDe('v2IlegibleYOtraPaga'), 'PREPAGO', 'PREMIUM')
+    })
+    // Codex b2-s1 r1 #7 y r2 #5: la renovación que el banco rechazó ayer sigue en sus 3 días.
+    await enV5('v2CobroRechazado', v => renovacionRechazada([v]))
+    // Una organización que paga en otra sucursal sigue contando como pagada (plan v2 #9).
+    await enV5('v2RechazoYOtraPaga', async v => {
+      await renovacionRechazada([v])
+      await contratoLocal(await otraSucursalDe('v2RechazoYOtraPaga'), 'PREPAGO', 'PREMIUM')
+    })
+    // La tarjeta guardada para renovar su prepago no pasó. Sus tarjetas de ciclos anteriores no cuentan: manda la última tocada (B4,
+    // plan v3 H5: una por negocio, elegida en Postgres).
+    await enV5('v2TarjetaGuardadaNoPaso', async v => {
+      await contratoLocal(v, 'PREPAGO', 'PRO', { endsAt: hace(DIA) })
+      const { publicationId } = await publicacionDeApuntes()
+      for (const updatedAt of [hace(60 * DIA), dentroDe(-DIA + MIN), hace(90 * DIA)])
+        await prisma.cobroAlVencer.create({ data: { ...datosDelApunte(publicationId), venueId: v, estado: 'FALLO', updatedAt } })
+    })
+    // Aquí la última tocada es de un ciclo anterior: no es un rechazo de hoy.
+    await enV5(
+      'v2FalloDeUnCicloAnterior',
+      async v => {
+        await contratoLocal(v, 'PREPAGO', 'PRO', { endsAt: hace(DIA) })
+        const { publicationId } = await publicacionDeApuntes()
+        for (const updatedAt of [hace(90 * DIA), hace(60 * DIA)])
+          await prisma.cobroAlVencer.create({ data: { ...datosDelApunte(publicationId), venueId: v, estado: 'FALLO', updatedAt } })
+      },
+      true,
+    )
+    // Uno de hace 10 días ya pasó sus 3 días: el barrido la corta.
+    await enV5('v2CobroRechazadoHaceDiezDias', v => renovacionRechazada([v], hace(10 * DIA)), true)
+
+    // ── La v6: el caso del plan v2 #5; la v7, 501 organizaciones; la v8, una organización con 501 sucursales ────────
+    const enV6 = await venue(await org({ createdAt: enLaVentana(6), terminada: true }), VenueStatus.ACTIVE, true)
+    await contratoLocal(enV6, 'CORTESIA', 'PREMIUM')
+    bajoCortesia = { venueId: enV6, ...(await renovacionRechazada([enV6])) }
+    await renovacionRechazada(await sucursales(await organizaciones(501, enLaVentana(7))))
+    const unaConMuchas = await org({ createdAt: enLaVentana(8) })
+    const las501 = (await sucursales(Array.from({ length: 501 }, () => unaConMuchas))).sort()
+    await prisma.contratoLocal.createMany({
+      data: las501.slice(0, 500).map(venueId => ({
+        venueId,
+        tipo: 'CORTESIA',
+        planId: 'PREMIUM',
+        ofertaNumero: 12,
+        featureCodes: ['LOYALTY_PROGRAM'],
+        startsAt: hace(5 * DIA),
+        endsAt: dentroDe(25 * DIA),
+      })),
+    })
+    // Sólo la última en leerse trae el rechazo.
+    await renovacionRechazada([las501[500]])
 
     // ── Otras ventanas: la v3 (página 1) y la v1 recortada (página 2) ───────────────────────────────────────────────
     casos.enV3 = await org({ createdAt: enLaVentana(3) })
@@ -413,8 +653,9 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
     // La cadena de los contratos: la compra y la publicación son inmutables por trigger; se borran con los triggers apagados SÓLO en
     // esta transacción y SÓLO por los ids que creó esta suite.
     if (hibridos.length) {
-      const de = (k: 'campaign' | 'publication' | 'purchase' | 'contract' | 'period') =>
-        hibridos.map(h => h[k]).filter((id): id is string => !!id)
+      const de = (k: 'campaign' | 'publication' | 'purchase' | 'contract' | 'period') => [
+        ...new Set(hibridos.map(h => h[k]).filter((id): id is string => !!id)),
+      ]
       await prisma.$transaction(async tx => {
         await tx.$executeRaw`SET LOCAL session_replication_role = replica`
         await tx.capabilityGrant.deleteMany({ where: { contractId: { in: de('contract') } } })
@@ -426,6 +667,8 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
       })
     }
     if (venueIds.length) {
+      await prisma.contratoLocal.deleteMany({ where: { venueId: { in: venueIds } } })
+      await prisma.cobroAlVencer.deleteMany({ where: { venueId: { in: venueIds } } })
       await prisma.venueFeature.deleteMany({ where: { venueId: { in: venueIds } } })
       await prisma.venue.deleteMany({ where: { id: { in: venueIds } } })
     }
@@ -471,6 +714,18 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
       enV1AntesDeSembrarla: 'ALTA',
       enV1: 'ALTA',
       antesDeLaV1: 'ALTA',
+      v2PrepagoBasico: 'PAGA_PLAN:BASICO_2',
+      v2TarjetaPro: 'PAGA_PLAN:PRO',
+      v2PruebaLocal: 'PRUEBA',
+      v2Cortesia: 'RESTO',
+      proClasicoYPremiumV2: 'PAGA_PLAN:PREMIUM',
+      v2IlegibleConPrepago: 'INDETERMINADA',
+      v2IlegibleYOtraPaga: 'PAGA_PLAN:PREMIUM',
+      v2CobroRechazado: 'COBRO_RECHAZADO',
+      v2RechazoYOtraPaga: 'PAGA_PLAN:PREMIUM',
+      v2TarjetaGuardadaNoPaso: 'COBRO_RECHAZADO',
+      v2FalloDeUnCicloAnterior: 'RESTO',
+      v2CobroRechazadoHaceDiezDias: 'RESTO',
     })
   })
 
@@ -508,12 +763,103 @@ describe('«Versiones»: registros por versión y dónde están hoy (Postgres)',
     expect(p.versiones[0]).toMatchObject({ vigente: true, hasta: null, publicadaPor: 'Beto Editor' })
     const v3 = p.versiones.find(v => v.number === 3)!
     expect(v3).toMatchObject({ hasta: publicada(4).toISOString(), registros: 2, seQuedaronEnElAlta: 2 })
-    for (const k of [4, 5, 6, 7, 8, 9, 10, 11, 12]) expect(p.versiones.find(v => v.number === k)!.registros).toBe(0)
+    for (const k of [4, 9, 10, 11, 12]) expect(p.versiones.find(v => v.number === k)!.registros).toBe(0)
+    // P4: la v5 cuenta sus planes v2 por su id (el Pro v2 suma a `pro`; el Premium v2 que gana al Pro clásico, a `premium`), y su
+    // renovación rechazada en «cobro rechazado» (Codex b2-s1 r1 #6 y #7).
+    expect(p.versiones.find(v => v.number === 5)).toMatchObject({
+      registros: 12,
+      enPrueba: 1,
+      cobroRechazado: 2,
+      // B4 (Codex código r1 #6): una sucursal ilegible no paga (v2IlegibleConPrepago es INDETERMINADA y cuenta como registro, no como
+      // pago); con otra sucursal determinada que paga Premium, esa gana (v2IlegibleYOtraPaga).
+      indeterminadas: 1,
+      pagan: { total: 5, pro: 1, premium: 3, porPlan: { BASICO_2: 1, PRO: 1, PREMIUM: 3 } },
+      pagaDeCada100: 42,
+    })
     expect(p.versiones.find(v => v.number === 4)!.oferta!.PRO.monthlyNetCents).toBe(80300)
   })
 
+  it('B4 (plan v2 #9): cuenta el rechazo de 501 organizaciones y el de la sucursal 501 de una sola, en tandas de 200', async () => {
+    elLote.mockClear()
+    const p = await versionesConResultados({ page: 1, now: NOW })
+    const resumen = { indeterminadas: 0, pagan: { total: 0 }, enPrueba: 0, enPausa: 0, seQuedaronEnElAlta: 0 }
+    expect(p.versiones.find(v => v.number === 7)).toMatchObject({ registros: 501, cobroRechazado: 501, ...resumen })
+    expect(p.versiones.find(v => v.number === 8)).toMatchObject({ registros: 1, cobroRechazado: 1, ...resumen })
+    const leidas = tandas()
+    expect(Math.max(...leidas.map(t => t.length))).toBe(200)
+    // Cada sucursal se decide una sola vez, y las que no son de las organizaciones de la página no se leen.
+    expect(new Set(leidas.flat()).size).toBe(leidas.flat().length)
+    expect(leidas.flat()).not.toContain(rechazadaDeLaOculta)
+  })
+
+  it('B4 (plan v2 #5): cortesía encima de una renovación rechazada → cuenta; la dueña guarda otra tarjeta a media lectura → esa foto la cuenta y la siguiente ya no', async () => {
+    const enLaV6 = async () => (await versionesConResultados({ page: 1, now: NOW })).versiones.find(v => v.number === 6)
+    expect(await enLaV6()).toMatchObject({ registros: 1, cobroRechazado: 1 })
+    const { venueId, publicationId } = bajoCortesia
+    const { estadosDelPlanPorLote: real } = jest.requireActual('@/services/planesLibres/planQueManda')
+    elLote.mockImplementationOnce(async (...a: unknown[]) => {
+      await prisma.cobroAlVencer.create({ data: { ...datosDelApunte(publicationId), venueId, estado: 'PENDIENTE' } })
+      return real(...a)
+    })
+    expect(await enLaV6()).toMatchObject({ registros: 1, cobroRechazado: 1 })
+    expect(await enLaV6()).toMatchObject({ registros: 1, cobroRechazado: 0, pagan: { total: 0 }, enPrueba: 0, seQuedaronEnElAlta: 0 })
+  })
+
+  // Codex código r3 H3 (plan v2 #4): en UN cambio, la organización pasa a ser la del equipo de ventas (deja de contar) y su dueña
+  // guarda otra tarjeta (su rechazo se resuelve). Antes: 1 registro con 1 rechazo. Después: ninguno. «1 registro sin rechazo» nunca
+  // existió: sólo sale si el equipo, las candidatas y los conteos no se leen en la misma foto.
+  it.each([
+    ['justo después de leer al equipo', 9],
+    ['mientras se leen las candidatas', 10],
+  ])(
+    'B4 (plan v2 #4): el equipo comercial cambia %s → esa lectura conserva su foto y la siguiente ya no la cuenta (v%i)',
+    async (momento, version) => {
+      const organizationId = await org({ createdAt: enLaVentana(version), terminada: true })
+      const venueId = await venue(organizationId, VenueStatus.ACTIVE, true)
+      await contratoLocal(venueId, 'CORTESIA', 'PREMIUM')
+      const { publicationId } = await renovacionRechazada([venueId])
+      const enSuVersion = async () => (await versionesConResultados({ page: 1, now: NOW })).versiones.find(v => v.number === version)
+      expect(await enSuVersion()).toMatchObject({ registros: 1, cobroRechazado: 1 })
+
+      const deAntes = await prisma.crmTeam.findUnique({ where: { key: 'default' }, select: { organizationId: true, venueId: true } })
+      const equipo = { organizationId, venueId }
+      const cambia = () =>
+        prisma.$transaction([
+          prisma.crmTeam.upsert({ where: { key: 'default' }, create: equipo, update: equipo }),
+          prisma.cobroAlVencer.create({ data: { ...datosDelApunte(publicationId), venueId, estado: 'PENDIENTE' } }),
+        ])
+      const cambios = jest.fn(cambia)
+      const espia = jest.spyOn(registrosDelAlta, 'registroContableSql')
+      if (momento === 'justo después de leer al equipo') {
+        espia.mockImplementationOnce(async (...a) => {
+          const leido = await registroContableSql(...a)
+          await cambios()
+          return leido
+        })
+      } else {
+        const { estadosDelPlanPorLote: real } = jest.requireActual('@/services/planesLibres/planQueManda')
+        elLote.mockImplementationOnce(async (...a: unknown[]) => {
+          await cambios()
+          return real(...a)
+        })
+      }
+      try {
+        expect(await enSuVersion()).toMatchObject({ registros: 1, cobroRechazado: 1 })
+        expect(cambios).toHaveBeenCalledTimes(1)
+        expect(await enSuVersion()).toMatchObject({ registros: 0, cobroRechazado: 0 })
+      } finally {
+        espia.mockRestore()
+        if (deAntes) await prisma.crmTeam.update({ where: { key: 'default' }, data: deAntes })
+        else await prisma.crmTeam.deleteMany({ where: { key: 'default', organizationId } })
+      }
+    },
+  )
+
   it('página 2: la v2 termina donde empieza la v3; la v1 recortada cuenta sus 30 días (también antes de sembrarla) y nada antes', async () => {
+    elLote.mockClear()
     const p = await versionesConResultados({ page: 2, now: NOW })
+    // Ninguna de sus organizaciones tiene planes nuevos (la oculta no cuenta): no se le pregunta a nadie, aunque la página 1 tenga cientos.
+    expect(tandas().flat()).toEqual([])
     expect(p.versiones.map(v => v.number)).toEqual([2, 1])
     const [v2, v1] = p.versiones
     expect(v2).toMatchObject({ desde: publicada(2).toISOString(), hasta: publicada(3).toISOString(), recortada: false })

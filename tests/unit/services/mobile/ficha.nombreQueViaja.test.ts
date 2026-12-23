@@ -9,6 +9,13 @@ jest.mock('@/services/mobile/comp-item.mobile.service', () => ({ recalculateOrde
 
 import { splitOrderBySeatInTransaction, splitOrderItemsInTransaction } from '@/services/mobile/order.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
+// D3 (hz:bfdfe409:D3): separar, dividir y fusionar leen los cobros registrados y pasan el origen por la puerta de lo que baja el
+// total; aquí no hay cobros ni terminal (lo prueban las de integración, `quitarConAbono`).
+jest.mock('@/services/shared/cuentaConAbono', () => ({
+  ...jest.requireActual('@/services/shared/cuentaConAbono'),
+  abonoDeLaCuentaEnTx: jest.fn(),
+  alBajarElTotalEnTx: jest.fn(),
+}))
 
 const V = 'venue-1'
 
@@ -47,6 +54,11 @@ beforeEach(() => {
   prismaMock.onlineOrder.findFirst.mockResolvedValue(null)
   prismaMock.order.create.mockResolvedValue({ id: 'nueva', orderNumber: 'A-2', version: 1 } as any)
   prismaMock.orderItem.updateMany.mockResolvedValue({ count: 1 } as any)
+  // T-S (hz:cf2c4372:D4): lo que separar lee para partir, exigir que cuadre y sacar la huella; aquí sin cargos, sin canjes y en ceros.
+  prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
+  prismaMock.couponRedemption.findMany.mockResolvedValue([])
+  prismaMock.order.findMany.mockResolvedValue([])
+  prismaMock.order.findUnique.mockResolvedValue({ id: 'origen' } as any)
 })
 
 const nombreCreado = (n = 0) => (prismaMock.order.create.mock.calls[n][0] as any).data.customerName

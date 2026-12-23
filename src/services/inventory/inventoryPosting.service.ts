@@ -23,10 +23,12 @@
 import { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { esInventarioDelExtra } from './inventarioDelExtra'
 import { deductInventoryForProduct, getProductInventoryMethods } from '../dashboard/productInventoryIntegration.service'
 import { esValeRevendido } from '../shared/renglonDeVale'
 import { PostingFenceLostError } from './postingFence'
+import { valorDelRegreso } from './costoDelRegreso'
 
 /** Mismo shape estructural que OrderInventoryWarning['issues'] (payment.tpv). */
 export type InventoryPostingIssue = {
@@ -114,8 +116,8 @@ export function ordenDescuentaInventarioSql(alias = 'o'): string {
           )`
 }
 
-/** Kilos para líneas por peso; piezas para el resto. */
-const baseQuantity = (item: SalePostingItem): Prisma.Decimal =>
+/** Kilos para líneas por peso; piezas para el resto. La usan la venta y el regreso (`reponerLoQueFalta.ts`): vuelve lo que salió. */
+export const baseQuantity = (item: Pick<SalePostingItem, 'quantity' | 'weightQuantity'>): Prisma.Decimal =>
   item.weightQuantity != null ? new Prisma.Decimal(item.weightQuantity as any) : new Prisma.Decimal(item.quantity)
 
 /**
@@ -454,8 +456,14 @@ export async function applySalePosting(
           available: null,
           reason: 'PARTIAL_EFFECTS_MANUAL_RECONCILE',
         })
-        await prisma.inventoryPostingLine.update({
-          where: { id: line.id },
+        // Cercado al reclamo, como el FAILED del catch (hz:a66e7173:D1): una venta cancelada en medio no lo pisa. La línea
+        // también debe seguir pendiente (Codex r3 #5): el padre se lee con la foto del inicio del UPDATE, la línea ya SKIPPED no.
+        await prisma.inventoryPostingLine.updateMany({
+          where: {
+            id: line.id,
+            status: { in: ['PENDING', 'FAILED'] },
+            posting: { id: postingId, status: 'APPLYING', updatedAt: claimStamp },
+          },
           data: { status: 'FAILED', reason: 'PARTIAL_EFFECTS_MANUAL_RECONCILE' },
         })
         logger.error('🚨 [InventoryPosting] Línea con efectos PARCIALES (producto+modificadores) — requiere conciliación manual', {
@@ -562,8 +570,14 @@ export async function applySalePosting(
         available: null,
         reason: error.message,
       })
-      await prisma.inventoryPostingLine.update({
-        where: { id: line.id },
+      // Sólo si el vale sigue siendo de este reclamo (hz:a66e7173:D1): si mientras tanto se canceló la venta (vale SKIPPED,
+      // renglón SKIPPED), un FAILED tardío dejaría un renglón «por reintentar» bajo un vale que ya nadie va a tomar.
+      await prisma.inventoryPostingLine.updateMany({
+        where: {
+          id: line.id,
+          status: { in: ['PENDING', 'FAILED'] },
+          posting: { id: postingId, status: 'APPLYING', updatedAt: claimStamp },
+        },
         data: { status: 'FAILED', reason: error.message },
       })
       logger.error('❌ [InventoryPosting] Línea de posting falló — queda para reintento', {
@@ -655,15 +669,17 @@ export async function createCustomerReturnPostingInTx(
       payloadSnapshot: {
         staffId: staffId ?? null,
         ...(params.motivo ? { motivo: params.motivo } : {}),
-        lines: lines.filter(l => !l.noReponer).map(l => {
-          const p = byId.get(l.productId)
-          return {
-            orderItemId: l.orderItemId,
-            productId: l.productId,
-            inventoryMethod: l.eligibility ? l.eligibility.inventoryMethod : (p?.inventoryMethod ?? null),
-            eligible: l.eligibility ? l.eligibility.eligible : !!(p?.trackInventory && p.inventoryMethod === 'QUANTITY' && p.inventory),
-          }
-        }),
+        lines: lines
+          .filter(l => !l.noReponer)
+          .map(l => {
+            const p = byId.get(l.productId)
+            return {
+              orderItemId: l.orderItemId,
+              productId: l.productId,
+              inventoryMethod: l.eligibility ? l.eligibility.inventoryMethod : (p?.inventoryMethod ?? null),
+              eligible: l.eligibility ? l.eligibility.eligible : !!(p?.trackInventory && p.inventoryMethod === 'QUANTITY' && p.inventory),
+            }
+          }),
       },
       lines: {
         create: lines.map(l => ({
@@ -700,7 +716,7 @@ export async function rearmCustomerReturnPostingsInTx(
   })
 }
 
-// ponytail: sólo piezas (QUANTITY); una receta no se reingresa — ampliar con postingLineId en adjustStock si una tienda lo pide
+// Sólo piezas (QUANTITY): los insumos de una receta regresan por `restockItem` → `adjustStock`, ligados a la línea de este vale (D33).
 export async function applyCustomerReturnPosting(
   postingId: string,
   staffId?: string | null,
@@ -720,67 +736,84 @@ export async function applyCustomerReturnPosting(
   for (const line of posting.lines) {
     if (line.status === 'APPLIED' || line.status === 'SKIPPED') continue
     try {
-      const result = await prisma.$transaction(async tx => {
-        // Orden compartido con la ficha: Product → posting → Inventory. La configuración no cambia a media devolución.
-        if (line.productId)
-          await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${line.productId} AND "venueId" = ${posting.venueId} FOR NO KEY UPDATE`
-        // El cerco se bloquea hasta el commit: ni un lease vencido permite dos incrementos de la misma línea.
-        const owned = await tx.inventoryPosting.updateMany({
-          where: { id: postingId, venueId: posting.venueId, status: 'APPLYING', updatedAt: claimStamp },
-          data: { updatedAt: claimStamp },
-        })
-        if (!owned.count) return 'LOST'
-        const current = await tx.inventoryPostingLine.findFirst({
-          where: { id: line.id, postingId, status: { in: ['PENDING', 'FAILED'] } },
-        })
-        if (!current) return 'DONE'
-        if (await tx.inventoryMovement.count({ where: { postingLineId: line.id, inventory: { venueId: posting.venueId } } })) {
+      // Un cruce (40P01) repite la transacción de ESTA línea completa (hz:a66e7173:D1): sólo escribe en la base.
+      const result = await withDeadlockRetry(
+        async tx => {
+          // Orden compartido con la ficha: Product → posting → Inventory. La configuración no cambia a media devolución.
+          if (line.productId)
+            await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${line.productId} AND "venueId" = ${posting.venueId} FOR NO KEY UPDATE`
+          // El cerco se bloquea hasta el commit: ni un lease vencido permite dos incrementos de la misma línea.
+          const owned = await tx.inventoryPosting.updateMany({
+            where: { id: postingId, venueId: posting.venueId, status: 'APPLYING', updatedAt: claimStamp },
+            data: { updatedAt: claimStamp },
+          })
+          if (!owned.count) return 'LOST'
+          const current = await tx.inventoryPostingLine.findFirst({
+            where: { id: line.id, postingId, status: { in: ['PENDING', 'FAILED'] } },
+          })
+          if (!current) return 'DONE'
+          if (await tx.inventoryMovement.count({ where: { postingLineId: line.id, inventory: { venueId: posting.venueId } } })) {
+            await tx.inventoryPostingLine.update({
+              where: { id: line.id },
+              data: { status: 'APPLIED', appliedQuantityBase: line.expectedQuantityBase, reason: 'RECOVERED_FROM_MOVEMENTS' },
+            })
+            return 'DONE'
+          }
+          const frozen = snapshot?.lines?.find(l => l.orderItemId === line.effectKey)
+          if (!frozen) throw new Error('RETURN_SNAPSHOT_MISSING')
+          if (!frozen.eligible) {
+            await tx.inventoryPostingLine.update({ where: { id: line.id }, data: { status: 'SKIPPED', reason: 'NOT_QUANTITY_METHOD' } })
+            return 'DONE'
+          }
+          const product = await tx.product.findFirst({
+            where: { id: line.productId!, venueId: posting.venueId },
+            select: { trackInventory: true, inventoryMethod: true, inventory: { select: { id: true } } },
+          })
+          if (!product?.trackInventory || product.inventoryMethod !== 'QUANTITY' || !product.inventory) {
+            await tx.inventoryPostingLine.update({
+              where: { id: line.id },
+              data: { status: 'PENDING', reason: INVENTORY_DISABLED_AFTER_EXCHANGE },
+            })
+            return 'WAITING'
+          }
+          const inventory = await tx.inventory.update({
+            where: { id: product.inventory.id, venueId: posting.venueId },
+            data: { currentStock: { increment: line.expectedQuantityBase } },
+          })
+          // El regreso guarda el costo con que salió por su renglón (hz:fadcb147:D33); el costo de ventas sólo lo suma. Se valúa DESPUÉS
+          // de tomar el Inventory: una venta que lo tiene tomado ya confirmó su salida y se ve (Codex D33 código r1 #2), y el Product
+          // bloqueado arriba no deja que otro regreso del mismo renglón acredite dos veces.
+          const costo = posting.orderId
+            ? await valorDelRegreso(tx, {
+                venueId: posting.venueId,
+                orderId: posting.orderId,
+                orderItemId: line.effectKey,
+                cantidad: line.expectedQuantityBase,
+                articulo: { inventoryId: product.inventory.id },
+              })
+            : null
+          await tx.inventoryMovement.create({
+            data: {
+              inventoryId: inventory.id,
+              type: 'ADJUSTMENT',
+              quantity: line.expectedQuantityBase,
+              previousStock: inventory.currentStock.minus(line.expectedQuantityBase),
+              newStock: inventory.currentStock,
+              unitCost: costo?.porUnidad,
+              reason: snapshot?.motivo ?? 'Cambio de producto: regresa al inventario',
+              reference: posting.sourceId,
+              postingLineId: line.id,
+              createdBy: staffId ?? snapshot?.staffId ?? null,
+            },
+          })
           await tx.inventoryPostingLine.update({
             where: { id: line.id },
-            data: { status: 'APPLIED', appliedQuantityBase: line.expectedQuantityBase, reason: 'RECOVERED_FROM_MOVEMENTS' },
+            data: { status: 'APPLIED', appliedQuantityBase: line.expectedQuantityBase, reason: null },
           })
           return 'DONE'
-        }
-        const frozen = snapshot?.lines?.find(l => l.orderItemId === line.effectKey)
-        if (!frozen) throw new Error('RETURN_SNAPSHOT_MISSING')
-        if (!frozen.eligible) {
-          await tx.inventoryPostingLine.update({ where: { id: line.id }, data: { status: 'SKIPPED', reason: 'NOT_QUANTITY_METHOD' } })
-          return 'DONE'
-        }
-        const product = await tx.product.findFirst({
-          where: { id: line.productId!, venueId: posting.venueId },
-          select: { trackInventory: true, inventoryMethod: true, inventory: { select: { id: true } } },
-        })
-        if (!product?.trackInventory || product.inventoryMethod !== 'QUANTITY' || !product.inventory) {
-          await tx.inventoryPostingLine.update({
-            where: { id: line.id },
-            data: { status: 'PENDING', reason: INVENTORY_DISABLED_AFTER_EXCHANGE },
-          })
-          return 'WAITING'
-        }
-        const inventory = await tx.inventory.update({
-          where: { id: product.inventory.id, venueId: posting.venueId },
-          data: { currentStock: { increment: line.expectedQuantityBase } },
-        })
-        await tx.inventoryMovement.create({
-          data: {
-            inventoryId: inventory.id,
-            type: 'ADJUSTMENT',
-            quantity: line.expectedQuantityBase,
-            previousStock: inventory.currentStock.minus(line.expectedQuantityBase),
-            newStock: inventory.currentStock,
-            reason: snapshot?.motivo ?? 'Cambio de producto: regresa al inventario',
-            reference: posting.sourceId,
-            postingLineId: line.id,
-            createdBy: staffId ?? snapshot?.staffId ?? null,
-          },
-        })
-        await tx.inventoryPostingLine.update({
-          where: { id: line.id },
-          data: { status: 'APPLIED', appliedQuantityBase: line.expectedQuantityBase, reason: null },
-        })
-        return 'DONE'
-      })
+        },
+        { etiqueta: 'applyCustomerReturnPosting' },
+      )
       if (result === 'LOST') return null
       if (result === 'WAITING') waiting = true
     } catch (error) {

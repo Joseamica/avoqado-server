@@ -26,6 +26,8 @@ import {
   AssignModifierGroupToProductDto,
 } from '../../schemas/dashboard/menu.schema'
 import AppError, { NotFoundError, BadRequestError } from '../../errors/AppError'
+import { fitsRecipeCostColumnV1 } from './recipe-cost-calculator'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { generateSlug } from '../../utils/slugify'
 import { MENSAJE_PADRE_FUERA_DEL_NEGOCIO, padreEsDelNegocio } from '../menus/padreDeCategoria'
 import { TX_DEL_AREA, areaBajoCandado, areasGuardadas } from '../menus/areaDeReportes'
@@ -60,6 +62,7 @@ import {
   optionValuesCapacity,
 } from '../product-variants/groupWriterTx'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
+import { nombreDelPlanParaTexto } from '@/mcp/planGate'
 import { clearPublicMenuCache } from '@/services/online-ordering/menu.service'
 import { bloquearParaCambiarIva } from '../fiscal/exclusionContable'
 import { ETIQUETA_DE_IVA, TRATAMIENTOS_OFRECIDOS_V1 } from '../fiscal/ivaTratamiento'
@@ -70,6 +73,7 @@ import {
   NON_INVENTORIABLE_MESSAGE,
 } from './quantityInventoryRow'
 import type { CatalogActor } from '../../types/master-catalog'
+import { formasGuardadas, limpiarMarca, marcasDeLaImportacion } from '../menus/marcaDelProducto'
 import {
   assertLegacyCatalogGovernanceComputedForVenue,
   assertLegacyCatalogGovernanceForVenue,
@@ -146,7 +150,7 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
   })
 
   if ((existingCategory && !existingCategory.deletedAt) || (await hayVisibleConEseNombre(venueId, data.name))) {
-    throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en este establecimiento.`)
+    throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en esta sucursal.`)
   }
   // El nombre de una ELIMINADA (encargo bc1dcc) sí se puede usar: el dueño ya no la ve. Se REUSA esa misma fila, como cuando hoy
   // se vuelve a prender una apagada. Así nunca hay dos «EVENTO»: sus productos borrados, si regresan, caen en la que el dueño ve,
@@ -154,7 +158,7 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
   // Sólo con el MISMO nombre (sin mayúsculas ni espacios): «21» no reusa a «2+1» aunque compartan slug; eso se rechaza como hoy.
   const mismoNombreQue = (c: { name: string }) => c.name.trim().toLowerCase() === data.name.trim().toLowerCase()
   if (existingCategory?.deletedAt && !mismoNombreQue(existingCategory)) {
-    throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en este establecimiento.`)
+    throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en esta sucursal.`)
   }
   const reusar = existingCategory?.deletedAt ? existingCategory : await eliminadaConEseNombre(venueId, data.name)
 
@@ -278,7 +282,7 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
         .catch(e => {
           // Una importación o un producto que regresó la volvió a mostrar en medio: ya existe, como cualquier otra con ese nombre.
           if ((e as any)?.code === 'P2025') {
-            throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en este establecimiento.`)
+            throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en esta sucursal.`)
           }
           throw e
         })
@@ -503,7 +507,7 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
       where: { venueId_slug: { venueId, slug: newSlugFromName } }, // Use the string variable here
     })
     if (existingCategoryWithNewSlug && existingCategoryWithNewSlug.id !== categoryId) {
-      throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en este establecimiento.`) // mismo aviso que el alta (hz:5fad4f26:D2)
+      throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en esta sucursal.`) // mismo aviso que el alta (hz:5fad4f26:D2)
     }
   } else if (data.name) {
     updateData.name = data.name // Name provided but same as before, no slug change needed
@@ -1517,10 +1521,13 @@ export async function updateModifierGroup(
           // a una sola, un mínimo de 2 o más ya no se puede cumplir: queda en 1 si el grupo sigue obligatorio y en 0 si quedó opcional
           // (si no, la TPV lo seguiría pidiendo). Un mínimo de 0 o 1 se respeta, y renombrar un grupo que ya era de una sola opción no
           // lo toca. Se decide aquí, bajo el candado.
+          // hz:5fad4f26:D10 (Codex r1 #4): sólo si la petición OMITE el máximo (el POS lo oculta). Quien manda el máximo (el DASHBOARD)
+          // ve los dos números: bajarlo a 1 con un mínimo de 2 se rechaza abajo, no se corrige en silencio.
           if (
             data.allowMultiple === false &&
             antes.grupo.allowMultiple &&
             data.minSelections === undefined &&
+            data.maxSelections === undefined &&
             antes.grupo.minSelections > 1
           ) {
             updateData.minSelections = (data.required ?? antes.grupo.required) ? 1 : 0
@@ -1671,8 +1678,16 @@ async function findLinkableProductForModifier(
   esperaQueDescuente?: boolean,
 ) {
   if (LIGA_DE_EXTRA_PLAN && !(await venueHasFeatureAccess(venueId, LIGA_DE_EXTRA_PLAN.feature))) {
+    // A8: con una vigente v2, el plan que la trae; con la v1, «Pro» literal (el código de abajo no cambia).
+    // `null` (Codex código r1 #10): con una v2 ningún plan en venta la trae; no se recomienda un plan retirado.
+    // Ola r5 (E, coherencia r3 #4): el plan que la compra le vendería a ESTE negocio; nunca «Sube a» su mismo plan si su versión no la trae.
+    const plan = await nombreDelPlanParaTexto(LIGA_DE_EXTRA_PLAN.feature, LIGA_DE_EXTRA_PLAN.plan, venueId)
     throw new AppError(
-      `Ligar un extra a un platillo del menú es parte del plan ${LIGA_DE_EXTRA_PLAN.plan}. Sube a ${LIGA_DE_EXTRA_PLAN.plan} para usarlo.`,
+      plan === null
+        ? 'Ligar un extra a un producto del menú ya no se incluye en los planes.'
+        : plan === 'ESCRIBENOS'
+          ? 'Ligar un extra a un producto del menú no está en tu plan. Escríbenos para agregarlo.'
+          : `Ligar un extra a un producto del menú es parte del plan ${plan}. Sube a ${plan} para usarlo.`,
       403,
       true,
       'MODIFIER_LINK_REQUIRES_PREMIUM', // código fijo aunque cambie el plan: los clientes ya lo leen
@@ -1691,11 +1706,11 @@ async function findLinkableProductForModifier(
     },
   })
   if (!product) {
-    throw new NotFoundError('Ese platillo no existe en este negocio.', 'MODIFIER_LINK_PRODUCT_NOT_FOUND')
+    throw new NotFoundError('Ese producto no existe en este negocio.', 'MODIFIER_LINK_PRODUCT_NOT_FOUND')
   }
   if (product.soldByWeight) {
     throw new BadRequestError(
-      `«${product.name}» se vende por kilo: un extra no puede descontarlo. Elige un platillo que se venda por pieza.`,
+      `«${product.name}» se vende por kilo: un extra no puede descontarlo. Elige un producto que se venda por pieza.`,
       'MODIFIER_LINK_SOLD_BY_WEIGHT',
     )
   }
@@ -1709,8 +1724,13 @@ async function findLinkableProductForModifier(
     )
   }
   if (method && !(await venueHasFeatureAccess(venueId, LIGA_QUE_DESCUENTA_PLAN.feature))) {
+    const plan = await nombreDelPlanParaTexto(LIGA_QUE_DESCUENTA_PLAN.feature, LIGA_QUE_DESCUENTA_PLAN.plan, venueId)
     throw new AppError(
-      `«${product.name}» lleva inventario: que un extra lo descuente es del plan ${LIGA_QUE_DESCUENTA_PLAN.plan}. Liga un platillo sin inventario (sólo cuenta en el reporte) o sube a ${LIGA_QUE_DESCUENTA_PLAN.plan}.`,
+      plan === null
+        ? `«${product.name}» lleva inventario: que un extra lo descuente ya no se incluye en los planes. Liga un producto sin inventario (sólo cuenta en el reporte).`
+        : plan === 'ESCRIBENOS'
+          ? `«${product.name}» lleva inventario: que un extra lo descuente no está en tu plan. Liga un producto sin inventario (sólo cuenta en el reporte) o escríbenos para agregarlo.`
+          : `«${product.name}» lleva inventario: que un extra lo descuente es del plan ${plan}. Liga un producto sin inventario (sólo cuenta en el reporte) o sube a ${plan}.`,
       403,
       true,
       'MODIFIER_LINK_DEDUCT_REQUIRES_PREMIUM',
@@ -1783,7 +1803,7 @@ export async function searchLinkableProducts(venueId: string, query: { search?: 
 
 const linkAndRawMaterialError = () =>
   new BadRequestError(
-    'Un extra descuenta un insumo o un platillo del menú, no los dos. Quita uno antes de poner el otro.',
+    'Un extra descuenta un insumo o un producto del menú, no los dos. Quita uno antes de poner el otro.',
     'MODIFIER_LINK_AND_RAW_MATERIAL',
   )
 
@@ -1792,6 +1812,20 @@ function modifierCost(
   quantityPerUnit: Prisma.Decimal | number | null | undefined,
 ): Prisma.Decimal | null {
   return rawMaterial && quantityPerUnit ? rawMaterial.avgCostPerUnit.mul(quantityPerUnit) : null
+}
+
+/**
+ * `Modifier.cost` es Decimal(10,4): una cantidad que sí cabe por un insumo caro (o un platillo ligado de $1,000,000) no cabía y la base
+ * contestaba un 500 (hz:090f52b0:D2). Se revisa lo que de verdad se va a GUARDAR, justo antes de escribir (Codex D2 r2 #4).
+ */
+function assertCostoDelExtraCabe(cost: Prisma.ModifierUpdateInput['cost']): void {
+  // Aquí sólo se le asigna un Decimal o null; las formas `{ set }` de Prisma no las escribe este archivo.
+  const guardable = Prisma.Decimal.isDecimal(cost) || typeof cost === 'number' || typeof cost === 'string'
+  if (!guardable || fitsRecipeCostColumnV1(cost)) return
+  throw new BadRequestError(
+    'El costo del extra (cantidad × costo del insumo, o el del producto ligado) no cabe: el máximo es $999,999.99. Revisa la cantidad o la unidad.',
+    'MODIFIER_COST_TOO_LARGE',
+  )
 }
 
 export async function createModifier(venueId: string, modifierGroupId: string, data: CreateModifierDto): Promise<Modifier> {
@@ -1803,6 +1837,7 @@ export async function createModifier(venueId: string, modifierGroupId: string, d
   if (data.rawMaterialId && data.linkedProductId) throw linkAndRawMaterialError()
   const rawMaterial = data.rawMaterialId ? await findVenueRawMaterialForModifier(venueId, data.rawMaterialId) : null
   const linkedProduct = data.linkedProductId ? await findLinkableProductForModifier(venueId, data.linkedProductId) : null
+  assertCostoDelExtraCabe(rawMaterial ? modifierCost(rawMaterial, data.quantityPerUnit) : linkedProduct?.cost)
 
   const modifier = await prisma.modifier.create({
     data: {
@@ -1950,31 +1985,45 @@ export async function updateModifier(
     if (linkedProduct) updateData.cost = linkedProduct.cost
     else delete updateData.cost
   }
+  assertCostoDelExtraCabe(updateData.cost)
 
   // hz:5fad4f26:D8: apagar la opción o bajarle el tope de veces puede dejar el mínimo del grupo fuera del alcance de la caja.
   const tocaElMinimo = data.active !== undefined || data.maxQuantity !== undefined
-  const updatedModifier = await prisma.$transaction(async tx => {
-    if (tocaElMinimo) {
-      await revisarMinimoBajoCandado(tx, modifierGroupId, antes => ({
-        grupo: antes.grupo,
-        opciones: antes.opciones.map(o =>
-          o.id === modifierId
-            ? { active: data.active ?? o.active, maxQuantity: data.maxQuantity !== undefined ? data.maxQuantity : o.maxQuantity }
-            : o,
-        ),
-      }))
-    }
-    return tx.modifier.update({
-      where: { id: modifierId },
-      data: updateData,
-      include: {
-        rawMaterial: {
-          select: { id: true, name: true, unit: true, currentStock: true },
+  // hz:5fad4f26:D10 (Codex r2 #2 y r3 #2): la conversión de una cuenta demo borra el platillo de ejemplo y luego toma el grupo; esta
+  // edición toma el grupo y luego liga el platillo. Si se cruzan, Postgres aborta una (40P01) y aquí se repite sola, sin esperar detrás
+  // de la conversión. Dentro de la transacción el platillo a ligar se vuelve a buscar: la conversión pudo borrarlo.
+  const updatedModifier = await withDeadlockRetry(
+    async tx => {
+      if (tocaElMinimo) {
+        await revisarMinimoBajoCandado(tx, modifierGroupId, antes => ({
+          grupo: antes.grupo,
+          opciones: antes.opciones.map(o =>
+            o.id === modifierId
+              ? { active: data.active ?? o.active, maxQuantity: data.maxQuantity !== undefined ? data.maxQuantity : o.maxQuantity }
+              : o,
+          ),
+        }))
+      }
+      // Ya con el grupo: en el reintento, la conversión que lo tenía ya terminó, y si borró el platillo esta lectura lo ve.
+      if (
+        linkedProduct &&
+        !(await tx.product.findFirst({ where: { id: linkedProduct.id, venueId, deletedAt: null }, select: { id: true } }))
+      ) {
+        throw new NotFoundError('Ese producto no existe en este negocio.', 'MODIFIER_LINK_PRODUCT_NOT_FOUND')
+      }
+      return tx.modifier.update({
+        where: { id: modifierId },
+        data: updateData,
+        include: {
+          rawMaterial: {
+            select: { id: true, name: true, unit: true, currentStock: true },
+          },
+          linkedProduct: { select: LINKED_PRODUCT_SELECT },
         },
-        linkedProduct: { select: LINKED_PRODUCT_SELECT },
-      },
-    })
-  })
+      })
+    },
+    { etiqueta: 'updateModifier' },
+  )
 
   logAction({
     venueId,
@@ -2008,13 +2057,17 @@ export async function deleteModifier(venueId: string, modifierGroupId: string, m
   // (SET NULL) y a su historial de precios, y rechazaba la venta sin red que lo traía. Las lecturas de administración no cambian a
   // propósito: el apagado se ve y se vuelve a prender (el ANDROID viejo, con su interruptor «Activo» desde la lista).
   // hz:5fad4f26:D8: quitar la opción no puede dejar el mínimo del grupo fuera del alcance de la caja.
-  await prisma.$transaction(async tx => {
-    await revisarMinimoBajoCandado(tx, modifierGroupId, antes => ({
-      grupo: antes.grupo,
-      opciones: antes.opciones.map(o => (o.id === modifierId ? { ...o, active: false } : o)),
-    }))
-    await tx.modifier.update({ where: { id: modifierId }, data: { active: false } })
-  })
+  // hz:5fad4f26:D10 (Codex r3 #2): un cruce con la conversión de una cuenta demo (40P01) se repite solo (ver `updateModifier`).
+  await withDeadlockRetry(
+    async tx => {
+      await revisarMinimoBajoCandado(tx, modifierGroupId, antes => ({
+        grupo: antes.grupo,
+        opciones: antes.opciones.map(o => (o.id === modifierId ? { ...o, active: false } : o)),
+      }))
+      await tx.modifier.update({ where: { id: modifierId }, data: { active: false } })
+    },
+    { etiqueta: 'deleteModifier' },
+  )
 
   logAction({ venueId, action: 'MODIFIER_DELETED', entity: 'Modifier', entityId: existing.id, data: { name: existing.name } })
 }
@@ -2041,6 +2094,9 @@ export async function assignModifierGroupToProduct(
     if (existing) {
       throw new BadRequestError(`Modifier group ${data.modifierGroupId} is already assigned to product ${productId}.`)
     }
+    // hz:5fad4f26:D10 (Codex r1 #2): un grupo heredado que la caja ya no puede cumplir se puede renombrar, pero no ligarlo a OTRO
+    // producto: quedaría sin vender. Bajo el candado del grupo, en esta transacción.
+    await exigirGrupoVendible(tx, data.modifierGroupId)
 
     // hz:960ee149:D1: sin orden, el grupo va al final (antes quedaba en 0 y empataba con el primero).
     // ponytail: dos asignaciones simultáneas al mismo producto pueden empatar; candado del producto si llega a importar.
@@ -2106,6 +2162,8 @@ export interface ImportMenuData {
       // brought them. `gtin` is unique per venue — the caller must not send one another product of the venue already has.
       gtin?: string
       imageUrl?: string
+      // Marca (hz:5fad4f26:D18). Ausente o vacía ⇒ la columna no se toca, al crear ni al actualizar.
+      brand?: string
       // Additive (Shopify importer): asks for «por cantidad» exactly like `trackInventory: true` below, under the SAME rules
       // (a type without stock rejects the file; a product on a recipe, or one turned off keeping its Inventory row, is kept
       // as it is and counted). The difference: it also sets this unit, and only creates the Inventory row in 0 when there is
@@ -2188,6 +2246,8 @@ function camposDeTalla(productData: FilaImport, ctx: { porCantidad: boolean; dis
     trackInventory: ctx.porCantidad ? true : undefined,
     inventoryMethod: ctx.porCantidad ? 'QUANTITY' : undefined,
     ...(gtin ? { gtin } : {}),
+    // Marca (hz:5fad4f26:D18): ya resuelta por `marcasDeLaImportacion`; sin ella, la columna no se toca.
+    ...(productData.brand ? { brand: productData.brand } : {}),
     // The unit only goes with «por cantidad» (same guards as the row's `porCantidad`).
     ...(ctx.porCantidad && productData.inventoryByQuantity ? { unit: productData.inventoryByQuantity.unit } : {}),
     // Codex C5-2: the file adopts it (same id) ⇒ the owner's, no longer demo: converting the venue must not delete it.
@@ -2595,6 +2655,11 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
   // El SKU de una fila de familia se guarda recortado (allocateSkus); si se buscara crudo, re-importar el mismo archivo no encontraría
   // la talla y diría «ya lo usa otro producto». Se recorta aquí, antes de cualquier búsqueda (Task 5, revisión). Edita la fila en su lugar.
   if (conFamilias) for (const p of filasConFamilia) p.sku = p.sku.trim()
+  // Marca (hz:5fad4f26:D18): sólo las filas que la traen (un archivo sin la columna no lee nada más). Se resuelve DENTRO de la
+  // transacción, después de la guardia del catálogo que bloquea el negocio (Codex D18 #4): ver `marcasDeLaImportacion` abajo.
+  const filasConMarca = data.categories.flatMap(c => c.products).filter(p => p.brand !== undefined)
+  // Productos que ya existían y a los que el archivo les cambia la marca: su PRODUCT_UPDATED va DESPUÉS del commit (Codex D18 #4).
+  const marcasCambiadas: Array<{ productId: string; from: string | null; to: string }> = []
 
   // Una clase, una cita, algo digital o un donativo no llevan existencias: se rechaza el archivo entero ANTES de escribir nada
   // (misma regla y mensaje que el alta y la edición de producto en el dashboard y en Artículos de Android/iOS).
@@ -2642,6 +2707,13 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
           })
         }
         throw error
+      }
+
+      // Marca (Codex D18 #4): con el negocio ya bloqueado por la guardia, dos guardados no leen a la vez y no nacen dos formas de la
+      // misma marca. Limpia y con la forma que ya guarda el negocio (buscada exacto por clave), o la de una fila anterior del archivo.
+      if (filasConMarca.length > 0) {
+        const pedidas = filasConMarca.map(p => limpiarMarca(p.brand)).filter((m): m is string => m !== null)
+        marcasDeLaImportacion(filasConMarca, pedidas.length > 0 ? await formasGuardadas(tx, venueId, pedidas) : new Map())
       }
 
       // Variantes (V8): las filas con familia se clasifican ANTES de escribir nada y antes de la limpieza de «reemplazar». La forma
@@ -2934,6 +3006,9 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
               },
             })
             await inventarioDeLaFila(tx, product, productData, porCantidad, venueId)
+            if (productData.brand && productData.brand !== (existingProduct.brand ?? null)) {
+              marcasCambiadas.push({ productId: existingProduct.id, from: existingProduct.brand ?? null, to: productData.brand })
+            }
             productsUpdated++
             if (restaurar) productsRestored++
             if (restaurar) productosRestaurados.push(product.id)
@@ -2959,6 +3034,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                 trackInventory: porCantidad,
                 inventoryMethod: inventoryMethodForNewProduct(porCantidad, undefined),
                 ...shopifyImportFields,
+                ...(productData.brand ? { brand: productData.brand } : {}),
               },
             })
             if (actor.type === 'SERVICE') {
@@ -3178,6 +3254,18 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
         data: { reason: 'MENU_IMPORT', mode: data.mode },
       })
     }
+  }
+
+  // Marca (Codex D18 #4): cada producto existente al que el archivo le cambió la marca, con la de antes y la nueva, como la ficha.
+  for (const cambio of marcasCambiadas) {
+    void logAction({
+      venueId,
+      staffId: staffIdDelActor,
+      action: 'PRODUCT_UPDATED',
+      entity: 'Product',
+      entityId: cambio.productId,
+      data: { changes: ['brand'], brand: { from: cambio.from, to: cambio.to }, reason: 'MENU_IMPORT', mode: data.mode },
+    })
   }
 
   logAction({

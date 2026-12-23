@@ -98,6 +98,11 @@ const ESCRITORES: Record<string, { clase: string; marcadores: Array<[string, str
     marcadores: [['recordFastPayment', 'recordOrderPayment(']],
   },
   'services/tpv/order.tpv.service.ts#createOrderWithItems': { clase: 'ORDEN PROPIA', marcadores: [['createOrderWithItems', PROPIA]] },
+  // hz:fa9494ad:D14: el anticipo pagado en línea entra a la cuenta que esa misma transacción acaba de crear.
+  'services/reservation/createOrderFromReservation.ts#createOrderFromReservation': {
+    clase: 'ORDEN PROPIA',
+    marcadores: [['createOrderFromReservation', PROPIA]],
+  },
   'services/dashboard/manualSale.service.ts#createOneManualSale': { clase: 'ORDEN PROPIA', marcadores: [['createOneManualSale', PROPIA]] },
   'services/dashboard/paymentLink.service.ts#finalizePaymentLinkCheckout': {
     clase: 'ORDEN PROPIA',
@@ -187,6 +192,11 @@ Object.assign(ESCRITORES, {
   },
   'services/dashboard/testing.dashboard.service.ts#createTestPayment': {
     clase: 'ADMIN: crea/corrige únicamente el cobro marcado de prueba del negocio de testing.',
+    marcadores: [],
+  },
+  'services/fiscal/formaDePagoComprobada.service.ts#confirmarFormaDePago': {
+    clase:
+      'ADMIN: el dueño anota con qué tarjeta se pagó en la app (sólo la forma de pago de la factura); no cambia importe, estado ni la cuenta.',
     marcadores: [],
   },
   'services/dashboard/testing.dashboard.service.ts#deleteTestPayment': {

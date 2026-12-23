@@ -4,7 +4,12 @@ import prisma from '@/utils/prismaClient'
 import { BadRequestError, ForbiddenError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { buildStoragePath, uploadFileToStorage } from '@/services/storage.service'
-import { invalidateCustomerDisplayCache, loadTerminalForCustomerDisplay, readEntitlements } from './customerDisplayDesign.service'
+import {
+  invalidateCustomerDisplayCache,
+  loadTerminalForCustomerDisplay,
+  mensajePromosSinPlan,
+  readEntitlements,
+} from './customerDisplayDesign.service'
 import { MAX_ASSET_BYTES } from './customerDisplayDesign.validation'
 
 /**
@@ -131,7 +136,7 @@ export async function authorizeAssetTerminal(input: { venueId: string; terminalI
 export async function authorizeAssetPlan(input: { venueId: string; kind: AssetKind }): Promise<void> {
   exigirTipoDeActivo(input.kind)
   if (input.kind === 'SLIDE' && !(await readEntitlements(input.venueId)).slides) {
-    throw new ForbiddenError('Las promociones en reposo son del plan PRO.', 'FEATURE_REQUIRES_PRO')
+    throw new ForbiddenError(await mensajePromosSinPlan(input.venueId), 'FEATURE_REQUIRES_PRO')
   }
 }
 

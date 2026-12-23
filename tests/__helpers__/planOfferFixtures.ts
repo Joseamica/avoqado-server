@@ -6,6 +6,9 @@
  */
 
 import { firmarCotizacion, type CotizacionFirmable } from '@/services/billing/comprobanteDeCotizacion'
+import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
+import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
+import type { EntradaDelPlanV2, PlanOfferInputV2 } from '@/services/billing/problemasDeLaOfertaV2'
 
 type Ranura = 'PRO:monthly' | 'PRO:annual' | 'PREMIUM:monthly' | 'PREMIUM:annual'
 
@@ -100,6 +103,105 @@ export function punteroA(versionId: string, number: number, definition: unknown)
 export function versionUno() {
   return definicionDePrueba({ ids: idsDeLaVersion('v1') })
 }
+
+/**
+ * Una definición v2 guardada válida (Planes libres): Gratis, un plan nuevo `BASICO_2` entre Gratis y Pro (3 usuarios, sin tarjeta,
+ * $499 + IVA al mes), Pro y Premium con lo de hoy y los precios `price_v2_*`. Escrita a mano, como `definicionDePrueba`.
+ */
+export function definicionV2DePrueba(): PlanOfferDefinitionV2 {
+  const precio = (netCents: number, stripePriceId: string) => ({ netCents, grossCents: bruto(netCents), stripePriceId })
+  const ids = idsDeLaVersion('v2')
+  const pagado = (tier: 'PRO' | 'PREMIUM', displayName: string, rango: number) => ({
+    id: tier,
+    displayName,
+    rango,
+    estado: 'EN_VENTA' as const,
+    features: [...REPARTO_V1[tier]],
+    usuarios: null,
+    monthly: precio(NETO_DE_HOY[`${tier}:monthly`], ids[`${tier}:monthly`]),
+    annual: precio(NETO_DE_HOY[`${tier}:annual`], ids[`${tier}:annual`]),
+    requiresCard: true,
+    trialDays: 30,
+    stripeProductName: null,
+  })
+  return {
+    schemaVersion: 2 as const,
+    planes: [
+      { id: 'FREE', displayName: 'Gratis', rango: 0, estado: 'EN_VENTA' as const, features: [] as string[], usuarios: 2 },
+      {
+        id: 'BASICO_2',
+        displayName: 'Básico',
+        rango: 1,
+        estado: 'EN_VENTA' as const,
+        features: ['LOYALTY_PROGRAM', 'RESERVATIONS'],
+        usuarios: 3,
+        monthly: precio(49900, 'price_v2_basico_2_m'),
+        annual: precio(499000, 'price_v2_basico_2_a'),
+        requiresCard: false,
+        trialDays: 30,
+        stripeProductName: 'Plan Avoqado Básico',
+      },
+      pagado('PRO', 'Pro', 2),
+      pagado('PREMIUM', 'Premium', 3),
+    ],
+  }
+}
+
+/**
+ * La entrada del editor v2 que corresponde a `definicionV2DePrueba` (netos sin IVA, sin `priceId`). Escrita a mano: con ella,
+ * `problemasDeLaOfertaV2` no encuentra nada y `definicionDesdeEntradaV2` arma la misma definición.
+ */
+export function entradaV2Valida(): PlanOfferInputV2 {
+  const pagado = (tier: 'PRO' | 'PREMIUM', displayName: string, rango: number): EntradaDelPlanV2 => ({
+    id: tier,
+    displayName,
+    rango,
+    estado: 'EN_VENTA',
+    features: [...REPARTO_V1[tier]],
+    usuarios: null,
+    monthlyNetCents: NETO_DE_HOY[`${tier}:monthly`],
+    annualNetCents: NETO_DE_HOY[`${tier}:annual`],
+    requiresCard: true,
+    trialDays: 30,
+  })
+  return {
+    schemaVersion: 2,
+    planes: [
+      { id: 'FREE', displayName: 'Gratis', rango: 0, estado: 'EN_VENTA', features: [], usuarios: 2 },
+      {
+        id: 'BASICO_2',
+        displayName: 'Básico',
+        rango: 1,
+        estado: 'EN_VENTA',
+        features: ['LOYALTY_PROGRAM', 'RESERVATIONS'],
+        usuarios: 3,
+        monthlyNetCents: 49900,
+        annualNetCents: 499000,
+        requiresCard: false,
+        trialDays: 30,
+      },
+      pagado('PRO', 'Pro', 2),
+      pagado('PREMIUM', 'Premium', 3),
+    ],
+  }
+}
+
+const conPlanCambiado = (id: string, cambio: (p: EntradaDelPlanV2) => EntradaDelPlanV2): PlanOfferInputV2 => {
+  const e = entradaV2Valida()
+  return { ...e, planes: e.planes.map(p => (p.id === id ? cambio(p) : p)) }
+}
+/** `entradaV2Valida` sin ese plan. */
+export const sinPlan = (id: string): PlanOfferInputV2 => {
+  const e = entradaV2Valida()
+  return { ...e, planes: e.planes.filter(p => p.id !== id) }
+}
+/** `entradaV2Valida` con un campo de un plan cambiado. */
+export const conCampo = <K extends keyof EntradaDelPlanV2>(id: string, campo: K, valor: EntradaDelPlanV2[K]) =>
+  conPlanCambiado(id, p => ({ ...p, [campo]: valor }))
+export const conId = (id: string, nuevo: string) => conCampo(id, 'id', nuevo)
+/** `entradaV2Valida` con estas funciones AGREGADAS al plan. */
+export const conFunciones = (id: string, codes: string[]) => conPlanCambiado(id, p => ({ ...p, features: [...p.features, ...codes] }))
+export const sinFuncion = (id: string, code: string) => conPlanCambiado(id, p => ({ ...p, features: p.features.filter(c => c !== code) }))
 
 // ---------------------------------------------------------------------------------------------------------------------
 // El sembrado de la v1 (Task 3)

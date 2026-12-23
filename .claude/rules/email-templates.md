@@ -1,9 +1,9 @@
 ---
 paths:
-  - 'src/services/email.service.ts'
-  - 'src/services/resend.service.ts'
-  - 'src/services/**/email*.ts'
-  - 'src/services/**/*mail*.ts'
+  - '**/src/services/email.service.ts'
+  - '**/src/services/resend.service.ts'
+  - '**/src/services/**/email*.ts'
+  - '**/src/services/**/*mail*.ts'
 ---
 
 # Email Template Rules — Apply on every email template change

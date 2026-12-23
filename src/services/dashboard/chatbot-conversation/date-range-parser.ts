@@ -71,6 +71,11 @@ export const parseCustomDateRange = (message: string, now: Date = new Date()): D
     return undefined
   }
 
+  // Los días pedidos, tal cual (hz:117e7d39:D6): quien lee los datos (`SharedQueryService`) los lee en la zona del negocio, con el corte de
+  // las 4:00 si la lectura es de ventas o dinero. `from`/`to` (Ciudad de México) quedan para las etiquetas de la respuesta.
+  const dia = (y: number, m: number, d: number) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+  const dias = { desde: dia(startYear, startMonth, startDay), hasta: dia(endYear, endMonth, endDay) }
+
   const fromLocal = new Date(startYear, startMonth, startDay, 0, 0, 0, 0)
   const toLocal = new Date(endYear, endMonth, endDay, 23, 59, 59, 999)
   const from = fromZonedTime(fromLocal, DEFAULT_TIMEZONE)
@@ -80,5 +85,5 @@ export const parseCustomDateRange = (message: string, now: Date = new Date()): D
     return undefined
   }
 
-  return { from, to }
+  return { from, to, dias }
 }

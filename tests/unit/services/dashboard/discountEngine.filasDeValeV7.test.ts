@@ -5,7 +5,7 @@
  * Una fila sin la marca (Mostrador, la TPV) sigue contando igual que siempre.
  */
 import { Decimal } from '@prisma/client/runtime/library'
-import { DiscountScope, DiscountType } from '@prisma/client'
+import { DiscountScope, DiscountType, Prisma } from '@prisma/client'
 
 import {
   applyDiscountToOrder,
@@ -15,6 +15,11 @@ import {
 } from '../../../../src/services/dashboard/discountEngine.service'
 import { sqlDeDescuentos } from '../../../../src/services/public/customerPortal.public.service'
 import { prismaMock } from '../../../__helpers__/setup'
+
+// D1 (hz:bfdfe409:D1): el motor pregunta por el abono leyendo los cobros (`payment.groupBy`); en estas pruebas la cuenta no tiene ninguno.
+beforeEach(() => {
+  prismaMock.payment.groupBy.mockResolvedValue([] as any)
+})
 
 const MARCADA = { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: true, renglones: { 'oi-1': 1000 }, deValeV7: true }
 const EXCLUYE_LA_MARCA = /reparto"?\s*->>\s*'deValeV7'\)?\s+IS DISTINCT FROM 'true'/
@@ -58,7 +63,11 @@ const descuento = (overrides: Record<string, any> = {}) => ({
   ...overrides,
 })
 
-const sqlDe = (llamada: any[]) => (Array.isArray(llamada[0]) ? llamada[0].join('?') : (llamada[0]?.strings ?? []).join('?'))
+// Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): la consulta lleva fragmentos anidados (`Prisma.sql`), así que se
+// arma entera (texto con $n y valores aplanados) antes de leerla.
+const armada = (llamada: any[]): Prisma.Sql =>
+  Array.isArray(llamada[0]) ? Prisma.sql(llamada[0] as unknown as string[], ...llamada.slice(1)) : llamada[0]
+const sqlDe = (llamada: any[]) => armada(llamada).sql
 
 describe('Filas de vales V7 (marcadas): fuera de los topes por cliente y de «ya aplicado» (na24531d)', () => {
   beforeEach(() => {
@@ -74,7 +83,19 @@ describe('Filas de vales V7 (marcadas): fuera de los topes por cliente y de «ya
 
       const [llamada] = prismaMock.$queryRaw.mock.calls
       expect(sqlDe(llamada)).toMatch(EXCLUYE_LA_MARCA)
-      expect(llamada.slice(1)).toEqual(['d1', 'customer-123'])
+      // D13-B (Codex de publicación r8 #3): y la constancia de la cortesía sin tope de Mesas (organización, actor, texto por descuento).
+      // T-S: y en medio, las aplicaciones separadas que se le dieron a ella (clienta, negocio, descuento).
+      expect(armada(llamada).values).toEqual([
+        'd1',
+        'customer-123',
+        'customer-123',
+        'venue-123',
+        'd1',
+        'venue-123',
+        'pos-mesas',
+        'POST /mobile/discounts/d1/cortesia-de-mesa',
+        'customer-123',
+      ])
     })
 
     it('regresión: con sus usos (sin marca) en el tope, el descuento ya no se ofrece', async () => {
@@ -104,9 +125,21 @@ describe('Filas de vales V7 (marcadas): fuera de los topes por cliente y de «ya
       expect(sqlDe(prismaMock.$queryRaw.mock.calls[0])).toMatch(EXCLUYE_LA_MARCA)
     })
 
+    it('🔴 hz:b0c28cec:D17 r5 #3: el tope por clienta cuenta CUENTAS vivas, no filas (motor de la TPV y «Mi cuenta»)', async () => {
+      prismaMock.discount.findMany.mockResolvedValue([descuento({ maxUsesPerCustomer: 2 })])
+      prismaMock.$queryRaw.mockResolvedValueOnce([{ n: 1 }])
+      await getEligibleDiscounts('venue-123', 'customer-123')
+      const motor = sqlDe(prismaMock.$queryRaw.mock.calls[0])
+      const portal = sqlDeDescuentos('venue-123', 'customer-123', new Date(), null, 20).sql
+      for (const sql of [motor, portal]) {
+        expect(sql).toMatch(/count\(DISTINCT o\.id\)/)
+        expect(sql).toMatch(/NOT IN \('CANCELLED', 'DELETED'\)/)
+      }
+    })
+
     it('🔴 el portal de la clienta («Mis descuentos») cuenta sus usos sin las filas marcadas', () => {
       const sql = sqlDeDescuentos('venue-123', 'customer-123', new Date(), null, 20)
-      expect(sql.strings.join('?')).toMatch(EXCLUYE_LA_MARCA)
+      expect(sql.sql).toMatch(EXCLUYE_LA_MARCA)
     })
   })
 

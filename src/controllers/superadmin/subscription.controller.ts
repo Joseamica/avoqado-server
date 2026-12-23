@@ -1,13 +1,16 @@
 import { Request, Response, NextFunction } from 'express'
+import type { z } from 'zod'
+import type { listSubscriptionsSchema } from '@/routes/superadmin/subscription.schemas'
 import {
   activateVenuePlan,
   deactivateVenuePlan,
   grantVenuePlanTrial,
   getSubscriptionOverview,
   getSubscriptionsForSuperadmin,
+  getVenueSubscription,
   adjustVenuePlanEndDate,
-  type SubscriptionState,
 } from '@/services/superadmin/subscription.service'
+import { NotFoundError } from '@/errors/AppError'
 
 /** GET /api/v1/superadmin/subscriptions/overview */
 export async function overview(_req: Request, res: Response, next: NextFunction) {
@@ -19,12 +22,24 @@ export async function overview(_req: Request, res: Response, next: NextFunction)
   }
 }
 
-/** GET /api/v1/superadmin/subscriptions/venues?state=&q=&page=&pageSize= */
+/** GET /api/v1/superadmin/subscriptions/venues?state=&q=&sort=&dir=&page=&pageSize= */
 export async function venues(req: Request, res: Response, next: NextFunction) {
   try {
-    const { state, q, page, pageSize } = req.query as { state?: SubscriptionState; q?: string; page?: unknown; pageSize?: unknown }
-    const result = await getSubscriptionsForSuperadmin({ state, q, page: Number(page) || 1, pageSize: Number(pageSize) || 25 })
+    // Ya validado y convertido por `listSubscriptionsSchema`.
+    const { query } = req as unknown as z.infer<typeof listSubscriptionsSchema>
+    const result = await getSubscriptionsForSuperadmin(query)
     res.json({ success: true, data: result.items, meta: { total: result.total, page: result.page, pageSize: result.pageSize } })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** GET /api/v1/superadmin/subscriptions/venues/:venueId — the same row the list shows, by exact id («Corregir fin» re-reads it). */
+export async function venue(req: Request, res: Response, next: NextFunction) {
+  try {
+    const data = await getVenueSubscription(req.params.venueId)
+    if (!data) throw new NotFoundError('No encontramos esa sucursal.')
+    res.json({ success: true, data })
   } catch (error) {
     next(error)
   }

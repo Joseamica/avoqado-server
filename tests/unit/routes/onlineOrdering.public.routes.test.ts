@@ -83,6 +83,9 @@ jest.mock('@/services/online-ordering/order.service', () => ({
   createOnlineOrder: jest.fn(),
   getTrackingByToken: jest.fn(),
   abandonCardPayment: jest.fn(),
+  // Los candados del pedido guardado (cancelar): aquí no hacen nada.
+  lockKey: jest.fn(),
+  lockAdmission: jest.fn(),
 }))
 jest.mock('@/services/online-ordering/transitions.service', () => ({ __esModule: true, cancelOnlineOrderByCustomer: jest.fn() }))
 
@@ -500,6 +503,88 @@ describe('API pública de pedidos en línea', () => {
     const raro = await cancel()
     expect(raro.status).toBe(500)
     expect(raro.body).toEqual({ success: false, error: 'No se pudo cancelar tu pedido' })
+  })
+
+  describe('pedir sin caja prendida: el pedido guardado en las mismas rutas de seguimiento', () => {
+    const GUARDADO = {
+      id: 'cmipublico0guard000000001',
+      venueId: 'v1',
+      folio: '042',
+      trackingToken: TOKEN,
+      request: { items: [{ productId: 'cmipublico0prod0000000001', quantity: 2 }] },
+      total: new Prisma.Decimal('200.00'),
+      valeHasta: new Date(Date.now() + 3_600_000),
+      abrimos: null,
+      status: 'GUARDADO',
+    }
+    const conGuardado = (extra: Record<string, unknown> = {}) => ({ ...GUARDADO, ...extra })
+
+    it('GET sin cuenta: responde { guardado } con su folio, estado y renglones (nada de teléfono ni venueId)', async () => {
+      ;(getTrackingByToken as jest.Mock).mockResolvedValueOnce(null)
+      prismaMock.onlineOrderGuardado.findFirst.mockResolvedValueOnce(conGuardado())
+      prismaMock.product.findMany.mockResolvedValueOnce([{ id: 'cmipublico0prod0000000001', name: 'Flautas' }])
+      const r = await request(app).get(`/venues/flautas/ordering/orders/${TOKEN}`)
+      expect(r.status).toBe(200)
+      expect(r.body).toEqual({
+        success: true,
+        data: {
+          guardado: {
+            folio: '042',
+            status: 'GUARDADO',
+            valeHasta: GUARDADO.valeHasta.toISOString(),
+            abrimos: null,
+            total: '200.00',
+            lines: [{ name: 'Flautas', quantity: 2, note: null, modifiers: [] }],
+          },
+        },
+      })
+      expect(prismaMock.onlineOrderGuardado.findFirst).toHaveBeenCalledWith({ where: { trackingToken: TOKEN, venueId: 'v1' } })
+    })
+
+    it('GET: la cuenta manda primero (lo de hoy, sin tocar el guardado)', async () => {
+      ;(getTrackingByToken as jest.Mock).mockResolvedValueOnce({ venueId: 'v1', orderNumber: '042', status: 'PENDING_ACCEPTANCE' })
+      const r = await request(app).get(`/venues/flautas/ordering/orders/${TOKEN}`)
+      expect(r.body).toEqual({ success: true, data: { orderNumber: '042', status: 'PENDING_ACCEPTANCE' } })
+      expect(prismaMock.onlineOrderGuardado.findFirst).not.toHaveBeenCalled()
+    })
+
+    it('POST cancel sin cuenta: cancela el guardado como la clienta y responde 200 con su seguimiento', async () => {
+      ;(cancelOnlineOrderByCustomer as jest.Mock).mockResolvedValueOnce({ outcome: 'NOT_FOUND' })
+      prismaMock.onlineOrderGuardado.findFirst
+        .mockResolvedValueOnce({ id: GUARDADO.id })
+        .mockResolvedValueOnce(conGuardado())
+        .mockResolvedValueOnce(conGuardado({ status: 'CANCELADO_POR_CLIENTA' }))
+      prismaMock.product.findMany.mockResolvedValueOnce([])
+      const r = await cancel()
+      expect(r.status).toBe(200)
+      expect(r.body).toMatchObject({ success: true, data: { guardado: { folio: '042', status: 'CANCELADO' } } })
+      expect(prismaMock.onlineOrderGuardado.update).toHaveBeenCalledWith({
+        where: { id: GUARDADO.id },
+        data: { status: 'CANCELADO_POR_CLIENTA', cerradoAt: expect.any(Date) },
+      })
+      expect(prismaMock.activityLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          action: 'ONLINE_ORDER_CANCELLED_BY_CUSTOMER',
+          staffId: null,
+          data: { folio: '042', por: 'CLIENTA' },
+        }),
+      })
+    })
+
+    it('POST cancel de un vencido: 200 con status VENCIDO (ningún 409 nuevo) y sin escribir', async () => {
+      ;(cancelOnlineOrderByCustomer as jest.Mock).mockResolvedValueOnce({ outcome: 'NOT_FOUND' })
+      const vencido = conGuardado({ valeHasta: new Date(Date.now() - 1_000) })
+      prismaMock.onlineOrderGuardado.findFirst
+        .mockResolvedValueOnce({ id: GUARDADO.id })
+        .mockResolvedValueOnce(vencido)
+        .mockResolvedValueOnce(vencido)
+      prismaMock.product.findMany.mockResolvedValueOnce([])
+      const r = await cancel()
+      expect(r.status).toBe(200)
+      expect(r.body).toMatchObject({ success: true, data: { guardado: { status: 'VENCIDO' } } })
+      expect(prismaMock.onlineOrderGuardado.update).not.toHaveBeenCalled()
+      expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
+    })
   })
 
   describe('S5: abandonar un pago (regreso de Stripe con ?pago=cancelado)', () => {

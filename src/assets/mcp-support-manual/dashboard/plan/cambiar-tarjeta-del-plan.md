@@ -8,28 +8,37 @@ requiredPermissions:
   - billing:read
   - billing:subscriptions:read
   - billing:subscriptions:manage
+  - billing:payment-methods:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a
-browserTested: 2026-11-12
+sourceRef: b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9
+browserTested: 2026-12-21
 keywords:
   - cambiar tarjeta
   - no pudimos cobrar tu plan
   - pago pendiente
   - actualizar método de pago
   - tarjeta vencida
+  - plan suspendido
+  - pagué con otra tarjeta y sigue fallando
+  - cuántos días tengo para pagar
+  - no me deja cambiar la tarjeta
+  - actualizar método de pago apagado
 ---
 
 ## Antes de empezar
 
-*Plan y facturación* sale en *Configuración* para un administrador o el dueño con permiso de facturación. *Actualizar método de pago* pide además permiso para gestionar suscripciones.
+*Plan y facturación* sale en *Configuración* para el dueño, el administrador o un puesto al que el dueño le dio permiso de ver la facturación. *Actualizar método de pago* pide además los permisos «Gestionar Suscripciones» y «Gestionar Métodos de Pago»: sin los dos sale apagado y debajo dice «Para poner o cambiar la tarjeta del plan necesitas los permisos «Gestionar Suscripciones» y «Gestionar Métodos de Pago». Pídeselos al dueño o a tu administrador.». Se dan en *Configuración* › *Roles y permisos*, en *Facturación y Suscripciones*.
 
 ## Pasos
 
 1. En *Configuración* › *Plan y facturación* › *Plan*, toca *Actualizar método de pago*: el panel te lleva a la página de pagos del plan.
+2. Si ahí sale una factura pendiente, págala con la tarjeta que quieras. Tu plan vuelve en cuanto queda pagada.
 
 ## Problemas frecuentes
 
-- Si junto a tu plan dice «No pudimos cobrar tu plan…» o «Tu pago está pendiente…», el cobro del plan falló: cambia la tarjeta.
+- Si junto a tu plan dice «No pudimos cobrar tu plan…» o «Tu pago está pendiente…», el cobro del plan falló: toca *Actualizar método de pago* y paga la factura pendiente. Poner otra tarjeta sin pagar la factura no reactiva el plan.
+- Cuando falla el cobro sigues con tu plan 7 días (4 si acababa de terminar tu prueba gratis). Si no se paga, el plan se suspende y, 7 días después, se cancela. Pagando antes, vuelve solo.
+- La tarjeta con la que pagas la factura pendiente se queda para los siguientes cobros del plan.
 - *Actualizar método de pago* no sale en Gratis, en un plan de cortesía, en un negocio fundador ni junto a *Cancelar renovación*.
-- Agregar una tarjeta en la pestaña *Métodos de pago* o marcarla *Predeterminado* no siempre cambia la tarjeta del plan: el plan puede tener la suya. Para el plan, usa *Actualizar método de pago*.
+- Agregar una tarjeta en la pestaña *Métodos de pago* no cambia la del plan hasta que la marcas *Predeterminado*. Marcarla no paga lo pendiente: para eso usa *Actualizar método de pago*.

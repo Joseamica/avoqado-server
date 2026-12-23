@@ -3,6 +3,14 @@
  * `settleStandalonePaymentInTx` salda la cuenta con el candado del llamador y, en el primer saldado, activa los sobres
  * en esa misma transacción. La reasignación (`efectosDeCierre = false`) no activa nada.
  */
+// D18 (hz:433063d4:D18): estas cuentas no traen renglón de paquete; el gancho de «quedó pagada» sólo activa los sobres, como hoy (la
+// entrega de paquetes se prueba con la base real en `paqueteEnElFolio.entrega.integration.test.ts`).
+jest.mock('@/services/creditPacks/entregaDelFolio', () => ({
+  alQuedarPagadaEnTx: async (tx: unknown, p: unknown) => ({
+    ...(await require('@/services/giftCards/giftCardLedger').activarSobresDeCuentaPagadaEnTx(tx, p)),
+    paquetes: null,
+  }),
+}))
 jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
 jest.mock('@/config/logger', () => ({
   __esModule: true,

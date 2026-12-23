@@ -1,0 +1,193 @@
+{
+  "pagina": "dashboard/caja/corte-que-cuadra-con-el-banco",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005",
+  "version": "fix/d1-corte-que-cuadra (PR #624)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 3,
+      "cita": "\"title\": \"Configuración\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 7,
+      "cita": "\"venue\": \"Esta sucursal\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 15,
+      "cita": "\"venueInfo\": \"Información de la sucursal\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Settings/SettingsLayout.tsx",
+      "linea": 81,
+      "cita": "? [{ to: 'local', label: t('hub.items.venueInfo'), icon: Store, dataTour: 'settings-nav-venue-info' }]"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/venue.json",
+      "linea": 346,
+      "cita": "\"basicInfo\": \"Información Básica\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 845,
+      "cita": "{ path: 'basic-info', element: <BasicInfo /> },"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Venue/Edit/BasicInfo.tsx",
+      "linea": 1360,
+      "cita": "<ManagerPinOverrideSetting venueId={venueId} storedSetting={venue.settings?.managerPinOverrideEnabled ?? false} />"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Venue/Edit/BasicInfo.tsx",
+      "linea": 1366,
+      "cita": "<CorteQueCuadraSetting"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/venue.json",
+      "linea": 239,
+      "cita": "\"title\": \"Corte que cuadra con el banco\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Venue/Edit/components/CorteQueCuadraSetting.tsx",
+      "linea": 106,
+      "cita": "onCheckedChange={handleCheckedChange}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/venue.json",
+      "linea": 242,
+      "cita": "\"enabledTitle\": \"Corte que cuadra activado\","
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 741,
+      "cita": "label = \"Caja\","
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 191,
+      "cita": "text = if (isPartial) \"Corte parcial\" else \"Corte de caja\","
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 103,
+      "cita": "const val LO_DEPOSITA_AVOQADO = \"Lo deposita Avoqado\""
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 106,
+      "cita": "const val ANTES_DE_COMISIONES = \"Antes de comisiones\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "venues:update",
+      "archivo": "src/pages/Venue/Edit/components/CorteQueCuadraSetting.tsx",
+      "linea": 38
+    },
+    {
+      "permiso": "venues:update",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 13261
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin conexión, el corte sólo enseña el efectivo",
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 335
+    },
+    {
+      "afirmacion": "Sin respuesta no se sabe si se guardó: «No pudimos confirmar el cambio»",
+      "archivo": "src/pages/Venue/Edit/components/CorteQueCuadraSetting.tsx",
+      "linea": 62
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Antes: texto de sólo lectura",
+      "archivo": "src/locales/es/venue.json",
+      "linea": 245
+    },
+    {
+      "ruta": "Antes: nace apagado, por sucursal",
+      "archivo": "avoqado-server/prisma/schema.prisma",
+      "linea": 1312
+    },
+    {
+      "ruta": "Partes: qué cobro va en «Lo deposita Avoqado» y cuál en «Otras formas de pago»",
+      "archivo": "avoqado-server/src/services/shared/seccionDelCobro.ts",
+      "linea": 85
+    },
+    {
+      "ruta": "Partes: «Otras formas de pago»",
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 104
+    },
+    {
+      "ruta": "Problema: un corte cerrado guarda su foto y no cambia",
+      "archivo": "avoqado-server/src/services/shared/desgloseAlFirmar.ts",
+      "linea": 194
+    },
+    {
+      "ruta": "Problema: «No se guardó el cambio»",
+      "archivo": "src/locales/es/venue.json",
+      "linea": 194
+    },
+    {
+      "ruta": "Problema: el interruptor regresa a como estaba",
+      "archivo": "src/pages/Venue/Edit/components/CorteQueCuadraSetting.tsx",
+      "linea": 60
+    },
+    {
+      "ruta": "Problema: «No pudimos confirmar el cambio»",
+      "archivo": "src/locales/es/venue.json",
+      "linea": 249
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "SERVIDOR de QA de la rama fix/d1-corte-que-cuadra (8af0a407e) sobre una copia local de la base; panel de la rama con vite",
+    "fecha": "2026-12-15",
+    "fotos": [
+      "docs/audit/2026-12-13-d1-corte-que-cuadra/full-testing/capturas/p01-apagado.png",
+      "docs/audit/2026-12-13-d1-corte-que-cuadra/full-testing/capturas/p02-respuesta-tardia.png",
+      "docs/audit/2026-12-13-d1-corte-que-cuadra/full-testing/capturas/p04-respuesta-perdida.png",
+      "docs/audit/2026-12-13-d1-corte-que-cuadra/full-testing/capturas/p05-error-500.png",
+      "docs/audit/2026-12-13-d1-corte-que-cuadra/full-testing/capturas/p06-sin-internet.png",
+      "docs/audit/2026-12-13-d1-corte-que-cuadra/full-testing/capturas/p07-celular.png"
+    ],
+    "filasCreadas": [
+      "VenueSettings.corteQueCuadraEnabled de false a true y de regreso, con su ActivityLog SETTINGS_UPDATED, en una base de QA que se borra"
+    ],
+    "nota": "Recorrido recorrido-panel.mjs, 20 de 20: nace apagado, doble clic = una petición, respuesta tardía, red lenta, respuesta perdida, error 500, sin internet, otra pestaña, celular y roles sin permiso. El corte en tres partes se vio en la D3 y en el POS de Windows el mismo día (b02, f02, w16, w25 y sus papeles). Reporte: docs/audit/2026-12-13-d1-corte-que-cuadra/full-testing/report.md."
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

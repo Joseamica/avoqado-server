@@ -39,6 +39,7 @@ import { resolveDeviceModel } from '../../config/deviceCatalog'
 import { normalizeTerminalBrand } from '../../lib/providerDeviceCompatibility'
 import { logAction } from '../dashboard/activity-log.service'
 import { utcTs } from '../../utils/sqlDates'
+import { cajaPorDefectoDelNegocio } from '../shared/cajaPorDefecto'
 
 /** Plataformas que pueden auto-registrarse. Espeja `X-Device-Platform`. */
 export type DevicePlatformHeader = 'IOS' | 'ANDROID' | 'DESKTOP'
@@ -219,6 +220,8 @@ export async function ensureDeviceTerminal(params: {
         venueId,
         name,
         type: tipo,
+        // Varias cajas (D-M18): la caja que le toca a un POS nuevo en su sucursal.
+        sinCaja: (await cajaPorDefectoDelNegocio(prisma, venueId, tipo)).sinCaja,
         status: TerminalStatus.ACTIVE,
         brand: normalizeTerminalBrand(resolved.brand),
         model: resolved.model,

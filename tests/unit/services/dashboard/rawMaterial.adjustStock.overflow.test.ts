@@ -17,7 +17,7 @@
 import { Unit, RawMaterialMovementType } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { adjustStock, createRawMaterial } from '@/services/dashboard/rawMaterial.service'
-import { createStockBatch } from '@/services/dashboard/fifoBatch.service'
+import { crearLoteEnTx, createStockBatch } from '@/services/dashboard/fifoBatch.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import prisma from '@/utils/prismaClient'
 
@@ -27,6 +27,8 @@ jest.mock('@/services/dashboard/fifoBatch.service', () => {
     ...actual,
     deductStockFIFO: jest.fn(),
     createStockBatch: jest.fn(),
+    // El ajuste crea su lote con `crearLoteEnTx` (sin bitácora; la escribe adjustStock después del commit, hz:a66e7173:D1).
+    crearLoteEnTx: jest.fn(),
   }
 })
 
@@ -116,7 +118,7 @@ describe('adjustStock — adición válida es atómica', () => {
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => cb(prisma))
     ;(prisma.lowStockAlert.findFirst as jest.Mock).mockResolvedValue(null)
     ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(mockHielo())
-    ;(createStockBatch as jest.Mock).mockResolvedValue({
+    ;(crearLoteEnTx as jest.Mock).mockResolvedValue({
       id: 'batch-ok',
       batchNumber: 'BATCH-20260723-002',
       costPerUnit: new Decimal('0.01'),
@@ -125,16 +127,16 @@ describe('adjustStock — adición válida es atómica', () => {
     ;(prisma.rawMaterialMovement.create as jest.Mock).mockResolvedValue({})
   })
 
-  it('el reintento legítimo (100,000 g) crea el batch DENTRO de la transacción y con skipAudit', async () => {
+  it('el reintento legítimo (100,000 g) crea el batch DENTRO de la transacción y sin bitácora adentro', async () => {
     await adjustStock(VENUE_ID, RM_ID, { quantity: 100_000, type: RawMaterialMovementType.ADJUSTMENT } as any, STAFF_ID)
 
     expect(prisma.$transaction).toHaveBeenCalledTimes(1)
-    // createStockBatch recibe el cliente tx (5º arg) y { skipAudit: true } (6º arg),
-    // NO el prisma por default — así el batch se revierte si algo falla después.
-    const call = (createStockBatch as jest.Mock).mock.calls[0]
-    expect(call[3]).toBe(STAFF_ID)
-    expect(call[4]).toBe(prisma) // tx (el mock recibe prisma como tx)
-    expect(call[5]).toEqual({ skipAudit: true })
+    // crearLoteEnTx recibe el cliente tx (4º arg), NO el prisma por default — así el batch se revierte si algo falla después;
+    // no escribe bitácora (la escribe adjustStock después del commit).
+    const call = (crearLoteEnTx as jest.Mock).mock.calls[0]
+    expect(call).toHaveLength(4)
+    expect(call[3]).toBe(prisma) // tx (el mock recibe prisma como tx)
+    expect(createStockBatch).not.toHaveBeenCalled()
   })
 
   it('registra el movement con costImpact = 1,000 (0.01 × 100,000)', async () => {
@@ -145,7 +147,7 @@ describe('adjustStock — adición válida es atómica', () => {
     expect(Number(movement.data.costImpact)).toBeCloseTo(1000, 4)
   })
 
-  it('audita STOCK_BATCH_CREATED DESPUÉS del commit (no se pierde por el skipAudit interno)', async () => {
+  it('audita STOCK_BATCH_CREATED DESPUÉS del commit (el lote se crea sin bitácora adentro)', async () => {
     await adjustStock(VENUE_ID, RM_ID, { quantity: 100_000, type: RawMaterialMovementType.ADJUSTMENT } as any, STAFF_ID)
 
     expect(logAction).toHaveBeenCalledWith(

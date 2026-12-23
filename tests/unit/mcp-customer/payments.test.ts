@@ -7,6 +7,7 @@ import { MINDFORM_NEW_VENUE_ID } from '../../../src/services/legacy/qrPayments.l
 import logger from '../../../src/config/logger'
 
 const mockVenueFind = jest.fn()
+const mockQueryRaw = jest.fn()
 const mockGroupBy = jest.fn()
 const mockFindMany = jest.fn()
 const mockCount = jest.fn()
@@ -44,6 +45,7 @@ jest.mock('@/utils/prismaClient', () => ({
       aggregate: (...a: unknown[]) => mockAggregate(...(a as [])),
     },
     cfdi: { findMany: (...a: unknown[]) => mockCfdiFind(...a) },
+    $queryRaw: (...a: unknown[]) => mockQueryRaw(...a),
   },
 }))
 
@@ -52,6 +54,7 @@ const schemas = new Map<
   string,
   Record<string, { safeParse: (v: unknown) => { success: boolean; error?: { issues: Array<{ message: string }> } } }>
 >()
+const descripciones = new Map<string, string>()
 const scope = { staffId: 's1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map() } as McpScope
 const call = (args: Record<string, unknown>) => handlers.get('list_payments')!(args, {})
 const parse = (r: { content: Array<{ text: string }> }) => JSON.parse(r.content[0].text)
@@ -62,6 +65,7 @@ beforeAll(() => {
       tool: (...a: unknown[]) => {
         handlers.set(a[0] as string, a[a.length - 1] as never)
         schemas.set(a[0] as string, a[2] as never)
+        descripciones.set(a[0] as string, a[1] as string)
       },
     } as never,
     scope,
@@ -632,30 +636,32 @@ describe('find_payment_by_amount', () => {
     // cambia dentro de jest (`process.env.TZ` va en un sandbox): este archivo se corre con TZ=UTC (producción), TZ=America/Tijuana y
     // TZ=America/Santiago, que se salta la medianoche del 6-sep-2026 (00:00 → 01:00): un día armado con la medianoche del proceso se
     // corre una hora ahí.
+    // Día de NEGOCIO (hz:117e7d39:D6), de 4:00 a. m. a 3:59:59.999 a. m.: en Tijuana la hora repetida del 1-nov (2:00 → 1:00) es del día
+    // de negocio del 31-oct (25 h) y la saltada del 8-mar (2:00 → 3:00), del 7-mar (23 h).
     const days = [
       {
         tz: 'America/Tijuana',
-        date: '2026-11-01',
-        from: '2026-11-01T07:00:00.000Z',
-        to: '2026-11-02T07:59:59.999Z',
+        date: '2026-10-31',
+        from: '2026-10-31T11:00:00.000Z',
+        to: '2026-11-01T11:59:59.999Z',
         hours: 25,
-        at: '2026-11-01T20:05:00Z',
-        time: '12:05',
+        at: '2026-10-31T20:05:00Z',
+        time: '13:05',
       },
       {
         tz: 'America/Tijuana',
-        date: '2026-03-08',
-        from: '2026-03-08T08:00:00.000Z',
-        to: '2026-03-09T06:59:59.999Z',
+        date: '2026-03-07',
+        from: '2026-03-07T12:00:00.000Z',
+        to: '2026-03-08T10:59:59.999Z',
         hours: 23,
-        at: '2026-03-08T20:05:00Z',
-        time: '13:05',
+        at: '2026-03-07T20:05:00Z',
+        time: '12:05',
       },
       {
         tz: 'America/Mexico_City',
         date: '2026-09-06',
-        from: '2026-09-06T06:00:00.000Z',
-        to: '2026-09-07T05:59:59.999Z',
+        from: '2026-09-06T10:00:00.000Z',
+        to: '2026-09-07T09:59:59.999Z',
         hours: 24,
         at: '2026-09-06T20:05:00Z',
         time: '14:05',
@@ -697,7 +703,22 @@ describe('find_payment_by_amount', () => {
       mockFindByAmount.mockResolvedValueOnce({ total: 0, rows: [] })
       const out = parse(await find({ venueId: 'v1', amount: 850 }))
       expect(out).toEqual({ amount: 850, date: '2026-11-01', total: 0, payments: [] })
-      expect(mockFindByAmount.mock.calls[0][1].windows[0].from.toISOString()).toBe('2026-11-01T07:00:00.000Z')
+      expect(mockFindByAmount.mock.calls[0][1].windows[0].from.toISOString()).toBe('2026-11-01T12:00:00.000Z')
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('🔴 sin fecha a la 1:30 a. m. del 6 (CDMX) busca en el día de negocio del 5, que incluye el cobro de la 1:30 (hz:117e7d39:D6)', async () => {
+    mockTienePermiso.mockReturnValue(false)
+    jest.useFakeTimers({ now: new Date('2026-12-06T07:30:00Z') })
+    try {
+      mockVenueFind.mockResolvedValueOnce({ timezone: 'America/Mexico_City' })
+      mockFindByAmount.mockResolvedValueOnce({ total: 0, rows: [] })
+      const out = parse(await find({ venueId: 'v1', amount: 850 }))
+      expect(out.date).toBe('2026-12-05')
+      const [ventana] = mockFindByAmount.mock.calls[0][1].windows
+      expect([ventana.from.toISOString(), ventana.to.toISOString()]).toEqual(['2026-12-05T10:00:00.000Z', '2026-12-06T09:59:59.999Z'])
     } finally {
       jest.useRealTimers()
     }
@@ -793,5 +814,128 @@ describe('find_payment_by_amount', () => {
       const out = parse(await find({ venueId, amount: 850, date: '2026-11-17' }))
       expect(out.note).toBe(note)
     }
+  })
+})
+
+describe('payments_by_device — día de negocio (hz:117e7d39:D6)', () => {
+  it('el «5 dic» va de las 4:00 del 5 a las 3:59:59.999 del 6: la venta de la 1:30 del 6 cuenta el 5', async () => {
+    mockVenueFind.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    mockQueryRaw.mockResolvedValue([])
+    const out = parse(await handlers.get('payments_by_device')!({ venueId: 'v1', fromDate: '2026-12-05', toDate: '2026-12-05' }, {}))
+    expect(out.window).toEqual({ from: '2026-12-05T10:00:00.000Z', to: '2026-12-06T09:59:59.999Z', timezone: 'America/Mexico_City' })
+    // El SQL recibe ese mismo rango (la venta de las 07:30Z del 6 queda dentro).
+    const valores: unknown[] = (mockQueryRaw.mock.calls[0] as unknown[]).flatMap(arg => (arg as { values?: unknown[] })?.values ?? [])
+    const fechas = valores.filter((x): x is Date => x instanceof Date)
+    expect(fechas.map(d => d.toISOString())).toEqual(['2026-12-05T10:00:00.000Z', '2026-12-06T09:59:59.999Z'])
+  })
+})
+
+// hz:fa9494ad:D14 (hallazgo #10): el check-in desde la tablet estampa su aparato en «Pagado en línea»; ese dinero no lo cobró ningún
+// aparato (se pagó al reservar), así que no cuenta en ninguna fila.
+describe('payments_by_device — «Pagado en línea» no es de ningún aparato (hz:fa9494ad:D14)', () => {
+  it('🔴 el SQL deja fuera el anticipo y la descripción lo dice', async () => {
+    const { sqlPaymentIsNotReservationPrepayment } = jest.requireActual('@/services/reservation/reservationPrepaymentMarks')
+    mockVenueFind.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    mockQueryRaw.mockResolvedValue([])
+    await handlers.get('payments_by_device')!({ venueId: 'v1' }, {})
+    const [cadenas, ...valores] = mockQueryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]]
+    const sql = [...cadenas, ...valores.map(v => (v as { sql?: string })?.sql ?? '')].join(' ')
+    expect(sql).toContain(sqlPaymentIsNotReservationPrepayment('p').sql)
+    expect(descripciones.get('payments_by_device')).toContain('Pagado en línea')
+  })
+})
+
+describe('list_payments y list_refunds — «Pagado en línea» no es dinero que se movió (hz:fa9494ad:D14)', () => {
+  const { WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT } = jest.requireActual('@/services/reservation/reservationPrepaymentMarks')
+  const filaDePago = (o: Record<string, unknown>) => ({
+    id: 'p',
+    status: 'COMPLETED',
+    type: 'REGULAR',
+    method: 'OTHER',
+    source: 'OTHER',
+    amount: 300,
+    tipAmount: 0,
+    feeAmount: 0,
+    netAmount: 300,
+    createdAt: new Date('2026-12-05T18:00:00Z'),
+    processedBy: null,
+    terminal: null,
+    order: { orderNumber: 'R-1' },
+    ...o,
+  })
+
+  it('🔴 el resumen (y su conteo) deja fuera el anticipo y su reverso; la lista los conserva, sin chocar con el OR de «refunded»', async () => {
+    mockVenueFind.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    mockGroupBy.mockResolvedValue([])
+    mockFindMany.mockResolvedValue([])
+    await call({ venueId: 'v1', status: 'refunded' })
+    const resumen = mockGroupBy.mock.calls[0][0].where
+    expect(resumen.AND).toEqual([WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT])
+    expect(resumen.OR).toEqual([{ type: 'REFUND' }, { status: 'REFUNDED' }]) // el filtro de estado sigue intacto
+    expect(mockFindMany.mock.calls[0][0].where).not.toHaveProperty('AND') // el renglón se queda en la lista
+    expect(mockAggregate.mock.calls[0][0].where.AND[0]).toEqual(resumen) // tarjetas de regalo: el mismo filtro que el resumen
+  })
+
+  it('el renglón del anticipo sale marcado y el resumen dice por qué no lo suma; los demás renglones no cambian', async () => {
+    mockVenueFind.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    mockGroupBy.mockResolvedValue([
+      { status: 'COMPLETED', type: 'REGULAR', _count: { _all: 1 }, _sum: { amount: 116, tipAmount: 0, feeAmount: 3, netAmount: 113 } },
+    ])
+    mockFindMany.mockResolvedValue([
+      filaDePago({ id: 'anticipo', tenderType: { systemKind: 'RESERVATION_PREPAYMENT' } }),
+      filaDePago({ id: 'tarjeta', method: 'CREDIT_CARD', amount: 116, tenderType: null }),
+    ])
+    const r = parse(await call({ venueId: 'v1' }))
+    expect(r.summary.completed.gross).toBe(116)
+    expect(r.payments.find((p: { id: string }) => p.id === 'anticipo').prepaidOnline).toBe(true)
+    expect(r.payments.find((p: { id: string }) => p.id === 'tarjeta')).not.toHaveProperty('prepaidOnline')
+    expect(r.summary.prepaidOnlineNote).toContain('Pagado en línea')
+  })
+
+  it('🔴 hz:86fd7984:D1: un cobro «other» dice con qué se pagó; los demás no llevan la llave', async () => {
+    mockVenueFind.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    mockGroupBy.mockResolvedValue([])
+    mockFindMany.mockResolvedValue([
+      filaDePago({ id: 'regalo', method: 'OTHER', tenderLabel: 'Tarjeta de regalo', tenderType: null }),
+      filaDePago({ id: 'efectivo', method: 'CASH', tenderLabel: null, tenderType: null }),
+    ])
+    const r = parse(await call({ venueId: 'v1' }))
+    expect(mockFindMany.mock.calls[0][0].select).toMatchObject({ tenderLabel: true, externalSource: true })
+    expect(r.payments[0]).toMatchObject({ method: 'OTHER', tenderLabel: 'Tarjeta de regalo' })
+    expect(r.payments[1]).not.toHaveProperty('tenderLabel')
+  })
+
+  it('regresión — sin anticipos en la lista no hay marca ni nota', async () => {
+    mockVenueFind.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    mockGroupBy.mockResolvedValue([])
+    mockFindMany.mockResolvedValue([filaDePago({ id: 'efectivo', method: 'CASH', tenderType: null })])
+    const r = parse(await call({ venueId: 'v1' }))
+    expect(r.payments[0]).not.toHaveProperty('prepaidOnline')
+    expect(r.summary).not.toHaveProperty('prepaidOnlineNote')
+  })
+
+  it('🔴 list_refunds espeja el reporte «Reembolsos»: el reverso del anticipo no le devolvió nada al cliente', async () => {
+    mockVenueFind.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    mockFindMany.mockResolvedValue([])
+    await handlers.get('list_refunds')!({ venueId: 'v1' }, {})
+    expect(mockFindMany.mock.calls[0][0].where.AND).toEqual([WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT])
+  })
+})
+
+describe('list_payments y list_refunds — día de negocio (hz:117e7d39:D6)', () => {
+  it('🔴 «el 5» va de las 4:00 a. m. del 5 a las 3:59:59.999 del 6: cuentan el cobro y el reembolso de la 1:30 a. m. del 6', async () => {
+    mockVenueFind.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    mockGroupBy.mockResolvedValue([])
+    mockFindMany.mockResolvedValue([])
+    const DEL_5 = { gte: new Date('2026-12-05T10:00:00.000Z'), lte: new Date('2026-12-06T09:59:59.999Z') }
+
+    const pagos = parse(await call({ venueId: 'v1', fromDate: '2026-12-05', toDate: '2026-12-05' }))
+    expect(pagos.window).toEqual({ start: '2026-12-05T10:00:00.000Z', end: '2026-12-06T09:59:59.999Z' })
+    expect(mockGroupBy.mock.calls[0][0].where.createdAt).toEqual(DEL_5)
+
+    mockFindMany.mockClear()
+    const reembolsos = parse(await handlers.get('list_refunds')!({ venueId: 'v1', fromDate: '2026-12-05', toDate: '2026-12-05' }, {}))
+    expect(reembolsos.window).toEqual({ start: '2026-12-05T10:00:00.000Z', end: '2026-12-06T09:59:59.999Z' })
+    expect(mockFindMany.mock.calls[0][0].where.createdAt).toEqual(DEL_5)
   })
 })

@@ -18,7 +18,8 @@
 
 import { Request, Response } from 'express'
 import logger from '@/config/logger'
-import { BadRequestError, ConflictError, NotFoundError, PaymentOutcomeUnknownError } from '@/errors/AppError'
+import AppError, { BadRequestError, ConflictError, NotFoundError, PaymentOutcomeUnknownError } from '@/errors/AppError'
+import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import prisma from '@/utils/prismaClient'
 import { getBlumonEcommerceService } from '@/services/sdk/blumon-ecommerce.service'
 import { blumonAuthService } from '@/services/blumon/blumonAuth.service'
@@ -302,6 +303,21 @@ export async function tokenizeCard(req: Request, res: Response) {
 // CHARGE WITH TOKEN (After tokenization)
 // ═══════════════════════════════════════════════════════════════════════════
 
+/**
+ * hz:ddfcd1d0:D5: con las ventas apagadas contesta el 403 y devuelve `true`. Directo, no `throw`: el catch de `chargeWithToken` lo
+ * pasaría por parseBlumonError y la página diría otra cosa.
+ */
+async function respondioVentasApagadas(res: Response, venueId: string): Promise<boolean> {
+  try {
+    await assertVenueSalesEnabled(venueId)
+    return false
+  } catch (error) {
+    if (!(error instanceof AppError)) throw error
+    res.status(error.statusCode).json({ success: false, error: error.message, code: error.code })
+    return true
+  }
+}
+
 export async function chargeWithToken(req: Request, res: Response) {
   const { sessionId, cvv, cardToken: requestedToken } = req.body
 
@@ -352,6 +368,9 @@ export async function chargeWithToken(req: Request, res: Response) {
       })
       return respondForDeadOrInFlight(res, CheckoutStatus.EXPIRED, sessionId)
     }
+
+    // hz:ddfcd1d0:D5: antes del refresco de OAuth, para que un refresco fallido no tape el 403 con «Tarjeta vencida» (Codex r10 #3).
+    if (await respondioVentasApagadas(res, session.ecommerceMerchant.venueId)) return
 
     const metadata = session.metadata as any
     // 🔴 El reclamo se ata a la tarjeta de ESTA solicitud: la que la página tokenizó y manda en `cardToken`. Sin ella no
@@ -412,6 +431,10 @@ export async function chargeWithToken(req: Request, res: Response) {
 
       accessToken = authResult.accessToken
     }
+
+    // hz:ddfcd1d0:D5: la sesión vive hasta 24 h; si la sucursal apagó sus ventas después de abrirla, «Pagar» ya no cobra. Se revisa
+    // otra vez justo antes del reclamo, después del refresco de OAuth (Codex r9 #1).
+    if (await respondioVentasApagadas(res, session.ecommerceMerchant.venueId)) return
 
     // 🔴 Reclamo atómico ANTES de autorizar (auditoría 2026-09-30), como el cobro de ligas, y sobre ESTA tarjeta: si
     // otra tokenización la cambió, este intento no toca la fila y no cobra.

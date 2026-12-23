@@ -12,6 +12,7 @@
  *  3. el resumen reporta el total REAL por tipo, no el tope de la lista.
  */
 import prisma from '@/utils/prismaClient'
+import { cuentaDelSobrepagoSql, restaDeUnaDevolucionSql } from '@/services/moneyCases/casosDelVigilante'
 import logger from '@/config/logger'
 import {
   MoneyIntegrityWatchdogJob,
@@ -33,9 +34,16 @@ import {
 } from '@/services/shared/pagadaPeroAbierta'
 import { ordenDescuentaInventarioSql } from '@/services/inventory/inventoryPosting.service'
 
-jest.mock('@/utils/prismaClient', () => ({
-  __esModule: true,
-  default: { $queryRawUnsafe: jest.fn() },
+// Las tres lecturas van en UNA transacción (hz:38974bf4:D2): el doble pasa la misma base como `tx`.
+jest.mock('@/utils/prismaClient', () => {
+  const db: Record<string, unknown> = { $queryRawUnsafe: jest.fn() }
+  db.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(db))
+  return { __esModule: true, default: db }
+})
+// Los casos de dinero tienen su propia prueba (money-watchdog-cases.test.ts); aquí sólo las alertas.
+jest.mock('@/services/moneyCases/casosDelVigilante', () => ({
+  ...jest.requireActual('@/services/moneyCases/casosDelVigilante'),
+  abrirCasosPorDetectores: jest.fn().mockResolvedValue({}),
 }))
 jest.mock('@/config/logger', () => ({
   __esModule: true,
@@ -50,7 +58,7 @@ const error = logger.error as jest.Mock
 const NOW = new Date('2026-09-02T18:17:00Z')
 const propina = (i: number) => ({ check: 'PROPINA NO CUADRA', venue: 'Doña Simona', order_id: `o${i}`, detalle: 'orden=95.10 cobros=0' })
 
-/** El job hace dos lecturas: primero los totales por tipo, después el detalle acotado. */
+/** El job lee primero los totales por tipo, después el detalle acotado (y al final los casos, que aquí no importan). */
 function arm(counts: Array<{ check: string; n: number }>, rows: unknown[]) {
   raw.mockReset()
   raw.mockResolvedValueOnce(counts).mockResolvedValueOnce(rows)
@@ -100,6 +108,20 @@ describe('money-integrity-watchdog · la forma de las consultas', () => {
     expect(baseQueDebeCubrirseSql('o')).toContain('GREATEST(0, COALESCE(o."taxAmount", 0))')
     expect(r).not.toMatch(/\+ o\."taxAmount"/)
     expect(r).not.toMatch(/o\.subtotal - o\."discountAmount"/)
+  })
+
+  // hz:80ad6cb1:D2 (founder 14-dic «A»): un solo dueño del «Cobro de más». Ya no deja fuera las cuentas con devolución: resta lo
+  // que una devolución de abono volvió a deber (`reopenedAmount`, D19), igual que `summarizeRefunds` del SERVIDOR.
+  it('🔴 «sobrepago» mira también las cuentas con devolución y les resta lo reabierto', () => {
+    const r = regla('SOBREPAGO')
+    expect(r).not.toContain(`NOT EXISTS (SELECT 1 FROM "Payment" r WHERE r."orderId" = o.id AND r.type = 'REFUND')`)
+    expect(r).toContain(cuentaDelSobrepagoSql('o'))
+    expect(cuentaDelSobrepagoSql('o')).toContain(`SUM(${restaDeUnaDevolucionSql('p')}) FILTER (WHERE p.type = 'REFUND')`)
+    // Y el ajuste de una app de reparto (bajó el total de la cuenta) resta completo (Codex c-r12 #1).
+    expect(restaDeUnaDevolucionSql('p')).toContain(`p."processorData"->>'provenance' = 'PROVIDER_ADJUSTMENT' THEN ABS(p.amount)`)
+    expect(r).toContain(`SUM(p.amount) FILTER (WHERE p.type <> 'REFUND')`)
+    // PROPINA NO CUADRA sigue dejándolas fuera: la propina de un reembolso descuadra por diseño.
+    expect(regla('PROPINA NO CUADRA')).toContain(`NOT EXISTS (SELECT 1 FROM "Payment" r WHERE r."orderId" = o.id AND r.type = 'REFUND')`)
   })
 
   it('🔴 «orden pagada sin cobro» existe, exige dinero y sólo mira lo creado después de la limpieza', () => {
@@ -295,7 +317,7 @@ describe('money-integrity-watchdog · lo que reporta', () => {
 
     const r = await new MoneyIntegrityWatchdogJob().runNow(NOW)
 
-    expect(r).toEqual({ expired: false, total: 672, mostrados: DETAIL_LIMIT_POR_CHECK, porTipo: { 'PROPINA NO CUADRA': 672 } })
+    expect(r).toEqual({ total: 672, mostrados: DETAIL_LIMIT_POR_CHECK, porTipo: { 'PROPINA NO CUADRA': 672 } })
     const resumen = error.mock.calls.find(([msg]) => String(msg).includes('problema(s) de dinero'))
     expect(resumen?.[0]).toContain('672 problema(s)')
     expect(resumen?.[1]).toMatchObject({ porTipo: { 'PROPINA NO CUADRA': 672 }, mostrados: DETAIL_LIMIT_POR_CHECK })
@@ -310,7 +332,7 @@ describe('money-integrity-watchdog · lo que reporta', () => {
 
     const r = await new MoneyIntegrityWatchdogJob().runNow(NOW)
 
-    expect(r).toEqual({ expired: false, total: 0, mostrados: 0, porTipo: {} })
+    expect(r).toEqual({ total: 0, mostrados: 0, porTipo: {} })
     expect(error).not.toHaveBeenCalled()
     expect(info.mock.calls.some(([msg]) => String(msg).includes('ya triado'))).toBe(true)
     expect(info.mock.calls.some(([msg]) => String(msg).includes('Todo cuadra'))).toBe(true)
@@ -321,24 +343,24 @@ describe('money-integrity-watchdog · lo que reporta', () => {
 
     const r = await new MoneyIntegrityWatchdogJob().runNow(NOW)
 
-    expect(r).toEqual({ expired: false, total: 0, mostrados: 0, porTipo: {} })
+    expect(r).toEqual({ total: 0, mostrados: 0, porTipo: {} })
     expect(error).not.toHaveBeenCalled()
   })
 
-  it('regresión: pasada la fecha de vigencia no consulta nada', async () => {
+  it('es permanente: después del 31-dic-2026 sigue revisando (hz:38974bf4:D1)', async () => {
     arm([], [])
 
-    const r = await new MoneyIntegrityWatchdogJob().runNow(new Date('2027-01-01T00:00:00Z'))
+    const r = await new MoneyIntegrityWatchdogJob().runNow(new Date('2027-01-01T12:00:00Z'))
 
-    expect(r).toEqual({ expired: true, total: 0, mostrados: 0, porTipo: {} })
-    expect(raw).not.toHaveBeenCalled()
+    expect(r).toEqual({ total: 0, mostrados: 0, porTipo: {} })
+    expect(raw).toHaveBeenCalled()
   })
 
   it('regresión: un fallo de la base se reporta y no tumba el cron', async () => {
     raw.mockReset()
     raw.mockRejectedValue(new Error('connection lost'))
 
-    await expect(new MoneyIntegrityWatchdogJob().runNow(NOW)).resolves.toEqual({ expired: false, total: 0, mostrados: 0, porTipo: {} })
+    await expect(new MoneyIntegrityWatchdogJob().runNow(NOW)).resolves.toEqual({ total: 0, mostrados: 0, porTipo: {} })
     expect(error.mock.calls.some(([msg]) => String(msg).includes('La revisión falló'))).toBe(true)
   })
 })
@@ -388,7 +410,7 @@ describe('money-integrity-watchdog · ventana de alerta de 24 h', () => {
 
     const r = await new MoneyIntegrityWatchdogJob().runNow(T)
 
-    expect(r).toEqual({ expired: false, total: 0, mostrados: 0, porTipo: {}, backlog: { total: 10, porTipo: { SOBREPAGO: 10 } } })
+    expect(r).toEqual({ total: 0, mostrados: 0, porTipo: {}, backlog: { total: 10, porTipo: { SOBREPAGO: 10 } } })
     expect(error).not.toHaveBeenCalled()
     const linea = info.mock.calls.find(([m]) => String(m).includes('días anteriores'))
     expect(linea?.[0]).toContain('10 problema(s)')

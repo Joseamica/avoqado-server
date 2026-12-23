@@ -1,11 +1,11 @@
 ---
 paths:
-  - 'render.yaml'
-  - 'fly.toml'
-  - 'src/server.ts'
-  - 'src/communication/sockets/**/*.ts'
-  - 'src/middlewares/*rate-limit*.ts'
-  - 'src/jobs/**/*.ts'
+  - '**/render.yaml'
+  - '**/fly.toml'
+  - '**/src/server.ts'
+  - '**/src/communication/sockets/**/*.ts'
+  - '**/src/middlewares/*rate-limit*.ts'
+  - '**/src/jobs/**/*.ts'
 ---
 
 # 🔴 Este server asume UNA sola instancia — subir a 2 NO es mover un slider

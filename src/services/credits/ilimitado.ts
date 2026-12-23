@@ -5,8 +5,9 @@
  */
 import { formatInTimeZone } from 'date-fns-tz'
 import { es } from 'date-fns/locale'
-import type { ReservationStatus } from '@prisma/client'
+import type { Prisma, ReservationStatus } from '@prisma/client'
 import { BadRequestError } from '@/errors/AppError'
+import { noAntesDe, usosVivos } from '@/services/credits/vigenciaDesdePrimeraClase'
 
 export const UNLIMITED_QUANTITY = 99_999
 /** Final del `reason` del REFUND cuando una clase pagada con Ilimitado se cancela dentro de la ventana tardía. */
@@ -23,9 +24,11 @@ export const CREDIT_UNLIMITED_AFTER_EXPIRY = 'CREDIT_UNLIMITED_AFTER_EXPIRY'
 export const CREDIT_UNLIMITED_TITULAR = 'CREDIT_UNLIMITED_TITULAR'
 export const CREDIT_UNLIMITED_NAME_LOCKED = 'CREDIT_UNLIMITED_NAME_LOCKED'
 export const CREDIT_UNLIMITED_NO_ADJUST = 'CREDIT_UNLIMITED_NO_ADJUST'
+export const CREDIT_UNLIMITED_ONE_AT_A_TIME = 'CREDIT_UNLIMITED_ONE_AT_A_TIME'
 export const CREDIT_UNLIMITED_NEEDS_VALIDITY = 'CREDIT_UNLIMITED_NEEDS_VALIDITY'
 export const CREDIT_UNLIMITED_EDIT_IN_PANEL = 'CREDIT_UNLIMITED_EDIT_IN_PANEL'
 export const CREDIT_RESERVATION_NOT_ALIVE = 'CREDIT_RESERVATION_NOT_ALIVE'
+export const CREDIT_UNLIMITED_LEAVES_OUT = 'CREDIT_UNLIMITED_LEAVES_OUT'
 
 const TEXTOS = {
   [CREDIT_UNLIMITED_ONE_SEAT]: 'Tu Ilimitado es personal: cubre 1 lugar por clase a tu nombre. Los demás lugares se pagan aparte.',
@@ -34,6 +37,7 @@ const TEXTOS = {
     'Esta reserva se pagó con un Ilimitado y va a nombre de su titular: no se le puede cambiar el nombre ni el contacto.',
   [CREDIT_UNLIMITED_NAME_LOCKED]: 'Tu nombre está ligado a tu Ilimitado. Para corregirlo, pídeselo al estudio.',
   [CREDIT_UNLIMITED_NO_ADJUST]: 'Un paquete Ilimitado no tiene saldo que ajustar.',
+  [CREDIT_UNLIMITED_ONE_AT_A_TIME]: 'Un paquete Ilimitado se canjea de uno en uno.',
   [CREDIT_UNLIMITED_NEEDS_VALIDITY]: 'Un paquete Ilimitado necesita días de vigencia.',
   [CREDIT_UNLIMITED_EDIT_IN_PANEL]: 'Este paquete tiene un renglón Ilimitado: cambia sus productos desde el panel actualizado.',
   [CREDIT_RESERVATION_NOT_ALIVE]: 'La reserva ya no está activa.',
@@ -70,6 +74,52 @@ export function errorVenceAntes(expiresAt: Date, timezone: string, audiencia: Au
 }
 
 /**
+ * hz:79185340:D6 · «Con lo que ya reservaste, tu Ilimitado cubre clases desde el 13 de enero…» (al personal: «Con lo ya reservado, este
+ * Ilimitado…»), con la fecha en la zona del negocio.
+ */
+export function errorDejaFuera(desde: Date, timezone: string, audiencia: Audiencia = 'CLIENTA'): BadRequestError {
+  const fecha = formatInTimeZone(desde, timezone, "d 'de' MMMM", { locale: es })
+  return new BadRequestError(
+    audiencia === 'PERSONAL'
+      ? `Con lo ya reservado, este Ilimitado cubre clases desde el ${fecha}. Elige otra fecha o cancela la última reserva.`
+      : `Con lo que ya reservaste, tu Ilimitado cubre clases desde el ${fecha}. Elige otra fecha o cancela tu última reserva.`,
+    CREDIT_UNLIMITED_LEAVES_OUT,
+  )
+}
+
+/**
+ * hz:79185340:D6 (founder, «A», 17-dic) · un Ilimitado que cuenta desde la primera clase no se reserva al revés: una clase más temprana que
+ * dejaría fuera del periodo otra que HOY cabe se rechaza (si no, 30 días darían más de 30). Es de la compra, no del renglón: frena también
+ * el otro producto de un paquete con Ilimitado. `sinReserva` = la que se canjea o se mueve (no se cuenta a sí misma). Sin candado propio:
+ * quien llama ya corre en SERIALIZABLE, y tomar la compra aquí invertiría el orden saldo → compra del cambio de clase.
+ */
+export async function exigirPeriodo(
+  tx: Prisma.TransactionClient,
+  args: { purchaseId: string; startsAt: Date; sinReserva: string; timezone: string; audiencia?: Audiencia },
+): Promise<void> {
+  const compra = await tx.creditPackPurchase.findFirst({
+    where: { id: args.purchaseId, daysFromFirstClass: { not: null }, itemBalances: { some: { unlimited: true } } },
+    select: { daysFromFirstClass: true, expiresAt: true },
+  })
+  if (!compra?.daysFromFirstClass || !compra.expiresAt) return
+  const usos = ((await usosVivos(tx, [args.purchaseId])).get(args.purchaseId) ?? []).filter(u => u.reservationId !== args.sinReserva)
+  const desde = noAntesDe(usos, compra.expiresAt, compra.daysFromFirstClass, args.timezone)
+  if (desde && args.startsAt < desde) throw errorDejaFuera(desde, args.timezone, args.audiencia)
+}
+
+/** hz:cc60a312:D1: un paquete NORMAL tampoco paga una clase o cita que empieza cuando ya venció. */
+export const CREDIT_PACK_AFTER_EXPIRY = 'CREDIT_PACK_AFTER_EXPIRY'
+
+/** «Tu paquete vence el 3 de enero, antes de este horario.» (al personal: «Este paquete vence…»), en la zona del negocio. */
+export function errorPaqueteVenceAntes(expiresAt: Date, timezone: string, audiencia: Audiencia = 'CLIENTA'): BadRequestError {
+  const fecha = formatInTimeZone(expiresAt, timezone, "d 'de' MMMM", { locale: es })
+  return new BadRequestError(
+    `${audiencia === 'PERSONAL' ? 'Este' : 'Tu'} paquete vence el ${fecha}, antes de este horario.`,
+    CREDIT_PACK_AFTER_EXPIRY,
+  )
+}
+
+/**
  * La marca de un renglón (W1–W3): lo que pide la petición; si no trae la llave, la del MISMO renglón que ya existía; si es nuevo,
  * normal. Nunca mira el número: un 99,999 suelto no convierte, y un Ilimitado no deja de serlo porque llegue otra cantidad.
  */
@@ -82,19 +132,36 @@ export function marcaDelRenglon(pedido: { unlimited?: boolean }, actual: { unlim
  * dos consultas: puede ver la vigencia vieja (vacía) y los renglones ya Ilimitados. La edición escribe las dos cosas juntas, así
  * que ante un renglón Ilimitado sin vigencia se relee la vigente DENTRO de la transacción de la entrega. Si aun así no tiene, no se
  * entrega un Ilimitado eterno. Un paquete normal no se toca.
+ *
+ * hz:79185340:D6: devuelve la fecha y no el número. Con «desde la primera clase» la compra nace sin estrenar: sin fecha y con sus
+ * días (`daysFromFirstClass`); la fecha la pone su primera clase. La relectura trae los dos campos juntos.
  */
 export async function vigenciaAlEntregar(
   tx: {
     creditPack: {
-      findUnique: (a: { where: { id: string }; select: { validityDays: true } }) => Promise<{ validityDays: number | null } | null>
+      findUnique: (a: {
+        where: { id: string }
+        select: { validityDays: true; validityStartsOnFirstClass: true }
+      }) => Promise<{ validityDays: number | null; validityStartsOnFirstClass: boolean } | null>
     }
   },
-  pack: { id: string; validityDays: number | null; items: { unlimited?: boolean }[] },
-): Promise<number | null> {
-  if (pack.validityDays || !pack.items.some(item => item.unlimited)) return pack.validityDays
-  const vigente = (await tx.creditPack.findUnique({ where: { id: pack.id }, select: { validityDays: true } }))?.validityDays ?? null
-  if (!vigente) throw errorIlimitado('CREDIT_UNLIMITED_NEEDS_VALIDITY')
-  return vigente
+  pack: { id: string; validityDays: number | null; validityStartsOnFirstClass?: boolean; items: { unlimited?: boolean }[] },
+  ahora: Date = new Date(),
+): Promise<{ expiresAt: Date | null; daysFromFirstClass: number | null }> {
+  let dias = pack.validityDays
+  let desdeLaPrimera = pack.validityStartsOnFirstClass === true
+  if (!dias && pack.items.some(item => item.unlimited)) {
+    const vigente = await tx.creditPack.findUnique({
+      where: { id: pack.id },
+      select: { validityDays: true, validityStartsOnFirstClass: true },
+    })
+    if (!vigente?.validityDays) throw errorIlimitado('CREDIT_UNLIMITED_NEEDS_VALIDITY')
+    dias = vigente.validityDays
+    desdeLaPrimera = vigente.validityStartsOnFirstClass
+  }
+  if (!dias) return { expiresAt: null, daysFromFirstClass: null }
+  if (desdeLaPrimera) return { expiresAt: null, daysFromFirstClass: dias }
+  return { expiresAt: new Date(ahora.getTime() + dias * 24 * 60 * 60 * 1000), daysFromFirstClass: null }
 }
 
 /**

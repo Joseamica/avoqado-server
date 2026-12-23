@@ -20,6 +20,7 @@ import { bloquearCuentaParaEditar } from '@/services/shared/cuentaCancelada'
 import { assertNoLiveTerminalCharge } from '@/services/shared/orderCancelGuard'
 import { recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
 import { ConflictError } from '@/errors/AppError'
+import { cobrosDeLaCuenta } from '../../../__helpers__/cobrosDeLaCuenta'
 import {
   minimoParaCanjear,
   puntosQueCaben,
@@ -42,7 +43,12 @@ const cuenta = (subtotal: number, discountAmount = 0) => ({
 
 function txFalso(orden: object, puntos = 500) {
   return {
+    // hz:95925cb6:D13: el canje resuelve la ficha que quedó (fichaVigenteEnTx); aquí no se juntó con ninguna.
+    $queryRaw: jest.fn().mockResolvedValue([]),
     order: { findFirst: jest.fn().mockResolvedValue({ id: 'o1', paidAmount: 0, originSystem: null, ...orden }) },
+    payment: { groupBy: jest.fn().mockResolvedValue(cobrosDeLaCuenta(orden as any)) },
+    // hz:433063d4:D18: la cuenta no trae renglón de paquete (la base del canje es la de siempre).
+    orderItem: { findFirst: jest.fn().mockResolvedValue(null) },
     orderCustomer: { findUnique: jest.fn().mockResolvedValue(null) },
     customer: {
       findFirst: jest.fn().mockResolvedValue({ id: 'c1', loyaltyPoints: puntos }),
@@ -181,7 +187,7 @@ describe('Candado de la oferta · la tablet sólo canjea exactamente lo que most
       ['otra caja gastó puntos', () => txFalso(cuenta(500), 400), config, 'Puntos insuficientes: el cliente tiene 400'],
       ['apagaron el programa', () => txFalso(cuenta(500)), { ...config, active: false }, 'El programa de lealtad no está activo'],
       ['la clienta ya no está en la cuenta', () => txFalso({ ...cuenta(500), customerId: 'beto' }), config, 'no está en esta cuenta'],
-      ['registraron un abono', () => txFalso({ ...cuenta(500), paymentStatus: 'PARTIAL' }), config, 'ya pagada'],
+      ['registraron un abono', () => txFalso({ ...cuenta(500), paymentStatus: 'PARTIAL' }), config, 'ya tiene un pago'],
       ['ya no queda nada que descontar', () => txFalso(cuenta(100, 100)), config, 'no genera descuento'],
       ['subieron el mínimo', () => txFalso(cuenta(500)), { ...config, minPointsRedeem: 1000 }, 'al menos'],
     ]

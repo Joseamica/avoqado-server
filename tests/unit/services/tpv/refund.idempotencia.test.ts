@@ -38,6 +38,7 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/services/shared/cashDrawerPosting', () => ({
   postCashRefundToDrawer: jest.fn().mockResolvedValue('POSTED'),
+  marcaDeLaCajaAlGuardar: jest.fn().mockResolvedValue({ cajaAlGuardar: 'NINGUNA' }),
 }))
 jest.mock('@/services/dashboard/inventoryRestock.service', () => ({ restockOrderItems: jest.fn().mockResolvedValue({}) }))
 jest.mock('@/services/payments/transactionCost.service', () => ({ createRefundTransactionCost: jest.fn().mockResolvedValue(null) }))
@@ -196,7 +197,11 @@ const gemeloVisibleSoloBajoElCandado = (llave: string, original: any, gemelo: un
   ;(prismaMock as any).$queryRaw = jest.fn().mockResolvedValue([{ ...original, processorData: { refundedAmount: 100 } }])
 }
 
-beforeEach(() => jest.clearAllMocks())
+beforeEach(() => {
+  jest.clearAllMocks()
+  // hz:8c55a053:D1: el rechazo por saldo de una tarjeta que la terminal ya devolvió abre su caso de dinero antes del 400.
+  ;(prismaMock as any).moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+})
 
 describe('el reembolso del TPV honra la llave de idempotencia', () => {
   it('🔴 persiste la llave en la fila creada — sin esto el @@unique no protege nada', async () => {
@@ -286,7 +291,7 @@ describe('el reembolso del TPV honra la llave de idempotencia', () => {
 
     await expect(
       refundService.recordRefund(VENUE, cuerpo({ idempotencyKey: LLAVE, amount: 10000, isPartialRefund: false }) as never, 'staff-1'),
-    ).rejects.toThrow(/sólo quedan \$[\d.]+ por devolver/)
+    ).rejects.toThrow(/sólo quedan \$[\d.]+ por (devolver|reembolsar)/)
     expect((prismaMock as any).payment.create).not.toHaveBeenCalled()
   })
 

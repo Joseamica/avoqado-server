@@ -18,6 +18,7 @@ import {
 } from '../../../../src/services/master-catalog/catalogGovernance.service'
 import AppError, { ConflictError } from '../../../../src/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { createProductStep1 } from '@/services/dashboard/productWizard.service'
 
 const humanActor = { type: 'HUMAN' as const, staffId: 'staff-1', impersonating: false }
 const serviceActor = { type: 'SERVICE' as const, servicePrincipalId: 'DEMO_VENUE_SEED' }
@@ -460,6 +461,98 @@ describe('Product soldByWeight (venta por peso)', () => {
   })
 })
 
+// hz:fadcb147:D29: cada venta de un producto por cantidad congela su costo por unidad de venta (pieza o kilo, hz:7dc9092c:D1).
+// Cambiar la forma de venta sin escribir el costo nuevo dejaba el de la pieza como si fuera del kilo: 0.5 kg salía en $20.
+describe('updateProduct — cambiar pieza ↔ peso sin costo nuevo vacía el costo viejo (D29)', () => {
+  const porCantidad = { trackInventory: true, inventoryMethod: 'QUANTITY' }
+  const leido = (extra: Record<string, any> = {}) => ({
+    ivaTratamiento: 'IVA_16',
+    taxRate: 0.16,
+    objetoImp: '02',
+    price: new Decimal(100),
+    soldByWeight: false,
+    cost: new Decimal(40),
+    ...extra,
+  })
+  // El `update` simulado devuelve el estado final con lo que se escribió encima (también el `cost: null` del vaciado).
+  const guardar = (cambio: Record<string, any>, antes = leido(), final: Record<string, any> = { ...porCantidad, soldByWeight: true }) => {
+    prismaMock.product.findFirst.mockResolvedValue(makeMockProduct({ ...porCantidad, soldByWeight: antes.soldByWeight, cost: antes.cost }))
+    prismaMock.product.findFirstOrThrow.mockResolvedValueOnce(antes)
+    prismaMock.product.update.mockImplementation((args: any) =>
+      Promise.resolve(makeMockProduct({ ...porCantidad, cost: antes.cost, ...final, ...args.data })),
+    )
+    return productService.updateProduct('venue-xyz', 'product-abc', cambio as any, humanActor)
+  }
+  const escrituras = () => prismaMock.product.update.mock.calls.map((c: any[]) => c[0].data)
+  const bitacora = () => (logAction as jest.Mock).mock.calls.map(c => c[0]).find(p => p.action === 'PRODUCT_UPDATED')
+
+  beforeEach(() => jest.clearAllMocks())
+
+  it('de pieza a peso sin costo nuevo: guarda, el costo queda vacío y la bitácora lo dice', async () => {
+    const producto = await guardar({ soldByWeight: true })
+    expect(producto.cost).toBeNull()
+    expect(escrituras()).toEqual([expect.objectContaining({ soldByWeight: true }), { cost: null }])
+    expect(bitacora().data.costCleared).toEqual({ from: 40, reason: 'SOLD_BY_WEIGHT_CHANGED' })
+  })
+
+  it('de peso a pieza sin costo nuevo: también lo vacía', async () => {
+    const producto = await guardar({ soldByWeight: false }, leido({ soldByWeight: true, cost: new Decimal(120) }), {
+      ...porCantidad,
+      soldByWeight: false,
+    })
+    expect(producto.cost).toBeNull()
+    expect(escrituras()[1]).toEqual({ cost: null })
+  })
+
+  it('con el costo nuevo en la misma petición, guarda ese y no vacía nada', async () => {
+    const producto = await guardar({ soldByWeight: true, cost: 120 })
+    expect(escrituras()).toEqual([expect.objectContaining({ soldByWeight: true, cost: 120 })])
+    expect(producto.cost).toBe(120)
+    expect(bitacora().data.costCleared).toBeUndefined()
+  })
+
+  it('un costo escrito explícito (0 o null) cuenta como costo nuevo: una sola escritura', async () => {
+    await guardar({ soldByWeight: true, cost: 0 })
+    expect(escrituras()).toHaveLength(1)
+    jest.clearAllMocks()
+    await guardar({ soldByWeight: true, cost: null })
+    expect(escrituras()).toHaveLength(1)
+  })
+
+  it('REGRESIÓN — sin cambiar la forma de venta el costo no se toca', async () => {
+    const producto = await guardar({ name: 'Queso Oaxaca' }, leido(), { ...porCantidad, soldByWeight: false })
+    expect(escrituras()).toHaveLength(1)
+    expect(Number(producto.cost)).toBe(40)
+    jest.clearAllMocks()
+    await guardar({ soldByWeight: false }, leido(), { ...porCantidad, soldByWeight: false })
+    expect(escrituras()).toHaveLength(1)
+  })
+
+  it('REGRESIÓN — sin costo guardado, o si no se cuenta por cantidad, no hay nada que vaciar', async () => {
+    await guardar({ soldByWeight: true }, leido({ cost: null }))
+    await guardar({ soldByWeight: true }, leido(), { trackInventory: false, inventoryMethod: null, soldByWeight: true })
+    await guardar({ soldByWeight: true }, leido(), { trackInventory: true, inventoryMethod: 'RECIPE', soldByWeight: true })
+    expect(escrituras()).toHaveLength(3)
+  })
+
+  // Codex r1 #1: el asistente manda primero la forma de venta (el producto sigue por cantidad) y después la receta.
+  it('asistente «peso + receta»: el primer guardado pasa (costo vacío) y el de la receta también', async () => {
+    await expect(guardar({ soldByWeight: true, unit: 'KILOGRAM' })).resolves.toMatchObject({ cost: null })
+    await expect(
+      guardar({ trackInventory: true, inventoryMethod: 'RECIPE' }, leido({ soldByWeight: true, cost: null }), {
+        trackInventory: true,
+        inventoryMethod: 'RECIPE',
+        soldByWeight: true,
+      }),
+    ).resolves.toBeDefined()
+    expect(escrituras()).toEqual([
+      expect.objectContaining({ soldByWeight: true }),
+      { cost: null },
+      expect.objectContaining({ inventoryMethod: 'RECIPE' }),
+    ])
+  })
+})
+
 // IVA por producto, plan 4 (Tarea 2, paso 9): un conflicto de concurrencia en el alta se reintenta o sale como 409, nunca 500.
 describe('createProduct — el catálogo ocupado sale 409 CATALOGO_OCUPADO tras agotar los reintentos', () => {
   const alta = { name: 'Producto Test', sku: 'SKU001', price: 100, type: 'REGULAR' as any, categoryId: 'cat-001' }
@@ -723,5 +816,70 @@ describe('updateProduct — orden de los grupos de modificadores', () => {
     vivos()
     await productService.updateProduct('venue-xyz', 'product-abc', { name: 'Otro' }, humanActor)
     expect(prismaMock.product.update.mock.calls[0][0].data).not.toHaveProperty('modifierGroups')
+  })
+})
+
+// hz:5fad4f26:D10 (Codex r1 #2): un grupo heredado que la caja ya no puede cumplir («Salsas» pide 4 y sólo deja elegir 1) no se liga a
+// otro producto al crearlo o editarlo: quedaría sin vender. Lo que el producto ya tenía no se revisa (se puede seguir editando).
+describe('D10 · crear o editar un producto con un grupo que no se puede vender', () => {
+  const salsasRoto = { name: 'Salsas', required: true, allowMultiple: true, allowRepeat: false, minSelections: 4, maxSelections: 2 }
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.$transaction.mockImplementation(async (cb: any) => cb(prismaMock))
+    prismaMock.$queryRaw.mockResolvedValue([])
+    prismaMock.modifierGroup.findMany.mockResolvedValue([{ id: 'g-salsas' }] as any)
+    prismaMock.modifierGroup.count.mockResolvedValue(1)
+    prismaMock.modifierGroup.findUnique.mockResolvedValue(salsasRoto as any)
+    prismaMock.modifier.findMany.mockResolvedValue([{ id: 'm-verde', active: true, maxQuantity: null }] as any)
+    prismaMock.product.findFirst.mockResolvedValue(makeMockProduct())
+    prismaMock.product.create.mockResolvedValue(makeMockProduct())
+    prismaMock.product.update.mockResolvedValue(makeMockProduct())
+  })
+
+  it('🔴 crear «Tacos» con «Salsas» → 400 con el motivo y no se crea', async () => {
+    await expect(
+      productService.createProduct(
+        'venue-xyz',
+        { name: 'Tacos', sku: 'TACOS', price: 100, type: 'REGULAR' as any, categoryId: 'cat-001', modifierGroupIds: ['g-salsas'] },
+        humanActor,
+      ),
+    ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('«Salsas»') })
+    expect(prismaMock.product.create).not.toHaveBeenCalled()
+  })
+
+  it('🔴 editar «Tacos» agregándole «Salsas» → 400 y no se guarda', async () => {
+    prismaMock.productModifierGroup.findMany.mockResolvedValue([])
+
+    await expect(
+      productService.updateProduct('venue-xyz', 'product-abc', { modifierGroupIds: ['g-salsas'] } as any, humanActor),
+    ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('«Salsas»') })
+    expect(prismaMock.product.update).not.toHaveBeenCalled()
+  })
+
+  // Codex r2 #1: el asistente de productos (el alta del panel con «Siguiente») tiene su propia transacción.
+  it('🔴 el asistente de productos con «Salsas» → 400 con el motivo y no se crea', async () => {
+    prismaMock.menuCategory.findFirst.mockResolvedValue({ id: 'cat-001', venueId: 'venue-xyz' } as any)
+
+    await expect(
+      createProductStep1('venue-xyz', { name: 'Tacos', price: 100, categoryId: 'cat-001', modifierGroupIds: ['g-salsas'] }, humanActor),
+    ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('«Salsas»') })
+    expect(prismaMock.product.create).not.toHaveBeenCalled()
+  })
+
+  it('el asistente con un grupo que sí se puede vender crea el producto', async () => {
+    prismaMock.menuCategory.findFirst.mockResolvedValue({ id: 'cat-001', venueId: 'venue-xyz' } as any)
+    prismaMock.modifierGroup.findUnique.mockResolvedValue({ ...salsasRoto, minSelections: 1, maxSelections: null } as any)
+
+    await createProductStep1('venue-xyz', { name: 'Tacos', price: 100, categoryId: 'cat-001', modifierGroupIds: ['g-salsas'] }, humanActor)
+
+    expect(prismaMock.product.create).toHaveBeenCalled()
+  })
+
+  it('editar «Tacos» que YA tenía «Salsas» (cambiarle el nombre) sí se guarda', async () => {
+    prismaMock.productModifierGroup.findMany.mockResolvedValue([{ groupId: 'g-salsas' }] as any)
+
+    await productService.updateProduct('venue-xyz', 'product-abc', { name: 'Tacos', modifierGroupIds: ['g-salsas'] } as any, humanActor)
+
+    expect(prismaMock.product.update).toHaveBeenCalled()
   })
 })

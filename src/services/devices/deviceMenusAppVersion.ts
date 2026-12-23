@@ -2,14 +2,14 @@
  * «Menú del aparato»: desde qué versión de cada app la cuadrícula aplica los menús elegidos.
  *
  * `null` = esa app todavía no lo aplica: la página del DASHBOARD dice «Actualiza la app para que lo aplique» en sus aparatos.
- * iOS se fija al publicar su versión con este cambio (la siguiente a la 1.15.11).
+ * iOS desde la 1.15.12 (build 42, en el App Store desde el 3-nov), la primera que lo trae (#45 de iOS).
  */
 
 import type { TerminalType } from '@prisma/client'
 
 export const DEVICE_MENUS_MIN_APP_VERSION: Record<'POS_ANDROID' | 'POS_IOS' | 'POS_DESKTOP', string | null> = {
   POS_ANDROID: '2.25.26',
-  POS_IOS: null,
+  POS_IOS: '1.15.12',
   POS_DESKTOP: '2.25.26',
 }
 

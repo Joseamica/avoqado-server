@@ -239,9 +239,18 @@ describe('R1 — el tipo COMP realmente aplicado exige autoridad, HTTP y Postgre
     },
   )
 
-  it.each(['order', 'item'] as const)('control %s: FIXED de $10 sigue disponible al cajero', async scope => {
-    const r = await attempt(scope, 'cashier', false, false)
+  it('control item: FIXED de $10 sigue disponible al cajero', async () => {
+    const r = await attempt('item', 'cashier', false, false)
     expect(r.trace).toEqual([])
-    await assertAccepted(r, scope, false)
+    await assertAccepted(r, 'item', false)
+  })
+
+  it('control order (D6 · B, hz:1d10e3f9:D6): el FIXED de $10 de CUENTA pide el PIN del gerente al cajero sin «Aplicar descuentos» y no escribe', async () => {
+    const r = await attempt('order', 'cashier', false, false)
+    expect(r.trace).toEqual([])
+    expect(r.response.status).toBe(403)
+    expect(r.response.body).toMatchObject({ required: 'discounts:apply' })
+    expect(r.after).toEqual(r.before)
+    expect(await prisma.discount.findUniqueOrThrow({ where: { id: r.discountId } })).toMatchObject({ currentUses: 0 })
   })
 })

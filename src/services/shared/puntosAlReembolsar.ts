@@ -5,6 +5,7 @@ import { PRESUPUESTO_DE_LA_LEALTAD_DE_LA_VENTA } from '@/services/dashboard/loya
 import { EXCHANGE_REFUND_ROLE, WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, origenEconomicoDeDevolucion } from '@/services/exchanges/exchangeMarks'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
+import { articulosDeLaDevolucion, devolucionQuitaLealtad, renglonesDePaqueteDeLaCuenta } from './devolucionQuitaLealtad'
 
 /**
  * D6 (5-nov-2026): al reembolsar una venta, el cliente pierde los puntos que ganó con ella (la regla de Square, help 6130).
@@ -100,8 +101,17 @@ async function reversaEnTx(tx: TxConReintento, venueId: string, orderId: string,
   // si se pidiera con el cliente ya tomado, un reembolso que tiene la venta y le abre su primer saldo a favor (llave foránea al cliente)
   // se cruzaría con esto, y Postgres podría abortar el reembolso.
   await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} AND "venueId" = ${venueId} FOR KEY SHARE`
-  const [cliente] = await tx.$queryRaw<Array<{ loyaltyPoints: number }>>`
-    SELECT "loyaltyPoints" FROM "Customer" WHERE id = ${earn.customerId} AND "venueId" = ${venueId} FOR UPDATE`
+  // hz:95925cb6:D13 (dirección 1): con la fila de la clienta tomada se vuelve a leer quién es. Si una junta entró después de leer el
+  // EARN, sus puntos ya están en la que quedó: se toma ESA fila (venta → clienta → la que quedó, el mismo sentido que la junta) y se
+  // quita de ahí. Sin esto se registraba una reversa de 0 puntos que cuadraba y nadie corregía (Codex r4 #3).
+  let beneficiario = earn.customerId
+  let [cliente] = await tx.$queryRaw<Array<{ loyaltyPoints: number; juntadaConId: string | null }>>`
+    SELECT "loyaltyPoints", "juntadaConId" FROM "Customer" WHERE id = ${beneficiario} AND "venueId" = ${venueId} FOR UPDATE`
+  if (cliente?.juntadaConId) {
+    beneficiario = cliente.juntadaConId
+    ;[cliente] = await tx.$queryRaw<Array<{ loyaltyPoints: number; juntadaConId: string | null }>>`
+      SELECT "loyaltyPoints", "juntadaConId" FROM "Customer" WHERE id = ${beneficiario} AND "venueId" = ${venueId} FOR UPDATE`
+  }
   const saldo = Math.max(0, cliente?.loyaltyPoints ?? 0)
   // 🔴 D27 (25-nov): un vencimiento se lleva TODO el saldo (es por inactividad), así que los puntos de una venta anterior a él ya no
   // están: quitarlos otra vez se llevaría los de compras nuevas (Codex r1 #1). Se pregunta con la fila del cliente ya tomada, que es la
@@ -114,7 +124,7 @@ async function reversaEnTx(tx: TxConReintento, venueId: string, orderId: string,
       // sólo vence si no tuvo actividad desde el límite, así que todo EARN que se llevó es anterior al límite y el EXPIRE (escrito después
       // del límite) es estrictamente posterior. Un EARN que llega después del vencimiento tiene fecha igual o mayor y conserva sus puntos
       // para la reversa: un empate de milisegundo nunca perdona una compra nueva (Codex r3 #2, r5 #4).
-      where: { customerId: earn.customerId, type: LoyaltyTransactionType.EXPIRE, wholeBalance: true, createdAt: { gt: earn.createdAt } },
+      where: { customerId: beneficiario, type: LoyaltyTransactionType.EXPIRE, wholeBalance: true, createdAt: { gt: earn.createdAt } },
       select: { id: true },
     }))
   const quitados = yaVencieron ? 0 : Math.min(tocaba, saldo)
@@ -137,7 +147,7 @@ async function reversaEnTx(tx: TxConReintento, venueId: string, orderId: string,
     : null
   await tx.loyaltyTransaction.create({
     data: {
-      customerId: earn.customerId,
+      customerId: beneficiario,
       type: LoyaltyTransactionType.ADJUST,
       points: -quitados,
       orderId,
@@ -146,8 +156,8 @@ async function reversaEnTx(tx: TxConReintento, venueId: string, orderId: string,
       createdById: staffVenue?.id,
     },
   })
-  if (quitados > 0) await tx.customer.update({ where: { id: earn.customerId }, data: { loyaltyPoints: { decrement: quitados } } })
-  return { customerId: earn.customerId, tocaba, quitados, saldoFinal: saldo - quitados }
+  if (quitados > 0) await tx.customer.update({ where: { id: beneficiario }, data: { loyaltyPoints: { decrement: quitados } } })
+  return { customerId: beneficiario, tocaba, quitados, saldoFinal: saldo - quitados }
 }
 
 /**
@@ -173,6 +183,10 @@ export async function quitarPuntosPorReembolso(venueId: string, refundPaymentId:
   if (!refund?.orderId || refund.amount.isZero()) return
   // El gemelo del crédito no es dinero que salió (un cambio parejo conserva sus puntos). Normalmente ni siquiera encola; por si acaso.
   if (marcaDelCambio(refund.processorData)?.role === EXCHANGE_REFUND_ROLE.CREDIT) return
+  // hz:433063d4:D18: en una cuenta con paquete, una por importe o que sólo nombra el paquete no quita puntos. Sale sin escribir su fila de
+  // reversa, así que tampoco suma en lo ya devuelto que lee la siguiente (`reversaEnTx`).
+  const renglonesDePaquete = await renglonesDePaqueteDeLaCuenta(prisma, refund.orderId)
+  if (!devolucionQuitaLealtad({ refundedItems: articulosDeLaDevolucion(refund.processorData), renglonesDePaquete })) return
 
   const orderId = await ventaDeLosPuntos(venueId, { orderId: refund.orderId, processorData: refund.processorData })
   const movimiento = await withDeadlockRetry(
@@ -199,6 +213,9 @@ export async function quitarPuntosPorReembolso(venueId: string, refundPaymentId:
  * de la diferencia devuelta o de la cadena ya corrió sin encontrar nada, y `ventaTieneReembolso` no frena el otorgamiento porque un cambio
  * no le quita la lealtad a la venta original. Esto las pone al corriente, en la MISMA transacción del EARN y bajo su candado, para que la
  * venta siga dando puntos sólo sobre lo que no regresó. Quien llama sólo entra si la venta tuvo un cambio: no es el camino de cada cobro.
+ *
+ * hz:433063d4:D18: en una cuenta con paquete también cuentan todas, sin preguntar: la diferencia de un cambio nombra siempre lo que
+ * regresó, que nunca es el paquete, y la cadena devuelve la venta nueva, que nunca trae uno.
  */
 export async function quitarDevolucionesDelCambioEnTx(tx: TxConReintento, venueId: string, orderId: string): Promise<void> {
   // Por páginas y hasta que no quede ninguna: cada reversa escrita sale sola de la consulta (`NOT EXISTS`). Sin el gemelo del crédito ni

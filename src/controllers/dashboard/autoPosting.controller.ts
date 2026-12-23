@@ -3,6 +3,7 @@ import { NextFunction, Request, Response } from 'express'
 import prisma from '../../utils/prismaClient'
 import { generatePoliciesForVenue } from '../../services/fiscal/autoPosting.service'
 import { currentPeriod } from '../../services/fiscal/trialBalance.service'
+import { zonaValida } from '../../utils/datetime'
 
 /**
  * Controller — Posteo automático de pólizas (Capa B, slice 2). Genera los asientos desde los pagos.
@@ -17,7 +18,10 @@ export async function generatePoliciesController(
 ): Promise<void> {
   try {
     const { venueId } = req.params
-    const period = req.query.period || currentPeriod()
+    // Sin mes (pestaña vieja o API): el mes actual de la SUCURSAL, no el de CDMX (D14). El panel ya manda el mes elegido.
+    const period =
+      req.query.period ||
+      currentPeriod(zonaValida((await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone))
     const staffId = (req as any).authContext?.userId ?? null
 
     const result = await generatePoliciesForVenue(venueId, { period, actorStaffId: staffId })

@@ -87,12 +87,14 @@ describe('N1: el script de reasignación no carga Prisma antes de elegir la base
 })
 
 describe('número de vinculación (A10): los scripts del lanzamiento eligen la base antes de cargar Prisma', () => {
-  it.each(['scripts/importar-numeros-de-vinculacion.ts', 'scripts/negar-aprobar-a-supervisores.ts'])(
-    '🔴 ningún import ESTÁTICO de %s alcanza src/utils/prismaClient',
-    script => {
-      expect(caminoHasta(join(RAIZ, script), PRISMA)).toBeNull()
-    },
-  )
+  it.each([
+    'scripts/importar-numeros-de-vinculacion.ts',
+    'scripts/negar-aprobar-a-supervisores.ts',
+    // «Permisos como Square», fase 3: el que pasa los puestos a lista exacta (se corre contra producción)
+    'scripts/permisos-f3-migrar-a-lista-exacta.ts',
+  ])('🔴 ningún import ESTÁTICO de %s alcanza src/utils/prismaClient', script => {
+    expect(caminoHasta(join(RAIZ, script), PRISMA)).toBeNull()
+  })
 })
 
 describe('cierre r1: sin ciclo entre los servicios de turnos', () => {

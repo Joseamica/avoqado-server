@@ -19,6 +19,7 @@ import {
 } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { aiInput } from '@tests/__helpers__/supportAiInput'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import logger from '@/config/logger'
 import { DEFAULT_PERMISSIONS, expandWildcards, resolvePermissions } from '@/lib/permissions'
 import { legacyPool } from '@/services/legacy/legacyPool'
@@ -27,7 +28,7 @@ import type { DataCapability, DataRequest } from '@/services/support/data/catalo
 import { template } from '@/services/support/data/check'
 import { grantDataAccess } from '@/services/support/data/consent.service'
 import { fmtDate, fmtMoney } from '@/services/support/data/format'
-import { lastDaysStart, matchAmount, wholeDayBounds } from '@/services/support/data/params'
+import { businessTodayBounds, lastDaysStart, matchAmount, wholeDayBounds } from '@/services/support/data/params'
 import { safeDbText, strictDbText } from '@/services/support/data/sanitize'
 import * as dataTexts from '@/services/support/data/texts'
 import { supportDataNoticeHash } from '@/services/support/data/texts'
@@ -116,6 +117,22 @@ function deniedFor(role: StaffRole, keep: string[]): string[] {
   const defaults = DEFAULT_PERMISSIONS[role] ?? []
   const all = new Set([...defaults, ...resolvePermissions(defaults)])
   return [...new Set([...all, ...expandWildcards([...all])])].filter(p => !keep.includes(p))
+}
+
+/**
+ * El permiso de la B es «de hoy» (el día de calendario de la sucursal) y lo sembrado cae en la ventana de hoy (la de calendario o la del
+ * día de negocio, 4:00 a. m.): una prueba que cruce uno de esos cambios a media corrida sale roja sin que nada esté mal (hz:96265c93:D7).
+ */
+export function cambiaElDiaEn(ms: number, now = Date.now()): boolean {
+  const dias = (t: number) =>
+    ['America/Mexico_City', 'America/Cancun']
+      .flatMap(timezone => [venueDayKey(new Date(t), timezone), businessTodayBounds({ timezone, now: new Date(t) }).from.getTime()])
+      .join()
+  return dias(now) !== dias(now + ms)
+}
+/** Antes de cada prueba: si el cambio de día está encima, se espera a que pase (20 s bastan para una prueba y caben en su tiempo límite). */
+export async function esperarElCambioDeDia(): Promise<void> {
+  while (cambiaElDiaEn(20_000)) await new Promise(resolve => setTimeout(resolve, 1_000))
 }
 
 /** Persona MANAGER en sus tres sucursales, con su StaffOrganization MEMBER activa y vínculo vigente; prende soporte, híbrido y B. */
@@ -259,13 +276,14 @@ export async function seedDataFixture(tag: string): Promise<DataFixture> {
           await prisma.staffVenue.update({ where: { staffId_venueId: { staffId, venueId } }, data: { permissionSetId: set.id } })
         } else {
           await prisma.venueRolePermission.create({
-            data: { venueId, role, permissions, deniedPermissions: deniedFor(role, permissions), modifiedBy: staffId },
+            data: { venueId, role, ...listaExacta(role, permissions, deniedFor(role, permissions)), modifiedBy: staffId },
           })
         }
       }
       await setFeatures(features)
     },
     async reset() {
+      await esperarElCambioDeDia()
       await clearSupport()
       await clearPermissions()
       await prisma.staff.update({ where: { id: staffId }, data: { active: true, lastPasswordReset: null, sessionsRevokedAt: null } })
@@ -589,10 +607,15 @@ export async function clearSales(venueIds: string[]): Promise<void> {
   await prisma.payment.deleteMany({ where: { venueId: { in: venueIds } } })
   await prisma.order.deleteMany({ where: { venueId: { in: venueIds } } })
 }
-/** Una hora de HOY en la zona de la sucursal, dos minutos antes de ahora (o el inicio del día, si apenas empieza). */
+/**
+ * Una hora de HOY en la zona de la sucursal, dos minutos antes de ahora (o el inicio del día, si apenas empieza). «Hoy» a la vez del
+ * calendario y del día de negocio (hz:117e7d39:D6, 4:00 a. m.): el más tardío de los dos inicios, para que la venta caiga en el mismo día
+ * para C1 (día de negocio) y para las capacidades de calendario, también a las 00:01 y a las 4:01.
+ */
 export function earlierToday(timezone: string): Date {
-  const { from } = wholeDayBounds('today', { timezone, now: new Date() })
-  return new Date(Math.max(from.getTime(), Date.now() - 2 * 60_000))
+  const now = new Date()
+  const desde = Math.max(wholeDayBounds('today', { timezone, now }).from.getTime(), businessTodayBounds({ timezone, now }).from.getTime())
+  return new Date(Math.max(desde, now.getTime() - 2 * 60_000))
 }
 /** Lo que sale si se colara la venta de otra sucursal: un importe que no se parece a los propios ni al del otro marcador. */
 const FOREIGN_SALE = { 1: 711.11, 2: 722.22 } as const
@@ -610,7 +633,7 @@ const salesTodayFixture: CapabilityFixture = {
     return {
       figures: other ? [fmtMoney(sale.subtotal)] : [fmtMoney(1250), fmtMoney(-50), fmtMoney(1200), fmtMoney(120)],
       amounts: other ? [sale.subtotal] : [1250, 50, 1200, 120],
-      window: wholeDayBounds('today', { timezone, now: new Date() }),
+      window: businessTodayBounds({ timezone, now: new Date() }), // C1 lee el día de negocio (hz:117e7d39:D6)
     }
   },
   /** El único texto libre que imprime es el nombre de la sucursal. */
@@ -727,7 +750,7 @@ const findPaymentFixture: CapabilityFixture = {
     return {
       figures: [fmtMoney(payment.amount), fmtMoney(payment.tip)],
       amounts: [payment.amount, payment.tip],
-      window: wholeDayBounds('today', { timezone, now: new Date() }),
+      window: businessTodayBounds({ timezone, now: new Date() }), // lee el día de negocio, como `dayBounds` (S2, hz:117e7d39:D6)
     }
   },
   /** El único texto libre que imprime es el nombre de la sucursal (la marca y el método salen de una lista fija del código). */
@@ -839,7 +862,7 @@ const paymentInvoiceFixture: CapabilityFixture = {
       return {
         figures: ['Efectivo · Completado', 'su venta no tiene factura'],
         amounts: [764.5, 85.5],
-        window: wholeDayBounds('today', { timezone, now: new Date() }),
+        window: businessTodayBounds({ timezone, now: new Date() }), // lee el día de negocio, como `dayBounds` (S2, hz:117e7d39:D6)
       }
     }
     const { maskedPan, ...payment } = FOREIGN_INVOICED[other.marker]
@@ -848,7 +871,7 @@ const paymentInvoiceFixture: CapabilityFixture = {
     return {
       figures: [`Mastercard terminación ${maskedPan.slice(-4)} · Completado`, 'su venta ya tiene factura'],
       amounts: [payment.amount, payment.tip],
-      window: wholeDayBounds('today', { timezone, now: new Date() }),
+      window: businessTodayBounds({ timezone, now: new Date() }), // lee el día de negocio, como `dayBounds` (S2, hz:117e7d39:D6)
     }
   },
   /** El único texto libre que imprime es el nombre de la sucursal (la forma de pago, el estado y el de la factura salen de listas fijas). */
@@ -1447,7 +1470,7 @@ const cashDrawerFixture: CapabilityFixture = {
     return {
       figures: [opened.join(' '), closed.join(' ')],
       amounts: [1234.56, 987.65, 246.91],
-      window: wholeDayBounds('today', { timezone, now: new Date() }),
+      window: businessTodayBounds({ timezone, now: new Date() }), // lee el día de negocio, como `dayBounds` (S2, hz:117e7d39:D6)
     }
   },
   /**

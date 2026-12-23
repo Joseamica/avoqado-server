@@ -57,7 +57,11 @@ const Categorias = z.array(z.string({ invalid_type_error: 'Cada categoría debe 
   invalid_type_error: 'Las categorías deben ser una lista',
 })
 
-export const createDiscountBodySchema = z
+// Una cortesía siempre vale 100 (como en `createDiscount`): el formulario esconde «Valor», así que lo que llegue ahí no se pide ni se revisa.
+const conValorDeCortesia = (body: unknown) =>
+  (body as { type?: unknown } | null | undefined)?.type === 'COMP' ? { ...(body as object), value: 100 } : body
+
+const crearDescuento = z
   .object({
     name: z.string().min(1, 'El nombre es obligatorio').max(100, 'El nombre puede tener hasta 100 caracteres'),
     description: z.string().max(500, 'La descripción puede tener hasta 500 caracteres').optional(),
@@ -161,6 +165,8 @@ export const createDiscountBodySchema = z
     { message: 'La fecha de inicio debe ser antes de la fecha de fin' },
   )
 
+export const createDiscountBodySchema = z.preprocess(conValorDeCortesia, crearDescuento)
+
 // ==========================================
 // UPDATE SCHEMAS
 // ==========================================
@@ -258,6 +264,27 @@ export const discountParamsSchema = z.object({
 
 export const venueParamsSchema = z.object({
   venueId: z.string().min(1, 'Falta el negocio'),
+})
+
+/**
+ * Query del reporte «Descuentos» (`GET /venues/:venueId/discounts/applied`). `diaDeNegocio` es la marca de versión del día de
+ * negocio (hz:117e7d39:D6): este `z.object()` quita lo que no declara, así que sin ella el controlador nunca la vería.
+ */
+export const appliedDiscountsQuerySchema = z.object({
+  from: z.string().max(40, 'La fecha inicial no es válida').optional(),
+  to: z.string().max(40, 'La fecha final no es válida').optional(),
+  reason: z.string().max(100, 'El motivo es demasiado largo').optional(),
+  page: z.coerce
+    .number({ invalid_type_error: 'La página debe ser un número' })
+    .int('La página debe ser un número entero')
+    .min(1, 'La página empieza en 1')
+    .optional(),
+  pageSize: z.coerce
+    .number({ invalid_type_error: 'El tamaño de página debe ser un número' })
+    .int('El tamaño de página debe ser un número entero')
+    .min(1, 'El tamaño de página mínimo es 1')
+    .optional(),
+  diaDeNegocio: z.string().max(10, 'La marca de día de negocio no es válida').optional(),
 })
 
 // ==========================================

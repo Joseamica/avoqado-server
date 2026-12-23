@@ -386,7 +386,8 @@ describe('set_stock_by_code', () => {
       0,
     )
     expect(mockConfirmCount).toHaveBeenCalledTimes(1)
-    expect(mockConfirmCount).toHaveBeenCalledWith('sc1', 'v1', 'staff-1', 1)
+    // D10: la cantidad es FINAL, así que lo contado manda (sin sumar lo que se mueva entre el PUT y el confirm).
+    expect(mockConfirmCount).toHaveBeenCalledWith('sc1', 'v1', 'staff-1', 1, {}, { loContadoManda: true })
     expect(out).toMatchObject({ ok: true, countId: 'sc1', applied: 2, unchanged: 1, held: [], notApplied: [] })
     expect(out.changes).toEqual([{ code: '8445000000017', sku: 'MAILEN-M', name: 'Vestido Mailen M', productId: 'p1', from: 0, to: 5 }])
     expect(mockLineFindMany.mock.calls[0][0]).toMatchObject({
@@ -628,8 +629,8 @@ describe('set_stock_by_code', () => {
     const out = await confirmar({ venueId: 'v1', items: [{ code: 'MAILEN-M', quantity: 5 }] })
     expect(mockCreateCount).toHaveBeenCalledTimes(1)
     expect(mockConfirmCount.mock.calls).toEqual([
-      ['sc1', 'v1', 'staff-1', 1],
-      ['sc1', 'v1', 'staff-1', 1],
+      ['sc1', 'v1', 'staff-1', 1, {}, { loContadoManda: true }],
+      ['sc1', 'v1', 'staff-1', 1, {}, { loContadoManda: true }],
     ])
     expect(out).toMatchObject({ ok: true, countId: 'sc1', applied: 1 })
     // El primer intento que falló deja su causa en el log aunque el reintento termine; el reintento que sale bien no se registra.

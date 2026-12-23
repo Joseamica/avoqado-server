@@ -792,6 +792,10 @@ describe('POST …/v2/activate-plan — el comprobante de la cotización (B2)', 
       expect.objectContaining({ data: expect.objectContaining({ planActivationStatus: 'ACTIVE', planStripeSubscriptionId: 'sub_3ds' }) }),
     )
     expect(mockEntregar).toHaveBeenCalledWith(expect.objectContaining({ venueId: 'venue-1', subscriptionId: 'sub_3ds' }))
-    expect(prismaMock.venue.update).toHaveBeenCalledWith(expect.objectContaining({ data: { planTier: 'PREMIUM' } }))
+    // Planes libres (Codex b1d r9 #1): el tier se escribe sólo en un negocio sin contratos nuevos, con la condición en la escritura.
+    expect(prismaMock.venue.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ conContratosNuevos: false }),
+      data: { planTier: 'PREMIUM' },
+    })
   })
 })

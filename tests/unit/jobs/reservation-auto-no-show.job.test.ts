@@ -47,7 +47,7 @@ describe('reservation-auto-no-show — llegadas de pase por confirmar', () => {
     await reservationAutoNoShowJob.runNow()
 
     expect(mockMarkNoShow).toHaveBeenCalledTimes(2)
-    expect(mockMarkNoShow).toHaveBeenLastCalledWith('v1', 'r2', 'SYSTEM')
+    expect(mockMarkNoShow).toHaveBeenLastCalledWith('v1', 'r2', 'SYSTEM', { startsAtVisto: expect.any(Date) })
   })
 })
 
@@ -130,7 +130,7 @@ describe('reservation-auto-no-show — avisos de «No asistió» en cada tick (D
     prismaMock.reservation.findMany.mockResolvedValueOnce([candidata('r2')] as any)
     await reservationAutoNoShowJob.runNow()
 
-    expect(mockMarkNoShow).toHaveBeenLastCalledWith('v1', 'r2', 'SYSTEM')
+    expect(mockMarkNoShow).toHaveBeenLastCalledWith('v1', 'r2', 'SYSTEM', { startsAtVisto: expect.any(Date) })
     expect(mockFlush).toHaveBeenCalledTimes(1)
     expect(mockSummaries).not.toHaveBeenCalled()
 

@@ -74,7 +74,7 @@ export async function getNotificationPreferences(staffId: string, venueId: strin
 /**
  * Check if notification should be sent based on quiet hours
  */
-function isWithinQuietHours(quietStart?: string | null, quietEnd?: string | null): boolean {
+export function isWithinQuietHours(quietStart?: string | null, quietEnd?: string | null): boolean {
   if (!quietStart || !quietEnd) return false
 
   const now = new Date()
@@ -119,6 +119,90 @@ function replaceTemplateVariables(text: string, variables: TemplateVariables): s
     result = result.replace(regex, String(value))
   })
   return result
+}
+
+/**
+ * Lo que `sendNotification` hace DESPUÉS de guardar la fila: la entrega por cada canal (socket de la campana, correo, SMS, push,
+ * WhatsApp). La usa también quien escribe la fila dentro de su propia transacción (los avisos de caja), ya después del commit.
+ * `notification` lleva `recipient` (email, phone, firstName, lastName). Una falla de un canal queda en la fila y no lanza.
+ */
+export async function entregarNotificacion(
+  notification: Prisma.NotificationGetPayload<{
+    include: { recipient: { select: { id: true; email: true; phone: true; firstName: true; lastName: true } } }
+  }>,
+  channels: NotificationChannel[],
+) {
+  const results = {
+    inApp: false,
+    email: false,
+    sms: false,
+    push: false,
+    whatsapp: false,
+  }
+
+  for (const channel of channels) {
+    try {
+      switch (channel) {
+        case NotificationChannel.IN_APP: {
+          // In-app notifications are stored in DB; emit Socket.IO so the
+          // dashboard bell updates in realtime and the browser fires its
+          // native notification (when permission has been granted).
+          const broadcastingService = socketManager.getBroadcastingService()
+          if (broadcastingService) {
+            broadcastingService.broadcastNewNotification({
+              notificationId: notification.id,
+              recipientId: notification.recipientId,
+              venueId: notification.venueId || '',
+              userId: notification.recipientId,
+              type: notification.type,
+              title: notification.title,
+              message: notification.message,
+              priority: notification.priority as 'LOW' | 'NORMAL' | 'HIGH',
+              isRead: notification.isRead,
+              actionUrl: notification.actionUrl || undefined,
+              actionLabel: notification.actionLabel || undefined,
+              metadata: (notification.metadata as Record<string, any>) || undefined,
+            })
+          }
+          results.inApp = true
+          logger.info(`In-app notification created: ${notification.id}`)
+          break
+        }
+
+        case NotificationChannel.EMAIL:
+          // TODO: Integrate with email service (SendGrid, AWS SES, etc.)
+          results.email = await sendEmailNotification(notification)
+          break
+
+        case NotificationChannel.SMS:
+          // TODO: Integrate with SMS service (Twilio, etc.)
+          results.sms = await sendSMSNotification(notification)
+          break
+
+        case NotificationChannel.PUSH:
+          results.push = await sendPushNotification(notification)
+          break
+
+        case NotificationChannel.WHATSAPP:
+          results.whatsapp = await sendWhatsAppNotification(notification)
+          break
+
+        default:
+          logger.warn(`Unsupported notification channel: ${channel}`)
+      }
+    } catch (error) {
+      logger.error(`Failed to send notification via ${channel}:`, error)
+      // Update notification with error
+      await prisma.notification.update({
+        where: { id: notification.id },
+        data: {
+          failedAt: new Date(),
+          errorMsg: error instanceof Error ? error.message : 'Unknown error',
+        },
+      })
+    }
+  }
+  return results
 }
 
 /**
@@ -184,77 +268,7 @@ export async function sendNotification(payload: NotificationPayload): Promise<an
       },
     })
 
-    // Send through each channel
-    const results = {
-      inApp: false,
-      email: false,
-      sms: false,
-      push: false,
-      whatsapp: false,
-    }
-
-    for (const channel of channels) {
-      try {
-        switch (channel) {
-          case NotificationChannel.IN_APP: {
-            // In-app notifications are stored in DB; emit Socket.IO so the
-            // dashboard bell updates in realtime and the browser fires its
-            // native notification (when permission has been granted).
-            const broadcastingService = socketManager.getBroadcastingService()
-            if (broadcastingService) {
-              broadcastingService.broadcastNewNotification({
-                notificationId: notification.id,
-                recipientId: notification.recipientId,
-                venueId: notification.venueId || '',
-                userId: notification.recipientId,
-                type: notification.type,
-                title: notification.title,
-                message: notification.message,
-                priority: notification.priority as 'LOW' | 'NORMAL' | 'HIGH',
-                isRead: notification.isRead,
-                actionUrl: notification.actionUrl || undefined,
-                actionLabel: notification.actionLabel || undefined,
-                metadata: (notification.metadata as Record<string, any>) || undefined,
-              })
-            }
-            results.inApp = true
-            logger.info(`In-app notification created: ${notification.id}`)
-            break
-          }
-
-          case NotificationChannel.EMAIL:
-            // TODO: Integrate with email service (SendGrid, AWS SES, etc.)
-            results.email = await sendEmailNotification(notification)
-            break
-
-          case NotificationChannel.SMS:
-            // TODO: Integrate with SMS service (Twilio, etc.)
-            results.sms = await sendSMSNotification(notification)
-            break
-
-          case NotificationChannel.PUSH:
-            results.push = await sendPushNotification(notification)
-            break
-
-          case NotificationChannel.WHATSAPP:
-            results.whatsapp = await sendWhatsAppNotification(notification)
-            break
-
-          default:
-            logger.warn(`Unsupported notification channel: ${channel}`)
-        }
-      } catch (error) {
-        logger.error(`Failed to send notification via ${channel}:`, error)
-        // Update notification with error
-        await prisma.notification.update({
-          where: { id: notification.id },
-          data: {
-            failedAt: new Date(),
-            errorMsg: error instanceof Error ? error.message : 'Unknown error',
-          },
-        })
-      }
-    }
+    const results = await entregarNotificacion(notification, channels)
 
     return { notification, results }
   } catch (error) {

@@ -8,7 +8,11 @@
 
 import { NextFunction, Request, Response } from 'express'
 import prisma from '../../utils/prismaClient'
-import { archivarProductos, computeInventoryAvailability } from '../../services/dashboard/product.dashboard.service'
+import {
+  archivarProductos,
+  computeInventoryAvailability,
+  negarSiVieneEnCompraAbierta,
+} from '../../services/dashboard/product.dashboard.service'
 import { Prisma, Unit } from '@prisma/client'
 import logger from '../../config/logger'
 import { toLegacyProductPayload } from '../../utils/legacyProductPayload'
@@ -19,6 +23,7 @@ import { logAction } from '../../services/dashboard/activity-log.service'
 import {
   ensureQuantityInventoryRow,
   inventoryMethodForNewProduct,
+  costoViejoNoAplica,
   isNonInventoriable,
   NON_INVENTORIABLE_MESSAGE,
 } from '../../services/dashboard/quantityInventoryRow'
@@ -405,7 +410,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       // directo) — el trigger de Product deriva la tupla desde ese único valor.
       const actual = await tx.product.findFirstOrThrow({
         where: { id: productId, venueId },
-        select: { ivaTratamiento: true, taxRate: true, objetoImp: true },
+        select: { ivaTratamiento: true, taxRate: true, objetoImp: true, soldByWeight: true, cost: true },
       })
       const encendido = (await tx.venueIvaPorProducto.count({ where: { venueId } })) > 0
       Object.assign(
@@ -436,6 +441,11 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       })
       // Con el estado FINAL (el tipo puede no venir en el cuerpo): revierte toda la escritura.
       if (isNonInventoriable(updated.type, updated.trackInventory)) throw new AppError(NON_INVENTORIABLE_MESSAGE, 400)
+      // hz:fadcb147:D29: cambiar pieza ↔ peso sin el costo nuevo dejaría el de la pieza como el del kilo: se vacía (misma regla que
+      // la ficha). Un costo ilegible («abc» → NaN) no es un costo escrito: `null` sí (vaciarlo a propósito).
+      if (costoViejoNoAplica(actual, updated, data.cost === null || Number.isFinite(data.cost))) {
+        updated = await tx.product.update({ where: { id: productId }, data: { cost: null }, include: productInclude })
+      }
       // P1-2 (Shopify): pasar a kilo o «por peso», a receta o sin control de existencias suspende la pareja; volver a pieza
       // pide el cuadre. Después del Product y ANTES de Inventory (orden de candados del conector).
       await ajustarParejaAlProducto(tx, updated)
@@ -478,12 +488,15 @@ export async function deleteProduct(req: Request, res: Response, next: NextFunct
     // Verify the product belongs to this venue and is not already deleted
     const existing = await prisma.product.findFirst({
       where: { id: productId, venueId, deletedAt: null },
-      select: { id: true },
+      select: { id: true, name: true },
     })
 
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Producto no encontrado' })
     }
+
+    // hz:78d02b29:D1: con una compra abierta que lo trae, no se archiva (dice el folio y la salida).
+    await negarSiVieneEnCompraAbierta(venueId, productId, existing.name)
 
     // Plan 5 (D1): la misma función de archivado que el dashboard y «Reemplazar menú». En transacción: si era la última
     // variante viva, el padre se archiva con ella (decisión 3c).

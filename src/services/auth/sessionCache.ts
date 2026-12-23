@@ -1,6 +1,6 @@
 // src/services/auth/sessionCache.ts
 /**
- * Caché de "¿esta sesión sigue viva?" delante de `session.service.isSessionAlive` — el
+ * Caché de "¿esta sesión sigue viva?" delante de `session.service.estadoDeSesion` — el
  * middleware la pregunta en CADA petición, y consultar la base cada vez sería inaceptable en
  * el camino de cobro.
  *
@@ -43,16 +43,26 @@
  * umbral, disparado por una escritura. Se prefirió sobre un `setInterval` de módulo por dos
  * razones: no deja un timer vivo compitiendo con `detectOpenHandles`/`forceExit` de Jest, y
  * no gasta CPU en un servidor con la caché fría (sin sesiones activas, nunca barre nada).
+ *
+ * ── El motivo (hz:5e806e4b:D7, B′) ─────────────────────────────────────────────────────────
+ * La entrada guarda `{viva, motivo}`, no sólo viva/revocada: con el motivo el middleware puede decir «fue un relevo»
+ * (`SESSION_SWITCHED_USER`) sin una consulta más. El relleno lo trae en la MISMA lectura (`estadoDeSesion`), y la
+ * lápida lo trae de quien cerró. 🔴 Por eso `invalidateSession` la llama SÓLO quien de verdad cerró la fila (su CAS
+ * se la llevó), después del commit y con su propio motivo: un segundo cierre que ya no alcanzó nada (sacar el aparato,
+ * salir, reúso del refresco) no publica, y la sesión que cerró un relevo sigue diciendo «switch_user».
  */
-import { isSessionAlive } from './session.service'
+import { estadoDeSesion } from './session.service'
 
 const TTL_MS = 60_000 // 60 s
 const UMBRAL_BARRIDO = 5_000
 
-type EstadoSesion = 'alive' | 'revoked'
+export interface EstadoDeSesion {
+  viva: boolean
+  /** Por qué se cerró (`Session.revokedReason`); `null` si sigue viva o si no hay fila. */
+  motivo: string | null
+}
 
-interface Entrada {
-  estado: EstadoSesion
+interface Entrada extends EstadoDeSesion {
   expiraEn: number // Date.now() + TTL_MS al momento de escribirse
 }
 
@@ -68,12 +78,12 @@ function vigente(entrada: Entrada | undefined, ahora: number): entrada is Entrad
  * No importa qué tan "fresco" sea el dato que trae `estado`: un tombstone vigente SIEMPRE
  * gana, exactamente como hacía el script Lua contra Redis.
  */
-function escribirCacheFill(sessionId: string, estado: EstadoSesion, ahora: number): void {
+function escribirCacheFill(sessionId: string, estado: EstadoDeSesion, ahora: number): void {
   const actual = cache.get(sessionId)
-  if (actual && actual.estado === 'revoked' && actual.expiraEn > ahora) {
+  if (actual && !actual.viva && actual.expiraEn > ahora) {
     return // tombstone vigente: no se pisa, sin importar lo que diga la base
   }
-  cache.set(sessionId, { estado, expiraEn: ahora + TTL_MS })
+  cache.set(sessionId, { viva: estado.viva, motivo: estado.motivo, expiraEn: ahora + TTL_MS })
 }
 
 /** Sólo corre si la caché ya cruzó el umbral — ver "Fuga de memoria" arriba. */
@@ -84,34 +94,40 @@ function purgarSiHaceFalta(ahora: number): void {
   }
 }
 
-export async function isSessionAliveCached(sessionId: string): Promise<boolean> {
+/** ¿Viva, y si no, por qué? Lo pregunta el middleware HTTP en cada petición con `sid`. */
+export async function estadoDeSesionCached(sessionId: string): Promise<EstadoDeSesion> {
   const ahora = Date.now()
   const entrada = cache.get(sessionId)
 
   if (vigente(entrada, ahora)) {
-    return entrada.estado === 'alive'
+    return { viva: entrada.viva, motivo: entrada.motivo }
   }
 
   // Cache miss (nunca escrita, o vencida): se pregunta a la base. Si truena, se propaga —
   // regla 1, nunca se acepta por defecto.
-  const vivo = await isSessionAlive(sessionId)
+  const estado = await estadoDeSesion(sessionId)
 
-  escribirCacheFill(sessionId, vivo ? 'alive' : 'revoked', Date.now())
+  escribirCacheFill(sessionId, estado, Date.now())
   purgarSiHaceFalta(Date.now())
 
-  return vivo
+  return estado
+}
+
+/** Sólo sí/no, para quien no necesita el motivo (sockets, `auth/status` del panel, sesión de campo). */
+export async function isSessionAliveCached(sessionId: string): Promise<boolean> {
+  return (await estadoDeSesionCached(sessionId)).viva
 }
 
 /**
- * Se llama DESPUÉS del commit que revoca (ej. `session.service.revokeSession` /
- * `revokeAllSessionsForStaff`). Escribe tombstone, nunca borra — ver regla 2 arriba.
+ * Se llama DESPUÉS del commit que revoca, y SÓLO con las sesiones que ESA operación cerró (ver «El motivo» arriba),
+ * con el motivo que escribió. Escribe tombstone, nunca borra — ver regla 2 arriba.
  * A diferencia de la versión sobre Redis, no hace falta un try/catch best-effort: un `Map`
  * local no tiene un modo "caído" que proteger — la única forma de que esto truene es un
  * error de programación, y ése SÍ debe propagarse, no tragarse en silencio.
  */
-export async function invalidateSession(sessionId: string): Promise<void> {
+export async function invalidateSession(sessionId: string, motivo: string): Promise<void> {
   const ahora = Date.now()
-  cache.set(sessionId, { estado: 'revoked', expiraEn: ahora + TTL_MS })
+  cache.set(sessionId, { viva: false, motivo, expiraEn: ahora + TTL_MS })
   purgarSiHaceFalta(ahora)
 }
 

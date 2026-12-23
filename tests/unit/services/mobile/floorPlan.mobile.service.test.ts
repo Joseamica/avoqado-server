@@ -17,6 +17,9 @@ const fila = {
   elementCount: 1,
   elementSum: '1791545400000',
   ownershipRule: false,
+  tableTimeColorsEnabled: true,
+  tableTimeOrangeMinutes: 45,
+  tableTimeRedMinutes: 90,
 }
 const area = { id: 'a1', name: 'Salón', floorShape: 'WIDE', sortOrder: 0 }
 const pared = (id: string) => ({

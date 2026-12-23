@@ -36,7 +36,7 @@ describe('updateMenuCategory — nombre que ya tiene otra categoría', () => {
 
     await expect(intento).rejects.toMatchObject({
       statusCode: 400,
-      message: "Ya existe una categoría con el nombre 'Pizzas' en este establecimiento.",
+      message: "Ya existe una categoría con el nombre 'Pizzas' en esta sucursal.",
     })
     expect(prismaMock.menuCategory.update).not.toHaveBeenCalled()
   })

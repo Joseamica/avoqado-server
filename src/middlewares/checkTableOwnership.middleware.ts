@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express'
-import { evaluatePermissionList, hasPermission } from '@/lib/permissions'
+import { evaluatePermissionList } from '@/lib/permissions'
+import { SELECT_FILA_DE_ROL, filaConcede } from '@/lib/permisosDelRol'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { resolveUserRoleForVenue } from './checkPermission.middleware'
@@ -72,13 +73,11 @@ export async function staffCanManageAllTables(
     return overridePermissions.some(perm => evaluatePermissionList(permissionSet.permissions, perm))
   }
 
-  const venueRolePermission = await prisma.venueRolePermission.findUnique({
+  const fila = await prisma.venueRolePermission.findUnique({
     where: { venueId_role: { venueId, role: userRole } },
-    select: { permissions: true, deniedPermissions: true },
+    select: SELECT_FILA_DE_ROL,
   })
-  const customPermissions = venueRolePermission ? (venueRolePermission.permissions as string[]) : null
-  const deniedPermissions = venueRolePermission ? ((venueRolePermission.deniedPermissions as string[]) ?? null) : null
-  return overridePermissions.some(perm => hasPermission(userRole, customPermissions, perm, deniedPermissions))
+  return overridePermissions.some(perm => filaConcede(userRole, fila, perm))
 }
 
 /** ¿El venue tiene encendida la regla de propiedad de mesa? */

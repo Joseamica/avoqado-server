@@ -5,6 +5,7 @@ import { readSettingsFingerprint } from '@/services/customer-display/settingsEnv
 import { resetVenuePlanSnapshotsForTests } from '@/services/customer-display/venuePlanSnapshot'
 import { getVenueTpvSettings } from '@/controllers/mobile/tpvSettings.mobile.controller'
 import { setScreenLock } from '@/services/devices/screenLock.service'
+import { listaExacta } from '../../__helpers__/listaExacta'
 
 /**
  * Bloqueo de pantalla con PIN, contra la base real:
@@ -205,8 +206,7 @@ describe('🔴 retirarle el permiso antes de que su guardado escriba', () => {
       data: {
         venueId,
         role: 'ADMIN',
-        permissions: [],
-        deniedPermissions: ['tpv-settings:update', 'scale:configure'],
+        ...listaExacta('ADMIN', [], ['tpv-settings:update', 'scale:configure']),
         modifiedBy: staffId,
       },
     })

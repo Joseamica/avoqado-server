@@ -16,7 +16,7 @@
 import { Unit, RawMaterialMovementType } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { adjustStock } from '@/services/dashboard/rawMaterial.service'
-import { createStockBatch } from '@/services/dashboard/fifoBatch.service'
+import { crearLoteEnTx } from '@/services/dashboard/fifoBatch.service'
 import prisma from '@/utils/prismaClient'
 
 jest.mock('@/services/dashboard/fifoBatch.service', () => {
@@ -25,7 +25,7 @@ jest.mock('@/services/dashboard/fifoBatch.service', () => {
     ...actual,
     deductStockFIFO: jest.fn(),
     deductStockFIFOInTx: jest.fn(),
-    createStockBatch: jest.fn(),
+    crearLoteEnTx: jest.fn(),
   }
 })
 
@@ -68,7 +68,7 @@ describe('adjustStock — la adición usa incremento atómico, no asignación ab
     jest.clearAllMocks()
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => cb(prisma))
     ;(prisma.lowStockAlert.findFirst as jest.Mock).mockResolvedValue(null)
-    ;(createStockBatch as jest.Mock).mockResolvedValue({
+    ;(crearLoteEnTx as jest.Mock).mockResolvedValue({
       id: 'batch-1',
       batchNumber: 'BATCH-X',
       costPerUnit: new Decimal('0.05'),
@@ -102,5 +102,16 @@ describe('adjustStock — la adición usa incremento atómico, no asignación ab
     // +300 concurrentes; el saldo real de la base habría quedado pisado también.
     expect(Number(movement.data.previousStock)).toBe(1300)
     expect(Number(movement.data.newStock)).toBe(1800)
+  })
+
+  // hz:a66e7173:D11 (ajeno de Codex r1): una entrada sin «Razón» salía «Manual addition (Batch: …)» en el Historial en español.
+  it('sin razón escrita, el motivo automático va en español con el lote', async () => {
+    ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(mockCafe(1000))
+    ;(prisma.rawMaterial.update as jest.Mock).mockResolvedValue(mockCafe(1500))
+
+    await adjustStock(VENUE_ID, RM_ID, { quantity: 500, type: RawMaterialMovementType.PURCHASE } as any, 'staff-1')
+
+    const movement = (prisma.rawMaterialMovement.create as jest.Mock).mock.calls[0][0]
+    expect(movement.data.reason).toBe('Entrada manual (lote BATCH-X)')
   })
 })

@@ -40,6 +40,7 @@ import {
 } from '../../../../src/services/access/basePlan.service'
 import { repartosPublicados } from '../../../../src/services/access/repartosDeLaOferta'
 import {
+  funcionesClasicas,
   CODIGOS_DE_PILOTO,
   CODIGOS_EDITABLES,
   FREE_TIER_CODES,
@@ -56,8 +57,8 @@ afterEach(() => {
 const conGratis = (code: string): Repartos => ({
   vigente: 2,
   versiones: [
-    { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
-    { numero: 2, publicadaEn: new Date('2026-12-01'), reparto: { ...REPARTO_V1, FREE: [code] } },
+    { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
+    { numero: 2, publicadaEn: new Date('2026-12-01'), ...funcionesClasicas({ ...REPARTO_V1, FREE: [code] }) },
   ],
 })
 
@@ -371,16 +372,16 @@ const PUBLICADA_V4 = new Date('2026-09-01T00:00:00Z')
 const V4: Repartos = {
   vigente: 4,
   versiones: [
-    { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
+    { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
     {
       numero: 3,
       publicadaEn: PUBLICADA_V3,
-      reparto: { FREE: ['RESERVATIONS'], PRO: [...REPARTO_V1.PRO, 'CFDI'], PREMIUM: REPARTO_V1.PREMIUM },
+      ...funcionesClasicas({ FREE: ['RESERVATIONS'], PRO: [...REPARTO_V1.PRO, 'CFDI'], PREMIUM: REPARTO_V1.PREMIUM }),
     },
     {
       numero: 4,
       publicadaEn: PUBLICADA_V4,
-      reparto: { FREE: [], PRO: sin(REPARTO_V1.PRO, 'PROMOTIONS'), PREMIUM: sin(REPARTO_V1.PREMIUM, 'PROMOTIONS') },
+      ...funcionesClasicas({ FREE: [], PRO: sin(REPARTO_V1.PRO, 'PROMOTIONS'), PREMIUM: sin(REPARTO_V1.PREMIUM, 'PROMOTIONS') }),
     },
   ],
 }

@@ -43,6 +43,7 @@ function mkTx(row: Partial<any> = {}) {
       findUniqueOrThrow: jest.fn(async () => ({ ...reservation, status: 'CHECKED_IN' })),
     },
     activityLog: { create: jest.fn(async () => ({})) },
+    idempotencyRequest: { updateMany: jest.fn(async () => ({ count: 0 })) },
     venue: { findUniqueOrThrow: jest.fn(async () => ({ organizationId: 'org-1' })) },
     product: { findMany: jest.fn(async () => []) },
     aggregatorVisit: { findMany: jest.fn(async () => []) },
@@ -110,9 +111,15 @@ describe('Codex r5 #1: el candado de la fila va ANTES de leer', () => {
   it('toma FOR UPDATE de la reserva antes de leerla y decidir', async () => {
     const tx = mkTx()
     await checkInReservation(tx, { reservationId: 'res-1', venueId: 'v1', actor: HUMAN, source: 'DASHBOARD', now: NOW })
-    const [pedazos] = tx.$queryRaw.mock.calls[0] as [string[]]
-    expect(pedazos.join('?')).toMatch(/FOR UPDATE/)
-    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.reservation.findFirst.mock.invocationCallOrder[0])
+    // Desde la fase 3 de sellos (hz:ca384958:D4) el panel toma antes la clase: primero lee SÓLO la clase de la reserva, sin
+    // candado (para saber cuál pedir), y bajo el candado vuelve a comprobarla. La lectura que DECIDE (la fila entera) va después.
+    const candado = (tx.$queryRaw.mock.calls as [string[]][]).findIndex(([pedazos]) =>
+      /"Reservation"[\s\S]*FOR UPDATE/.test(pedazos.join('?')),
+    )
+    expect(candado).toBeGreaterThanOrEqual(0)
+    const decide = (tx.reservation.findFirst.mock.calls as any[][]).findIndex(([args]) => !args?.select)
+    expect(decide).toBeGreaterThanOrEqual(0)
+    expect(tx.$queryRaw.mock.invocationCallOrder[candado]).toBeLessThan(tx.reservation.findFirst.mock.invocationCallOrder[decide])
   })
 })
 

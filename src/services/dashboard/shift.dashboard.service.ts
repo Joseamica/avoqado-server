@@ -1,4 +1,5 @@
 import { calculateExpectedAmount } from '../mobile/cash-drawer.mobile.service'
+import { leerFotoDelDesglose } from '../shared/desgloseAlFirmar'
 import logger from '../../config/logger'
 import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { Prisma } from '@prisma/client'
@@ -14,6 +15,7 @@ import { tieneRenglonDeTarjeta } from '../giftCards/cuentaDeTarjetas'
 import { ventasDelTurnoSinTarjetas, ventasSinTarjetasPorTurno } from '../shared/ventasDelTurno'
 import { efectivoFisicoDeCobros } from '../shared/efectivoFisico'
 import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
+import { eventosDelCorte } from '../shared/eventosDelCorte'
 
 interface ShiftFilters {
   staffId?: string
@@ -131,9 +133,7 @@ export async function getShifts(
           },
         },
       },
-      orderBy: {
-        startTime: 'desc',
-      },
+      orderBy: [{ startTime: 'desc' }, { id: 'desc' }],
       skip,
       take: pageSize,
     }),
@@ -200,9 +200,7 @@ export async function getShifts(
 // ambigua: elegir la más nueva firmaría dinero contra un libro arbitrario.
 type ShiftCashDrawerWindowStage = 'ANCHOR' | 'OVERLAP'
 type ShiftCashDrawerLegacySelection =
-  | { kind: 'NONE' }
-  | { kind: 'ONE'; id: string }
-  | { kind: 'AMBIGUOUS'; stage: ShiftCashDrawerWindowStage }
+  { kind: 'NONE' } | { kind: 'ONE'; id: string } | { kind: 'AMBIGUOUS'; stage: ShiftCashDrawerWindowStage }
 
 class AmbiguousShiftCashDrawerError extends Error {
   readonly code = 'AMBIGUOUS_SHIFT_CASH_DRAWER'
@@ -230,8 +228,11 @@ export async function resolveShiftCashDrawer(
   shiftId?: string,
   // H8 (Codex servidor r5): el detalle del turno lo lee con el cliente de SU foto (`RepeatableRead`), junto con el turno.
   db: Pick<Prisma.TransactionClient, 'cashDrawerSession'> = prisma,
+  // Varias cajas (Task 5): la caja del turno; una gaveta sin liga sólo es candidata si es de ESA caja (null = la principal).
+  cashRegisterId: string | null = null,
 ) {
-  const include = { events: { orderBy: { createdAt: 'asc' as const } } }
+  // hz:de3ca3e4:D1 (plan v11 C): el esperado de la gaveta del turno es el de su corte; lo que llegó después no entra.
+  const include = { events: eventosDelCorte({ orderBy: { createdAt: 'asc' as const } }) }
 
   // Identidad durable: no compite con una fila legacy más nueva ni depende de que la ventana
   // histórica esté completa. `venueId` conserva el aislamiento aun cuando `shiftId` es único.
@@ -259,7 +260,7 @@ export async function resolveShiftCashDrawer(
       stage: ShiftCashDrawerWindowStage,
     ): Promise<ShiftCashDrawerLegacySelection> => {
       const candidates = await db.cashDrawerSession.findMany({
-        where: { ...where, venueId, shiftId: null },
+        where: { ...where, venueId, cashRegisterId, shiftId: null },
         select: { id: true },
         orderBy: [{ openedAt: 'desc' }, { id: 'desc' }],
         take: 2,
@@ -309,13 +310,25 @@ export async function resolveShiftCashDrawer(
     openedAt: session.openedAt.toISOString(),
     closedAt: session.closedAt ? session.closedAt.toISOString() : null,
     ...(incluirEsperado || session.status !== 'OPEN'
-      ? { startingAmount: money(session.startingAmount), expectedAmount: calculateExpectedAmount(session) }
+      ? {
+          startingAmount: money(session.startingAmount),
+          // hz:de3ca3e4:D1 (plan v11 C): un corte firmado (cerrado con conteo y diferencia) enseña el esperado que se FIRMÓ, el mismo
+          // con que «Corregir conteo» calcula; sin firma, el de sus movimientos.
+          expectedAmount:
+            session.status === 'CLOSED' && counted && session.overShort != null
+              ? money(Number(session.actualAmount) - Number(session.overShort))
+              : calculateExpectedAmount(session),
+        }
       : {}),
     counted,
     actualAmount: counted ? money(session.actualAmount) : null,
     overShort: counted && session.overShort != null ? money(session.overShort) : null,
     // Sólo la caja ligada por `shiftId` permite corregir el conteo; la de la ventana de tiempo no.
     linkedToShift: !!shiftId && session.shiftId === shiftId,
+    // hz:de3ca3e4:D1 (plan v12 §6, B8, aditivo): «Métodos de pago» tal como quedaron al firmar; ausente en cortes de antes.
+    ...(session.status === 'CLOSED' && leerFotoDelDesglose(session.desgloseAlFirmar)
+      ? { desgloseAlFirmar: leerFotoDelDesglose(session.desgloseAlFirmar)! }
+      : {}),
   }
 }
 
@@ -358,6 +371,8 @@ const ORDEN_DEL_DETALLE = {
       // is charged as a whole kilo.
       weightQuantity: true,
       modifiers: { select: { price: true, quantity: true } },
+      // Con `total`, lineRevenue sabe si el extra se guardó por pieza o por renglón (hz:e1c9f36f:D2).
+      originSystem: true,
       // Cierre r1 (R3): la marca de cuenta de tarjetas; no es una orden de venta del turno.
       giftCardId: true,
       product: { select: { id: true, name: true } },
@@ -484,7 +499,15 @@ export async function getShiftById(
       let cashDrawer: Awaited<ReturnType<typeof resolveShiftCashDrawer>> = null
       let cashDrawerReadFailed = false
       try {
-        cashDrawer = await resolveShiftCashDrawer(venueId, leido.startTime ?? null, leido.endTime ?? null, incluirEsperado, shiftId, tx)
+        cashDrawer = await resolveShiftCashDrawer(
+          venueId,
+          leido.startTime ?? null,
+          leido.endTime ?? null,
+          incluirEsperado,
+          shiftId,
+          tx,
+          leido.cashRegisterId,
+        )
       } catch (err) {
         cashDrawerReadFailed = true
         logger.warn('[CASH-DRAWER] No se pudo adjuntar el arqueo del cajón al detalle del turno', {
@@ -941,7 +964,7 @@ export async function deleteShift(venueId: string, shiftId: string, performedBy?
     // P1.4 de la auditoría de Codex (3-sep-2026).
     if (existingShift.status === 'CLOSING') {
       logger.warn('Cannot delete a shift that is being closed', { venueId, shiftId })
-      throw new BadRequestError('No se puede borrar un turno que se está cerrando. Espera a que el cierre termine.')
+      throw new BadRequestError('No se puede borrar un corte de caja que se está cerrando. Espera a que el cierre termine.')
     }
 
     // Check if shift is still open using time-based logic
@@ -966,7 +989,7 @@ export async function deleteShift(venueId: string, shiftId: string, performedBy?
     })
     if (borrados.count === 0) {
       logger.warn('Cannot delete a shift whose cash drawer is still open', { venueId, shiftId })
-      throw new BadRequestError('No se puede borrar un turno cuya caja sigue abierta. Cierra la caja primero.')
+      throw new BadRequestError('No se puede borrar un corte de caja cuya caja sigue abierta. Cierra la caja primero.')
     }
 
     logger.info('Shift deleted successfully', { venueId, shiftId })
@@ -1027,7 +1050,7 @@ export interface UpdateShiftData {
    *     abrir turno o caja da **409 `CASH_SHIFT_ALREADY_OPEN` para siempre**, y `claimShiftForClose`
    *     tampoco lo cierra. Sólo lo destraba un UPDATE a mano en Postgres.
    *   · `endTime: null` sobre un turno cerrado lo hace pasar por abierto ante la PAX mientras
-   *     `turnoAbiertoDelNegocio` sigue devolviendo `null` ⇒ el día entero cobra sin turno.
+   *     `turnoAbiertoDeLaCaja` sigue devolviendo `null` ⇒ el día entero cobra sin turno.
    *   · `startTime` mueve la ventana con la que se resuelven la gaveta y los cobros huérfanos
    *     del turno: cambia el descuadre YA firmado sin tocar un solo cobro.
    *
@@ -1041,9 +1064,9 @@ export interface UpdateShiftData {
 
 /** Los tres campos de arriba, con el porqué que se le devuelve a quien los mande. */
 const CAMPOS_DE_CICLO_DE_VIDA: ReadonlyArray<[string, string]> = [
-  ['status', 'No se puede cambiar el estado del turno desde aquí: ciérralo o ábrelo desde la caja'],
-  ['endTime', 'No se puede cambiar la hora de cierre del turno desde aquí'],
-  ['startTime', 'No se puede cambiar la hora de apertura del turno desde aquí'],
+  ['status', 'No se puede cambiar el estado de la caja desde aquí: ábrela o ciérrala desde el POS o la terminal'],
+  ['endTime', 'No se puede cambiar la hora de cierre de la caja desde aquí'],
+  ['startTime', 'No se puede cambiar la hora de apertura de la caja desde aquí'],
 ]
 
 /**
@@ -1099,7 +1122,7 @@ const METHOD_LABEL: Record<string, string> = {
   CASH: 'Efectivo',
   CREDIT_CARD: 'Tarjeta de crédito',
   DEBIT_CARD: 'Tarjeta de débito',
-  DIGITAL_WALLET: 'Monedero digital',
+  DIGITAL_WALLET: 'Cartera digital',
   BANK_TRANSFER: 'Transferencia',
   CRYPTOCURRENCY: 'Cripto',
   OTHER: 'Otro',
@@ -1371,6 +1394,8 @@ export interface EsperadoDelTurno {
   esperado: number | null
   sessionId: string | null
   fuente: FuenteDelEsperado
+  /** hz:de3ca3e4:D1 (plan v11 C): la gaveta está CERRADA CON CONTEO, o sea su corte está firmado y no se reescribe. */
+  firmada?: boolean
 }
 
 /**
@@ -1394,7 +1419,7 @@ export interface EsperadoDelTurno {
  */
 export async function esperadoDeLaGavetaDelTurno(
   venueId: string,
-  shift: { id: string; startTime: Date | null; endTime: Date | null },
+  shift: { id: string; startTime: Date | null; endTime: Date | null; cashRegisterId?: string | null },
   // ¿el llamante tiene `cash-drawer:view-expected`? Con una gaveta todavía ABIERTA y sin ese
   // permiso NO se resuelve el esperado, y el resultado es `DESCONOCIDO` — nunca la fórmula
   // ciega. Caer a ella sería reintroducir el defecto justo para quien no puede ver el número, y
@@ -1403,13 +1428,21 @@ export async function esperadoDeLaGavetaDelTurno(
   puedeVerEsperado: boolean,
 ): Promise<EsperadoDelTurno> {
   try {
-    const cashDrawer = await resolveShiftCashDrawer(venueId, shift.startTime, shift.endTime, puedeVerEsperado, shift.id)
+    const cashDrawer = await resolveShiftCashDrawer(
+      venueId,
+      shift.startTime,
+      shift.endTime,
+      puedeVerEsperado,
+      shift.id,
+      prisma,
+      shift.cashRegisterId ?? null,
+    )
     if (!cashDrawer) return { esperado: null, sessionId: null, fuente: 'TURNO' }
     const esperado = 'expectedAmount' in cashDrawer ? cashDrawer.expectedAmount : null
     // Hay gaveta, pero su esperado viene oculto por el conteo ciego: se sabe que la fórmula del
     // turno NO es la autoridad, así que tampoco se usa.
     if (typeof esperado !== 'number') return { esperado: null, sessionId: cashDrawer.sessionId, fuente: 'DESCONOCIDO' }
-    return { esperado, sessionId: cashDrawer.sessionId, fuente: 'CAJON' }
+    return { esperado, sessionId: cashDrawer.sessionId, fuente: 'CAJON', firmada: cashDrawer.status === 'CLOSED' && cashDrawer.counted }
   } catch (error) {
     logger.warn('[Shift Update] No se pudo resolver la gaveta del turno; el descuadre guardado no se toca', {
       venueId,
@@ -1457,7 +1490,7 @@ export async function updateShift(
   // dinero o auditar; moverlo ampliaría la membresía del reporte mientras el cierre ya calculó su
   // snapshot con el instante anterior.
   if (existingShift.status === 'CLOSING') {
-    throw new ConflictError('El cierre de turno ya está en proceso. Intenta de nuevo en unos momentos.', 'SHIFT_CLOSE_IN_PROGRESS')
+    throw new ConflictError('El cierre de caja ya está en proceso. Intenta de nuevo en unos momentos.', 'SHIFT_CLOSE_IN_PROGRESS')
   }
 
   // 🔴 El conteo de un corte con caja ligada ya no se cambia por aquí: «Corregir conteo» mueve turno y caja juntos, con
@@ -1465,6 +1498,15 @@ export async function updateShift(
   if (data.endingCash !== undefined) {
     const cajaLigada = await prisma.cashDrawerSession.findFirst({ where: { venueId, shiftId }, select: { id: true } })
     if (cajaLigada) throw new ConflictError('Para corregir el conteo usa «Corregir conteo»', 'CASH_COUNT_USE_CORRECTION')
+  }
+  // hz:de3ca3e4:D1 (Codex v12 r1, ajeno): el fondo de un corte FIRMADO (caja ligada, cerrada con conteo) tampoco se reescribe aquí;
+  // igual que `cashDifference`. Mandar el mismo valor (la pantalla manda el turno entero) sigue pasando.
+  if (data.startingCash !== undefined && Number(data.startingCash) !== Number(existingShift.startingCash)) {
+    const firmada = await prisma.cashDrawerSession.findFirst({
+      where: { venueId, shiftId, status: 'CLOSED', actualAmount: { not: null } },
+      select: { id: true },
+    })
+    if (firmada) throw new ConflictError('El fondo de un corte firmado ya no se cambia', 'CORTE_FIRMADO')
   }
 
   // Build update data object, only including provided fields
@@ -1555,7 +1597,12 @@ export async function updateShift(
       ? null
       : await esperadoDeLaGavetaDelTurno(
           venueId,
-          { id: existingShift.id, startTime: existingShift.startTime, endTime: existingShift.endTime },
+          {
+            id: existingShift.id,
+            startTime: existingShift.startTime,
+            endTime: existingShift.endTime,
+            cashRegisterId: existingShift.cashRegisterId,
+          },
           puedeVerEsperado,
         )
 
@@ -1574,7 +1621,8 @@ export async function updateShift(
   // no se mueve aunque sus cobros hayan cambiado después. Una consulta agrupada por cómo entró el dinero: pocas filas, no el día.
   const efectivoFueraDelCajon = async () => {
     const grupos = await prisma.payment.groupBy({
-      by: ['method', 'fundsFlow', 'tenderCountsAsCash'],
+      // Varias cajas (vc-r2 #9): `sinCaja` también, porque lo de un aparato sin caja no está en el cajón.
+      by: ['method', 'fundsFlow', 'tenderCountsAsCash', 'sinCaja'],
       where: { venueId, shiftId: existingShift.id, status: 'COMPLETED' },
       _sum: { amount: true, tipAmount: true, cashRoundingAmount: true },
     })
@@ -1583,6 +1631,7 @@ export async function updateShift(
         method: g.method,
         fundsFlow: g.fundsFlow,
         tenderCountsAsCash: g.tenderCountsAsCash,
+        sinCaja: g.sinCaja,
         amount: g._sum.amount,
         tipAmount: g._sum.tipAmount,
         cashRoundingAmount: g._sum.cashRoundingAmount,
@@ -1600,8 +1649,10 @@ export async function updateShift(
   const expectedCash =
     gaveta == null || gaveta.fuente === 'DESCONOCIDO' ? null : (gaveta.esperado ?? effectiveStartingCash + cashInDrawerConTerceros)
 
+  // hz:de3ca3e4:D1 (plan v11 C): con la gaveta FIRMADA (cerrada con conteo) el editor no reescribe la diferencia: el corte firmado no
+  // se mueve, y lo que llegó después ya no está en su esperado. Corregir el conteo va por «Corregir conteo».
   const difference =
-    gaveta == null || gaveta.fuente === 'DESCONOCIDO'
+    gaveta == null || gaveta.fuente === 'DESCONOCIDO' || gaveta.firmada
       ? null
       : computeCashDifference({
           countedCash,
@@ -1632,7 +1683,10 @@ export async function updateShift(
     })
 
     if (wonUpdate.count !== 1) {
-      throw new ConflictError('El turno cambió mientras se estaba editando. Actualiza e intenta de nuevo.', 'SHIFT_CONCURRENT_UPDATE')
+      throw new ConflictError(
+        'El corte de caja cambió mientras se estaba editando. Actualiza e intenta de nuevo.',
+        'SHIFT_CONCURRENT_UPDATE',
+      )
     }
 
     // `updateMany` es necesario para el CAS y no hidrata relaciones. Se relee únicamente DESPUÉS
@@ -1661,7 +1715,10 @@ export async function updateShift(
     })
 
     if (!saved) {
-      throw new ConflictError('El turno cambió mientras se estaba editando. Actualiza e intenta de nuevo.', 'SHIFT_CONCURRENT_UPDATE')
+      throw new ConflictError(
+        'El corte de caja cambió mientras se estaba editando. Actualiza e intenta de nuevo.',
+        'SHIFT_CONCURRENT_UPDATE',
+      )
     }
     return saved
   })

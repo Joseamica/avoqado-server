@@ -70,4 +70,20 @@ describe('staffHasPermissionInVenue', () => {
     m.staffOrganization.findUnique.mockResolvedValue(null)
     await expect(ask()).resolves.toBe(false)
   })
+
+  it('🔴 con el cliente de una transacción (`db`), todo se lee por él y nada por el de siempre (huella al guardar, Codex windows r1 #6)', async () => {
+    const tx = {
+      staff: { findUnique: jest.fn().mockResolvedValue({ active: true }) },
+      staffVenue: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findUnique: jest.fn().mockResolvedValue({ role: StaffRole.MANAGER, active: true, permissionSetId: null, permissionSet: null }),
+      },
+      venue: { findUnique: jest.fn() },
+      staffOrganization: { findUnique: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
+      venueRolePermission: { findUnique: jest.fn().mockResolvedValue({ permissions: [], deniedPermissions: [APPROVE] }) },
+    }
+    await expect(staffHasPermissionInVenue({ staffId: 's1', venueId: 'v1', permission: APPROVE }, tx as never)).resolves.toBe(false)
+    expect(tx.venueRolePermission.findUnique).toHaveBeenCalled()
+    for (const modelo of Object.values(m)) for (const f of Object.values(modelo)) expect(f).not.toHaveBeenCalled()
+  })
 })

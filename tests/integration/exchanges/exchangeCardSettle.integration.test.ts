@@ -50,6 +50,13 @@ const stock = async () =>
   )
 
 describe('settle card exchange by evidence', () => {
+  it('hz:ddfcd1d0:D5 (B del cobro): la sucursal apaga sus ventas tras empezar el cambio; la diferencia cobrada con tarjeta lo cierra igual', async () => {
+    const { exchange: e } = await reserve()
+    await prisma.venue.update({ where: { id: s.venueId }, data: { salesEnabled: false } })
+    await s.terminalCharge(e.newOrderId, 10000)
+    expect(await complete(e.id)).toMatchObject({ status: 'COMPLETED' })
+    expect(await prisma.exchangeCreditLink.count({ where: { exchangeId: e.id } })).toBe(1)
+  })
   it('m2: a partial refund row on a still-COMPLETED card causes review without credit refund or original stock return', async () => {
     const { exchange: e } = await reserve()
     const charge = await s.terminalCharge(e.newOrderId, 10000)

@@ -1,10 +1,12 @@
 import { Router, Request, Response, NextFunction } from 'express'
 import { z } from 'zod'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
+import { conClave } from '../../middlewares/simCustodyIdempotency.middleware'
 import { validateRequest } from '../../middlewares/validation'
 import * as controller from '../../controllers/dashboard/reservation.dashboard.controller'
 import * as waitlistService from '../../services/dashboard/reservationWaitlist.service'
 import { getReservationSettings } from '../../services/dashboard/reservationSettings.service'
+import { deshacerCancelaCuentaAjena } from '../../services/reservation/checkIn.service'
 import {
   getReservationsQuerySchema,
   getAvailabilityQuerySchema,
@@ -14,6 +16,7 @@ import {
   createReservationBodySchema,
   updateReservationBodySchema,
   rescheduleBodySchema,
+  rescheduleClassBodySchema,
   updateReservationSettingsBodySchema,
   addToWaitlistBodySchema,
   promoteWaitlistBodySchema,
@@ -23,6 +26,7 @@ import {
   productStaffParamsSchema,
   replaceStaffScheduleBodySchema,
   replaceProductStaffBodySchema,
+  undoCheckInBodySchema,
   undoNoShowBodySchema,
   resolveNoShowCorrectionBodySchema,
 } from '../../schemas/dashboard/reservation.schema'
@@ -145,10 +149,13 @@ router.post(
 
 // ---- CRUD ----
 
+// hz:ea4f509b:D6 (B): las 8 escrituras de una reserva aceptan `Idempotency-Key` (opcional). El POS reintenta una respuesta
+// perdida con la MISMA llave y el SERVIDOR devuelve la del primer intento: un solo efecto. Sin llave, como siempre.
 router.post(
   '/',
   checkPermission('reservations:create'),
   validateRequest(z.object({ body: createReservationBodySchema })),
+  conClave,
   controller.createReservation,
 )
 
@@ -185,19 +192,43 @@ router.put(
   '/:id',
   checkPermission('reservations:update'),
   validateRequest(z.object({ body: updateReservationBodySchema })),
+  conClave,
   controller.updateReservation,
 )
 
-router.delete('/:id', checkPermission('reservations:cancel'), controller.deleteReservation)
+router.delete('/:id', checkPermission('reservations:cancel'), conClave, controller.deleteReservation)
 
 // ---- State Transitions ----
 
-router.post('/:id/confirm', checkPermission('reservations:update'), controller.confirmReservation)
+router.post('/:id/confirm', checkPermission('reservations:update'), conClave, controller.confirmReservation)
+// Sin `conClave`: su llave se guarda en la propia reserva. Una respuesta guardada aparte seguía diciendo «registrada» de una llegada que ya
+// se deshizo (hz:nube0000:na59c6c6).
 router.post('/:id/check-in', checkPermission('reservations:update'), controller.checkInReservation)
-// D16 — deshacer un check-in marcado por error (mismo permiso: es la operación inversa).
-router.post('/:id/check-in/undo', checkPermission('reservations:update'), controller.undoReservationCheckIn)
-router.post('/:id/complete', checkPermission('reservations:update'), controller.completeReservation)
-router.post('/:id/no-show', checkPermission('reservations:update'), controller.markNoShow)
+// D16 — deshacer un check-in marcado por error (mismo permiso: es la operación inversa). Si la marcó otra persona y su cuenta está por
+// cobrar, pide además el de cancelar cuentas (hz:nube0000:na59c6c6). Sin llave: la hora de la llegada que se vio (`expectedCheckedInAt`)
+// ya impide deshacer dos veces, y una respuesta guardada podía ser de otra llegada.
+router.post(
+  '/:id/check-in/undo',
+  checkPermission('reservations:update'),
+  checkPermission('orders:cancel-unpaid', {
+    otroPermiso: {
+      permiso: 'reservations:update',
+      basta: async (req: any, venueId) => {
+        // Pasa sin ese permiso porque ahora no hace falta: el servicio lo vuelve a preguntar con la cuenta ya tomada.
+        req.sinPermisoDeCancelarCuentas = !(await deshacerCancelaCuentaAjena({
+          venueId,
+          reservationId: req.params.id,
+          staffId: req.authContext.userId,
+        }))
+        return req.sinPermisoDeCancelarCuentas
+      },
+    },
+  }),
+  validateRequest(z.object({ body: undoCheckInBodySchema })),
+  controller.undoReservationCheckIn,
+)
+router.post('/:id/complete', checkPermission('reservations:update'), conClave, controller.completeReservation)
+router.post('/:id/no-show', checkPermission('reservations:update'), conClave, controller.markNoShow)
 // D4 — «Sí llegó»: deshacer un «No asistió» (panel y POS). Vista previa, corrección y «Marcar resuelto» del pendiente.
 router.get('/:id/no-show/undo', checkPermission('reservations:update'), controller.previewReservationNoShowUndo)
 router.post(
@@ -217,7 +248,15 @@ router.post(
   '/:id/reschedule',
   checkPermission('reservations:update'),
   validateRequest(z.object({ body: rescheduleBodySchema })),
+  conClave,
   controller.rescheduleReservation,
+)
+
+router.post(
+  '/:id/reschedule-class',
+  checkPermission('reservations:update'),
+  validateRequest(z.object({ body: rescheduleClassBodySchema })),
+  controller.rescheduleClassReservation,
 )
 
 export default router

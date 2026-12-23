@@ -5,6 +5,7 @@
  */
 import {
   ajustarRepeticionDelGrupo,
+  assignModifierGroupToProduct,
   createModifierGroup,
   deleteModifier,
   updateModifier,
@@ -18,7 +19,9 @@ const groupId = 'cjld2cjxh0001qzrmn831i7ro'
 const entera = 'cjld2cjxh0002qzrmn831i7rp'
 const deslactosada = 'cjld2cjxh0003qzrmn831i7rq'
 
-const regla = (r: Partial<{ required: boolean; allowMultiple: boolean; allowRepeat: boolean; minSelections: number; maxSelections: number | null }>) => ({
+const regla = (
+  r: Partial<{ required: boolean; allowMultiple: boolean; allowRepeat: boolean; minSelections: number; maxSelections: number | null }>,
+) => ({
   required: true,
   allowMultiple: true,
   allowRepeat: false,
@@ -214,7 +217,9 @@ describe('D8 · el SERVIDOR lo rechaza en cada camino', () => {
       maxSelections: 1,
     } as any)
 
-    await expect(updateModifierGroup(venueId, groupId, { name: 'Salsa', required: false, allowMultiple: false } as any)).resolves.toBeDefined()
+    await expect(
+      updateModifierGroup(venueId, groupId, { name: 'Salsa', required: false, allowMultiple: false } as any),
+    ).resolves.toBeDefined()
     expect('minSelections' in (prismaMock.modifierGroup.update.mock.calls[0][0] as any).data).toBe(false)
   })
 
@@ -265,5 +270,85 @@ describe('D8 · el SERVIDOR lo rechaza en cada camino', () => {
       statusCode: 404,
     })
     expect(prismaMock.modifier.updateMany).not.toHaveBeenCalled()
+  })
+})
+
+// hz:5fad4f26:D10 (Codex r1 #4): el ajuste automático del mínimo es para quien OMITE el máximo (el POS oculta «Mín» y «Máx» al apagar
+// «Permitir múltiples»). Quien manda el máximo (el DASHBOARD) ve los dos números: bajarlo a 1 con un mínimo de 2 se rechaza, no se
+// corrige en silencio.
+describe('D10 · bajar el máximo no baja el mínimo en silencio', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.modifierGroup.findFirst.mockResolvedValue({ id: groupId, venueId, active: true } as any)
+    prismaMock.modifierGroup.findUnique.mockResolvedValue({
+      required: true,
+      allowMultiple: true,
+      allowRepeat: false,
+      minSelections: 2,
+      maxSelections: 3,
+    } as any)
+    prismaMock.modifier.findMany.mockResolvedValue([
+      { id: entera, active: true, maxQuantity: null },
+      { id: deslactosada, active: true, maxQuantity: null },
+    ] as any)
+    prismaMock.modifierGroup.update.mockResolvedValue({ id: groupId, name: 'Leches', modifiers: [] } as any)
+  })
+
+  it('🔴 con el máximo en la petición (DASHBOARD): máximo 1 con mínimo 2 → 400 y no se guarda', async () => {
+    await expect(updateModifierGroup(venueId, groupId, { allowMultiple: false, maxSelections: 1 } as any)).rejects.toMatchObject({
+      statusCode: 400,
+    })
+    expect(prismaMock.modifierGroup.update).not.toHaveBeenCalled()
+  })
+
+  it('sin el máximo (el POS lo oculta): el ajuste de hoy sigue, el mínimo de 2 baja a 1', async () => {
+    await expect(updateModifierGroup(venueId, groupId, { allowMultiple: false } as any)).resolves.toBeDefined()
+    expect((prismaMock.modifierGroup.update.mock.calls[0][0] as any).data.minSelections).toBe(1)
+  })
+})
+
+// hz:5fad4f26:D10 (Codex r1 #2): renombrar un grupo heredado que ya no se puede vender sigue permitido; ligarlo a OTRO producto no,
+// porque ese producto quedaría sin vender («Falta elegir: Salsas» en la caja).
+describe('D10 · ligar un grupo que no se puede vender a otro producto', () => {
+  const productId = 'cjld2cjxh0004qzrmn831i7rs'
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.$queryRaw.mockResolvedValue([{ id: venueId, productGroupId: null }] as any) // negocio y producto suelto (FOR SHARE)
+    prismaMock.modifierGroup.findFirst.mockResolvedValue({ id: groupId, venueId, active: true } as any)
+    prismaMock.productModifierGroup.findUnique.mockResolvedValue(null)
+    prismaMock.productModifierGroup.findFirst.mockResolvedValue(null)
+    prismaMock.productModifierGroup.create.mockImplementation(({ data }: any) => Promise.resolve(data))
+    prismaMock.modifier.findMany.mockResolvedValue([{ id: entera, active: true, maxQuantity: null }] as any)
+  })
+
+  it('🔴 «Salsas» pide 4 y sólo deja elegir 1: ligarlo a «Tacos» → 400 con el motivo y no se liga', async () => {
+    prismaMock.modifierGroup.findUnique.mockResolvedValue({
+      name: 'Salsas',
+      required: true,
+      allowMultiple: true,
+      allowRepeat: false,
+      minSelections: 4,
+      maxSelections: 2,
+    } as any)
+
+    await expect(assignModifierGroupToProduct(venueId, productId, { modifierGroupId: groupId } as any)).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining('«Salsas»'),
+    })
+    expect(prismaMock.productModifierGroup.create).not.toHaveBeenCalled()
+  })
+
+  it('un grupo que sí se puede vender se liga como hoy', async () => {
+    prismaMock.modifierGroup.findUnique.mockResolvedValue({
+      name: 'Salsas',
+      required: true,
+      allowMultiple: true,
+      allowRepeat: false,
+      minSelections: 1,
+      maxSelections: 2,
+    } as any)
+
+    await expect(assignModifierGroupToProduct(venueId, productId, { modifierGroupId: groupId } as any)).resolves.toBeDefined()
+    expect(prismaMock.productModifierGroup.create).toHaveBeenCalled()
   })
 })

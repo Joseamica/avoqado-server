@@ -76,7 +76,7 @@ export async function ensureCrmTeamVenue(): Promise<{ venueId: string; organizat
     } catch (error) {
       // Another venue already has the slug: it is never adopted (the sellers would become its VIEWERs).
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw new InternalServerError(`Ya hay un venue «${CRM_TEAM_VENUE_SLUG}» que no es del equipo de ventas: cámbiale el slug`)
+        throw new InternalServerError(`Ya hay una sucursal «${CRM_TEAM_VENUE_SLUG}» que no es del equipo de ventas: cámbiale el slug`)
       }
       throw error
     }
@@ -402,7 +402,7 @@ export async function removeTeamMember(actor: CrmAccess, id: string, opts: { rea
     // pin: null — the PIN goes back to the venue; a retained PIN blocks reuse via @@unique([venueId, pin]).
     await tx.staffVenue.updateMany({
       where: { staffId: memberStaffId, venueId, active: true },
-      data: { active: false, endDate: now, pin: null },
+      data: { active: false, endDate: now, pin: null, deactivatedBySeatCap: false },
     })
     // The team's organization holds only this venue, so leaving the venue is leaving the organization.
     await tx.staffOrganization.updateMany({

@@ -112,6 +112,7 @@ describe('cortesía en la orden de mobile — contra Postgres', () => {
     })
 
     const orden = await createOrderWithItems(venueId, {
+      descuentoConPermisoPropio: true,
       staffId,
       canCompItems: true,
       performedBy: staffId,
@@ -186,6 +187,7 @@ describe('Task4: Order lock entre primer cierre0 y admisión real de terminal', 
     } })
     const inventory = await prisma.inventory.create({ data: { venueId, productId: product.id, currentStock: new Prisma.Decimal(5) } })
     const order = await createOrderWithItems(venueId, {
+      descuentoConPermisoPropio: true,
       staffId, performedBy: staffId, canCompItems: true, externalId: randomUUID(), source: 'AVOQADO_ANDROID', orderType: 'TAKEOUT',
       items: [{ productId: product.id, quantity: 1, externalId: randomUUID(), isCortesia: cortesia, cortesiaReason: cortesia ? 'Especial del administrador' : undefined }],
     } as any)

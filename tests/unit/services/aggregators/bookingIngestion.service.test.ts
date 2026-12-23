@@ -5,6 +5,7 @@ import { ingestBookingRequested } from '@/services/aggregators/core/bookingInges
 import { enqueuePassOutbox } from '@/services/aggregators/core/outbox.service'
 import * as classBooking from '@/services/reservation/classBooking.service'
 
+jest.mock('@/services/customers/clienteVivo', () => ({ exigirClienteVivo: jest.fn().mockResolvedValue(undefined) }))
 jest.mock('@/services/aggregators/core/customerIdentity.service', () => ({
   resolvePassCustomer: jest.fn().mockResolvedValue({ customerId: 'cu1', created: false }),
 }))

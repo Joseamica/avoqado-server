@@ -156,6 +156,8 @@ function esperarMembresiaCanonica(args: any) {
       { shiftId: TURNO },
       {
         shiftId: null,
+        // Varias cajas (vc-r3 #5): el cobro sin turno sólo lo firma el turno de SU caja (aquí, la principal).
+        cashRegisterId: null,
         createdAt: { gte: INICIO, lte: CLAIMED_AT },
         order: { venueId: VENUE, shiftId: TURNO },
         // Codex servidor r1 #2: una venta tardía de un turno cerrado (marcada) nunca se adopta por su orden. S3 (Codex plan r4 #2):
@@ -178,6 +180,8 @@ function esperarMembresiaCanonica(args: any) {
     fundsFlow: true,
     tenderTypeId: true,
     tenderCountsAsCash: true,
+    // Varias cajas (vc-r2 #9): el efectivo de un aparato sin caja no entra al cajón.
+    sinCaja: true,
     // Tarjetas de regalo (R3, B5): la marca de cuenta de tarjetas, para no sumarla a `totalSales` ni a las órdenes del cierre.
     order: { select: { items: { where: { giftCardId: { not: null } }, select: { id: true }, take: 1 } } },
     // Con qué contar las ÓRDENES cobradas del turno (no los renglones de producto).

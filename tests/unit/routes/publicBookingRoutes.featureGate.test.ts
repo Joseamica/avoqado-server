@@ -397,12 +397,14 @@ describe('wiring — the gates are actually present in the route files (source r
       /'\/venues\/:venueSlug\/credit-packs\/:packId\/checkout',\s*writeLimit,\s*resolveVenueBySlug,\s*authenticateCustomerOptional,\s*activarReservasSiFalta,\s*requireReservationsPlan,/,
       'pack checkout POST',
     ],
+    // hz:cf6cbc51:D1: la cotización del cobro de la cita es parte del alta (el SERVIDOR calcula, la página enseña).
+    [/'\/venues\/:venueSlug\/reservations\/quote',\s*readLimit,\s*requireReservationsPlan,/, 'appointment quote POST'],
   ])('public.routes.ts gates the create surface: %s (%s)', fragment => {
     expect(publicRoutesSrc).toMatch(fragment)
   })
 
-  it('public.routes.ts wires the gate on exactly the six paid booking surfaces without blocking release/manage', () => {
-    expect((publicRoutesSrc.match(/^\s*requireReservationsPlan,$/gm) || []).length).toBe(6)
+  it('public.routes.ts wires the gate on exactly the seven paid booking surfaces without blocking release/manage', () => {
+    expect((publicRoutesSrc.match(/^\s*requireReservationsPlan,$/gm) || []).length).toBe(7)
     // Manage-existing routes keep their original ungated chains.
     expect(publicRoutesSrc).toMatch(/'\/venues\/:venueSlug\/reservations\/:cancelSecret\/cancel',\s*cancelLimit,\s*validateRequest/)
     expect(publicRoutesSrc).toMatch(/'\/venues\/:venueSlug\/reservations\/:cancelSecret',\s*readLimit,\s*validateRequest/)

@@ -14,6 +14,9 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '../../errors/App
 import logger from '../../config/logger'
 import { logAction } from './activity-log.service'
 import { VenueSettings, Prisma } from '@prisma/client'
+import { fraseDelCandado } from '../../mcp/planGate'
+import { modoDeLaOferta } from '../billing/nombresDeLosPlanes'
+import { PLANES_LIBRES_LISTOS } from '../billing/planesLibresListos'
 import { CASH_RECONCILIATION_FEATURE } from '../access/cashReconciliationAccess.service'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { withSerializableRetry } from '../../utils/serializableRetry'
@@ -119,6 +122,26 @@ export async function getVenueSettings(venueId: string): Promise<VenueSettings> 
 }
 
 /**
+ * El candado del conteo de efectivo. Apagado o con la v1, el de develop letra por letra (en inglés). Con planes libres, en español y con
+ * el plan que la compra le vendería a ese negocio; sin uno que nombrar (la trae el gratis, o la oferta no se pudo leer), «Escríbenos».
+ */
+export async function mensajeCorteSinPlan(venueId: string): Promise<string> {
+  if (!PLANES_LIBRES_LISTOS || (await modoDeLaOferta()) === 'CLASICO')
+    return 'Cash reconciliation requires an eligible PRO plan or explicit grant.'
+  const escribenos = 'El conteo de efectivo en cada corte no viene en tu plan. Escríbenos para agregarlo.'
+  return fraseDelCandado(
+    'CASH_RECONCILIATION',
+    venueId,
+    {
+      conPlan: plan => (plan ? `El conteo de efectivo en cada corte es del plan ${plan}. Mejora tu plan para prenderlo.` : escribenos),
+      retirada: 'El conteo de efectivo en cada corte ya no se incluye en los planes.',
+      escribenos,
+    },
+    '',
+  )
+}
+
+/**
  * Update venue settings
  * Only updates fields that are provided
  *
@@ -130,6 +153,8 @@ export async function updateVenueSettings(
   venueId: string,
   updates: Prisma.VenueSettingsUpdateInput,
   actorStaffId?: string,
+  /** De dónde vino el cambio (p. ej. `mcpProvenance` del MCP): va en la MISMA entrada de bitácora, sin otra aparte. */
+  procedencia?: Record<string, string>,
 ): Promise<VenueSettings> {
   // Verify venue exists
   const venue = await prisma.venue.findUnique({
@@ -215,6 +240,8 @@ export async function updateVenueSettings(
     // rama: sin esta línea el switch se vería encendido en el dashboard y la
     // fila nacería en false — el POS nunca ofrecería el PIN.
     ...(typeof updates.managerPinOverrideEnabled === 'boolean' && { managerPinOverrideEnabled: updates.managerPinOverrideEnabled }),
+    // «Corte que cuadra con el banco» (hz:80ad6cb1:D1): mismo caso; sin esta línea el primer «prender» nacía apagado.
+    ...(typeof updates.corteQueCuadraEnabled === 'boolean' && { corteQueCuadraEnabled: updates.corteQueCuadraEnabled }),
     // Redondeo de efectivo: mismo caso. Un venue SIN fila toma esta rama; sin esta línea el primer cambio nacía en OFF.
     ...(typeof updates.cashRoundingMode === 'string' && { cashRoundingMode: updates.cashRoundingMode }),
     ...(typeof updates.exchangesEnabled === 'boolean' && { exchangesEnabled: updates.exchangesEnabled }),
@@ -242,7 +269,7 @@ export async function updateVenueSettings(
     if (requestedValue) {
       const entitled = await venueHasFeatureAccess(venueId, CASH_RECONCILIATION_FEATURE)
       if (!entitled) {
-        throw new ForbiddenError('Cash reconciliation requires an eligible PRO plan or explicit grant.', 'CASH_RECONCILIATION_REQUIRES_PRO')
+        throw new ForbiddenError(await mensajeCorteSinPlan(venueId), 'CASH_RECONCILIATION_REQUIRES_PRO')
       }
     }
 
@@ -252,12 +279,20 @@ export async function updateVenueSettings(
     // Redondeo de efectivo (Codex código r2 #6): si el mismo PUT trae el modo, esta rama lo guarda y retorna; sin esto el cambio de
     // modo quedaba sin bitácora. Se lee su «antes» en la misma transacción.
     const tocaRedondeo = Object.prototype.hasOwnProperty.call(updates, 'cashRoundingMode')
+    // «Corte que cuadra» (hz:80ad6cb1:D1, Codex r7 #4): mismo caso que el redondeo; sin esto un PUT que lo trae junto se guardaba sin bitácora.
+    const tocaCorteJunto = Object.prototype.hasOwnProperty.call(updates, 'corteQueCuadraEnabled')
     return withSerializableRetry(async tx => {
-      // En fila con el guardado normal del modo (Codex código r3 #3), que toma el mismo candado.
-      if (tocaRedondeo) await candadoDelRedondeo(tx, venueId)
+      // En fila con el guardado normal del modo (Codex código r3 #3) y del corte (Codex r8 #5: si no, dos guardados del corte leían el
+      // mismo «antes» y la bitácora decía un cambio que no pasó), que toman el mismo candado.
+      if (tocaRedondeo || tocaCorteJunto) await candadoDelRedondeo(tx, venueId)
       const previousSettings = await tx.venueSettings.findUnique({
         where: { venueId },
-        select: { id: true, cashReconciliationEnabled: true, ...(tocaRedondeo && { cashRoundingMode: true }) },
+        select: {
+          id: true,
+          cashReconciliationEnabled: true,
+          ...(tocaRedondeo && { cashRoundingMode: true }),
+          ...(tocaCorteJunto && { corteQueCuadraEnabled: true }),
+        },
       })
       if (tocaMotivos) await revalidarMotivosConCandado(tx, venueId, updates)
       if (tocaSalidaOlvidada) await candadoDeLaRegla(tx, venueId)
@@ -298,6 +333,24 @@ export async function updateVenueSettings(
           },
         })
       }
+      if (tocaCorteJunto) {
+        await tx.activityLog.create({
+          data: {
+            staffId: actorStaffId ?? null,
+            venueId,
+            action: 'SETTINGS_UPDATED',
+            entity: 'VenueSettings',
+            entityId: venueId,
+            data: {
+              updatedFields: ['corteQueCuadraEnabled'],
+              changes: {
+                corteQueCuadraEnabled: { from: previousSettings?.corteQueCuadraEnabled ?? false, to: updates.corteQueCuadraEnabled },
+              },
+              ...procedencia,
+            } as unknown as Prisma.InputJsonValue,
+          },
+        })
+      }
 
       return settings
     })
@@ -309,12 +362,17 @@ export async function updateVenueSettings(
     changes: Object.fromEntries(
       updatedFields.map(k => [k, { from: previous?.[k], to: (updates as Record<string, unknown>)[k] }]),
     ) as unknown as Prisma.InputJsonValue,
+    ...procedencia,
   })
 
   // Redondeo de efectivo (Codex código r3 #3): el botón del DASHBOARD manda sólo el modo. Leer el «antes», guardar y escribir la
   // bitácora van en UNA transacción con el candado del negocio: dos guardados a la vez registran cada uno su «antes» real, y el cambio
   // nunca queda sin su evento (si la bitácora falla, no se guarda).
-  if (Object.prototype.hasOwnProperty.call(updates, 'cashRoundingMode')) {
+  // «Corte que cuadra» (hz:80ad6cb1:D1, Codex r7 #4) va por el mismo camino: si la bitácora falla, el switch no cambia.
+  if (
+    Object.prototype.hasOwnProperty.call(updates, 'cashRoundingMode') ||
+    Object.prototype.hasOwnProperty.call(updates, 'corteQueCuadraEnabled')
+  ) {
     const settings = await prisma.$transaction(async tx => {
       await candadoDelRedondeo(tx, venueId)
       if (tocaMotivos) await revalidarMotivosConCandado(tx, venueId, updates)
@@ -322,6 +380,7 @@ export async function updateVenueSettings(
       // Sin fila, el «antes» del modo es 'OFF', el default que ven el DASHBOARD y el POS (Codex código r4 #3).
       const previous = ((await tx.venueSettings.findUnique({ where: { venueId } })) as Record<string, unknown> | null) ?? {
         cashRoundingMode: 'OFF',
+        corteQueCuadraEnabled: false,
       }
       const guardado = await tx.venueSettings.upsert({ where: { venueId }, create: createData, update: updates })
       await tx.activityLog.create({

@@ -1,4 +1,4 @@
-import { createSession, revokeSession, revokeAllSessionsForStaff, isSessionAlive } from '@/services/auth/session.service'
+import { createSession, revokeSession, revokeAllSessionsForStaff, estadoDeSesion } from '@/services/auth/session.service'
 // Ruling 2 (task-3-brief.md): revokeSessionsForDevice NO va en esta tarea — sin consumidor en el Plan A.
 import prisma from '@/utils/prismaClient'
 import { AuthMethod } from '@prisma/client'
@@ -41,13 +41,23 @@ describe('session.service', () => {
     await expect(revokeAllSessionsForStaff('st1', 'password_changed')).resolves.toBe(3)
   })
 
-  it('una sesión revocada NO está viva', async () => {
-    ;(prisma.session.findUnique as jest.Mock).mockResolvedValue({ id: 's1', revokedAt: new Date() })
-    await expect(isSessionAlive('s1')).resolves.toBe(false)
+  it('una sesión revocada NO está viva, y trae su motivo', async () => {
+    ;(prisma.session.findUnique as jest.Mock).mockResolvedValue({ revokedAt: new Date(), revokedReason: 'switch_user' })
+    await expect(estadoDeSesion('s1')).resolves.toEqual({ viva: false, motivo: 'switch_user' })
+  })
+
+  it('hz:5e806e4b:D7 · el motivo sale en la MISMA consulta que dice viva/revocada (cero consultas nuevas)', async () => {
+    ;(prisma.session.findUnique as jest.Mock).mockResolvedValue({ revokedAt: null, revokedReason: null })
+    await expect(estadoDeSesion('s1')).resolves.toEqual({ viva: true, motivo: null })
+    expect(prisma.session.findUnique).toHaveBeenCalledTimes(1)
+    expect(prisma.session.findUnique).toHaveBeenCalledWith({
+      where: { id: 's1' },
+      select: { revokedAt: true, revokedReason: true, pendienteDeUso: true },
+    })
   })
 
   it('una sesión inexistente NO está viva', async () => {
     ;(prisma.session.findUnique as jest.Mock).mockResolvedValue(null)
-    await expect(isSessionAlive('nope')).resolves.toBe(false)
+    await expect(estadoDeSesion('nope')).resolves.toEqual({ viva: false, motivo: null })
   })
 })

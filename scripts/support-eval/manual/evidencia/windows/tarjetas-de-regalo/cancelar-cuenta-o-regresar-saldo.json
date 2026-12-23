@@ -1,0 +1,220 @@
+{
+  "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46",
+  "version": "2.25.82",
+  "permisos": [
+    {
+      "permiso": "orders:cancel-unpaid",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 159
+    },
+    {
+      "permiso": "orders:cancel-unpaid",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 1241
+    },
+    {
+      "permiso": "giftCards:redeem",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 4627
+    },
+    {
+      "permiso": "giftCards:redeem",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 2234
+    },
+    {
+      "permiso": "orders:cancel-unpaid",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/PermissionLabels.kt",
+      "linea": 95
+    },
+    {
+      "permiso": "giftCards:redeem",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/PermissionLabels.kt",
+      "linea": 30
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin red: «Sin conexión: las tarjetas de regalo necesitan internet»",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 31
+    },
+    {
+      "afirmacion": "El PIN necesita conexión: «Necesitas conexión para pedir autorización»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 276
+    },
+    {
+      "afirmacion": "«Sin conexión: la cuenta no se canceló…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 122
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Antes: con el PIN de gerente prendido, «Cancelar cuenta» sale sin el permiso",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 162
+    },
+    {
+      "ruta": "Antes: «Regresar» sale sin el permiso sólo con PIN prendido y saldo en tarjetas",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 4591
+    },
+    {
+      "ruta": "Problema: «No tienes permiso para cancelar cuentas. Pídeselo a tu gerente.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 1148
+    },
+    {
+      "ruta": "Problema: «No tienes permiso para regresar el saldo. Pídeselo a tu gerente.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 1474
+    },
+    {
+      "ruta": "Problema: «Ese código no autoriza «…»»",
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 83
+    },
+    {
+      "ruta": "Problema: «Código incorrecto»",
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 82
+    },
+    {
+      "ruta": "Problema: «Demasiados intentos. Espera 15 minutos.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 84
+    },
+    {
+      "ruta": "Problema: «No pudimos confirmar si la cuenta se canceló…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 124
+    },
+    {
+      "ruta": "Problema: «No pudimos confirmar si el saldo regresó…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 126
+    },
+    {
+      "ruta": "Problema: «Volver a consultar»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 1003
+    },
+    {
+      "ruta": "Problema: «Esta cuenta no tiene saldo pendiente.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 824
+    }
+  ],
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 661,
+      "cita": "label = \"Cuentas\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 61,
+      "cita": "const val NOMBRE_EN_CUENTAS = \"Tarjetas de regalo\""
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 3809,
+      "cita": "PrimaryButton(text = \"Cobrar saldo\", onClick = onCobrar)"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 1649,
+      "cita": "com.avoqado.pos.payment.presentation.DialogoDeRegresoDeSaldo("
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 134,
+      "cita": "const val CANCELAR_CUENTA = \"Cancelar cuenta\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 1152,
+      "cita": "placeholder = \"Motivo\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 86,
+      "cita": "const val REGRESAR_SALDO_Y_CANCELAR = \"Regresar el saldo y cancelar la cuenta\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 87,
+      "cita": "const val REGRESAR_SALDO_CUERPO = \"Todo lo que se pagó con tarjeta de regalo en esta cuenta regresa a su misma tarjeta, y la cuenta se cancela. No se entrega efectivo.\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 52,
+      "cita": "title: String = \"Se necesita autorización\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 128,
+      "cita": "const val CONTEXTO_CANCELAR_CUENTA = \"Cancelar la cuenta de tarjetas de regalo\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/LlavesDeCuenta.kt",
+      "linea": 16,
+      "cita": "\"Regresar hasta ${formatMoney(hastaCentavos / 100.0)} a las tarjetas de regalo y cancelar la cuenta\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
+      "linea": 193,
+      "cita": "message = \"Cuenta cancelada\", onDismiss = { cuentaCancelada = false })"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 177,
+      "cita": "const val SALDO_REGRESADO = \"Cuenta cancelada\""
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en la PC del laboratorio del Alien",
+    "version": "2.25.82-escritorio compilado en 24f2c1ed9 (rama feat/hz1c2e2347-d7-4e2-cancelar-cuenta), contra el SERVIDOR de la misma rama en una copia local de la base",
+    "apkSha256": "fbfd3a1393c3e39dc3d5b948028b3605add56ae7533e6f2e627af945fdbef71d",
+    "fecha": "2026-12-21",
+    "fotos": [
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e2/screenshots/w01-windows-regresar-confirmar.png",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e2/screenshots/w02-windows-pide-pin.png",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e2/screenshots/w03-windows-pin-de-la-cajera-no-autoriza.png",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e2/screenshots/w04-windows-regresado-y-cancelado.png",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e2/screenshots/w05-windows-cancelar-venta-motivo.png",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e2/screenshots/w06-windows-cancelar-pide-pin.png",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e2/screenshots/w07-windows-venta-cancelada.png"
+    ],
+    "filasCreadas": [
+      "PermissionOverride atado cuenta:regresar-saldo-y-cancelar:<cuenta>:7000, gastado una vez",
+      "PermissionOverride atado cuenta:cancelar:<cuenta>, gastado una vez",
+      "ActivityLog GIFT_CARD_BALANCE_RETURNED_ORDER_CANCELLED y ORDER_CANCELLED con autorizadoPor"
+    ],
+    "nota": "El sha es el de la copia de QA de ANDROID del mismo commit (el POS de WINDOWS sale del mismo árbol). Reporte: docs/audit/2026-12-20-permisos-4e/full-testing-4e2/report.md"
+  },
+  "codex": {
+    "lote": 4,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

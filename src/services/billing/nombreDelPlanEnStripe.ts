@@ -31,6 +31,7 @@ import AppError from '../../errors/AppError'
 import { retry, shouldRetryDbConnectionError, shouldRetryStripeError } from '../../utils/retry'
 import { stripe } from '../stripe.service'
 import { numeroDeLaVigente, ofertaVigente, type OfertaVigente, type PlanPagado } from './planOffer'
+import { planDePagoDe } from './planOfferV2'
 
 /**
  * Cómo quedó el nombre de un plan:
@@ -85,7 +86,7 @@ export interface ObservacionDelNombre {
 
 /** El nombre que la vigente le pide al producto de ese plan; `null` = no es dueña del nombre (sin versiones o la v1). */
 function nombrePropio(vigente: OfertaVigente, tier: PlanPagado): string | null {
-  return vigente.respaldo ? null : vigente.definition[tier].stripeProductName
+  return vigente.respaldo ? null : (planDePagoDe(vigente.definition, tier).stripeProductName ?? null)
 }
 
 async function productoDelPlan(db: Db, tier: PlanPagado): Promise<string | null> {

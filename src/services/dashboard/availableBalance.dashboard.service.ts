@@ -12,6 +12,10 @@ import { utcTs } from '../../utils/sqlDates'
 import { getLastCloseoutDate } from './cashCloseout.dashboard.service'
 import { paymentIsAvoqadoSettled, TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
 import { sqlEfectivoFisico } from '../shared/efectivoFisico'
+import {
+  WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT,
+  sqlPaymentIsNotReservationPrepayment,
+} from '../reservation/reservationPrepaymentMarks'
 
 /** Venta + propina + redondeo de efectivo de cada cobro: el mismo dinero que el esperado del corte. */
 const EFECTIVO_FISICO = Prisma.raw(sqlEfectivoFisico('p'))
@@ -616,6 +620,8 @@ export async function getSettlementTimeline(venueId: string, dateRange: { from: 
           gte: dateRange.from,
           lte: dateRange.to,
         },
+        // hz:fa9494ad:D14: «Pagado en línea» y su reverso no son dinero de ese día (la clienta pagó al reservar).
+        AND: [WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
       },
       select: {
         id: true,
@@ -1047,6 +1053,8 @@ export async function projectHistoricalBalance(
            COUNT(*)::int AS "n"
     FROM "Payment" p
     WHERE p."venueId" = ${venueId} AND p."status" = 'COMPLETED' AND p."createdAt" >= ${utcTs(thirtyDaysAgo)}
+      -- hz:fa9494ad:D14 (Codex c2 #7): «Pagado en línea» y su reverso no son dinero por depositar.
+      AND ${sqlPaymentIsNotReservationPrepayment('p')}
     GROUP BY 1
   `
 

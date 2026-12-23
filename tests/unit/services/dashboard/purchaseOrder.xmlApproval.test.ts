@@ -13,7 +13,7 @@ const item = (prepared: boolean, approvedBy: string | null, status = 'PENDING_AP
   unit: 'KILOGRAM',
   unitPrice: new Decimal(300),
   batches: [],
-  rawMaterial: { id: 'raw', name: 'Harina', unit: 'GRAM', currentStock: new Decimal(0), perishable: false },
+  rawMaterial: { id: 'raw', venueId: 'venue', name: 'Harina', unit: 'GRAM', currentStock: new Decimal(0), perishable: false },
   purchaseOrder: {
     id: 'po',
     orderNumber: 'XML-invoice',
@@ -29,6 +29,8 @@ beforeEach(() => {
   prismaMock.purchaseOrder.findUnique.mockResolvedValue({ id: 'po', status: 'RECEIVED', items: [] })
   prismaMock.stockBatch.findFirst.mockResolvedValue(null)
   prismaMock.stockBatch.create.mockImplementation(async ({ data }: any) => ({ id: 'batch', ...data }))
+  // Candados crudos: el de la orden (sin uso del resultado) y el del insumo al recibir (D14, `leerSaldoConCandado`).
+  prismaMock.$queryRaw.mockResolvedValue([{ currentStock: new Decimal(0) }])
 })
 
 describe('XML approval at the shared inventory writer', () => {
@@ -54,7 +56,8 @@ describe('XML approval at the shared inventory writer', () => {
     await updatePurchaseOrderItemStatus('venue', 'po', 'item', { receiveStatus: 'RECEIVED', quantityReceived: 3 }, 'staff')
     expect(prismaMock.rawMaterial.update).toHaveBeenCalledWith({
       where: { id: 'raw' },
-      data: { currentStock: { increment: new Decimal(3000) } },
+      // Con el saldo se mueve el costo del insumo, por unidad del insumo (hz:a66e7173:D10).
+      data: { currentStock: { increment: new Decimal(3000) }, costPerUnit: new Decimal('0.3'), avgCostPerUnit: new Decimal('0.3') },
     })
   })
 

@@ -30,6 +30,8 @@ jest.mock('@/services/stripe.service', () => ({
   // V5-A paso 6: la fila de plan sigue su camino sólo si la suscripción vende ese plan (por defecto, sí).
   suscripcionVendeElPlan: jest.fn().mockResolvedValue(true),
   entregarSuscripcionDePlan: jest.fn().mockResolvedValue(null),
+  // Planes libres C6b: el escritor REAL que suelta el perfil borrado y lo guarda en los anteriores (sólo toca la base).
+  retirarPerfilDeStripe: (...a: unknown[]) => jest.requireActual('@/services/stripe.service').retirarPerfilDeStripe(...a),
   suscripcionVigente: jest.fn(async function (this: unknown, id: string) {
     const m = jest.requireMock('@/services/stripe.service') as { estadoDeLaSuscripcion: jest.Mock }
     return { status: await m.estadoDeLaSuscripcion(id), trialEnd: null }
@@ -48,6 +50,8 @@ jest.mock('@/services/stripe.service', () => ({
   getInvoicePdfUrl: jest.fn(),
   syncFeaturesToStripe: jest.fn(),
   createCustomerPortalSession: jest.fn(),
+  // hz:025bca09:D1: la sesión del portal de Stripe (función suelta); la prueba ve a dónde llega cada liga.
+  generateBillingPortalUrl: jest.fn().mockResolvedValue('https://billing.stripe.com/p/session/test_portal'),
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   handlePaymentFailure: jest.fn().mockImplementation(async (subscriptionId, attemptCount, context) => {
     // Mock implementation that updates venueFeature with payment failure tracking
@@ -89,7 +93,6 @@ jest.mock('@/services/launchCampaigns/hybridCampaign.service', () => ({
 // La baja de la seat-cap no es lo que se prueba aquí.
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   executeSeatReconciliation: jest.fn().mockResolvedValue(undefined),
-  reactivateSeatCapDeactivated: jest.fn().mockResolvedValue(undefined),
 }))
 
 // Mock dependencies
@@ -321,7 +324,8 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       // 🔴 Codex R14: el id se limpia CONDICIONADO a que siga siendo el borrado (si ya hay otro, no se pisa).
       expect(prisma.venue.updateMany).toHaveBeenCalledWith({
         where: { id: 'venue_1', stripeCustomerId: 'cus_test_123' },
-        data: { stripeCustomerId: null },
+        // Planes libres C6b: el perfil borrado queda en los anteriores, para que sus facturas se sigan conciliando.
+        data: { stripeCustomerId: null, stripeCustomerIdsAnteriores: { push: 'cus_test_123' } },
       })
 
       // 🔴 Codex R14: sólo se retira lo que ESE cliente respaldaba, nunca todas las funciones activas del negocio.
@@ -354,6 +358,36 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       await handleCustomerDeleted({ id: 'cus_y', object: 'customer' } as Stripe.Customer)
 
       expect(prisma.venueFeature.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('(Codex C r2 #4, r3 #1) si el aviso soltó el perfil, deja en la bitácora DE PLATAFORMA (venueId null, el negocio en data) la misma acción que el alta, sin persona y con origen webhook; si no lo soltó, nada', async () => {
+      // `logAction` va mockeado en el setup global de las pruebas.
+      const { logAction } = jest.requireMock('@/services/dashboard/activity-log.service') as { logAction: jest.Mock }
+      logAction.mockClear()
+      ;(prisma.venue.findFirst as jest.Mock).mockResolvedValueOnce({ id: 'venue_1', name: 'V', slug: 'v' })
+      ;(prisma.venue.updateMany as jest.Mock).mockResolvedValueOnce({ count: 1 })
+      listarSuscripciones.mockResolvedValueOnce({ data: [] })
+
+      await handleCustomerDeleted({ id: 'cus_z', object: 'customer' } as Stripe.Customer)
+
+      expect(logAction).toHaveBeenCalledTimes(1)
+      expect(logAction).toHaveBeenCalledWith({
+        staffId: null,
+        // r3 #1: a nivel de plataforma; con `venueId` saldría en la «Bitácora» del DUEÑO, que en develop no la tenía.
+        venueId: null,
+        action: 'STRIPE_CUSTOMER_RELEASED_DELETED',
+        entity: 'Venue',
+        entityId: 'venue_1',
+        data: { customerId: 'cus_z', origen: 'webhook', venueId: 'venue_1' },
+      })
+
+      // El negocio ya tiene otro perfil (el CAS no tocó nada): no hay nada que anotar.
+      logAction.mockClear()
+      ;(prisma.venue.findFirst as jest.Mock).mockResolvedValueOnce({ id: 'venue_1', name: 'V', slug: 'v' })
+      ;(prisma.venue.updateMany as jest.Mock).mockResolvedValueOnce({ count: 0 })
+      listarSuscripciones.mockResolvedValueOnce({ data: [] })
+      await handleCustomerDeleted({ id: 'cus_z', object: 'customer' } as Stripe.Customer)
+      expect(logAction).not.toHaveBeenCalled()
     })
 
     it('should handle missing venue gracefully', async () => {
@@ -715,6 +749,17 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       expect(sinV).toHaveBeenCalledWith(expect.objectContaining({ title: '🚨 Pago rechazado - Plan Avoqado Pro' }))
     })
 
+    // hz:e67a0fbc:D1: a un OWNER/ADMIN dado de baja (en la sucursal o su cuenta) no le llega el aviso de pago rechazado.
+    it('sólo busca a OWNER/ADMIN activos con la cuenta activa', async () => {
+      ;(prisma.staffVenue.findMany as jest.Mock).mockClear()
+      await pagoRechazado('CHATBOT', 'Chatbot')
+      expect(prisma.staffVenue.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ venueId: 'venue_1', active: true, staff: { active: true } }),
+        }),
+      )
+    })
+
     it('una función que no es plan nunca cambia de nombre, aunque haya versión', async () => {
       mockVersionQueCobra.mockResolvedValue({
         definition: { FREE: { displayName: 'Gratis' }, PRO: { displayName: 'Plus' }, PREMIUM: { displayName: 'Premium' } },
@@ -793,6 +838,7 @@ describe('Stripe Webhook Service - Critical Tests', () => {
           errorMessage: 'Database connection failed',
           processingTime: expect.any(Number),
           retryCount: { increment: 1 },
+          leaseUntil: null,
         },
       })
     })
@@ -1319,7 +1365,9 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       )
     })
 
-    it('regresión: una función suelta sigue por sendTrialEndingEmail, como hoy', async () => {
+    // hz:e67a0fbc:D1: antes el correo del negocio recibía «Tu prueba gratuita termina» una vez por cada OWNER/ADMIN. Ahora nunca
+    // dos veces al mismo buzón; lo demás como hoy (cada persona su aviso con su correo personal, y sus preferencias).
+    it('🔴 función suelta: el correo del negocio sale UNA vez aunque haya varios OWNER/ADMIN', async () => {
       givenFeature('ANALYTICS', 'Analytics')
 
       await trialWillEnd(buildSub())
@@ -1327,14 +1375,102 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       expect(retrieve).not.toHaveBeenCalled()
       expect(montoDelSiguienteCobro).not.toHaveBeenCalled()
       expect(emailService.sendPlanRenewalReminderEmail).not.toHaveBeenCalled()
-      expect(emailService.sendTrialEndingEmail).toHaveBeenCalledTimes(2) // uno por OWNER/ADMIN, como hoy
+      expect(emailService.sendTrialEndingEmail).toHaveBeenCalledTimes(1)
       expect(emailService.sendTrialEndingEmail).toHaveBeenCalledWith(
         'negocio@test.com',
         expect.objectContaining({ venueName: 'Test Venue', featureName: 'Analytics', trialEndDate: new Date(TRIAL_END_S * 1000) }),
       )
+      expect(createNotification).toHaveBeenCalledTimes(2)
       const call = createNotification.mock.calls[0][0]
       expect(call.message).toContain('Actualiza tu método de pago')
-      expect(call.channels).toEqual(['IN_APP', 'EMAIL'])
+      expect(call.channels).toEqual(['IN_APP', 'EMAIL']) // cada persona sigue recibiendo su aviso por correo, como hoy
+    })
+
+    it('si el primer envío al negocio falla, la siguiente persona lo reintenta (como hoy)', async () => {
+      givenFeature('ANALYTICS', 'Analytics')
+      emailService.sendTrialEndingEmail.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+
+      await trialWillEnd(buildSub())
+
+      expect(emailService.sendTrialEndingEmail).toHaveBeenCalledTimes(2)
+      expect(emailService.sendTrialEndingEmail.mock.calls.map((c: unknown[]) => c[0])).toEqual(['negocio@test.com', 'negocio@test.com'])
+    })
+
+    it('sin correo del negocio, cada OWNER/ADMIN recibe el suyo en su buzón (como hoy)', async () => {
+      givenFeature('ANALYTICS', 'Analytics')
+      ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue({
+        name: 'Test Venue',
+        email: null,
+        language: 'es',
+        organization: { email: null },
+        staff: [],
+      })
+
+      await trialWillEnd(buildSub())
+
+      const buzones = emailService.sendTrialEndingEmail.mock.calls.map((c: unknown[]) => c[0])
+      expect(buzones).toHaveLength(2)
+      expect(new Set(buzones).size).toBe(2)
+    })
+
+    // Codex r3 #1: si todos los OWNER/ADMIN se dieron de baja, el negocio igual recibe su correo (antes le llegaba por esas fichas).
+    it('sin OWNER/ADMIN activos: no hay campana, pero el correo del negocio sale una vez', async () => {
+      givenFeature('ANALYTICS', 'Analytics')
+      ;(prisma.staffVenue.findMany as jest.Mock).mockResolvedValue([])
+
+      await trialWillEnd(buildSub())
+
+      expect(createNotification).not.toHaveBeenCalled()
+      expect(emailService.sendTrialEndingEmail).toHaveBeenCalledTimes(1)
+      expect(emailService.sendTrialEndingEmail).toHaveBeenCalledWith(
+        'negocio@test.com',
+        expect.objectContaining({ featureName: 'Analytics', billingPortalUrl: expect.stringContaining('/settings/billing/subscriptions') }),
+      )
+    })
+
+    it('el aviso sólo busca a OWNER/ADMIN activos con la cuenta activa', async () => {
+      givenFeature('ANALYTICS', 'Analytics')
+
+      await trialWillEnd(buildSub())
+
+      expect(prisma.staffVenue.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ venueId: 'venue_1', active: true, staff: { active: true } }),
+        }),
+      )
+    })
+
+    // hz:025bca09:D1: el aviso del PANEL le llega a cada OWNER/ADMIN por su puesto, tenga o no las casillas de facturación. No lleva
+    // la sesión del portal de Stripe (con ella se pone la tarjeta sin pasar por los permisos): lleva a «Plan y facturación», que sí
+    // los pide. El correo, igual.
+    it('🔴 función suelta: ni el aviso del panel ni el correo llevan la sesión del portal de Stripe; el correo, a «Plan y facturación»', async () => {
+      givenFeature('ANALYTICS', 'Analytics')
+      ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue({
+        name: 'Test Venue',
+        email: 'negocio@test.com',
+        language: 'es',
+        organization: null,
+        staff: [],
+        slug: 'test-venue',
+        stripeCustomerId: 'cus_123',
+      })
+
+      await trialWillEnd(buildSub())
+
+      const panel = '/venues/test-venue/settings/billing/subscriptions'
+      expect(createNotification).toHaveBeenCalledTimes(2)
+      for (const [aviso] of createNotification.mock.calls) {
+        expect(JSON.stringify(aviso)).not.toContain('billing.stripe.com')
+        // Sin botón, como antes (Codex r3 #2: un ADMIN que sólo administra tarjetas vería «Acceso denegado» en «Plan»).
+        expect(aviso.actionUrl).toBeUndefined()
+        expect(aviso.metadata.billingPortalUrl).toContain(panel)
+      }
+      // El correo también (la sesión del portal caduca a los 5 minutos si no se abre).
+      expect(emailService.sendTrialEndingEmail).toHaveBeenCalledWith(
+        'negocio@test.com',
+        expect.objectContaining({ billingPortalUrl: expect.stringContaining(panel) }),
+      )
+      expect(JSON.stringify(emailService.sendTrialEndingEmail.mock.calls)).not.toContain('billing.stripe.com')
     })
   })
 

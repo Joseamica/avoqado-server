@@ -2,11 +2,17 @@ import { Request, Response } from 'express'
 import * as orderMobileService from '../../services/mobile/order.mobile.service'
 import { esperadoDeUnir } from '../../services/shared/lugarEsperado'
 import * as serviceChargeMobileService from '../../services/mobile/service-charge.mobile.service'
+import { parseHttpOperation } from '../../services/mobile/http-operation.mobile.service'
+import { unirCuentasConRecibo } from '../../services/mobile/unirCuentas.mobile.service'
+import { aplicarCargoConLlave } from '../mobile/service-charge.mobile.controller'
+import { sendHttpOperationReply } from '../mobile/http-operation.mobile.controller'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ORDER_LOCK_WAIT_BUDGET } from '../../services/shared/paymentShiftClaim'
 import logger from '../../config/logger'
-import AppError from '../../errors/AppError'
+import { leerLlaveDeSeparar } from '../../services/mobile/separarCuenta/desenlaceDeLaLlave'
+import { leerDeshacerSeparacion } from '../../services/mobile/separarCuenta/unirPartes'
+import AppError, { UnauthorizedError } from '../../errors/AppError'
 
 /**
  * Ciclo de orden de mesa bajo `/tpv` (Plan B Task 4, 2026-07-27).
@@ -71,7 +77,9 @@ export async function splitOrder(req: Request, res: Response): Promise<void> {
     const { itemIds } = req.body || {}
     const staffId = (req as any).authContext?.userId as string | undefined
 
-    const result = await orderMobileService.splitOrderItems(venueId, orderId, itemIds, staffId)
+    // T-S (hz:cf2c4372:D4): la llave del aparato, opcional para las terminales viejas.
+    const newLocalOrderId = leerLlaveDeSeparar(req.body?.newLocalOrderId)
+    const result = await orderMobileService.splitOrderItems(venueId, orderId, itemIds, staffId, { newLocalOrderId })
 
     res.status(200).json({ success: true, data: result })
   } catch (error: any) {
@@ -102,7 +110,7 @@ export async function splitOrderBySeat(req: Request, res: Response): Promise<voi
 /**
  * POST /tpv/venues/:venueId/orders/:orderId/merge
  * "Fusionar cuentas": vuelca los artículos de `sourceOrderId` en esta cuenta y
- * cancela el origen. Body: { sourceOrderId: string }
+ * cancela el origen. Body: { sourceOrderId: string, deshacerSeparacion?: true }
  *
  * 🔴 `sourceOrderId` SE VALIDA ACÁ, antes de llamar al servicio: si llegara
  * `undefined`, `prisma.order.findFirst({ where: { id: undefined, venueId } })`
@@ -124,7 +132,28 @@ export async function mergeOrders(req: Request, res: Response): Promise<void> {
 
     // Fichas de barra: sin `porCuenta: true` (TPV vieja), una ficha con dos cuentas vivas no se une (409); nunca mezcla dos clientes.
     // Ola 4: `esperado` = dónde vio la TPV el destino y el origen (409 ORDER_MOVED si cambiaron); mal formado ⇒ 400.
-    const unir = { porCuenta: req.body?.porCuenta === true, esperado: esperadoDeUnir(req.body?.esperado, sourceOrderId) }
+    // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+    // `deshacerSeparacion: true` = «Deshacer separación» de esa pareja; sin el campo, «Juntar» de siempre.
+    const unir = {
+      porCuenta: req.body?.porCuenta === true,
+      esperado: esperadoDeUnir(req.body?.esperado, sourceOrderId),
+      deshacerSeparacion: leerDeshacerSeparacion(req.body?.deshacerSeparacion),
+    }
+    // hz:b7db38c8:D1: con la llave del toque, el recibo decide una vez y el reenvío de la cola recibe lo mismo. Sin ella (TPV vieja), como hoy.
+    const operation = parseHttpOperation(req.body)
+    if (operation) {
+      if (!staffId) throw new UnauthorizedError('Autenticación requerida')
+      const { reply, tpvTableFreed } = await unirCuentasConRecibo({ venueId, orderId, sourceOrderId, staffId, unir, operation })
+      if (tpvTableFreed !== undefined && reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED') {
+        const { data } = reply.envelope.originalResponse.body as { data: object }
+        res
+          .status(200)
+          .json({ success: true, data: { ...data, tableFreed: tpvTableFreed }, httpOperation: { ...operation, outcome: 'APPLIED' } })
+        return
+      }
+      sendHttpOperationReply(res, operation, reply)
+      return
+    }
     const result = await withDeadlockRetry(
       tx => orderMobileService.mergeOrdersInTransaction(tx, venueId, orderId, sourceOrderId, staffId, unir),
       { etiqueta: 'mergeOrders', ...ORDER_LOCK_WAIT_BUDGET },
@@ -192,6 +221,12 @@ export async function applyServiceCharge(req: Request, res: Response): Promise<v
     const { venueId, orderId } = req.params
     const { serviceChargeId } = req.body || {}
     const staffId = (req as any).authContext?.userId as string | undefined
+    // hz:6d7988af:D4, la misma llave: la TPV que manda `httpOperation` recibe el mismo recibo que el POS (la cola lo reconoce).
+    const operation = parseHttpOperation(req.body)
+    if (operation) {
+      await aplicarCargoConLlave(res, { venueId, orderId, serviceChargeId, staffId, operation })
+      return
+    }
 
     if (!serviceChargeId || typeof serviceChargeId !== 'string') {
       res.status(400).json({ success: false, message: 'serviceChargeId es requerido' })

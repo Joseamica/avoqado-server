@@ -15,9 +15,12 @@ import crypto from 'crypto'
 import bcrypt from 'bcryptjs'
 import { AuthenticationError, ForbiddenError } from '../../errors/AppError'
 import * as jwtService from '../../jwt.service'
-import { createSession } from '@/services/auth/session.service'
+import { activarSiPendiente, codigoDeSesionCerrada, createSession, motivoDelCierre, revokeSession } from '@/services/auth/session.service'
+import { invalidateSession } from '@/services/auth/sessionCache'
+import socketManager from '@/communication/sockets/managers/socketManager'
 import { issueGrant, rotateGrant } from '@/services/auth/refreshGrant.service'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
+import { SELECT_FILA_DE_ROL } from '../../lib/permisosDelRol'
 import { OPERATIONAL_VENUE_STATUSES, venueStatusMessage } from '../../lib/venueStatus.constants'
 import { ALTA_DEL_ASISTENTE, ALTA_SIN_TERMINAR, altaSinTerminar, type VenueConAlta } from './altaSinTerminar'
 import { mensajeDeCorte, motivoDeSesionInvalidada } from '../../utils/passwordChangeGuard'
@@ -195,6 +198,9 @@ export async function verifyPasskeyAssertion(
                   kycStatus: true,
                   organizationId: true,
                   timezone: true,
+                  // hz:ddfcd1d0:D5: el POS guarda por sucursal si es almacén y si vende (sirve sin red).
+                  operationalRole: true,
+                  salesEnabled: true,
                   organization: ALTA_DEL_ASISTENTE,
                 },
               },
@@ -319,7 +325,7 @@ export async function verifyPasskeyAssertion(
   const venueIds = staff.venues.map(sv => sv.venueId)
   const customRolePermissions = await prisma.venueRolePermission.findMany({
     where: { venueId: { in: venueIds } },
-    select: { venueId: true, role: true, permissions: true, deniedPermissions: true },
+    select: { venueId: true, role: true, ...SELECT_FILA_DE_ROL },
   })
   const roleDisplayNames = await getRoleDisplayNamesForVenues(staff.venues.map(sv => ({ venueId: sv.venueId, role: sv.role })))
 
@@ -351,6 +357,9 @@ export async function verifyPasskeyAssertion(
           status: sv.venue.status,
           kycStatus: sv.venue.kycStatus,
           timezone: sv.venue.timezone,
+          // hz:ddfcd1d0:D5 (campos nuevos, opcionales): una app vieja los ignora.
+          operationalRole: sv.venue.operationalRole,
+          salesEnabled: sv.venue.salesEnabled,
           permissions,
           // Esta lista es la efectiva de ESTE servidor e incluye los permisos nuevos (las apps la distinguen de una guardada vieja).
           permisosVigentes: true,
@@ -591,6 +600,9 @@ export const STAFF_DEL_LOGIN_POS = {
           organizationId: true,
           type: true,
           timezone: true,
+          // hz:ddfcd1d0:D5: el POS guarda por sucursal si es almacén y si vende (sirve sin red).
+          operationalRole: true,
+          salesEnabled: true,
           organization: ALTA_DEL_ASISTENTE,
         },
       },
@@ -729,7 +741,7 @@ export async function emitirSesionDelPos(
   const venueIds = staff.venues.map(sv => sv.venueId)
   const customRolePermissions = await prisma.venueRolePermission.findMany({
     where: { venueId: { in: venueIds } },
-    select: { venueId: true, role: true, permissions: true, deniedPermissions: true },
+    select: { venueId: true, role: true, ...SELECT_FILA_DE_ROL },
   })
   const roleDisplayNames = await getRoleDisplayNamesForVenues(staff.venues.map(sv => ({ venueId: sv.venueId, role: sv.role })))
 
@@ -761,6 +773,9 @@ export async function emitirSesionDelPos(
           status: sv.venue.status,
           kycStatus: sv.venue.kycStatus,
           timezone: sv.venue.timezone,
+          // hz:ddfcd1d0:D5 (campos nuevos, opcionales): una app vieja los ignora.
+          operationalRole: sv.venue.operationalRole,
+          salesEnabled: sv.venue.salesEnabled,
           permissions,
           // Esta lista es la efectiva de ESTE servidor e incluye los permisos nuevos (las apps la distinguen de una guardada vieja).
           permisosVigentes: true,
@@ -807,7 +822,7 @@ function puedeEntrarALaApp(venue: VenueConAlta): boolean {
  */
 export function pickOperationalVenueForLogin<T extends { venue: VenueConAlta }>(venues: T[], noAccessCode?: string): T {
   if (venues.length === 0) {
-    throw new ForbiddenError('No tienes acceso a ningún establecimiento', noAccessCode)
+    throw new ForbiddenError('No tienes acceso a ninguna sucursal', noAccessCode)
   }
 
   const operational = venues.filter(sv => puedeEntrarALaApp(sv.venue))
@@ -817,7 +832,7 @@ export function pickOperationalVenueForLogin<T extends { venue: VenueConAlta }>(
   throw new ForbiddenError(
     venues.length === 1
       ? venueStatusMessage(venues[0].venue.status)
-      : 'Ninguno de tus establecimientos está disponible en este momento. Contacta a soporte.',
+      : 'Ninguna de tus sucursales está disponible en este momento. Contacta a soporte.',
     'VENUE_NOT_OPERATIONAL',
   )
 }
@@ -872,8 +887,18 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
     // hoy sólo pasa vía `rotateGrant` (que ya lo cacha por el lado del grant), pero es la
     // misma garantía al nivel de la Session, para cuando exista otra vía de revocación.
     if (!session || session.revokedAt) {
-      logger.warn('🔐 [MOBILE AUTH] Refresh rejected: session missing or revoked')
-      throw new AuthenticationError('Tu sesión ya no es válida. Vuelve a iniciar sesión.')
+      logger.warn('🔐 [MOBILE AUTH] Refresh rejected: session missing or revoked', { motivo: session?.revokedReason ?? null })
+      // hz:5e806e4b:D7: la fila ya está leída; si la cerró un relevo, el mismo 401 lleva `code: SESSION_SWITCHED_USER`.
+      throw new AuthenticationError('Tu sesión ya no es válida. Vuelve a iniciar sesión.', codigoDeSesionCerrada(session?.revokedReason))
+    }
+
+    // hz:4e87da3e:D2 (dirección F): renovar con la llave de una sesión de relevo pendiente es su primer uso: cierra a quien salió.
+    // Si perdió (quien salía ya estaba cerrada por otra cosa), el 401 de siempre con su código.
+    if (session.pendienteDeUso) {
+      const activada = await activarSiPendiente(session.id)
+      if (!activada.viva) {
+        throw new AuthenticationError('Tu sesión ya no es válida. Vuelve a iniciar sesión.', codigoDeSesionCerrada(activada.motivo))
+      }
     }
 
     // 🔴 Ruling Task 10 (desviación deliberada del spec, que pedía rechazar `requestedVenueId`
@@ -902,6 +927,8 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
               status: true,
               organizationId: true,
               timezone: true,
+              operationalRole: true,
+              salesEnabled: true,
               organization: ALTA_DEL_ASISTENTE,
             },
           },
@@ -920,7 +947,7 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
 
   // 3. Get first active venue
   if (staff.venues.length === 0) {
-    throw new ForbiddenError('No tienes acceso a ningún establecimiento')
+    throw new ForbiddenError('No tienes acceso a ninguna sucursal')
   }
 
   // 🔴 El venue NO puede salir de `venues[0]`.
@@ -950,18 +977,27 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
   // Alta sin terminar (D7): mismo texto que el login, para que la app diga qué hacer en vez de «no está operativo».
   // También para el negocio que ya traía la sesión: si se cambiara en silencio a otro operativo, la app seguiría
   // pintando y vendiendo el pendiente con un token de otro negocio (Codex r2). Mejor cortar y que vuelva a entrar.
-  const sesionEn = requested ?? (payload.venueId ? staff.venues.find(v => v.venueId === payload.venueId) : undefined)
+  // hz:4e87da3e:D14: una sesión por PIN vive en SU sucursal (la de la fila `Session`), no en la que diga la llave: el servidor
+  // anterior pudo dejarle una llave de otra sucursal (Codex D14 r1 #1 y #2). Con la suya operativa, regresa a ella.
+  const venueDeLaSesion = session?.authMethod === AuthMethod.PIN ? session.venueId : payload.venueId
+  const sesionEn = requested ?? (venueDeLaSesion ? staff.venues.find(v => v.venueId === venueDeLaSesion) : undefined)
   if (sesionEn && altaSinTerminar(sesionEn.venue)) throw new ForbiddenError(ALTA_SIN_TERMINAR, 'ALTA_SIN_TERMINAR')
   if (requested && !OPERATIONAL_VENUE_STATUSES.includes(requested.venue.status)) {
-    throw new ForbiddenError('Este establecimiento no está operativo')
+    throw new ForbiddenError('Esta sucursal no está operativa')
   }
   if (operationalVenues.length === 0) {
     if (staff.venues.every(sv => altaSinTerminar(sv.venue))) throw new ForbiddenError(ALTA_SIN_TERMINAR, 'ALTA_SIN_TERMINAR')
-    throw new ForbiddenError('Ninguno de tus establecimientos está operativo')
+    throw new ForbiddenError('Ninguna de tus sucursales está operativa')
   }
 
-  const carried = payload.venueId ? operationalVenues.find(v => v.venueId === payload.venueId) : undefined
+  const carried = venueDeLaSesion ? operationalVenues.find(v => v.venueId === venueDeLaSesion) : undefined
   const selectedVenue = requested ?? carried ?? operationalVenues[0]
+
+  // hz:4e87da3e:D14: la guarda de arriba sólo mira la sucursal PEDIDA. Si la de una sesión por PIN deja de operar, la caída a
+  // `operationalVenues[0]` la llevaría a otra sin contraseña: mismo rechazo, antes de rotar o emitir nada.
+  if (session?.authMethod === AuthMethod.PIN && selectedVenue.venueId !== session.venueId) {
+    throw new ForbiddenError('Para cambiar de sucursal necesitas iniciar sesión con tu contraseña.')
+  }
 
   // 4. Generate new tokens (derive orgId from venue) — conserva `sid` cuando el token
   // viejo tenía sesión; un legacy sin `session` sigue emitiendo tokens sin `sid`, tal
@@ -981,6 +1017,27 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
   })
   let newRefreshToken = jwtService.generateRefreshToken(staff.id, refreshOrgId, undefined, selectedVenue.venueId, sidOpts)
 
+  // hz:4e87da3e:D13 · la fila de la sesión NO se mueve de sucursal (Codex r1, 30-nov: moverla abría carreras con respuestas
+  // perdidas y relevos, y la sucursal de entrada dejaba de poder sacarla). Pero «Sacar aparato» en la sucursal a la que se
+  // cambió tiene que encontrarla: se anota en la lista, que sólo crece, la sucursal que la tablet PIDIÓ o cuya llave PRESENTA
+  // (ya la tiene), ANTES de guardar la llave nueva: así una retransmisión sólo puede entregar la llave de esa sucursal con la
+  // sucursal ya anotada (D13 Codex r3 #1). La que el SERVIDOR elige solo (la de la llave ya no opera) NO se anota: la respuesta
+  // puede perderse y nunca llegar (Codex r2 y r3 #2); se anota en la siguiente renovación, cuando la tablet presente su llave.
+  // Si la fila ya no está viva (la sacaron entre la lectura y aquí), no se rota ni sale nada: el 401 de siempre.
+  const anotable = requested ?? carried
+  if (session && anotable && anotable.venueId !== session.venueId && !session.venuesConLlave.includes(anotable.venueId)) {
+    const anotada = await prisma.session.updateMany({
+      where: { id: session.id, revokedAt: null },
+      data: { venuesConLlave: { push: anotable.venueId } },
+    })
+    if (anotada.count === 0) {
+      throw new AuthenticationError(
+        'Tu sesión ya no es válida. Vuelve a iniciar sesión.',
+        codigoDeSesionCerrada(await motivoDelCierre(session.id)),
+      )
+    }
+  }
+
   // 4.1. Task 10: rotar el grant de verdad — `issueGrant`/`rotateGrant` (Tasks 8 y 9) no
   // tenían ningún llamador hasta aquí. Un refresh token reutilizado (robado y reproducido
   // después de que el legítimo ya rotó) se rechaza; uno legítimo consume su grant viejo y
@@ -992,7 +1049,12 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
     const resultado = await rotateGrant(refreshToken, newRefreshToken, refreshGrantExpiry())
     if ('reutilizado' in resultado) {
       logger.warn('🔐 [MOBILE AUTH] Refresh rejected: grant reuse detected', { sessionId: session.id })
-      throw new AuthenticationError('Tu sesión ya no es válida. Vuelve a iniciar sesión.')
+      // hz:5e806e4b:D7 (Codex código r1 #3 y r2 #3): la sesión se leyó viva arriba, pero un relevo por PIN pudo cerrarla mientras
+      // tanto. La rotación trae el motivo que leyó en SU transacción: si fue un relevo, este 401 lo dice (sin otra consulta).
+      throw new AuthenticationError(
+        'Tu sesión ya no es válida. Vuelve a iniciar sesión.',
+        resultado.motivoDelCierre ? codigoDeSesionCerrada(resultado.motivoDelCierre) : undefined,
+      )
     }
     if (resultado.retransmision) {
       // El cliente ya había rotado este grant: o reintentó porque se perdió la respuesta, o
@@ -1022,6 +1084,13 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
     // Internos (el controlador no los manda): quién y en qué sucursal quedó la sesión, para el alta del aparato.
     staffId: staff.id,
     venueId: selectedVenue.venueId,
+    // hz:ddfcd1d0:D5 (S12, nuevo y opcional): de CADA sucursal de la persona, si es almacén y si vende. El POS lo guarda por id en
+    // sus tres renovaciones: una sesión de una versión anterior lo aprende sin volver a entrar, y «Cambiar sucursal» sin red ya lo tiene.
+    marcasDeSucursal: staff.venues.map(sv => ({
+      venueId: sv.venueId,
+      operationalRole: sv.venue.operationalRole,
+      salesEnabled: sv.venue.salesEnabled,
+    })),
   }
 }
 
@@ -1073,4 +1142,27 @@ export async function deleteOwnAccount(staffId: string): Promise<void> {
   )
 
   logger.info('[mobile] account deleted (self-service)', { staffId })
+}
+
+/**
+ * hz:4e87da3e:D7 · «Cerrar sesión» del POS (ANDROID/WINDOWS): cierra la sesión también en el SERVIDOR. Antes sólo se borraba en la
+ * tablet y la sesión seguía viva aquí: su llave de renovación servía días. Se identifica con la llave de renovación (firmada; la
+ * tablet siempre la tiene, aunque la de acceso ya haya vencido). Una llave inválida, vencida o sin `sid` no hace nada: salir
+ * nunca falla. Devuelve si ESTA llamada cerró la sesión (la lápida de la caché, sólo entonces, con su motivo).
+ */
+export async function cerrarSesionDelPos(refreshToken: unknown): Promise<boolean> {
+  if (typeof refreshToken !== 'string' || !refreshToken) return false
+  let sid: string | undefined
+  try {
+    sid = jwtService.verifyRefreshToken(refreshToken).sid
+  } catch {
+    return false
+  }
+  if (!sid) return false
+  // hz:4e87da3e:D2 N1: si «Cerrar sesión» es el primer uso de una sesión de relevo pendiente, primero cierra a quien salió.
+  await activarSiPendiente(sid)
+  const cerro = (await revokeSession(sid, 'logout')) === 1
+  if (cerro) await invalidateSession(sid, 'logout')
+  socketManager.disconnectBySession(sid)
+  return cerro
 }

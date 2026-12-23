@@ -11,7 +11,14 @@ import { Request, Response } from 'express'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import logger from '../../config/logger'
-import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento } from '../../services/dashboard/reglasDeDescuento'
+import { conCuponActivo } from '../../services/dashboard/discountEngine.service'
+import {
+  CAMBIO_CRUZADO,
+  dondeEscribir,
+  esCambioCruzado,
+  validarCambioDeDescuento,
+  valorAlEditar,
+} from '../../services/dashboard/reglasDeDescuento'
 
 // ==========================================
 // LIST DISCOUNTS
@@ -34,6 +41,9 @@ export async function listDiscounts(req: Request, res: Response) {
     } else if (activeParam === 'false') {
       where.active = false
     }
+    // hz:9520ac8a:D4: sin premios de referidos. Son de UNA clienta y le llegan por su ficha («descuento del cliente»); en esta lista la
+    // caja (Cobrar y Mesas) se los ofrecía a cualquier cuenta. El `OR` conserva lo sin origen (un `not` solo deja fuera el null).
+    where.OR = [{ source: null }, { source: { not: 'REFERRAL_TIER' } }]
 
     const discounts = await prisma.discount.findMany({
       where,
@@ -56,9 +66,15 @@ export async function listDiscounts(req: Request, res: Response) {
       },
     })
 
+    // hz:3f9045b4:D2: `soloConCupon` = tiene un cupón activo: la caja del POS no lo ofrece en su lista; se da con su código (regla de D4).
+    const conCupon = await conCuponActivo(
+      prisma,
+      discounts.map(d => d.id),
+    )
     // Convert Decimal fields to numbers for JSON serialization
     const data = discounts.map(d => ({
       ...d,
+      soloConCupon: conCupon.has(d.id),
       value: Number(d.value),
       minPurchaseAmount: d.minPurchaseAmount ? Number(d.minPurchaseAmount) : null,
       maxDiscountAmount: d.maxDiscountAmount ? Number(d.maxDiscountAmount) : null,
@@ -275,13 +291,14 @@ export async function updateDiscount(req: Request, res: Response) {
       active,
     } = req.body
 
-    const cambio = { scope, targetCategoryIds, maxTotalUses, maxUsesPerCustomer, validFrom, validUntil }
+    const cambio = { type, value, scope, targetCategoryIds, maxTotalUses, maxUsesPerCustomer, validFrom, validUntil }
     const invalido = validarCambioDeDescuento(existing, cambio)
     if (invalido) return res.status(400).json({ success: false, message: invalido })
 
     // Validate value based on type if provided
     const effectiveType = type ?? existing.type
     const effectiveValue = value ?? Number(existing.value)
+    const valor = valorAlEditar(existing.type, { type, value })
     if (effectiveType === 'PERCENTAGE' && (effectiveValue < 0 || effectiveValue > 100)) {
       return res.status(400).json({ success: false, message: 'El valor del porcentaje debe estar entre 0 y 100' })
     }
@@ -297,7 +314,7 @@ export async function updateDiscount(req: Request, res: Response) {
             ...(name !== undefined && { name: name.trim() }),
             ...(description !== undefined && { description }),
             ...(type !== undefined && { type }),
-            ...(value !== undefined && { value }),
+            ...(valor !== undefined && { value: valor }),
             ...(scope !== undefined && { scope }),
             ...(targetItemIds !== undefined && { targetItemIds }),
             ...(targetCategoryIds !== undefined && { targetCategoryIds }),

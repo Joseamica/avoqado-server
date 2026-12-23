@@ -295,7 +295,7 @@ export async function cerrarSesionesDeStaff(staffId: string, motivo: string): Pr
     return
   }
   try {
-    await Promise.all(cerradas.map(s => invalidateSession(s.id)))
+    await Promise.all(cerradas.map(s => invalidateSession(s.id, motivo)))
     // Sesiones revocables (Parte A, Task 11): además de invalidar la caché, cerrar los
     // sockets que ya estaban abiertos con esas Session — si no, quien tenía el socket
     // abierto sigue recibiendo eventos en tiempo real con una sesión que ya no vive, hasta

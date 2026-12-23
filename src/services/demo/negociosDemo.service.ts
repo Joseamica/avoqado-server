@@ -37,6 +37,7 @@ import bcrypt from 'bcryptjs'
 
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
+import { sembrarLoteEnSuTransaccion } from '@/services/inventory/loteDeSemilla'
 import logger from '@/config/logger'
 import { deleteVenueDataTx, DELETION_TIMEOUT_MS } from '@/services/cleanup/liveDemoCleanup.service'
 import { conNegocio, DOMINIO_DEMO, olvidarNegocioDemo } from './candadoDemo'
@@ -479,6 +480,7 @@ export const MODELOS_POR_RFC_DEL_DEMO = [
   'Expense',
   'SalesRetention',
   'FiscalLossCarryforward',
+  'IsrProfitCoefficient',
   'FixedAsset',
   'Employee',
   'PayrollRun',
@@ -494,6 +496,7 @@ async function borrarContabilidadDemoTx(tx: Prisma.TransactionClient, organizati
   await tx.expense.deleteMany({ where: donde })
   await tx.salesRetention.deleteMany({ where: donde })
   await tx.fiscalLossCarryforward.deleteMany({ where: donde })
+  await tx.isrProfitCoefficient.deleteMany({ where: donde }) // D18b: el coeficiente de utilidad del demo
   await tx.fixedAssetDepreciation.deleteMany({ where: { fixedAsset: donde } })
   await tx.fixedAsset.deleteMany({ where: donde })
   await tx.payrollRun.deleteMany({ where: donde })
@@ -667,8 +670,10 @@ async function seedConsumables(bp: VenueBlueprint, venueId: string): Promise<voi
       },
     })
 
-    const batch = await prisma.stockBatch.create({
-      data: {
+    // «Lotes con importe» (E24): la marca de la carga se lee con su candado, dentro de la transacción del lote; con ella el
+    // lote nace con su importe, sin ella se escribe exactamente lo de siempre (`sembrarLoteEnSuTransaccion`).
+    await sembrarLoteEnSuTransaccion(prisma, {
+      lote: {
         venueId,
         rawMaterialId: rm.id,
         batchNumber: c.lote,
@@ -680,13 +685,10 @@ async function seedConsumables(bp: VenueBlueprint, venueId: string): Promise<voi
         expirationDate: addDays(new Date(), c.expiresInDays),
         status: BatchStatus.ACTIVE,
       },
-    })
-
-    await prisma.rawMaterialMovement.create({
-      data: {
+      movimiento: {
+        ligado: true,
         venueId,
         rawMaterialId: rm.id,
-        batchId: batch.id,
         type: 'ADJUSTMENT',
         quantity: c.currentStock,
         unit: c.unit,

@@ -20,6 +20,7 @@ import {
   type SuggestedModifierSelection,
 } from '@/services/upsell/upsellModifiers'
 import { parseDbDateRange } from '@/utils/datetime'
+import { HORA_DE_CORTE } from '@/utils/diaDeNegocio'
 import { Prisma, UpsellRuleStatus } from '@prisma/client'
 
 /**
@@ -57,7 +58,8 @@ export function registerUpsellTools(server: McpServer, scope: McpScope) {
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
       // Fechas VENUE-LOCAL. Nunca `new Date('YYYY-MM-DD')` pelado: prod corre en UTC
       // y el rango se desfasaría un día entero.
-      const range = parseDbDateRange(from, to, venue?.timezone ?? undefined, 30)
+      // El MCP siempre usa el día de negocio (4:00 a. m. a 3:59:59.999, hz:117e7d39:D6).
+      const range = parseDbDateRange(from, to, venue?.timezone ?? undefined, 30, HORA_DE_CORTE)
 
       const [performance, surfaces, rules] = await Promise.all([
         getPerformance(venueId, range.from, range.to),
@@ -102,6 +104,7 @@ export function registerUpsellTools(server: McpServer, scope: McpScope) {
                 buyQuantity: true,
                 validFrom: true,
                 validUntil: true,
+                _count: { select: { couponCodes: { where: { active: true } } } },
               },
             },
           },
@@ -240,6 +243,7 @@ function descuentoLigado(r: {
     buyQuantity: number | null
     validFrom: Date | null
     validUntil: Date | null
+    _count: { couponCodes: number }
   } | null
 }) {
   const d = r.linkedDiscount
@@ -280,5 +284,7 @@ function explicarMotivoDescuento(motivo: LinkedDiscountRejectReason, d: { type: 
       return 'Todavía no empieza'
     case 'EXPIRED':
       return 'Ya venció'
+    case 'COUPON_ONLY':
+      return 'Tiene un cupón activo: ya no lo pone la sugerencia. En la caja se da sólo con su código, y si el cupón es por producto todavía no se puede usar ahí'
   }
 }

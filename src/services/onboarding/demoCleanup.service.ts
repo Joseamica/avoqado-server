@@ -63,6 +63,8 @@ import { withDeadlockRetry } from '@/utils/serializableRetry'
 import logger from '@/config/logger'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { tomarCandado as tomarCandadoDePosiciones } from '@/services/shared/candadoDePosiciones'
+import { exigirGrupoVendible } from '@/services/menus/minimoDelGrupo'
+import { BadRequestError } from '@/errors/AppError'
 
 /** Cómo se reconoce una cuenta de cobro demo (las que siembra `demoSeed`). */
 const CUENTA_DEMO_WHERE: Prisma.MerchantAccountWhereInput[] = [
@@ -141,6 +143,34 @@ async function canalesQuePierden(tx: Prisma.TransactionClient, que: 'tarifa' | '
     SELECT id, "venueId", "channelName", ${columna} AS estructura FROM "EcommerceMerchant" WHERE ${columna} = ANY(${ids}) FOR UPDATE`
 }
 
+/** Las opciones de ejemplo de un negocio son decenas; el tope sólo acota la lectura. */
+const TOPE_DE_OPCIONES_DEMO = 1000
+
+/**
+ * hz:5fad4f26:D10 (founder: no cambiarle la configuración al cliente sin avisarle). Ya borradas las opciones de ejemplo, cada grupo que
+ * se queda tiene que poderse vender con lo que le quedó (`exigirGrupoVendible`, la regla de la caja). Si alguno no, 400 con todos los
+ * grupos, lo que se borra de cada uno y dónde se corrige; la transacción se deshace y no se borra nada.
+ */
+async function exigirGruposVendiblesSinLoDemo(tx: Prisma.TransactionClient, opcionesDemo: Array<{ groupId: string; name: string }>) {
+  const porGrupo = new Map<string, string[]>()
+  for (const o of opcionesDemo) porGrupo.set(o.groupId, [...(porGrupo.get(o.groupId) ?? []), `«${o.name}»`])
+  const motivos: string[] = []
+  for (const [groupId, nombres] of porGrupo) {
+    try {
+      await exigirGrupoVendible(tx, groupId)
+    } catch (e) {
+      if (!(e instanceof BadRequestError)) throw e
+      motivos.push(`${e.message} Opciones de ejemplo que se borran: ${nombres.join(', ')}.`)
+    }
+  }
+  if (motivos.length === 0) return
+  throw new BadRequestError(
+    `Todavía no se puede activar la cuenta: al activarla se borran las opciones de ejemplo y ` +
+      `${motivos.length === 1 ? 'un grupo de extras se quedaría' : `${motivos.length} grupos de extras se quedarían`} sin poder venderse. ` +
+      `${motivos.join(' ')} Corrígelo en Menú → Grupos Modificadores y vuelve a activar la cuenta.`,
+  )
+}
+
 /**
  * Cuánto puede durar la limpieza (su transacción tiene la fila del negocio `FOR UPDATE` todo ese tiempo). La conversión con versión
  * del editor espera esa fila en su CAS (B2 Task 8) y deriva su propio límite de éste.
@@ -155,7 +185,21 @@ export const TIMEOUT_DE_LA_LIMPIEZA_DEMO_MS = 120_000
  * @param staffId - Who converts the venue (actor of the ActivityLog entry when the cleanup is skipped)
  * @returns Cleanup statistics
  */
-export async function cleanDemoData(venueId: string, staffId?: string | null): Promise<CleanupResult> {
+export async function cleanDemoData(
+  venueId: string,
+  staffId?: string | null,
+  /**
+   * Planes libres (D8, Codex b1b r13 #5): la conversión con prueba revisa aquí, como PRIMERA sentencia de la limpieza (antes de
+   * cualquier fila), que Stripe no pueda cobrarle un plan al negocio. Si lo impide o no se puede ver, la limpieza se deshace entera y
+   * la demo queda como estaba. `timeoutExtraMs`: lo que esa revisión puede tardar.
+   */
+  opciones: {
+    antesDeLimpiar?: (tx: Prisma.TransactionClient) => Promise<void>
+    /** D8 (parada 5): lo último de la misma transacción, si el negocio seguía en demo (la conversión con prueba escribe aquí la prueba). */
+    alTerminar?: (tx: Prisma.TransactionClient) => Promise<void>
+    timeoutExtraMs?: number
+  } = {},
+): Promise<CleanupResult> {
   logger.info(`🧹 Starting demo data cleanup for venue: ${venueId}`)
 
   // Use transaction to ensure atomicity. R65 b: el resultado nace DENTRO de cada intento y sale en el retorno; un intento abortado por
@@ -185,6 +229,7 @@ export async function cleanDemoData(venueId: string, staffId?: string | null): P
         deletedRawMaterials: 0,
         canalesEnLineaSinTarifa: [],
       }
+      if (opciones.antesDeLimpiar) await opciones.antesDeLimpiar(tx)
       // Canales que pierden su tarifa o costo (na4b2c82), juntados por canal.
       const canalesSinTarifa = new Map<string, CanalSinTarifa>()
       const anotarCanales = (
@@ -214,6 +259,7 @@ export async function cleanDemoData(venueId: string, staffId?: string | null): P
       }
       if (await tx.giftCard.findFirst({ where: { venueId }, select: { id: true } })) {
         result.skippedReason = 'GIFT_CARDS'
+        if (opciones.alTerminar) await opciones.alTerminar(tx) // la conversión sigue: con la prueba, se escribe aquí también
         return result
       }
 
@@ -469,6 +515,24 @@ export async function cleanDemoData(venueId: string, staffId?: string | null): P
         })
       }
 
+      // hz:fadcb147:D35 (Codex código r1 #1): borrar productos e insumos demo (aquí y en el paso 25) quita por cascada sus líneas de
+      // los conteos abiertos. El conteo cambió: sube su revisión y corta la cadena del último envío, así un reintento numerado no
+      // escribe encima ni da por guardada una línea que ya no existe (recibe el 409 de siempre).
+      await tx.stockCount.updateMany({
+        where: {
+          venueId,
+          status: 'IN_PROGRESS',
+          items: { some: { OR: [{ product: { isDemo: true } }, { rawMaterial: { isDemo: true } }] } },
+        },
+        data: {
+          revision: { increment: 1 },
+          lastWriteId: null,
+          lastWriteBase: null,
+          lastWriteRevision: null,
+          lastWriteSeq: null,
+        },
+      })
+
       // 14. Delete demo Products (FK to MenuCategory)
       const deletedProducts = await tx.product.deleteMany({
         where: {
@@ -484,11 +548,34 @@ export async function cleanDemoData(venueId: string, staffId?: string | null): P
       await tx.productGroup.deleteMany({ where: { venueId, products: { none: {} } } })
 
       // 15. Delete demo Modifiers (FK to ModifierGroup)
+      // hz:5fad4f26:D10: un grupo que se queda (lo adoptó «Combinar» al importar el menú) pierde aquí sus opciones de ejemplo.
+      // Codex r1 #7: primero el candado de esos grupos (los que tienen opciones demo, también apagadas), en orden y el mismo que toma
+      // quien prende o apaga una opción (D8); luego se relee cuáles están prendidas. Así nadie las cambia entre la lectura y el borrado.
+      const gruposConDemo = [
+        ...new Set(
+          (
+            await tx.modifier.findMany({
+              where: { isDemo: true, group: { venueId, isDemo: false, active: true } },
+              select: { groupId: true },
+              take: TOPE_DE_OPCIONES_DEMO,
+            })
+          ).map(o => o.groupId),
+        ),
+      ].sort()
+      if (gruposConDemo.length) await tx.$queryRaw`SELECT id FROM "ModifierGroup" WHERE id = ANY(${gruposConDemo}) ORDER BY id FOR UPDATE`
+      const demoDeGruposQueSeQuedan = gruposConDemo.length
+        ? await tx.modifier.findMany({
+            where: { isDemo: true, active: true, groupId: { in: gruposConDemo } },
+            select: { groupId: true, name: true },
+            take: TOPE_DE_OPCIONES_DEMO,
+          })
+        : []
       const deletedModifiers = await tx.modifier.deleteMany({
         where: { isDemo: true, group: { venueId } },
       })
       result.deletedModifiers = deletedModifiers.count
       logger.info(`  ✓ Deleted ${deletedModifiers.count} demo modifiers`)
+      await exigirGruposVendiblesSinLoDemo(tx, demoDeGruposQueSeQuedan)
 
       // 16. Delete demo ModifierGroups
       const deletedModifierGroups = await tx.modifierGroup.deleteMany({
@@ -603,11 +690,13 @@ export async function cleanDemoData(venueId: string, staffId?: string | null): P
       // NOTE: non-demo Inventory and RawMaterial stock is intentionally NOT
       // reset. The user captured that stock during the trial — it is real
       // data and must survive the conversion untouched.
+      // Planes libres (D8, parada 5 «A»): con la prueba, ésta se escribe al final de la MISMA transacción.
+      if (opciones.alTerminar) await opciones.alTerminar(tx)
       return result
     },
     {
       etiqueta: 'cleanDemoData',
-      timeout: TIMEOUT_DE_LA_LIMPIEZA_DEMO_MS, // 2 minute timeout for comprehensive cleanup
+      timeout: TIMEOUT_DE_LA_LIMPIEZA_DEMO_MS + (opciones.timeoutExtraMs ?? 0), // 2 minute timeout for comprehensive cleanup
     },
   )
 

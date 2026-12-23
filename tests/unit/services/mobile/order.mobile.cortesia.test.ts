@@ -77,6 +77,7 @@ const lineas = () => datosDeLaOrden().items.create as any[]
 
 function crear(extra: Partial<CreateOrderInput>) {
   return createOrderWithItems('venue-1', {
+    descuentoConPermisoPropio: true,
     staffId: 'staff-1',
     canCompItems: true,
     performedBy: 'staff-1',
@@ -242,6 +243,7 @@ describe('cortesías y descuento de cuenta en la orden de mobile — servicio', 
       base: ['oi-1', 'oi-2'],
       espejo: false,
       renglones: {},
+      sobreLoRebajado: true,
     })
     // Ninguna fila de «Descuento de la cuenta» libre: el `discount` se ignoró.
     expect(filas.map(f => f.name)).toEqual(['Cortesía', 'Diez por ciento'])
@@ -382,7 +384,7 @@ describe('cortesías y descuento de cuenta en la orden de mobile — controlador
   it('cortesía junto con discountId de línea ⇒ 400', async () => {
     const res = await enviar({ items: [{ productId: 'cafe', quantity: 1, isCortesia: true, cortesiaReason: 'x', discountId: 'art5' }] })
     expect(res.statusCode).toBe(400)
-    expect(res.body.message).toBe('Un ítem no puede tener cortesía y descuento al mismo tiempo.')
+    expect(res.body.message).toBe('Un producto no puede tener cortesía y descuento al mismo tiempo.')
     expect(servicio).not.toHaveBeenCalled()
   })
 

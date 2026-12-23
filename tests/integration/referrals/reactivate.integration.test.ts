@@ -112,8 +112,9 @@ describe('Referidos · reactivar sin reescribir (D28)', () => {
 
   it('reparte código a la clienta dada de alta en la pausa y no toca el de quien ya tenía', async () => {
     await armarYPausar()
+    // Prefijo distinto al del teléfono fijo de abajo: con el mismo, 1 de cada 1,000 corridas chocaba por (venueId, phone).
     const sinCodigo = await prisma.customer.create({
-      data: { venueId, firstName: 'Nueva', lastName: 'Pausa', phone: `5599999${String(Date.now()).slice(-3)}` },
+      data: { venueId, firstName: 'Nueva', lastName: 'Pausa', phone: `5588888${String(Date.now()).slice(-3)}` },
     })
     const conCodigo = await prisma.customer.create({
       data: { venueId, firstName: 'Ya', lastName: 'Tenia', phone: '5599999001', referralCode: 'TESTSMOKE-YATENIA' },

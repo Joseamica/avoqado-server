@@ -11,7 +11,7 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-11-25
+lastVerified: 2026-12-15
 sourceRepo: avoqado-web-dashboard
 sourceRef: 501e37072a13f5ed8f22e3d650f2598d3d8820b6
 relatedArticles:
@@ -25,6 +25,9 @@ keywords:
   - le faltan sellos al cliente
   - tarjeta de sellos
   - venía de otro sistema de lealtad
+  - su tarjeta dice 0 sellos
+  - ya tenía sus sellos
+  - no le aparece el premio
 ---
 
 ## Antes de empezar
@@ -46,8 +49,9 @@ El ajuste no suma ni resta: **fija el total** de sellos que debe tener la tarjet
 
 ## Problemas frecuentes
 
+- **Tu cliente dice que ya tenía sus sellos y su tarjeta está en 0:** revisa su ficha. Si tiene premios por canjear (por ejemplo, «1 premio por canjear»), ya la había llenado: ganó su premio, empezó una tarjeta nueva en 0 y el premio lo espera; en su celular la tarjeta dice que tiene un premio disponible. No le ajustes los sellos: al cobrar, escanea su tarjeta en el punto de venta y toca **Aplicar** el premio. Si su ficha no tiene premios por canjear, el premio ya se usó, se canceló porque se devolvió una compra o se deshizo una llegada a clase que le había dado sellos, o todavía no la llena.
 - **El botón Guardar está apagado:** revisa que el número esté entre 0 y el máximo de la tarjeta y que el motivo tenga al menos 5 letras.
 - **«Los sellos de este cliente cambiaron mientras tanto: ahora tiene …»:** alguien le selló una compra mientras ajustabas. Revisa el número nuevo y vuelve a intentar.
 - **«No se pudieron ajustar los sellos»:** lee el mensaje que trae y vuelve a intentar; si se repite, pide que lo revise una persona del equipo de Avoqado.
 - **No sale Ajustar sellos:** te falta el permiso de ajustar la lealtad.
-- **Para cambiar cuántos sellos pide la tarjeta o el premio**, ve a la configuración del programa de lealtad; aquí sólo se corrige la tarjeta de un cliente.
+- **Para cambiar cuántos sellos pide la tarjeta, qué da sello o el premio**, ve a **Clientes > Tarjeta digital**, en «Tu programa de sellos»; aquí sólo se corrige la tarjeta de un cliente.

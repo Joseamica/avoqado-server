@@ -14,6 +14,8 @@
  * sí agrupan por `v."timezone"` de cada tienda. Si algún día hace falta, el arreglo es
  * "hoy" por tienda en TODAS las funciones de org, no sólo en algunas.
  * Excepción ya hecha: `getStaffAttendance` (Auditoría de Promotores) corta el día de cada sucursal con SU zona (Codex 4c r6 #1).
+ * D6 (3-dic-2026): `getActivityFeed` y `getClosingReportData` también (una consulta por grupo de sucursales de la misma zona,
+ * `agruparPorZona`). Las metas de la organización (semana/mes) siguen con la zona única: es la fase 2.
  */
 import { OrderStatus, Prisma, StaffRole } from '@prisma/client'
 import { endOfMonth, format, subDays } from 'date-fns'
@@ -48,6 +50,20 @@ import { computeTerminalMigration, migrationCommandWhere } from '../dashboard/te
 import { enmascararCorreo, enviarEnlaceDeRestablecimiento } from '../dashboard/enlaceDeRestablecimiento'
 import { sinLlaveReservada } from '@/lib/llaveReservadaSdkPropio'
 import { notasDeSalidasNoUsadas } from '../shared/salidaOlvidada'
+import { SIN_ALMACENES } from '../venueSalesGuard'
+
+/**
+ * Las sucursales agrupadas por su zona (inválida o vacía → CDMX): una lectura por grupo, cada una con SU día (D6). El orden de los
+ * grupos es el de la primera sucursal de cada zona.
+ */
+function agruparPorZona(venues: { id: string; timezone: string | null }[]): { tz: string; venueIds: string[] }[] {
+  const grupos = new Map<string, string[]>()
+  for (const v of venues) {
+    const tz = zonaValida(v.timezone)
+    grupos.set(tz, [...(grupos.get(tz) ?? []), v.id])
+  }
+  return [...grupos.entries()].map(([tz, venueIds]) => ({ tz, venueIds }))
+}
 
 // Types for organization dashboard
 export interface OrgCategoryBreakdown {
@@ -429,6 +445,7 @@ class OrganizationDashboardService {
       where: {
         organizationId: orgId,
         status: 'ACTIVE',
+        ...SIN_ALMACENES, // hz:ddfcd1d0:D5: el almacén no compite en ventas
         ...(filterVenueId ? { id: filterVenueId } : {}),
       },
       select: { id: true },
@@ -436,7 +453,9 @@ class OrganizationDashboardService {
     const venueIds = venues.map(v => v.id)
 
     // Also get total venue count (unfiltered) for the totalStores metric
-    const allVenuesCount = filterVenueId ? await prisma.venue.count({ where: { organizationId: orgId, status: 'ACTIVE' } }) : venues.length
+    const allVenuesCount = filterVenueId
+      ? await prisma.venue.count({ where: { organizationId: orgId, status: 'ACTIVE', ...SIN_ALMACENES } })
+      : venues.length
 
     if (venueIds.length === 0) {
       return {
@@ -449,7 +468,8 @@ class OrganizationDashboardService {
         activePromoters: 0,
         totalPromoters: 0,
         activeStores: 0,
-        totalStores: 0,
+        // Las tiendas de la organización no dejan de existir porque la consultada no compita (un almacén, Codex r3 #6).
+        totalStores: allVenuesCount,
         approvedDeposits: 0,
         categoryBreakdown: [],
       }
@@ -570,6 +590,8 @@ class OrganizationDashboardService {
     timezone: string = 'America/Mexico_City',
     startDate?: string,
     endDate?: string,
+    /** El selector de sucursales (asistencia, inventario) sí lista el almacén; el ranking no (hz:ddfcd1d0:D5, Codex r3 #4). */
+    incluirAlmacenes = false,
   ): Promise<OrgStorePerformance[]> {
     // DB stores local time in `timestamp without time zone` — use venue helpers
     let todayStart: Date
@@ -590,7 +612,7 @@ class OrganizationDashboardService {
 
     // Get all venues
     const venues = await prisma.venue.findMany({
-      where: { organizationId: orgId },
+      where: { organizationId: orgId, ...(incluirAlmacenes ? {} : SIN_ALMACENES) }, // hz:ddfcd1d0:D5: el almacén no compite en ventas
       select: {
         id: true,
         name: true,
@@ -865,7 +887,15 @@ class OrganizationDashboardService {
     // Get all venues
     const venues = await prisma.venue.findMany({
       where: { organizationId: orgId, status: 'ACTIVE' },
-      select: { id: true, name: true, latitude: true, longitude: true, settings: { select: { geofenceRadiusMeters: true } } },
+      // hz:ddfcd1d0:D5: el almacén SÍ entra (su «Stock Bajo», depósitos y GPS importan); sólo «Sin Check-ins» lo salta abajo.
+      select: {
+        id: true,
+        name: true,
+        latitude: true,
+        longitude: true,
+        operationalRole: true,
+        settings: { select: { geofenceRadiusMeters: true } },
+      },
     })
 
     const venueIds = venues.map(v => v.id)
@@ -943,8 +973,8 @@ class OrganizationDashboardService {
     const currentHour = nowInTz.getHours()
 
     for (const venue of venues) {
-      // 1. No check-ins after 10 AM
-      if (currentHour >= 10) {
+      // 1. No check-ins after 10 AM (un almacén no abre mostrador: no se le exige checar a las 10)
+      if (currentHour >= 10 && venue.operationalRole !== 'CEDIS') {
         const checkIns = checkInsMap.get(venue.id) || 0
         if (checkIns === 0) {
           anomalies.push({
@@ -1092,7 +1122,7 @@ class OrganizationDashboardService {
         staffId: managerId,
         role: { in: ['ADMIN', 'MANAGER'] },
         active: true,
-        venue: { organizationId: orgId },
+        venue: { organizationId: orgId, ...SIN_ALMACENES }, // hz:ddfcd1d0:D5: el almacén no compite en ventas
       },
       include: {
         venue: {
@@ -1410,18 +1440,6 @@ class OrganizationDashboardService {
     filterVenueId?: string,
     scopedVenueIds?: string[],
   ): Promise<OrgActivityFeed> {
-    let rangeStart: Date
-    let rangeEnd: Date | undefined
-
-    if (startDate || endDate) {
-      const range = parseDbDateRange(startDate, endDate)
-      rangeStart = range.from
-      rangeEnd = range.to
-    } else {
-      // Default: today in venue timezone
-      rangeStart = venueStartOfDay()
-    }
-
     // Get venues (filtered or all). An explicit empty scopedVenueIds array means
     // the caller has no active venue assignments and must receive no events.
     const venueIdFilter = scopedVenueIds !== undefined ? { in: scopedVenueIds } : filterVenueId
@@ -1431,7 +1449,8 @@ class OrganizationDashboardService {
         status: 'ACTIVE',
         ...(venueIdFilter !== undefined ? { id: venueIdFilter } : {}),
       },
-      select: { id: true, name: true },
+      select: { id: true, name: true, timezone: true },
+      take: 1000, // una organización no tiene ni de cerca tantas sucursales; el tope es sólo el candado de capacidad
     })
     const venueIds = venues.map(v => v.id)
 
@@ -1440,15 +1459,19 @@ class OrganizationDashboardService {
     }
 
     const events: ActivityEvent[] = []
-    const timeFilter = rangeEnd ? { gte: rangeStart, lte: rangeEnd } : { gte: rangeStart }
+    // D6: el rango («hoy» por omisión, o los días elegidos) se arma por zona y cada sucursal se lee con el de SU zona.
+    const porZona = agruparPorZona(venues).map(({ tz, venueIds: ids }) => {
+      if (!startDate && !endDate) return { venueIds: ids, timeFilter: { gte: venueStartOfDay(tz) } as { gte: Date; lte?: Date } }
+      const range = parseDbDateRange(startDate, endDate, tz)
+      return { venueIds: ids, timeFilter: range.to ? { gte: range.from, lte: range.to } : { gte: range.from } }
+    })
 
     // Fetch recent sales (completed orders in range)
     // Include items → serializedItem → category to get ICCID and category name
     const recentOrders = await prisma.order.findMany({
       where: {
-        venueId: { in: venueIds },
         status: 'COMPLETED',
-        createdAt: timeFilter,
+        OR: porZona.map(g => ({ venueId: { in: g.venueIds }, createdAt: g.timeFilter })),
       },
       include: {
         venue: { select: { id: true, name: true } },
@@ -1513,8 +1536,7 @@ class OrganizationDashboardService {
     // Fetch recent check-ins and checkouts (TimeEntry in range)
     const recentTimeEntries = await prisma.timeEntry.findMany({
       where: {
-        venueId: { in: venueIds },
-        clockInTime: timeFilter,
+        OR: porZona.map(g => ({ venueId: { in: g.venueIds }, clockInTime: g.timeFilter })),
       },
       include: {
         venue: { select: { id: true, name: true } },
@@ -1740,6 +1762,7 @@ class OrganizationDashboardService {
       where: {
         organizationId: orgId,
         status: 'ACTIVE',
+        ...SIN_ALMACENES, // hz:ddfcd1d0:D5: el almacén no compite en ventas
         ...(venueId ? { id: venueId } : {}),
       },
       select: { id: true },
@@ -1774,7 +1797,8 @@ class OrganizationDashboardService {
 
       const goal = goals.find(g => g.periodDate.toDateString() === dayStart.toDateString())
       const actual = Math.round((Number(orders._sum?.total) || 0) * 100) / 100
-      const target = goal ? goal.salesTarget : 0
+      // Sin tiendas que comparar (se consultó un almacén, hz:ddfcd1d0:D5) no hay meta que cumplir.
+      const target = goal && venueIds.length > 0 ? goal.salesTarget : 0
 
       totalActual += actual
       totalTarget += target
@@ -1823,6 +1847,7 @@ class OrganizationDashboardService {
       where: {
         organizationId: orgId,
         status: 'ACTIVE',
+        ...SIN_ALMACENES, // hz:ddfcd1d0:D5: el almacén no compite en ventas
         ...(venueId ? { id: venueId } : {}),
       },
       select: { id: true },
@@ -1855,7 +1880,7 @@ class OrganizationDashboardService {
       })
 
       const goal = goals.find(g => g.periodDate.toDateString() === dayStart.toDateString())
-      const target = goal ? goal.volumeTarget : 0
+      const target = goal && venueIds.length > 0 ? goal.volumeTarget : 0
 
       totalActual += orderCount
       totalTarget += target
@@ -1965,6 +1990,7 @@ class OrganizationDashboardService {
         venue: {
           select: {
             id: true,
+            operationalRole: true,
           },
         },
       },
@@ -1980,6 +2006,8 @@ class OrganizationDashboardService {
     >()
 
     for (const m of managers) {
+      // Un almacén no es tienda: contarlo dejaba a su gerente con «1 de 2 tiendas activas». Quien sólo lleva el almacén no sale aquí.
+      if (m.venue.operationalRole === 'CEDIS') continue
       const existing = managerMap.get(m.staffId) || { staff: m.staff, venues: [] }
       existing.venues.push(m.venueId)
       managerMap.set(m.staffId, existing)
@@ -2738,7 +2766,7 @@ class OrganizationDashboardService {
       select: { id: true },
     })
     if (!member) {
-      throw new NotFoundError('El empleado no pertenece a esta organización')
+      throw new NotFoundError('El empleado no pertenece a este negocio')
     }
   }
 
@@ -2996,7 +3024,7 @@ class OrganizationDashboardService {
   private async assertZoneInOrg(orgId: string, zoneId: string): Promise<void> {
     const zone = await prisma.zone.findFirst({ where: { id: zoneId, organizationId: orgId }, select: { id: true } })
     if (!zone) {
-      throw new NotFoundError('La zona no pertenece a esta organización')
+      throw new NotFoundError('La zona no pertenece a este negocio')
     }
   }
 
@@ -3005,26 +3033,34 @@ class OrganizationDashboardService {
   // ==========================================
 
   async getClosingReportData(orgId: string, dateStr?: string, venueId?: string) {
-    const timezone = 'America/Mexico_City'
     // Un `YYYY-MM-DD` es un día civil del venue y se abre en su zona. Antes pasaba por
     // `new Date('YYYY-MM-DD')` = medianoche UTC = 18:00 del día ANTERIOR en México, y el
     // reporte del día D salía con las ventas del D−1 (verificado con datos reales el
     // 2026-09-01). Un instante ISO completo conserva lo de siempre: el día del venue que lo contiene.
+    // D6: cada sucursal se lee con el día de SU zona (antes todas con el de CDMX).
     const isBareDay = !!dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
     const targetDate = dateStr ? new Date(dateStr) : new Date()
-    const startOfDayDb = isBareDay ? fromZonedTime(`${dateStr}T00:00:00.000`, timezone) : venueStartOfDay(timezone, targetDate)
-    const endOfDayDb = isBareDay ? fromZonedTime(`${dateStr}T23:59:59.999`, timezone) : venueEndOfDay(timezone, targetDate)
+    const rangoDe = (tz: string) => ({
+      gte: isBareDay ? fromZonedTime(`${dateStr}T00:00:00.000`, tz) : venueStartOfDay(tz, targetDate),
+      lte: isBareDay ? fromZonedTime(`${dateStr}T23:59:59.999`, tz) : venueEndOfDay(tz, targetDate),
+    })
 
-    const startUtc = startOfDayDb
-    const endUtc = endOfDayDb
-
-    const venueWhere = venueId ? { id: venueId, organizationId: orgId } : { organizationId: orgId }
+    // Las sucursales de la organización (o la pedida): de aquí sale también el candado de tenant de la lectura de órdenes.
+    const venues = await prisma.venue.findMany({
+      where: venueId ? { id: venueId, organizationId: orgId } : { organizationId: orgId },
+      select: { id: true, timezone: true },
+      take: 1000, // una organización no tiene ni de cerca tantas sucursales; el tope es sólo el candado de capacidad
+    })
+    const grupos = agruparPorZona(venues)
+    // La etiqueta del día (sin fecha pedida): el «hoy» de la zona de las sucursales; si son de varias, el de CDMX.
+    const zonaDeLaEtiqueta = grupos.length === 1 ? grupos[0].tz : DEFAULT_TIMEZONE
+    const date = dateStr || venueDayKey(targetDate, zonaDeLaEtiqueta)
+    if (grupos.length === 0) return { rows: [], totalAmount: 0, date }
 
     // Get completed orders with serialized items + sale verification (back-office review status)
     const orders = await prisma.order.findMany({
       where: {
-        venue: venueWhere,
-        createdAt: { gte: startUtc, lte: endUtc },
+        OR: grupos.map(g => ({ venueId: { in: g.venueIds }, createdAt: rangoDe(g.tz) })),
         status: 'COMPLETED',
       },
       // Select quirúrgico: la fila del reporte usa fecha, etiquetas, tienda, promotor,
@@ -3033,7 +3069,7 @@ class OrganizationDashboardService {
         id: true,
         createdAt: true,
         tags: true,
-        venue: { select: { name: true, city: true, state: true } },
+        venue: { select: { name: true, city: true, state: true, timezone: true } },
         createdBy: { select: { firstName: true, lastName: true } },
         payments: {
           select: {
@@ -3062,8 +3098,7 @@ class OrganizationDashboardService {
       // SaleVerification is the source of truth for both portabilidad and review status —
       // it's what the promoter captured at the TPV and what back-office acts on.
       const verification = (order.payments || []).map((p: any) => p.saleVerification).find((v: any) => v != null) as
-        | { status: string; isPortabilidad: boolean }
-        | undefined
+        { status: string; isPortabilidad: boolean } | undefined
 
       const isPortabilidad: boolean = verification?.isPortabilidad ?? (Array.isArray(order.tags) && order.tags.includes('portabilidad'))
 
@@ -3091,7 +3126,7 @@ class OrganizationDashboardService {
         iccid,
         saleType: productName,
         promoter: order.createdBy ? `${order.createdBy.firstName} ${order.createdBy.lastName}` : 'N/A',
-        date: order.createdAt.toISOString().split('T')[0],
+        date: venueDayKey(order.createdAt, zonaValida(order.venue?.timezone)), // el día de la sucursal, no el de UTC
         amount: totalPaid,
         // Back-office review columns (PlayTelecom / Walmart documentation flow)
         isPortabilidad,
@@ -3101,7 +3136,7 @@ class OrganizationDashboardService {
 
     const totalAmount = rows.reduce((sum, r) => sum + r.amount, 0)
 
-    return { rows, totalAmount, date: dateStr || startOfDayDb.toISOString().split('T')[0] }
+    return { rows, totalAmount, date }
   }
 
   async exportClosingReport(orgId: string, dateStr?: string, venueId?: string): Promise<Buffer> {
@@ -3157,7 +3192,7 @@ class OrganizationDashboardService {
     })
 
     if (!membresia?.staff) {
-      throw new NotFoundError('El usuario no pertenece a esta organización')
+      throw new NotFoundError('El usuario no pertenece a este negocio')
     }
     const persona = membresia.staff
 
@@ -3199,7 +3234,14 @@ class OrganizationDashboardService {
    * - ADMIN: All staff with role < ADMIN
    * - MANAGER: Only staff in their assigned venues with role < MANAGER
    */
-  private async getHeatmapScope(orgId: string, requestingRole: string, requestingStaffId: string, filterVenueId?: string) {
+  /** `soloTiendas`: el mapa de VENTAS se salta el personal del almacén (hz:ddfcd1d0:D5); el de asistencia lo conserva. */
+  private async getHeatmapScope(
+    orgId: string,
+    requestingRole: string,
+    requestingStaffId: string,
+    filterVenueId?: string,
+    soloTiendas = false,
+  ) {
     const roleHierarchyValue = ROLE_HIERARCHY[requestingRole as StaffRole] ?? 0
 
     // Determine which venues this user can see
@@ -3242,6 +3284,7 @@ class OrganizationDashboardService {
       where: {
         venueId: { in: allowedVenueIds },
         active: true,
+        ...(soloTiendas ? { venue: SIN_ALMACENES } : {}),
         // MANAGER: only see staff with lower role
         ...(roleHierarchyValue < ROLE_HIERARCHY.OWNER
           ? { role: { in: Object.keys(ROLE_HIERARCHY).filter(r => ROLE_HIERARCHY[r as StaffRole] < roleHierarchyValue) as StaffRole[] } }
@@ -3443,7 +3486,7 @@ class OrganizationDashboardService {
       throw new BadRequestError('El rango no puede pasar de 90 días')
     }
 
-    const { staffVenues } = await this.getHeatmapScope(orgId, requestingRole, requestingStaffId, filterVenueId)
+    const { staffVenues } = await this.getHeatmapScope(orgId, requestingRole, requestingStaffId, filterVenueId, true)
 
     if (staffVenues.length === 0) {
       return { staff: [], summary: { byDay: [], byVenue: [] } }
@@ -3764,7 +3807,7 @@ class OrganizationDashboardService {
       select: { id: true },
     })
     if (!venue) {
-      throw new NotFoundError('El venue no pertenece a esta organización')
+      throw new NotFoundError('La sucursal no pertenece a este negocio')
     }
 
     if (data.promoterLocationStartHour !== undefined) {
@@ -4106,7 +4149,8 @@ class OrganizationDashboardService {
             select: { id: true, createdAt: true, payload: true, status: true },
           },
         },
-        orderBy,
+        // El id desempata terminales con el mismo valor (nombre, estado, latido nulo…) entre páginas.
+        orderBy: [orderBy, { id: sortOrder }],
         skip,
         take: pageSize,
       }),

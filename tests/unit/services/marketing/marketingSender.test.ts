@@ -126,7 +126,8 @@ describe('emailService.sendEmailWithResult', () => {
   it('🔴 transient:true cuando el servicio no está disponible (config, no destinatario) — reintentable', async () => {
     await jest.isolateModulesAsync(async () => {
       const previousKey = process.env.RESEND_API_KEY
-      delete process.env.RESEND_API_KEY
+      // Vacía, no `delete`: al cargar Prisma se relee el `.env` y revive una llave borrada; una vacía no la pisa.
+      process.env.RESEND_API_KEY = ''
 
       try {
         const freshModule = await import('@/services/email.service')
@@ -134,7 +135,8 @@ describe('emailService.sendEmailWithResult', () => {
 
         const result = await freshEmailService.sendEmailWithResult(payload)
 
-        expect(result).toEqual({ ok: false, transient: true, errorCode: 'EMAIL_SERVICE_UNAVAILABLE' })
+        // `notSent`: nada salió del servidor (hz:77bc0e80:D42); quien reintenta sabe que no hay un correo en duda.
+        expect(result).toEqual({ ok: false, transient: true, errorCode: 'EMAIL_SERVICE_UNAVAILABLE', notSent: true })
       } finally {
         process.env.RESEND_API_KEY = previousKey
       }

@@ -87,7 +87,8 @@ export async function updatePlatformSettings(req: Request, res: Response) {
       input.vatRateBps = vatRateBps
     }
 
-    const updatedById = (req as any).authContext?.staffId
+    // El token trae `userId`, no `staffId` (hz:nube0000:na9df12b): con `staffId` el autor del cambio quedaba en null.
+    const updatedById = (req as any).authContext?.userId
     const updated = await platformSettingsService.updatePlatformSettings(input, updatedById)
     res.json({ success: true, data: formaDeHoy(updated) })
   } catch (error: any) {

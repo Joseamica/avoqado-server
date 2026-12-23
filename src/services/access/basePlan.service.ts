@@ -2,12 +2,15 @@ import { Prisma } from '@prisma/client'
 import { ConflictError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { moduleService, MODULE_CODES } from '@/services/modules/module.service'
-import { GRANDFATHER_SELECT, resolveGrandfathered } from './grandfather'
+import { GRANDFATHER_SELECT, resolveGrandfathered, type GrandfatherSource } from './grandfather'
 import { grantedCapabilityCodes, hasCapabilityGrant, venuesWithCapabilityGrant } from './capabilityGrants.service'
 import { esperarTodas } from '@/services/customer-display/pollWork' // PURO y sin imports: no arrastra nada
 import { daAcceso, ventanaDeAccesoWhere, type FilaConVentana } from './ventanaDeAcceso'
 import { repartosPublicados } from './repartosDeLaOferta'
-import { nombresDeLosPlanes } from '@/services/billing/nombresDeLosPlanes'
+import { nombresYVigenteV2 } from '@/services/billing/nombresDeLosPlanes'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { tierParaAppsViejas, vistaDelPlanV2 } from '@/services/billing/planOfferV2'
+import { contratosNuevosQueMandan, type PlanQueManda } from '@/services/planesLibres/planQueManda'
 import {
   PAID_PLAN_TIER_CODES,
   FREE_TIER_CODES,
@@ -90,9 +93,9 @@ export const activeWindowWhere = ventanaDeAccesoWhere
  * suspended, trial (endDate) null or in the future — the same predicate used by
  * {@link venueHasActiveBasePlan}.
  */
-async function getContractBaseTier(venueId: string): Promise<BaseTier | null> {
+async function getContractBaseTier(venueId: string, db: Prisma.TransactionClient = prisma): Promise<BaseTier | null> {
   const now = new Date()
-  const grant = await prisma.capabilityGrant.findFirst({
+  const grant = await db.capabilityGrant.findFirst({
     where: {
       venueId,
       revokedAt: null,
@@ -107,11 +110,15 @@ async function getContractBaseTier(venueId: string): Promise<BaseTier | null> {
   return tier === 'PRO' || tier === 'PREMIUM' ? tier : null
 }
 
-export async function getVenueBaseTier(venueId: string, options: { legacyOnly?: boolean } = {}): Promise<BaseTier | null> {
+/** `db`: the caller's `tx`, so a check made under a lock stays on its own connection (hz:fcd47470:D2). */
+export async function getVenueBaseTier(
+  venueId: string,
+  options: { legacyOnly?: boolean; db?: Prisma.TransactionClient } = {},
+): Promise<BaseTier | null> {
   // Las filas PLAN_* salen de la misma lectura que los portones (planDelNegocio): una sola lectura del plan legacy.
-  const legacy = tierMasAlto((await filasDePlanEnVentana(venueId, new Date())).map(f => f.tier))
+  const legacy = tierMasAlto((await filasDePlanEnVentana(venueId, new Date(), options.db)).map(f => f.tier))
   if (legacy === 'PREMIUM' || options.legacyOnly) return legacy // top tier short-circuits
-  const commercial = await getContractBaseTier(venueId)
+  const commercial = await getContractBaseTier(venueId, options.db)
   return commercial === 'PREMIUM' ? 'PREMIUM' : legacy === 'PRO' || commercial === 'PRO' ? 'PRO' : null
 }
 
@@ -130,8 +137,8 @@ const contratoDePlanConConcesion = (now: Date) => ({
 })
 
 /** Las filas PLAN_* del negocio en ventana de acceso (a lo más dos: el único `venueId + featureId`). */
-async function filasDePlanEnVentana(venueId: string, now: Date) {
-  const rows = await prisma.venueFeature.findMany({
+async function filasDePlanEnVentana(venueId: string, now: Date, db: Prisma.TransactionClient = prisma) {
+  const rows = await db.venueFeature.findMany({
     where: { venueId, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
     select: {
       active: true,
@@ -328,6 +335,11 @@ export interface VenuePlanInfo {
   planFeatureTiers?: Record<string, PlanTier | 'NONE'>
   /** Nombre de cada plan en la vigente. */
   planNames?: Record<PlanTier, string>
+  /** A7, sólo con una v2 vigente (`vistaDelPlanV2`): el plan del negocio, su nombre, la escalera y el plan de cada función. */
+  planId?: string
+  planName?: string
+  planFeaturePlans?: Record<string, string>
+  planLadder?: { id: string; nombre: string; rango: number }[]
 }
 
 /**
@@ -362,15 +374,26 @@ export async function getVenueGrantedFeatureCodes(venueId: string): Promise<stri
 }
 
 /**
- * `esperarTodasLasRamas` (sólo el snapshot del poll de la pantalla del cliente): las 5 ramas terminan antes de propagar un
+ * `esperarTodasLasRamas` (sólo el snapshot del poll de la pantalla del cliente): las 6 ramas terminan antes de propagar un
  * error, para que el lugar del poll no se suelte con consultas vivas (F0-B, Codex r2 #2). Sin la opción —el `/settings` del POS,
  * la TPV, el dashboard y el MCP—, el `Promise.all` de siempre: misma latencia y el mismo primer rechazo (Codex r3 N2).
  */
+/** Exento del plan: grandfathered (el negocio o su organización) o demo. */
+const exentoDelPlan = (venue: (GrandfatherSource & { status: unknown }) | null) =>
+  resolveGrandfathered(venue) || (venue != null && (DEMO_VENUE_STATUSES as readonly string[]).includes(venue.status as string))
+
 export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRamas?: boolean } = {}): Promise<VenuePlanInfo> {
   const accessObservedAt = new Date().toISOString()
+  // Planes libres (B4; D8 parada 6 «A»): la MISMA lectura del negocio dice si está exento y si alguna vez tuvo un contrato nuevo
+  // (`conContratosNuevos`, que escribe su escritor en su transacción). Con «no» (con el interruptor apagado, todos) no hay otra
+  // consulta; un exento nunca la espera.
+  const ahora = new Date()
   const ramas = [
     getContractBaseTier(venueId),
-    prisma.venue.findUnique({ where: { id: venueId }, select: { ...GRANDFATHER_SELECT, status: true } }),
+    prisma.venue.findUnique({
+      where: { id: venueId },
+      select: { ...GRANDFATHER_SELECT, status: true, conContratosNuevos: true },
+    }),
     getVenueGrantedFeatureCodes(venueId),
     planDelNegocio(venueId),
     prisma.hybridContract.findFirst({
@@ -384,24 +407,39 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
       select: { planTier: true },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     }),
-    nombresDeLosPlanes(),
+    // Una sola lectura de la oferta para los nombres y la v2 (Codex r4 #1): con la v1, las mismas lecturas que antes.
+    nombresYVigenteV2(),
   ] as const
-  const [commercialTier, venue, individualCodes, { plan, repartos }, billingPlan, planNames] = await (o.esperarTodasLasRamas
-    ? esperarTodas(ramas)
-    : Promise.all(ramas))
+  const [commercialTier, venue, individualCodes, { plan, repartos }, billingPlan, { nombres: planNames, v2 }] =
+    await (o.esperarTodasLasRamas ? esperarTodas(ramas) : Promise.all(ramas))
   const legacyTier = tierMasAlto(plan.legacy)
   const grandfathered = resolveGrandfathered(venue)
-  const exempt = grandfathered || (venue != null && (DEMO_VENUE_STATUSES as readonly string[]).includes(venue.status as string))
+  const exempt = exentoDelPlan(venue)
+  const conContratosNuevos = !exempt && venue?.conContratosNuevos === true
+  // Planes libres, ola 12: la puerta, las apps y el MCP leen degradando (un contrato cuya versión no se lee no cuenta; el acceso no se cae).
+  const contratosNuevos = conContratosNuevos
+    ? await contratosNuevosQueMandan([venueId], ahora, prisma, { degradar: true })
+    : new Map<string, PlanQueManda>()
   const grantedFeatureCodes = [
     ...new Set([
       ...individualCodes,
       ...[...LEGACY_PLAN_CODES, ...CODIGOS_EDITABLES, ...FREE_TIER_CODES].filter(code => elPlanIncluye(plan, code, repartos)),
     ]),
   ].sort()
-  const tier = legacyTier === 'PREMIUM' || commercialTier === 'PREMIUM' ? 'PREMIUM' : (legacyTier ?? commercialTier ?? 'FREE')
+  // Planes libres (B4): fuera de las exenciones de hoy, si manda un contrato nuevo (local o híbrido v2), el `tier` de las apps viejas
+  // sale de SUS funciones (r4 #1: nunca el máximo con el de hoy) y el plan es el suyo. Con lo clásico o nada, igual que hoy.
+  const nuevo = exempt ? undefined : contratosNuevos.get(venueId)
+  const tierDeHoy = legacyTier === 'PREMIUM' || commercialTier === 'PREMIUM' ? 'PREMIUM' : (legacyTier ?? commercialTier ?? 'FREE')
+  const tier = nuevo?.featureCodes ? tierParaAppsViejas(nuevo.featureCodes) : tierDeHoy
   const commercialPlanTier = billingPlan?.planTier === 'PRO' || billingPlan?.planTier === 'PREMIUM' ? billingPlan.planTier : null
   const vigente = repartoVigente(repartos)
   const planFeatureTiers = planMinimoDeCadaEditable(vigente)
+  // Ola r5 (E, coherencia r3 #4): con un contrato nuevo, «qué plan trae cada función» es el que la compra le vendería a ESTE negocio
+  // (`primerPlanQueLeSirve`): nunca «Sube a» su mismo plan si su versión no la trae. Import diferido (el lector del plan importa éste).
+  const comoSeLeVenden =
+    v2 && nuevo && PLANES_LIBRES_LISTOS
+      ? await import('@/services/planesLibres/planQueLeSirve').then(m => m.planesComoSeLeVenden(v2, venueId))
+      : undefined
   return {
     tier,
     grandfathered,
@@ -412,6 +450,9 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
     commercialPlanTier,
     planFeatureTiers,
     planNames,
+    // A7: sólo con una v2 vigente; el plan del negocio es su tier clásico. B4: con un contrato nuevo, su plan y el nombre de SU versión.
+    ...(v2 ? vistaDelPlanV2(v2.definition, nuevo ? nuevo.planId : tier, CODIGOS_EDITABLES, comoSeLeVenden) : {}),
+    ...(nuevo ? { planId: nuevo.planId, planName: nuevo.planName } : {}),
   }
 }
 

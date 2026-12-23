@@ -18,6 +18,7 @@ import {
   ofertaDeRespaldo,
   ofertaPorId,
   ofertaPorNumero,
+  ofertasPorNumeros,
   ofertaVigente,
   numeroDeLaVigente,
   planOfferDefinition,
@@ -26,6 +27,7 @@ import {
   priceIdVigente,
   problemasDeLaOferta,
   ranurasQueCambian,
+  soloV1,
   tomarCandadoDeLaOferta,
   versionQueCobra,
   type PlanOfferInput,
@@ -96,7 +98,7 @@ describe('ofertaVigente', () => {
     prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv1aaaaaaaaaaaaaaaaaaaaaa', 1, versionUno()) as never)
     const r = await ofertaVigente()
     expect(r).toMatchObject({ number: 1, versionId: 'cv1aaaaaaaaaaaaaaaaaaaaaa', respaldo: false })
-    expect(r.definition.PRO.monthly.stripePriceId).toBe('price_v1_pro_m')
+    expect(soloV1(r.definition).PRO.monthly.stripePriceId).toBe('price_v1_pro_m')
     // Una sola lectura (sin caché): el puntero y su versión vigente juntos.
     expect(prismaMock.planOfferPointer.findUnique).toHaveBeenCalledTimes(1)
     expect(prismaMock.planOfferPointer.findUnique.mock.calls[0][0].where).toEqual({ id: 'vigente' })
@@ -264,6 +266,32 @@ describe('ofertaPorNumero', () => {
   })
 })
 
+describe('ofertasPorNumeros (ola 9: el lector por lotes)', () => {
+  it('UNA consulta con tope para varios números; la inexistente y la rota no salen; sin números, ninguna consulta', async () => {
+    const d = definicionDePrueba({ ids: idsDeLaVersion('v2') })
+    prismaMock.planOfferVersion.findMany.mockReset()
+    expect((await ofertasPorNumeros([])).size).toBe(0)
+    expect(prismaMock.planOfferVersion.findMany).not.toHaveBeenCalled()
+
+    prismaMock.planOfferVersion.findMany.mockResolvedValueOnce([
+      { id: 'cv2', number: 2, definition: d },
+      { id: 'cv4', number: 4, definition: {} }, // rota
+    ] as never)
+    const r = await ofertasPorNumeros([2, 2, 3, 4])
+    expect([...r.keys()]).toEqual([2])
+    expect(r.get(2)).toEqual(d)
+    expect(prismaMock.planOfferVersion.findMany).toHaveBeenCalledTimes(1)
+    const args = prismaMock.planOfferVersion.findMany.mock.calls[0][0] as { where: unknown; take: number }
+    expect(args.where).toEqual({ number: { in: [2, 3, 4] }, status: { in: ['PUBLISHED', 'SUPERSEDED'] } })
+    expect(args.take).toBe(3)
+  })
+
+  it('un error de la consulta sale tal cual (quien llama decide)', async () => {
+    prismaMock.planOfferVersion.findMany.mockRejectedValueOnce(new Error('sin base'))
+    await expect(ofertasPorNumeros([2])).rejects.toThrow('sin base')
+  })
+})
+
 describe('problemasDeLaOferta', () => {
   it('lo de hoy no tiene problemas', () => {
     expect(problemasDeLaOferta(entradaDeHoy())).toEqual([])
@@ -428,50 +456,129 @@ describe('features en la entrada (Task 6)', () => {
     v.FREE.features = []
     expect(entradaDesdeDefinicion(v).FREE.features).toEqual([])
   })
-  describe('con el interruptor prendido', () => {
-    beforeAll(() => {
-      jest.resetModules()
+  // Task 24 (4-dic): el interruptor ya está prendido en el código; estas pruebas fijan los dos lados a mano.
+  const cargar = (prendido: boolean) => {
+    let m: typeof import('@/services/billing/planOffer')
+    jest.isolateModules(() => {
+      jest.doMock('@/services/billing/funcionesListas', () => ({ FUNCIONES_EDITABLES_LISTAS: prendido }))
+      m = require('@/services/billing/planOffer')
     })
-    const cargar = () => {
-      let m: typeof import('@/services/billing/planOffer')
-      jest.isolateModules(() => {
-        jest.doMock('@/services/billing/funcionesListas', () => ({ FUNCIONES_EDITABLES_LISTAS: true }))
-        m = require('@/services/billing/planOffer')
-      })
-      return m!
-    }
-    it('cambiar listas no da problema', () => {
-      const m = cargar()
-      const e = entradaDeHoy()
-      e.PRO.features = pro.filter(c => c !== 'GIFT_CARDS')
-      expect(m.problemasDeLaOferta(e)).toEqual([])
-    })
-    afterAll(() => jest.dontMock('@/services/billing/funcionesListas'))
+    jest.dontMock('@/services/billing/funcionesListas')
+    return m!
+  }
+  it('el interruptor del código está prendido (Task 24)', () => {
+    expect(jest.requireActual('@/services/billing/funcionesListas').FUNCIONES_EDITABLES_LISTAS).toBe(true)
+    const e = conListas({ PRO: pro.filter(c => c !== 'GIFT_CARDS') })
+    expect(problemasDeLaOferta(e)).toEqual([])
+  })
+  it('con el interruptor prendido, cambiar listas no da problema', () => {
+    const e = entradaDeHoy()
+    e.PRO.features = pro.filter(c => c !== 'GIFT_CARDS')
+    expect(cargar(true).problemasDeLaOferta(e)).toEqual([])
   })
   it('con el interruptor apagado, una lista distinta da el problema en FREE.features', () => {
     const e = conListas({ PRO: pro.filter(c => c !== 'GIFT_CARDS') })
-    expect(problemasDeLaOferta(e)).toEqual([{ path: 'FREE.features', message: 'Las funciones de cada plan todavía no se pueden cambiar.' }])
+    expect(cargar(false).problemasDeLaOferta(e)).toEqual([
+      { path: 'FREE.features', message: 'Las funciones de cada plan todavía no se pueden cambiar.' },
+    ])
   })
-  it('contra una vigente que ya guarda listas: la igual no da problema y una distinta sí', () => {
+  it('con el interruptor apagado, contra una vigente que ya guarda listas: la igual no da problema y una distinta sí', () => {
+    const m = cargar(false)
     const v = versionUno() as any
     const listas = { FREE: [] as string[], PRO: pro.filter(c => c !== 'GIFT_CARDS'), PREMIUM: [...premium] }
     v.FREE.features = listas.FREE
     v.PRO.features = listas.PRO
     v.PREMIUM.features = listas.PREMIUM
-    const igual = entradaDesdeDefinicion(v)
-    expect(problemasDeLaOferta(igual, v)).toEqual([])
-    const distinta = entradaDesdeDefinicion(v)
+    const igual = m.entradaDesdeDefinicion(v)
+    expect(m.problemasDeLaOferta(igual, v)).toEqual([])
+    const distinta = m.entradaDesdeDefinicion(v)
     distinta.PRO.features = [...pro]
-    expect(problemasDeLaOferta(distinta, v).map(x => x.message)).toContain('Las funciones de cada plan todavía no se pueden cambiar.')
+    expect(m.problemasDeLaOferta(distinta, v).map(x => x.message)).toContain('Las funciones de cada plan todavía no se pueden cambiar.')
   })
-  it.each(['constructor', '__proto__', 'hasOwnProperty', 'toString'])('un código con nombre de prototipo (%s) es un problema, no un error', code => {
-    const e = conListas({ PRO: [...pro, code] })
-    const msgs = problemasDeLaOferta(e).map(x => `${x.path}|${x.message}`)
-    expect(msgs).toContain(`PRO.features|Esta función no se puede poner en un plan: ${code}.`)
+  describe('una función que la vigente ya trae y que se retiró de la venta después de publicarse', () => {
+    // Decisión del founder (A): mientras la vigente traiga una función retirada no se publica nada, sea cual sea la entrada, y
+    // el aviso es lo ÚNICO que sale (el SUPERADMIN pinta un mensaje por campo). Conservarla o quitarla cambiaría lo que se vende
+    // sin migración (Codex r1 a r3).
+    const vigenteConRetirada = (premiumExtra: string[] = []) => {
+      const v = versionUno() as any
+      v.FREE.features = []
+      v.PRO.features = [...pro, 'BANKING_HUB'].sort()
+      v.PREMIUM.features = [...premium, 'BANKING_HUB', ...premiumExtra].sort()
+      return v
+    }
+    const aviso =
+      'No se puede publicar: la versión actual de los planes trae «Centro bancario» en Pro, y esa función ya se retiró de la ' +
+      'venta. Pídele a ingeniería que la saque de los planes; mientras tanto no se puede publicar ningún cambio, ni siquiera de precio.'
+    it('con el editor (precarga y reenvía las listas), publicar sólo un precio se detiene con el aviso y nada más', () => {
+      const v = vigenteConRetirada()
+      const e = entradaDesdeDefinicion(v)
+      e.PRO.monthlyNetCents = 79900
+      e.FREE.displayName = 'x' // otro problema: no tapa el aviso
+      expect(problemasDeLaOferta(e, v)).toEqual([{ path: 'PRO.features', message: aviso }])
+    })
+    it('sin listas en la entrada, igual: el mismo aviso', () => {
+      const v = vigenteConRetirada()
+      const e = entradaDesdeDefinicion(v)
+      delete e.FREE.features
+      delete e.PRO.features
+      delete e.PREMIUM.features
+      e.PRO.monthlyNetCents = 79900
+      expect(problemasDeLaOferta(e, v)).toEqual([{ path: 'PRO.features', message: aviso }])
+    })
+    it('aunque la entrada la quite de uno o de todos los planes, el aviso sale igual y en el plan más bajo de la vigente', () => {
+      const v = vigenteConRetirada()
+      const sinEnPro = entradaDesdeDefinicion(v)
+      sinEnPro.PRO.features = [...pro]
+      expect(problemasDeLaOferta(sinEnPro, v)).toEqual([{ path: 'PRO.features', message: aviso }])
+      const sinEnNinguno = entradaDesdeDefinicion(v)
+      sinEnNinguno.PRO.features = [...pro]
+      sinEnNinguno.PREMIUM.features = [...premium]
+      expect(problemasDeLaOferta(sinEnNinguno, v)).toEqual([{ path: 'PRO.features', message: aviso }])
+    })
+    it('con dos retiradas, un solo aviso que nombra las dos', () => {
+      const v = vigenteConRetirada(['ZZ_RETIRADO'])
+      const e = entradaDesdeDefinicion(v)
+      e.PRO.monthlyNetCents = 79900
+      expect(problemasDeLaOferta(e, v)).toEqual([
+        {
+          path: 'PRO.features',
+          message:
+            'No se puede publicar: la versión actual de los planes trae «Centro bancario» en Pro y «ZZ_RETIRADO» en Premium, y ' +
+            'esas funciones ya se retiraron de la venta. Pídele a ingeniería que las saque de los planes; mientras tanto no se ' +
+            'puede publicar ningún cambio, ni siquiera de precio.',
+        },
+      ])
+    })
+    it('agregarla a una versión que no la traía es el problema de siempre', () => {
+      const sinElla = versionUno() as any
+      sinElla.FREE.features = []
+      sinElla.PRO.features = [...pro]
+      sinElla.PREMIUM.features = [...premium]
+      const e = entradaDesdeDefinicion(sinElla)
+      e.PRO.features = [...pro, 'BANKING_HUB']
+      e.PREMIUM.features = [...premium, 'BANKING_HUB']
+      const msgs = problemasDeLaOferta(e, sinElla).map(x => x.message)
+      // Con su nombre y qué hacer: «Revisar y reintentar» del SUPERADMIN llega aquí con una pendiente que la trae (Codex r4).
+      expect(msgs).toContain('«Centro bancario» no se puede poner en un plan: quítala o, si esta versión quedó a medias, descártala.')
+      expect(msgs).not.toContain(aviso)
+    })
   })
+
+  it.each(['constructor', '__proto__', 'hasOwnProperty', 'toString'])(
+    'un código con nombre de prototipo (%s) es un problema, no un error',
+    code => {
+      const e = conListas({ PRO: [...pro, code] })
+      const msgs = problemasDeLaOferta(e).map(x => `${x.path}|${x.message}`)
+      expect(msgs).toContain(`PRO.features|Esta función no se puede poner en un plan: ${code}.`)
+    },
+  )
   it('cada mensaje sale con su path', () => {
     const p = problemasDeLaOferta(
-      conListas({ FREE: ['CHATBOT', 'CHATBOT'], PRO: [...pro, 'NO_EXISTE', 'AUTO_REORDER'], PREMIUM: premium.filter(c => c !== 'AUTO_REORDER' && c !== 'INVENTORY_TRACKING') }),
+      conListas({
+        FREE: ['CHATBOT', 'CHATBOT'],
+        PRO: [...pro, 'NO_EXISTE', 'AUTO_REORDER'],
+        PREMIUM: premium.filter(c => c !== 'AUTO_REORDER' && c !== 'INVENTORY_TRACKING'),
+      }),
     )
     const msgs = p.map(x => `${x.path}|${x.message}`)
     expect(msgs).toContain('FREE.features|CHATBOT está dos veces.')

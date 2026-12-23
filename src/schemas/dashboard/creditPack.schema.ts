@@ -28,6 +28,8 @@ const iconoSinTexto = (body: { badgeText?: string | null; badgeIcon?: string | n
   }
 }
 
+const interruptorDesdeLaPrimera = z.boolean({ invalid_type_error: 'La vigencia desde la primera clase debe ser sí o no' }).optional()
+
 export const createCreditPackSchema = z.object({
   body: z
     .object({
@@ -36,6 +38,8 @@ export const createCreditPackSchema = z.object({
       price: z.number({ required_error: 'Escribe el precio' }).positive('El precio debe ser mayor a 0'),
       currency: z.string().default('MXN'),
       validityDays: z.number().int().positive('Los días de vigencia deben ser mayores a 0').optional(),
+      // hz:79185340:D6: «Contar los días desde la primera clase reservada». Sin días se guarda apagado (lo decide el servicio).
+      validityStartsOnFirstClass: interruptorDesdeLaPrimera,
       maxPerCustomer: z.number().int().positive('El límite por cliente debe ser mayor a 0').optional(),
       displayOrder: z.number().int().min(0).optional(),
       badgeText: badgeTextSchema,
@@ -50,9 +54,80 @@ export const createCreditPackSchema = z.object({
           }),
           { required_error: 'Agrega al menos un producto al paquete' },
         )
-        .min(1, 'El paquete debe tener al menos un item'),
+        .min(1, 'El paquete debe tener al menos un producto'),
     })
     .superRefine(iconoSinTexto),
+})
+
+/**
+ * Lo que vio la hoja del DASHBOARD viaja de vuelta y se compara bajo el candado (hz:433063d4:D18). Un renglón por servicio del paquete, y
+ * el alta no tiene tope de servicios: este tope sólo frena un cuerpo absurdo (el tamaño lo limita la petición).
+ */
+const clasesVistas = z
+  .array(z.object({ productId: z.string().min(1), restantes: z.number().int().nullable() }), { required_error: 'Faltan las clases' })
+  .max(10_000, 'Demasiadas clases')
+const movimientosVistos = z.number({ required_error: 'Faltan los movimientos' }).int().min(0)
+const devolucionesDelFolioVistas = z
+  .array(z.string().min(1), { required_error: 'Faltan las devoluciones del folio' })
+  .max(2_001, 'Demasiadas devoluciones')
+const importeEnCentavos = z
+  .number({ required_error: 'Escribe el importe a devolver' })
+  .int('El importe va en centavos enteros')
+  .positive('El importe debe ser mayor a 0')
+
+/** «Devolver paquete» y «Devolver más» (hz:433063d4:D18). El formato de la llave lo valida `issueRefund`, como en todo reembolso. */
+export const refundPackInFolioSchema = z.object({
+  body: z.object({
+    idempotencyKey: z.string({ required_error: 'Falta la llave de la operación' }).min(1, 'Falta la llave de la operación'),
+    paymentId: z.string({ required_error: 'Elige de qué cobro se devuelve' }).min(1, 'Elige de qué cobro se devuelve'),
+    amountCents: importeEnCentavos,
+    destino: z.enum(['GAVETA', 'EFECTIVO_ESCOGIDO', 'TRANSFERENCIA', 'SALDO_A_FAVOR', 'MISMO_MEDIO'], {
+      errorMap: () => ({ message: 'Elige a dónde se devuelve' }),
+    }),
+    clasesVistas,
+    movimientosVistos,
+    devolucionesDelFolioVistas,
+  }),
+})
+
+/** «Ya se devolvió por fuera» (hz:433063d4:D18): la forma. El número normalizado, los renglones repetidos y los topes, en el servicio. */
+const centavosDesdeCero = z.number().int('El importe va en centavos enteros').min(0, 'El importe no puede ser negativo')
+export const externalRefundInFolioSchema = z.object({
+  body: z.object({
+    idempotencyKey: z
+      .string({ required_error: 'Falta la llave de la operación' })
+      .regex(/^[A-Za-z0-9_-]{8,64}$/, 'La llave de la operación no es válida'),
+    paymentId: z.string({ required_error: 'Elige de qué cobro se devolvió' }).min(1, 'Elige de qué cobro se devolvió'),
+    devolucionesDelFolioVistas,
+    receiptNumber: z.string().max(100, 'El número de la devolución es demasiado largo').nullable(),
+    description: z.string().max(500, 'La descripción es demasiado larga').nullable(),
+    paquetes: z
+      .array(z.object({ orderItemId: z.string().min(1), amountCents: importeEnCentavos, clasesVistas, movimientosVistos }))
+      .max(200, 'Demasiados paquetes'),
+    loDemasCents: centavosDesdeCero,
+    propinaCents: centavosDesdeCero,
+  }),
+})
+
+/** «Retirar el paquete» y «El negocio absorbe» (hz:433063d4:D18): no mueven dinero; lo visto se compara bajo el candado. */
+const llaveDelPanel = z
+  .string({ required_error: 'Falta la llave de la operación' })
+  .regex(/^[A-Za-z0-9_-]{8,64}$/, 'La llave de la operación no es válida')
+const faltanteVisto = z
+  .number({ required_error: 'Falta el faltante del caso', invalid_type_error: 'Falta el faltante del caso' })
+  .int('El faltante va en centavos enteros')
+  .positive('El faltante debe ser mayor a 0')
+export const retirePackInFolioSchema = z.object({
+  body: z.object({
+    idempotencyKey: llaveDelPanel,
+    clasesVistas,
+    movimientosVistos,
+    // `null` = desde el renglón del paquete, no desde el caso.
+    faltanteVistoCents: faltanteVisto.nullable(),
+  }),
+})
+export const absorbPackShortfallSchema = z.object({
+  body: z.object({ idempotencyKey: llaveDelPanel, faltanteVistoCents: faltanteVisto }),
 })
 
 export const updateCreditPackSchema = z.object({
@@ -66,6 +141,8 @@ export const updateCreditPackSchema = z.object({
       price: z.number().positive('El precio debe ser mayor a 0').optional(),
       currency: z.string().optional(),
       validityDays: z.number().int().positive().nullable().optional(),
+      // hz:79185340:D6: «Contar los días desde la primera clase reservada». Sin días se guarda apagado (lo decide el servicio).
+      validityStartsOnFirstClass: interruptorDesdeLaPrimera,
       maxPerCustomer: z.number().int().positive().nullable().optional(),
       // Interruptor «A la venta» del DASHBOARD (mismo efecto que DELETE al apagar).
       active: z.boolean().optional(),
@@ -81,7 +158,7 @@ export const updateCreditPackSchema = z.object({
             unlimited: z.boolean({ invalid_type_error: 'Ilimitado debe ser sí o no' }).optional(),
           }),
         )
-        .min(1, 'El paquete debe tener al menos un item')
+        .min(1, 'El paquete debe tener al menos un producto')
         .optional(),
     })
     .superRefine(iconoSinTexto),
@@ -111,17 +188,32 @@ export const customerIdParamsSchema = z.object({
   }),
 })
 
+/** hz:16b4e757:D3: el último movimiento que la ventana ya enseñó (`null`: ninguno). Las versiones viejas no lo mandan: no saben preguntar «¿Es otro?». */
+const lastSeenTransactionId = z.string().nullable().optional()
+
 export const redeemBodySchema = z.object({
   body: z.object({
+    lastSeenTransactionId,
+    // hz:b32ef103:D1: sin cantidad es 1 (el POS y iOS no la mandan).
+    quantity: z
+      .number({ invalid_type_error: 'La cantidad debe ser un número' })
+      .int('La cantidad debe ser un número entero')
+      .min(1, 'La cantidad debe ser 1 o más')
+      .max(99_999, 'La cantidad no puede pasar de 99,999')
+      .optional(),
     reason: z.string().optional(),
   }),
 })
 
 export const adjustBodySchema = z.object({
   body: z.object({
+    lastSeenTransactionId,
     quantity: z
       .number({ required_error: 'Escribe la cantidad', invalid_type_error: 'La cantidad debe ser un número' })
       .int('La cantidad debe ser un número entero')
+      // Lo que no cabe en la columna contestaba 500, y un 500 no dice si el ajuste entró (hz:16b4e757:D3).
+      .min(-99_999, 'La cantidad no puede pasar de 99,999')
+      .max(99_999, 'La cantidad no puede pasar de 99,999')
       .refine(n => n !== 0, 'La cantidad no puede ser 0'),
     reason: z.string({ required_error: 'Escribe la razón' }).min(1, 'Escribe la razón'),
   }),
@@ -133,11 +225,36 @@ export const refundBodySchema = z.object({
   }),
 })
 
+/** hz:c222f6db:D2: `lastSeenUpdatedAt` es el `updatedAt` de la compra que se veía al decidir. */
+export const changeExpirationBodySchema = z.object({
+  body: z.object({
+    expiresOn: z
+      .string({ required_error: 'Elige la fecha de vencimiento', invalid_type_error: 'Elige la fecha de vencimiento' })
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'La fecha debe tener formato AAAA-MM-DD'),
+    reason: z
+      .string({ required_error: 'Escribe la razón' })
+      .trim()
+      .min(1, 'Escribe la razón')
+      .max(500, 'La razón es de máximo 500 caracteres'),
+    lastSeenUpdatedAt: z
+      .string({ required_error: 'Falta la versión del paquete que se vio' })
+      .datetime()
+      .transform(d => new Date(d)),
+  }),
+})
+
 export const purchasesQuerySchema = z.object({
   query: z
     .object({
       customerId: z.string().optional(),
-      status: z.enum(['ACTIVE', 'EXHAUSTED', 'EXPIRED', 'REFUNDED']).optional(),
+      // Uno o varios separados por coma: `ACTIVE,EXPIRED`.
+      status: z
+        .string()
+        .transform(s => s.split(','))
+        .pipe(z.array(z.enum(['ACTIVE', 'EXHAUSTED', 'EXPIRED', 'REFUNDED'])))
+        .optional(),
+      /** Nombre, correo o teléfono de la clienta. */
+      search: z.string().optional(),
       page: z.coerce.number().int().positive().default(1),
       limit: z.coerce.number().int().positive().max(100).default(20),
     })
@@ -149,7 +266,14 @@ export const transactionsQuerySchema = z.object({
   query: z
     .object({
       customerId: z.string().optional(),
-      type: z.enum(['PURCHASE', 'REDEEM', 'EXPIRE', 'REFUND', 'ADJUST']).optional(),
+      // Uno o varios separados por coma: `REDEEM,ADJUST`.
+      type: z
+        .string()
+        .transform(s => s.split(','))
+        .pipe(z.array(z.enum(['PURCHASE', 'REDEEM', 'EXPIRE', 'REFUND', 'ADJUST'])))
+        .optional(),
+      /** Nombre, correo o teléfono de la clienta. */
+      search: z.string().optional(),
       page: z.coerce.number().int().positive().default(1),
       limit: z.coerce.number().int().positive().max(100).default(20),
     })
@@ -160,6 +284,25 @@ export const transactionsQuerySchema = z.object({
 // ==========================================
 // PUBLIC SCHEMAS
 // ==========================================
+
+/**
+ * Lo que la lista enseñó antes de cobrar (kiosco y página de reservas). Si el paquete ya no es eso, 409 `KIOSK_PACK_CHANGED`.
+ * `startsOnFirstClass` es opcional: un cliente anterior no lo manda y compra como antes (hz:79185340:D6).
+ */
+export const paqueteMostradoSchema = z.object(
+  {
+    priceCents: z
+      .number({ required_error: 'Falta el precio mostrado', invalid_type_error: 'Precio mostrado inválido' })
+      .int('Precio mostrado inválido')
+      .min(0, 'Precio mostrado inválido'),
+    validityDays: z
+      .number({ required_error: 'Falta la vigencia mostrada', invalid_type_error: 'Vigencia mostrada inválida' })
+      .int('Vigencia mostrada inválida')
+      .nullable(),
+    startsOnFirstClass: z.boolean({ invalid_type_error: 'La vigencia desde la primera clase debe ser sí o no' }).optional(),
+  },
+  { invalid_type_error: 'Paquete mostrado inválido' },
+)
 
 export const publicCheckoutSchema = z.object({
   params: z.object({
@@ -175,6 +318,10 @@ export const publicCheckoutSchema = z.object({
       phone: z.string().trim().optional(),
       successUrl: z.string().url('URL de éxito inválida'),
       cancelUrl: z.string().url('URL de cancelación inválida'),
+      // hz:cc60a312:D1: opcional; la clase para la que se compra, para cotejar su hora actual.
+      paraLaClase: z.string().min(1, 'Clase inválida').max(64, 'Clase inválida').optional(),
+      // hz:79185340:D6: lo que la página enseñó; el servidor lo coteja como el kiosco.
+      shown: paqueteMostradoSchema.optional(),
     }),
   ),
 })
@@ -194,6 +341,9 @@ export const publicBalanceQuerySchema = z.object({
     // PaymentChoiceInline picker can verify coverage across every selected
     // service in a single round trip.
     productIds: z.string().optional(),
+    // hz:58b8415a:D2: el horario de la reserva (cita) o la clase; con uno de ellos cada saldo trae su veredicto.
+    startsAt: z.string().datetime({ message: 'La hora de la reserva no es válida', offset: true }).optional(),
+    classSessionId: z.string().min(1).max(64).optional(),
   }),
 })
 
@@ -201,6 +351,15 @@ export const publicPacksParamsSchema = z.object({
   params: z.object({
     venueSlug: z.string().min(1),
   }),
+  // hz:58b8415a:D2: opcionales; sin ellos la lista es la de siempre.
+  query: z
+    .object({
+      productId: z.string().optional(),
+      seats: z.string().regex(/^\d+$/, 'El número de lugares no es válido').optional(),
+      startsAt: z.string().datetime({ message: 'La hora de la reserva no es válida', offset: true }).optional(),
+      classSessionId: z.string().min(1).max(64).optional(),
+    })
+    .optional(),
 })
 
 export const customerLoginSchema = z.object({

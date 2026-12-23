@@ -268,7 +268,7 @@ export async function registerFixedAsset(
   if (inService < acq) throw new BadRequestError('El inicio de uso no puede ser anterior a la adquisición.')
 
   const scope = await resolveScopeOrNull(venueId)
-  if (!scope) throw new BadRequestError('El local no tiene RFC/emisor fiscal configurado.')
+  if (!scope) throw new BadRequestError('La sucursal no tiene RFC/emisor fiscal configurado.')
 
   const asset = await prisma.fixedAsset.create({
     data: {
@@ -327,7 +327,7 @@ export async function updateFixedAsset(
   actorStaffId: string | null = null,
 ): Promise<FixedAssetView> {
   const scope = await resolveScopeOrNull(venueId)
-  if (!scope) throw new BadRequestError('El local no tiene RFC/emisor fiscal configurado.')
+  if (!scope) throw new BadRequestError('La sucursal no tiene RFC/emisor fiscal configurado.')
   const asset = await prisma.fixedAsset.findFirst({ where: { id: assetId, organizationId: scope.organizationId, rfc: scope.rfc } })
   if (!asset) throw new NotFoundError('Activo fijo no encontrado.')
   if (asset.status === 'DISPOSED') throw new BadRequestError('No se puede editar un activo dado de baja.')
@@ -405,7 +405,7 @@ export async function disposeFixedAsset(
   actorStaffId: string | null = null,
 ): Promise<DisposeResult> {
   const scope = await resolveScopeOrNull(venueId)
-  if (!scope) throw new BadRequestError('El local no tiene RFC/emisor fiscal configurado.')
+  if (!scope) throw new BadRequestError('La sucursal no tiene RFC/emisor fiscal configurado.')
   const asset = await prisma.fixedAsset.findFirst({ where: { id: assetId, organizationId: scope.organizationId, rfc: scope.rfc } })
   if (!asset) throw new NotFoundError('Activo fijo no encontrado.')
   if (asset.status === 'DISPOSED') throw new BadRequestError('El activo ya está dado de baja.')

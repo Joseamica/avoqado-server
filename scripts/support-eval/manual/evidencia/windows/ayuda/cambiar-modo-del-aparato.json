@@ -1,0 +1,170 @@
+{
+  "pagina": "windows/ayuda/cambiar-modo-del-aparato",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e",
+  "version": "2.25.79 + rama feat/permisos-fase-4-boton-con-pin (sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 57,
+      "cita": "label = \"Más\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 540,
+      "cita": "label = \"Modo\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/presentation/ChangeModeSheet.kt",
+      "linea": 97,
+      "cita": "text = \"Modo de punto de venta\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/domain/PosMode.kt",
+      "linea": 13,
+      "cita": "RETAIL(\"retail\", \"Mostrador\", \"Cobro en el mostrador"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/domain/PosMode.kt",
+      "linea": 14,
+      "cita": "RESTAURANT(\"restaurant\", \"Mesas\", \"Servicio en mesa — cuentas por mesa y comandas\")"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/domain/PosMode.kt",
+      "linea": 15,
+      "cita": "RESERVATIONS(\"reservations\", \"Citas\", \"Agenda"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/presentation/ChangeModeSheet.kt",
+      "linea": 81,
+      "cita": "it != PosMode.RESERVATIONS || reservationsAvailable"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/domain/CambioDeModo.kt",
+      "linea": 58,
+      "cita": "coordinador.preauthorize(PERMISO_CAMBIAR_MODO"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 52,
+      "cita": "title: String = \"Se necesita autorización\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 145,
+      "cita": "text = \"Autorizar\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt",
+      "linea": 42,
+      "cita": "if (showCalendar) add(MainTab.CALENDAR)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt",
+      "linea": 45,
+      "cita": "if (showTables) add(MainTab.TABLES)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt",
+      "linea": 53,
+      "cita": "add(MainTab.CHECKOUT)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 29,
+      "cita": "label = \"Cobrar\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 64,
+      "cita": "label = \"Calendario\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 73,
+      "cita": "label = \"Mesas\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "tpv-terminal:settings",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/domain/CambioDeModo.kt",
+      "linea": 13
+    },
+    {
+      "permiso": "tpv-terminal:settings",
+      "archivo": "avoqado-server/src/lib/permissions.ts",
+      "linea": 1340
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin internet, quien tiene el permiso cambia el modo igual: se guarda en este aparato",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/domain/PosModeManager.kt",
+      "linea": 44
+    },
+    {
+      "afirmacion": "El código de un encargado necesita internet: «Necesitas conexión para pedir autorización» y el modo no cambia",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/PermissionOverrideRepository.kt",
+      "linea": 174
+    },
+    {
+      "afirmacion": "Cambiar usuario no funciona sin internet",
+      "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
+      "linea": 283
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Problema: «Ese código no autoriza «cambiar los ajustes de esta terminal»» (antes «Ese código tampoco tiene este permiso»): el texto con la acción del permiso",
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 83
+    },
+    {
+      "ruta": "Problema: «cambiar los ajustes de esta terminal» es la etiqueta de ese permiso",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/PermissionLabels.kt",
+      "linea": 49
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "Escritorio de Windows del Alien",
+    "version": "2.25.79-escritorio, compilado en el Alien desde 9ed352841 (rama feat/ajustes-rapidos-modo; el commit final b07edf2fad599fe127d2444a1a269634f48ee32e sólo pone en mayúscula el texto de la ventana de autorización), contra el SERVIDOR local del 3000; apkSha256 = sha256 de git archive de 9ed352841 (la copia de Windows ya se borró)",
+    "apkSha256": "b76b59a9e690bf6a67b39fd5fcd2c2beee8356f702b957a5e9984da8f806c5b6",
+    "fecha": "2026-12-14",
+    "fotos": [
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato-tanda-b/w03-windows-hoja-del-modo.png",
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato-tanda-b/w05-windows-duena-cambia-directo-a-mesas.png",
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato-tanda-b/w09-windows-cajera-pide-autorizacion.png",
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato-tanda-b/w11-windows-pin-de-gerente-sin-permiso.png",
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato-tanda-b/w17-windows-con-pin-de-admin-cambia-a-mostrador.png",
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato-tanda-b/w19-windows-pin-apagado-aviso-en-rojo.png",
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato-tanda-b/w22-windows-modo-sigue-en-mostrador.png",
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato-tanda-b/w29-windows-carrito-vacio-tras-cambiar-modo.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Sin internet no se probó en el escritorio: es el mismo código que ANDROID (no está en desktop/pos/excluidos.txt) y se probó en la SAMSUNG el 14-dic."
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

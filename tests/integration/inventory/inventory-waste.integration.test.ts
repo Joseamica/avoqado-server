@@ -10,6 +10,7 @@ import { deductInventoryForProduct } from '@/services/dashboard/productInventory
 import { confirmStockCount } from '@/services/mobile/inventory.mobile.service'
 import { create as createFromPos } from '@/controllers/mobile/inventoryWaste.mobile.controller'
 import { adaptDashboardWaste } from '@/services/shared/dashboardWasteAdapter'
+import { isRetryableDbError, REINTENTO_SERIALIZABLE } from '@/utils/serializableRetry'
 import {
   getWasteAccess,
   grantedPermissionsBeforeActivation,
@@ -32,6 +33,7 @@ import {
   listWasteReports,
   wasteLedgerSql,
 } from '@/services/shared/inventoryWasteRead.service'
+import { listaExacta } from '../../__helpers__/listaExacta'
 
 // Aquí logWaste, la anulación (voidWasteKey) y los lectores (catálogo, totales, desglose y
 // lista de folios); los choques con caducidad, conteo y venta entran con sus tareas.
@@ -271,6 +273,93 @@ test('dos peticiones concurrentes con el mismo folio descuentan una vez', async 
   expect(await productStock(item.id)).toBe('6')
   expect(await prisma.inventoryWasteReport.count({ where: { venueId } })).toBe(1)
   expect(await prisma.inventoryMovement.count({ where: { wasteReportId: first.reportId } })).toBe(1)
+})
+
+test('🔴 D8: con el mismo folio, la segunda espera a la primera aunque ésta tarde más que los reintentos del candado', async () => {
+  // Con la base lenta (CI, 916 ms) la primera retiene el candado NOWAIT del producto más que los cinco
+  // intentos de la segunda (~0.75 s de espera) y la segunda contestaba 409 WASTE_RETRYABLE_CONFLICT.
+  // Aquí la lentitud es fija: la primera lectura de la respuesta es la de quien aplicó (la otra sólo lee
+  // después de recuperar el folio ya confirmado) y retiene la transacción 2.5 s.
+  const item = await product(10)
+  const input = request('PRODUCT', item.id, 4)
+  let primeraLectura = true
+  const read = async (_tx: Prisma.TransactionClient, summary: WasteSummary) => {
+    if (primeraLectura) {
+      primeraLectura = false
+      await new Promise(resolve => setTimeout(resolve, 2500))
+    }
+    return summary
+  }
+
+  const [first, second] = await Promise.all([logWaste(venueId, staffId, input, read), logWaste(venueId, staffId, input, read)])
+
+  expect(first).toEqual(second)
+  expect(await productStock(item.id)).toBe('6')
+  expect(await prisma.inventoryWasteReport.count({ where: { venueId } })).toBe(1)
+  expect(await prisma.inventoryMovement.count({ where: { wasteReportId: first.reportId } })).toBe(1)
+})
+
+test('🔴 D8: si la gemela confirma justo cuando se agotan los intentos, la lectura final devuelve su resultado y no el 409', async () => {
+  const item = await product(10)
+  const input = request('PRODUCT', item.id, 4)
+  const ejecutarTx = prisma.$transaction.bind(prisma) as unknown as <T>(
+    fn: (tx: Prisma.TransactionClient) => Promise<T>,
+    options?: { maxWait?: number; timeout?: number; isolationLevel?: Prisma.TransactionIsolationLevel },
+  ) => Promise<T>
+  let avisar: () => void = () => undefined
+  const dentro = new Promise<void>(resolve => {
+    avisar = resolve
+  })
+  let soltar: () => void = () => undefined
+  const liberacion = new Promise<void>(resolve => {
+    soltar = resolve
+  })
+  // La primera lectura es la de quien aplicó (A): se detiene ahí, dentro de su transacción y con el candado del producto.
+  let primeraLectura = true
+  const read = async (_tx: Prisma.TransactionClient, summary: WasteSummary) => {
+    if (primeraLectura) {
+      primeraLectura = false
+      avisar()
+      await liberacion
+    }
+    return summary
+  }
+
+  const a = logWaste(venueId, staffId, input, read)
+  const intentos = 3
+  let llamadas = 0
+  let motivoDelUltimo: unknown
+  const transactions = jest.spyOn(prisma, '$transaction')
+  try {
+    await Promise.race([dentro, a.then(() => Promise.reject(new Error('A terminó sin detenerse en su lectura.')))])
+    REINTENTO_SERIALIZABLE.intentos = intentos
+    // El último intento de B choca con el candado de A; A confirma ANTES de que B se rinda.
+    transactions.mockImplementation(((fn: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: object) => {
+      llamadas += 1
+      const intento = ejecutarTx(fn, options)
+      if (llamadas !== intentos) return intento
+      return intento.catch(async error => {
+        motivoDelUltimo = error
+        soltar()
+        await a
+        throw error
+      })
+    }) as never)
+
+    const second = await logWaste(venueId, staffId, input, read)
+    expect(second).toEqual(await a)
+  } finally {
+    transactions.mockRestore()
+    REINTENTO_SERIALIZABLE.intentos = null
+    soltar()
+    await a.catch(() => undefined)
+  }
+
+  // El último intento sí se rindió por el candado (no por otra cosa) y la respuesta salió de la lectura final.
+  expect(isRetryableDbError(motivoDelUltimo)).toBe(true)
+  expect(llamadas).toBe(intentos + 1)
+  expect(await productStock(item.id)).toBe('6')
+  expect(await prisma.inventoryWasteReport.count({ where: { venueId } })).toBe(1)
 })
 
 test('otro payload y otro autor no recuperan el folio', async () => {
@@ -1075,8 +1164,8 @@ test('🔴 con log-waste QUITADO por el venue: el gerente anula por inventory:ad
 
   await prisma.venueRolePermission.createMany({
     data: [
-      { venueId, role: 'MANAGER', permissions: [], deniedPermissions: ['inventory:log-waste'], modifiedBy: staffId },
-      { venueId, role: 'WAITER', permissions: [], deniedPermissions: ['inventory:log-waste'], modifiedBy: staffId },
+      { venueId, role: 'MANAGER', ...listaExacta('MANAGER', [], ['inventory:log-waste']), modifiedBy: staffId },
+      { venueId, role: 'WAITER', ...listaExacta('WAITER', [], ['inventory:log-waste']), modifiedBy: staffId },
     ],
   })
   try {
@@ -1669,9 +1758,9 @@ test('los permisos previos a la activación son EXACTAMENTE los de getUserAccess
     await prisma.staffVenue.create({ data: { staffId: owner.id, venueId, role: 'OWNER', active: true } })
     // (b) Override del rol con adiciones Y exclusiones. Desde Task 7 log-waste es de fábrica en WAITER,
     // así que la adición es otro permiso que el mesero no trae (`reports:read`), para que la rama
-    // aditiva del override siga ejercitada.
+    // aditiva del override siga ejercitada. Desde la fase 3c de permisos se guarda como su lista exacta equivalente.
     await prisma.venueRolePermission.create({
-      data: { venueId, role: 'WAITER', permissions: ['reports:read'], deniedPermissions: ['reviews:read'], modifiedBy: staffId },
+      data: { venueId, role: 'WAITER', ...listaExacta('WAITER', ['reports:read'], ['reviews:read']), modifiedBy: staffId },
     })
     // (c) Conjunto de permisos: manda sobre el rol.
     const set = await prisma.permissionSet.create({

@@ -334,7 +334,7 @@ describe('detalle con su libreta', () => {
     prismaMock.giftCardActivity.findMany.mockResolvedValue([])
     expect((await getGiftCardDetail('v1', 'gc1', {})).cancel).toEqual(rechazo)
     prismaMock.giftCard.findFirst.mockResolvedValue(detalle({ orderItem: null }))
-    expect((await getGiftCardDetail('v1', 'gc1', {})).cancel).toEqual({ allowed: false, reason: null, message: null })
+    expect((await getGiftCardDetail('v1', 'gc1', {})).cancel).toEqual({ allowed: false, reason: null, message: null, desde: null })
     expect(estadoDeCancelacionDeVenta).toHaveBeenCalledTimes(1)
   })
 

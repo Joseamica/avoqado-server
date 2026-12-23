@@ -22,6 +22,7 @@ import type { Response } from 'express'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError } from '@/errors/AppError'
 import { formatInVenueTimezone, parseDbDateRange } from '@/utils/datetime'
+import { HORA_DE_CORTE } from '@/utils/diaDeNegocio'
 import { utcTs } from '@/utils/sqlDates'
 import { getVenueTimezone } from '@/services/dashboard/commission/commission-utils'
 import { clampPage } from '@/services/dashboard/listSummary.shared'
@@ -237,8 +238,9 @@ const iso = (d: Date | null): string | null => (d ? d.toISOString() : null)
 const nombreDe = (p: { firstName: string | null; lastName: string | null }): string =>
   `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim() || '(sin nombre)'
 
-function rangoDelNegocio(desde: string, hasta: string, timezone: string): { from: Date; to: Date } {
-  const { from, to } = parseDbDateRange(desde, hasta, timezone)
+/** `diaDeNegocio` (hz:117e7d39:D6): días de las 4:00 a las 3:59:59.999. Sólo el Resumen lo pide; lo contable sigue en calendario. */
+function rangoDelNegocio(desde: string, hasta: string, timezone: string, diaDeNegocio = false): { from: Date; to: Date } {
+  const { from, to } = parseDbDateRange(desde, hasta, timezone, 1, diaDeNegocio ? HORA_DE_CORTE : undefined)
   if (from.getTime() > to.getTime()) throw new BadRequestError('La fecha inicial va después de la final.', 'GIFT_CARD_RANGE_INVALID')
   return { from, to }
 }
@@ -564,9 +566,12 @@ const WHERE_ABONO_DE_SALDO_A_FAVOR = {
   refundPaymentId: { not: null },
 } satisfies Prisma.GiftCardActivityWhereInput
 
-export async function getGiftCardSummary(venueId: string, r: { from: string; to: string }): Promise<GiftCardSummary> {
+export async function getGiftCardSummary(
+  venueId: string,
+  r: { from: string; to: string; diaDeNegocio?: boolean },
+): Promise<GiftCardSummary> {
   const timezone = await getVenueTimezone(venueId)
-  const { from, to } = rangoDelNegocio(r.from, r.to, timezone)
+  const { from, to } = rangoDelNegocio(r.from, r.to, timezone, r.diaDeNegocio)
   const ahora = new Date()
   const vivos: Prisma.GiftCardWhereInput = { venueId, status: { in: VIVOS }, balance: { gt: 0 } }
   const periodo = { venueId, createdAt: { gte: from, lte: to } }

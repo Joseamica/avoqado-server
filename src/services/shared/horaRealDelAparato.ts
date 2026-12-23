@@ -60,6 +60,24 @@ export function horaRealDelAparato(input: { isOfflineReplay?: boolean | null; cr
 }
 
 /**
+ * Codex código r3 · R3b: cuánto puede ir ADELANTADO el reloj del aparato para `capturadaAntesDeLlegar`. ANDROID manda la hora de captura
+ * en toda venta de la reserva del efectivo, también la que sube al instante: un reloj unos minutos adelantado no la saca de la cola. No
+ * abre nada: quien finge la cola ya puede poner cualquier hora pasada. Sólo esa decisión; `horaRealDelAparato` no la usa.
+ */
+export const TOLERANCIA_RELOJ_ADELANTADO_MS = 5 * 60 * 1000
+
+/**
+ * ¿La venta de la cola (`isOfflineReplay === true`) dice cuándo se capturó, con una hora legible antes de `llegada` (o adelantada menos de
+ * `TOLERANCIA_RELOJ_ADELANTADO_MS`)? Como `horaRealDelAparato` pero sin el piso de 24 h: no fecha nada; sólo dice que la venta pudo
+ * ocurrir antes de llegar (una cola que tardó un fin de semana también ya ocurrió). Tarjeta de sellos, Codex código r2 · R3.
+ */
+export function capturadaAntesDeLlegar(input: { isOfflineReplay?: boolean | null; createdAtLocal?: unknown }, llegada: Date): boolean {
+  if (input.isOfflineReplay !== true) return false
+  const hora = leerHora(input.createdAtLocal)
+  return hora !== null && hora.getTime() < llegada.getTime() + TOLERANCIA_RELOJ_ADELANTADO_MS
+}
+
+/**
  * La LLEGADA de la petición: cuando entró al servidor (la estampa `requestLogger` en el contexto, antes de middlewares, candados o
  * colas). Todos los escritores la usan, para que la ventana de 24 h no dependa de cuánto tardó el procesamiento (Codex D93 r2 #2 y
  * r3: la pasada exhaustiva de esa familia). Fuera de una petición (un job, una prueba), la que dé quien llama, o ahora.

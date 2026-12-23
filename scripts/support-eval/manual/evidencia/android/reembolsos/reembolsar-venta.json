@@ -1,8 +1,8 @@
 {
   "pagina": "android/reembolsos/reembolsar-venta",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7",
-  "version": "2.25.42",
+  "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4",
+  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
   "pasos": [
     {
       "paso": 1,
@@ -13,116 +13,116 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionsScreen.kt",
-      "linea": 485,
+      "linea": 486,
       "cita": "onClick = { viewModel.selectTransaction(transaction.id) },"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 379,
+      "linea": 385,
       "cita": "onClick = { viewModel.onIssueRefundTapped() },"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 45,
+      "linea": 47,
       "cita": "const val EMITIR_REEMBOLSO = \"Emitir reembolso\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 567,
-      "cita": "label = \"Reembolsar artículos\","
+      "linea": 572,
+      "cita": "label = \"Reembolsar productos\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 1265,
+      "linea": 1271,
       "cita": "val rawQty = refundQty[id] ?: remaining"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 1348,
+      "linea": 1354,
       "cita": "if (selected && remaining > 1 && !fullyRefunded) {"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 1442,
+      "linea": 1448,
       "cita": "contentDescription = \"Menos\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 1453,
+      "linea": 1459,
       "cita": "contentDescription = \"Más\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 574,
+      "linea": 579,
       "cita": "label = \"Reembolsos por importe\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 1387,
+      "linea": 1393,
       "cita": "text = \"Reabastecer existencias\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 1392,
-      "cita": "text = \"Marca solo los artículos que sí regresaron al inventario.\","
+      "linea": 1398,
+      "cita": "text = \"Marca solo los productos que sí regresaron al inventario.\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 1750,
+      "linea": 1791,
       "cita": "text = \"Incluir propina en el reembolso\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 345,
-      "cita": "var includeTip by remember(transaction.id) { mutableStateOf(true) }"
+      "linea": 350,
+      "cita": "var includeTip by remember(transaction.id) { elegido(\"propinaImporte\") { true } }"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 365,
+      "linea": 370,
       "cita": "?: propinaMarcadaPorDefecto(itemsAmount, transaction.remainingRefundableSale)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 796,
+      "linea": 801,
       "cita": "text = \"Motivo del reembolso\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 1676,
-      "cita": "text = \"Devolver con\","
+      "linea": 1717,
+      "cita": "text = \"Reembolsar con\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 629,
+      "linea": 634,
       "cita": "text = \"Este cobro fue con tarjeta\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 650,
+      "linea": 655,
       "cita": "text = if (enviandoATerminal) \"Abriendo…\" else \"Abrir en la terminal\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 640,
-      "cita": "\"La devolución a la tarjeta se hace en la terminal. Ábrela desde aquí y que la \""
+      "linea": 645,
+      "cita": "\"El reembolso a la tarjeta se hace en la terminal. Ábrelo desde aquí y que lo \" +"
     },
     {
       "paso": 6,
@@ -135,7 +135,7 @@
     {
       "permiso": "payments:refund",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 227
+      "linea": 278
     },
     {
       "permiso": "payments:refund",
@@ -153,49 +153,49 @@
     {
       "afirmacion": "El reembolso no tiene cola sin red: un fallo de red (sin host, sin conexión) sale como REEMBOLSO_SIN_RED",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 1584
+      "linea": 1590
     },
     {
       "afirmacion": "Texto «Sin conexión: no se pudo confirmar el reembolso…»",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 139
+      "linea": 144
     },
     {
       "afirmacion": "El error de envío se pinta pegado al botón",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 1099
+      "linea": 1105
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: el botón se ve con permiso, o con candado si el código de encargado está prendido",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 429
+      "linea": 549
     },
     {
       "ruta": "Antes: sin permiso, el toque pide el código antes de abrir",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionsViewModel.kt",
-      "linea": 601
+      "linea": 597
     },
     {
       "ruta": "Problema: qué falta, arriba del botón",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 932
+      "linea": 937
     },
     {
       "ruta": "Problema: qué falta (importe)",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 934
+      "linea": 939
     },
     {
       "ruta": "Problema: qué falta (motivo)",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 938
+      "linea": 943
     },
     {
       "ruta": "Problema: «Esto sólo lo registra…» (sin terminal, sin selector y no es efectivo)",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 966
+      "linea": 971
     },
     {
       "ruta": "Problema: transferencia «Tú le haces la transferencia; aquí sólo queda registrado.»",
@@ -205,7 +205,7 @@
     {
       "ruta": "Problema: el aviso de efectivo va debajo de «Devolver con»",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 745
+      "linea": 750
     },
     {
       "ruta": "Problema: con código de encargado prendido",

@@ -178,11 +178,10 @@ describe('regla del conector Shopify (índice v2 §9-§12, lo entregado)', () =>
     ])
 
     const wizard = leer('src/services/dashboard/productWizard.service.ts')
-    enOrden(cuerpo(wizard, 'export async function switchInventoryMethod('), [
-      'db.product.update(',
-      'suspenderParejaPorReceta(db',
-      'db.inventory.deleteMany(',
-    ])
+    const cambio = cuerpo(wizard, 'export async function switchInventoryMethod(')
+    enOrden(cambio, ['db.product.update(', 'suspenderParejaPorReceta(db'])
+    // hz:7dc9092c:D13: pasar a receta conserva la fila (borrarla se llevaba el historial y el costo de ventas en cascada).
+    expect(cambio).not.toMatch(/inventory\.(deleteMany|delete|update|updateMany)\(/)
     const integracion = leer('src/services/dashboard/productInventoryIntegration.service.ts')
     enOrden(cuerpo(integracion, 'export async function setProductInventoryMethod('), [
       'tx.product.update(',
@@ -324,7 +323,7 @@ describe('regla del conector Shopify (índice v2 §9-§12, lo entregado)', () =>
     contieneTodas(['`SHOPIFY_SIN_PLAN` ya sale del servidor con texto de piloto (`TEXTO_SIN_ACCESO`', 'sin «plan» ni «actívalo», M2'])
     expect(regla).not.toContain('(el servidor dice «actívalo»)')
     expect(leer(`${SHOPIFY}/shopify.constants.ts`)).toContain(
-      "export const TEXTO_SIN_ACCESO = 'El conector con Shopify no está activo en este local (piloto por invitación).'",
+      "export const TEXTO_SIN_ACCESO = 'El conector con Shopify no está activo en esta sucursal (piloto por invitación).'",
     )
     for (const f of ['shopify.connect.service.ts', 'shopify.reconcile.service.ts']) {
       const src = leer(`${SHOPIFY}/${f}`)
@@ -333,7 +332,7 @@ describe('regla del conector Shopify (índice v2 §9-§12, lo entregado)', () =>
     }
     // C12 (N2): la razón del movimiento del conteo la ve el cajero en el POS; sin acceso no culpa a «el plan».
     const conteo = leer(`${SHOPIFY}/shopify.count.service.ts`)
-    expect(conteo).toContain("? 'el conector con Shopify no está activo en este local'")
+    expect(conteo).toContain("? 'el conector con Shopify no está activo en esta sucursal'")
     expect(conteo).not.toContain('por el plan')
     expect(leer('src/services/access/repartoDePlanes.ts')).toContain(
       "export const PREMIUM_ONLY_SIN_CATALOGO = ['SHOPIFY_INTEGRATION'] as const",
@@ -542,7 +541,9 @@ describe('regla del conector Shopify (índice v2 §9-§12, lo entregado)', () =>
       'Pasar un producto a RECETA, por CUALQUIER camino, llama a `suspenderParejaPorReceta(…)` DESPUÉS de escribir el `Product` y ANTES de tocar `Inventory`',
       '`pedirCuadreAlVolverACantidad(…)` pide el cuadre (`pedirCuadre(…)`) SÓLO si la pareja está suspendida por `SIN_INVENTARIO`',
       'un producto que el conector archivó con un envío en camino se queda en `NIVEL_INEXISTENTE`',
+      'Pasar un producto a RECETA ya no borra su fila (hz:7dc9092c:D13): por CUALQUIER camino se conserva, sin tocar `currentStock`',
     ])
+    expect(regla).not.toContain('Un `DELETE` de la fila (pasar el producto a receta')
     const store = leer(`${SHOPIFY}/shopify.store.service.ts`)
     expect(cuerpo(store, 'export async function pedirCuadreAlVolverACantidad(')).toContain("pareja?.suspendedReason === 'SIN_INVENTARIO'")
     expect(cuerpo(store, 'export async function suspenderParejaPorReceta(')).toContain("'NIVEL_INEXISTENTE'")
@@ -587,7 +588,7 @@ describe('regla del conector Shopify (índice v2 §9-§12, lo entregado)', () =>
   it('🔴 FF-I1: reactivar exige un producto elegible (no basta la fila de Inventory), con UNA regla compartida con el catálogo', () => {
     contieneTodas([
       'cuando el producto vuelve a ser elegible (`trackInventory` + `QUANTITY`, por pieza —ni otra unidad ni «se vende por peso»: la venta descuenta kilos aunque la unidad diga pieza— y de un tipo con existencias: `motivoNoSincronizable(…)`, la MISMA regla con que el catálogo liga) y hay `Inventory` y nivel en Shopify',
-      'Una fila de `Inventory` sola NO basta para reactivar (FF-I1): `setProductInventoryMethod(…)` la conserva al pasar a receta',
+      'Una fila de `Inventory` sola NO basta para reactivar (FF-I1): `switchInventoryMethod(…)` y `setProductInventoryMethod(…)` la conservan al pasar a receta',
       'leen el producto bajo el candado de la pareja (`sincronizableBajoCandado(…)`) y, si ya no se sincroniza, suspenden con `SIN_INVENTARIO`',
     ])
     expect(regla).not.toContain('cuando vuelve a haber `Inventory` y nivel en Shopify')
@@ -1036,7 +1037,8 @@ describe('regla del conector Shopify (índice v2 §9-§12, lo entregado)', () =>
 
   it('los globs de `paths:` de la regla apuntan a algo que existe, incluidos los demás escritores de stock', () => {
     const cabecera = leer('.claude/rules/shopify-conector.md').split('---')[1]
-    const globs = [...cabecera.matchAll(/- '([^']+)'/g)].map(m => m[1])
+    // Sin el `**/` del inicio, que sólo hace que la regla también se active en los worktrees (reglasPorRuta.test.ts).
+    const globs = [...cabecera.matchAll(/- '([^']+)'/g)].map(m => m[1].replace(/^\*\*\//, ''))
     for (const escritor of [
       'src/services/inventory/**',
       'src/services/dashboard/purchaseOrder*',

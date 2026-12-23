@@ -59,7 +59,8 @@ export function registerTenderTypeTools(server: McpServer, scope: McpScope): voi
     async ({ venueId, from, to }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('tender-types:read', venueId)
-      const report = await getTenderCommissionsReport(venueId, { from, to })
+      // El MCP siempre usa el día de negocio (4:00 a. m. a 3:59:59.999, hz:117e7d39:D6).
+      const report = await getTenderCommissionsReport(venueId, { from, to, diaDeNegocio: true })
       return text({
         ok: true,
         desde: report.from.toISOString(),

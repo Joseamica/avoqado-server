@@ -507,7 +507,7 @@ describe('Anular artículos en la TPV (voidItems)', () => {
       statusCode: 400,
       // D21: sin «Reembólsalos antes de…»; un reembolso no baja lo cobrado (`orderBalance.ts`).
       message:
-        'Esta cuenta ya tiene pagos registrados y ya no se pueden anular todos sus artículos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
+        'Esta cuenta ya tiene pagos registrados y ya no se pueden cancelar todos sus productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
     })
     const final = await estado(orden.id)
     expect(final.status).not.toBe('CANCELLED')
@@ -523,8 +523,10 @@ describe('Anular artículos en la TPV (voidItems)', () => {
     expect(await prisma.orderItem.count({ where: { orderId: orden.id } })).toBe(2)
   })
 
-  it('control: anular UNA parte de una orden PARTIAL sin cobro vivo sigue permitido', async () => {
-    const orden = await nuevaOrdenConArticulos(2, { paymentStatus: 'PARTIAL', paidAmount: new Prisma.Decimal(40) })
+  // D3 (Codex r8 #1, hz:bfdfe409:D3): con lo cobrado anotado en el resumen ($40) ya no se anula una parte; el control es la cuenta
+  // PARTIAL que ya no tiene dinero (abono devuelto y reabierto: pagado $0).
+  it('control: anular UNA parte de una orden PARTIAL sin dinero cobrado (pagado $0) sigue permitido', async () => {
+    const orden = await nuevaOrdenConArticulos(2, { paymentStatus: 'PARTIAL', paidAmount: new Prisma.Decimal(0) })
     await voidItems(venueId, orden.id, { itemIds: [orden.itemIds[0]], reason: 'prueba', staffId, expectedVersion: orden.version })
     expect(await prisma.orderItem.count({ where: { orderId: orden.id } })).toBe(1)
     expect((await estado(orden.id)).paymentStatus).toBe('PARTIAL')
@@ -692,9 +694,13 @@ describe('Fusión de cuentas (mergeOrders)', () => {
     expect(mergeAudits[0][0]).toMatchObject({ entityId: b.id, data: { sourceOrderId: a.id, items: 1 } })
     const auditCalls = (logAction as jest.Mock).mock.calls.length
     const publicationCalls = (socketManager.getBroadcastingService as jest.Mock).mock.calls.length
-    // One ORDER_UPDATED from avisarOrdenCancelada; the second service acquisition checks the empty Table set.
-    expect(publicationCalls - publicationBaseline).toBe(2)
-    expect(broadcast.mock.calls).toEqual([[venueId, SocketEventType.ORDER_UPDATED, { orderId: a.id, status: 'CANCELLED' }]])
+    // D2: one ORDER_UPDATED for the surviving target (its total changed); one from avisarOrdenCancelada for the source; the third
+    // service acquisition checks the empty Table set.
+    expect(publicationCalls - publicationBaseline).toBe(3)
+    expect(broadcast.mock.calls).toEqual([
+      [venueId, SocketEventType.ORDER_UPDATED, { orderId: b.id }],
+      [venueId, SocketEventType.ORDER_UPDATED, { orderId: a.id, status: 'CANCELLED' }],
+    ])
     const stable = await resultadoDe(mergeOrders(venueId, a.id, b.id))
     expect(stable.ok).toBe(false)
     expect((stable as { e: unknown }).e).toBeInstanceOf(BadRequestError)
@@ -707,7 +713,8 @@ describe('Fusión de cuentas (mergeOrders)', () => {
     expect(referrals).toHaveBeenCalledTimes(1)
     expect((logAction as jest.Mock).mock.calls).toHaveLength(auditCalls)
     expect((socketManager.getBroadcastingService as jest.Mock).mock.calls).toHaveLength(publicationCalls)
-    expect(broadcast).toHaveBeenCalledTimes(1)
+    // La fusión rechazada no publica nada más: siguen los dos avisos de la fusión ganadora (D2: destino + origen).
+    expect(broadcast).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -905,19 +912,20 @@ describe('Anular artículos por debajo de lo ya cobrado (voidItems)', () => {
   const anularUno = (orden: { id: string; version: number; itemIds: string[] }) => () =>
     voidItems(venueId, orden.id, { itemIds: [orden.itemIds[0]], reason: 'prueba', staffId, expectedVersion: orden.version })
 
-  it('PARTIAL con $80 cobrados: anular $50 de $100 dejaría $50 < $80 ⇒ 400 ORDER_VOID_BELOW_PAID y nada cambia', async () => {
+  // D3 (Codex r8 #1, hz:bfdfe409:D3): con lo cobrado anotado sólo en el resumen, la TPV ya no anula una parte (como con un cobro
+  // registrado): primero se devuelve el pago. El tope de abajo (ORDER_VOID_BELOW_PAID) se queda de respaldo.
+  it('PARTIAL con $80 cobrados sólo en el resumen: anular una parte ⇒ 400 «primero devuelve el pago» y nada cambia', async () => {
     const orden = await nuevaOrdenConArticulos(2, { paymentStatus: 'PARTIAL', paidAmount: new Prisma.Decimal(80) })
     await expect(anularUno(orden)()).rejects.toMatchObject({
       statusCode: 400,
-      code: 'ORDER_VOID_BELOW_PAID',
-      // D21: sin «Reembolsa primero la diferencia»; lo cobrado excluye los reembolsos, así que no destrabaría nada.
-      message:
-        'Anular estos artículos dejaría la cuenta en $50.00 y ya se cobraron $80.00. Anula menos artículos; si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
+      code: 'CUENTA_CON_ABONO',
+      message: 'Esta cuenta ya tiene un pago: para quitar o regalar productos, primero devuelve el pago.',
     })
     expect(await prisma.orderItem.count({ where: { orderId: orden.id } })).toBe(2)
     expect(Number((await prisma.order.findUniqueOrThrow({ where: { id: orden.id } })).total)).toBe(100)
   })
 
+  // D3 «como Square» (hz:bfdfe409:D3): con un cobro registrado ya ni siquiera se llega al tope: la TPV no anula una parte con abono.
   it('los Payment registrados cuentan aunque `Order.paidAmount` esté desfasado (estado histórico inconsistente)', async () => {
     const orden = await nuevaOrdenConArticulos(2)
     await prisma.payment.create({
@@ -932,11 +940,13 @@ describe('Anular artículos por debajo de lo ya cobrado (voidItems)', () => {
         netAmount: new Prisma.Decimal(80),
       } as Prisma.PaymentUncheckedCreateInput,
     })
-    await expect(anularUno(orden)()).rejects.toMatchObject({ statusCode: 400, code: 'ORDER_VOID_BELOW_PAID' })
+    await expect(anularUno(orden)()).rejects.toMatchObject({ statusCode: 400, code: 'CUENTA_CON_ABONO' })
     expect(await prisma.orderItem.count({ where: { orderId: orden.id } })).toBe(2)
   })
 
-  it('una propina que aterriza MIENTRAS la anulación espera entra al total nuevo (la propina se relee bajo el candado)', async () => {
+  // D3 (Codex r8 #1): el cobro con propina que aterriza mientras espera deja la cuenta pagada en el resumen: la anulación parcial,
+  // releída bajo el candado, ya no entra.
+  it('un cobro con propina que aterriza MIENTRAS la anulación espera la frena (la cabecera se relee bajo el candado)', async () => {
     // Un cobro con propina NO sube `Order.version`: el CAS no lo ve. Si el total nuevo se armara con la propina de la
     // prelectura, la cuenta perdería la propina ya cobrada y el saldo por cobrar saldría corto.
     const orden = await nuevaOrdenConArticulos(2)
@@ -958,10 +968,9 @@ describe('Anular artículos por debajo de lo ya cobrado (voidItems)', () => {
       registro.soltar()
       await registro.tx
       const res = await r
-      expect(res.ok).toBe(true)
-      const final = await prisma.order.findUniqueOrThrow({ where: { id: orden.id } })
-      expect(Number(final.total)).toBe(55) // $50 que quedan + $5 de propina ya cobrada
-      expect(Number(final.remainingBalance)).toBe(20) // 55 − 35
+      expect(res.ok).toBe(false)
+      expect((res as { e: unknown }).e).toMatchObject({ statusCode: 400, code: 'CUENTA_CON_ABONO' })
+      expect(await prisma.orderItem.count({ where: { orderId: orden.id } })).toBe(2)
     } finally {
       registro.soltar()
       await registro.tx.catch(() => undefined)
@@ -981,7 +990,7 @@ describe('Anular artículos por debajo de lo ya cobrado (voidItems)', () => {
       await registro.tx
       const res = await r
       expect(res.ok).toBe(false)
-      expect((res as { e: unknown }).e).toMatchObject({ statusCode: 400, code: 'ORDER_VOID_BELOW_PAID' })
+      expect((res as { e: unknown }).e).toMatchObject({ statusCode: 400, code: 'CUENTA_CON_ABONO' })
       expect(await prisma.orderItem.count({ where: { orderId: orden.id } })).toBe(2)
     } finally {
       registro.soltar()

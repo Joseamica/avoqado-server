@@ -60,3 +60,17 @@ export async function sumPassSeats(tx: Prisma.TransactionClient, classSessionId:
   `
   return Number(r[0]?.total ?? 0)
 }
+
+/**
+ * hz:ea4f509b:D2 (Codex r9 #4–#6, como Stripe): la huella de lo que se pidió con la llave de un cambio de clase, normalizada: la reserva
+ * que se vio, la clase, la hora que se vio (si se mandó) y los lugares en orden. La misma llave con otra huella es otro pedido.
+ */
+export function huellaDelCambio(p: { reservationId: string; classSessionId: string; startsAt?: Date | null; spotIds?: string[] | null }) {
+  return JSON.stringify([p.reservationId, p.classSessionId, p.startsAt ? p.startsAt.toISOString() : null, [...(p.spotIds ?? [])].sort()])
+}
+
+/** La hora que se vio, guardada en la huella (el MCP la necesita para repetir un sí ya guardado tal como se pidió). */
+export function horaDeLaHuella(huella: string | null): Date | null {
+  const hora = huella ? (JSON.parse(huella) as unknown[])[2] : null
+  return typeof hora === 'string' ? new Date(hora) : null
+}

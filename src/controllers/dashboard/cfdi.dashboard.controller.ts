@@ -28,11 +28,13 @@ import {
   PROCESANDO,
 } from '@/services/fiscal/cfdi.service'
 import { vistaPreviaContrato, confirmarContratoIvaIncluido, VistaPreviaContrato } from '@/services/fiscal/confirmarContratoDePrecio.service'
+import { confirmarFormaDePago, formaDeLaApp } from '@/services/fiscal/formaDePagoComprobada.service'
 import { replaceCfdi } from '@/services/fiscal/cfdiReplacement.service'
 import { emitRefundCreditNote, getRefundCreditNoteStatus } from '@/services/fiscal/cfdiCreditNote.service'
 import { textoDeTimbreEnDuda, timbreEnDuda } from '@/services/fiscal/timbreEnDuda'
 import { emitRefundCreditNoteSchema } from '@/schemas/dashboard/cfdi.schema'
 import { searchSatCatalog } from '@/services/fiscal/satCatalogLookup.service'
+import { productosSinClaveSat } from '@/services/fiscal/productosSinClaveSat'
 import { SatCatalogUnavailableError } from '@/errors/AppError'
 import {
   emitirGlobalComplementaria,
@@ -353,6 +355,63 @@ export async function confirmOrderPriceContractController(req: Request, res: Res
 }
 
 /**
+ * GET /api/v1/dashboard/venues/:venueId/orders/:orderId/forma-de-pago-comprobada
+ *
+ * hz:9509ef76:D2: si la venta la cobró Rappi, Uber Eats o DiDi Food, con qué forma sale su factura (`{ formaDePago: { app, clave } }`);
+ * `{ formaDePago: null }` si no. Lo leen «Facturar» y «Sustituir» (Codex plan r1 #5: con `cfdi:view`, no con el permiso de emitir).
+ */
+export async function formaDePagoDeLaVentaController(req: Request, res: Response): Promise<void> {
+  const { orderId } = req.params
+  const authContext = (req as any).authContext ?? {}
+  const venueId = resolveRequestVenueId(req, authContext)
+  if (!venueId) {
+    res.status(400).json({ error: 'Venue ID requerido' })
+    return
+  }
+  try {
+    res.status(200).json({ formaDePago: await formaDeLaApp(venueId, orderId) })
+  } catch (err: unknown) {
+    logger.error(`[cfdi.controller] forma de pago de la venta ${orderId}: ${err instanceof Error ? err.message : String(err)}`)
+    res.status(500).json({ error: 'No se pudo revisar la forma de pago de esta venta.' })
+  }
+}
+
+/**
+ * POST /api/v1/dashboard/venues/:venueId/orders/:orderId/forma-de-pago-comprobada
+ *
+ * hz:9509ef76:D2: el dueño comprueba, con el comprobante que le enseñó el cliente, si lo que cobró Rappi, Uber Eats o DiDi Food fue
+ * crédito (04) o débito (28); `31` lo regresa. Sólo cambia la forma de la factura de esa venta. La bitácora la escribe el servicio.
+ * Gated by checkFeatureAccess('CFDI') + checkPermission('cfdi:configure'), como confirmar el contrato de precio.
+ */
+export async function confirmarFormaDePagoController(req: Request, res: Response): Promise<void> {
+  const { orderId } = req.params
+  const { clave, anterior, nota } = req.body
+  const authContext = (req as any).authContext ?? {}
+  const venueId = resolveRequestVenueId(req, authContext)
+  if (!venueId) {
+    res.status(400).json({ error: 'Venue ID requerido' })
+    return
+  }
+  try {
+    const result = await confirmarFormaDePago({ venueId, orderId, clave, anterior, nota, staffId: authContext.userId ?? null })
+    if (result.ok) {
+      res.status(200).json({ ok: true, clave: result.clave })
+      return
+    }
+    res
+      .status(result.code === 'NO_ENCONTRADA' ? 404 : 409)
+      .json({ error: result.message, code: result.code, ...(result.code === 'CAMBIO_EN_OTRA_PANTALLA' ? { actual: result.actual } : {}) })
+  } catch (err: unknown) {
+    logger.error(`[cfdi.controller] comprobar la forma de pago falló para la venta ${orderId}`, {
+      venueId,
+      orderId,
+      error: err instanceof Error ? err.message : String(err),
+    })
+    res.status(500).json({ error: 'No se pudo cambiar la forma de pago de esta venta. Intenta de nuevo.' })
+  }
+}
+
+/**
  * GET /api/v1/dashboard/venues/:venueId/cfdi/:cfdiId
  *
  * Returns the current CFDI record (including cancel status) for the given venue.
@@ -433,6 +492,29 @@ export async function listCfdisController(req: Request, res: Response): Promise<
     const aviso = `[cfdi.controller] listCfdis failed for venue ${venueId}: ${message}`
     logger.error(aviso)
     res.status(500).json({ error: 'Error interno al listar los CFDIs' })
+  }
+}
+
+/**
+ * GET /api/v1/dashboard/venues/:venueId/cfdi/productos-sin-clave
+ *
+ * hz:0f68e878:D1 (opción C): cuántos productos activos del menú se facturan con la clave genérica 01010101 «No existe en el
+ * catálogo», en qué categorías (las 5 con más) y qué clave suele usar el giro. Alimenta el aviso de Facturación. Sólo lectura (sin
+ * ActivityLog) y acotada (un conteo, un agrupado con tope y los nombres de esas categorías). Mismo candado que la lista de facturas.
+ */
+export async function productosSinClaveSatController(req: Request, res: Response): Promise<void> {
+  const authContext = (req as any).authContext ?? {}
+  const venueId = resolveRequestVenueId(req, authContext)
+  if (!venueId) {
+    res.status(400).json({ error: 'Venue ID requerido' })
+    return
+  }
+  try {
+    res.status(200).json(await productosSinClaveSat(venueId))
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err)
+    logger.error(`[cfdi.controller] productosSinClaveSat failed for venue ${venueId}: ${message}`)
+    res.status(500).json({ error: 'Error interno al consultar los productos sin clave SAT' })
   }
 }
 
@@ -900,6 +982,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
     globalPeriodicity,
     invoiceCashSales,
     includeOffTerminalSalesInGlobal,
+    autofacturaSinComercio,
     includeCashInAccounting,
     isnRate,
   } = req.body
@@ -924,6 +1007,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
       globalPeriodicity,
       invoiceCashSales,
       includeOffTerminalSalesInGlobal,
+      autofacturaSinComercio,
       includeCashInAccounting,
       isnRate,
     })
@@ -941,6 +1025,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
         lugarExpedicion,
         invoiceCashSales,
         includeOffTerminalSalesInGlobal,
+        autofacturaSinComercio,
         includeCashInAccounting,
         isnRate,
         isUpdate: !!emisorId,
@@ -1146,6 +1231,14 @@ export async function uploadEmisorCsdController(req: Request, res: Response): Pr
     // I1 (ola final C1): nunca la fila entera — sin la llave del PAC ni el secreto del webhook.
     res.status(200).json({ emisor: emisorSeguro(emisor) })
   } catch (err: unknown) {
+    // hz:b0c28cec:D1 — el servicio ya tradujo el rechazo de Facturapi (contraseña, pareja, e.firma, otro RFC…) o su caída. Va
+    // ANTES de los regex de abajo: un texto de Facturapi con «not found» no puede volverse «Emisor no encontrado».
+    if (err instanceof AppError) {
+      // 4xx = archivo equivocado del dueño → warn, sólo el código (el texto puede traer su RFC). Un 5xx ya lo anotó el servicio.
+      if (err.statusCode < 500) logger.warn(`[cfdi.controller] uploadEmisorCsd rechazado para emisor ${emisorId}: ${err.code}`)
+      res.status(err.statusCode).json({ error: err.message, code: err.code })
+      return
+    }
     const message = err instanceof Error ? err.message : String(err)
     // warn si la respuesta es un caso esperado (4xx); error sólo si termina en 5xx.
     const aviso = `[cfdi.controller] uploadEmisorCsd failed for emisor ${emisorId}: ${message}`

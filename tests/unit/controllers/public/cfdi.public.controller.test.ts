@@ -72,7 +72,10 @@ import {
   autofacturaController,
   getAutofacturaStatusController,
   sendCfdiWhatsAppController,
+  MOTIVO_GET_FUERA_DEL_MES,
+  MOTIVO_GET_CSD_NO_ACTIVO,
 } from '../../../../src/controllers/public/cfdi.public.controller'
+import { MOTIVO_QR_CSD_VENCIDO } from '../../../../src/services/fiscal/autofacturaDelTicket'
 
 // ── Typed mock helpers ────────────────────────────────────────────────────────
 
@@ -87,10 +90,20 @@ const mockLogAction = logAction as jest.Mock
  * check. Only the two merchant flags matter for `autofacturaAvailable`; the
  * rest are filled minimally so the controller's `!!bundle && ...` is truthy.
  */
-function makeBundle(overrides: { facturacionEnabled?: boolean; autofacturaEnabled?: boolean } = {}) {
+function makeBundle(
+  overrides: {
+    facturacionEnabled?: boolean
+    autofacturaEnabled?: boolean
+    csdStatus?: string
+    csdExpiresAt?: Date | null
+    rfcSinComercio?: boolean
+  } = {},
+) {
   return {
     facturacionEnabled: overrides.facturacionEnabled ?? true,
     autofacturaEnabled: overrides.autofacturaEnabled ?? true,
+    emisor: { csdStatus: overrides.csdStatus ?? 'ACTIVE', csdExpiresAt: overrides.csdExpiresAt ?? null },
+    ...(overrides.rfcSinComercio ? { rfcSinComercio: true } : {}),
   }
 }
 
@@ -346,6 +359,34 @@ describe('autofacturaController (POST /receipt/:accessKey/cfdi)', () => {
       expect(res.status).toHaveBeenCalledWith(409)
       expect(JSON.stringify((res.json as jest.Mock).mock.calls)).not.toContain(motivo)
     }
+  })
+
+  // hz:0f68e878:D2 (Codex r2): el descuadre se reconoce por el PRINCIPIO de su texto; un motivo de concepto lleva el nombre del producto,
+  // que podría decir esa frase.
+  it('🔴 D2: un motivo de concepto cuyo producto dice «no coincide con lo cobrado» sale como motivo del comercio (409), no como descuadre', async () => {
+    const motivo =
+      'Concepto 1 ("Té que no coincide con lo cobrado") lleva IVA 8 % (frontera) con la clave genérica del SAT (01010101), que el SAT sólo acepta en la factura global. Ponle su clave de producto SAT en el menú y vuelve a facturar.'
+    mockFindReceipt.mockResolvedValue(makeReceipt())
+    mockFindCfdi.mockResolvedValue(null)
+    mockIssueCfdi.mockResolvedValue({ status: 'VALIDATION_FAILED', cfdi: { id: 'cfdi-draft' }, reasons: [motivo] })
+    mockLoadOrder.mockResolvedValue({ ...makeBundle(), unsupportedReasons: [] })
+    const res = makeRes()
+    await autofacturaController(makeReq({ accessKey: 'key-abc' }) as any, res as any)
+    expect(res.status).toHaveBeenCalledWith(409)
+    expect(res.json).toHaveBeenCalledWith({ error: 'Esta cuenta no se puede facturar en línea. Pide tu factura directamente al negocio.' })
+  })
+
+  it('control — D2: el descuadre de verdad («El total de la factura … no coincide con lo cobrado …») sigue siendo bloqueo fiscal (422)', async () => {
+    const motivo =
+      'El total de la factura ($116.00) no coincide con lo cobrado ($121.80). No se timbró; revisa la cuenta o repórtala a soporte.'
+    mockFindReceipt.mockResolvedValue(makeReceipt())
+    mockFindCfdi.mockResolvedValue(null)
+    mockIssueCfdi.mockResolvedValue({ status: 'VALIDATION_FAILED', cfdi: { id: 'cfdi-draft' }, reasons: [motivo] })
+    mockLoadOrder.mockResolvedValue({ ...makeBundle(), unsupportedReasons: [] })
+    const res = makeRes()
+    await autofacturaController(makeReq({ accessKey: 'key-abc' }) as any, res as any)
+    expect(res.status).toHaveBeenCalledWith(422)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'FISCAL_BLOCK' }))
   })
 
   it('🔴 I-1: bloqueo fiscal (2 × NET $1.04, IVA $0.17 c/u, cobro $2.42): el 422 público NO lleva los motivos del comercio, que van al log', async () => {
@@ -653,6 +694,83 @@ describe('getAutofacturaStatusController (GET /receipt/:accessKey/cfdi)', () => 
       expect.stringContaining('autofactura'),
       expect.objectContaining({ orderId: 'order-1', motivos: [motivoNoCuadra(241, 242)] }),
     )
+  })
+
+  // hz:b0c28cec:D3 (Codex r1 #3): el GET no ofrece lo que el POST va a rechazar de entrada.
+  it('🔴 D3 · ticket de otro mes (cuenta abierta el 30, cobrada el 1) ⇒ FISCAL_BLOCK; el motivo va al log', async () => {
+    jest.useFakeTimers()
+    jest.setSystemTime(new Date('2026-07-01T18:00:00.000Z')) // 1-jul 12:00 en México
+    try {
+      mockFindReceipt.mockResolvedValue(makeReceipt({ createdAt: new Date('2026-07-01T04:00:00.000Z') })) // 30-jun 22:00 en México
+      mockFindCfdi.mockResolvedValue(null)
+      mockLoadOrder.mockResolvedValue(makeBundle({ rfcSinComercio: true }))
+      const res = makeRes()
+      await getAutofacturaStatusController(makeReq({ accessKey: 'key-abc' }) as any, res as any)
+      expect(res.json).toHaveBeenCalledWith({ cfdi: null, autofacturaAvailable: false, autofacturaUnavailable: { kind: 'FISCAL_BLOCK' } })
+      expect(logger.info).toHaveBeenCalledWith(
+        expect.stringContaining('autofactura'),
+        expect.objectContaining({ motivos: [MOTIVO_GET_FUERA_DEL_MES] }),
+      )
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('🔴 D3 · el sello (CSD) del RFC no está activo ⇒ FISCAL_BLOCK, no el formulario', async () => {
+    mockFindReceipt.mockResolvedValue(makeReceipt())
+    mockFindCfdi.mockResolvedValue(null)
+    mockLoadOrder.mockResolvedValue(makeBundle({ csdStatus: 'EXPIRED', rfcSinComercio: true }))
+    const res = makeRes()
+    await getAutofacturaStatusController(makeReq({ accessKey: 'key-abc' }) as any, res as any)
+    expect(res.json).toHaveBeenCalledWith({ cfdi: null, autofacturaAvailable: false, autofacturaUnavailable: { kind: 'FISCAL_BLOCK' } })
+    expect(logger.info).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ motivos: [MOTIVO_GET_CSD_NO_ACTIVO] }))
+  })
+
+  it('🔴 D3 (Codex r2 #3) · CSD «activo» con la fecha de vencimiento ya pasada ⇒ FISCAL_BLOCK', async () => {
+    mockFindReceipt.mockResolvedValue(makeReceipt())
+    mockFindCfdi.mockResolvedValue(null)
+    mockLoadOrder.mockResolvedValue(makeBundle({ csdExpiresAt: new Date(Date.now() - 60_000), rfcSinComercio: true }))
+    const res = makeRes()
+    await getAutofacturaStatusController(makeReq({ accessKey: 'key-abc' }) as any, res as any)
+    expect(res.json).toHaveBeenCalledWith({ cfdi: null, autofacturaAvailable: false, autofacturaUnavailable: { kind: 'FISCAL_BLOCK' } })
+    expect(logger.info).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ motivos: [MOTIVO_QR_CSD_VENCIDO] }))
+  })
+
+  // hz:b0c28cec:D3 (founder: «arregla sin romper lo que ya tenemos»): con comercio, el GET ofrece lo mismo que en develop.
+  it.each([
+    ['CSD sin activar', { csdStatus: 'EXPIRED' }],
+    ['CSD «activo» vencido por fecha', { csdExpiresAt: new Date(Date.now() - 60_000) }],
+  ])('control — D3 · venta con comercio y %s ⇒ se sigue ofreciendo, como antes', async (_n, extra) => {
+    mockFindReceipt.mockResolvedValue(makeReceipt())
+    mockFindCfdi.mockResolvedValue(null)
+    mockLoadOrder.mockResolvedValue(makeBundle(extra))
+    const res = makeRes()
+    await getAutofacturaStatusController(makeReq({ accessKey: 'key-abc' }) as any, res as any)
+    expect(res.json).toHaveBeenCalledWith({ cfdi: null, autofacturaAvailable: true })
+  })
+
+  it('control — D3 · venta con comercio de otro mes ⇒ se sigue ofreciendo, como antes (el POST la rechaza)', async () => {
+    jest.useFakeTimers()
+    jest.setSystemTime(new Date('2026-07-01T18:00:00.000Z'))
+    try {
+      mockFindReceipt.mockResolvedValue(makeReceipt({ createdAt: new Date('2026-07-01T04:00:00.000Z') }))
+      mockFindCfdi.mockResolvedValue(null)
+      mockLoadOrder.mockResolvedValue(makeBundle())
+      const res = makeRes()
+      await getAutofacturaStatusController(makeReq({ accessKey: 'key-abc' }) as any, res as any)
+      expect(res.json).toHaveBeenCalledWith({ cfdi: null, autofacturaAvailable: true })
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('control — D3 · con la autofactura apagada, otro mes o CSD inactivo siguen diciendo DISABLED (el recibo no la ofrece)', async () => {
+    mockFindReceipt.mockResolvedValue(makeReceipt({ createdAt: new Date('2020-01-15T12:00:00.000Z') }))
+    mockFindCfdi.mockResolvedValue(null)
+    mockLoadOrder.mockResolvedValue(makeBundle({ autofacturaEnabled: false, csdStatus: 'NONE' }))
+    const res = makeRes()
+    await getAutofacturaStatusController(makeReq({ accessKey: 'key-abc' }) as any, res as any)
+    expect(res.json).toHaveBeenCalledWith({ cfdi: null, autofacturaAvailable: false, autofacturaUnavailable: { kind: 'DISABLED' } })
   })
 
   it('returns 404 when receipt is not found', async () => {

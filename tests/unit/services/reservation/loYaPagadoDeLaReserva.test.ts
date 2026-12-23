@@ -3,7 +3,12 @@
  * Regla pura (los tramos) + la lectura del neto de créditos de la reserva.
  */
 import { prismaMock } from '@tests/__helpers__/setup'
-import { creditosDeLaReserva, tramosPorCreditos } from '@/services/reservation/loYaPagadoDeLaReserva'
+import {
+  creditosDeLaReserva,
+  productIdsDeLaReserva,
+  productosPagadosConPaquete,
+  tramosPorCreditos,
+} from '@/services/reservation/loYaPagadoDeLaReserva'
 
 const ver = (t: ReturnType<typeof tramosPorCreditos>) => t.map(tramos => tramos.map(x => [x.quantity, x.pagado]))
 
@@ -60,5 +65,33 @@ describe('creditosDeLaReserva', () => {
     expect(args.where).toEqual({ venueId: 'v', reservationId: 'r', type: { in: ['REDEEM', 'REFUND'] } })
     expect(args.take).toBeGreaterThan(0)
     expect(JSON.stringify(args.select)).not.toMatch(/remainingQuantity|originalQuantity/)
+  })
+})
+
+// Tarjeta de sellos, fase 3 (hz:ca384958:D4): la llegada sella sólo por los servicios que pagó un paquete.
+describe('productIdsDeLaReserva', () => {
+  it('la lista de varios servicios, el servicio suelto o nada', () => {
+    expect(productIdsDeLaReserva({ productIds: ['A', 'B'], productId: 'C' })).toEqual(['A', 'B'])
+    expect(productIdsDeLaReserva({ productIds: [], productId: 'C' })).toEqual(['C'])
+    expect(productIdsDeLaReserva({ productIds: null, productId: 'C' })).toEqual(['C'])
+    expect(productIdsDeLaReserva({ productIds: [], productId: null })).toEqual([])
+  })
+})
+
+describe('productosPagadosConPaquete', () => {
+  it('el crédito es de un servicio que ya no está en la reserva: ninguno', () => {
+    expect(productosPagadosConPaquete(['B'], 1, new Map([['A', 1]]))).toEqual([])
+  })
+
+  it('2 lugares y 1 crédito: el servicio trae un tramo pagado', () => {
+    expect(productosPagadosConPaquete(['A'], 2, new Map([['A', 1]]))).toEqual(['A'])
+  })
+
+  it('dos servicios y crédito sólo del segundo: sólo el segundo', () => {
+    expect(productosPagadosConPaquete(['A', 'B'], 1, new Map([['B', 1]]))).toEqual(['B'])
+  })
+
+  it('sin créditos: ninguno', () => {
+    expect(productosPagadosConPaquete(['A'], 1, new Map())).toEqual([])
   })
 })

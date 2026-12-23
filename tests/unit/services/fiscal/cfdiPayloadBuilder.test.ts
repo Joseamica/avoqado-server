@@ -173,6 +173,7 @@ describe('C1 · buildGlobalInvoiceParams: folio (H3) y la forma que suma más (H
     anio: 2026,
     satPeriodicidad: '04' as const,
     facturaPeriodicity: 'month' as const,
+    zona: 'America/Mexico_City', // D10: el periodo lleva la zona con que se cortó
   }
   it('sku = folio; sin número, el id', () => {
     expect(

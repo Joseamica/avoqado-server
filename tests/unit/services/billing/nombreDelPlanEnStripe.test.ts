@@ -22,7 +22,7 @@ import {
 } from '@/services/billing/nombreDelPlanEnStripe'
 import { definicionDesdeEntrada, entradaDesdeDefinicion, type PlanOfferDefinition } from '@/services/billing/planOffer'
 import { prismaMock } from '@tests/__helpers__/setup'
-import { definicionDePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
 
 const PRO_PLUS = 'Plan Avoqado Pro Plus'
 const MENSAJE = 'Estamos actualizando el nombre de tu plan. Intenta en un minuto. No se te cobró nada.'
@@ -95,6 +95,17 @@ describe('la puerta del checkout (exigirNombreDelPlanAlDia)', () => {
     mockRetrieve.mockClear()
     await expect(exigirNombreDelPlanAlDia('PREMIUM')).resolves.toBeUndefined()
     expect(mockRetrieve).not.toHaveBeenCalled()
+  })
+
+  it('Planes libres: con una v2 publicada el nombre se lee por aV2; Pro sin producto propio no llama a Stripe; uno con nombre sí', async () => {
+    const d = definicionV2DePrueba()
+    prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv4', 4, d) as never)
+    await expect(exigirNombreDelPlanAlDia('PRO')).resolves.toBeUndefined()
+    expect(mockRetrieve).not.toHaveBeenCalled()
+
+    d.planes[2].stripeProductName = PRO_PLUS
+    mockRetrieve.mockResolvedValue({ id: 'prod_pro', name: 'Plan Avoqado Pro' })
+    await expect(exigirNombreDelPlanAlDia('PRO')).rejects.toMatchObject({ statusCode: 503, code: 'PLAN_RENAME_PENDING' })
   })
 
   it('🔴 v2 «Pro Plus» y v3 sólo precio: la vigente hereda «Plan Avoqado Pro Plus»; Stripe dice «Plan Avoqado Pro» → 503 PLAN_RENAME_PENDING', async () => {

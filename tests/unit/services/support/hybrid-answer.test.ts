@@ -1350,7 +1350,7 @@ describe('internal manual pages: cited by title, never by link (R1-08)', () => {
 // la repro real (sellos: 4 pasos en el panel, 3 en el POS, y sus dos condiciones) perdía «Estado del Programa en Activo» y «no
 // agregues el cliente … ni lo intentes otra vez». Con la biblioteca real.
 describe('a guide never goes out without its conditions (T-F5)', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const real = (id: string) => library.find(g => g.id === id)!
   const card = real('dashboard/clientes/configurar-tarjeta-de-sellos')
   const stamp = real('android/lealtad/sello-que-no-se-sumo')
@@ -1452,7 +1452,7 @@ describe('a guide never goes out without its conditions (T-F5)', () => {
 
 // T-F6: la lista completa de la pasada exhaustiva de Codex (codex-tf-exhaustiva.md), con la biblioteca real.
 describe('T-F6: what the code writes never drops what the guide attaches (Codex exhaustive)', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const real = (id: string) => library.find(g => g.id === id)!
   const stamp = real('android/lealtad/sello-que-no-se-sumo')
 
@@ -1486,7 +1486,7 @@ describe('T-F6: what the code writes never drops what the guide attaches (Codex 
 // («confírmalo para ajustar el inventario» sin «no repitas el conteo»). Sale su tarjeta: título, avisos de acceso, que es larga
 // y su enlace (una interna, su fuente del manual).
 describe('T-F6: a guide that does not fit whole goes as its card, never as summarised instructions (H3)', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const real = (id: string) => library.find(g => g.id === id)!
   const contar = real('android/inventario/contar-existencia')
   const cardOf = (g: LibraryGuide, access: HelpAccess | null) =>
@@ -1575,7 +1575,7 @@ describe('T-F6: a guide that does not fit whole goes as its card, never as summa
 // the venue line, the resend notice and the old-version notice with the offer. Over the cap, the card as before. Drafted answers
 // keep 1,500, or 2,000 with «Importante».
 describe('T-F10c: the literal guide goes whole up to SUPPORT_LITERAL_CAP', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const unique = library.filter((g, i) => library.findIndex(o => o.id === g.id) === i)
   const real = (id: string) => library.find(g => g.id === id)!
   const source = (g: LibraryGuide) => (g.internal ? supportManualSource(g.title) : g.publicUrl)
@@ -1662,7 +1662,7 @@ describe('T-F10c: the literal guide goes whole up to SUPPORT_LITERAL_CAP', () =>
 const missingAt = (g: LibraryGuide, line: number): MissingLine => ({ guideId: g.id, line })
 
 describe('T-F7 to T-F13: what the judge says is missing, by line number, sends the literal guide instead of the draft', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const real = (id: string) => library.find(g => g.id === id)!
   /** The 7 drafts the judge rejected in the exam b-tf6-r1 (`salida.rechazada` of c04, c05, c21, c23, c29, c63 and c65), as they were. */
   const REJECTED: Record<string, SupportDraft> = {
@@ -1671,19 +1671,20 @@ describe('T-F7 to T-F13: what the judge says is missing, by line number, sends t
       intro: null,
       steps: [
         {
-          text: 'Entra a *Configuración > Información del local > Contacto e Imágenes*.',
+          text: 'Entra a *Configuración > Información de la sucursal > Contacto e Imágenes*.',
           guideId: 'dashboard/configuracion/configurar-imagenes-contacto',
-          quote: 'Entra a **Configuración > Información del local > Contacto e Imágenes**.',
+          quote: 'Entra a **Configuración > Información de la sucursal > Contacto e Imágenes**.',
+        },
+        // hz:a3cf9914:D31: la guía cambió esos dos pasos (cada imagen se guarda con su propio botón); la cita sigue a la guía de hoy.
+        {
+          text: 'Cambia el logo y la portada: cada uno se guarda con su propio botón, no con *Guardar*.',
+          guideId: 'dashboard/configuracion/configurar-imagenes-contacto',
+          quote: 'Cambia el logo y la portada: cada uno se guarda con su propio botón, no con **Guardar**.',
         },
         {
-          text: 'Actualiza el logo según lo que permita la pantalla.',
+          text: 'Toca *Guardar* para el teléfono, el sitio web, el correo y los colores.',
           guideId: 'dashboard/configuracion/configurar-imagenes-contacto',
-          quote: 'Actualiza logo, imagen principal o fotos del local según lo que permita la pantalla.',
-        },
-        {
-          text: 'Guarda y valida la información desde otra sesión o con otro usuario si el cambio afecta canales públicos.',
-          guideId: 'dashboard/configuracion/configurar-imagenes-contacto',
-          quote: 'Guarda y valida la información desde otra sesión o con otro usuario si el cambio afecta canales públicos.',
+          quote: 'Toca **Guardar** para el teléfono, el sitio web, el correo y los colores (el logo y la portada ya quedaron guardados).',
         },
       ],
     },
@@ -1831,9 +1832,9 @@ describe('T-F7 to T-F13: what the judge says is missing, by line number, sends t
             'En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Productos* y toca *Nuevo producto*.',
         },
         {
-          text: 'Elige el tipo de artículo y toca *Siguiente*.',
+          text: 'Elige el tipo de producto y toca *Siguiente*.',
           guideId: 'dashboard/menu/crear-producto',
-          quote: 'Elige el tipo de artículo y toca *Siguiente*.',
+          quote: 'Elige el tipo de producto y toca *Siguiente*.',
         },
         {
           text: 'Escribe el *Nombre del Producto* y el *Precio* y, si aparece, elige la *Categoría*.',
@@ -2167,7 +2168,7 @@ renglones que sigue aquí. [10] ¿Y otra oración? [11] Sí.`)
 // quote inside a sentence or a table row stays whole (j21), and the judge is told the quotes were already checked letter by letter
 // (the fixed review). These pin what the judge RECEIVES; what it decides is the exam's.
 describe('T-F10: the judge reads ONE copy of each guide: as it is, with the number of each line inserted', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const real = (id: string) => library.find(g => g.id === id)!
   const judgeRequest = async (question: string, draft: SupportDraft, cited: LibraryGuide[]) => {
     const { client, create } = fakeClient({ supported: true, missing: [] })
@@ -2291,7 +2292,9 @@ describe('T-F10: the judge reads ONE copy of each guide: as it is, with the numb
     // measured on 17-nov: with T-F8's copy 34 of the 46 quotes were whole; now 38 (the 8 that are not cross a sentence: j05, j06,
     // j15, j16, j19 and j20). T-F13 adds 8 pairs (49 quotes, 41 whole: the 8 others cross a sentence of their step). Encargo 553f45
     // (24-nov): j26 also quotes the new step 4 of crear-producto (the pieces), one more whole quote.
-    expect([whole, total]).toEqual([82, 96]) // B4 (27-nov): j15 and j16 now quote a sentence of the referral, whole (80 before)
+    // B4 (27-nov): j15 and j16 now quote a sentence of the referral, whole (80 before). hz:456f47b2:D1 (17-dic): the connector's
+    // guide offers Google or password, so j19 and j20 have one step more each and all their quotes are whole (82 of 96 before).
+    expect([whole, total]).toEqual([86, 98])
   })
 
   // T-F13 (ruling T-F13.3): the mini-exam measured only `supported`. These pairs measure `missing`: every claim is true, every step
@@ -2464,7 +2467,7 @@ describe('T-F10: the judge reads ONE copy of each guide: as it is, with the numb
   })
 
   it('every guide of the library: its one copy without the numbers is the guide byte for byte, and every line has its number in order', () => {
-    const all = loadSupportLibrary({ allowDraft: true })
+    const all = loadSupportLibrary()
     expect(all.length).toBeGreaterThanOrEqual(138)
     for (const g of all) {
       expect([g.id, /\[\d+\] /.test(g.body)]).toEqual([g.id, false])
@@ -2480,7 +2483,7 @@ describe('T-F10: the judge reads ONE copy of each guide: as it is, with the numb
 // for the warning of line 13. T-F13 (PARADA): nothing is appended, so there is nothing to sort: any real line of the cited guide sends
 // the whole guide, where line 9 comes with its own warnings and line 13 next to 14.
 describe('T-F13: Codex repros on the reservations guide: any real line the judge gives sends the whole guide', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const reservations = library.find(g => g.id === 'dashboard/reservaciones/confirmar-o-cancelar-reservacion')!
   const id = reservations.id
   const at = (n: number) => numberedGuide(reservations.body).lines[n - 1]
@@ -2513,7 +2516,9 @@ describe('T-F13: Codex repros on the reservations guide: any real line the judge
   }
 
   it('repro 1: the cancel step (line 9) given as missing for a check-in question: the whole guide, the step with every warning of its own', async () => {
-    expect(at(9)).toBe('Para cancelarla, toca *Cancelar* y luego *Confirmar Cancelación*: sale «Reservación cancelada».')
+    expect(at(9)).toBe(
+      'Para cancelarla, toca *Cancelar* y luego *Confirmar Cancelación*: mientras se guarda, el botón dice «Cancelando…»; al terminar sale «Reservación cancelada».',
+    )
     expect(reason(checkIn, [reservations])).toBe('ok')
     const { client } = fakeClient({ supported: true, missing: [{ guideId: id, line: 9 }] })
     const verdict = await judgeSupportDraft(
@@ -2528,10 +2533,11 @@ describe('T-F13: Codex repros on the reservations guide: any real line the judge
   })
 
   it('repro 2: line 14 given for the warning of line 13, or both: the whole guide, with 13 and 14 together', () => {
+    // hz:ea4f509b:D2 (r16): la advertencia de la 13 es la de la duda sin internet, y la 14 dice qué hacer con ella.
     expect(at(13)).toBe(
-      'Si al cancelar sale un error, no lo repitas: la reservación pudo quedar cancelada, con su depósito o sus créditos en proceso.',
+      'Si se va el internet al tocar *Confirmar Cancelación*, la ventana se cierra, la reservación se vuelve a cargar y sale «No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.».',
     )
-    expect(at(14)).toBe('Pide que lo revise una persona del equipo de Avoqado.')
+    expect(at(14)).toBe('Espera unos segundos y vuelve a abrir la reservación: si dice *Cancelada*, sí quedó.')
     expect(reason(cancel, [reservations])).toBe('ok')
     literal(cancel, [missingAt(reservations, 14)])
     literal(cancel, [missingAt(reservations, 13), missingAt(reservations, 14)])
@@ -2540,7 +2546,8 @@ describe('T-F13: Codex repros on the reservations guide: any real line the judge
 
   it('every line of the guide, a step or a condition, with or without a button: the same signal, the whole guide', () => {
     const n = numberedGuide(reservations.body).lines.length
-    expect(n).toBe(14)
+    // 21 desde hz:ea4f509b:D2 (r16): «Cancelando…», la duda sin internet (13–15), otro error (16–17) y la devolución que tarda (20); 24 desde hz:ea4f509b:D7: la cita con pago obligatorio nace al pagar (22–24); 27 desde hz:fa9494ad:D4: cuánto cobra el pago obligatorio (25–26); 27 desde hz:nube0000:na59c6c6: «Deshacer llegada» (27); 28 desde hz:97e5caff:D1: «Completar» no cobra (28).
+    expect(n).toBe(28)
     for (let line = 1; line <= n; line++) literal(cancel, [missingAt(reservations, line)])
   })
 })
@@ -2549,7 +2556,7 @@ describe('T-F13: Codex repros on the reservations guide: any real line the judge
 // (scrubSupportText): en la vuelta siguiente entender y la redacción veían la pregunta, pero no que se le mandó una guía. Ahora esa
 // respuesta entra al historial como los títulos de sus guías, nunca como su texto. Lo que cabe en el historial no cambia.
 describe('T-F11: a literal answer too long for the history reaches the next turn as the titles of its guides, never its text', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const real = (id: string) => library.find(g => g.id === id)!
   // 2,868 whole: over the 2,000 a history turn may have.
   const liga = real('dashboard/ventas/crear-liga-pago')
@@ -2613,7 +2620,7 @@ describe('T-F11: a literal answer too long for the history reaches the next turn
 // as drafted, the person gets the WHOLE guide verbatim, or its card if it does not fit. Codex's two repros of codex-tf12, and the
 // promise that no path ever outputs a partial guide section.
 describe('T-F13: no appended line and no partial section: the draft, the whole guide or its card', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const unique = library.filter((g, i) => library.findIndex(o => o.id === g.id) === i)
   const real = (id: string) => library.find(g => g.id === id)!
   const source = (g: LibraryGuide) => (g.internal ? supportManualSource(g.title) : g.publicUrl)

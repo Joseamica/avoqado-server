@@ -28,6 +28,8 @@ export function renderFiscal(block: Of<'fiscal'>, input: ReceiptInput, width: Pa
   const valores = [
     emisor.legalName,
     emisor.rfc ? `${LABELS.rfc} ${emisor.rfc}` : null,
+    // D3 (CFF 29-A fr. I): el régimen en que tributa, debajo del RFC; sin dato no sale «Régimen:» vacío.
+    emisor.regimenFiscal ? `${LABELS.regimen} ${emisor.regimenFiscal}` : null,
     emisor.lugarExpedicion ? `${LABELS.lugarExpedicion} ${emisor.lugarExpedicion}` : null,
   ].filter((v): v is string => Boolean(v))
   return valores.flatMap(v => wrap(forceReceiptText(v), width).map(l => textLine(l, block.align)))

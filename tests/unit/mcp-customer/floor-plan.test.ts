@@ -13,7 +13,10 @@ jest.mock('@/mcp/guard', () => ({
     requirePermission: (...a: unknown[]) => mockRequire(...a),
   }),
 }))
-jest.mock('@/utils/prismaClient', () => ({ __esModule: true, default: {} }))
+jest.mock('@/utils/prismaClient', () => ({
+  __esModule: true,
+  default: { venueSettings: { findUnique: jest.fn().mockResolvedValue(null) } },
+}))
 jest.mock('@/services/dashboard/floorPlan/floorPlan.read', () => ({ getFloorPlan: (...a: unknown[]) => mockGetFloorPlan(...a) }))
 
 const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()

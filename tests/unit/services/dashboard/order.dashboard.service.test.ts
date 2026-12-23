@@ -479,6 +479,19 @@ describe('settleOrder — crea el vale de deducción', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     prismaMock.$transaction.mockImplementation(async (cb: any) => cb(prismaMock))
+    // Las consultas crudas de liquidar: los candados de la venta y, ya con ellos, la revisión de ventas bajo su candado (hz:ddfcd1d0:D5,
+    // Codex r7 #2; la sucursal vende).
+    prismaMock.$queryRaw.mockImplementation(async (query: unknown) => {
+      const sql = (Array.isArray(query) ? query : ((query as { strings?: string[] }).strings ?? [])).join(' ')
+      if (sql.includes('transaction_isolation')) return [{ nivel: 'read committed' }]
+      if (sql.includes('pg_advisory_xact_lock_shared')) return [{}]
+      if (sql.includes('AS vende')) return [{ vende: true }]
+      if (sql.includes('ancestors(id) AS')) return [{ id: 'order-1' }]
+      if (sql.includes('"KdsOrderItem"')) return []
+      if (sql.includes('FROM "Venue"')) return [{ id: 'venue-1' }]
+      if (sql.includes('FROM "Order"')) return [{ id: 'order-1' }]
+      throw new Error(`SQL inesperado al liquidar: ${sql}`)
+    })
     createSalePostingSettleMock.mockResolvedValue({ id: 'posting-settle-1' })
     prismaMock.orderItem.findMany.mockResolvedValue([
       { id: 'oi-1', productId: 'p1', quantity: 2, weightQuantity: null, modifiers: [] },
@@ -578,5 +591,65 @@ describe('order.dashboard.service — la red por traba (40P01)', () => {
     expect(res.settledAmount).toBe(100)
     expect(cajon).toHaveBeenCalledTimes(1)
     expect(cajon).toHaveBeenCalledWith(expect.objectContaining({ paymentId: 'pay-2' }))
+  })
+})
+
+// ── Filtro «Con productos anulados» (`withVoids`, hz:e9a77248:A): el listado (Prisma) y el resumen (SQL) se espejan ──
+import { buildOrdersWhereClause } from '@/services/dashboard/order.dashboard.service'
+import { ordersSqlScope } from '@/services/dashboard/orderSummary.dashboard.service'
+
+describe('buildOrdersWhereClause — withVoids («Con productos anulados»)', () => {
+  it('pide al menos una acción VOID y, sin estados elegidos, incluye PENDING (una cuenta abierta con un producto anulado cuenta)', () => {
+    const where = buildOrdersWhereClause('v1', { withVoids: true })
+    expect(where.actions).toEqual({ some: { actionType: 'VOID' } })
+    expect(where.status).toEqual({ notIn: ['CANCELLED', 'DELETED'] })
+    expect(where.venueId).toBe('v1')
+  })
+
+  it('con estados elegidos manda lo elegido (también CANCELLED)', () => {
+    const where = buildOrdersWhereClause('v1', { statuses: ['CANCELLED'], withVoids: true })
+    expect(where.status).toEqual({ in: ['CANCELLED'] })
+    expect(where.actions).toEqual({ some: { actionType: 'VOID' } })
+  })
+
+  it('no pisa la búsqueda ni el filtro FAST (cada uno sigue en su propia llave)', () => {
+    const where = buildOrdersWhereClause('v1', { withVoids: true, search: 'ana', types: ['FAST'] })
+    expect(where.actions).toEqual({ some: { actionType: 'VOID' } })
+    expect(Array.isArray(where.OR)).toBe(true)
+    expect(Array.isArray(where.AND)).toBe(true)
+  })
+
+  it('sin el filtro queda como hoy: sin `actions` y sin PENDING/CANCELLED/DELETED', () => {
+    for (const filters of [undefined, {}, { withVoids: false }, { withVoids: undefined, search: 'x' }]) {
+      const where = buildOrdersWhereClause('v1', filters as any)
+      expect(where.actions).toBeUndefined()
+      expect(where.status).toEqual({ notIn: ['PENDING', 'CANCELLED', 'DELETED'] })
+    }
+  })
+})
+
+describe('ordersSqlScope — withVoids (espejo SQL de buildOrdersWhereClause)', () => {
+  const texto = (f?: Parameters<typeof ordersSqlScope>[1]) => ordersSqlScope('v1', f).sql.replace(/\s+/g, ' ')
+
+  it('con el filtro: EXISTS de una acción VOID y alcance sin CANCELLED/DELETED (incluye PENDING)', () => {
+    const sql = texto({ withVoids: true })
+    expect(sql).toContain(`EXISTS (SELECT 1 FROM "OrderAction" a WHERE a."orderId" = o."id" AND a."actionType" = 'VOID')`)
+    expect(sql).toContain(`NOT IN ('CANCELLED', 'DELETED')`)
+    expect(sql).not.toContain(`'PENDING'`)
+  })
+
+  it('con estados elegidos manda lo elegido y conserva el EXISTS', () => {
+    const sql = ordersSqlScope('v1', { statuses: ['CANCELLED'], withVoids: true })
+    expect(sql.sql).toContain('"OrderAction"')
+    expect(sql.values).toEqual(expect.arrayContaining(['CANCELLED']))
+    expect(sql.sql).not.toContain('NOT IN')
+  })
+
+  it('sin el filtro queda como hoy', () => {
+    for (const f of [undefined, {}, { withVoids: false }]) {
+      const sql = texto(f as any)
+      expect(sql).not.toContain('OrderAction')
+      expect(sql).toContain(`NOT IN ('PENDING', 'CANCELLED', 'DELETED')`)
+    }
   })
 })

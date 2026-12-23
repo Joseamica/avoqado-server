@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-categoria",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "219ce9a439e2f5a80ff3e5328ff646c758263f2e",
+  "sourceRef": "135145d77868a8a2e3d0ffc1a589189ea376ece4",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1182,
+      "linea": 1183,
       "cita": "title: term('menu'),"
     },
     {
@@ -121,19 +121,19 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/menu.json",
-      "linea": 823,
+      "linea": 845,
       "cita": "\"finish\": \"Finalizar\","
     },
     {
       "paso": 5,
       "archivo": "src/pages/Menu/Categories/Categories.tsx",
-      "linea": 221,
+      "linea": 227,
       "cita": "clickableRow={row => ({"
     },
     {
       "paso": 5,
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 408,
+      "linea": 422,
       "cita": "{saveCategory.isPending ? t('categoryDetail.buttons.saving') : t('categoryDetail.buttons.save')}"
     },
     {
@@ -145,7 +145,7 @@
     {
       "paso": 6,
       "archivo": "src/pages/Menu/Categories/Categories.tsx",
-      "linea": 172,
+      "linea": 178,
       "cita": "onCheckedChange={() => toggleActive.mutate({ categoryId, status: !active })}"
     },
     {
@@ -157,13 +157,13 @@
     {
       "paso": 6,
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 379,
+      "linea": 393,
       "cita": "toggleActive.mutate(newActiveState)"
     },
     {
       "paso": 6,
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 382,
+      "linea": 396,
       "cita": "{toggleActive.isPending ? '...' : form.watch('active') ? t('forms.labels.active') : t('forms.labels.inactive')}"
     },
     {
@@ -183,7 +183,7 @@
     {
       "permiso": "menu:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 210
+      "linea": 212
     },
     {
       "permiso": "menu:create",
@@ -228,7 +228,7 @@
     {
       "ruta": "Antes: texto Usar formulario manual",
       "archivo": "src/locales/es/menu.json",
-      "linea": 606
+      "linea": 611
     },
     {
       "ruta": "Antes: el formulario manual guarda con Guardar",
@@ -273,12 +273,12 @@
     {
       "ruta": "Problema: Guardar apagado sin cambios",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 403
+      "linea": 417
     },
     {
       "ruta": "Problema: Eliminar abre una confirmación",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 385
+      "linea": 399
     },
     {
       "ruta": "Problema: texto Eliminar",
@@ -293,27 +293,27 @@
     {
       "ruta": "Problema: el SERVIDOR no borra una categoría con productos",
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 655
+      "linea": 779
     },
     {
       "ruta": "Problema: tampoco con subcategorías",
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 673
+      "linea": 797
     },
     {
       "ruta": "Problema: el SERVIDOR sí borra la que no tiene productos",
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 695
+      "linea": 819
     },
     {
       "ruta": "Problema: la que ya no existe contesta NotFound",
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 623
+      "linea": 747
     },
     {
       "ruta": "Área: el apartado Reportes va al final de la ficha",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 682
+      "linea": 696
     },
     {
       "ruta": "Área: título Reportes",
@@ -358,57 +358,57 @@
     {
       "ruta": "Área: Guardar manda el área sólo si cambió",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 280
+      "linea": 294
     },
     {
       "ruta": "Área: Ventas por categoría agrupa por área cuando alguna categoría tiene",
       "archivo": "src/pages/Reports/SalesByCategory.tsx",
-      "linea": 313
+      "linea": 316
     },
     {
       "ruta": "Área: texto Ventas por categoría",
       "archivo": "src/locales/es/reports.json",
-      "linea": 1124
+      "linea": 1146
     },
     {
       "ruta": "Área: el renglón del área lleva su subtotal y sus categorías van debajo",
       "archivo": "src/pages/Reports/SalesByCategory.tsx",
-      "linea": 683
+      "linea": 861
     },
     {
       "ruta": "Área: Sin área va al final",
       "archivo": "src/pages/Reports/salesByCategoryAreas.ts",
-      "linea": 75
+      "linea": 123
     },
     {
       "ruta": "Área: texto Sin área del reporte",
       "archivo": "src/locales/es/reports.json",
-      "linea": 1163
+      "linea": 1185
     },
     {
       "ruta": "Área: el archivo exportado lleva la columna Área",
       "archivo": "src/pages/Reports/salesByCategoryAreas.ts",
-      "linea": 158
+      "linea": 243
     },
     {
       "ruta": "Área: texto de la columna Área",
       "archivo": "src/locales/es/reports.json",
-      "linea": 1162
+      "linea": 1184
     },
     {
       "ruta": "Área: el archivo exportado lleva un renglón Subtotal por área",
       "archivo": "src/pages/Reports/salesByCategoryAreas.ts",
-      "linea": 167
+      "linea": 261
     },
     {
       "ruta": "Área: texto Subtotal",
       "archivo": "src/locales/es/reports.json",
-      "linea": 1164
+      "linea": 1186
     },
     {
       "ruta": "Problema: Área sólo está en la ficha, no en el alta",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 681
+      "linea": 695
     },
     {
       "ruta": "Problema: lo escrito que ya existe con otras mayúsculas o acentos no ofrece Nueva área",
@@ -423,7 +423,7 @@
     {
       "ruta": "Problema: sin ninguna área el reporte se ve como siempre",
       "archivo": "src/pages/Reports/salesByCategoryAreas.ts",
-      "linea": 26
+      "linea": 60
     },
     {
       "ruta": "Problema: el área se liga por el nombre exacto con que se vendió la categoría",
@@ -433,7 +433,7 @@
     {
       "ruta": "Problema: el reporte agrupa por el nombre de la categoría al vender (una renombrada conserva el viejo)",
       "archivo": "avoqado-server/src/services/dashboard/sales-by-item.dashboard.service.ts",
-      "linea": 889
+      "linea": 912
     },
     {
       "ruta": "Problema: otra categoría que hoy lleva ese nombre exacto le da su área a las ventas viejas",
@@ -443,7 +443,7 @@
     {
       "ruta": "Problema: el subtotal del área suma los importes como se ven en cada renglón",
       "archivo": "src/pages/Reports/salesByCategoryAreas.ts",
-      "linea": 61
+      "linea": 108
     },
     {
       "ruta": "Problema: los centavos que se ven son los de la pantalla",
@@ -453,32 +453,32 @@
     {
       "ruta": "Problema: el Total es el que manda el SERVIDOR, no la suma de los subtotales",
       "archivo": "src/pages/Reports/SalesByCategory.tsx",
-      "linea": 748
+      "linea": 939
     },
     {
       "ruta": "Problema: texto Total",
       "archivo": "src/locales/es/reports.json",
-      "linea": 1159
+      "linea": 1181
     },
     {
       "ruta": "Problema: el ajuste es lo que le falta a la suma de los renglones para dar el Total",
       "archivo": "src/pages/Reports/salesByCategoryAreas.ts",
-      "linea": 88
+      "linea": 136
     },
     {
       "ruta": "Problema: el renglón del ajuste sale en la tabla sólo si hay diferencia",
       "archivo": "src/pages/Reports/SalesByCategory.tsx",
-      "linea": 718
+      "linea": 897
     },
     {
       "ruta": "Problema: texto Ajuste por redondeo",
       "archivo": "src/locales/es/reports.json",
-      "linea": 1165
+      "linea": 1187
     },
     {
       "ruta": "Problema: el archivo exportado lleva el mismo renglón antes del Total",
       "archivo": "src/pages/Reports/salesByCategoryAreas.ts",
-      "linea": 170
+      "linea": 265
     },
     {
       "ruta": "Problema: aviso de plan debajo de Área",
@@ -493,7 +493,7 @@
     {
       "ruta": "Problema: Eliminar rechazado enseña un aviso con el porqué",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 172
+      "linea": 180
     },
     {
       "ruta": "Problema: texto No se pudo eliminar la categoría",
@@ -518,12 +518,12 @@
     {
       "ruta": "Problema: quitar un producto (su ✕) manda la lista de quitados al guardar",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 269
+      "linea": 283
     },
     {
       "ruta": "Problema: texto bajo el campo, los quitados pasan a Sin categoría",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 551
+      "linea": 565
     },
     {
       "ruta": "Problema: texto «Los productos que quites pasan a «Sin categoría».»",
@@ -533,7 +533,7 @@
     {
       "ruta": "Problema: el servidor los pasa a Sin categoría, en los mismos menús, y se siguen vendiendo",
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 441
+      "linea": 445
     }
   ],
   "aparato": {

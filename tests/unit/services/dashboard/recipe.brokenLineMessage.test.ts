@@ -209,4 +209,28 @@ describe('Recipe line quantity guard in the service layer', () => {
   it('still accepts the smallest storable quantity', async () => {
     await expect(addRecipeLine(VENUE_ID, PRODUCT_ID, { rawMaterialId: LEMON.id, quantity: 0.001, unit: 'GRAM' })).resolves.toBeDefined()
   })
+
+  // hz:090f52b0:D2: costs are Decimal(10,4). 20,000,000 g × $0.06 = $1,200,000 fits as a quantity but not as a cost: it was a 500.
+  it('refuses a line whose cost does not fit its column, with a clear message', async () => {
+    const error = await addRecipeLine(VENUE_ID, PRODUCT_ID, { rawMaterialId: LEMON.id, quantity: 20_000_000, unit: 'GRAM' }).catch(
+      (caught: AppError) => caught,
+    )
+
+    expect((error as AppError).code).toBe('RECIPE_COST_TOO_LARGE')
+    expect((error as AppError).statusCode).toBe(400)
+    expect((error as AppError).message).toContain('no cabe: el máximo es $999,999.99')
+    expect(prisma.recipeLine.create).not.toHaveBeenCalled()
+  })
+
+  // hz:090f52b0:D2: Decimal(12,3) stores up to 999,999,999.999; a larger value reached Postgres and answered 500.
+  it('refuses a quantity that does not fit the column, naming the ingredient', async () => {
+    const error = await addRecipeLine(VENUE_ID, PRODUCT_ID, { rawMaterialId: LEMON.id, quantity: 1e12, unit: 'GRAM' }).catch(
+      (caught: AppError) => caught,
+    )
+
+    expect((error as AppError).code).toBe('RECIPE_QUANTITY_TOO_LARGE')
+    expect((error as AppError).statusCode).toBe(400)
+    expect((error as AppError).message).toBe('La cantidad de "Limón Amarillo" es demasiado grande: el máximo es 999,999,999.999.')
+    expect(prisma.recipeLine.create).not.toHaveBeenCalled()
+  })
 })

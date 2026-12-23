@@ -65,18 +65,20 @@ describe('planOfferVersionsReport.core', () => {
     expect(m.get(2)).toEqual({
       registros: 30,
       enPrueba: 4,
-      pagan: { total: 3, pro: 2, premium: 1 },
+      pagan: { total: 3, pro: 2, premium: 1, porPlan: { PRO: 2, PREMIUM: 1 } },
       enPausa: 1,
       cobroRechazado: 0,
+      indeterminadas: 0,
       seQuedaronEnElAlta: 20,
       pagaDeCada100: 10,
     })
     expect(m.get(1)).toEqual({
       registros: 0,
       enPrueba: 0,
-      pagan: { total: 0, pro: 0, premium: 0 },
+      pagan: { total: 0, pro: 0, premium: 0, porPlan: {} },
       enPausa: 0,
       cobroRechazado: 0,
+      indeterminadas: 0,
       seQuedaronEnElAlta: 0,
       pagaDeCada100: null,
     })
@@ -95,11 +97,45 @@ describe('planOfferVersionsReport.core', () => {
     expect(m.get(3)).toEqual({
       registros: 4,
       enPrueba: 0,
-      pagan: { total: 1, pro: 1, premium: 0 },
+      pagan: { total: 1, pro: 1, premium: 0, porPlan: { PRO: 1 } },
       enPausa: 0,
       cobroRechazado: 2,
+      indeterminadas: 0,
       seQuedaronEnElAlta: 0,
       pagaDeCada100: 25,
+    })
+  })
+
+  it('B4 H1: una organización INDETERMINADA es un registro (el total es exacto) pero no paga; «de cada 100» usa el total real', () => {
+    const m = armarConteos(
+      [4],
+      [
+        { number: 4, resultado: 'PAGA_PRO', n: 1 },
+        { number: 4, resultado: 'INDETERMINADA', n: 3 },
+      ],
+    )
+    expect(m.get(4)).toMatchObject({ registros: 4, indeterminadas: 3, pagan: { total: 1 }, pagaDeCada100: 25 })
+  })
+
+  it('P4 (planes libres): un plan v2 pagado cuenta en su plan; Pro y Premium suman el clásico y el v2 del mismo id', () => {
+    const m = armarConteos(
+      [5],
+      [
+        { number: 5, resultado: 'PAGA_PLAN:BASICO_2', n: 3 },
+        { number: 5, resultado: 'PAGA_PLAN:PRO', n: 1 },
+        { number: 5, resultado: 'PAGA_PRO', n: 2 },
+        { number: 5, resultado: 'PRUEBA', n: 4 },
+      ],
+    )
+    expect(m.get(5)).toEqual({
+      registros: 10,
+      enPrueba: 4,
+      pagan: { total: 6, pro: 3, premium: 0, porPlan: { BASICO_2: 3, PRO: 3 } },
+      enPausa: 0,
+      cobroRechazado: 0,
+      indeterminadas: 0,
+      seQuedaronEnElAlta: 0,
+      pagaDeCada100: 60,
     })
   })
 })

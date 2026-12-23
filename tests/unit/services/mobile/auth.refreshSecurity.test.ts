@@ -98,7 +98,7 @@ describe('mobile refreshAccessToken — non-operational venue', () => {
     primeStaff([venue('venue_1', status)], null)
     refreshTokenIssued(iatMinutesAgo(1), 'venue_1')
 
-    await expect(refreshAccessToken('any-refresh')).rejects.toThrow(/operativo/i)
+    await expect(refreshAccessToken('any-refresh')).rejects.toThrow(/operativ[oa]/i)
     expect(jwtService.generateAccessToken).not.toHaveBeenCalled()
   })
 
@@ -106,7 +106,7 @@ describe('mobile refreshAccessToken — non-operational venue', () => {
     primeStaff([venue('venue_ok'), venue('venue_suspended', 'SUSPENDED')], null)
     refreshTokenIssued(iatMinutesAgo(1), 'venue_ok')
 
-    await expect(refreshAccessToken('any-refresh', 'venue_suspended')).rejects.toThrow(/operativo/i)
+    await expect(refreshAccessToken('any-refresh', 'venue_suspended')).rejects.toThrow(/operativ[oa]/i)
   })
 
   it('falls back to an operational venue when the one in the token got suspended', async () => {

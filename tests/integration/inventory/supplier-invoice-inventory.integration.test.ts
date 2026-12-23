@@ -21,6 +21,25 @@ afterEach(async () => {
   await Promise.all(auditWrites.splice(0))
 })
 
+// Para probar que un renglón que truena DESPUÉS de que el anterior ya escribió revierte todo: el escritor real, salvo cuando una
+// prueba pide que el renglón N truene. La revisión ya frena un saldo que se desbordaría (r4 #8), así que esa falla no llega aquí.
+const mockFalla = { enLlamada: 0, llamadas: 0 }
+jest.mock('@/services/dashboard/purchaseOrder.service', () => {
+  const actual = jest.requireActual('@/services/dashboard/purchaseOrder.service')
+  return {
+    ...actual,
+    applyItemReceiveStatusInTx: async (...args: unknown[]) => {
+      mockFalla.llamadas++
+      if (mockFalla.llamadas === mockFalla.enLlamada) throw new Error('falla forzada del renglón')
+      return actual.applyItemReceiveStatusInTx(...args)
+    },
+  }
+})
+afterEach(() => {
+  mockFalla.enLlamada = 0
+  mockFalla.llamadas = 0
+})
+
 // The existing disposable-DB launcher migrates and drops this database. Never run on av-db-25.
 beforeAll(() => {
   const url = new URL(process.env.TEST_DATABASE_URL!)
@@ -287,13 +306,31 @@ it('migration + preparation + actual approval + concurrent receipt: one batch, o
   expect(await prisma.stockBatch.count({ where: { venueId: f.venue.id } })).toBe(1)
 })
 
-it('a failure on the second item rolls back the first stock movement and both receipt stamps', async () => {
+it('the review rejects a balance that would overflow, and nothing is written', async () => {
   const f = await seed(true)
   const order = await prepare(f)
   await approvePurchaseOrder(f.venue.id, order.purchaseOrderId, f.staff.id)
   await prisma.rawMaterial.update({ where: { id: f.raws[1].id }, data: { currentStock: '999999999.999' } })
+  await expect(previewSupplierInvoiceInventory(f.venue.id, f.invoice.id)).rejects.toThrow(/excede la precisión del inventario/)
+  expect(await prisma.stockBatch.count({ where: { venueId: f.venue.id } })).toBe(0)
+  expect(await prisma.rawMaterialMovement.count({ where: { venueId: f.venue.id } })).toBe(0)
+  expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: f.raws[0].id } })).currentStock.toString()).toBe('0')
+  expect((await prisma.purchaseOrderInvoice.findUniqueOrThrow({ where: { id: f.invoice.id } })).inventoryReceivedAt).toBeNull()
+  expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: order.purchaseOrderId } })).status).toBe('APPROVED')
+})
+
+it('a failure on the second item rolls back the first stock movement and both receipt stamps', async () => {
+  const f = await seed(true)
+  const order = await prepare(f)
+  await approvePurchaseOrder(f.venue.id, order.purchaseOrderId, f.staff.id)
   const review = await previewSupplierInvoiceInventory(f.venue.id, f.invoice.id)
-  await expect(confirmSupplierInvoiceInventory(f.venue.id, f.invoice.id, review.confirmationToken, f.staff.id)).rejects.toThrow()
+  mockFalla.llamadas = 0
+  mockFalla.enLlamada = 2
+  await expect(confirmSupplierInvoiceInventory(f.venue.id, f.invoice.id, review.confirmationToken, f.staff.id)).rejects.toThrow(
+    /falla forzada/,
+  )
+  // El primer renglón sí corrió su escritor real antes de la falla.
+  expect(mockFalla.llamadas).toBe(2)
   expect(await prisma.stockBatch.count({ where: { venueId: f.venue.id } })).toBe(0)
   expect(await prisma.rawMaterialMovement.count({ where: { venueId: f.venue.id } })).toBe(0)
   expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: f.raws[0].id } })).currentStock.toString()).toBe('0')
@@ -368,4 +405,54 @@ it('an approved order whose total changes after preview cannot receive stock fro
   expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: f.raws[0].id } })).currentStock.toString()).toBe('0')
   expect((await prisma.purchaseOrderInvoice.findUniqueOrThrow({ where: { id: f.invoice.id } })).inventoryReceivedAt).toBeNull()
   expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: order.purchaseOrderId } })).status).toBe('APPROVED')
+})
+
+// hz:02084675:D1 · por el asistente REAL (catálogo + herramienta + servicio + base): antes el catálogo le quitaba su token y nunca
+// preparaba ni recibía. Los candados del MCP (plan y permisos) se prueban en sus pruebas unitarias.
+jest.mock('@/mcp/planGate', () => ({ planGateMessage: async () => null }))
+jest.mock('@/mcp/guard', () => ({ createGuard: () => ({ venueFilter: () => ({}), requirePermission: () => undefined }) }))
+jest.mock('@/mcp/audit', () => ({ auditMcpWrite: async () => undefined, mcpProvenance: async () => ({ source: 'customer-mcp' }) }))
+
+it('hz:02084675:D1 · el asistente prepara y recibe la factura con UN «sí» cada vez; la huella del panel no confirma', async () => {
+  const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js')
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+  const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js')
+  const { configureToolCatalog } = await import('@/mcp/catalog')
+  const { registerProcurementTools } = await import('@/mcp/tools/procurement')
+  const f = await seed()
+  const scope = { staffId: f.staff.id, activeOrg: 'org', allowedVenueIds: [f.venue.id], scopes: ['mcp:read', 'mcp:write'] } as any
+  const server = new McpServer({ name: 'd1', version: '1' })
+  configureToolCatalog(server, scope, 'manual')
+  registerProcurementTools(server, scope)
+  const client = new Client({ name: 't', version: '1' })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  await Promise.all([server.connect(a), client.connect(b)])
+  const call = async (args: Record<string, unknown>) =>
+    JSON.parse(((await client.callTool({ name: 'supplier_invoice_inventory', arguments: args })) as any).content[0].text)
+  const base = { venueId: f.venue.id, invoiceId: f.invoice.id }
+  try {
+    const vista = await call(base)
+    expect(vista).toMatchObject({ requiresConfirmation: true, review: { action: 'PREPARE' } })
+    // La huella sin firma (la que da el panel) no confirma por el asistente.
+    expect(await call({ ...base, confirm: true, confirmationToken: vista.review.confirmationToken })).toMatchObject({ ok: false })
+    expect(await prisma.purchaseOrder.count({ where: { venueId: f.venue.id } })).toBe(0)
+
+    expect(await call({ ...base, confirm: true, confirmationToken: vista.confirmationToken })).toMatchObject({ ok: true })
+    const order = await prisma.purchaseOrder.findFirstOrThrow({ where: { venueId: f.venue.id } })
+    expect(order.status).toBe('PENDING_APPROVAL')
+    await approvePurchaseOrder(f.venue.id, order.id, f.staff.id)
+
+    const recibir = await call(base)
+    expect(recibir).toMatchObject({ requiresConfirmation: true, review: { action: 'RECEIVE' } })
+    expect(await call({ ...base, confirm: true, confirmationToken: recibir.confirmationToken })).toMatchObject({ ok: true })
+    expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: f.raws[0].id } })).currentStock.toString()).toBe('3000')
+    expect(await prisma.stockBatch.count({ where: { venueId: f.venue.id } })).toBe(1)
+    // Repetir el mismo «sí» no suma otra vez.
+    await call({ ...base, confirm: true, confirmationToken: recibir.confirmationToken }).catch(() => null)
+    expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: f.raws[0].id } })).currentStock.toString()).toBe('3000')
+    expect(await prisma.stockBatch.count({ where: { venueId: f.venue.id } })).toBe(1)
+  } finally {
+    await client.close()
+    await server.close()
+  }
 })

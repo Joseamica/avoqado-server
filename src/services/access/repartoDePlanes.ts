@@ -252,15 +252,23 @@ export const REPARTO_V1: RepartoDePlanes = Object.freeze({
 export interface VersionPublicada {
   numero: number
   publicadaEn: Date | null
+  /** Las funciones de Gratis, Pro y Premium: las MISMAS listas que `porPlan` trae para esos tres ids. */
   reparto: RepartoDePlanes
+  /** Las funciones de CADA plan de la versión, por id (en una v1, sólo Gratis, Pro y Premium; en una v2, también los nuevos y los retirados). */
+  porPlan: Readonly<Record<string, readonly string[]>>
 }
 export interface Repartos {
   vigente: number
   versiones: readonly VersionPublicada[]
 }
+/** `reparto` y `porPlan` de una versión con sólo Gratis, Pro y Premium (una v1, o lo que arma el editor clásico): las mismas listas. */
+export function funcionesClasicas(reparto: RepartoDePlanes): Pick<VersionPublicada, 'reparto' | 'porPlan'> {
+  return { reparto, porPlan: reparto }
+}
+
 export const REPARTOS_V1: Repartos = Object.freeze({
   vigente: 1,
-  versiones: Object.freeze([Object.freeze({ numero: 1, publicadaEn: null, reparto: REPARTO_V1 })]),
+  versiones: Object.freeze([Object.freeze({ numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) })]),
 })
 
 export function repartoVigente(r: Repartos): RepartoDePlanes {
@@ -345,9 +353,14 @@ export function codigosDelPlan(plan: PlanDelNegocio, r: Repartos): string[] {
  * Lo que da un contrato híbrido (Task 12b, Codex r6 #1): un paquete o función, su composición; uno de PLAN, su composición congelada
  * y, por la regla 6, lo que su plan le da con la versión que regía al crearse (`versionEn(createdAt)`), igual que en los portones.
  * Es el «antes» de lo que el dueño pierde al cambiarlo o terminarlo.
+ * Planes libres E2: un plan v2 (con `planId`, aunque lleve el tier para las apps viejas) da sólo lo congelado al comprarlo; el reparto
+ * vigente de su tier no le suma nada.
  */
-export function loQueDaElContrato(c: { planTier: string | null; featureCodes: readonly string[]; createdAt: Date }, r: Repartos): string[] {
-  if (c.planTier !== 'PRO' && c.planTier !== 'PREMIUM') return [...c.featureCodes]
+export function loQueDaElContrato(
+  c: { planTier: string | null; planId?: string | null; featureCodes: readonly string[]; createdAt: Date },
+  r: Repartos,
+): string[] {
+  if (c.planId || (c.planTier !== 'PRO' && c.planTier !== 'PREMIUM')) return [...c.featureCodes]
   const regla = codigosDelPlan(
     { legacy: [], campana: [c.planTier], pagadas: [{ tier: c.planTier, entrada: versionEn(r, c.createdAt) }] },
     r,

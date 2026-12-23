@@ -2,11 +2,11 @@ import { Decimal } from '@prisma/client/runtime/library'
 import { Unit } from '@prisma/client'
 import { prismaMock } from '../../../__helpers__/setup'
 import { receivePurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
-import { createStockBatch } from '@/services/dashboard/fifoBatch.service'
+import { crearLoteEnTx } from '@/services/dashboard/fifoBatch.service'
 
 jest.mock('@/services/dashboard/fifoBatch.service', () => ({
   ...jest.requireActual('@/services/dashboard/fifoBatch.service'),
-  createStockBatch: jest.fn(),
+  crearLoteEnTx: jest.fn(),
 }))
 
 /**
@@ -52,9 +52,13 @@ describe('receivePurchaseOrder — presentación en el servicio real', () => {
     prismaMock.purchaseOrder.findUnique.mockResolvedValue(order())
     prismaMock.purchaseOrder.update.mockResolvedValue({})
     prismaMock.purchaseOrderItem.update.mockResolvedValue({})
-    prismaMock.purchaseOrderItem.findMany.mockResolvedValue([
-      { id: 'poi-presentacion', receiveStatus: 'RECEIVED', quantityOrdered: new Decimal(50), quantityReceived: new Decimal(50) },
-    ])
+    // Lo ya recibido se relee con la orden bloqueada (hz:a66e7173:D1); aquí nada se había recibido antes.
+    prismaMock.purchaseOrderItem.findFirst.mockResolvedValue({
+      quantityReceived: new Decimal(0),
+      quantityOrdered: new Decimal(1_000_000),
+    } as any)
+    // Los renglones se releen con la orden bloqueada antes de escribir (hz:b269897f:D1): siguen como la lectura de antes.
+    prismaMock.purchaseOrderItem.findMany.mockResolvedValue([{ id: 'poi-presentacion', quantityReceived: new Decimal(0) }] as any)
     prismaMock.rawMaterialMovement.create.mockResolvedValue({})
   })
 
@@ -137,6 +141,35 @@ describe('receivePurchaseOrder — presentación en el servicio real', () => {
       normalizedCost: 0.08,
       value: 160,
     },
+    // D41 · T0b, Codex t0b-r2 #1: un insumo viejo en grados se sigue recibiendo, porque sin conversión no hay desplazamiento.
+    {
+      caso: 'legacy en °F de un insumo viejo en °F (misma unidad, sin conversión)',
+      quantity: 10,
+      factor: null,
+      price: 5,
+      unit: Unit.FAHRENHEIT,
+      base: Unit.FAHRENHEIT,
+      stock: 10,
+      batchQuantity: 10,
+      batchUnit: Unit.FAHRENHEIT,
+      batchCost: 5,
+      normalizedCost: 5,
+      value: 50,
+    },
+    {
+      caso: 'presentación «Caja» de un insumo viejo en °C (factor, sin conversión)',
+      quantity: 2,
+      factor: 12,
+      price: 60,
+      unit: Unit.CELSIUS,
+      base: Unit.CELSIUS,
+      stock: 24,
+      batchQuantity: 24,
+      batchUnit: Unit.CELSIUS,
+      batchCost: 5,
+      normalizedCost: 5,
+      value: 120,
+    },
   ])('$caso: lote, saldo y movimiento conservan cantidad y valor', async fixture => {
     const po = order({
       unit: fixture.unit,
@@ -146,7 +179,7 @@ describe('receivePurchaseOrder — presentación en el servicio real', () => {
     po.items[0].rawMaterial.unit = fixture.base
     prismaMock.purchaseOrder.findFirst.mockResolvedValue(po)
     prismaMock.rawMaterial.update.mockResolvedValue({ ...po.items[0].rawMaterial, currentStock: new Decimal(fixture.stock) })
-    ;(createStockBatch as jest.Mock).mockResolvedValue({
+    ;(crearLoteEnTx as jest.Mock).mockResolvedValue({
       id: 'batch-presentacion',
       batchNumber: 'BATCH-PRESENTACION',
       costPerUnit: new Decimal(fixture.normalizedCost),
@@ -154,11 +187,10 @@ describe('receivePurchaseOrder — presentación en el servicio real', () => {
 
     await receive(fixture.quantity)
 
-    expect(createStockBatch).toHaveBeenCalledTimes(1)
-    const [venueId, rawMaterialId, batch, staffId, tx, options] = (createStockBatch as jest.Mock).mock.calls[0]
-    expect([venueId, rawMaterialId, staffId]).toEqual(['venue-presentacion', 'rm-presentacion', 'staff-presentacion'])
+    expect(crearLoteEnTx).toHaveBeenCalledTimes(1)
+    const [venueId, rawMaterialId, batch, tx] = (crearLoteEnTx as jest.Mock).mock.calls[0]
+    expect([venueId, rawMaterialId]).toEqual(['venue-presentacion', 'rm-presentacion'])
     expect(tx).toBe(transactionClient)
-    expect(options).toEqual({ skipAudit: true })
     expect(batch.quantity).toBe(fixture.batchQuantity)
     expect(batch.unit).toBe(fixture.batchUnit)
     expect(batch.costPerUnit).toBeCloseTo(fixture.batchCost, 10)
@@ -185,7 +217,7 @@ describe('receivePurchaseOrder — presentación en el servicio real', () => {
 
     await expect(receive(1)).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('factor') })
 
-    expect(createStockBatch).not.toHaveBeenCalled()
+    expect(crearLoteEnTx).not.toHaveBeenCalled()
     expect(prismaMock.rawMaterial.update).not.toHaveBeenCalled()
     expect(prismaMock.rawMaterialMovement.create).not.toHaveBeenCalled()
   })
@@ -195,7 +227,29 @@ describe('receivePurchaseOrder — presentación en el servicio real', () => {
 
     await expect(receive(1)).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('incompatible') })
 
-    expect(createStockBatch).not.toHaveBeenCalled()
+    expect(crearLoteEnTx).not.toHaveBeenCalled()
+    expect(prismaMock.rawMaterial.update).not.toHaveBeenCalled()
+    expect(prismaMock.rawMaterialMovement.create).not.toHaveBeenCalled()
+  })
+
+  // D41 · T0b (hz:77bc0e80:D41): 10 °C en un insumo en °F subían 50 °F (conversión con desplazamiento).
+  it.each([
+    [Unit.CELSIUS, Unit.FAHRENHEIT],
+    [Unit.FAHRENHEIT, Unit.CELSIUS],
+  ])('rechaza una temperatura (%s en un insumo en %s) antes de crear lote, saldo o movimiento', async (unit, rmUnit) => {
+    const rawMaterial = {
+      id: 'rm-presentacion',
+      name: 'Insumo',
+      venueId: 'venue-presentacion',
+      unit: rmUnit,
+      currentStock: new Decimal(0),
+      perishable: false,
+    }
+    prismaMock.purchaseOrder.findFirst.mockResolvedValue(order({ presentationFactor: null, unit, rawMaterial }))
+
+    await expect(receive(10)).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('temperatura') })
+
+    expect(crearLoteEnTx).not.toHaveBeenCalled()
     expect(prismaMock.rawMaterial.update).not.toHaveBeenCalled()
     expect(prismaMock.rawMaterialMovement.create).not.toHaveBeenCalled()
   })

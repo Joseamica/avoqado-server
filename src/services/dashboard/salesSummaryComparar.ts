@@ -9,6 +9,7 @@
 import { DateTime, type DurationLikeObject } from 'luxon'
 
 import { BadRequestError } from '@/errors/AppError'
+import { fraseDelCandado } from '@/mcp/planGate'
 import { legacyAdmission, getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
 import type {
   CompararCon,
@@ -19,6 +20,7 @@ import type {
 import { comparacionBloqueadaPorPlan } from '@/services/dashboard/salesSummaryPlanRange'
 import { sumsLegacyQrPayments } from '@/services/legacy/qrPayments.legacy.service'
 import { zonaDelCalculo } from '@/utils/sanitizeTimezone'
+import { diaDeNegocioDe, finDelDiaDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
 
 export const OPCIONES_DE_COMPARAR: readonly CompararCon[] = ['previous_period', 'previous_year']
 
@@ -39,6 +41,8 @@ const iso = (d: DateTime) => d.toUTC().toISO()!
 /**
  * Qué periodo se compara. Primero meses completos, luego días completos, luego «otro» (horas sueltas). Nunca se encima con el actual.
  * Más de 366 fechas del calendario del negocio ⇒ `tooLong`; un periodo que todavía no empieza ⇒ `notStarted`.
+ * Días completos son los de medianoche Y los de negocio (hz:117e7d39:D6, hallazgo #10): 4:00 de un día → 3:59:59.999 del siguiente, que
+ * manda el panel con la marca. Ésos se cuentan y se mueven por sus fechas de negocio; un mes de negocio contra el mes de negocio anterior.
  */
 export function rangoComparado(
   startDate: string,
@@ -55,12 +59,26 @@ export function rangoComparado(
   if (!finPedido.isValid) throw new BadRequestError(`Invalid endDate: ${endDate}`)
   const ahora = DateTime.fromJSDate(T).setZone(zona)
   if (+ahora <= +inicio) return { status: 'notStarted' }
-  const fechas = Math.round(finPedido.startOf('day').diff(inicio.startOf('day'), 'days').days) + 1
+  const diasDeCalendario = +inicio === +inicio.startOf('day') && +finPedido === +finPedido.endOf('day')
+  // Las fechas de negocio del primer y último día (como fechas «AAAA-MM-DD» en UTC, para contarlas y moverlas sin la zona del proceso).
+  const diaIni = DateTime.fromISO(diaDeNegocioDe(inicio.toJSDate(), zona), { zone: 'utc' })
+  const diaFin = DateTime.fromISO(diaDeNegocioDe(finPedido.toJSDate(), zona), { zone: 'utc' })
+  const deNegocio =
+    !diasDeCalendario &&
+    +inicio === +inicioDelDiaDeNegocio(diaIni.toISODate()!, zona) &&
+    +finPedido === +finDelDiaDeNegocio(diaFin.toISODate()!, zona)
+  const fechas = deNegocio
+    ? Math.round(diaFin.diff(diaIni, 'days').days) + 1
+    : Math.round(finPedido.startOf('day').diff(inicio.startOf('day'), 'days').days) + 1
   if (fechas > 366) return { status: 'tooLong' }
 
-  const diasCompletos = +inicio === +inicio.startOf('day') && +finPedido === +finPedido.endOf('day')
-  const mesesCompletos = diasCompletos && +inicio === +inicio.startOf('month') && +finPedido === +finPedido.endOf('month')
-  const meses = (finPedido.year - inicio.year) * 12 + finPedido.month - inicio.month + 1
+  const diasCompletos = diasDeCalendario || deNegocio
+  const mesesCompletos = deNegocio
+    ? diaIni.day === 1 && diaFin.day === diaFin.daysInMonth
+    : diasCompletos && +inicio === +inicio.startOf('month') && +finPedido === +finPedido.endOf('month')
+  const meses = deNegocio
+    ? (diaFin.year - diaIni.year) * 12 + diaFin.month - diaIni.month + 1
+    : (finPedido.year - inicio.year) * 12 + finPedido.month - inicio.month + 1
 
   let mover: DurationLikeObject
   let matchedWeekday = false
@@ -76,9 +94,18 @@ export function rangoComparado(
   }
 
   const untilSameTime = +ahora < +finPedido
-  const inicioComparado = inicio.minus(mover)
-  // Un mes completo termina en el último día de SU mes (febrero bisiesto).
-  let finComparado: DateTime = mesesCompletos ? finPedido.minus(mover).endOf('month') : finPedido.minus(mover)
+  let inicioComparado: DateTime
+  let finComparado: DateTime
+  if (deNegocio) {
+    // Se mueven las FECHAS de negocio y se vuelven a sus bordes de las 4:00; un mes completo termina en el último día de SU mes.
+    const finDia = mesesCompletos ? diaFin.minus(mover).endOf('month') : diaFin.minus(mover)
+    inicioComparado = DateTime.fromJSDate(inicioDelDiaDeNegocio(diaIni.minus(mover).toISODate()!, zona)).setZone(zona)
+    finComparado = DateTime.fromJSDate(finDelDiaDeNegocio(finDia.toISODate()!, zona)).setZone(zona)
+  } else {
+    inicioComparado = inicio.minus(mover)
+    // Un mes completo termina en el último día de SU mes (febrero bisiesto).
+    finComparado = mesesCompletos ? finPedido.minus(mover).endOf('month') : finPedido.minus(mover)
+  }
   if (untilSameTime) finComparado = DateTime.min(finComparado, ahora.minus(mover))
   finComparado = DateTime.min(finComparado, inicio.minus({ milliseconds: 1 }))
 
@@ -156,8 +183,19 @@ export function cambiosDelResumen(
   ) as CambiosDelResumen
 }
 
+const compararConPlan = (plan: string) => `Comparar con otro periodo requiere el plan ${plan}.`
+
+/** Ola r6 (seguimiento): con planes libres, el plan que la compra le vendería a ese negocio; apagado o con la v1, el de develop. */
+export function mensajeCompararSinPlan(venueId: string): Promise<string> {
+  return fraseDelCandado('ADVANCED_REPORTS', venueId, {
+    conPlan: compararConPlan,
+    retirada: 'Comparar con otro periodo ya no se incluye en los planes.',
+    escribenos: 'Comparar con otro periodo no viene en tu plan. Escríbenos para agregarlo.',
+  })
+}
+
 export const MENSAJES_DE_COMPARAR = {
-  plan: 'Comparar con otro periodo requiere el plan Pro.',
+  plan: compararConPlan('Pro'),
   notStarted: 'Ese periodo todavía no empieza: no hay con qué compararlo.',
   tooLong: 'Para comparar, elige un periodo de un año o menos.',
   legacyQr: 'Los cobros del QR anterior no se comparan.',
@@ -190,7 +228,7 @@ export async function leerConComparacion(
 ): Promise<SalesSummaryResponse & { comparison: ComparacionDelResumen }> {
   const sinComparar = async (status: keyof typeof MENSAJES_DE_COMPARAR) => ({
     ...(await getSalesSummary(venueId, filters)),
-    comparison: { compareTo, status, message: MENSAJES_DE_COMPARAR[status] },
+    comparison: { compareTo, status, message: status === 'plan' ? await mensajeCompararSinPlan(venueId) : MENSAJES_DE_COMPARAR[status] },
   })
   // Con el filtro «QR anterior» todo es del puente, que la comparación no lee (y el atajo del servicio entra al puente directo).
   if (filters.paymentMethod === 'QR_LEGACY') return sinComparar('legacyQr')

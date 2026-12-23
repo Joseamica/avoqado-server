@@ -1,0 +1,99 @@
+{
+  "pagina": "tpv/cobro/sin-permiso-de-cobrar",
+  "sourceRepo": "avoqado-tpv",
+  "sourceRef": "f2ffda8c102df89375830f3040a2f249c1e945d8",
+  "version": "2.22.5 (rama hz:1d10e3f9:D8; sale en la siguiente)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
+      "linea": 851,
+      "cita": "sinPermisoDeCobrar != null -> com.jaac.avoqado_tpv.features.permissions.presentation.PermisoDeCobrar.INSIGNIA"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/permissions/presentation/PermisoDeCobrar.kt",
+      "linea": 23,
+      "cita": "const val INSIGNIA = \"Sin permiso «Cobrar»\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/permissions/presentation/PermisoDeCobrar.kt",
+      "linea": 22,
+      "cita": "const val MOTIVO = \"Tu puesto no puede cobrar. Pide a alguien con el permiso «Cobrar» que cobre.\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
+      "linea": 608,
+      "cita": "motivoSinTarjeta = motivoSinPermiso ?: currentState.motivoSinTarjeta,"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentScreen.kt",
+      "linea": 777,
+      "cita": "motivoSinTarjeta = motivoSinPermiso ?: currentState.motivoSinTarjeta,"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutViewModel.kt",
+      "linea": 235,
+      "cita": "sinPermisoDeCobrar != null -> sinPermisoDeCobrar"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/SettingsBottomSheet.kt",
+      "linea": 108,
+      "cita": "label = \"Cambiar usuario\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
+      "linea": 649,
+      "cita": "val result = permissionsRepository.getPermissions(forceRefresh = true) // Force refresh to ensure fresh permissions"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:create",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/permissions/presentation/PermisoDeCobrar.kt",
+      "linea": 21
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin red se usa la última lista de permisos guardada de esa persona en esa sucursal",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/permissions/presentation/PermisoDeCobrar.kt",
+      "linea": 36
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Inicio → Pago rápido / Cobrar → método de pago; Mesas → Pagar",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
+      "linea": 851
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "PAX A910S del laboratorio del Alien (terminal de laboratorio de Avoqado Full)",
+    "version": "2.22.5-sandbox, copia de QA com.jaac.avoqado_tpv.sandbox.d8nueva compilada de f2ffda8c, Blumon de pruebas, contra el SERVIDOR de la rama fix/d8-cobro-sin-permiso con una copia desechable de la base",
+    "apkSha256": "dcd5ee00ede9c64ac27d53b358bf16d86777bff54b0d87a4cf50f87900a61973",
+    "fecha": "2026-12-05",
+    "fotos": [
+      "docs/audit/2026-12-04-d8-cobro-sin-permiso/full-testing/B1-nueva-inicio-pago-rapido-sin-permiso.png",
+      "docs/audit/2026-12-04-d8-cobro-sin-permiso/full-testing/B2-nueva-cobrar-metodo-de-pago-en-gris.png",
+      "docs/audit/2026-12-04-d8-cobro-sin-permiso/full-testing/B3-nueva-inicio-red-lenta-gris-desde-el-primer-cuadro.png",
+      "docs/audit/2026-12-04-d8-cobro-sin-permiso/full-testing/B4-nueva-mesas-cobrar-en-gris.png",
+      "docs/audit/2026-12-04-d8-cobro-sin-permiso/full-testing/C1-nueva-duena-inicio-red-lenta-pago-rapido-encendido.png"
+    ],
+    "filasCreadas": [],
+    "nota": "CAJERA sin «Cobrar» (lista exacta del puesto sin payments:create): Pago rápido en gris con «Sin permiso «Cobrar»», en Cobrar la tarjeta en gris y el efectivo sin salir, en Mesas tarjeta y efectivo sin efecto, todo con el texto del paso 2; ningún cobro. Con red lenta el gris sale desde el primer cuadro. La DUEÑA en la misma terminal cobra normal. Paso 3 visto en el engrane (Opciones › Cambiar usuario). El problema frecuente del cobro ya aprobado se probó con el APK anterior (fotos A0-A2): el SERVIDOR lo registra y avisa."
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

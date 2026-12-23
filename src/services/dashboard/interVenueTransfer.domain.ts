@@ -58,10 +58,80 @@ const ALLOWED_ACTIONS: Record<InterVenueTransferStatusValue, ReadonlySet<InterVe
   CANCELLED: new Set(),
 }
 
+// Mismas palabras que enseñan las apps y el panel (Solicitado, Aprobado, En tránsito…): el mensaje llega tal cual a la pantalla.
+const STATUS_TEXT: Record<InterVenueTransferStatusValue, string> = {
+  REQUESTED: 'solicitado',
+  APPROVED: 'aprobado',
+  IN_TRANSIT: 'en tránsito',
+  PARTIALLY_RECEIVED: 'recibido parcial',
+  COMPLETED: 'recibido',
+  COMPLETED_WITH_VARIANCE: 'recibido con diferencias',
+  REJECTED: 'rechazado',
+  CANCELLED: 'cancelado',
+}
+
+const ACTION_TEXT: Record<InterVenueTransferAction, string> = {
+  APPROVE: 'aprobar',
+  REJECT: 'rechazar',
+  CANCEL: 'cancelar',
+  DISPATCH: 'despachar',
+  RECEIVE: 'recibir',
+  RESOLVE_VARIANCE: 'resolver la diferencia de',
+}
+
+/** Código del 409 «el traslado ya cambió de estado»: lo distingue de otros 409 (existencia insuficiente, llave repetida). */
+export const TRANSFER_STATE_CHANGED_CODE = 'TRANSFER_STATE_CHANGED'
+
 export function assertTransferTransition(status: InterVenueTransferStatusValue, action: InterVenueTransferAction): void {
   if (!ALLOWED_ACTIONS[status]?.has(action)) {
-    throw new AppError(`Transición de traslado no permitida: ${status} -> ${action}`, 409)
+    // Texto en llano para quien lo lee en la tablet (antes: «Transición … CANCELLED -> DISPATCH»); el 409 no cambia.
+    // `code` + `details.status` (campos nuevos, opcionales): la app pone el estado real sin pedir el traslado otra vez.
+    throw new AppError(
+      `No se puede ${ACTION_TEXT[action]} este traslado: ya está ${STATUS_TEXT[status]}.`,
+      409,
+      true,
+      TRANSFER_STATE_CHANGED_CODE,
+      { status },
+    )
   }
+}
+
+/**
+ * Surtir en presentación (CEDIS fase 2, hz:5e629f81:D4). El inventario se mueve SIEMPRE en la unidad base con 3 decimales, que es lo que
+ * guardan las columnas; la presentación es sólo cómo se captura y cómo sale en la remisión.
+ *
+ * Lo que entra es la diferencia del acumulado: `yaIban` son las presentaciones que ya entraron antes en este renglón. Así 3 conos de
+ * 0.333333 kg recibidos de uno en uno suman 1.000 kg (0.333 + 0.334 + 0.333) y no queda un gramo que nadie puede recibir; y una caja
+ * sigue valiendo una caja, sin llevarse los gramos que le faltaron a otra entrega.
+ */
+export function baseDeLaPresentacion(cantidad: Decimal.Value, factor: Decimal.Value, yaIban: Decimal.Value = 0): Decimal {
+  const acumulado = (presentaciones: Decimal) => presentaciones.mul(factor).toDecimalPlaces(3)
+  return acumulado(new Decimal(yaIban).add(cantidad)).sub(acumulado(new Decimal(yaIban)))
+}
+
+/**
+ * Al revés: cuántas presentaciones son EXACTAMENTE esos kilos, o `null` si no son un número limpio (entonces se dicen los kilos: 20 kg
+ * no son «0.911 cajas»). Se prueba primero `completa` (todo lo pedido o todo lo que falta, que sí puede llevar decimales) y luego el
+ * entero más cercano; ése no cuando la presentación pesa menos de una milésima: 0.001 kg pueden ser 1 o 2 sobres de 0.6 g.
+ */
+export function presentacionDeLaBase(
+  base: Decimal.Value,
+  factor: Decimal.Value,
+  { yaIban = 0, completa }: { yaIban?: Decimal.Value; completa?: Decimal.Value | null } = {},
+): Decimal | null {
+  const candidatas = [
+    ...(completa == null ? [] : [new Decimal(completa)]),
+    ...(new Decimal(factor).lessThan(0.001) ? [] : [new Decimal(base).div(factor).toDecimalPlaces(0)]),
+  ]
+  return candidatas.find(c => c.greaterThan(0) && baseDeLaPresentacion(c, factor, yaIban).equals(base)) ?? null
+}
+
+/**
+ * Importe de un renglón de la remisión, a centavos y redondeado una sola vez. `factor` sólo cuando la cantidad va en la unidad base:
+ * kilos × precio ÷ kilos por caja. El total es la suma de estos importes: así la hoja cuadra a mano.
+ */
+export function importeDelRenglon(cantidad: Decimal.Value, precio: Decimal.Value, factor: Decimal.Value = 1): Decimal {
+  return new Decimal(cantidad).mul(precio).div(factor).toDecimalPlaces(2)
 }
 
 export function assertTransferQuantities(input: TransferQuantities): void {
@@ -145,13 +215,27 @@ export function allocateReceiptFIFO(
   quantity: Decimal.Value,
   previouslyResolvedInTransit: Decimal.Value = 0,
 ): Array<{ allocationId: string; quantity: Decimal }> {
+  return tramosFIFO(allocations, quantity, previouslyResolvedInTransit).map(({ allocationId, quantity }) => ({ allocationId, quantity }))
+}
+
+/**
+ * Las mismas líneas (y los mismos rechazos) que `allocateReceiptFIFO`, más DÓNDE empieza cada una dentro de su asignación
+ * (hz:77bc0e80:D41, R3 de traslados): `desde` = lo ya recibido + la diferencia en tránsito que este mismo reparto FIFO le
+ * atribuye a esa asignación. Como la diferencia siempre se atribuye a las primeras posiciones sin recibir y las recepciones la
+ * saltan, los tramos `[desde, desde + quantity)` de recepciones y diferencias no se enciman y juntos cubren lo despachado.
+ */
+export function tramosFIFO(
+  allocations: ReceiptAllocationInput[],
+  quantity: Decimal.Value,
+  previouslyResolvedInTransit: Decimal.Value = 0,
+): Array<{ allocationId: string; quantity: Decimal; desde: Decimal }> {
   let pending = new Decimal(quantity)
   let toSkip = new Decimal(previouslyResolvedInTransit)
   if (!pending.greaterThan(0) || toSkip.isNegative()) {
     throw new AppError('Las cantidades de recepción deben ser válidas', 400)
   }
 
-  const lines: Array<{ allocationId: string; quantity: Decimal }> = []
+  const lines: Array<{ allocationId: string; quantity: Decimal; desde: Decimal }> = []
   for (const allocation of allocations) {
     if (pending.equals(0)) break
     let available = new Decimal(allocation.quantityDispatched).sub(allocation.quantityReceived)
@@ -163,7 +247,7 @@ export function allocateReceiptFIFO(
     if (!available.greaterThan(0)) continue
 
     const received = Decimal.min(available, pending)
-    lines.push({ allocationId: allocation.id, quantity: received })
+    lines.push({ allocationId: allocation.id, quantity: received, desde: new Decimal(allocation.quantityReceived).add(skipped) })
     pending = pending.sub(received)
   }
 

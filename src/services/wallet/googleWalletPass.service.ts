@@ -5,10 +5,12 @@ import { randomBytes } from 'crypto'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { getCardDesign } from './cardDesign.service'
-import { getStampCardStatus } from './stampLedger.service'
+import { getStampCardStatusParaElPase } from './stampLedger.service'
 import { buildLoyaltyClass, googleClassId } from './googleClassBuilder.service'
 import { buildLoyaltyObject, googleObjectId } from './googleObjectBuilder.service'
 import { googleWalletAvailable, googleWalletCredentials, issuerId, walletBaseUrl, walletClient } from './googleWalletClient'
+import { encolarAvisoDeTarjetaEnTx } from './walletPassOutbox.service'
+import { notifyCustomerPassUpdated } from './notifyPassUpdated.service'
 
 /**
  * Emisión de la tarjeta de Google — espejo de `walletPass.service.ts` + `issuePass.service.ts`
@@ -100,6 +102,8 @@ export async function ensureLoyaltyClass(venueId: string): Promise<string> {
 export async function issueGooglePass(venueId: string, customerId: string) {
   const existing = await prisma.walletPass.findFirst({
     where: { venueId, customerId, platform: WalletPlatform.GOOGLE, active: true },
+    // hz:95925cb6:D13: tras juntar dos fichas puede haber dos pases de la misma plataforma; siempre el mismo, el más viejo.
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   })
   if (existing?.googleObjectId) {
     return {
@@ -126,26 +130,25 @@ export async function issueGooglePass(venueId: string, customerId: string) {
   const objectId = googleObjectId(issuerId(), pass.id)
   await ensureLoyaltyClass(venueId)
 
-  const stamps = await getStampCardStatus(venueId, customerId)
+  const stamps = await getStampCardStatusParaElPase(venueId, customerId)
 
   const client = await walletClient(venueId)
+  const objeto = buildLoyaltyObject({
+    issuerId: issuerId(),
+    venueId,
+    walletPassId: pass.id,
+    serialNumber: pass.serialNumber,
+    qrToken: pass.qrToken,
+    revision: pass.revision,
+    // 🔴 `walletBaseUrl()`, no `env.BASE_URL as string`: BASE_URL es opcional en el
+    // schema de env, y el cast mentía. Aquí es seguro porque `buildSaveJwt` — la
+    // única entrada de producción — ya llamó `googleWalletAvailable()`, que ahora
+    // exige una URL pública válida antes de llegar hasta acá.
+    baseUrl: walletBaseUrl() as string,
+    content: stamps,
+  }) as any
   try {
-    await client.loyaltyobject.insert({
-      requestBody: buildLoyaltyObject({
-        issuerId: issuerId(),
-        venueId,
-        walletPassId: pass.id,
-        serialNumber: pass.serialNumber,
-        qrToken: pass.qrToken,
-        revision: pass.revision,
-        // 🔴 `walletBaseUrl()`, no `env.BASE_URL as string`: BASE_URL es opcional en el
-        // schema de env, y el cast mentía. Aquí es seguro porque `buildSaveJwt` — la
-        // única entrada de producción — ya llamó `googleWalletAvailable()`, que ahora
-        // exige una URL pública válida antes de llegar hasta acá.
-        baseUrl: walletBaseUrl() as string,
-        content: stamps,
-      }) as any,
-    })
+    await client.loyaltyobject.insert({ requestBody: objeto })
   } catch (error: any) {
     // 🔴 409 = el objeto YA existe con este id. Pasa cuando un intento anterior lo creó en
     // Google y murió antes de guardar el id en la base (p.ej. el `update` de abajo falló).
@@ -158,7 +161,22 @@ export async function issueGooglePass(venueId: string, customerId: string) {
     logger.info('El objeto de Google ya existía; se reusa', { objectId, venueId, customerId })
   }
 
-  await prisma.walletPass.update({ where: { id: pass.id }, data: { googleObjectId: objectId } })
+  // hz:797e1cc9:D1 · Codex código r1-r4 y Astra: al ligar el id se encola SIEMPRE una relectura, en la misma transacción. El objeto
+  // pudo nacer antes (409, con otro avance o sin el contador de premios) o, recién creado, perderse un sello que llegó mientras se
+  // creaba: el despachador se salta los pases sin objeto. Va por la COLA (reintentos, relectura, uno a la vez por clienta), nunca
+  // escribiéndolo aquí directo. Si el aviso no se guarda, el id tampoco, y el siguiente «Guardar» lo vuelve a intentar.
+  await prisma.$transaction(async tx => {
+    await tx.walletPass.update({ where: { id: pass.id }, data: { googleObjectId: objectId } })
+    await encolarAvisoDeTarjetaEnTx(tx, { venueId, customerId, motivo: 'RELECTURA' })
+  })
+  // Se despierta la cola sin esperarla (como tras un sello): la clienta guarda su tarjeta sin esperar a Google (Astra).
+  void notifyCustomerPassUpdated(venueId, customerId).catch((error: any) =>
+    logger.warn('No se pudo mandar al momento el aviso del pase de Google; queda en la cola', {
+      venueId,
+      customerId,
+      error: error?.message,
+    }),
+  )
 
   return { id: pass.id, serialNumber: pass.serialNumber, qrToken: pass.qrToken, googleObjectId: objectId }
 }

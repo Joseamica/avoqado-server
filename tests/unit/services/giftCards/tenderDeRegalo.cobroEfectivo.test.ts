@@ -150,7 +150,8 @@ describe('payCashOrder — un tender del catálogo llega al cajón con SU métod
       expect.objectContaining({
         venueId: 'venue-1',
         paymentId: 'payment-1',
-        targetSessionId: 'caja-1',
+        // hz:de3ca3e4:D1: el cobro manda SU caja y la regla de destino del cajón elige la gaveta (la captura manda).
+        caja: { tipo: 'PRINCIPAL' },
         method: 'OTHER',
         tenderCountsAsCash: false,
         fundsFlow: 'EXTERNAL_RECORDED',

@@ -1,34 +1,66 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
+import { formatInTimeZone } from 'date-fns-tz'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { getPlanState } from '@/services/dashboard/planState.service'
+import { vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
+import { conElPlanDeLaV2 } from '@/services/billing/planOfferV2'
+import prisma from '@/utils/prismaClient'
+import { zonaValida } from '@/utils/datetime'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 
 /**
  * MCP tools for the venue base-plan (tier) lifecycle — READ-ONLY for now.
  *  - get_venue_plan_status (read) — planTier / grandfathered / trialEndsAt / state, plus WHERE the plan comes from
- *    (origin: classic subscription, campaign contract or courtesy) and whether the pause offer applies
+ *    (origin: classic subscription, campaign contract or courtesy)
  *
  * The WRITE actions (set grandfathered, comp plan, extend trial) stay dashboard-superadmin-only
  * for now and are intentionally NOT exposed here. Kept in lockstep with the dashboard plan portal
  * + planState.service / superadmin plan-admin endpoints.
  */
+/**
+ * E9: lo que la tool agrega de planes libres. Codex b1e r1 #5: con el interruptor apagado la descripción es la de antes, byte por byte (el
+ * catálogo lo lee todo cliente conectado).
+ */
+const FRASES_DE_PLANES_LIBRES =
+  'Un plan pagado con tarjeta trae origin CONTRACT con su planId, su precio con IVA (gross) y sin IVA (base) del último periodo y su intervalo (month o year); su tier es el nivel para las apps viejas y puede ser null. ' +
+  'Con planes libres, pagadoHasta dice hasta cuándo está cubierto (fecha y hora del negocio) y cobroAlVencer la tarjeta guardada para cobrarse al terminar el plan: su estado (PENDIENTE, COBRANDO, FALLO o REVISAR), el plan, el intervalo (MONTHLY o YEARLY), la marca y los últimos 4 dígitos de la tarjeta, cuándo se cobra (seCobraEl, fecha y hora del negocio) y el importe en pesos con IVA; null si no tiene tarjeta guardada. ' +
+  'modoDelPlan dice cómo se ve «Tu plan» en el panel: LIBRES (la página de planes libres), CLASICO (la de siempre) o DESCONOCIDO (no se pudo leer la oferta de planes; vuelve a intentarlo). ' +
+  'pasaAGratisEl dice el día en que el negocio pasa a Gratis si nada lo renueva (fecha y hora del negocio); null si una tarjeta o suscripción lo renueva o si no aplica. ' +
+  'pagaDoce dice por dónde se pagaría el plan por 12 meses: APUNTE (la tarjeta guardada pasa al anual, con su importe en pesos con IVA), COMPRA (se compra el anual de su plan), GUARDAR (se guarda la tarjeta para el anual) o PAGAR_HOY (se compra hoy el anual); null si no aplica. ' +
+  'obligacion dice lo que el negocio autorizó pagar, aparte del plan que usa hoy (una cortesía nunca lo es): tipo SUSCRIPCION (su tarjeta se renueva sola) o APUNTE (la tarjeta guardada), su id y su revision, el plan (planId, planName), el intervalo (MONTHLY o YEARLY), el importe en pesos con IVA (importe; null si no se sabe), su estado (AL_DIA, COBRANDO, FALLO o REVISAR), cuándo se cobra o cuándo no se pudo cobrar (seCobraEl) y hasta cuándo puede pagarlo (hasta), fecha y hora del negocio; null si no tiene un cobro automático de un plan nuevo. '
+
 export function registerPlanAdminTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
 
   server.tool(
     'get_venue_plan_status',
-    'Estado del plan de un negocio al que tienes acceso. El plan puede venir de una suscripción clásica, de un contrato de campaña o de una cortesía (prueba o plan regalado): origin dice cuál (kind CLASSIC, CONTRACT, COMP o NONE si no hay plan), con su nivel (tier PRO o PREMIUM), su precio mensual en pesos con IVA (gross) y sin IVA (base), su intervalo, hasta cuándo está pagado (currentPeriodEnd), cuándo deja de renovarse si ya se programó (cancelAt) y el contrato (contractId) cuando viene de uno. Si paga con un cupón, discount trae lo que de verdad paga en pesos con IVA (gross), el porcentaje (percentOff), si es de una vez, por meses o sin fin (duration) y hasta cuándo dura (endsAt); price sigue siendo el precio sin descuento. Lee origin primero: planTier y state no cuentan los contratos, así que un negocio que paga Premium por contrato trae planTier null y state none, pero origin CONTRACT con tier PREMIUM. También dice si el negocio es GRANDFATHERED (exento del tope de usuarios de Gratis y de todos los muros de pago), cuándo termina una prueba (trialEndsAt) y si hoy se le puede ofrecer pausar el plan en vez de cancelarlo (pauseOfferEligible). Responde «¿en qué plan está este negocio? ¿cuánto paga y hasta cuándo? ¿está grandfathered? ¿cuándo termina su prueba?». Pasa venueId. Sólo lectura: no cambia el plan, la exención ni la prueba.',
+    `Estado del plan de un negocio al que tienes acceso. El plan puede venir de una suscripción clásica, de un contrato de campaña o de una cortesía (prueba o plan regalado): origin dice cuál (kind CLASSIC, CONTRACT, COMP o NONE si no hay plan), con su nivel (tier PRO o PREMIUM), su precio mensual en pesos con IVA (gross) y sin IVA (base), su intervalo, hasta cuándo está pagado (currentPeriodEnd), cuándo deja de renovarse si ya se programó (cancelAt) y el contrato (contractId) cuando viene de uno. Si paga con un cupón, discount trae lo que de verdad paga en pesos con IVA (gross), el porcentaje (percentOff), si es de una vez, por meses o sin fin (duration) y hasta cuándo dura (endsAt); price sigue siendo el precio sin descuento. Lee origin primero: planTier y state no cuentan los contratos, así que un negocio que paga Premium por contrato trae planTier null y state none, pero origin CONTRACT con tier PREMIUM. También dice si el negocio es GRANDFATHERED (exento del tope de usuarios de Gratis y de todos los muros de pago), cuándo termina una prueba (trialEndsAt) y, con más planes que Gratis, Pro y Premium, el plan por su id y su nombre (planId, planName). Si un plan local manda (una prueba gratis sin tarjeta, un prepago, una cortesía o una prórroga), contratoLocal trae su tipo (PRUEBA, PREPAGO, CORTESIA o PRORROGA), el plan (planId, planName), hasta cuándo dura (hasta) y hasta cuándo sigue con acceso por la gracia de 3 días (finDeGracia); cuando viene, contratoLocal gana a origin y a planTier: ése es el plan que el negocio usa hoy. ${PLANES_LIBRES_LISTOS ? FRASES_DE_PLANES_LIBRES : ''}Responde «¿en qué plan está este negocio? ¿cuánto paga y hasta cuándo? ¿está grandfathered? ¿cuándo termina su prueba?». Pasa venueId. Sólo lectura: no cambia el plan, la exención ni la prueba.`,
     {
       venueId: z.string().describe('Venue whose plan status to read (must be in your scope)'),
     },
     async ({ venueId }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
-      const state = await getPlanState(venueId)
+      // A7: con una v2 vigente, el plan por su id y su nombre en la vigente (leerla nunca lanza: sin ella, la respuesta de hoy).
+      // Sólo se muestra: el contrato nuevo se lee degradando (planes libres, ola 12).
+      const state = conElPlanDeLaV2(await getPlanState(venueId, { degradar: true, conBotones: true }), await vigenteV2ParaMostrar())
+      // E9: las fechas de la tarjeta guardada y de «pagado hasta», en la hora del negocio; el importe, en pesos.
+      // Revisión de la ola r1, M3: «pagado hasta» es de planes libres: con el interruptor apagado, la respuesta de develop (sin la llave).
+      const pagadoHasta = PLANES_LIBRES_LISTOS ? state.pagadoHasta : undefined
+      const obligacion = PLANES_LIBRES_LISTOS ? state.obligacion : undefined
+      const conTarjeta = state.cobroAlVencer !== undefined || pagadoHasta !== undefined || obligacion !== undefined
+      const zona = conTarjeta
+        ? zonaValida((await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone)
+        : ''
+      const local = (iso: string | null | undefined) => (iso ? formatInTimeZone(new Date(iso), zona, 'yyyy-MM-dd HH:mm') : null)
+      const cobro = state.cobroAlVencer
       return text({
         venueId,
         planTier: state.planTier, // 'GRATIS' | 'PRO' | 'PREMIUM' | 'ENTERPRISE' | null
+        // A7: sólo con una oferta de planes libres vigente: el plan por su id y su nombre en la vigente.
+        ...(state.planId !== undefined ? { planId: state.planId, planName: state.planName } : {}),
         grandfathered: state.grandfathered, // exempt from seat cap + every feature paywall
         trialEndsAt: state.trialEndsAt, // ISO string or null
         state: state.state, // none | trial | active | canceling | past_due | suspended | canceled
@@ -45,9 +77,70 @@ export function registerPlanAdminTools(server: McpServer, scope: McpScope) {
               contractId: state.origin.contractId,
               // D5: con un cupón vigente, lo que de verdad paga (pesos con IVA) y hasta cuándo; null = paga el precio.
               discount: state.origin.discount ?? null,
+              // Coherencia B1 r1 #4: el plan v2 pagado con tarjeta (sólo con el interruptor prendido; sin él, la llave no viene).
+              ...(state.origin.planId ? { planId: state.origin.planId } : {}),
             }
           : null,
         pauseOfferEligible: state.pauseOfferEligible ?? false,
+        // C9 (Codex b1b r1 #9): con un plan local que manda, su bloque (gana a origin). Sin él, la llave no viene (la respuesta de hoy).
+        ...(state.planLocal
+          ? {
+              contratoLocal: {
+                tipo: state.planLocal.tipo,
+                planId: state.planLocal.planId,
+                planName: state.planLocal.planName,
+                hasta: state.planLocal.hasta,
+                // R7: la gracia de ESTE contrato, no la de toda la cadena.
+                finDeGracia: state.planLocal.finDeGracia ?? null,
+              },
+            }
+          : {}),
+        ...(pagadoHasta !== undefined ? { pagadoHasta: local(pagadoHasta) } : {}),
+        ...(PLANES_LIBRES_LISTOS && state.pasaAGratisEl !== undefined ? { pasaAGratisEl: local(state.pasaAGratisEl) } : {}),
+        ...(cobro !== undefined
+          ? {
+              cobroAlVencer: cobro && {
+                estado: cobro.estado,
+                planName: cobro.planName,
+                intervalo: cobro.intervalo,
+                marca: cobro.marca,
+                ultimos4: cobro.ultimos4,
+                seCobraEl: local(cobro.seCobraEl),
+                importe: cobro.importeCents / 100,
+              },
+            }
+          : {}),
+        // Ola E r4: lo que autorizó pagar (del estado común), con fechas en la hora del negocio. Apagado, la llave no viene.
+        ...(obligacion !== undefined
+          ? {
+              obligacion: obligacion && {
+                tipo: obligacion.tipo,
+                // Codex b2-s2 r1 #8: la misma identidad y revisión que GET /plan.
+                id: obligacion.id,
+                revision: obligacion.revision,
+                planId: obligacion.planId,
+                planName: obligacion.planName,
+                intervalo: obligacion.intervalo,
+                importe: typeof obligacion.importeCents === 'number' ? obligacion.importeCents / 100 : null,
+                estado: obligacion.estado,
+                seCobraEl: local(obligacion.seCobraEl),
+                hasta: local(obligacion.hasta),
+              },
+            }
+          : {}),
+        // B2-S2: si «Tu plan» es el de planes libres, el clásico o no se pudo leer la oferta (sólo con el interruptor prendido).
+        ...(state.modoDelPlan !== undefined ? { modoDelPlan: state.modoDelPlan } : {}),
+        // B2-S2: por dónde se pagan 12 meses (sólo con «Tu plan» de planes libres; sin la llave, como develop).
+        ...(state.pagaDoce !== undefined
+          ? {
+              pagaDoce: state.pagaDoce && {
+                via: state.pagaDoce.via,
+                planId: state.pagaDoce.planId,
+                planName: state.pagaDoce.planName,
+                importe: typeof state.pagaDoce.importeCents === 'number' ? state.pagaDoce.importeCents / 100 : null,
+              },
+            }
+          : {}),
       })
     },
   )

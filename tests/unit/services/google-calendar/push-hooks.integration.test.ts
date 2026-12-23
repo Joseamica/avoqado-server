@@ -24,6 +24,11 @@ const mockLogAction = jest.fn()
 
 // Mock the RabbitMQ publish helper BEFORE importing services. The push consumer
 // module also boots a connection lazily; we only want the spy on publishPushNotification.
+// hz:79185340:D6: la vigencia desde la primera clase se prueba contra la base real; aquí sólo importa quién la recalcula.
+jest.mock('@/services/credits/vigenciaDesdePrimeraClase', () => ({
+  ...jest.requireActual('@/services/credits/vigenciaDesdePrimeraClase'),
+  recalcularVigenciaDeReservas: jest.fn(async () => undefined),
+}))
 jest.mock('@/communication/rabbitmq/gcal-push-consumer', () => ({
   __esModule: true,
   GCAL_PUSH_ROUTING_KEY: 'gcal.push',

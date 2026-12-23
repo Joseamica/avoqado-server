@@ -37,4 +37,23 @@ describe('createOrderSchema (público)', () => {
     const cupon = createOrderSchema.safeParse(pedido({ beneficios: { cupon: 'DI\u001bEZ' } }))
     expect(cupon.success && (cupon.data.body as { beneficios: { cupon: string } }).beneficios.cupon).toBe('DIEZ')
   })
+
+  it('pedir sin caja prendida: modalidad y ventana vista son aditivas; AL_LLEGAR con tarjeta es error de validación en español', () => {
+    const vista = { abrimosVisto: '2026-12-03T15:00:00.000Z', valeHastaVisto: '2026-12-04T03:00:00.000Z' }
+    expect(createOrderSchema.safeParse(pedido({ modalidad: 'AL_LLEGAR', ...vista })).success).toBe(true)
+    expect(createOrderSchema.safeParse(pedido({ modalidad: 'AL_LLEGAR', ...vista, abrimosVisto: null })).success).toBe(true)
+    expect(createOrderSchema.safeParse(pedido({ modalidad: 'AHORA' })).success).toBe(true)
+    expect(createOrderSchema.safeParse(pedido({ modalidad: 'AHORA', paymentMode: 'CARD_ONLINE' })).success).toBe(true)
+    const tarjeta = createOrderSchema.safeParse(pedido({ modalidad: 'AL_LLEGAR', paymentMode: 'CARD_ONLINE', ...vista }))
+    expect(tarjeta.success).toBe(false)
+    if (!tarjeta.success)
+      expect(tarjeta.error.issues[0]).toMatchObject({
+        path: ['body', 'paymentMode'],
+        message: 'Para que se prepare al llegar, se paga en caja',
+      })
+    const rara = createOrderSchema.safeParse(pedido({ modalidad: 'MAÑANA' }))
+    expect(!rara.success && rara.error.issues[0].message).toBe('Modalidad inválida')
+    const hora = createOrderSchema.safeParse(pedido({ modalidad: 'AL_LLEGAR', valeHastaVisto: 'mañana' }))
+    expect(!hora.success && hora.error.issues[0].message).toBe('Hora inválida')
+  })
 })

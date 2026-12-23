@@ -32,6 +32,7 @@ jest.mock('@/controllers/mobile/onlineOrders.mobile.controller', () => {
     ready: nada,
     delivered: nada,
     cancel: nada,
+    cancelarGuardadoPanel: nada,
   }
 })
 const mockAudit = jest.fn()

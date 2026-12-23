@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { OrderStatus, Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { lineRevenueSql, lineUnitsSql } from '@/services/dashboard/lineRevenue'
-import { venueStartOfDay, venueEndOfDay } from '@/utils/datetime'
+import { parseDbDateRange } from '@/utils/datetime'
+import { HORA_DE_CORTE } from '@/utils/diaDeNegocio'
 import { sqlRangoHoraRealSql } from '@/services/shared/horaRealDelAparato'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
@@ -32,8 +33,9 @@ export function registerProductTools(server: McpServer, scope: McpScope) {
       if (gate) return text({ ok: false, planRequired: true, error: gate })
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
       const tz = venue?.timezone || 'America/Mexico_City'
-      const start = venueStartOfDay(tz, fromDate ? new Date(`${fromDate}T12:00:00`) : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000))
-      const end = venueEndOfDay(tz, toDate ? new Date(`${toDate}T12:00:00`) : undefined)
+      // Días de NEGOCIO (hz:117e7d39:D6): de las 4:00 a. m. a 3:59:59.999 a. m. del día siguiente; sin fechas, los 30 días de negocio que
+      // terminan hoy (a la 1:30 a. m. «hoy» todavía es ayer).
+      const { from: start, to: end } = parseDbDateRange(fromDate, toDate, tz, 30, HORA_DE_CORTE)
 
       const matches = await prisma.product.findMany({
         where: { ...base, name: { contains: name, mode: 'insensitive' as const } },

@@ -23,6 +23,7 @@ import {
   type DesignValues,
 } from '@/services/customer-display/customerDisplayDesign.validation'
 import { enLaTablet } from '@/services/customer-display/customerDisplayAckView'
+import { fraseDelCandado } from '../planGate'
 
 /**
  * El diseño de la PANTALLA DEL CLIENTE de una tablet Android (spec §5.2): 1 lectura y 3 escrituras.
@@ -302,11 +303,19 @@ export function registerCustomerDisplayTools(server: McpServer, scope: McpScope)
             ? `${nombre}: su diseño se sustituye por el del origen; ${conservaSusImagenesTexto(d.imagenes)}`
             : `${nombre}: su diseño se sustituye por completo por el del origen (${imagenes(d.imagenes)})`
         })
+        // P2 (planes libres): el plan que trae las imágenes es el que dice la oferta vigente, nunca «PRO» escrito a mano.
+        const sinImagenes = vista.promosOmitted
+          ? await fraseDelCandado('CUSTOMER_DISPLAY_PROMOS', venueId, {
+              conPlan: plan => `sin el plan ${plan}`,
+              retirada: 'como su plan no trae imágenes de promoción',
+              escribenos: 'como su plan no trae imágenes de promoción',
+            })
+          : null
         return text({
           ok: false,
           requiresConfirmation: true,
-          mensaje: vista.promosOmitted
-            ? `Se copiarían marca, textos y logo a ${targets.length} dispositivo(s); sin el plan PRO, cada uno CONSERVA sus propias imágenes. Vuelve a llamar con confirm:true.`
+          mensaje: sinImagenes
+            ? `Se copiarían marca, textos y logo a ${targets.length} dispositivo(s); ${sinImagenes}, cada uno CONSERVA sus propias imágenes. Vuelve a llamar con confirm:true.`
             : `Se copiaría este diseño completo a ${targets.length} dispositivo(s) y se sustituiría el suyo. Vuelve a llamar con confirm:true.`,
           cambios,
           diseno: vista.origen.diseno,

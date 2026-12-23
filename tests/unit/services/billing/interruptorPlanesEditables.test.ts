@@ -1,5 +1,5 @@
 import { prismaMock } from '@tests/__helpers__/setup'
-import { definicionDePrueba, idsDeLaVersion } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion } from '@tests/__helpers__/planOfferFixtures'
 
 const listos = { SERVIDOR_LISTO_PARA_PLANES_EDITABLES: false, cuponExcluido: () => true }
 jest.mock('@/services/billing/planesEditablesListos', () => ({
@@ -124,6 +124,9 @@ describe('requisitos y prender', () => {
     conVigente(definicionDePrueba({ ids: { ...idsDeLaVersion('a'), 'PRO:annual': null } }))
     await expect(requisitosFaltantes()).resolves.toContain('VERSION_1')
     conVigente(definicionDePrueba({ ids: idsDeLaVersion('a') }))
+    await expect(requisitosFaltantes()).resolves.toEqual(['SERVIDOR_LISTO'])
+    // Planes libres: una v2 vigente se lee por aV2 (sus cuatro ranuras clásicas traen priceId).
+    conVigente(definicionV2DePrueba())
     await expect(requisitosFaltantes()).resolves.toEqual(['SERVIDOR_LISTO'])
   })
 

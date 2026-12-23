@@ -120,10 +120,10 @@ export async function avisarCobroTardioAlCajero(ctx: {
 /** Cómo se devuelve un cobro de más, por procesador (diseño §6; AngelPay, 19-nov; Blumon pide la tarjeta presente). */
 export function comoDevolverlo(procesador: 'ANGELPAY' | 'BLUMON' | null): string {
   if (procesador === 'ANGELPAY')
-    return 'Para devolverlo: cancélalo desde la terminal el mismo día antes de las 22:59; después, hazle una devolución desde la terminal o con soporte de AngelPay.'
+    return 'Para devolverlo: cancélalo desde la terminal el mismo día antes de las 22:59; después, hazle un reembolso desde la terminal o con soporte de AngelPay.'
   if (procesador === 'BLUMON')
-    return 'Para devolverlo: hazle una devolución desde la terminal con la tarjeta del cliente; si no se puede, devuélvelo en efectivo.'
-  return 'Para devolverlo: hazle una devolución desde la terminal o devuélvelo en efectivo.'
+    return 'Para devolverlo: hazle un reembolso desde la terminal con la tarjeta del cliente; si no se puede, devuélvelo en efectivo.'
+  return 'Para devolverlo: hazle un reembolso desde la terminal o devuélvelo en efectivo.'
 }
 
 /**
@@ -205,11 +205,12 @@ export async function avisarAprobadoTardio(ctx: {
 }
 
 /** Dueños, administradores y gerentes activos de la sucursal, más los dueños de la organización. Nunca el cajero. Con tope. */
-async function duenosYGerentes(venueId: string): Promise<{ staffId: string; email: string | null }[]> {
+export async function duenosYGerentes(venueId: string): Promise<{ staffId: string; email: string | null }[]> {
   const deLaSucursal = await prisma.staffVenue.findMany({
     where: { venueId, active: true, role: { in: [StaffRole.OWNER, StaffRole.ADMIN, StaffRole.MANAGER] }, staff: { active: true } },
     select: { staffId: true, staff: { select: { email: true } } },
-    orderBy: { staffId: 'asc' },
+    // Con más de 50, el tope deja fuera a gerentes, nunca a un dueño (el enum ordena OWNER, ADMIN, MANAGER). Codex r3 #2 de D8.
+    orderBy: [{ role: 'asc' }, { staffId: 'asc' }],
     take: 50,
   })
   const deLaOrganizacion = await prisma.staffOrganization.findMany({

@@ -10,13 +10,14 @@
 
 import bcrypt from 'bcryptjs'
 import { formatInTimeZone } from 'date-fns-tz'
-import { CreditPurchaseStatus, OnlineOrderPaymentMode, Prisma, StampRewardStatus } from '@prisma/client'
+import { CreditPurchaseStatus, OnlineOrderPaymentMode, Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { utcTs } from '@/utils/sqlDates'
 import { getStampCardStatus } from '@/services/wallet/stampLedger.service'
+import { premioEsComboSql } from '@/services/wallet/ventaConCombo'
 import AppError, { BadRequestError, ConflictError, UnauthorizedError } from '@/errors/AppError'
 import { decryptGiftCardCode, formatGiftCardCode } from '@/services/giftCards/giftCardCode'
 import { esSobreDeSaldoAFavorSql } from '@/services/giftCards/giftCardLedger'
@@ -30,10 +31,13 @@ import {
   type PublicCardStatus,
 } from '@/services/online-ordering/card/estadoPublico'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
+import { ACTOR_DE_LA_CORTESIA } from '@/services/shared/llaveDelDescuentoDeMesa'
+import { usosSeparadosDeLaClienta } from '@/services/shared/aplicacionDelDescuento'
 import { generateCustomerSession, type ContactoProbado } from '@/jwt.service'
 import { normalizarTelefonoMx, phonesMatch } from '@/utils/phone'
 import { errorIlimitado } from '@/services/credits/ilimitado'
 import type { CustomerAuthContext } from '@/middlewares/customerAuth.middleware'
+import { mismoCorreo } from '@/utils/mismoNombre'
 import { apartarReto, consumirReto, requestOtp } from '@/services/public/otpAuth.public.service'
 import { fichaConContacto, repetirSiChoca, tapar, type SesionEmitida } from '@/services/public/sesionDeCliente.service'
 
@@ -204,6 +208,7 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
             remainingQuantity: { gt: 0 },
             product: { allowCreditRedemption: true },
           },
+          orderBy: { id: 'asc' },
           include: {
             product: { select: { id: true, name: true, type: true, imageUrl: true } },
           },
@@ -294,19 +299,18 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
       }
     : null
   // hz:be99f328:D42: el premio de sellos sólo depende de la tarjeta de sellos, no del interruptor de PUNTOS.
+  // Codex r1 #4 (hz:ca384958:D3): como el carrito de la tienda (S4), un combo no se anuncia ni tapa a uno de una parte.
   const premio = config?.stampsEnabled
-    ? await seccion('premio', venueId, () =>
-        prisma.stampReward.findFirst({
-          where: {
-            venueId,
-            customerId: customer.id,
-            status: StampRewardStatus.PENDING,
-            OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }],
-          },
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          select: { id: true, rewardLabel: true },
-        }),
-      )
+    ? await seccion('premio', venueId, async () => {
+        const filas = await prisma.$queryRaw<Array<{ id: string; rewardLabel: string }>>`
+          SELECT sr.id, sr."rewardLabel" FROM "StampReward" sr
+          WHERE sr."venueId" = ${venueId} AND sr."customerId" = ${customer.id} AND sr.status = 'PENDING'
+            AND (sr."expiresAt" IS NULL OR sr."expiresAt" > ${utcTs(ahora)})
+            AND NOT (${premioEsComboSql('sr')})
+          ORDER BY sr."createdAt" ASC, sr.id ASC
+          LIMIT 1`
+        return filas[0] ?? null
+      })
     : null
   const descuentos = await seccion('descuentos', venueId, () => listarMisDescuentos(venueId, customer.id, {}))
   const zona = (await seccion('zona del negocio', venueId, () => zonaDelNegocio(venueId))) ?? DEFAULT_TIMEZONE
@@ -349,7 +353,7 @@ function reservasPorContactoProbado(customer: { phone: string | null }, contacto
             ],
           },
         }
-      : { guestEmail: { equals: c.valor, mode: 'insensitive' as const } },
+      : { guestEmail: mismoCorreo(c.valor) },
   )
 }
 
@@ -723,24 +727,45 @@ const susUsos = Prisma.sql`COALESCE((SELECT u.n FROM usos u WHERE u."discountId"
  *  - Agotado por clienta (codex-s13-r2 #2): la asignación con `maxUses` usa su propio contador (es el override del esquema); sin él,
  *    hereda `Discount.maxUsesPerCustomer`, igual que el de su grupo.
  *  - Tarjeta na24531d (fase 1): las filas que nacen al cobrar vales V7 (`reparto.deValeV7`) son sólo reporte y no cuentan como uso.
+ *  - hz:b0c28cec:D17 v2: sus cuentas anuladas o borradas tampoco (anular sin cobrar no gasta), como el motor y el descuento asignado.
+ *    Y cuenta CUENTAS, no filas (Codex r5 #3: etiqueta + cupón del mismo descuento en una cuenta = 1 uso).
+ *  - D13-B (Codex de publicación r8 #3): la cortesía sin tope de Mesas no deja fila; su constancia (`llaveDelDescuentoDeMesa`) cuenta
+ *    como una cuenta con ese descuento, como en el motor, sin mirar su tipo de hoy (Codex r10 #5). Se busca desde las constancias del
+ *    negocio (índice único por negocio y actor; pocas), no una por cuenta × descuento (CI, R5': 10,000 × 100 pasaba de 150 ms). Una
+ *    cuenta fusionada cuenta sólo por su constancia (Codex r11 #1).
  *  - Sus usos (`usos`) se cuentan UNA vez y desde SUS órdenes (`Order(customerId)` → `OrderDiscount(orderId)`; el `OFFSET 0` impide
  *    que Postgres lo cambie por un recorrido de las aplicaciones del descuento, que son de todas las clientas). Es `MATERIALIZED` y
  *    sólo se lee dentro del `CASE`: si ningún candidato tiene límite por clienta, no se calcula (R5', medido en
  *    `miCuenta.integration.test.ts`).
  *    ponytail: recorre el historial de UNA clienta (10,000 órdenes medidas); si alguien pasa de ahí, índice
- *    `Order(venueId, customerId)` o un contador por (clienta, descuento).
+ *    `Order(venueId, customerId)` o un contador por (clienta, descuento). ponytail: las constancias se recorren todas las del negocio
+ *    (una por cortesía sin tope dada en Mesas); si un negocio junta cientos de miles, el mismo contador lo resuelve.
  */
 function cteDeDescuentos(venueId: string, customerId: string, ahora: Date): Prisma.Sql {
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Una aplicación separada es UN uso de su beneficiaria, en la cuenta donde nació, como el motor y el descuento asignado.
   return Prisma.sql`
     WITH usos AS MATERIALIZED (
-      SELECT x."discountId", count(*)::int AS n
-      FROM "Order" o
-      CROSS JOIN LATERAL (
-        SELECT od."discountId" FROM "OrderDiscount" od WHERE od."orderId" = o.id AND od."discountId" IS NOT NULL
-          AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true' OFFSET 0
-      ) x
-      WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId}
-      GROUP BY x."discountId"
+      SELECT o."discountId", count(DISTINCT o.id)::int AS n FROM (
+        SELECT o.id, x."discountId"
+        FROM "Order" o
+        CROSS JOIN LATERAL (
+          SELECT od."discountId" FROM "OrderDiscount" od WHERE od."orderId" = o.id AND od."aplicacionId" IS NULL
+            AND od."discountId" IS NOT NULL AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true' OFFSET 0
+        ) x
+        WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId} AND o.status::text NOT IN ('CANCELLED', 'DELETED')
+        UNION ALL
+        ${usosSeparadosDeLaClienta(venueId, customerId, Prisma.sql`od."discountId" IS NOT NULL`)}
+        UNION ALL
+        SELECT o.id, split_part(ir.endpoint, '/', 4)
+        FROM "IdempotencyRequest" ir
+        JOIN "Order" o ON o.id = ir."idempotencyKey"
+        WHERE ir."organizationId" = ${venueId} AND ir."actorStaffId" = ${ACTOR_DE_LA_CORTESIA}
+          AND ir.endpoint LIKE 'POST /mobile/discounts/%/cortesia-de-mesa'
+          AND o."customerId" = ${customerId} AND o."venueId" = ${venueId}
+          AND (o.status::text NOT IN ('CANCELLED', 'DELETED') OR o."mergedIntoOrderId" IS NOT NULL)
+      ) o
+      GROUP BY o."discountId"
     ),
     candidatos AS (
       SELECT d.id, d.name, d.type::text AS type, d.value, d."createdAt", LEAST(cd."validUntil", d."validUntil") AS hasta

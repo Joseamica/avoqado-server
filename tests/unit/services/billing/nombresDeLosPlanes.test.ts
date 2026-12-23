@@ -3,13 +3,14 @@
  * (o con la v1, o si leerla falla) es el de hoy.
  */
 import { prismaMock } from '@tests/__helpers__/setup'
-import { definicionDePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
 import logger from '@/config/logger'
 import {
   diasDeLaPrueba,
   nombreDeLaFeatureParaAvisos,
   nombreDelPlanParaAvisos,
   nombresDeLosPlanes,
+  nombresYVigenteV2,
 } from '@/services/billing/nombresDeLosPlanes'
 
 const pointer = prismaMock.planOfferPointer.findUnique as jest.Mock
@@ -40,6 +41,46 @@ describe('nombresDeLosPlanes', () => {
   it('con la v2 «Plus»: PRO es Plus', async () => {
     pointer.mockResolvedValue(v2Plus())
     expect(await nombresDeLosPlanes()).toEqual({ FREE: 'Gratis', PRO: 'Plus', PREMIUM: 'Premium' })
+  })
+
+  it('Planes libres: con una v2 publicada lee los nombres por aV2, sin warn', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[2].displayName = 'Pro Max'
+    pointer.mockResolvedValue(punteroA('ver_v4', 4, d))
+    expect(await nombresDeLosPlanes()).toEqual({ FREE: 'Gratis', PRO: 'Pro Max', PREMIUM: 'Premium' })
+    expect(await nombreDelPlanParaAvisos('PLAN_PRO', 'Plan Avoqado Pro')).toBe('Plan Avoqado Pro Max')
+    expect(logger.warn).not.toHaveBeenCalled()
+  })
+})
+
+describe('nombresYVigenteV2 (r4 #1: una sola lectura para getVenuePlanInfo)', () => {
+  it('con la v1: los nombres de hoy, v2 null y UNA lectura del puntero', async () => {
+    pointer.mockResolvedValue(punteroA('ver_v1', 1, versionUno()))
+    expect(await nombresYVigenteV2()).toEqual({ nombres: { FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' }, v2: null })
+    expect(pointer).toHaveBeenCalledTimes(1)
+  })
+
+  it('con una versión del editor en forma v1: sus nombres, v2 null, una lectura', async () => {
+    pointer.mockResolvedValue(v2Plus())
+    expect(await nombresYVigenteV2()).toEqual({ nombres: { FREE: 'Gratis', PRO: 'Plus', PREMIUM: 'Premium' }, v2: null })
+    expect(pointer).toHaveBeenCalledTimes(1)
+  })
+
+  it('con una v2: sus nombres y la vigente, de la misma lectura', async () => {
+    const d = definicionV2DePrueba()
+    d.planes[2].displayName = 'Pro Max'
+    pointer.mockResolvedValue(punteroA('ver_v4', 4, d))
+    const { nombres, v2 } = await nombresYVigenteV2()
+    expect(nombres).toEqual({ FREE: 'Gratis', PRO: 'Pro Max', PREMIUM: 'Premium' })
+    expect(v2?.versionId).toBe('ver_v4')
+    expect(pointer).toHaveBeenCalledTimes(1)
+  })
+
+  it('si la lectura falla: los de hoy, v2 null y el warn de cada una, sin lanzar', async () => {
+    pointer.mockRejectedValue(new Error('base caída'))
+    expect(await nombresYVigenteV2()).toEqual({ nombres: { FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' }, v2: null })
+    const mensajes = (logger.warn as jest.Mock).mock.calls.map(c => c[0])
+    expect(mensajes).toEqual([expect.stringMatching(/^nombresDeLosPlanes:/), expect.stringMatching(/^vigenteV2ParaMostrar:/)])
   })
 })
 

@@ -11,6 +11,7 @@ import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetr
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { validateCouponCode, type CouponValidationResult } from '../dashboard/coupon.dashboard.service'
 import { calculateDiscountCents } from './discount.service'
+import { apartadosDeCupones, PARTE_QUE_CUENTA, SIN_CANJE_DE_LA_APLICACION } from './aplicacionDelDescuento'
 
 export const CUPON_CAMBIO_DE_VALOR = 'El cupón cambió de valor. Quítalo y vuelve a aplicarlo.'
 
@@ -46,6 +47,12 @@ export interface CuponDeLaVenta {
 }
 
 /**
+ * ponytail: un cupón por producto o categoría (todo `scope` que no es `ORDER`) se rechaza en caja; repartirlo por renglón es otro
+ * trabajo (5-nov: 0 en producción). Lo usan la venta nueva, la tienda y el cupón sobre una cuenta abierta de la TPV (D6, hz:518a5782).
+ */
+export const CUPON_DIRIGIDO_EN_CAJA = 'Este cupón sólo aplica a ciertos productos y todavía no se puede usar en caja.'
+
+/**
  * Valida el cupón contra lo que vale la venta y lo devuelve, o lanza el 400 con el texto de la caja. `basePesos` es lo que queda
  * tras los descuentos de renglón: la misma base que el monto, para que el mínimo y la rebaja midan lo mismo. Sin base (la venta trae
  * combos que todavía no se arman) el mínimo lo revisa quien la conozca, con `minimo`.
@@ -59,10 +66,7 @@ export async function cuponDeLaVenta(
 ): Promise<CuponDeLaVenta> {
   const v = await validateCouponCode(venueId, codigo, basePesos, customerId ?? undefined, db)
   if (!v.valid || !v.coupon) throw new BadRequestError(textoDeRechazoDeCupon(v))
-  // ponytail: un cupón por producto o categoría se rechaza en caja; repartirlo por renglón es otro trabajo (hoy 0 en producción).
-  if (v.coupon.discount.scope !== 'ORDER') {
-    throw new BadRequestError('Este cupón sólo aplica a ciertos productos y todavía no se puede usar en caja.')
-  }
+  if (v.coupon.discount.scope !== 'ORDER') throw new BadRequestError(CUPON_DIRIGIDO_EN_CAJA)
   const discount = await db.discount.findFirst({ where: { id: v.coupon.discount.id, venueId } })
   if (!discount) throw new BadRequestError(textoDeRechazoDeCupon({ errorCode: 'NOT_FOUND' }))
   return { id: v.coupon.id, code: v.coupon.code, discount, minimo: v.minimo ?? null }
@@ -133,39 +137,79 @@ export async function apartarCupon(
   })
   if (!fresco) throw new BadRequestError(textoDeRechazoDeCupon({ errorCode: 'NOT_FOUND' }))
   const agotado = () => new BadRequestError(textoDeRechazoDeCupon({ errorCode: 'USAGE_LIMIT' }))
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Los apartados se cuentan una vez por aplicación (una cuenta separada en dos aparta UNO) y sin canje de esa aplicación.
   if (fresco.maxUses != null) {
-    const apartados = await tx.orderDiscount.count({ where: { couponCodeId: cupon.id, order: { venueId, ...APARTADO } } })
+    const apartados = await apartadosDeCupones(tx, venueId, { couponCodeId: cupon.id })
     if (fresco.currentUses + apartados >= fresco.maxUses) throw agotado()
   }
   if (fresco.discount.maxTotalUses != null) {
-    const apartados = await tx.orderDiscount.count({
-      where: { couponCode: { discountId: fresco.discount.id }, order: { venueId, ...APARTADO } },
-    })
+    const apartados = await apartadosDeCupones(tx, venueId, { discountId: fresco.discount.id })
     if (fresco.discount.currentUses + usosPropios + apartados >= fresco.discount.maxTotalUses) throw agotado()
   }
   const porCliente = fresco.maxUsesPerCustomer ?? fresco.discount.maxUsesPerCustomer
   if (porCliente != null && customerId) {
     const delCupon = fresco.maxUsesPerCustomer != null ? { couponCodeId: cupon.id } : { couponCode: { discountId: fresco.discount.id } }
-    const [canjes, apartados] = await Promise.all([
+    // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+    // Los canjes ya son uno por aplicación y de su beneficiaria. Los apartados de sus cuentas sin separar se cuentan como siempre; los de
+    // una aplicación separada, una vez y a su beneficiaria, no a la clienta que hoy trae la cuenta.
+    const [canjes, apartados, separados] = await Promise.all([
       tx.couponRedemption.count({ where: { ...delCupon, customerId } }),
-      tx.orderDiscount.count({ where: { ...delCupon, order: { venueId, customerId, ...APARTADO } } }),
+      tx.orderDiscount.count({ where: { ...delCupon, aplicacionId: null, order: { venueId, customerId, ...APARTADO } } }),
+      apartadosDeCupones(
+        tx,
+        venueId,
+        fresco.maxUsesPerCustomer != null ? { couponCodeId: cupon.id } : { discountId: fresco.discount.id },
+        customerId,
+      ),
     ])
-    if (canjes + apartados >= porCliente)
+    if (canjes + apartados + separados >= porCliente)
       throw new BadRequestError(textoDeRechazoDeCupon({ errorCode: 'CUSTOMER_LIMIT', limite: porCliente }))
   }
 }
 
-/** El canje en la transacción de quien llama: el registro y los dos contadores juntos, bajo el candado del descuento. */
+/**
+ * El canje en la transacción de quien llama: el registro y los dos contadores juntos, bajo el candado del descuento. Devuelve el canje
+ * (el nuevo, o el que ya tenía la aplicación).
+ *
+ * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+ * Con `aplicacionId` (la cuenta se separó): si esa aplicación ya tiene canje (la otra parte ya se cobró, o se canjeó antes de separar) no
+ * hace nada: un canje por aplicación. Si no, el canje lleva la aplicación y quien llama pasa la clienta beneficiaria.
+ */
 export async function canjearCuponEnTx(
   tx: TxConReintento,
-  c: { orderId: string; couponCodeId: string; discountId: string; customerId: string | null; amountSaved: Prisma.Decimal | number },
-): Promise<void> {
+  c: {
+    orderId: string
+    couponCodeId: string
+    discountId: string
+    customerId: string | null
+    amountSaved: Prisma.Decimal | number
+    aplicacionId?: string | null
+  },
+): Promise<{ id: string; nuevo: boolean }> {
   await bloquearDescuentoDelCupon(tx, c.discountId)
-  await tx.couponRedemption.create({
-    data: { couponCodeId: c.couponCodeId, orderId: c.orderId, customerId: c.customerId, amountSaved: c.amountSaved },
+  if (c.aplicacionId) {
+    const ya = await tx.couponRedemption.findFirst({
+      where: { OR: [{ aplicacionId: c.aplicacionId }, { orderId: c.orderId }] },
+      select: { id: true },
+    })
+    if (ya) return { id: ya.id, nuevo: false }
+  }
+  const canje = await tx.couponRedemption.create({
+    data: {
+      couponCodeId: c.couponCodeId,
+      orderId: c.orderId,
+      customerId: c.customerId,
+      amountSaved: c.amountSaved,
+      // La hora del canje es la de DESPUÉS del candado (como el canje del panel), no la de quien esperaba.
+      redeemedAt: new Date(),
+      ...(c.aplicacionId ? { aplicacionId: c.aplicacionId } : {}),
+    },
+    select: { id: true },
   })
   await tx.couponCode.update({ where: { id: c.couponCodeId }, data: { currentUses: { increment: 1 } } })
   await tx.discount.update({ where: { id: c.discountId }, data: { currentUses: { increment: 1 } } })
+  return { id: canje.id, nuevo: true }
 }
 
 /**
@@ -173,8 +217,10 @@ export async function canjearCuponEnTx(
  * un segundo paso del cierre no cuenta otra vez, y un cierre simultáneo pierde en el índice sin lanzar.
  */
 export async function finalizeCouponsForOrder(venueId: string, orderId: string): Promise<void> {
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Sólo una parte que cuenta (una en $0 no confirma el uso); el canje es de su aplicación y de su beneficiaria.
   const [fila] = await prisma.orderDiscount.findMany({
-    where: { orderId, couponCodeId: { not: null } },
+    where: { orderId, couponCodeId: { not: null }, OR: [{ aplicacionId: null }, { amount: { gt: 0 } }] },
     include: { couponCode: { select: { id: true, code: true, discountId: true } } },
     orderBy: { id: 'asc' },
     take: 1,
@@ -188,7 +234,15 @@ export async function finalizeCouponsForOrder(venueId: string, orderId: string):
   const { id: couponCodeId, code, discountId } = fila.couponCode
   try {
     await withDeadlockRetry(
-      tx => canjearCuponEnTx(tx, { orderId, couponCodeId, discountId, customerId: order.customerId, amountSaved: fila.amount }),
+      tx =>
+        canjearCuponEnTx(tx, {
+          orderId,
+          couponCodeId,
+          discountId,
+          customerId: fila.aplicacionId ? fila.beneficiarioCustomerId : order.customerId,
+          amountSaved: fila.amount,
+          aplicacionId: fila.aplicacionId,
+        }),
       { etiqueta: 'finalizeCouponsForOrder' },
     )
   } catch (error) {
@@ -204,21 +258,23 @@ export async function finalizeCouponsForOrder(venueId: string, orderId: string):
  * ponytail: lote fijo y en orden de id; si un día se atoran más de `limite` filas que siempre fallan, las nuevas esperan (subir el lote).
  */
 export async function barrerCuponesSinCanje(limite = 25): Promise<number> {
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Sólo partes que cuentan y sin canje de su aplicación: la otra parte cobrada de una aplicación ya canjeada no es «sin canje».
   const filas = await retry(
     () =>
-      prisma.orderDiscount.findMany({
-        where: { couponCodeId: { not: null }, order: { paymentStatus: 'PAID', couponRedemption: { is: null } } },
-        select: { orderId: true, order: { select: { venueId: true } } },
-        distinct: ['orderId'],
-        orderBy: { orderId: 'asc' },
-        take: limite,
-      }),
+      prisma.$queryRaw<Array<{ orderId: string; venueId: string }>>`
+        SELECT DISTINCT od."orderId" AS "orderId", o."venueId" AS "venueId"
+        FROM "OrderDiscount" od
+        JOIN "Order" o ON o.id = od."orderId"
+        WHERE od."couponCodeId" IS NOT NULL AND o."paymentStatus"::text = 'PAID' AND ${PARTE_QUE_CUENTA} AND ${SIN_CANJE_DE_LA_APLICACION}
+        ORDER BY od."orderId" ASC
+        LIMIT ${limite}`,
     { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'cupones-sin-canje.find' },
   )
   let contados = 0
   for (const f of filas ?? []) {
     try {
-      await finalizeCouponsForOrder(f.order.venueId, f.orderId)
+      await finalizeCouponsForOrder(f.venueId, f.orderId)
       contados++
     } catch (error) {
       logger.error('⚠️ El barrido no pudo canjear el cupón de una venta pagada', { orderId: f.orderId, error: (error as Error).message })

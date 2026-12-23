@@ -14,6 +14,7 @@ import {
   lockExistingOrderForPayment,
 } from '@/services/shared/paymentShiftClaim'
 import { aCentavos } from '@/services/shared/repartoDescuento'
+import { TENDER_SEMANTICS_SELECT, paymentCountsAsDrawerCash } from '@/services/shared/tenderSemantics'
 
 /**
  * `AVISO_TURNO_CERRADO` (S3 «Efectivo sin red en el turno correcto»): el aviso al gerente de una venta de la cola que quedó APARTE
@@ -32,6 +33,7 @@ export type PaymentEffectKind =
   | 'LOYALTY_POINTS_REVERSAL'
   | 'STAMP_REVERSAL'
   | 'SUBIR_VERSION_DE_VALES'
+  | 'AVISO_COBRO_SIN_PERMISO'
 export type PaymentEffectInput = {
   venueId: string
   paymentId: string
@@ -60,8 +62,13 @@ const ESPERA_DEL_AVISO_MS = 5 * 60_000
  */
 export const PLAZO_DEL_AVISO_MS = 7 * 24 * 60 * 60_000
 const ESPERA_DEL_AVISO_ATRASADO_MS = 60 * 60_000
-/** El único tipo que el agotamiento genérico (reclamo o falla) no manda a DEAD_LETTER. */
-const AVISO_NUNCA_SE_DESCARTA = 'AVISO_TURNO_CERRADO'
+/**
+ * Los tipos que el agotamiento genérico (reclamo o falla) no manda a DEAD_LETTER. D8 (Codex r2 #4): el aviso de una tarjeta
+ * registrada sin «Cobrar» tampoco; sus fallas son de la base y pasan solas (backoff de hasta 1 h).
+ */
+const AVISOS_QUE_NUNCA_SE_DESCARTAN = ['AVISO_TURNO_CERRADO', 'AVISO_COBRO_SIN_PERMISO']
+const sePuedeDescartar = Prisma.sql`e.kind NOT IN (${Prisma.join(AVISOS_QUE_NUNCA_SE_DESCARTAN)})`
+const nuncaSeDescarta = (kind: string) => AVISOS_QUE_NUNCA_SE_DESCARTAN.includes(kind)
 
 /** Lo que se guarda del error del aviso: sólo códigos propios o el código/nombre del error, nunca texto arbitrario (política de arriba). */
 function codigoDelErrorDelAviso(error: unknown): string {
@@ -133,6 +140,18 @@ export async function enqueuePaymentEffect(tx: Prisma.TransactionClient, input: 
   if (premiaVenta && isExchangeCreditTenderKind(source.tenderType?.systemKind)) return
   // La venta nueva de un cambio no es una compra nueva: no dispara referidos, ni con la diferencia cobrada. Su comisión sí va.
   if (input.kind === 'REFERRAL' && (await esVentaNuevaDeCambio(tx, input.orderId))) return
+  // hz:de3ca3e4:D1 (plan v12 §8, A1 + v12.3 B5): un solo emisor por pago, decidido aquí. El EFECTIVO de una sucursal que ya tuvo caja
+  // lo avisan «llegó después» y «sin corte» (avisosDeCaja): el aviso viejo no nace. Todo lo demás —un cobro que no es efectivo del
+  // cajón (tarjeta apartada con el turno cerrado), o el efectivo de la sucursal que NUNCA tuvo caja— nace con el aviso viejo.
+  if (input.kind === 'AVISO_TURNO_CERRADO') {
+    const pago = await tx.payment.findFirst({ where: { id: input.paymentId, venueId: input.venueId }, select: TENDER_SEMANTICS_SELECT })
+    if (
+      pago &&
+      paymentCountsAsDrawerCash(pago) &&
+      (await tx.cashDrawerSession.findFirst({ where: { venueId: input.venueId }, select: { id: true } }))
+    )
+      return
+  }
   await tx.paymentEffect.createMany({ data: [{ ...input, version: 1 }], skipDuplicates: true })
 }
 
@@ -201,11 +220,11 @@ export async function claimPaymentEffects(input: { now: Date; limit?: number; db
       LIMIT ${limit} FOR UPDATE SKIP LOCKED
     )
     UPDATE "PaymentEffect" e SET
-      status = CASE WHEN e.attempts >= ${MAX_ATTEMPTS} AND e.kind <> ${AVISO_NUNCA_SE_DESCARTA} THEN 'DEAD_LETTER' ELSE 'PROCESSING' END,
-      attempts = CASE WHEN e.attempts >= ${MAX_ATTEMPTS} AND e.kind <> ${AVISO_NUNCA_SE_DESCARTA} THEN e.attempts ELSE e.attempts + 1 END,
-      "claimToken" = CASE WHEN e.attempts >= ${MAX_ATTEMPTS} AND e.kind <> ${AVISO_NUNCA_SE_DESCARTA} THEN NULL ELSE ${token} END,
-      "leaseUntil" = CASE WHEN e.attempts >= ${MAX_ATTEMPTS} AND e.kind <> ${AVISO_NUNCA_SE_DESCARTA} THEN NULL ELSE ${utcTs(leaseUntil)} END,
-      "lastError" = CASE WHEN e.attempts >= ${MAX_ATTEMPTS} AND e.kind <> ${AVISO_NUNCA_SE_DESCARTA} THEN COALESCE(e."lastError", 'LEASE_ATTEMPTS_EXHAUSTED') ELSE e."lastError" END,
+      status = CASE WHEN e.attempts >= ${MAX_ATTEMPTS} AND ${sePuedeDescartar} THEN 'DEAD_LETTER' ELSE 'PROCESSING' END,
+      attempts = CASE WHEN e.attempts >= ${MAX_ATTEMPTS} AND ${sePuedeDescartar} THEN e.attempts ELSE e.attempts + 1 END,
+      "claimToken" = CASE WHEN e.attempts >= ${MAX_ATTEMPTS} AND ${sePuedeDescartar} THEN NULL ELSE ${token} END,
+      "leaseUntil" = CASE WHEN e.attempts >= ${MAX_ATTEMPTS} AND ${sePuedeDescartar} THEN NULL ELSE ${utcTs(leaseUntil)} END,
+      "lastError" = CASE WHEN e.attempts >= ${MAX_ATTEMPTS} AND ${sePuedeDescartar} THEN COALESCE(e."lastError", 'LEASE_ATTEMPTS_EXHAUSTED') ELSE e."lastError" END,
       "updatedAt" = ${utcTs(input.now)}
     FROM picked WHERE e.id = picked.id RETURNING e.*
   `)
@@ -236,6 +255,7 @@ export async function runClaimedPaymentEffect(claim: PaymentEffectClaim, db: Pri
           'LOYALTY_POINTS_REVERSAL',
           'STAMP_REVERSAL',
           'SUBIR_VERSION_DE_VALES',
+          'AVISO_COBRO_SIN_PERMISO',
         ],
       },
     },
@@ -250,7 +270,7 @@ export async function runClaimedPaymentEffect(claim: PaymentEffectClaim, db: Pri
       // S3 (Codex plan r4 #3): termina sólo cuando consta la notificación de cada OWNER/ADMIN. Si no —una notificación que falló,
       // otra ejecución con la llave en vuelo—, vuelve a PENDIENTE SIN gastar intentos, como la espera de `TRANSACTION_COST`: un aviso
       // prometido nunca llega a DEAD_LETTER ni queda DONE sin notificación. Su dedupe por persona evita repetirlo.
-      const { enviarAvisoDeVentaSinRed } = await import('../mobile/avisoDeVentaSinRed')
+      const { cierreDeLaVentaApartada, enviarAvisoDeVentaSinRed } = await import('../mobile/avisoDeVentaSinRed')
       const datos = external.payload as {
         externalId: string
         montoCents?: number
@@ -260,6 +280,7 @@ export async function runClaimedPaymentEffect(claim: PaymentEffectClaim, db: Pri
         cashRetainedCents?: number
       }
       try {
+        // hz:de3ca3e4:D1 (v12.3 B6): un solo emisor por pago, decidido al crearlo: el barrido nuevo se salta los pagos con este efecto.
         await enviarAvisoDeVentaSinRed(external.venueId, 'TURNO_CERRADO', {
           externalId: datos.externalId,
           montoCents: datos.montoCents,
@@ -268,6 +289,8 @@ export async function runClaimedPaymentEffect(claim: PaymentEffectClaim, db: Pri
           // Redondeo de efectivo: el efectivo retenido y su ajuste (ausentes en avisos de antes: el texto queda como siempre).
           cashRoundingCents: datos.cashRoundingCents,
           cashRetainedCents: datos.cashRetainedCents,
+          // hz:de3ca3e4:D1 (Codex a-plan r4 #5): lo que consta cerrado AHORA, no el motivo con que se apartó.
+          cierre: await cierreDeLaVentaApartada(external.venueId, external.paymentId),
         })
       } catch (error) {
         const motivo = codigoDelErrorDelAviso(error)
@@ -344,6 +367,10 @@ export async function runClaimedPaymentEffect(claim: PaymentEffectClaim, db: Pri
         })
         throw error
       }
+    } else if (external.kind === 'AVISO_COBRO_SIN_PERMISO') {
+      // D8: bitácora + campanita al dueño y gerentes de una tarjeta registrada desde una sesión sin «Cobrar». Lanza si no consta.
+      const { escribirAvisoDeCobroSinPermiso } = await import('./avisoDeCobroSinPermiso')
+      await escribirAvisoDeCobroSinPermiso(external.venueId, external.paymentId, external.payload as any)
     } else if (external.kind === 'SUBIR_VERSION_DE_VALES') {
       // D649 (Codex r3): la red de la subida de la sesión de vales que estaba tomada al reabrir un saldo. SIN la cuenta (la jerarquía
       // es sesión → vales → cuenta) y con la espera del candado acotada: un candado vencido lanza y se reintenta, sin trabar el barrido.
@@ -474,8 +501,8 @@ export async function failClaimedPaymentEffect(
     where: { id: claim.id, claimToken: claim.claimToken, status: 'PROCESSING' },
     data: {
       // S3 (Codex r1 código #4): el aviso de una venta apartada nunca se descarta por agotamiento; vuelve a pendiente sin contar intentos.
-      status: claim.attempts >= MAX_ATTEMPTS && claim.kind !== AVISO_NUNCA_SE_DESCARTA ? 'DEAD_LETTER' : 'PENDING',
-      ...(claim.kind === AVISO_NUNCA_SE_DESCARTA ? { attempts: 0 } : {}),
+      status: claim.attempts >= MAX_ATTEMPTS && !nuncaSeDescarta(claim.kind) ? 'DEAD_LETTER' : 'PENDING',
+      ...(nuncaSeDescarta(claim.kind) ? { attempts: 0 } : {}),
       nextAttemptAt: new Date(now.getTime() + Math.min(3_600_000, 30_000 * 2 ** Math.max(0, claim.attempts - 1))),
       leaseUntil: null,
       claimToken: null,
@@ -522,6 +549,8 @@ export async function enqueuePaymentCommissionInTx(
 
 /**
  * Puntos y sello nacen en la MISMA transacción del reembolso: el trabajador los termina si el proceso muere tras el commit.
+ * hz:433063d4:D18: se encolan siempre; si esta devolución quita algo en una cuenta con paquete lo decide cada reversa al correr
+ * (`devolucionQuitaLealtad`), con la fila ya guardada.
  */
 export async function enqueueLoyaltyReversalsInTx(
   tx: Prisma.TransactionClient,

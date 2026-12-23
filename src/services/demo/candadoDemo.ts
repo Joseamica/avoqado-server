@@ -408,6 +408,8 @@ export const APP_PERMITIDAS: ReadonlySet<string> = new Set([
   'auth',
   'cash-drawer',
   'categories',
+  // Sólo lee: qué renglones de una comanda pendiente ya se cancelaron (hz:ffa5d034:D6).
+  'comandas',
   'coupons',
   'credit-balances',
   'credit-packs',
@@ -454,6 +456,8 @@ export const APP_PERMITIDAS: ReadonlySet<string> = new Set([
 export const APP_BLOQUEADAS: Readonly<Record<string, string>> = {
   // Máquina de efectivo (fase 1a): hardware real del negocio; sus cierres e incidencias no los borra el reinicio del demo.
   'cash-machine': 'cobrar con la máquina de efectivo',
+  // Huella en lugar del PIN (hz:45c542ef:D1): la plantilla del dedo es un dato sensible de una persona real; el demo sigue con PIN.
+  dactilar: 'registrar o quitar huellas',
   delivery: 'atender pedidos de Rappi o Uber',
   terminals: 'registrar terminales de cobro',
 }

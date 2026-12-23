@@ -655,6 +655,68 @@ describe('SharedQueryService', () => {
     })
   })
 
+  // hz:79185340:D6: el asistente lee lo mismo que el panel: «desde la primera clase» y «sin estrenar».
+  describe('vigencia desde la primera clase (hz:79185340:D6)', () => {
+    it('getCreditPacks: el paquete con el interruptor lo dice; uno normal no trae el campo', async () => {
+      ;(creditPackDashboardService.getCreditPacks as jest.Mock).mockResolvedValue([
+        {
+          name: 'Desde la primera',
+          active: true,
+          price: 900,
+          validityDays: 30,
+          validityStartsOnFirstClass: true,
+          _count: { purchases: 1 },
+          items: [],
+        },
+        {
+          name: 'Normal',
+          active: true,
+          price: 900,
+          validityDays: 30,
+          validityStartsOnFirstClass: false,
+          _count: { purchases: 1 },
+          items: [],
+        },
+        { name: 'Viejo', active: true, price: 900, validityDays: 30, _count: { purchases: 1 }, items: [] },
+      ])
+
+      const { packs } = await SharedQueryService.getCreditPacks('venue-test')
+
+      expect(packs[0]).toMatchObject({ validityDays: 30, validityStartsOnFirstClass: true })
+      expect(packs[1]).not.toHaveProperty('validityStartsOnFirstClass')
+      expect(packs[2]).not.toHaveProperty('validityStartsOnFirstClass')
+    })
+
+    it('getCreditPackBalance: una compra sin estrenar trae daysFromFirstClass; la normal no', async () => {
+      ;(creditPackDashboardService.getCustomerPurchases as jest.Mock).mockResolvedValue({
+        purchases: [
+          {
+            status: 'ACTIVE',
+            expiresAt: null,
+            daysFromFirstClass: 30,
+            customer: { id: 'cust-1', firstName: 'Ana', lastName: 'Perez' },
+            creditPack: { name: 'Clases 10' },
+            itemBalances: [{ unlimited: false, originalQuantity: 10, remainingQuantity: 10, product: { name: 'Yoga', type: 'CLASS' } }],
+          },
+          {
+            status: 'ACTIVE',
+            expiresAt: new Date('2027-03-01T00:00:00.000Z'),
+            daysFromFirstClass: null,
+            customer: { id: 'cust-1', firstName: 'Ana', lastName: 'Perez' },
+            creditPack: { name: 'Clases 5' },
+            itemBalances: [{ unlimited: false, originalQuantity: 5, remainingQuantity: 5, product: { name: 'Yoga', type: 'CLASS' } }],
+          },
+        ],
+        total: 2,
+      })
+
+      const { balances } = await SharedQueryService.getCreditPackBalance('venue-test', 'cust-1')
+
+      expect(balances[0]).toMatchObject({ expiresAt: null, daysFromFirstClass: 30 })
+      expect(balances[1]).not.toHaveProperty('daysFromFirstClass')
+    })
+  })
+
   describe('getCreditPacksSummary', () => {
     it('summarizes credit packs without Stripe/product IDs', async () => {
       ;(creditPackDashboardService.getCreditPacks as jest.Mock).mockResolvedValue([
@@ -976,9 +1038,10 @@ describe('SharedQueryService', () => {
 
       const result = await SharedQueryService.getPayments('venue-test', 'today', { limit: 10 })
 
+      // «Hoy» de cobros es el día de negocio (hz:117e7d39:D6): a las 00:00 del 12 (UTC) todavía es el 11, de 4:00 a. m. a 3:59:59.999 a. m.
       expect(paymentDashboardService.getPaymentsData).toHaveBeenCalledWith('venue-test', 1, 10, {
-        startDate: '2026-05-12T00:00:00.000Z',
-        endDate: '2026-05-12T23:59:59.999Z',
+        startDate: '2026-05-11T04:00:00.000Z',
+        endDate: '2026-05-12T03:59:59.999Z',
         method: undefined,
         source: undefined,
         search: undefined,
@@ -1032,8 +1095,8 @@ describe('SharedQueryService', () => {
       const result = await SharedQueryService.getPaymentsSummary('venue-test', 'today')
 
       expect(paymentDashboardService.getPaymentsData).toHaveBeenCalledWith('venue-test', 1, 100, {
-        startDate: '2026-05-12T00:00:00.000Z',
-        endDate: '2026-05-12T23:59:59.999Z',
+        startDate: '2026-05-11T04:00:00.000Z', // día de negocio del 11 (hz:117e7d39:D6)
+        endDate: '2026-05-12T03:59:59.999Z',
       })
       expect(result).toEqual(
         expect.objectContaining({

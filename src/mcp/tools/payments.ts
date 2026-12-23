@@ -1,11 +1,10 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { PaymentMethod, PaymentSource, PaymentType, Prisma, TransactionStatus } from '@prisma/client'
-import { fromZonedTime } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
-import { venueStartOfDay, venueEndOfDay, parseDbDateRange } from '@/utils/datetime'
-import { venueDayKey } from '@/utils/venueDateKeys'
+import { parseDbDateRange } from '@/utils/datetime'
+import { HORA_DE_CORTE, finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
 import { findPaymentsByAmount, invoiceStateOfOrders } from '@/services/dashboard/paymentByAmount.dashboard.service'
 import { sumsLegacyQrPayments } from '@/services/legacy/qrPayments.legacy.service'
 import { paymentsSqlScope } from '@/services/dashboard/paymentSummary.dashboard.service'
@@ -16,8 +15,11 @@ import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
-import { issueRefund, type RefundReason } from '@/services/dashboard/refund.dashboard.service'
+import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
+import { reembolsoTocaElPaquete } from '@/services/creditPacks/paqueteEnElFolio'
+import { centavosQueLeQuedanAlCobro, issueRefund, type RefundReason } from '@/services/dashboard/refund.dashboard.service'
 import { exigirSoloSaldoFueraDelPos } from '@/services/storeCredit/storeCreditRefund.service'
+import { exigirCancelacionParaDevolverEnTerminal } from '@/services/giftCards/giftCardCancel.service'
 import { createManualPayment, MENSAJE_VENTA_YA_COBRADA } from '@/services/dashboard/manualPayment.service'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '@/services/shared/tenderSemantics'
 import { devolverConEfectivo, sePuedeEscogerComoDevolver } from '@/services/tpv/terminalRefundTarget'
@@ -25,6 +27,11 @@ import { decidirDestinoDelReembolso, medioQueLlegaAlEscritor, origenDelDinero } 
 import { isGiftCardTenderKind } from '@/services/giftCards/giftCardTender'
 import { decidesMoney } from '@/services/payments/cardInternationality.service'
 import { isExchangeCreditTenderKind } from '@/services/exchanges/exchangePredicates'
+import {
+  sqlPaymentIsNotReservationPrepayment,
+  WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT,
+} from '@/services/reservation/reservationPrepaymentMarks'
+import { isReservationPrepaymentTenderKind } from '@/services/reservation/reservationPrepaymentPredicates'
 import { chainRefundSemanticsInTx } from '@/services/exchanges/exchangeTx'
 import { WHERE_ORDEN_DE_TARJETAS } from '@/services/giftCards/giftCardMarks'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
@@ -33,6 +40,7 @@ import { assertCardRefundGoesThroughOnlineOrders } from '@/services/online-order
 // El carril del reembolso: la MISMA definición que usan los cuatro canales de
 // cobro, para que el MCP no pueda contradecir al saldo persistido.
 import { esVentaCerrada, summarizeRefunds } from '@/services/shared/orderBalance'
+import { nombreEnElRecibo } from '@/services/shared/nombreDelPago'
 import { getCashPaymentByKey } from '@/services/mobile/order.mobile.service'
 
 // Maps the tool's friendly reasons to the service's RefundReason values.
@@ -283,7 +291,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'payments_by_device',
-    'How much each device took in a venue you can access, over a date range (default last 7 days): one row per payment terminal (TPV) or POS tablet/PC, plus `noDevice` for payments that did not come through a device of this venue (payment links, the dashboard, POS sales recorded before the device field existed, a deleted device). A card charge sent from the POS to a terminal counts on the TERMINAL that read the card; a refund counts on the device where it was recorded (a dashboard refund in `noDevice`). Per device, `byTab` gives the SAME figures as the dashboard Payments page cards for that date range filtered ONLY by «Aparato» (no method, source, waiter, account, search or amount filters), one entry per tab: `all`, `completed`, `pending`, `refunded`, each with `count`, `totalCollected` (amount + tips; modern refunds are negative rows) and `netSales` (amount only). A device moved to another venue comes back with `name: null` and `movedToAnotherVenue: true`. The legacy QR bridge is not included. Answers "¿cuánto vendió la terminal 2?", "¿qué caja cobró más?". Pass venueId; optionally fromDate/toDate (YYYY-MM-DD, venue-local, toDate inclusive).',
+    'How much each device took in a venue you can access, over a date range (default last 7 days): one row per payment terminal (TPV) or POS tablet/PC, plus `noDevice` for payments that did not come through a device of this venue (payment links, the dashboard, POS sales recorded before the device field existed, a deleted device). A card charge sent from the POS to a terminal counts on the TERMINAL that read the card; a refund counts on the device where it was recorded (a dashboard refund in `noDevice`). Per device, `byTab` gives the SAME figures as the dashboard Payments page cards for that date range filtered ONLY by «Aparato» (no method, source, waiter, account, search or amount filters), one entry per tab: `all`, `completed`, `pending`, `refunded`, each with `count`, `totalCollected` (amount + tips; modern refunds are negative rows) and `netSales` (amount only). A device moved to another venue comes back with `name: null` and `movedToAnotherVenue: true`. The legacy QR bridge is not included, nor is «Pagado en línea» (a reservation deposit paid online and applied to its account at check-in): no device took that money. Answers "¿cuánto vendió la terminal 2?", "¿qué caja cobró más?". Pass venueId; optionally fromDate/toDate (YYYY-MM-DD, venue-local, toDate inclusive).',
     {
       venueId: z.string().describe('Venue whose payments to read (must be in your scope)'),
       fromDate: z.string().optional().describe('Start date YYYY-MM-DD (default: 7 days ago)'),
@@ -294,8 +302,9 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('payments:read', venueId) // la misma puerta que la página Pagos
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
       const tz = venue?.timezone || 'America/Mexico_City'
-      // Días del calendario del negocio (y 400 para una fecha irreal): el mismo ayudante que las demás herramientas.
-      const { from: start, to: end } = parseDbDateRange(fromDate, toDate, tz, 7)
+      // Días de NEGOCIO (4:00 a. m. a 3:59:59.999, hz:117e7d39:D6) en la zona del negocio (y 400 para una fecha irreal): el mismo
+      // ayudante que las demás herramientas.
+      const { from: start, to: end } = parseDbDateRange(fromDate, toDate, tz, 7, HORA_DE_CORTE)
 
       // El aparato de un cobro: el de la TPV (`terminalId`) o el del POS por su uid EN ESTE negocio; si no, ninguno. Es la
       // misma regla que el filtro «Aparato» de Pagos (`aparatosWhere`). Mismo alcance base que la página (`paymentsSqlScope`),
@@ -312,6 +321,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         FROM "Payment" p
         LEFT JOIN "Terminal" t ON t."venueId" = p."venueId" AND t."deviceUid" = p."createdByDeviceUid"
         WHERE ${paymentsSqlScope(venueId, { startDate: start.toISOString(), endDate: end.toISOString() })}
+          -- hz:fa9494ad:D14 (#10): el check-in desde la tablet le estampa su aparato, pero ese dinero se pagó al reservar.
+          AND ${sqlPaymentIsNotReservationPrepayment('p')}
         GROUP BY 1, 2
       `
       const ids = Array.from(new Set(rows.map(r => r.deviceId).filter((id): id is string => Boolean(id))))
@@ -394,21 +405,24 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('payments:read', venueId) // read gate — mirror the dashboard's checkPermission
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
       const tz = venue?.timezone || 'America/Mexico_City'
-      const start = venueStartOfDay(tz, fromDate ? new Date(`${fromDate}T12:00:00`) : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000))
-      const end = venueEndOfDay(tz, toDate ? new Date(`${toDate}T12:00:00`) : undefined)
+      // Días de NEGOCIO (hz:117e7d39:D6): de las 4:00 a. m. a 3:59:59.999 a. m. del día siguiente; el cobro de la 1:30 a. m. es del día anterior.
+      const { from: start, to: end } = parseDbDateRange(fromDate, toDate, tz, 7, HORA_DE_CORTE)
       const where = {
         ...base,
         createdAt: { gte: start, lte: end },
         ...statusWhere(status),
         ...(method ? { method: METHOD_MAP[method] } : {}),
       }
+      // hz:fa9494ad:D14: «Pagado en línea» (el anticipo de una reserva aplicado a su cuenta) y su reverso no movieron dinero ese día:
+      // fuera del resumen, dentro de la lista (marcados). En `AND`: `statusWhere` ya puede traer un `OR`.
+      const whereDinero = { ...where, AND: [WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT] }
 
       const [groups, payments, costPendingCount, cargasDeTarjetas] = await Promise.all([
         prisma.payment.groupBy({
           // WHY by status AND type: refunds are type=REFUND under status=COMPLETED — grouping by
           // status alone folded them into `completed` invisibly. `type` lets us split them out.
           by: ['status', 'type'],
-          where,
+          where: whereDinero,
           _count: { _all: true },
           _sum: { amount: true, tipAmount: true, cashRoundingAmount: true, feeAmount: true, netAmount: true },
         }),
@@ -419,6 +433,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             status: true,
             type: true,
             method: true,
+            tenderLabel: true,
+            externalSource: true,
             source: true,
             amount: true,
             tipAmount: true,
@@ -437,6 +453,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             processedBy: { select: { firstName: true, lastName: true } },
             terminal: { select: { name: true } },
             order: { select: { orderNumber: true } },
+            tenderType: { select: { systemKind: true } },
           },
           orderBy: { createdAt: 'desc' },
           take: limit ?? 25,
@@ -450,7 +467,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         // MISMO filtro del listado (AND, no un spread: con `status=failed` el resumen no trae cobros completados y ésta tampoco).
         prisma.payment.aggregate({
           where: {
-            AND: [where, { status: TransactionStatus.COMPLETED, type: { not: PaymentType.REFUND }, order: WHERE_ORDEN_DE_TARJETAS }],
+            AND: [whereDinero, { status: TransactionStatus.COMPLETED, type: { not: PaymentType.REFUND }, order: WHERE_ORDEN_DE_TARJETAS }],
           },
           _sum: { amount: true },
           _count: { _all: true },
@@ -461,16 +478,27 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         venueId,
         window: { start: start.toISOString(), end: end.toISOString() },
         timezone: tz,
-        summary: conCargasDeTarjetas(conCostoPendiente(buildPaymentsSummary(groups as PaymentStatusGroup[]), costPendingCount), {
-          count: cargasDeTarjetas._count._all,
-          amount: num(cargasDeTarjetas._sum.amount),
-        }),
+        summary: {
+          ...conCargasDeTarjetas(conCostoPendiente(buildPaymentsSummary(groups as PaymentStatusGroup[]), costPendingCount), {
+            count: cargasDeTarjetas._count._all,
+            amount: num(cargasDeTarjetas._sum.amount),
+          }),
+          // La descripción certificada no lo dice: la nota explica la marca de los renglones que el resumen no suma.
+          ...(payments.some(p => isReservationPrepaymentTenderKind(p.tenderType?.systemKind))
+            ? {
+                prepaidOnlineNote:
+                  'Los renglones con prepaidOnline son «Pagado en línea»: el anticipo de una reserva aplicado a su cuenta al llegar, o su reverso al deshacer la llegada. El cliente lo pagó en línea al reservar; no entró ni salió dinero aquí y no está en los totales de summary.',
+              }
+            : {}),
+        },
         count: payments.length,
         payments: payments.map(p => ({
           id: p.id,
+          ...(isReservationPrepaymentTenderKind(p.tenderType?.systemKind) ? { prepaidOnline: true } : {}),
           status: p.status, // COMPLETED | REFUNDED | FAILED | PENDING | PROCESSING
           type: p.type, // REGULAR | FAST | REFUND | ... (modern refunds are COMPLETED+REFUND)
           method: p.method,
+          ...nombreEnElRecibo(p), // `tenderLabel`: con qué se pagó un OTHER («Tarjeta de regalo»)
           source: p.source,
           amount: num(p.amount),
           tip: num(p.tipAmount),
@@ -532,13 +560,13 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('payments:read', venueId) // the panel's Pagos gate
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
       const tz = venue?.timezone || 'America/Mexico_City'
-      // El día civil de la sucursal escrito como texto en su zona, como `wholeDayBounds` (D19): nunca la zona del proceso, y 23 o 25 h
-      // el día que cambia la hora.
-      const day = date ?? venueDayKey(new Date(), tz)
+      // El día de NEGOCIO de la sucursal (hz:117e7d39:D6), de las 4:00 a. m. a 3:59:59.999 a. m. del día siguiente, en su zona: nunca la
+      // zona del proceso, y 23 o 25 h la noche que cambia la hora. Sin fecha, el de hoy (a la 1:30 a. m. todavía es ayer).
+      const day = date ?? hoyDeNegocio(tz)
       const exact = new Prisma.Decimal(amount).toDecimalPlaces(2)
       const found = await findPaymentsByAmount(venueId, {
         amount: exact,
-        windows: [{ from: fromZonedTime(`${day}T00:00:00.000`, tz), to: fromZonedTime(`${day}T23:59:59.999`, tz) }],
+        windows: [{ from: inicioDelDiaDeNegocio(day, tz), to: finDelDiaDeNegocio(day, tz) }],
         take: 5,
       })
       // La factura, sólo con los candados de la lista de ventas del panel (`orders:read`, `cfdi:view`, la función CFDI) y con 5 cobros
@@ -592,13 +620,16 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('payments:read', venueId) // read gate — mirror the dashboard's checkPermission
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
       const tz = venue?.timezone || 'America/Mexico_City'
-      const start = venueStartOfDay(tz, fromDate ? new Date(`${fromDate}T12:00:00`) : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000))
-      const end = venueEndOfDay(tz, toDate ? new Date(`${toDate}T12:00:00`) : undefined)
+      // Días de NEGOCIO (hz:117e7d39:D6), como `list_payments`.
+      const { from: start, to: end } = parseDbDateRange(fromDate, toDate, tz, 7, HORA_DE_CORTE)
       const where = {
         ...base,
         type: PaymentType.REFUND,
         status: { not: TransactionStatus.PENDING },
         createdAt: { gte: start, lte: end },
+        // hz:fa9494ad:D14: como el reporte «Reembolsos», sin el reverso del anticipo «Pagado en línea» («Deshacer llegada»): no le
+        // devolvió nada al cliente (el dinero sigue en la reserva).
+        AND: [WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
       }
 
       const rows = await prisma.payment.findMany({
@@ -824,6 +855,46 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         if (amount > originalTotal) {
           return text({ ok: false, error: `El reembolso ($${amount}) excede el total original del pago ($${originalTotal}).` })
         }
+        // 🔴 hz:3a184f5b:D4: la vista previa mide lo que LE QUEDA al cobro (lo ya devuelto y lo apartado para la tarjeta), con la misma
+        // cuenta y el mismo texto que la confirmación, y lo dice. Sin esto decía «Esto DEVOLVERÁ $100» de un cobro al que sólo le
+        // quedaban $50, y con efectivo alguien podía entregar los billetes antes del rechazo. Sólo lee (sin candado): al confirmar lo
+        // vuelve a medir el servicio bajo su candado. La llave se mira DESPUÉS de medir: si su confirmación se escribe mientras medíamos,
+        // la encontramos; si se escribe después, lo medido era cierto en su momento.
+        const quedanCents = confirm ? null : await centavosQueLeQuedanAlCobro(prisma, { venueId, paymentId })
+        // Codex r2 #1: si la llave ya tiene su movimiento (la confirmación ya se escribió, también mientras medíamos), la vista previa
+        // NUNCA vuelve a anunciar la devolución: alguien podría entregar el efectivo otra vez.
+        if (
+          !confirm &&
+          (await prisma.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey } }, select: { id: true } }))
+        ) {
+          return text({
+            ok: false,
+            alreadyRecorded: true,
+            error:
+              'Con esta llave ya quedó registrado un movimiento. Si era esta devolución, ya está hecha: no entregues el dinero otra vez; llama con confirm:true y la misma llave para ver su registro. Si es otra devolución, usa una llave nueva.',
+          })
+        }
+        if (quedanCents !== null && Math.round(amount * 100) > quedanCents) {
+          return text({
+            ok: false,
+            error: `No se puede devolver $${amount.toFixed(2)}: de este cobro sólo quedan $${(quedanCents / 100).toFixed(2)} por devolver.`,
+          })
+        }
+
+        // 🔴 hz:eb3cbbf7:D2: devolver la venta de una tarjeta de regalo PAGADA exige su cancelación iniciada, y ya iniciada, el cobro
+        // completo. La confirmación lo rechaza; la vista previa lo dice antes, con el mismo texto, para que nadie entregue el efectivo de
+        // algo que no se va a registrar. La misma regla que la terminal (`exigirCancelacionParaDevolverEnTerminal`, sin candados). Lo
+        // pagado CON saldo no pasa por aquí: regresa al saldo, no sale efectivo.
+        if (!confirm && payment.orderId && !esSaldoDeRegalo) {
+          const cancelacion = await exigirCancelacionParaDevolverEnTerminal(venueId, payment.orderId)
+          if (cancelacion === 'IN_PROGRESS' && quedanCents !== null && Math.round(amount * 100) < quedanCents) {
+            return text({
+              ok: false,
+              code: 'GIFT_CARD_SALE_REFUND_MUST_BE_FULL',
+              error: 'La venta de tarjetas se devuelve completa: reembolsa el cobro entero.',
+            })
+          }
+        }
 
         // 🔴 Desde 2026-08-16 el reembolso en efectivo RESTA del cajón del local
         // (`postCashRefundToDrawer`). Quien opera por MCP no está frente a esa caja, así
@@ -835,6 +906,19 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           : destino.destinoEfectivo === 'GAVETA' || paymentCountsAsDrawerCash(chain?.money ?? payment)
 
         if (!confirm) {
+          // hz:433063d4:D18: lo apartado para un paquete se dice desde la vista previa: nadie entrega billetes por un reembolso que el servicio
+          // va a rechazar. Al confirmar lo decide el servicio, después de reconocer la llave.
+          if (
+            payment.orderId &&
+            (await reembolsoTocaElPaquete(prisma, {
+              venueId,
+              orderId: payment.orderId,
+              paymentId,
+              propinaCents: Math.round(num(payment.tipAmount) * 100),
+              refundCents: Math.round(amount * 100),
+            }))
+          )
+            throw errorDePaquete('PACK_MONEY_RESERVED')
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -845,6 +929,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
                 method: payment.method,
                 originalTotal,
                 paidAt: payment.createdAt.toISOString(),
+                ...(quedanCents !== null ? { remainingRefundable: quedanCents / 100 } : {}),
               },
               refundAmount: amount,
               reason: REFUND_REASON_MAP[reason],
@@ -855,6 +940,9 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             },
             message:
               `Esto DEVOLVERÁ $${amount} del pago de $${originalTotal} (orden ${payment.order?.orderNumber ?? 's/n'}).` +
+              (quedanCents !== null && quedanCents < Math.round(originalTotal * 100)
+                ? ` De este cobro quedan $${(quedanCents / 100).toFixed(2)} por devolver.`
+                : '') +
               (saleDeCajonDeEfectivo
                 ? ` Saldrá en EFECTIVO: si el local tiene la caja abierta, se registrará la salida de $${amount} del cajón y alguien tendrá que entregarlo físicamente.`
                 : '') +

@@ -1,4 +1,8 @@
 import { WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, sqlPaymentIsNotExchangeCredit } from '../exchanges/exchangeMarks'
+import {
+  WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT,
+  sqlPaymentIsNotReservationPrepayment,
+} from '../reservation/reservationPrepaymentMarks'
 import { PaymentMethod, ProductType, TransactionStatus, OrderStatus, Prisma } from '@prisma/client'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
@@ -12,6 +16,7 @@ import { SharedQueryService } from './shared-query.service'
 import { isItemLevelDiscountSql, lineRevenueSql } from './lineRevenue'
 import { parseDateRange, DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { utcTs } from '../../utils/sqlDates'
+import { getReservationStats } from './reservation.dashboard.service'
 import { DateTime } from 'luxon'
 // ⚠️ TECH DEBT — delete when MindForm migrates to native QR module.
 // See: src/services/legacy/mergedPayments.service.ts for full context.
@@ -20,7 +25,9 @@ import { MINDFORM_NEW_VENUE_ID, forEachLegacyPaymentPage, getLegacyPayments } fr
 import { WHERE_ORDEN_SIN_TARJETAS, sqlOrdenSinTarjetas } from '../giftCards/giftCardMarks'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { getSalesSummary } from './sales-summary.dashboard.service'
+import { getIndicadoresDelTablero } from './indicadoresDelTablero.service'
 import { zonaDelCalculo } from '../../utils/sanitizeTimezone'
+import { HORA_DE_CORTE, diaDeNegocioDe } from '../../utils/diaDeNegocio'
 
 /**
  * ── Reescritura 2026-09-01 (incidente del event loop) ────────────────────────
@@ -61,7 +68,14 @@ const HORA_REAL_ORDEN = Prisma.raw(sqlHoraReal('o'))
 /** El instante en la zona del venue — réplica SQL de `DateTime.fromJSDate(x, { zone: 'utc' }).setZone(tz)`. */
 const localTs = (tz: string, col: Prisma.Sql = HORA_REAL_ORDEN) => Prisma.sql`((${col} AT TIME ZONE 'UTC') AT TIME ZONE ${tz})`
 
-const localDay = (tz: string, col?: Prisma.Sql) => Prisma.sql`to_char(${localTs(tz, col)}, 'YYYY-MM-DD')`
+/**
+ * Día de negocio (hz:117e7d39:D6): con `diaDeNegocio`, el día y el día de la semana salen de la hora local menos `HORA_DE_CORTE` (la venta
+ * de la 1:30 del sábado es del viernes). Lo pasa el panel con la marca `diaDeNegocio=1`; sin ella, a medianoche como siempre. Las horas y
+ * las reservas (fecha de la cita, calendario) no lo usan.
+ */
+const menosElCorte = (diaDeNegocio?: boolean) => (diaDeNegocio ? Prisma.raw(` - INTERVAL '${HORA_DE_CORTE} hours'`) : Prisma.empty)
+const localDay = (tz: string, col?: Prisma.Sql, diaDeNegocio?: boolean) =>
+  Prisma.sql`to_char(${localTs(tz, col)}${menosElCorte(diaDeNegocio)}, 'YYYY-MM-DD')`
 const localHour = (tz: string) => Prisma.sql`EXTRACT(HOUR FROM ${localTs(tz)})::int`
 // ISODOW: 1=lunes … 7=domingo — el mismo convenio que `DateTime.weekday` de Luxon.
 const localIsoDow = (tz: string) => Prisma.sql`EXTRACT(ISODOW FROM ${localTs(tz)})::int`
@@ -519,7 +533,11 @@ export async function getVentasDelInicio(venueId: string, filters: Pick<BasicMet
 /**
  * Get basic metrics data for initial dashboard load (priority data)
  */
-export async function getBasicMetricsData(venueId: string, filters: BasicMetricsQuery = {}) {
+export async function getBasicMetricsData(
+  venueId: string,
+  filters: BasicMetricsQuery = {},
+  { diaDeNegocio = false }: { diaDeNegocio?: boolean } = {},
+) {
   // Validate venue exists
   const venue = await prisma.venue.findUnique({
     where: { id: venueId },
@@ -555,7 +573,7 @@ export async function getBasicMetricsData(venueId: string, filters: BasicMetrics
           WHEN p."method" IN ('CREDIT_CARD', 'DEBIT_CARD') THEN 'Tarjeta'
           ELSE 'Otro'
         END AS "method",
-        EXTRACT(DOW FROM ${localTs(tz, Prisma.raw(sqlHoraReal('p')))})::int AS "weekday",
+        EXTRACT(DOW FROM ${localTs(tz, Prisma.raw(sqlHoraReal('p')))}${menosElCorte(diaDeNegocio)})::int AS "weekday",
         COALESCE(SUM(p."amount"), 0) AS "total",
         COUNT(*) AS "count",
         COALESCE(SUM(p."tipAmount"), 0) AS "tips",
@@ -569,6 +587,8 @@ export async function getBasicMetricsData(venueId: string, filters: BasicMetrics
         AND (o."id" IS NULL OR o."status" <> 'CANCELLED')
         AND ${sqlOrdenSinTarjetas('p."orderId"')}
         AND ${sqlPaymentIsNotExchangeCredit('p')}
+        -- hz:fa9494ad:D14: «Pagado en línea» lo pagó el cliente al reservar; no es cobro del día.
+        AND ${sqlPaymentIsNotReservationPrepayment('p')}
       GROUP BY 1, 2
       ORDER BY 1, 2
     `,
@@ -622,7 +642,12 @@ export async function getBasicMetricsData(venueId: string, filters: BasicMetrics
       const label = mapPaymentMethod(p.method) === 'CASH' ? 'Efectivo' : mapPaymentMethod(p.method) === 'CARD' ? 'Tarjeta' : 'Otro'
       methodTotals[label] = (methodTotals[label] ?? 0) + p.amount
       methodCounts[label] = (methodCounts[label] ?? 0) + 1
-      const weekday = DateTime.fromJSDate(p.createdAt, { zone: 'utc' }).setZone(tz).weekday % 7
+      // La misma regla que el SQL de arriba: con el día de negocio, el día de la semana de su fecha de negocio.
+      const weekday =
+        (diaDeNegocio
+          ? DateTime.fromISO(diaDeNegocioDe(p.createdAt, tz), { zone: 'utc' })
+          : DateTime.fromJSDate(p.createdAt, { zone: 'utc' }).setZone(tz)
+        ).weekday % 7
       performanceByWeekday[weekday] = round2(performanceByWeekday[weekday] + p.amount)
       if (!compactResponse) {
         transformedPayments.push({
@@ -691,7 +716,7 @@ async function fetchLegacyBasicMetricPayments(venueId: string, fromDate: Date, t
           type: { not: 'REFUND' },
           // Tarjetas de regalo (spec §7): la venta de una tarjeta no es venta; mismo filtro que el KPI de arriba.
           order: { status: { not: 'CANCELLED' }, ...WHERE_ORDEN_SIN_TARJETAS },
-          AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT],
+          AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
         },
         fromDate,
         toDate,
@@ -810,6 +835,7 @@ export async function getBasicMetricsDetailsPage(venueId: string, filters: Basic
           order: { status: { not: 'CANCELLED' }, ...WHERE_ORDEN_SIN_TARJETAS },
           AND: [
             WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT,
+            WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT,
             ...(boundary
               ? [
                   {
@@ -861,7 +887,7 @@ export async function getBasicMetricsDetailsPage(venueId: string, filters: Basic
           type: { not: 'REFUND' },
           // Tarjetas de regalo (spec §7): la venta de una tarjeta no es venta; mismo filtro que el KPI de arriba.
           order: { status: { not: 'CANCELLED' }, ...WHERE_ORDEN_SIN_TARJETAS },
-          AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT],
+          AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
         },
         fromDate,
         toDate,
@@ -919,7 +945,12 @@ function transformBasicMetricPayment(payment: {
 /**
  * Get specific chart data based on chart type
  */
-export async function getChartData(venueId: string, chartType: string, filters: GeneralStatsQuery = {}) {
+export async function getChartData(
+  venueId: string,
+  chartType: string,
+  filters: GeneralStatsQuery = {},
+  { diaDeNegocio = false }: { diaDeNegocio?: boolean } = {},
+) {
   // Validate venue exists
   const venue = await prisma.venue.findUnique({
     where: { id: venueId },
@@ -956,16 +987,16 @@ export async function getChartData(venueId: string, chartType: string, filters: 
 
     // Strategic Analytics Chart Types
     case 'revenue-trends':
-      return await getRevenueTrendsData(venueId, fromDate, toDate, venue.timezone)
+      return await getRevenueTrendsData(venueId, fromDate, toDate, venue.timezone, diaDeNegocio)
 
     case 'aov-trends':
-      return await getAOVTrendsData(venueId, fromDate, toDate, venue.timezone)
+      return await getAOVTrendsData(venueId, fromDate, toDate, venue.timezone, diaDeNegocio)
 
     case 'order-frequency':
       return await getOrderFrequencyData(venueId, fromDate, toDate, venue.timezone)
 
     case 'customer-satisfaction':
-      return await getCustomerSatisfactionData(venueId, fromDate, toDate, venue.timezone)
+      return await getCustomerSatisfactionData(venueId, fromDate, toDate, venue.timezone, diaDeNegocio)
 
     case 'kitchen-performance':
       return await getKitchenPerformanceData(venueId, fromDate, toDate)
@@ -999,7 +1030,13 @@ export async function getChartData(venueId: string, chartType: string, filters: 
 /**
  * Get extended metrics data based on metric type
  */
-export async function getExtendedMetrics(venueId: string, metricType: string, filters: GeneralStatsQuery = {}) {
+export async function getExtendedMetrics(
+  venueId: string,
+  metricType: string,
+  filters: GeneralStatsQuery = {},
+  /** Permisos de quien pregunta que deciden qué indicadores se le dan (los resuelve el controlador; sin decirlo, nada). */
+  opciones: { conReservas?: boolean } = {},
+) {
   // Validate venue exists
   const venue = await prisma.venue.findUnique({
     where: { id: venueId },
@@ -1040,6 +1077,11 @@ export async function getExtendedMetrics(venueId: string, metricType: string, fi
 
     case 'product-analytics':
       return { productProfitability: await generateProductProfitability(venueId, fromDate, toDate) }
+
+    // Las tarjetas de «Gráficas (Home)» que nadie mandaba y salían en 0 (tablero hz:117e7d39:D1).
+    case 'indicadores':
+      if (fromDate > toDate) throw new BadRequestError('La fecha inicial debe ser anterior a la final')
+      return await getIndicadoresDelTablero(venueId, fromDate, toDate, { conReservas: opciones.conReservas === true })
 
     default:
       throw new NotFoundError(`Metric type '${metricType}' not found`)
@@ -1091,13 +1133,13 @@ async function getSalesByPaymentMethodData(venueId: string, dateFilter: { create
 }
 
 // Strategic Analytics Chart Data Functions
-async function getRevenueTrendsData(venueId: string, fromDate: Date, toDate: Date, timezone?: string | null) {
+async function getRevenueTrendsData(venueId: string, fromDate: Date, toDate: Date, timezone?: string | null, diaDeNegocio = false) {
   const tz = timezone || DEFAULT_TIMEZONE
   // El ingreso del día = pagos COMPLETED de las órdenes CREADAS ese día local
   // (el pago cuenta con su orden aunque haya entrado después del rango, igual que
   // siempre). LEFT JOIN: un día cuyas órdenes no tienen pagos existe con 0.
   const rows = await prisma.$queryRaw<Array<{ date: string; revenue: Prisma.Decimal }>>`
-    SELECT ${localDay(tz)} AS "date", COALESCE(SUM(p."amount"), 0) AS "revenue"
+    SELECT ${localDay(tz, undefined, diaDeNegocio)} AS "date", COALESCE(SUM(p."amount"), 0) AS "revenue"
     FROM "Order" o
     LEFT JOIN "Payment" p ON p."orderId" = o."id" AND p."status" = 'COMPLETED'
     WHERE ${orderScope(venueId, fromDate, toDate)}
@@ -1114,14 +1156,14 @@ async function getRevenueTrendsData(venueId: string, fromDate: Date, toDate: Dat
   return { revenue }
 }
 
-async function getAOVTrendsData(venueId: string, fromDate: Date, toDate: Date, timezone?: string | null) {
+async function getAOVTrendsData(venueId: string, fromDate: Date, toDate: Date, timezone?: string | null, diaDeNegocio = false) {
   const tz = timezone || DEFAULT_TIMEZONE
   // Ticket promedio por día local, contando SOLO órdenes con cobro (revenue > 0),
   // como siempre. La división total/count se queda en Node, idéntica.
   const rows = await prisma.$queryRaw<Array<{ date: string; total: Prisma.Decimal; count: number }>>`
     SELECT t."date", SUM(t."rev") AS "total", COUNT(*)::int AS "count"
     FROM (
-      SELECT ${localDay(tz)} AS "date",
+      SELECT ${localDay(tz, undefined, diaDeNegocio)} AS "date",
              (SELECT COALESCE(SUM(p."amount"), 0) FROM "Payment" p WHERE p."orderId" = o."id" AND p."status" = 'COMPLETED') AS "rev"
       FROM "Order" o
       WHERE ${orderScope(venueId, fromDate, toDate)}
@@ -1160,12 +1202,12 @@ async function getOrderFrequencyData(venueId: string, fromDate: Date, toDate: Da
   return { frequency }
 }
 
-async function getCustomerSatisfactionData(venueId: string, fromDate: Date, toDate: Date, timezone?: string | null) {
+async function getCustomerSatisfactionData(venueId: string, fromDate: Date, toDate: Date, timezone?: string | null, diaDeNegocio = false) {
   const tz = timezone || DEFAULT_TIMEZONE
   // SUM y COUNT exactos (enteros) en Postgres; la división y el `.toFixed(1)` —que
   // devuelve STRING, contrato de siempre— se quedan en Node.
   const rows = await prisma.$queryRaw<Array<{ date: string; totalRating: number; count: number }>>`
-    SELECT ${localDay(tz, Prisma.raw('r."createdAt"'))} AS "date",
+    SELECT ${localDay(tz, Prisma.raw('r."createdAt"'), diaDeNegocio)} AS "date",
            SUM(r."overallRating")::int AS "totalRating", COUNT(*)::int AS "count"
     FROM "Review" r
     WHERE r."venueId" = ${venueId}
@@ -1419,26 +1461,25 @@ async function getDiscountAnalysisData(venueId: string, fromDate: Date, toDate: 
 async function getReservationOverviewData(venueId: string, fromDate: Date, toDate: Date, timezone?: string | null) {
   const tz = timezone || DEFAULT_TIMEZONE
 
-  // Check if venue has reservations table — return empty if not
-  const reservationCount = await prisma.reservation
-    .count({
-      where: { venueId, createdAt: { gte: fromDate, lte: toDate } },
-    })
-    .catch(() => 0)
+  // Por la fecha de la CITA (startsAt), como la pantalla Reservaciones; no por el
+  // día en que se hizo la reserva (hz:117e7d39:D3). `total`, `byStatus`, `byChannel` y
+  // `noShowRate` salen del MISMO cálculo que esa pantalla (lo que lee la gráfica del
+  // DASHBOARD); `reservations` y `summary` se quedan para quien ya los lea.
+  const stats = await getReservationStats(venueId, fromDate, toDate)
 
-  if (reservationCount === 0) {
-    return { reservations: [], summary: { total: 0, confirmed: 0, cancelled: 0, noShow: 0 } }
+  if (stats.total === 0) {
+    return { reservations: [], summary: { total: 0, confirmed: 0, cancelled: 0, noShow: 0 }, ...stats }
   }
 
   const rows = await prisma.$queryRaw<Array<{ date: string; total: number; confirmed: number; cancelled: number; noShow: number }>>`
-    SELECT ${localDay(tz, Prisma.raw('r."createdAt"'))} AS "date",
+    SELECT ${localDay(tz, Prisma.raw('r."startsAt"'))} AS "date",
            COUNT(*)::int AS "total",
            (COUNT(*) FILTER (WHERE r."status" IN ('CONFIRMED', 'COMPLETED')))::int AS "confirmed",
            (COUNT(*) FILTER (WHERE r."status" = 'CANCELLED'))::int AS "cancelled",
            (COUNT(*) FILTER (WHERE r."status" = 'NO_SHOW'))::int AS "noShow"
     FROM "Reservation" r
     WHERE r."venueId" = ${venueId}
-      AND r."createdAt" >= ${utcTs(fromDate)} AND r."createdAt" <= ${utcTs(toDate)}
+      AND r."startsAt" >= ${utcTs(fromDate)} AND r."startsAt" <= ${utcTs(toDate)}
     GROUP BY 1
     ORDER BY 1
   `
@@ -1456,6 +1497,7 @@ async function getReservationOverviewData(venueId: string, fromDate: Date, toDat
   return {
     reservations: rows.map(row => ({ date: row.date, total: row.total, confirmed: row.confirmed, cancelled: row.cancelled })),
     summary,
+    ...stats,
   }
 }
 

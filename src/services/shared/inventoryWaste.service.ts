@@ -9,9 +9,12 @@ import { adjustInventoryStockInTx } from '../dashboard/productInventory.service'
 import { checkAndCreateLowStockAlert } from '../dashboard/rawMaterial.service'
 import { getUserAccess, hasPermission, UserAccess } from '../access/access.service'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
+import { SELECT_FILA_DE_ROL } from '../../lib/permisosDelRol'
 import { resolveUserRoleForVenue } from '../../middlewares/checkPermission.middleware'
+import { exigirPinDeOperacionEnTx, type AutorizacionAtada } from '../mobile/permission-override.mobile.service'
 import { isWasteReasonCode, WasteReasonCode, WASTE_REASONS } from './wasteReasons'
-import { WASTE_KEY_PATTERN } from './wasteKey'
+import { llaveDeRegistrarMerma, WASTE_KEY_PATTERN } from './wasteKey'
+import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 
 const Decimal = Prisma.Decimal.clone({
   precision: 48,
@@ -34,6 +37,8 @@ export interface WasteInput {
   unitCost?: string | number | Prisma.Decimal | null
   supplier?: string
   clientOccurredAt?: Date
+  /** Permisos 4e-4 (hz:1c2e2347:D7): el PIN del gerente atado a este folio. Sólo lo llena el POS y no entra a la huella. */
+  autorizacion?: AutorizacionAtada
 }
 
 export interface WasteSummary {
@@ -119,10 +124,10 @@ export function prepareWaste(actorStaffId: string, input: WasteInput) {
   if (quantity.lt('0.001')) throw numericError()
 
   if (!input.itemId || !input.unit || input.unit.length > 64) {
-    throw new ValidationError('Artículo o unidad inválidos.', 'INVALID_WASTE_PAYLOAD')
+    throw new ValidationError('Producto, insumo o unidad inválidos.', 'INVALID_WASTE_PAYLOAD')
   }
   if (input.itemType !== 'RAW_MATERIAL' && input.itemType !== 'PRODUCT') {
-    throw new ValidationError('Tipo de artículo inválido.', 'INVALID_WASTE_PAYLOAD')
+    throw new ValidationError('Tipo inválido: debe ser producto o insumo.', 'INVALID_WASTE_PAYLOAD')
   }
   if (!isWasteReasonCode(input.reasonCode)) {
     throw new ValidationError('Motivo inválido.', 'INVALID_WASTE_REASON')
@@ -242,9 +247,19 @@ export function isWasteKeyCollision(error: unknown): boolean {
   )
 }
 
-async function serializable<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+/**
+ * Reintentos de `logWaste` ante el candado NOWAIT ocupado (D8, ronda 2): ~5 s de pausas en total (80 ms … 2.56 s) en vez de
+ * ~0.75 s. Cada intento es una transacción nueva que suelta su conexión antes de la pausa: nadie espera un candado con la
+ * conexión tomada. Sólo esta ruta; el default de `withSerializableRetry` no cambia para las demás.
+ */
+const WASTE_LOCK_RETRY = { maxRetries: 7, baseDelayMs: 80 }
+
+async function serializable<T>(
+  operation: (tx: Prisma.TransactionClient) => Promise<T>,
+  retry?: { maxRetries: number; baseDelayMs: number },
+): Promise<T> {
   try {
-    return await withSerializableRetry(operation)
+    return await withSerializableRetry(operation, retry)
   } catch (error) {
     if (error instanceof ConflictError && !error.code) {
       throw new ConflictError('Hubo un conflicto de inventario. Reintenta con el mismo folio.', 'WASTE_RETRYABLE_CONFLICT')
@@ -264,7 +279,7 @@ export async function getWasteAccess(staffId: string, venueId: string): Promise<
   })
   if (!staff?.active) throw new ForbiddenError('La cuenta ya no está activa.', 'WASTE_ACCOUNT_INACTIVE')
   const { role } = await resolveUserRoleForVenue({ userId: staffId, targetVenueId: venueId })
-  if (!role) throw new ForbiddenError('Ya no tienes acceso a este establecimiento.', 'WASTE_ACCESS_REVOKED')
+  if (!role) throw new ForbiddenError('Ya no tienes acceso a esta sucursal.', 'WASTE_ACCESS_REVOKED')
   return getUserAccess(staffId, venueId)
 }
 
@@ -284,7 +299,7 @@ export async function grantedPermissionsBeforeActivation(staffId: string, venueI
     }),
     prisma.venueRolePermission.findUnique({
       where: { venueId_role: { venueId, role } },
-      select: { permissions: true, deniedPermissions: true },
+      select: SELECT_FILA_DE_ROL,
     }),
   ])
 
@@ -323,13 +338,13 @@ export function hasWastePermission(access: UserAccess, permission: string): bool
  * se monta ANTES de `checkPermission` para que estos rechazos de ACCESO no consuman el token de un
  * solo uso del PIN de gerente, y para que el permiso lo decida UNA sola autoridad que respeta ese
  * PIN. Un rechazo de negocio posterior (artículo que no existe, unidad que cambió) sí llega con el
- * PIN ya gastado: el PIN autoriza UN intento. Quien llama sin middleware (el MCP) usa
- * `requireWastePermission`, que evalúa las dos cosas.
+ * PIN suelto ya gastado: autoriza UN intento (el atado al folio lo gasta `logWaste` en su transacción).
+ * Quien llama sin middleware (el MCP) usa `requireWastePermission`, que evalúa las dos cosas.
  */
 export async function requireWasteActivation(staffId: string, venueId: string): Promise<UserAccess> {
   const access = await getWasteAccess(staffId, venueId)
   if (!wasteInventoryActivated(access)) {
-    throw new ForbiddenError('El inventario no está habilitado para tu usuario en este establecimiento.', 'WASTE_INVENTORY_DISABLED')
+    throw new ForbiddenError('El inventario no está habilitado para tu usuario en esta sucursal.', 'WASTE_INVENTORY_DISABLED')
   }
   return access
 }
@@ -472,6 +487,8 @@ export async function logWaste<T>(
       let cost = new Decimal(0)
       let snapshot: Prisma.Decimal | null = null
       const order: BatchAllocationOrder = payload.reasonCode === 'EXPIRED' ? 'FEFO' : 'FIFO'
+      // Lotes con importe (hz:77bc0e80:D41): una sola lectura para el costo del reporte y para sus movimientos, que salen con R1.
+      const { prendido } = await modoDeLotesEnTx(tx)
 
       if (payload.itemType === 'RAW_MATERIAL') {
         const rows = await tx.$queryRaw<LockedRawMaterial[]>`
@@ -486,18 +503,18 @@ export async function logWaste<T>(
           FOR UPDATE
         `
         raw = rows[0]
-        if (!raw) throw new NotFoundError('Artículo no encontrado.', 'ITEM_NOT_FOUND')
+        if (!raw) throw new NotFoundError('Insumo no encontrado.', 'ITEM_NOT_FOUND')
         if (raw.unit !== payload.unit) {
-          throw new ConflictError('La unidad del artículo cambió.', 'UNIT_MISMATCH')
+          throw new ConflictError('La unidad del insumo cambió.', 'UNIT_MISMATCH')
         }
 
-        const batches = await lockWasteBatchesInTx(tx, venueId, raw.id, order)
+        const batches = await lockWasteBatchesInTx(tx, venueId, raw.id, order, prendido)
         const available = batches.reduce((sum, batch) => sum.add(batch.remainingQuantity), new Decimal(0))
         const stock = Decimal.max(0, raw.currentStock)
         byBatches = Decimal.min(payload.quantity, stock, available)
 
         if (byBatches.gt(0)) {
-          const allocations = calculateFIFOAllocations(batches, byBatches)
+          const allocations = calculateFIFOAllocations(batches, byBatches, prendido)
           const usedIds = new Set(allocations.allocations.map(allocation => allocation.batchId))
           if (batches.some(batch => usedIds.has(batch.id) && batch.unit !== raw?.unit)) {
             throw new ConflictError('La unidad de un lote no coincide.', 'UNIT_MISMATCH')
@@ -536,9 +553,9 @@ export async function logWaste<T>(
           FOR UPDATE OF p, i NOWAIT
         `
         product = rows[0]
-        if (!product) throw new NotFoundError('Artículo no encontrado.', 'ITEM_NOT_FOUND')
+        if (!product) throw new NotFoundError('Producto no encontrado.', 'ITEM_NOT_FOUND')
         if (product.unit !== payload.unit) {
-          throw new ConflictError('La unidad del artículo cambió.', 'UNIT_MISMATCH')
+          throw new ConflictError('La unidad del producto cambió.', 'UNIT_MISMATCH')
         }
 
         deducted = product.currentStock.lt(0) ? new Decimal(0) : Decimal.min(payload.quantity, product.currentStock)
@@ -590,6 +607,9 @@ export async function logWaste<T>(
           createdAt,
         },
       })
+      // Permisos 4e-4 (hz:1c2e2347:D7): el PIN se gasta aquí, con el folio ya ganado (quien pierde la carrera no lo gasta) y en la misma
+      // transacción: si algo de lo que sigue falla, vuelve a quedar libre.
+      const autorizadoPor = payload.autorizacion?.requerido ? await exigirPinDeOperacionEnTx(tx, venueId, payload.autorizacion) : undefined
 
       const reason = `${WASTE_REASONS[payload.reasonCode].label}${payload.note ? `: ${payload.note}` : ''}`
 
@@ -607,6 +627,7 @@ export async function logWaste<T>(
               createdBy: actorStaffId,
               wasteReportId: report.id,
               createdAt,
+              prendido,
             },
             order,
           )
@@ -658,12 +679,18 @@ export async function logWaste<T>(
       }
 
       // El nombre sale de la fila ya bloqueada: es el que tenía el artículo al mermarlo.
-      await audit(tx, report, 'INVENTORY_WASTE_LOGGED', { itemName: raw?.name ?? product?.name ?? null })
+      await audit(tx, report, 'INVENTORY_WASTE_LOGGED', {
+        itemName: raw?.name ?? product?.name ?? null,
+        ...(autorizadoPor && { autorizadoPor }),
+      })
       const summary = wasteSummary(report)
       return { summary, result: await respond(tx, summary), applied: true }
-    })
+    }, WASTE_LOCK_RETRY)
   } catch (error) {
-    if (!isWasteKeyCollision(error)) throw error
+    // P2002: la gemela ganó el índice. WASTE_RETRYABLE_CONFLICT: se agotaron los intentos, y la gemela con el mismo
+    // folio pudo confirmar justo entonces (D8). En los dos casos se lee lo que quedó antes de contestar.
+    const retryable = error instanceof ConflictError && error.code === 'WASTE_RETRYABLE_CONFLICT'
+    if (!retryable && !isWasteKeyCollision(error)) throw error
 
     // La transacción que perdió ya terminó: no se consulta con su cliente abortado. La respuesta se
     // arma en una transacción propia (el ganador ya confirmó: aquí no hay efectos que proteger).
@@ -699,6 +726,23 @@ function voidResult(report: InventoryWasteReport, actorStaffId: string, canAdjus
 }
 
 /**
+ * Permisos 4e-4 (hz:1c2e2347:D7): ¿esta persona pidió el PIN de gerente de ESTE folio? Basta para descartar lo suyo, aunque el PIN haya
+ * vencido o se haya gastado: anular no mueve existencia. Entra por `venueId` (la tabla no tiene índice por llave).
+ */
+async function pidioElPinDelFolio(venueId: string, staffId: string, folio: string): Promise<boolean> {
+  const sesion = await prisma.staffVenue.findUnique({
+    where: { staffId_venueId: { staffId, venueId } },
+    select: { id: true, active: true },
+  })
+  if (!sesion?.active) return false
+  const pin = await prisma.permissionOverride.findFirst({
+    where: { venueId, permission: 'inventory:log-waste', operationKey: llaveDeRegistrarMerma(folio), requestedById: sesion.id },
+    select: { id: true },
+  })
+  return !!pin
+}
+
+/**
  * La ÚNICA forma de anular un folio: el aparato se deshace de un envío con desenlace
  * desconocido sin arriesgarse a que el servidor lo aplique después. Si el folio no existe,
  * inserta una lápida VOIDED que ocupa el índice único; si ya se aplicó, lo dice y no toca nada.
@@ -714,7 +758,7 @@ export async function voidWasteKey(
   const idempotencyKey = normalizeWasteKey(key)
   const access = await getWasteVoidAccess(actorStaffId, venueId)
   const canAdjust = hasPermission(access, 'inventory:adjust')
-  if (!canAdjust && !hasPermission(access, 'inventory:log-waste')) {
+  if (!canAdjust && !hasPermission(access, 'inventory:log-waste') && !(await pidioElPinDelFolio(venueId, actorStaffId, idempotencyKey))) {
     throw new ForbiddenError('No tienes permiso para anular este folio.', 'WASTE_PERMISSION_DENIED')
   }
 

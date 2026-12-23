@@ -2,7 +2,7 @@ import { FEATURE_CATALOG } from '@/config/featureCatalog'
 import { PAID_PLAN_TIER_CODES } from '@/services/access/basePlan.service'
 import type { InventarioDeObligaciones } from '@/services/access/inventarioDeObligaciones'
 import { codigosDelPlan, versionEn, type BaseTier, type Repartos } from '@/services/access/repartoDePlanes'
-import type { Proyeccion } from '@/services/access/obligacionesDeCobro'
+import type { ProyeccionDeCompra } from '@/services/access/obligacionesDeCobro'
 import { assertDependencyTerms, type CoverageItem } from './hybridDependencies'
 import { hybridOfferDefinition, type HybridOfferDefinition } from './hybridOffer.schema'
 import { planIncludes } from './hybridOffer.service'
@@ -11,14 +11,17 @@ import { planIncludes } from './hybridOffer.service'
  * The functions a live obligation sells. A classic plan carries what it gives with ITS entry when the inventory was read with the
  * offer versions (`featureCodes`, Task 12, every purchase path); without them, what a published plan of its tier brings (the v1 rule).
  */
-export const projectionCodes = (projection: Proyeccion): string[] => {
+export const projectionCodes = (projection: ProyeccionDeCompra): string[] => {
   if (projection.tipo === 'FUNCION') return [projection.featureCode]
   if (projection.tipo === 'PAQUETE') return projection.featureCodes
-  if (projection.tipo === 'PLAN')
+  if (projection.tipo === 'PLAN') {
+    // C1 (r16 #3): un plan v2 (sin tier) siempre trae sus `featureCodes`; la guarda del tier es sólo para el tipo.
+    const tier = projection.tier
     return (
       projection.featureCodes ??
-      FEATURE_CATALOG.flatMap(entry => (entry.featureCode && planIncludes(projection.tier, entry) ? [entry.featureCode] : []))
+      (tier ? FEATURE_CATALOG.flatMap(entry => (entry.featureCode && planIncludes(tier, entry) ? [entry.featureCode] : [])) : [])
     )
+  }
   return []
 }
 

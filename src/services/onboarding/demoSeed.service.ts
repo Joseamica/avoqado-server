@@ -28,6 +28,7 @@ import {
 import { subDays, subHours } from 'date-fns'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
+import { sembrarLoteEnSuTransaccion } from '@/services/inventory/loteDeSemilla'
 import logger from '@/config/logger'
 import {
   assertDemoSeedCatalogGovernance,
@@ -874,8 +875,10 @@ async function seedRawMaterials(venueId: string) {
     if (material.currentStock > 0) {
       const batchNumber = `BATCH-DEMO-${Date.now()}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`
 
-      const batch = await prisma.stockBatch.create({
-        data: {
+      // «Lotes con importe» (E24): la marca de la carga se lee con su candado, dentro de la transacción del lote; con ella
+      // el lote nace con su importe, sin ella se escribe exactamente lo de siempre (`sembrarLoteEnSuTransaccion`).
+      await sembrarLoteEnSuTransaccion(prisma, {
+        lote: {
           venueId,
           rawMaterialId: created.id,
           batchNumber,
@@ -886,14 +889,11 @@ async function seedRawMaterials(venueId: string) {
           receivedDate: new Date(),
           status: BatchStatus.ACTIVE,
         },
-      })
-
-      // Create movement record for initial stock
-      await prisma.rawMaterialMovement.create({
-        data: {
+        // Create movement record for initial stock
+        movimiento: {
+          ligado: true,
           venueId,
           rawMaterialId: created.id,
-          batchId: batch.id,
           type: RawMaterialMovementType.ADJUSTMENT,
           quantity: material.currentStock,
           unit: material.unit,

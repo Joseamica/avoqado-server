@@ -1,4 +1,5 @@
 import { permisoDeReembolsoSegunElCobro } from '../middlewares/permisoDeReembolso.middleware'
+import { cajaDelCobroDelCuerpo } from '../services/shared/cajaDelCobro'
 import { PaymentStatus, StaffRole } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import express, { NextFunction, Request, Response } from 'express'
@@ -46,14 +47,15 @@ import giftCardsTpvRoutes from './tpv/giftCards.tpv.routes'
 import campoTpvRouter from './campo.tpv.routes'
 import AppError from '../errors/AppError'
 import { getPromoterCashOut, withdrawAsPromoter } from '../services/dashboard/cash-out/cash-out.promoter.service'
-import { expandWildcards, resolvePermissions } from '../lib/permissions'
+import { conNombresViejosDeLaTerminal, listaDeLaTpv, literalesDeListaExacta } from '../lib/permisosDelRol'
 import { resolveStaffVenuePermissions } from '../lib/resolveEffectivePermissions'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware'
 import * as kioskCheckInController from '../controllers/kiosk/kioskCheckIn.controller'
 import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware'
 import { checkPermission, resolveUserRoleForVenue } from '../middlewares/checkPermission.middleware'
+import { permisoOAutorizacionDelCierre } from '../middlewares/permisoOAutorizacionDelCierre.middleware'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '../lib/authPrincipals'
-import { NO_INSTRUMENT_PERMISSION } from '../services/tpv/no-instrument-resolution.service'
+import { CHECKED_UNCHARGED_PERMISSION, NO_INSTRUMENT_PERMISSION } from '../services/tpv/no-instrument-resolution.service'
 import { noInstrumentPinRateLimiter, pinLoginRateLimiter, pinMasterRateLimiter } from '../middlewares/pin-login-rate-limit.middleware'
 import { touchTerminalHeartbeatMiddleware } from '../middlewares/touchTerminalHeartbeat.middleware'
 import { requireVenueMembership, validateVenueAccess } from '../middlewares/validateVenueAccess.middleware'
@@ -104,6 +106,7 @@ import {
   removeOrderCustomerSchema,
   removeOrderDiscountSchema,
   removeOrderItemSchema,
+  reportarResultadoDelReversoSchema,
   sendReceiptBodySchema,
   sendReceiptParamsSchema,
   sendWhatsAppReceiptBodySchema,
@@ -143,14 +146,17 @@ import * as walletScanController from '../controllers/tpv/walletScan.tpv.control
 import { avisarSiLaVentaDeLaColaFalla } from '../services/mobile/avisoDeVentaSinRed'
 import {
   checkCortesiaPermissionIfPresent,
-  checkCuponPermissionIfPresent,
+  checkCuponConPinIfPresent,
   checkDescuentoManualPermissionIfPresent,
   checkCortesiaEnDescuento,
 } from '../middlewares/cortesiaPidePermiso.middleware'
 import { esSuperadminDeLaSesion, esSuperadminReal } from '../services/access/rolVigente'
 import { leerCorte } from '../services/shared/salidaOlvidada'
+import { fichaJuntadaEnCuenta } from '../middlewares/fichaJuntada.middleware'
 
 const router = express.Router()
+// hz:95925cb6:D13: el id de una ficha que se juntó con otra se vuelve el de la que quedó.
+router.param('customerId', fichaJuntadaEnCuenta)
 
 // Touch terminal.lastHeartbeat as a side-effect of any authenticated TPV request.
 // Hooks into res.on('finish') so it runs after the route handler (when authContext
@@ -229,6 +235,10 @@ router.use(touchTerminalHeartbeatMiddleware)
  *           items:
  *             type: object
  *             properties:
+ *               pin:
+ *                 type: string
+ *                 nullable: true
+ *                 description: Siempre null. El PIN del personal no sale de esta ruta (hz:b18b3ed3:D2)
  *               staff:
  *                 type: object
  *                 properties:
@@ -238,9 +248,6 @@ router.use(touchTerminalHeartbeatMiddleware)
  *                     type: string
  *                   lastName:
  *                     type: string
- *                   pin:
- *                     type: string
- *                     nullable: true
  */
 
 /**
@@ -749,7 +756,7 @@ router.post(
   // 403), y el candado lee el cuerpo ya parseado, el mismo que recibe el controlador.
   checkCortesiaPermissionIfPresent,
   checkDescuentoManualPermissionIfPresent,
-  checkCuponPermissionIfPresent,
+  checkCuponConPinIfPresent,
   orderController.createOrderWithItems,
 )
 
@@ -1314,12 +1321,12 @@ router.get(
  *       200:
  *         description: "{ shift: { id, venueId, status, startTime, staffId, startingCash, cashDrawerSessionId } | null, known: { id, venueId, status } | null }"
  *       403:
- *         description: Sin permiso de cobrar o sin acceso a la sucursal
+ *         description: Sin acceso a la sucursal (sin permiso de cobrar ni de leer turnos, el fondo llega en null)
  */
 router.get(
   '/venues/:venueId/shift/identity',
   authenticateTokenMiddleware,
-  checkPermission('payments:create'),
+  // Permisos 4d-3: cualquiera del negocio (el servicio lo revisa); el fondo sólo a quien cobra o lee turnos.
   validateRequest(shiftIdentityQuerySchema),
   shiftController.getShiftIdentity,
 )
@@ -1606,14 +1613,15 @@ router.post('/venues/:venueId/shifts/open', authenticateTokenMiddleware, checkPe
 router.post(
   '/venues/:venueId/shifts/:shiftId/close',
   authenticateTokenMiddleware,
-  checkPermission('tpv-shifts:close'),
+  // Permisos 4d-3: o el permiso de la sesión, o el PIN de un gerente para ESTA caja (el servicio lo exige).
+  permisoOAutorizacionDelCierre('tpv-shifts:close', 'cuerpo'),
   shiftController.closeShift,
 )
 
 router.get(
   '/venues/:venueId/shift-operations/:operationId',
   authenticateTokenMiddleware,
-  checkPermission('shifts:read'),
+  permisoOAutorizacionDelCierre('shifts:read', 'encabezado'),
   shiftController.getShiftOperation,
 )
 
@@ -2887,6 +2895,9 @@ async function rolAutorizadoSinMembresia(staffId: string, venueId: string, isImp
   return source === 'orgOwner' ? StaffRole.OWNER : null
 }
 
+/** Las declaraciones de un cobro no hecho: el servidor sólo las acepta de un MIEMBRO activo del negocio (`miembroDelVenue`). */
+const DECLARACIONES_DEL_MIEMBRO: readonly string[] = [NO_INSTRUMENT_PERMISSION, CHECKED_UNCHARGED_PERMISSION]
+
 router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request, res: Response) => {
   try {
     // Get authenticated user from authContext (set by authenticateTokenMiddleware)
@@ -2931,9 +2942,9 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
         })
       }
       const customPermsSinMembresia = await rolePermissionService.getRolePermissions(venueId, rolSinMembresia)
-      const permissionsSinMembresia = expandWildcards(
-        resolveStaffVenuePermissions({ role: rolSinMembresia }, customPermsSinMembresia),
-      ).filter(p => p !== NO_INSTRUMENT_PERMISSION)
+      const permissionsSinMembresia = conNombresViejosDeLaTerminal(listaDeLaTpv(rolSinMembresia, customPermsSinMembresia)).filter(
+        p => !DECLARACIONES_DEL_MIEMBRO.includes(p),
+      )
       logger.info(
         `[TPV] Permissions fetched for ${staffId} WITHOUT venue membership (${rolSinMembresia}): ${permissionsSinMembresia.length}`,
       )
@@ -2951,9 +2962,10 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
       // usando la lista vieja de esa misma persona (su respaldo sin red cae a lo guardado).
       expandedPermissions = []
     } else if (staffVenue.permissionSetId && staffVenue.permissionSet) {
-      // Permission set assigned: use its permissions directly
-      const resolvedPermissionsSet = resolvePermissions(staffVenue.permissionSet.permissions)
-      expandedPermissions = expandWildcards(Array.from(resolvedPermissionsSet))
+      // Conjunto de Permisos: su lista EXACTA (hz:58b9ff48:D2), la misma con la que autoriza el servidor, en nombres literales.
+      expandedPermissions = literalesDeListaExacta(
+        resolveStaffVenuePermissions({ role, permissionSetId: staffVenue.permissionSetId, permissionSet: staffVenue.permissionSet }),
+      )
     } else {
       // Sin Conjunto: los permisos del ROL con lo que el local AGREGÓ y lo que QUITÓ (`deniedPermissions`), por la regla
       // canónica `resolveStaffVenuePermissions` — la MISMA con la que el servidor autoriza.
@@ -2962,7 +2974,8 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
       // y el respaldo SIN RED de «no se presentó tarjeta» —que no pasa por el servidor— depende de esta lista para decidir
       // quién puede declarar: un permiso negado en el dashboard tenía que seguir negado sin conexión.
       const customPerms = await rolePermissionService.getRolePermissions(venueId, role)
-      expandedPermissions = expandWildcards(resolveStaffVenuePermissions({ role }, customPerms))
+      // Nombres literales: en una fila de lista exacta también se abren los `*:acción` (`listaDeLaTpv`, Task 8).
+      expandedPermissions = listaDeLaTpv(role, customPerms)
     }
 
     logger.info(`[TPV] Permissions fetched for staff ${staffId} (${role}): ${expandedPermissions.length} permissions`)
@@ -2973,7 +2986,8 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
         staffId,
         venueId,
         role,
-        permissions: expandedPermissions,
+        // La terminal instalada busca la cortesía con su nombre viejo; llega sólo si llega el de la ruta (4d).
+        permissions: conNombresViejosDeLaTerminal(expandedPermissions),
       },
     })
   } catch (error) {
@@ -3112,7 +3126,12 @@ router.post(
   authenticateTokenMiddleware,
   // S7: la venta de la cola de la terminal que se rechaza (también el 403 del permiso) avisa al gerente.
   avisarSiLaVentaDeLaColaFalla,
-  checkPermission('payments:create'),
+  // D8: sin «Cobrar», una tarjeta que el banco YA aprobó se registra igual (y se avisa al dueño); lo demás sigue en 403.
+  checkPermission('payments:create', { tarjetaYaCobrada: true }),
+  // Varias cajas: DESPUÉS del aviso (un 400 por `cajaDelCobro` de una venta de la cola también avisa al gerente) y del permiso (el
+  // aviso exige el permiso justo detrás), y ANTES de validar
+  // el cuerpo (`validateRequest` lo reemplaza con lo que declara su esquema y borraría `cajaDelCobro`).
+  cajaDelCobroDelCuerpo,
   validateRequest(recordPaymentParamsSchema),
   validateRequest(recordPaymentBodySchema),
   paymentController.recordPayment,
@@ -3239,7 +3258,12 @@ router.post(
   authenticateTokenMiddleware,
   // S7: la venta de la cola de la terminal que se rechaza (también el 403 del permiso) avisa al gerente.
   avisarSiLaVentaDeLaColaFalla,
-  checkPermission('payments:create'),
+  // D8: sin «Cobrar», una tarjeta que el banco YA aprobó se registra igual (y se avisa al dueño); lo demás sigue en 403.
+  checkPermission('payments:create', { tarjetaYaCobrada: true }),
+  // Varias cajas: DESPUÉS del aviso (un 400 por `cajaDelCobro` de una venta de la cola también avisa al gerente) y del permiso (el
+  // aviso exige el permiso justo detrás), y ANTES de validar
+  // el cuerpo (`validateRequest` lo reemplaza con lo que declara su esquema y borraría `cajaDelCobro`).
+  cajaDelCobroDelCuerpo,
   validateRequest(recordFastPaymentParamsSchema),
   validateRequest(recordPaymentBodySchema),
   paymentController.recordFastPayment,
@@ -3662,6 +3686,63 @@ router.get(
 
 /**
  * @openapi
+ * /tpv/venues/{venueId}/terminal-payment/attempts/{folio}/reverso/resultado:
+ *   post:
+ *     tags: [TPV]
+ *     summary: La terminal reporta cómo terminó el reverso de una venta del motor propio (S-motor-1)
+ *     description: |
+ *       Guarda UN reporte por folio (32 hexadecimales), bajo candado. «REVERSADA» ⇒ `reversed`; «SIN_RESPUESTA» ⇒
+ *       `reverse_unconfirmed`; otro código ⇒ `reverse_failed`. El mismo reporte otra vez contesta el mismo `eventLogId`; sólo un
+ *       `reverse_unconfirmed` puede subir a `reversed`; cualquier otro cambio contesta 409. Sólo el JWT de la terminal: sin
+ *       `validateVenueAccess`, porque lo ajeno (otra sucursal, otra terminal, un serial que no es de esta sucursal) contesta 404
+ *       y la terminal lo deja pendiente; un 403 lo tomaría como final.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: venueId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: folio
+ *         required: true
+ *         schema:
+ *           type: string
+ *           pattern: '^[0-9a-f]{32}$'
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [reversadoEn]
+ *             properties:
+ *               descripcion: { type: string, nullable: true, example: REVERSADA }
+ *               codigo: { type: string, nullable: true, example: SIN_RESPUESTA }
+ *               operationNumber: { type: integer, nullable: true }
+ *               reversadoEn: { type: string, description: 'Hora que observó la terminal, ISO 8601 con zona' }
+ *     responses:
+ *       200:
+ *         description: '{ estado, eventLogId, attemptId } en la raíz del JSON'
+ *       400:
+ *         description: Folio sin forma, o un reporte sin descripcion ni codigo
+ *       404:
+ *         description: '{ code: REVERSAL_NOT_FOUND } — el folio no es de esta terminal en esta sucursal'
+ *       409:
+ *         description: '{ code: REVERSAL_RESULT_CONFLICT, estado } — ya hay otro resultado guardado'
+ *       401:
+ *         description: Unauthorized
+ */
+router.post(
+  '/venues/:venueId/terminal-payment/attempts/:folio/reverso/resultado',
+  authenticateTokenMiddleware,
+  validateRequest(reportarResultadoDelReversoSchema),
+  terminalPaymentTpvController.reportarResultadoDelReverso,
+)
+
+/**
+ * @openapi
  * /api/v1/tpv/venues/{venueId}/terminal-payment/requests/{requestId}:
  *   get:
  *     tags: [TPV - Terminal Payment]
@@ -3671,10 +3752,11 @@ router.get(
  *       terminal puede quedar sin intento correlacionado: entonces nada la alcanza —toda la recuperación pregunta
  *       por intento— y el aviso de «cobro sin confirmar» se queda para siempre, aunque el servidor ya lo haya
  *       resuelto. Sólo lectura, con la misma pertenencia que la consulta por intento: venue del token y terminal
- *       del JWT. Devuelve `{ success, requestId, request: {…la proyección de siempre…, closedVia}, resuelta }`.
+ *       del JWT. Devuelve `{ success, requestId, request: {…la proyección de siempre…, closedVia}, resuelta, ejecutable }`.
  *       🔴 `resuelta` dice que el servidor ya NO cuenta esa solicitud como desenlace pendiente — se calcula con el
  *       MISMO predicado que retiene la ranura. NUNCA acredita por sí sola ausencia de cobro: eso lo dicen `outcome`
- *       y `outcomeEvidence`.
+ *       y `outcomeEvidence`. `ejecutable` dice si la terminal todavía puede abrir el lector para ella (la misma regla que
+ *       `executionAuthorized` del vínculo); la pregunta la PAX antes de pedir la tarjeta.
  *     parameters:
  *       - in: path
  *         name: venueId
@@ -3688,7 +3770,7 @@ router.get(
  *           type: string
  *     responses:
  *       200:
- *         description: "{ success, requestId, request: { …, closedVia }, resuelta }"
+ *         description: "{ success, requestId, request: { …, closedVia }, resuelta, ejecutable }"
  *       403:
  *         description: El token no lleva identidad de terminal (TERMINAL_IDENTITY_REQUIRED) o el venue no es el del token
  *       404:
@@ -7793,7 +7875,7 @@ router.post('/superadmin/modules/toggle', authenticateTokenMiddleware, async (re
       : await moduleService.disableModule(venueId, moduleCode as any)
 
     if (!enabled && !venueModule) {
-      throw new AppError(`Módulo ${moduleCode} no estaba habilitado para este venue`, 404)
+      throw new AppError(`Módulo ${moduleCode} no estaba habilitado para esta sucursal`, 404)
     }
 
     return res.status(200).json({
@@ -8613,6 +8695,11 @@ router.post('/kiosk/check-in-by-code', authenticateTokenMiddleware, kioskCheckIn
  *             required: [qrToken]
  *             properties:
  *               qrToken: { type: string }
+ *               acceptsComboRewards:
+ *                 type: boolean
+ *                 description: >
+ *                   La caja sabe canjear un premio combo (más de una parte). Sin la marca, los combos no viajan y
+ *                   pendingRewardsTotal cuenta sólo los compatibles; con ella, cada premio trae `version`.
  *     responses:
  *       200: { description: El cliente y su cartilla, o found:false }
  */

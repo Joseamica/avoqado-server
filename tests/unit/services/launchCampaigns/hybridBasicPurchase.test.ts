@@ -378,6 +378,8 @@ describe('el clic cobra: provisionar el Básico con la tarjeta congelada', () =>
       return hit
     })
     prismaMock.$transaction.mockImplementation(async (fn: any) => fn(prismaMock))
+    // Ola r5 (C): la compra sigue abierta bajo su candado de fila.
+    prismaMock.$queryRaw.mockResolvedValue([{ status: 'ACCEPTED' }] as never)
     prismaMock.hybridContract.createMany.mockResolvedValue({ count: 1 })
     prismaMock.hybridContract.findMany.mockResolvedValue([
       { publicationId: basicPubId, stripeItemId: 'si_basic', featureCodes: BASIC_CODES, planTier: null },

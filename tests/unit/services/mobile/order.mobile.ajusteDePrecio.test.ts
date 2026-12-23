@@ -75,6 +75,7 @@ const netoDelRenglon = (k = 0) => Number(lineasCreadas()[k].total) - Number(line
  */
 function crear(extra: Partial<CreateOrderInput>) {
   return createOrderWithItems('venue-1', {
+    descuentoConPermisoPropio: true,
     staffId: 'staff-1',
     source: 'AVOQADO_ANDROID',
     items: [],
@@ -99,6 +100,8 @@ beforeEach(() => {
   prismaMock.$transaction.mockImplementation(async (callback: any) => callback(prismaMock))
   prismaMock.staff.findUnique.mockResolvedValue({ id: 'staff-1', venueId: 'venue-1' })
   prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-1', staffId: 'staff-1', venueId: 'venue-1', active: true })
+  // D6 · B v2 (Codex código r1 #1): el gerente del PIN de D4 se lee activo (todos lo están aquí).
+  prismaMock.staffVenue.findMany.mockImplementation(async ({ where }: any) => (where.id.in as string[]).map(id => ({ id })))
   prismaMock.product.findMany.mockResolvedValue([playera()])
   prismaMock.modifier.findMany.mockResolvedValue([])
   prismaMock.discount.findMany.mockResolvedValue([])

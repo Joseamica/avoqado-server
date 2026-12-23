@@ -277,6 +277,15 @@ describe('recordFastPayment — la orden FAST cae en el turno de caja del NEGOCI
     installFakes()
   })
 
+  it('la respuesta trae el número de la venta, para que la terminal lo imprima en el ticket del Pago rápido', async () => {
+    installDistinctTransaction({ id: 'shift-open', status: 'OPEN' })
+
+    const result = await recordFastPayment(VENUE, cobroRapido(), 'user-1')
+
+    expect(result).toHaveProperty('orderNumber', datosDeLaOrden().orderNumber)
+    expect(datosDeLaOrden().orderNumber).toMatch(/^FAST-/)
+  })
+
   it.each(['FAILED', 'PENDING'] as const)(
     'un Payment %s no es dinero capturado: Order/Payment quedan sin turno, claim ni anomalía post-cierre',
     async status => {
@@ -321,7 +330,7 @@ describe('recordFastPayment — la orden FAST cae en el turno de caja del NEGOCI
     expect(datosDelCobro().shiftId).toBe('shift-negocio')
     expect(prismaMock.shift.findFirst).not.toHaveBeenCalled()
     expect(tx.shiftFindFirst).toHaveBeenCalledWith({
-      where: { venueId: VENUE, endTime: null, status: { in: ['OPEN', 'CLOSING'] } },
+      where: { venueId: VENUE, cashRegisterId: null, endTime: null, status: { in: ['OPEN', 'CLOSING'] } },
       orderBy: { startTime: 'desc' },
       select: { id: true, status: true },
     })
@@ -360,7 +369,7 @@ describe('recordFastPayment — la orden FAST cae en el turno de caja del NEGOCI
         data: expect.objectContaining({
           reason: 'NO_SHIFT',
           paymentId: 'pay-1',
-          orderId: 'fast-order-1',
+          orderId: datosDeLaOrden().id ?? 'fast-order-1', // hz:ddfcd1d0:D5: el id lo genera el servidor antes de crear la orden
           channel: 'recordFastPayment',
           amountPesos: '100.00',
           tipPesos: '0.00',

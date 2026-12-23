@@ -23,7 +23,10 @@ function makeTx(
   candidate: { id: string; status: string } | null,
   {
     turnoDeLaOrden = null as string | null,
-    cajas = [] as Array<{ id: string; venueId: string; status: string; shiftId: string | null }>,
+    cajas = [] as Array<{ id: string; venueId: string; status: string; shiftId: string | null; cashRegisterId?: string | null }>,
+    // S4 (v5): las aperturas guardadas (evento OPEN con su llave) y las memorias de apertura ligada.
+    aperturas = [] as Array<{ venueId: string; localId: string; sessionId: string }>,
+    memorias = [] as Array<{ venueId: string; entityId: string; data: Record<string, unknown> }>,
   } = {},
 ) {
   return {
@@ -35,11 +38,28 @@ function makeTx(
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     order: { findFirst: jest.fn().mockResolvedValue({ shiftId: turnoDeLaOrden }) },
-    activityLog: { create: jest.fn().mockResolvedValue({ id: 'audit-1' }) },
+    activityLog: {
+      create: jest.fn().mockResolvedValue({ id: 'audit-1' }),
+      findFirst: jest.fn().mockImplementation(async ({ where }: any) => {
+        const m = memorias.find(x => x.venueId === where.venueId && x.entityId === where.entityId)
+        return m && where.entity === 'CashDrawerOpening' && where.action === 'CASH_DRAWER_OPEN_LINKED' ? { data: m.data } : null
+      }),
+    },
+    cashDrawerEvent: {
+      findFirst: jest.fn().mockImplementation(async ({ where }: any) => {
+        const a = aperturas.find(x => x.venueId === where.venueId && x.localId === where.localId)
+        return a && where.type === 'OPEN' ? { sessionId: a.sessionId } : null
+      }),
+    },
     orderItem: { findFirst: jest.fn().mockResolvedValue(null) },
     cashDrawerSession: {
       findFirst: jest.fn().mockImplementation(async ({ where }: any) => {
-        const caja: any = cajas.find(c => c.id === where.id && c.venueId === where.venueId)
+        const caja: any = cajas.find(
+          c =>
+            c.id === where.id &&
+            c.venueId === where.venueId &&
+            (!('cashRegisterId' in where) || (c.cashRegisterId ?? null) === where.cashRegisterId),
+        )
         if (!caja) return null
         // Una caja cerrada de estas pruebas la cerró una PERSONA contando, salvo que diga lo contrario (`sinConteo`).
         const contada = caja.status === 'CLOSED' && !caja.sinConteo
@@ -329,6 +349,71 @@ describe('ventaDeLaColaEnTx — lo que la cola dice de la venta, resuelto una ve
       expect.objectContaining({ venueId: VENUE_ID, shiftIdDeLaVenta: 'turno-X', cashDrawerSessionId: 'caja-A', turnoDeLaCaja: 'turno-A' }),
     )
     warn.mockRestore()
+  })
+})
+
+// 🔴 hz:de3ca3e4:D1 (S4, v5; Codex a-plan r4 #4): el cobro puede mandar la LLAVE local de su apertura en vez del id de la gaveta. La
+// llave se resuelve a su gaveta y desde ahí es EXACTAMENTE el camino de un cobro con ese id: sin ventana de horas ni motivo nuevo.
+describe('S4 · el cobro con la llave de su apertura', () => {
+  const cajas = [
+    { id: 'gaveta-propia', venueId: VENUE_ID, status: 'OPEN', shiftId: 'turno-P', cashRegisterId: null },
+    { id: 'gaveta-X', venueId: VENUE_ID, status: 'OPEN', shiftId: 'turno-X', cashRegisterId: null },
+    { id: 'gaveta-X-cerrada', venueId: VENUE_ID, status: 'CLOSED', shiftId: 'turno-XC', cashRegisterId: null },
+    { id: 'gaveta-barra', venueId: VENUE_ID, status: 'OPEN', shiftId: 'turno-B', cashRegisterId: 'barra' },
+  ]
+  const aperturas = [{ venueId: VENUE_ID, localId: 'llave-propia', sessionId: 'gaveta-propia' }]
+  const memorias = [
+    { venueId: VENUE_ID, entityId: 'llave-ligada', data: { cashDrawerSessionId: 'gaveta-X', cajaId: null } },
+    { venueId: VENUE_ID, entityId: 'llave-ligada-cerrada', data: { cashDrawerSessionId: 'gaveta-X-cerrada', cajaId: null } },
+    // La memoria dice caja principal, pero la gaveta es de Barra: no se acredita.
+    { venueId: VENUE_ID, entityId: 'llave-otra-caja', data: { cashDrawerSessionId: 'gaveta-barra', cajaId: null } },
+    { venueId: 'otro-negocio', entityId: 'llave-ajena', data: { cashDrawerSessionId: 'gaveta-X', cajaId: null } },
+  ]
+  const tx = () => makeTx(null, { cajas, aperturas, memorias })
+
+  it('la llave de SU apertura ⇒ igual que su id: su turno, su gaveta', async () => {
+    const t = tx()
+    expect(await ventaDeLaColaEnTx(t as never, VENUE_ID, { cashDrawerSessionId: 'llave-propia' })).toEqual(
+      await ventaDeLaColaEnTx(t as never, VENUE_ID, { cashDrawerSessionId: 'gaveta-propia' }),
+    )
+    expect(await ventaDeLaColaEnTx(t as never, VENUE_ID, { cashDrawerSessionId: 'llave-propia' })).toMatchObject({
+      expectedShiftId: 'turno-P',
+      cajaId: 'gaveta-propia',
+    })
+  })
+
+  it('una apertura LIGADA ⇒ la gaveta a la que se ligó, abierta: ahí va (cualquier hora; antes de abrir es la decisión «c»)', async () => {
+    expect(await ventaDeLaColaEnTx(tx() as never, VENUE_ID, { cashDrawerSessionId: 'llave-ligada' })).toEqual({
+      expectedShiftId: 'turno-X',
+      cajaCapturada: true,
+      cajaId: 'gaveta-X',
+      cajaLigadaAbierta: 'gaveta-X',
+    })
+  })
+
+  it('🔴 la gaveta ligada ya CERRADA y contada ⇒ aparte con la marca de hoy, nunca al turno vivo', async () => {
+    expect(await ventaDeLaColaEnTx(tx() as never, VENUE_ID, { cashDrawerSessionId: 'llave-ligada-cerrada' })).toEqual({
+      expectedShiftId: 'turno-XC',
+      cajaCapturada: true,
+      apartePorCajaCerrada: { cajaId: 'gaveta-X-cerrada' },
+      cajaId: 'gaveta-X-cerrada',
+    })
+  })
+
+  it('memoria de OTRA caja u OTRO negocio, o llave desconocida ⇒ como si no viniera (como hoy)', async () => {
+    for (const llave of ['llave-otra-caja', 'llave-ajena', 'llave-que-nadie-conoce']) {
+      expect(await ventaDeLaColaEnTx(tx() as never, VENUE_ID, { cashDrawerSessionId: llave })).toEqual({
+        expectedShiftId: null,
+        cajaCapturada: false,
+      })
+    }
+  })
+
+  it('un id de gaveta que existe no busca llaves (una sola lectura, como antes)', async () => {
+    const t = tx()
+    await ventaDeLaColaEnTx(t as never, VENUE_ID, { cashDrawerSessionId: 'gaveta-X' })
+    expect(t.cashDrawerEvent.findFirst).not.toHaveBeenCalled()
+    expect(t.activityLog.findFirst).not.toHaveBeenCalled()
   })
 })
 

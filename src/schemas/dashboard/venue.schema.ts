@@ -8,7 +8,7 @@ export const createVenueSchema = z.object({
   // Este es el schema que usará tu middleware
   body: z.object({
     name: z
-      .string({ required_error: 'El nombre del venue es requerido.' })
+      .string({ required_error: 'El nombre de la sucursal es requerido.' })
       .min(2, { message: 'El nombre debe tener al menos 2 caracteres.' })
       .max(100, { message: 'El nombre no puede exceder los 100 caracteres.' }),
 
@@ -21,7 +21,7 @@ export const createVenueSchema = z.object({
       })
       .optional(),
 
-    type: z.nativeEnum(VenueType, { errorMap: () => ({ message: 'Tipo de venue inválido.' }) }).default(VenueType.RESTAURANT),
+    type: z.nativeEnum(VenueType, { errorMap: () => ({ message: 'Tipo de sucursal inválido.' }) }).default(VenueType.RESTAURANT),
 
     operationalRole: z
       .nativeEnum(VenueOperationalRole, { errorMap: () => ({ message: 'Rol operativo de sucursal inválido.' }) })
@@ -104,7 +104,7 @@ export type UpdateVenueDto = z.infer<typeof updateVenueSchema.shape.body>
 
 export const venueIdParamSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
 })
 
@@ -169,17 +169,31 @@ export const convertDemoVenueSchema = z.object({
       // propósito (b2-r3 #8): sin versión del editor no se lee (con `null` o un texto, el cuerpo pasa como hoy); con ella, lo revisa el
       // servicio (`leerPlanDeLaConversion`).
       plan: z.unknown().optional(),
+      // Planes libres B5 (E3): la prueba local sin tarjeta de un plan de la oferta v2 (la regla la decide el servicio). Se declaran aquí
+      // porque `validateRequest` quita lo que el esquema no conoce.
+      planId: z
+        .string()
+        .regex(/^[A-Z][A-Z0-9_]{1,23}$/, { message: 'El plan no es válido.' })
+        .optional(),
+      ligaToken: z.string().min(1, { message: 'La liga no es válida.' }).max(64, { message: 'La liga no es válida.' }).optional(),
     })
-    // Acta Constitutiva is required for PERSONA_MORAL
-    .refine(
-      data => {
-        if (data.entityType === EntityType.PERSONA_MORAL) {
-          return !!data.actaDocumentUrl
-        }
-        return true
-      },
-      { message: 'Acta Constitutiva es requerida para Persona Moral', path: ['actaDocumentUrl'] },
-    ),
+    // Una sola capa de refinamiento: `venueAdministration.schema.ts` lee los campos con `.innerType().shape`.
+    .superRefine((data, ctx) => {
+      // Acta Constitutiva is required for PERSONA_MORAL
+      if (data.entityType === EntityType.PERSONA_MORAL && !data.actaDocumentUrl)
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Acta Constitutiva es requerida para Persona Moral',
+          path: ['actaDocumentUrl'],
+        })
+      // C5 (Codex b1b r1 #5): la prueba gratis sin tarjeta y la tarjeta son dos formas de empezar; nunca las dos.
+      if (data.planId !== undefined && data.paymentMethodId !== undefined)
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Elige una sola forma de empezar: prueba gratis o tarjeta.',
+          path: ['paymentMethodId'],
+        })
+    }),
   // TODO: Re-enable when CSF extraction is implemented
   // RFC, legalName, and fiscalRegime will be extracted from Constancia de Situación Fiscal
   // .refine(
@@ -237,11 +251,47 @@ export type CreateBillingPortalSessionDto = z.infer<typeof createBillingPortalSe
 // Schema for base-plan endpoints (GET/POST /venues/:venueId/plan*). Path-param only.
 export const planParamsSchema = z.object({
   params: z.object({
-    venueId: z.string({ required_error: 'El ID del venue es requerido' }).min(1, { message: 'El ID del venue es requerido' }),
+    venueId: z.string({ required_error: 'El ID de la sucursal es requerido' }).min(1, { message: 'El ID de la sucursal es requerido' }),
   }),
 })
 
 export type PlanParamsDto = z.infer<typeof planParamsSchema.shape.params>
+
+// Planes libres B2-S2 (Codex d3 plan r2 H8): GET …/plan/downgrade-preview. Sin planId, la bajada a Gratis de hoy; con planId, quién se
+// queda si compra ese plan (su tope, el de la publicación que cotizaría).
+export const downgradePreviewSchema = z.object({
+  params: planParamsSchema.shape.params,
+  query: z
+    .object({
+      planId: z
+        .string({ invalid_type_error: 'Ese plan no existe.' })
+        .trim()
+        .min(1, 'Elige un plan.')
+        .max(24, 'Ese plan no existe.')
+        .optional(),
+      intervalo: z.enum(['MONTHLY', 'YEARLY'], { errorMap: () => ({ message: 'Elige mensual o anual.' }) }).optional(),
+      // Codex b2-s2 r1 #7: la liga de un plan OCULTO, como en la cotización (`?liga=`: el log de la petición ya la tapa).
+      liga: z
+        .string({ invalid_type_error: 'La liga del plan no es válida.' })
+        .trim()
+        .min(1, 'La liga del plan viene vacía.')
+        .max(200, 'La liga del plan es demasiado larga.')
+        .optional(),
+    })
+    .refine(q => (!q.intervalo && !q.liga) || q.planId, { message: 'Elige un plan.' }),
+})
+
+// Planes libres D5: POST /venues/:venueId/plan/toque-cerrado. Sólo la forma; que la función exista lo dice el servicio.
+export const toqueCerradoSchema = z.object({
+  params: planParamsSchema.shape.params,
+  body: z.object({
+    featureCode: z
+      .string({ required_error: 'Falta la función.', invalid_type_error: 'La función debe ser texto.' })
+      .trim()
+      .min(1, 'Falta la función.')
+      .max(64, 'El código de la función es demasiado largo.'),
+  }),
+})
 
 // Plan Básico (Task 9, R7): `BASIC_PLAN` marca «Terminar mi Pro al acabar el periodo»; el servidor sólo lo deja en el último
 // periodo con descuento. Ausente = «Cancelar plan» de siempre.
@@ -256,7 +306,7 @@ export const cancelPlanSchema = z.object({
 // Schema for creating a Stripe Checkout session for a base plan (Pro o Premium).
 export const createPlanCheckoutSessionSchema = z.object({
   params: z.object({
-    venueId: z.string({ required_error: 'El ID del venue es requerido' }).min(1, { message: 'El ID del venue es requerido' }),
+    venueId: z.string({ required_error: 'El ID de la sucursal es requerido' }).min(1, { message: 'El ID de la sucursal es requerido' }),
   }),
   body: z.object({
     interval: z
@@ -278,10 +328,17 @@ export type CreatePlanCheckoutSessionDto = z.infer<typeof createPlanCheckoutSess
 // Schema for applying a cancellation-retention offer (POST /venues/:venueId/plan/retention-offer).
 export const applyRetentionOfferSchema = z.object({
   params: z.object({
-    venueId: z.string({ required_error: 'El ID del venue es requerido' }).min(1, { message: 'El ID del venue es requerido' }),
+    venueId: z.string({ required_error: 'El ID de la sucursal es requerido' }).min(1, { message: 'El ID de la sucursal es requerido' }),
   }),
   body: z.object({
-    offer: z.enum(['discount', 'pause'], { errorMap: () => ({ message: "La oferta debe ser 'discount' o 'pause'" }) }).default('discount'),
+    // 'pause' se quitó (founder, 21-dic: ver applyRetentionOffer). Una pestaña vieja todavía lo manda: se le dice, nunca se le da otra cosa.
+    offer: z
+      .enum(['discount', 'pause'], { errorMap: () => ({ message: "La oferta debe ser 'discount'" }) })
+      .refine(offer => offer !== 'pause', {
+        message: 'Pausar el plan ya no está disponible. Recarga la página para ver tus opciones.',
+        params: { code: 'PAUSE_OFFER_RETIRED' },
+      })
+      .default('discount'),
   }),
 })
 
@@ -294,7 +351,7 @@ export type ApplyRetentionOfferDto = z.infer<typeof applyRetentionOfferSchema.sh
 // Spanish (they surface raw to the dashboard).
 export const downgradeToFreeSchema = z.object({
   params: z.object({
-    venueId: z.string({ required_error: 'El ID del venue es requerido' }).min(1, { message: 'El ID del venue es requerido' }),
+    venueId: z.string({ required_error: 'El ID de la sucursal es requerido' }).min(1, { message: 'El ID de la sucursal es requerido' }),
   }),
   body: z.object({
     keepStaffVenueIds: z

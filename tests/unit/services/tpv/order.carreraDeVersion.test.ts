@@ -40,7 +40,7 @@ jest.mock('@/utils/prismaClient', () => {
     // «Anular producto» (Codex r2 #7): `ITEM_VOIDED` va dentro de la transacción de la anulación.
     activityLog: { create: jest.fn(async () => ({})) },
     orderDiscount: { findMany: jest.fn(async () => []), create: jest.fn(async () => ({})), update: jest.fn(), delete: jest.fn() },
-    orderServiceCharge: { findMany: jest.fn(), update: jest.fn() },
+    orderServiceCharge: { findMany: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
     orderCustomer: { deleteMany: jest.fn() },
     staff: { findUnique: jest.fn() },
     // B2c T4 (P5): la cortesía de la terminal crea su fila espejo con quien la otorga (StaffVenue) y el recorte puede retirar filas.
@@ -51,7 +51,8 @@ jest.mock('@/utils/prismaClient', () => {
     kdsOrderItem: { findMany: jest.fn(async () => []) },
     terminalPaymentRequest: { findFirst: jest.fn(async () => null) },
     // Auditoría Fable 11-sep (P2-8): voidItems relee lo cobrado (Payment registrados) bajo el candado.
-    payment: { aggregate: jest.fn(async () => ({ _sum: { amount: null, tipAmount: null } })) },
+    // D1 (hz:bfdfe409:D1): el descuento también lee los cobros agrupados (`payment.groupBy`) para saber si hay abono: aquí ninguno.
+    payment: { aggregate: jest.fn(async () => ({ _sum: { amount: null, tipAmount: null } })), groupBy: jest.fn(async () => []) },
   }
   mockPrismaObj.__insideTx = false
   mockPrismaObj.$transaction = jest.fn(async (callback: any) => {

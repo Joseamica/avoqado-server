@@ -51,6 +51,7 @@ const TOUCHED_MODELS = [
   'customerGroup',
   'loyaltyConfig',
   'rawMaterial',
+  'stockCount',
 ] as const
 
 describe('cleanDemoData (trial→real conversion)', () => {
@@ -164,6 +165,30 @@ describe('cleanDemoData (trial→real conversion)', () => {
     expect(prismaMock.order.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(productos)
   })
 
+  // hz:fadcb147:D35 (Codex código r1 #1): borrar artículos demo quita por cascada sus líneas de los conteos abiertos. El conteo
+  // cambió: sube su revisión y corta la cadena del último envío, así nadie sigue escribiendo encima ni da esa línea por guardada.
+  it('D35 · antes de borrar productos e insumos demo, sube la revisión de los conteos abiertos que los cuentan y corta su cadena', async () => {
+    await cleanDemoData(VENUE_ID)
+
+    expect(prismaMock.stockCount.updateMany).toHaveBeenCalledWith({
+      where: {
+        venueId: VENUE_ID,
+        status: 'IN_PROGRESS',
+        items: { some: { OR: [{ product: { isDemo: true } }, { rawMaterial: { isDemo: true } }] } },
+      },
+      data: {
+        revision: { increment: 1 },
+        lastWriteId: null,
+        lastWriteBase: null,
+        lastWriteRevision: null,
+        lastWriteSeq: null,
+      },
+    })
+    const conteos = prismaMock.stockCount.updateMany.mock.invocationCallOrder[0]
+    expect(conteos).toBeLessThan(prismaMock.product.deleteMany.mock.invocationCallOrder[0])
+    expect(conteos).toBeLessThan(prismaMock.rawMaterial.deleteMany.mock.invocationCallOrder[0])
+  })
+
   // ==========================================
   // Cross-tenant bug (found 2026-09-29, reproduced with data): demo RecipeLines,
   // Recipes and Modifiers were deleted with `{ isDemo: true }` alone, so converting
@@ -246,6 +271,34 @@ describe('cleanDemoData (trial→real conversion)', () => {
       expect(r.skippedReason).toBe('NOT_DEMO')
       expect(prismaMock.payment.deleteMany).not.toHaveBeenCalled()
       expect(prismaMock.order.deleteMany).not.toHaveBeenCalled()
+    })
+
+    // D8 (parada 5 «A»): la conversión con prueba revisa Stripe ANTES y escribe la prueba AL FINAL de la misma transacción.
+    it('🔴 los ganchos de la conversión con prueba: antes (primera sentencia) y al terminar; con NOT_DEMO, sólo el de antes', async () => {
+      const llamadas: string[] = []
+      const ganchos = {
+        antesDeLimpiar: jest.fn(async () => void llamadas.push('antes')),
+        alTerminar: jest.fn(async () => void llamadas.push('al terminar')),
+      }
+      prismaMock.payment.deleteMany.mockImplementation((async () => (llamadas.push('borra'), { count: 0 })) as never)
+      await cleanDemoData(VENUE_ID, 'staff-1', ganchos)
+      expect(llamadas[0]).toBe('antes')
+      expect(llamadas.at(-1)).toBe('al terminar')
+      expect(llamadas).toContain('borra')
+
+      llamadas.length = 0
+      estadoDelNegocio = 'PENDING_ACTIVATION'
+      await cleanDemoData(VENUE_ID, 'staff-1', ganchos)
+      expect(llamadas).toEqual(['antes'])
+    })
+
+    it('con tarjetas de regalo vendidas no borra nada, pero la prueba sí se escribe (la conversión sigue)', async () => {
+      prismaMock.giftCard.findFirst.mockResolvedValue({ id: 'cgift' } as never)
+      const alTerminar = jest.fn(async () => undefined)
+      const r = await cleanDemoData(VENUE_ID, 'staff-1', { alTerminar })
+      expect(r.skippedReason).toBe('GIFT_CARDS')
+      expect(alTerminar).toHaveBeenCalledTimes(1)
+      prismaMock.giftCard.findFirst.mockResolvedValue(null)
     })
 
     it('regresión · en TRIAL limpia como hoy, sin skippedReason', async () => {
@@ -521,6 +574,79 @@ describe('cleanDemoData (trial→real conversion)', () => {
 
       expect(r.skippedReason).toBeUndefined()
       expect(prismaMock.payment.deleteMany).toHaveBeenCalled()
+    })
+  })
+
+  // hz:5fad4f26:D10: «Combinar» (importar menú) adopta un grupo demo: el grupo deja de ser demo, pero sus opciones de ejemplo que el
+  // archivo no traía siguen siéndolo y la conversión las borra. Si sin ellas la caja ya no puede cumplir el mínimo, no se convierte:
+  // no se le cambia la configuración al dueño sin avisarle; el motivo nombra el grupo, lo que se borra y dónde se corrige.
+  describe('D10: un grupo adoptado que se queda sin las opciones que pide', () => {
+    const salsas = { name: 'Salsas', required: true, allowMultiple: true, allowRepeat: false, minSelections: 2, maxSelections: null }
+    /** Tras borrar lo demo, a «Salsas» sólo le queda «Verde» (una vez, o las que quiera si `verdeSeRepite`). */
+    const conLasOpciones = (verdeSeRepite: boolean) => {
+      ;(prismaMock.modifierGroup.findUnique as jest.Mock).mockResolvedValue({ ...salsas, allowRepeat: verdeSeRepite })
+      ;(prismaMock.modifier.findMany as jest.Mock).mockImplementation(async ({ where }: { where: Record<string, unknown> }) => {
+        if (where.isDemo) {
+          return [
+            { groupId: 'g-salsas', name: 'Roja' },
+            { groupId: 'g-salsas', name: 'Habanero' },
+          ]
+        }
+        return where.groupId === 'g-salsas' ? [{ id: 'm-verde', active: true, maxQuantity: null }] : []
+      })
+    }
+
+    it('🔴 no convierte: 400 que nombra el grupo, las opciones de ejemplo que se borran y dónde se corrige', async () => {
+      conLasOpciones(false)
+
+      const error = await cleanDemoData(VENUE_ID).then(
+        () => null,
+        (e: Error) => e,
+      )
+
+      expect(error).toMatchObject({ statusCode: 400 })
+      const message = error?.message
+      expect(message).toContain('«Salsas»')
+      expect(message).toContain('pide elegir 2')
+      expect(message).toContain('«Roja»')
+      expect(message).toContain('«Habanero»')
+      expect(message).toContain('Grupos Modificadores')
+    })
+
+    it('los grupos que se revisan son los que se quedan (no demo y vivos) de ESTE negocio con opciones demo, también apagadas', async () => {
+      conLasOpciones(true)
+
+      await cleanDemoData(VENUE_ID)
+
+      expect(prismaMock.modifier.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { isDemo: true, group: { venueId: VENUE_ID, isDemo: false, active: true } } }),
+      )
+    })
+
+    // Codex r1 #7: si la limpieza lee qué opciones demo están prendidas ANTES del candado, un GERENTE puede prender «Roja» (demo) y
+    // apagar «Verde» en medio: la limpieza borra «Roja», no revisa el grupo y lo deja sin vender. El candado va primero, en orden.
+    it('🔴 toma el candado de esos grupos, en orden, ANTES de releer las opciones prendidas y de borrar', async () => {
+      conLasOpciones(true)
+
+      await cleanDemoData(VENUE_ID)
+
+      const llamadas = (prismaMock.$queryRaw as jest.Mock).mock
+      const i = llamadas.calls.findIndex(([sql]: [TemplateStringsArray]) => /"ModifierGroup".*ORDER BY id FOR UPDATE/s.test(sql.join('?')))
+      expect(i).toBeGreaterThanOrEqual(0)
+      expect(llamadas.calls[i].slice(1)).toEqual([['g-salsas']])
+      const candado = llamadas.invocationCallOrder[i]
+      const prendidas = (prismaMock.modifier.findMany as jest.Mock).mock.calls.findIndex(([a]: any[]) => a.where.active === true)
+      expect(candado).toBeLessThan((prismaMock.modifier.findMany as jest.Mock).mock.invocationCallOrder[prendidas])
+      expect(candado).toBeLessThan((prismaMock.modifier.deleteMany as jest.Mock).mock.invocationCallOrder[0])
+    })
+
+    it('si «Verde» se puede elegir dos veces, el grupo sigue vendible y se limpia como hoy', async () => {
+      conLasOpciones(true)
+
+      const r = await cleanDemoData(VENUE_ID)
+
+      expect(r.skippedReason).toBeUndefined()
+      expect(prismaMock.modifier.deleteMany).toHaveBeenCalledWith({ where: { isDemo: true, group: { venueId: VENUE_ID } } })
     })
   })
 })

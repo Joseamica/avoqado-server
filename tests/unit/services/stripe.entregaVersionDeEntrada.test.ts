@@ -29,6 +29,10 @@ jest.mock('../../../src/services/access/conflictosDeObligacion.service', () => (
   cerrarConflictoEntregado: jest.fn(),
   cerrarConflictoTerminado: jest.fn(),
 }))
+const mockRevisarPagadaAparte = jest.fn()
+jest.mock('../../../src/services/billing/pagadaAparteQueElPlanDa', () => ({
+  detectarPagadaAparteDespues: (...a: unknown[]) => mockRevisarPagadaAparte(...a),
+}))
 const mockRepartos = jest.fn()
 jest.mock('../../../src/services/access/repartosDeLaOferta', () => ({
   ...jest.requireActual('../../../src/services/access/repartosDeLaOferta'),
@@ -38,7 +42,7 @@ jest.mock('../../../src/services/access/repartosDeLaOferta', () => ({
 import { entregarSuscripcionDePlan } from '../../../src/services/stripe.service'
 import prisma from '../../../src/utils/prismaClient'
 import { logAction } from '../../../src/services/dashboard/activity-log.service'
-import { REPARTO_V1, type Repartos } from '../../../src/services/access/repartoDePlanes'
+import { funcionesClasicas, REPARTO_V1, type Repartos } from '../../../src/services/access/repartoDePlanes'
 
 const LEIDA = new Date('2026-11-20T10:00:00.000Z')
 const PRO = { id: 'feat-pro', code: 'PLAN_PRO', monthlyPrice: 999, stripeProductId: null }
@@ -48,10 +52,10 @@ const PREMIUM = { id: 'feat-premium', code: 'PLAN_PREMIUM', monthlyPrice: 1999, 
 const REPARTOS: Repartos = {
   vigente: 4,
   versiones: [
-    { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
-    { numero: 2, publicadaEn: new Date('2026-10-01T00:00:00Z'), reparto: REPARTO_V1 },
-    { numero: 3, publicadaEn: new Date('2026-11-01T00:00:00Z'), reparto: REPARTO_V1 },
-    { numero: 4, publicadaEn: new Date('2026-12-01T00:00:00Z'), reparto: REPARTO_V1 },
+    { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
+    { numero: 2, publicadaEn: new Date('2026-10-01T00:00:00Z'), ...funcionesClasicas(REPARTO_V1) },
+    { numero: 3, publicadaEn: new Date('2026-11-01T00:00:00Z'), ...funcionesClasicas(REPARTO_V1) },
+    { numero: 4, publicadaEn: new Date('2026-12-01T00:00:00Z'), ...funcionesClasicas(REPARTO_V1) },
   ],
 }
 const EN_LA_V3 = new Date('2026-11-15T12:00:00Z')
@@ -237,5 +241,23 @@ describe('misma suscripción, mismo plan (APLICAR_ESTADO)', () => {
     await entregar()
 
     expect(escritura('vf-pro')).toEqual({ planOfferVersionNumber: 4 })
+  })
+})
+
+describe('la red al final (Task 23b)', () => {
+  it('🔴 tras confirmar la concesión revisa, en segundo plano, si el negocio paga aparte algo que su plan ya da', async () => {
+    conSuscripcion(sub('pro', de('PRO', 2)))
+
+    await expect(entregar()).resolves.toMatchObject({ featureCode: 'PLAN_PRO' })
+
+    expect(mockRevisarPagadaAparte).toHaveBeenCalledWith('v1', 'prueba')
+  })
+
+  it('si no concedió nada (la suscripción es de otro negocio), no revisa', async () => {
+    conSuscripcion({ ...sub('pro', {}), metadata: { venueId: 'otro' } })
+
+    await expect(entregar()).resolves.toBeNull()
+
+    expect(mockRevisarPagadaAparte).not.toHaveBeenCalled()
   })
 })

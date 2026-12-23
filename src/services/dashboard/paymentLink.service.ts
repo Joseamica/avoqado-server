@@ -7,6 +7,7 @@
  * @module services/dashboard/paymentLink
  */
 
+import cuid from 'cuid'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { createHash } from 'node:crypto'
@@ -29,15 +30,17 @@ import { isEcommerceMerchantChargeable } from '@/services/payments/ecommerceCapa
 import { calculateApplicationFeeWithVAT, getStripeChargeBoundsCents, toStripeAmount } from '@/services/payments/providers/money'
 import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
 import emailService from '@/services/email.service'
+import { comprobanteDelPago } from '@/services/shared/ticketTotals'
 import { generateDigitalReceipt } from '@/services/tpv/digitalReceipt.tpv.service'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es as esLocale } from 'date-fns/locale'
 import { enqueuePaymentCommissionInTx } from '@/services/tpv/paymentEffects.service'
-import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { OPCIONES_DE_TRANSACCION_DEL_INTENTO } from '@/services/tpv/candadoDeIntento'
 import { sendReceiptWhatsApp, sendPaymentLinkShareWhatsApp } from '@/services/whatsapp.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
+import { avisarDineroEnSucursalSinVentas, declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
 import { awardLoyaltyForPaidOrder } from '@/services/shared/loyaltyOnPaidOrder'
 import { paymentLinksDashboardUrl } from '@/services/dashboard/paymentLink.dashboardUrl'
 import {
@@ -57,6 +60,8 @@ import {
 } from '@/services/dashboard/paymentLinkDiscount'
 import { filaDeDescuentoDeLiga } from '@/services/shared/discount.service'
 import { sincronizarRepartos } from '@/services/shared/repartoDescuentoTx'
+import { mismoCorreo } from '@/utils/mismoNombre'
+import { fraseDelCandado } from '@/mcp/planGate'
 import {
   attachIntent,
   consumeHoldInTx,
@@ -104,7 +109,7 @@ async function validateBundleItems(
   }>
 > {
   if (rawItems.length === 0) {
-    throw new BadRequestError('La liga de pago de artículo requiere al menos un producto')
+    throw new BadRequestError('La liga de pago de producto requiere al menos un producto')
   }
   if (rawItems.length > 20) {
     throw new BadRequestError('Máximo 20 productos por liga de pago')
@@ -162,7 +167,7 @@ async function validateBundleItems(
   const invalidProducts = distinctProductIds.filter(id => !validProductIds.has(id))
   if (invalidProducts.length > 0) {
     throw new BadRequestError(
-      `Uno o más productos no existen o no pertenecen a este venue (${invalidProducts.length} inválido${invalidProducts.length === 1 ? '' : 's'}).`,
+      `Uno o más productos no existen o no pertenecen a esta sucursal (${invalidProducts.length} inválido${invalidProducts.length === 1 ? '' : 's'}).`,
     )
   }
 
@@ -575,6 +580,28 @@ const WHERE_DE_LA_VISTA: Record<VistaDeLigas, Prisma.PaymentLinkWhereInput | nul
  */
 const PRODUCT_GROUP_SELECT = { select: { id: true, name: true } } as const
 
+/**
+ * Una liga de importe fijo no puede pasar del tope por cobro: el pago la rechazaría con «El monto excede el máximo
+ * permitido por transacción» cuando el cliente ya la abrió (hz:a9c7eb49:D1). Mismo tope que el cobro.
+ */
+export function exigirImporteDentroDelTope(amountType: string | null | undefined, amount: number | null | undefined) {
+  if (amountType !== 'FIXED' || amount == null) return
+  const maximo = getStripeChargeBoundsCents().max / 100
+  if (amount > maximo) {
+    const tope = maximo.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })
+    throw new BadRequestError(`El máximo por liga de pago es ${tope}. Divide el cobro en dos ligas.`)
+  }
+}
+
+/** Ola r6 (seguimiento): con planes libres, el plan que la compra le vendería a ese negocio; apagado o con la v1, el de develop. */
+export function mensajeLigasPorPrenda(venueId: string): Promise<string> {
+  return fraseDelCandado('PRODUCT_VARIANTS', venueId, {
+    conPlan: plan => `Las ligas por prenda son del plan ${plan}`,
+    retirada: 'Las ligas por prenda ya no se incluyen en los planes',
+    escribenos: 'Las ligas por prenda no vienen en tu plan. Escríbenos para agregarlas.',
+  })
+}
+
 export async function createPaymentLink(
   venueId: string,
   data: CreatePaymentLinkData,
@@ -602,9 +629,14 @@ export async function createPaymentLink(
   }
   const previous = await previousCreation()
   if (previous) return previous
+  exigirImporteDentroDelTope(data.amountType, data.amount)
   await assertVenueSalesEnabled(venueId)
   if (data.customerId) {
-    const customer = await prisma.customer.findFirst({ where: { id: data.customerId, venueId, active: true }, select: { id: true } })
+    // hz:95925cb6:D13 (Codex r8): una ficha que se juntó con otra vale por la que quedó (la base guarda la liga en ella), en una sola lectura.
+    const customer = await prisma.customer.findFirst({
+      where: { venueId, active: true, OR: [{ id: data.customerId }, { juntadas: { some: { id: data.customerId, venueId } } }] },
+      select: { id: true },
+    })
     if (!customer) throw new BadRequestError('El cliente no existe, está inactivo o no pertenece a este negocio')
   }
   // 1. Resolve the ecommerce merchant (channel) to attach the link to.
@@ -623,11 +655,11 @@ export async function createPaymentLink(
   // Liga por prenda: reglas de negocio antes de tocar nada (la forma de la liga, el plan y la familia).
   const porPrenda = !!data.productGroupId
   if (porPrenda) {
-    if (data.purpose !== 'ITEM') throw new BadRequestError('Una liga por prenda debe ser de tipo artículo')
+    if (data.purpose !== 'ITEM') throw new BadRequestError('Una liga por prenda debe ser de tipo producto')
     if (data.items && data.items.length > 0) throw new BadRequestError('Una liga por prenda no lleva productos sueltos: lleva una familia')
     if (data.discount) throw new BadRequestError('Las ligas por prenda no admiten descuento')
     if (!(await venueHasFeatureAccess(venueId, 'PRODUCT_VARIANTS'))) {
-      throw new ForbiddenError('Las ligas por prenda son del plan Pro', 'PLAN_REQUIRED')
+      throw new ForbiddenError(await mensajeLigasPorPrenda(venueId), 'PLAN_REQUIRED')
     }
     const familia = await prisma.productGroup.findFirst({
       where: { id: data.productGroupId!, venueId, deletedAt: null },
@@ -643,7 +675,7 @@ export async function createPaymentLink(
       select: { id: true, provider: { select: { code: true } } },
     })
     if (!ecommerceMerchant) {
-      throw new BadRequestError('El canal de e-commerce seleccionado no existe, no está activo, o no pertenece a este venue.')
+      throw new BadRequestError('El canal de e-commerce seleccionado no existe, no está activo, o no pertenece a esta sucursal.')
     }
     if (porPrenda && (ecommerceMerchant as { provider?: { code?: string } | null }).provider?.code !== 'STRIPE_CONNECT') throw sinStripe()
   } else {
@@ -666,7 +698,7 @@ export async function createPaymentLink(
 
   if (!ecommerceMerchant) {
     throw new BadRequestError(
-      'Este venue no tiene un canal de e-commerce listo para cobrar. Completa la activación del canal (Stripe, Mercado Pago o Blumon) o contacta a soporte.',
+      'Esta sucursal no tiene un canal de e-commerce listo para cobrar. Completa la activación del canal (Stripe, Mercado Pago o Blumon) o contacta a soporte.',
     )
   }
 
@@ -710,7 +742,7 @@ export async function createPaymentLink(
     const invalid = attributedStaffIds.filter(id => !validIds.has(id))
     if (invalid.length > 0) {
       throw new BadRequestError(
-        `Uno o más miembros del equipo seleccionados no pertenecen a este venue o están inactivos (${invalid.length} inválido${invalid.length === 1 ? '' : 's'}).`,
+        `Uno o más miembros del equipo seleccionados no pertenecen a esta sucursal o están inactivos (${invalid.length} inválido${invalid.length === 1 ? '' : 's'}).`,
       )
     }
   }
@@ -1161,6 +1193,7 @@ export async function updatePaymentLink(
   const effectiveAmountType = data.amountType ?? existing.amountType
   const effectiveAmount = data.amount !== undefined ? data.amount : existing.amount != null ? Number(existing.amount) : null
   const touchesBase = data.amount !== undefined || data.amountType !== undefined || data.items !== undefined
+  if (data.amount !== undefined || data.amountType !== undefined) exigirImporteDentroDelTope(effectiveAmountType, effectiveAmount)
   rechazarDescuentoEnDonacion(existing.purpose, data.discount)
   if (data.discount !== undefined || touchesBase) {
     const keptFoto = data.discount === undefined ? ((existing.discount as unknown as DescuentoDeLiga | null) ?? null) : null
@@ -2680,7 +2713,7 @@ async function resolvePaymentLinkCustomerId(
   try {
     if (normalizedEmail) {
       const byEmail = await prisma.customer.findFirst({
-        where: { venueId, active: true, email: { equals: normalizedEmail, mode: 'insensitive' as const } },
+        where: { venueId, active: true, email: mismoCorreo(normalizedEmail) },
         select: { id: true },
       })
       if (byEmail) return byEmail.id
@@ -2902,7 +2935,7 @@ export async function finalizePaymentLinkCheckout(args: {
   const categorias = isItemLink ? await categoriasDeLaLiga(venueId, sessionItems) : new Map<string, string | null>()
 
   // R65 b: lo que el cuerpo produce sale en su RETORNO; un intento abortado por 40P01 no deja nada a medias.
-  const { postingId, orderIdForReferral } = await withDeadlockRetry(
+  const { postingId, orderIdForReferral, sucursalSinVentas } = await withDeadlockRetry(
     async tx => {
       let orderIdForReferral: string | null = null
       let postingId: string | null = null
@@ -2948,8 +2981,13 @@ export async function finalizePaymentLinkCheckout(args: {
       // participó —y una liga pagada de madrugada caería en el turno que alguien dejó abierto—.
       // El dinero SÍ llega al turno correcto por otra vía: `Payment.shiftId` lo resuelve el camino
       // del cobro. Guardado por `tests/unit/services/dashboard/paymentLink.sinTurno.test.ts`.
+      // hz:ddfcd1d0:D5 (B): el procesador ya cobró; la venta se registra aunque la sucursal tenga las ventas apagadas (aviso tras el commit).
+      // Codex r5 #3: sale en el retorno (lo que el cuerpo produce, R65 b) y se avisa tras el commit.
+      const idDeLaVenta = cuid() // Codex r5 #4: la declaración vale sólo para ESTA orden
+      const sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, idDeLaVenta, 'dinero-capturado')
       const order = await tx.order.create({
         data: {
+          id: idDeLaVenta,
           venueId,
           orderNumber: `PL-${Date.now()}`,
           type: isPaymentOrDonation ? 'MANUAL_ENTRY' : 'TAKEOUT',
@@ -3107,18 +3145,24 @@ export async function finalizePaymentLinkCheckout(args: {
       // D7: la sesión apunta a su pago, como en Mercado Pago (la página alojada de Stripe es `cs_…` y el pago `pi_…`).
       await tx.checkoutSession.update({ where: { id: session.id }, data: { paymentId: createdPayment.id } })
       // R8: activar sobres va DESPUÉS del Payment (compara lo cobrado). Las ligas venden catálogo: hoy no encuentra sobres.
-      await activarSobresDeCuentaPagadaEnTx(tx, {
+      await alQuedarPagadaEnTx(tx, {
         venueId,
         orderId: order.id,
         staffId: primaryStaffId ?? session.paymentLink!.createdById,
         items: (order.items ?? []) as Array<{ giftCardId?: string | null }>,
       })
       orderIdForReferral = order.id
-      return { postingId, orderIdForReferral }
+      return { postingId, orderIdForReferral, sucursalSinVentas }
       // A5 r1: congelar la comisión le suma consultas a esta transacción; el mismo tope de 10 s que el cobro de la terminal.
     },
     { etiqueta: 'finalizePaymentLinkCheckout', ...OPCIONES_DE_TRANSACCION_DEL_INTENTO },
   )
+  if (sucursalSinVentas !== undefined)
+    void avisarDineroEnSucursalSinVentas(
+      venueId,
+      { via: 'liga-de-pago-stripe', orderId: orderIdForReferral, stripeSessionId: args.stripeSessionId },
+      sucursalSinVentas,
+    )
 
   // REFERRAL HOOK: trigger referral qualification if this paid order has a pending referral
   if (orderIdForReferral) {
@@ -3771,8 +3815,10 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
   // is frozen INSIDE the payment transaction (fase 3, A5).
   const attributedStaffIds = session.paymentLink!.attributions.map(a => a.staffId)
   const primaryStaffId = attributedStaffIds[0] ?? null
-  const { orderIdForReferral, postingId, loyaltyBase } = await withDeadlockRetry(
+  const { orderIdForReferral, postingId, loyaltyBase, sucursalSinVentas } = await withDeadlockRetry(
     async tx => {
+      // Codex r5 #3: `undefined` = el intento que quedó no declaró dinero ya cobrado; si lo declaró, se avisa tras el commit (sale en el retorno).
+      let sucursalSinVentas: boolean | undefined
       let orderIdForReferral: string | null = null
       let postingId: string | null = null
       let loyaltyBase: Prisma.Decimal | null = null
@@ -3841,8 +3887,12 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
         // participó —y una liga pagada de madrugada caería en el turno que alguien dejó abierto—.
         // El dinero SÍ llega al turno correcto por otra vía: `Payment.shiftId` lo resuelve el camino
         // del cobro. Guardado por `tests/unit/services/dashboard/paymentLink.sinTurno.test.ts`.
+        // hz:ddfcd1d0:D5 (B): el procesador ya cobró; la venta se registra aunque la sucursal tenga las ventas apagadas (aviso tras el commit).
+        const idDeLaVenta = cuid() // Codex r5 #4: la declaración vale sólo para ESTA orden
+        sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, idDeLaVenta, 'dinero-capturado')
         const order = await tx.order.create({
           data: {
+            id: idDeLaVenta,
             venueId,
             orderNumber,
             type: isItemLink ? 'TAKEOUT' : 'MANUAL_ENTRY',
@@ -3967,7 +4017,7 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
         // D7: la sesión apunta a su pago, como en Mercado Pago (Blumon guarda el pago con su transactionId, no la sesión).
         await tx.checkoutSession.update({ where: { id: session.id }, data: { paymentId: createdPayment.id } })
         // R8: activar sobres va DESPUÉS del Payment (compara lo cobrado). Las ligas venden catálogo: hoy no encuentra sobres.
-        await activarSobresDeCuentaPagadaEnTx(tx, {
+        await alQuedarPagadaEnTx(tx, {
           venueId,
           orderId: order.id,
           staffId: primaryStaffId ?? session.paymentLink!.createdById,
@@ -3975,11 +4025,17 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
         })
         orderIdForReferral = order.id
       }
-      return { orderIdForReferral, postingId, loyaltyBase }
+      return { orderIdForReferral, postingId, loyaltyBase, sucursalSinVentas }
       // A5 r1: el mismo tope de 10 s que el cobro de la terminal. Pasarse aquí deja la tarjeta YA cobrada sin registro (CHARGING).
     },
     { etiqueta: 'completeCharge', ...OPCIONES_DE_TRANSACCION_DEL_INTENTO },
   )
+  if (sucursalSinVentas !== undefined)
+    void avisarDineroEnSucursalSinVentas(
+      venueId,
+      { via: 'liga-de-pago-tarjeta', orderId: orderIdForReferral, shortCode, sessionId },
+      sucursalSinVentas,
+    )
 
   // REFERRAL HOOK: trigger referral qualification if this paid order has a pending referral
   if (orderIdForReferral) {
@@ -4337,6 +4393,18 @@ export async function sendPaymentLinkReceiptEmail(shortCode: string, sessionId: 
       : undefined,
   }))
 
+  // hz:a029cb6b:D28: los mismos nombres de descuento que el recibo web; sólo si son de ESTA cuenta (Soporte pudo mover el cobro) y del
+  // mismo importe. Es un adorno: si su lectura falla, el correo sale con «Descuento» (Codex r3).
+  const discountAmount = payment.order && Number(payment.order.discountAmount) > 0 ? Number(payment.order.discountAmount) : undefined
+  const comprobante = discountAmount
+    ? await comprobanteDelPago(prisma, payment.id).catch(error => {
+        logger.warn('Correo de la liga: sin los nombres del descuento', { paymentId: payment.id, error })
+        return null
+      })
+    : null
+  const nombres =
+    comprobante && (comprobante.ordenDelRecibo === undefined || comprobante.ordenDelRecibo === payment.orderId) ? comprobante.totales : null
+
   await emailService.sendReceiptEmail(email, {
     venueName: payment.venue.name,
     receiptUrl,
@@ -4351,7 +4419,8 @@ export async function sendPaymentLinkReceiptEmail(shortCode: string, sessionId: 
     items,
     // La venta antes del descuento y el descuento, de la orden (sin descuento, el subtotal es lo cobrado, como antes).
     subtotal: payment.order ? Number(payment.order.subtotal) : Number(payment.amount),
-    discountAmount: payment.order && Number(payment.order.discountAmount) > 0 ? Number(payment.order.discountAmount) : undefined,
+    discountAmount,
+    discounts: nombres?.discount === discountAmount ? nombres?.discounts : undefined,
     tipAmount: payment.tipAmount ? Number(payment.tipAmount) : undefined,
     totalAmount: total,
     paymentMethod,
@@ -4839,7 +4908,7 @@ export async function finalizeMercadoPagoCheckout(args: {
   // Codex r3 #1: la categoría de cada producto, como la guardan los demás canales.
   const categorias = isItemLink ? await categoriasDeLaLiga(venueId, sessionItems) : new Map<string, string | null>()
   try {
-    const { postingId, orderIdForReferral } = await withDeadlockRetry(
+    const { postingId, orderIdForReferral, sucursalSinVentas } = await withDeadlockRetry(
       async tx => {
         let orderIdForReferral: string | null = null
         let postingId: string | null = null
@@ -4850,7 +4919,8 @@ export async function finalizeMercadoPagoCheckout(args: {
           where: { id: session.id, status: 'COMPLETED', paymentId: null },
           data: { updatedAt: new Date() },
         })
-        if (reclamo.count === 0) return { postingId, orderIdForReferral }
+        // Codex r5 #3: sin venta nueva no se declaró nada: no hay aviso.
+        if (reclamo.count === 0) return { postingId, orderIdForReferral, sucursalSinVentas: undefined }
 
         // 🔴 NO se estampa `shiftId`, y es DELIBERADO — no lo "arregles".
         //
@@ -4860,8 +4930,12 @@ export async function finalizeMercadoPagoCheckout(args: {
         // participó —y una liga pagada de madrugada caería en el turno que alguien dejó abierto—.
         // El dinero SÍ llega al turno correcto por otra vía: `Payment.shiftId` lo resuelve el camino
         // del cobro. Guardado por `tests/unit/services/dashboard/paymentLink.sinTurno.test.ts`.
+        // hz:ddfcd1d0:D5 (B): el procesador ya cobró; la venta se registra aunque la sucursal tenga las ventas apagadas (aviso tras el commit).
+        const idDeLaVenta = cuid() // Codex r5 #4: la declaración vale sólo para ESTA orden
+        const sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, idDeLaVenta, 'dinero-capturado')
         const order = await tx.order.create({
           data: {
+            id: idDeLaVenta,
             venueId,
             orderNumber: `${isLink ? 'PL' : 'VC'}-${Date.now()}`,
             type: isItemLink ? 'TAKEOUT' : 'MANUAL_ENTRY',
@@ -4968,7 +5042,7 @@ export async function finalizeMercadoPagoCheckout(args: {
         })
         if (attributedStaffIds.length > 0) await enqueuePaymentCommissionInTx(tx, createdPayment.id, attributedStaffIds)
         // R8: activar sobres va DESPUÉS del Payment (compara lo cobrado). Las ligas venden catálogo: hoy no encuentra sobres.
-        await activarSobresDeCuentaPagadaEnTx(tx, {
+        await alQuedarPagadaEnTx(tx, {
           venueId,
           orderId: order.id,
           staffId: session.paymentLink?.createdById ?? null,
@@ -4996,11 +5070,17 @@ export async function finalizeMercadoPagoCheckout(args: {
         }
 
         orderIdForReferral = order.id
-        return { postingId, orderIdForReferral }
+        return { postingId, orderIdForReferral, sucursalSinVentas }
         // La comisión se congela en esta transacción: el mismo tope de 10 s que las otras ligas y la terminal.
       },
       { etiqueta: 'finalizeMercadoPagoCheckout', ...OPCIONES_DE_TRANSACCION_DEL_INTENTO },
     )
+    if (sucursalSinVentas !== undefined)
+      void avisarDineroEnSucursalSinVentas(
+        venueId,
+        { via: 'liga-de-pago-mercado-pago', orderId: orderIdForReferral, mpPaymentId: String(args.mpPaymentId) },
+        sucursalSinVentas,
+      )
 
     // Aplicar el vale YA COMMITEADO el cobro. Nunca puede tumbar una venta
     // cobrada: si truena, el posting queda pendiente y el sweeper lo retoma.

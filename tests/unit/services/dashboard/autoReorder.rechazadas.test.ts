@@ -22,12 +22,12 @@ describe('recompra automática: no vuelve a pedir lo que alguien rechazó', () =
   it('consulta las órdenes RECHAZADAS además de las abiertas', () => {
     // Si alguien quita esta rama, el cron vuelve a duplicar en silencio: nadie se
     // entera hasta que llegan dos veces los mismos insumos.
-    expect(fuente).toMatch(/status:\s*PurchaseOrderStatus\.REJECTED/)
+    expect(fuente).toContain("po.status = 'REJECTED'")
   })
 
   it('la rechazada frena por tiempo limitado, no para siempre', () => {
     expect(fuente).toContain('DIAS_QUE_UNA_RECHAZADA_FRENA_LA_RECOMPRA')
-    expect(fuente).toMatch(/rejectedAt:\s*\{\s*gte:/)
+    expect(fuente).toContain('po."rejectedAt" >= ${utcTs(cortePorRechazo)}')
   })
 
   it('el corte son 14 días', () => {

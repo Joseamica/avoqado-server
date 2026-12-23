@@ -14,8 +14,8 @@ import { OrgRole, type Prisma } from '@prisma/client'
  * Get the primary organization ID for a staff member.
  * Used when generating tokens without a specific venue context (e.g., onboarding, refresh).
  */
-export async function getPrimaryOrganizationId(staffId: string): Promise<string> {
-  const primaryOrg = await prisma.staffOrganization.findFirst({
+export async function getPrimaryOrganizationId(staffId: string, db: Prisma.TransactionClient = prisma): Promise<string> {
+  const primaryOrg = await db.staffOrganization.findFirst({
     where: {
       staffId,
       isPrimary: true,
@@ -29,7 +29,7 @@ export async function getPrimaryOrganizationId(staffId: string): Promise<string>
   }
 
   // If no primary, try any active membership
-  const anyOrg = await prisma.staffOrganization.findFirst({
+  const anyOrg = await db.staffOrganization.findFirst({
     where: {
       staffId,
       isActive: true,
@@ -45,6 +45,9 @@ export async function getPrimaryOrganizationId(staffId: string): Promise<string>
   throw new Error(`Staff has no organization membership: ${staffId}`)
 }
 
+/** ¿De verdad no tiene organización ni local, o fue otra falla (la base)? */
+export const esSinOrganizacion = (e: unknown): boolean => e instanceof Error && e.message.startsWith('Staff has no organization')
+
 /**
  * Resolve a staff member's active organization for MCP/token scoping. Tries their
  * org-level membership first (`StaffOrganization`), then falls back to the org of one
@@ -57,7 +60,8 @@ export async function getPrimaryOrganizationId(staffId: string): Promise<string>
 export async function resolveActiveOrganizationId(staffId: string): Promise<string> {
   try {
     return await getPrimaryOrganizationId(staffId)
-  } catch {
+  } catch (e) {
+    if (!esSinOrganizacion(e)) throw e // la base falló: no elegir la organización de una sucursal a ciegas
     const sv = await prisma.staffVenue.findFirst({
       where: { staffId },
       select: { venueId: true },
@@ -72,8 +76,8 @@ export async function resolveActiveOrganizationId(staffId: string): Promise<stri
  * Get organization ID from a venue.
  * Used when generating tokens with a specific venue context (login, switch).
  */
-export async function getOrganizationIdFromVenue(venueId: string): Promise<string> {
-  const venue = await prisma.venue.findUnique({
+export async function getOrganizationIdFromVenue(venueId: string, db: Prisma.TransactionClient = prisma): Promise<string> {
+  const venue = await db.venue.findUnique({
     where: { id: venueId },
     select: { organizationId: true },
   })

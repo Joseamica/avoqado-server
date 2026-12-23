@@ -38,5 +38,10 @@ export const manualOrderDiscountSchema = z.object({
     .refine(b => b.type !== 'PERCENTAGE' || b.value <= 100, {
       message: 'El porcentaje no puede ser mayor a 100',
       path: ['value'],
+    })
+    // Codex D21 r7: `OrderDiscount.value` es Decimal(10,4); un monto mayor truena al guardar. Mismo texto que el formulario del POS.
+    .refine(b => b.type !== 'FIXED_AMOUNT' || b.value <= 999_999.99, {
+      message: 'El monto no puede ser mayor a $999,999.99',
+      path: ['value'],
     }),
 })

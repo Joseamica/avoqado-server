@@ -1,12 +1,19 @@
 import crypto from 'crypto'
 import { Prisma, type StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import logger from '@/config/logger'
 import { getUserAccess } from '@/services/access/access.service'
 import { venueHasFeatureAccess, venueHasCommissionsAccess } from '@/services/access/basePlan.service'
+import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
+import { planMinimoDe, repartoVigente } from '@/services/access/repartoDePlanes'
+import { nombresDeLosPlanes, vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { planQueLaTrae } from '@/mcp/planGate'
 import { moduleService, type ModuleCode } from '@/services/modules/module.service'
 import { isActiveSuperAdmin } from '@/mcp/scope'
 import { BadRequestError, ForbiddenError } from '@/errors/AppError'
 import { assertSupportPrincipal } from './link.service'
+import type { PlanDeLaNegativa } from './data/texts'
 
 export interface HelpContext {
   staffId: string
@@ -25,6 +32,8 @@ export interface HelpAccess {
   fingerprint: string
   /** El puesto de la persona en ESA sucursal (UserAccess.role). No entra a `fingerprint`: la fase 1 compara esa huella tal cual. */
   role: StaffRole
+  /** Sólo de las funciones con candado de plan que el negocio NO tiene: el nombre del plan mínimo de la VIGENTE, o null si ya ningún plan la trae. Es para el texto de la negativa; no entra a `fingerprint`. */
+  planMinimoPorFuncion?: Record<string, PlanDeLaNegativa>
 }
 export async function resolveHelpAccess(
   context: HelpContext | null,
@@ -54,6 +63,10 @@ export async function resolveHelpAccess(
     'rotatingShiftsEnabled',
     'exchangesEnabled',
   ])
+  const planMinimoPorFuncion: Record<string, PlanDeLaNegativa> = {}
+  // Ola r6 (H): con planes libres (el interruptor y una v2 vigente), el plan que la compra le vendería a ESTE negocio; si no, lo de hoy.
+  let conPlanesLibres: Promise<boolean> | undefined
+  const planesLibres = () => (conPlanesLibres ??= (async () => PLANES_LIBRES_LISTOS && (await vigenteV2ParaMostrar()) !== null)())
   const settings = gates.some(g => g.activationKey) ? await db.venueSettings.findUnique({ where: { venueId: context.venueId } }) : null
   for (const gate of gates) {
     if (gate.activationKey)
@@ -72,6 +85,26 @@ export async function resolveHelpAccess(
             : false
     const activated = gate.activationKey ? activations[gate.activationKey] : true
     features[gate.featureCode] = { included, enabled: included && activated }
+    if (!included && gate.gateKind === 'FEATURE') {
+      // La vigente (caché de 30 s de la oferta), no una lista escrita a mano: el founder cambia qué plan trae cada función.
+      // Sólo adorna el texto de la negativa: si la oferta no se puede leer, queda sin llenar (texto fijo) y se registra.
+      try {
+        if (await planesLibres()) {
+          const plan = await planQueLaTrae(gate.featureCode, context.venueId)
+          if (plan !== undefined)
+            planMinimoPorFuncion[gate.featureCode] =
+              plan === null ? null : plan === 'ESCRIBENOS' || plan.gratis ? { escribenos: true } : plan.nombre
+        } else {
+          const minimo = planMinimoDe(repartoVigente(await repartosPublicados()), gate.featureCode)
+          planMinimoPorFuncion[gate.featureCode] = minimo ? (await nombresDeLosPlanes())[minimo] : null
+        }
+      } catch (error) {
+        logger.warn('resolveHelpAccess: no se pudo leer el plan mínimo de la vigente; la negativa lleva el texto fijo', {
+          featureCode: gate.featureCode,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
   }
   const permissions = [...access.corePermissions].sort()
   const fingerprint = crypto
@@ -87,7 +120,7 @@ export async function resolveHelpAccess(
       }),
     )
     .digest('hex')
-  return { permissions, features, activations, fingerprint, role: access.role }
+  return { permissions, features, activations, fingerprint, role: access.role, planMinimoPorFuncion }
 }
 
 export async function listSupportVenues(
@@ -107,8 +140,9 @@ export async function listSupportVenues(
           organization: { staffOrganizations: { none: { staffId, OR: [{ isActive: false }, { leftAt: { not: null } }] } } },
           OR: [
             { staff: { some: { staffId, active: true } } },
-            // T-B40: the panel's rule (getAuthStatus in auth.dashboard.controller.ts): a direct assignment shows the venue whatever
-            // its state, and one inherited as owner of the organization shows only while `active` (suspending a venue sets it false).
+            // T-B40: like the panel (getAuthStatus in auth.dashboard.controller.ts), a direct assignment shows the venue whatever its
+            // state. One inherited as owner of the organization shows only while `active` (suspending a venue sets it false); the panel
+            // does show that one while suspended, so its owner can reactivate it (hz:627e2d60:D8), and the assistant still doesn't.
             {
               active: true,
               organization: { staffOrganizations: { some: { staffId, role: 'OWNER', isActive: true, leftAt: null } } },

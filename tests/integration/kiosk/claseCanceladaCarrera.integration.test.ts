@@ -2,8 +2,8 @@
  * hz:d46b99a0:D1 — contra Postgres de verdad (los candados cruzados no se prueban con dobles).
  *
  * El kiosco toma los candados en el MISMO orden que la cancelación de la clase (clase → reserva). Así, una cancelación y una
- * llegada a la vez nunca se bloquean cruzadas: gana una completa y la otra la ve. Si la reserva se mueve de clase mientras el
- * kiosco espera, el kiosco vuelve a empezar con la clase nueva.
+ * llegada a la vez nunca se bloquean cruzadas: gana una completa y la otra la ve. Una reserva ya no cambia de clase (hz:ea4f509b:D2:
+ * cambiar de clase cancela la reserva y crea otra), así que el kiosco no tiene que volver a empezar con otra clase.
  *
  * Para cruzarlas de verdad, un «bloqueador» (otro cliente) retiene la fila de una reserva: las operaciones se lanzan, se quedan
  * esperando en cadena (se ve en `pg_blocking_pids`) y sólo entonces se suelta.
@@ -20,7 +20,7 @@ jest.mock('@/services/reservation/noShowNotices.service', () => ({
 
 import { Prisma, PrismaClient } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { CLASE_CANCELADA_MSG } from '@/services/reservation/checkIn.service'
+import { CLASE_CANCELADA_MSG, checkInReservation } from '@/services/reservation/checkIn.service'
 import { checkInByIdentifier, kioskCheckInReservation } from '@/services/reservation/kioskCheckIn.service'
 import { consumeKioskQr, issueKioskQrKey, kioskQrSecret, signKioskQr } from '@/services/reservation/kioskQr.service'
 import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
@@ -235,25 +235,6 @@ describe('D1 · clase cancelada contra el kiosco, con dos transacciones reales',
     expect(await estadoDeLaClase(cs)).toBe('CANCELLED')
   })
 
-  it('el kiosco tiene la clase A; recepción mueve la reserva a B y cancela B a la vez ⇒ sin abortos de Postgres; el kiosco reintenta, ve B cancelada y sale 409', async () => {
-    const a = await clase()
-    const bClase = await clase()
-    const res = await reservaEn(a)
-    // Recepción: mueve la reserva (y se queda con su fila); después cancela B.
-    const recepcion = await aMedias(
-      tx => tx.$executeRaw`UPDATE "Reservation" SET "classSessionId" = ${bClase} WHERE id = ${res}`,
-      tx => tx.$executeRaw`UPDATE "ClassSession" SET status = 'CANCELLED' WHERE id = ${bClase}`,
-    )
-    const llegada = resultado(kioskCheckInReservation({ venueId: venueId!, reservationId: res, now: new Date() }))
-    await recepcion.esperando(1)
-    recepcion.soltar()
-    await recepcion.fin
-    const l = await llegada
-    expect(esAbortoDePostgres(l.error)).toBe(false)
-    expect(l.error).toMatchObject({ statusCode: 409, message: CLASE_CANCELADA_MSG })
-    expect(await estado(res)).toBe('CONFIRMED')
-  })
-
   it('cancelar la clase a la vez que se corrige «No asistió» desde el kiosco ⇒ la corrección sale 409, la reserva sigue NO_SHOW y el saldo no se mueve', async () => {
     const cs = await clase()
     const clienta = await prisma.customer.create({ data: { venueId: venueId!, firstName: 'Alumna' }, select: { id: true } })
@@ -331,5 +312,62 @@ describe('D1 · clase cancelada contra el kiosco, con dos transacciones reales',
       }),
     ).rejects.toMatchObject({ statusCode: 409, message: CLASE_CANCELADA_MSG })
     expect(await estado(delQr)).toBe('CONFIRMED')
+  })
+})
+
+// Tarjeta de sellos, fase 3 (hz:ca384958:D4, S4, r4 #2 y r5 #2): el panel también toma la clase antes que la reserva; el pase no.
+describe('S4 · check-in del panel y del pase contra «Cancelar clase», con dos transacciones reales', () => {
+  it('el panel registra la llegada a la vez que se cancela la clase (la cancelación la tomó primero) ⇒ sin abortos de Postgres; la llegada sale 409', async () => {
+    const cs = await clase()
+    const res = await reservaEn(cs)
+    const b = await retenerReserva(res)
+    const cancelar = resultado(cancelClassSession(venueId!, cs))
+    await b.esperando(1)
+    const llegada = resultado(
+      prisma.$transaction(tx =>
+        checkInReservation(tx, {
+          reservationId: res,
+          venueId: venueId!,
+          actor: { type: 'SERVICE', servicePrincipalId: 'panel-de-prueba' },
+          source: 'DASHBOARD',
+          now: new Date(),
+        }),
+      ),
+    )
+    await b.esperando(2)
+    b.soltar()
+    await b.fin
+    const [c, l] = await Promise.all([cancelar, llegada])
+    expect(c.error).toBeNull()
+    expect(esAbortoDePostgres(l.error)).toBe(false)
+    expect(l.error).toMatchObject({ statusCode: 409, message: CLASE_CANCELADA_MSG })
+    expect(await estado(res)).toBe('CANCELLED')
+  })
+
+  it('un pase automático (reserva FOR UPDATE y luego el check-in PASS) y «Cancelar clase» a la vez ⇒ terminan los dos, sin bloqueo cruzado', async () => {
+    const cs = await clase()
+    const res = await reservaEn(cs)
+    // El pase, como `checkInIfAdmits`: la reserva primero y, ya con «Cancelar clase» esperando en ella, el check-in PASS.
+    const pase = await aMedias(
+      tx => tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${res} FOR UPDATE`,
+      tx =>
+        checkInReservation(tx, {
+          reservationId: res,
+          venueId: venueId!,
+          actor: { type: 'SERVICE', servicePrincipalId: 'aggregator:prueba' },
+          source: 'PASS',
+          now: new Date(),
+        }),
+    )
+    const cancelar = resultado(cancelClassSession(venueId!, cs))
+    await pase.esperando(1)
+    pase.soltar()
+    const [p, c] = await Promise.all([resultado(pase.fin), cancelar])
+    expect(esAbortoDePostgres(p.error)).toBe(false)
+    expect(p.error).toBeNull()
+    expect(p.valor).toMatchObject({ outcome: 'CHECKED_IN' })
+    expect(c.error).toBeNull()
+    expect(await estadoDeLaClase(cs)).toBe('CANCELLED')
+    expect(await estado(res)).toBe('CHECKED_IN')
   })
 })

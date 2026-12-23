@@ -10,7 +10,7 @@ roles:
   - ADMIN
   - MANAGER
   - VIEWER
-lastVerified: 2026-11-26
+lastVerified: 2026-12-17
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - asignar-permisos-roles
@@ -21,11 +21,14 @@ keywords:
   - claude no encuentra una sucursal
   - chatgpt dice que necesito otro plan
   - no me deja cambiar algo desde claude
+  - entrar con google al conectar claude
+  - no tengo contraseña para conectar chatgpt
+  - el conector dice correo o contraseña incorrectos
 ---
 
 ## Antes de empezar
 
-El conector de Avoqado permite que un asistente de IA, como Claude de Anthropic o ChatGPT de OpenAI, consulte la información de tu negocio y haga cambios que tú le pidas. Necesitas una cuenta activa de Avoqado. El asistente ve y hace **sólo lo que tu usuario ya puede ver y hacer** en cada sucursal: si en una sucursal eres administrador y en otra sólo consultas, el asistente respeta esa diferencia. También cuentan tu plan y si el módulo está activo: por ejemplo, reservaciones, lealtad y reportes avanzados requieren el plan Pro, y el control de inventario y recetas el plan Premium. Corregir las piezas de un producto se puede en todos los planes; registrar compras o merma por el asistente pide el control de inventario.
+El conector de Avoqado permite que un asistente de IA, como Claude de Anthropic o ChatGPT de OpenAI, consulte la información de tu negocio y haga cambios que tú le pidas. Necesitas una cuenta activa de Avoqado. El asistente ve y hace **sólo lo que tu usuario ya puede ver y hacer** en cada sucursal: si en una sucursal eres administrador y en otra sólo consultas, el asistente respeta esa diferencia. También cuentan tu plan y si el módulo está activo: hay funciones, como reservaciones, lealtad, reportes avanzados o el control de inventario y recetas, que dependen de tu plan. Mira qué trae cada plan en https://avoqado.io/pricing. Corregir las piezas de un producto se puede en todos los planes; registrar compras o merma por el asistente pide el control de inventario.
 
 Cada conexión queda ligada a **una organización**. Si eres dueño de la organización, el asistente puede responder sobre todas sus sucursales juntas; si perteneces a dos organizaciones, eliges una al conectar y puedes conectar la otra por separado.
 
@@ -34,9 +37,11 @@ El conector cubre la operación diaria: ventas y reportes, órdenes, pagos y ree
 ## Pasos
 
 1. En Claude, abre **Customize > Connectors** y busca **Avoqado**. Si lo agregas manualmente, usa la dirección `https://api.avoqado.io/mcp/directory`.
-2. Pulsa **Conectar**. Se abre la página de Avoqado: inicia sesión con tu correo y contraseña de Avoqado.
-3. Si perteneces a varias organizaciones, elige con cuál quieres conectar.
-4. Pulsa **Autorizar acceso**. Al volver a Claude, la conexión aparece activa.
+2. Pulsa **Conectar**. Se abre la página de Avoqado. Entra igual que en tu panel:
+   - **Con Google:** toca **Continuar con Google** y elige tu cuenta.
+   - **Con contraseña:** escribe tu correo y contraseña de Avoqado y toca **Autorizar acceso**.
+3. Confirma la conexión. Con Google, toca **Conectar como** (sale tu correo). Si perteneces a varias organizaciones, sale la lista en su lugar: elige con cuál quieres conectar y toca **Conectar**.
+4. Al volver a Claude, la conexión aparece activa.
 5. Haz una pregunta, por ejemplo:
    - «¿Cómo van las ventas de hoy en todas mis sucursales?»
    - «¿Cuáles fueron los 5 productos más vendidos la semana pasada en Centro?»
@@ -51,6 +56,11 @@ En ChatGPT los pasos son equivalentes desde su sección de aplicaciones o conect
 
 ## Problemas frecuentes
 
+- **«Correo o contraseña incorrectos»:** si abriste tu cuenta con Google, no tienes contraseña de Avoqado. Toca **Continuar con Google** y elige esa misma cuenta. Si no ves ese botón, entra a dashboard.avoqado.io con Google en ese mismo navegador y vuelve a pulsar **Conectar** en tu asistente.
+- **«Esta cuenta todavía no está ligada a Google»:** entra con tu correo y contraseña.
+- **«No encontramos una cuenta de Avoqado con ese correo»:** si ya entras a Avoqado, elegiste otra cuenta de Google: toca **Continuar con Google** otra vez y elige el correo con el que entras. Si te invitaron, primero acepta la invitación desde tu correo. Si eres el dueño y todavía no tienes cuenta, créala en dashboard.avoqado.io.
+- **«No se pudo conectar»:** si la página dice «Recarga esta página», recárgala. Si dice «Intenta de nuevo», no la recargues: toca otra vez **Continuar con Google** o el botón que ibas a usar.
+- **«Este intento ya no sirve»:** regresa a Claude o ChatGPT y vuelve a pulsar **Conectar**.
 - **«No encuentro una sucursal»:** la conexión sólo ve la organización que elegiste y las sucursales donde tu usuario tiene acceso. Revisa tus permisos en **Configuración > Roles y permisos** o desconecta y vuelve a conectar eligiendo la otra organización.
 - **«Me dice que necesito otro plan»:** la función depende del plan del negocio o de un módulo apagado. El mensaje indica cuál.
 - **«No me deja cambiar algo»:** tu rol en esa sucursal no tiene ese permiso. Pídeselo al dueño o administrador.
@@ -66,4 +76,4 @@ Escríbenos a hola@avoqado.io con tu correo de Avoqado, la sucursal, la pregunta
 
 ## In English
 
-Avoqado's connector lets Claude or ChatGPT work with the daily operation of your business (sales and reports, orders, recorded payments, menu, inventory and purchasing, reservations, customers and loyalty, promotions, tables, cash and shifts, staff and attendance, printers and reviews) and make changes you request. Sign in with your Avoqado account (OAuth) at `https://api.avoqado.io/mcp/directory`; each connection is bound to one organization, and every tool enforces your role and permissions at each branch, your plan and module activation. Price, availability, stock, recipe and supplier changes show a preview and apply only after you confirm. Executing payments or refunds, government identifiers, tax invoicing, payroll and plan purchases are not included. Example prompts: "How are today's sales across all my branches?", "Top 5 products last week at Centro", "Which products are running low?", "What reservations do I have tomorrow?", "How much cash should be in the drawer?". Support: hola@avoqado.io. Privacy: https://avoqado.io/privacy (section 14).
+Avoqado's connector lets Claude or ChatGPT work with the daily operation of your business (sales and reports, orders, recorded payments, menu, inventory and purchasing, reservations, customers and loyalty, promotions, tables, cash and shifts, staff and attendance, printers and reviews) and make changes you request. Sign in with Google or with your Avoqado email and password (OAuth) at `https://api.avoqado.io/mcp/directory`; each connection is bound to one organization, and every tool enforces your role and permissions at each branch, your plan and module activation. Price, availability, stock, recipe and supplier changes show a preview and apply only after you confirm. Executing payments or refunds, government identifiers, tax invoicing, payroll and plan purchases are not included. Example prompts: "How are today's sales across all my branches?", "Top 5 products last week at Centro", "Which products are running low?", "What reservations do I have tomorrow?", "How much cash should be in the drawer?". Support: hola@avoqado.io. Privacy: https://avoqado.io/privacy (section 14).

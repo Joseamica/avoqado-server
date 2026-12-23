@@ -110,7 +110,8 @@ describe('sendKycDocumentUploadedNotification', () => {
   })
 
   it('no intenta enviar si Resend no está configurado', async () => {
-    delete process.env.RESEND_API_KEY
+    // Vacía, no `delete`: al cargar Prisma se relee el `.env` y revive una llave borrada; una vacía no la pisa.
+    process.env.RESEND_API_KEY = ''
     const send = await loadSut()
 
     await expect(send(buildData() as never)).resolves.toBe(false)
@@ -150,6 +151,8 @@ describe('sendKycDocumentUploadedNotification', () => {
       expect(html.match(/https:\/\/avoqado\.io\/isotipo\.svg/g)?.length).toBeGreaterThanOrEqual(2)
       expect(html).toContain('background-color: #000000')
       expect(html).toContain('Servicios Tecnologicos Avo S.A. de C.V.')
+      // La página que existe es /privacy: /privacidad da 404 (hz:7b93121d:D3).
+      expect(html).toContain('href="https://avoqado.io/privacy"')
       expect(text.trim().length).toBeGreaterThan(0)
     })
 

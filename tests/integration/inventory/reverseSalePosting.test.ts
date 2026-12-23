@@ -212,3 +212,185 @@ describe('reverseSalePosting — devolver el stock de una venta cancelada', () =
     expect(r.outcome).toBe('NOTHING_TO_REVERSE')
   })
 })
+
+/**
+ * hz:a66e7173:D2 — cancelar una venta NO regresa a la venta un lote RETENIDO o CADUCADO.
+ *
+ * Caso: se venden 2 de un lote de 10, el encargado retiene las 8 que quedan y luego se cancela la
+ * venta. Antes, la reversa ponía el lote ACTIVE con 10: lo retenido volvía a venderse, y el
+ * disponible (+2) dejaba de cuadrar con los lotes (+10).
+ *
+ * INVARIANTE: `currentStock === Σ remainingQuantity de lotes ACTIVE` (fifoBatch.service.ts).
+ */
+describe('reverseSalePosting — lote retenido o caducado (hz:a66e7173:D2)', () => {
+  let venueId: string, orgId: string, rawMaterialId: string
+  const sufijo = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+  let n = 0
+
+  beforeAll(async () => {
+    const org = await prisma.organization.create({
+      data: { name: `Org d2 ${sufijo}`, email: `d2-${sufijo}@t.mx`, phone: '5555555555' },
+    })
+    orgId = org.id
+    const v = await prisma.venue.create({ data: { organizationId: orgId, name: `V d2 ${sufijo}`, slug: `vd2-${sufijo}` } })
+    venueId = v.id
+  })
+
+  afterAll(async () => {
+    if (!orgId || !venueId) return
+    await prisma.rawMaterialMovement.deleteMany({ where: { venueId } })
+    await prisma.inventoryPostingLine.deleteMany({ where: { posting: { venueId } } })
+    await prisma.inventoryPosting.deleteMany({ where: { venueId } })
+    await prisma.stockBatch.deleteMany({ where: { venueId } })
+    await prisma.rawMaterial.deleteMany({ where: { venueId } })
+    await prisma.order.deleteMany({ where: { venueId } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
+  })
+
+  /**
+   * Un insumo con UN lote de 10 kg, del que una venta tomó 2; luego el lote pasa a `estado`
+   * con las 8 que le quedan (el disponible ya no las cuenta: 0).
+   */
+  async function ventaSobreLote(estado: BatchStatus) {
+    n++
+    const mp = await prisma.rawMaterial.create({
+      data: {
+        venueId,
+        name: `Leche ${n}`,
+        sku: `MP-D2-${sufijo}-${n}`,
+        currentStock: N(0),
+        unit: Unit.KILOGRAM,
+        unitType: UnitType.WEIGHT,
+        minimumStock: N(0),
+        reorderPoint: N(0),
+        costPerUnit: N(20),
+        avgCostPerUnit: N(20),
+      },
+    })
+    rawMaterialId = mp.id
+    const lote = await prisma.stockBatch.create({
+      data: {
+        rawMaterialId,
+        venueId,
+        batchNumber: `L-D2-${sufijo}-${n}`,
+        initialQuantity: N(10),
+        remainingQuantity: N(8),
+        unit: Unit.KILOGRAM,
+        costPerUnit: N(20),
+        receivedDate: new Date('2026-11-01'),
+        expirationDate: estado === BatchStatus.EXPIRED ? new Date('2026-11-20') : null,
+        status: estado,
+      },
+    })
+    const order = await prisma.order.create({
+      data: { venueId, orderNumber: `D2-${sufijo}-${n}`, total: N(50), subtotal: N(50), taxAmount: N(0), tipAmount: N(0) },
+    })
+    const posting = await prisma.inventoryPosting.create({
+      data: {
+        venueId,
+        sourceKind: 'ORDER',
+        sourceId: order.id,
+        effectKind: 'SALE',
+        orderId: order.id,
+        status: 'APPLIED',
+        appliedAt: new Date(),
+      },
+    })
+    const linea = await prisma.inventoryPostingLine.create({
+      data: { postingId: posting.id, effectKey: 'l1', expectedQuantityBase: N(2), appliedQuantityBase: N(2), status: 'APPLIED' },
+    })
+    await prisma.rawMaterialMovement.create({
+      data: {
+        rawMaterialId,
+        venueId,
+        batchId: lote.id,
+        type: RawMaterialMovementType.USAGE,
+        quantity: N(-2),
+        unit: Unit.KILOGRAM,
+        previousStock: N(10),
+        newStock: N(8),
+        postingLineId: linea.id,
+        reference: order.id,
+      },
+    })
+    return { orderId: order.id, loteId: lote.id }
+  }
+
+  async function sumaDeLotesActivos() {
+    const activos = await prisma.stockBatch.findMany({ where: { rawMaterialId, status: BatchStatus.ACTIVE }, take: 50 })
+    return activos.reduce((s, b) => s.add(b.remainingQuantity), N(0)).toString()
+  }
+
+  it.each([
+    [BatchStatus.QUARANTINED, 'retenido'],
+    [BatchStatus.EXPIRED, 'caducado'],
+  ])('🔴 lote %s: lo devuelto vuelve al lote, el lote NO revive y el disponible no sube', async (estado, palabra) => {
+    const { orderId, loteId } = await ventaSobreLote(estado)
+
+    const r = await reverseSalePosting({ venueId, orderId, reason: 'venta cancelada' })
+    expect(r.outcome).toBe('REVERSED')
+
+    const lote = await prisma.stockBatch.findUniqueOrThrow({ where: { id: loteId } })
+    expect(lote.status).toBe(estado) // sigue fuera de la venta
+    expect(lote.remainingQuantity.toString()).toBe('10') // 8 + 2: las piezas regresan a SU lote
+
+    const mp = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: rawMaterialId } })
+    expect(mp.currentStock.toString()).toBe('0') // nada de ese lote se puede vender
+    expect(await sumaDeLotesActivos()).toBe('0') // el invariante se sostiene
+
+    // Kardex: UN renglón con cantidad 0 (el disponible no se movió) que dice qué regresó y a dónde. Sin merma ni
+    // consumo falsos en los reportes (Codex r2 de D2).
+    const movs = await prisma.rawMaterialMovement.findMany({ where: { rawMaterialId, reference: orderId }, take: 10 })
+    const nuevos = movs.filter(m => m.postingLineId === null)
+    expect(nuevos).toHaveLength(1)
+    expect(nuevos[0].type).toBe(RawMaterialMovementType.ADJUSTMENT)
+    expect(nuevos[0].quantity.toString()).toBe('0')
+    expect(nuevos[0].previousStock.toString()).toBe(nuevos[0].newStock.toString())
+    expect(nuevos[0].costImpact).toBeNull()
+    expect(nuevos[0].reason).toContain(palabra)
+    expect(nuevos[0].reason).toContain('regresan 2 al lote')
+    expect(await prisma.rawMaterialMovement.count({ where: { rawMaterialId, type: RawMaterialMovementType.SPOILAGE } })).toBe(0)
+  })
+
+  it('al liberar el lote retenido, regresa al disponible COMPLETO (lo devuelto incluido)', async () => {
+    const { releaseBatchFromQuarantine } = await import('@/services/dashboard/fifoBatch.service')
+    const { orderId, loteId } = await ventaSobreLote(BatchStatus.QUARANTINED)
+    await reverseSalePosting({ venueId, orderId, reason: 'venta cancelada' })
+
+    await releaseBatchFromQuarantine(venueId, loteId, 'calidad revisada')
+
+    expect((await prisma.stockBatch.findUniqueOrThrow({ where: { id: loteId } })).status).toBe(BatchStatus.ACTIVE)
+    expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: rawMaterialId } })).currentStock.toString()).toBe('10')
+    expect(await sumaDeLotesActivos()).toBe('10')
+  })
+
+  it('🔴 lote AGOTADO con la fecha vencida: lo devuelto queda CADUCADO y no vuelve a la venta', async () => {
+    const { orderId, loteId } = await ventaSobreLote(BatchStatus.DEPLETED)
+    await prisma.stockBatch.update({
+      where: { id: loteId },
+      data: { remainingQuantity: N(0), depletedAt: new Date(), expirationDate: new Date('2026-11-20') },
+    })
+
+    await reverseSalePosting({ venueId, orderId, reason: 'venta cancelada' })
+
+    const lote = await prisma.stockBatch.findUniqueOrThrow({ where: { id: loteId } })
+    expect(lote.status).toBe(BatchStatus.EXPIRED)
+    expect(lote.remainingQuantity.toString()).toBe('2')
+    expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: rawMaterialId } })).currentStock.toString()).toBe('0')
+    expect(await sumaDeLotesActivos()).toBe('0')
+  })
+
+  it('regresión: un lote AGOTADO sí vuelve a ACTIVE y suma al disponible', async () => {
+    const { orderId, loteId } = await ventaSobreLote(BatchStatus.DEPLETED)
+    await prisma.stockBatch.update({ where: { id: loteId }, data: { remainingQuantity: N(0), depletedAt: new Date() } })
+
+    await reverseSalePosting({ venueId, orderId, reason: 'venta cancelada' })
+
+    const lote = await prisma.stockBatch.findUniqueOrThrow({ where: { id: loteId } })
+    expect(lote.status).toBe(BatchStatus.ACTIVE)
+    expect(lote.depletedAt).toBeNull()
+    expect(lote.remainingQuantity.toString()).toBe('2')
+    expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: rawMaterialId } })).currentStock.toString()).toBe('2')
+  })
+})

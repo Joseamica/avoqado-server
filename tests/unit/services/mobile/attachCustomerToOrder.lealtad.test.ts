@@ -15,6 +15,7 @@ import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { NotFoundError } from '@/errors/AppError'
 import { attachCustomerToLatestPayment, attachCustomerToPayment } from '@/services/mobile/order.mobile.service'
+import { REINTENTO_POR_INTERBLOQUEO } from '@/utils/serializableRetry'
 
 const VENUE = 'venue-1'
 let enTransaccion = false
@@ -36,7 +37,9 @@ beforeEach(() => {
   candadosDentro = []
   // Ronda 1: la liga toma primero el candado canónico de la venta (`lockExistingOrderForPayment`).
   prismaMock.$queryRaw.mockReset()
-  prismaMock.$queryRaw.mockImplementation((async () => {
+  prismaMock.$queryRaw.mockImplementation((async (sql: TemplateStringsArray) => {
+    // hz:1b1ff063:D1: la liga también busca premios de sellos de otra clienta en la cuenta (sin candado); aquí no hay.
+    if (!sql.join('?').includes('FOR NO KEY UPDATE')) return []
     candadosDentro.push(enTransaccion)
     return [{ id: 'order-1' }]
   }) as never)
@@ -187,11 +190,11 @@ describe('🔴 R3-1/R3-2 (ronda 3): hechos de la venta para la auditoría y rein
     expect(prismaMock.$transaction).toHaveBeenCalledTimes(2)
   })
 
-  it('R3-2: el reintento por bloqueo mutuo tiene tope (3)', async () => {
+  it('R3-2: el reintento por bloqueo mutuo tiene tope (el de `withDeadlockRetry`, hz:1b1ff063:D1)', async () => {
     const d = Object.assign(new Error('deadlock detected'), { code: 'P2010', meta: { code: '40P01' } })
-    prismaMock.$transaction.mockRejectedValueOnce(d).mockRejectedValueOnce(d).mockRejectedValueOnce(d)
+    for (let i = 0; i < REINTENTO_POR_INTERBLOQUEO.intentos; i++) prismaMock.$transaction.mockRejectedValueOnce(d)
     await expect(attachCustomerToPayment(VENUE, 'pay-1', 'cust-1', 'staff-1')).rejects.toBe(d)
-    expect(prismaMock.$transaction).toHaveBeenCalledTimes(3)
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(REINTENTO_POR_INTERBLOQUEO.intentos)
   })
 })
 

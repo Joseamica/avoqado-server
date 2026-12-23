@@ -9,6 +9,7 @@ import prisma from '../../utils/prismaClient'
 import { revokeSessionsForDevice } from '@/services/auth/session.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { screenLockChangeFrom, setScreenLock } from '@/services/devices/screenLock.service'
+import { setCajaDelAparato } from '@/services/shared/setCajaDelAparato'
 
 const LEGACY_CLIENT_METADATA_MAX_LENGTH = 128
 
@@ -216,12 +217,24 @@ export async function sendTpvCommand(
       }
     }
 
-    await tpvHealthService.sendCommand(target, {
+    const queued = await tpvHealthService.sendCommand(target, {
       type: command as any,
       payload,
       requestedBy,
       requestedByName,
     })
+    // hz:ca1aa9d3:D1: la orden queda en la bitácora del dueño, con el mismo asiento que la del panel de la organización
+    // (`COMMAND_SENT`, orgTerminals.service.ts). Un reintento del mismo envío (`replayed`) no escribe otra fila.
+    if (!queued?.replayed) {
+      void logAction({
+        staffId: requestedBy === 'system' ? null : requestedBy,
+        venueId: target.venueId,
+        action: 'COMMAND_SENT',
+        entity: 'Terminal',
+        entityId: terminalId,
+        data: { command },
+      })
+    }
 
     // Update terminal state in database based on command type
     // This ensures the dashboard shows the correct state immediately
@@ -516,6 +529,41 @@ export async function revokeDeviceSessions(
     })
 
     res.status(200).json({ data: { deviceId, closed } })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * Varias cajas (hz:de3ca3e4:D1, Task 11): elegir la caja de un aparato (`PUT /venues/:venueId/tpv/:tpvId/caja`). Lo usan el DASHBOARD y
+ * la tablet; todo lo decide el escritor único `setCajaDelAparato`. `efectivoHoyEnLaAnterior` (centavos) es para el aviso de media
+ * jornada: «Hoy ya cobró $X en efectivo en «Y». Ese dinero se queda en el corte de «Y»».
+ * @permission cash-registers:manage (GERENTE+)
+ */
+export async function setCajaDelAparatoHandler(
+  req: Request<{ venueId: string; tpvId: string }, unknown, { id: string | null; ninguna?: boolean }>,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const { venueId, tpvId } = req.params
+    const { id, ninguna } = req.body
+    const r = await setCajaDelAparato({
+      venueId,
+      terminalId: tpvId,
+      destino: ninguna ? 'NINGUNA' : id ? { id } : 'PRINCIPAL',
+      actor: { staffId: req.authContext?.userId as string, source: 'DASHBOARD' },
+    })
+    res.status(200).json({
+      caja: {
+        id: r.caja.tipo === 'EXTRA' ? r.caja.id : null,
+        nombre: r.cajaNombre,
+        ninguna: r.caja.tipo === 'NINGUNA',
+        efectiva: r.efectiva,
+      },
+      cambio: r.cambio,
+      efectivoHoyEnLaAnterior: r.efectivoHoyEnLaAnterior,
+    })
   } catch (error) {
     next(error)
   }

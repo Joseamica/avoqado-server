@@ -9,10 +9,18 @@ describe('conjuntos de permisos: el historial del equipo sólo se quita a propó
     expect(conHistorialDelEquipo(lista, false)).toEqual(['orders:read', 'products:read', 'orders:read-all'])
   })
 
-  it('también si lee cuentas por una dependencia, por la lista de cobros o por un comodín que no lo concede', () => {
-    for (const puerta of ['payments:create', 'payments:read', 'tpv-payments:pay-later', '*:read']) {
+  it('también si lee la lista de cobros o por un comodín que no lo concede', () => {
+    for (const puerta of ['payments:read', '*:read']) {
       expect(evaluatePermissionList([puerta], 'orders:read-all')).toBe(false)
       expect(conHistorialDelEquipo([puerta], false)).toEqual([puerta, 'orders:read-all'])
+    }
+  })
+
+  // hz:58b9ff48:D2: un conjunto es lista exacta. Cobrar o «Cobrar después» ya no abren cuentas por dependencia: sin «Ver cuentas» ni
+  // «Ver pagos» no hay historial que recortar, así que no se agrega nada.
+  it('🔴 lo que antes abría cuentas sólo por una dependencia escondida ya no recibe nada', () => {
+    for (const puerta of ['payments:create', 'tpv-payments:pay-later']) {
+      expect(conHistorialDelEquipo([puerta], false)).toEqual([puerta])
     }
   })
 

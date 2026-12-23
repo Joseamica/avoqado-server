@@ -185,8 +185,19 @@ describe('validarReasignacion — cuándo un cobro puede moverse', () => {
     )
   })
 
+  it.each([
+    ['desde', [true, false]],
+    ['hacia', [false, true]],
+  ] as const)('hz:433063d4:D18 · 🔴 no mueve un cobro %s una cuenta con renglón de paquete (PACK_PAYMENT_LOCKED)', (_lado, [o, d]) => {
+    const items = (paquete: boolean) => [{ areaTicketLineId: null, giftCardId: null, creditPackId: paquete ? 'pack-1' : null }]
+    expect(motivosDe(validarReasignacion(caso, cobro(), vecina({ items: items(o) }), cancelada({ items: items(d) })))).toEqual([
+      'PACK_PAYMENT_LOCKED: Este cobro es de un folio con paquete: no se reasigna.',
+    ])
+    expect(validarReasignacion(caso, cobro(), vecina({ items: items(false) }), cancelada({ items: items(false) })).ok).toBe(true)
+  })
+
   describe('⭐ B6 M4 / Codex #6 (cierre): tarjetas de regalo nunca se reasignan', () => {
-    const renglonDeTarjeta = { areaTicketLineId: null, giftCardId: 'gc-1' }
+    const renglonDeTarjeta = { areaTicketLineId: null, giftCardId: 'gc-1', creditPackId: null }
 
     it('🔴 rechaza un cobro con SALDO de tarjeta de regalo (tender de sistema GIFT_CARD)', () => {
       expect(motivosDe(validarReasignacion(caso, cobro({ tenderSystemKind: 'GIFT_CARD' }), vecina(), cancelada()))).toEqual(
@@ -198,6 +209,13 @@ describe('validarReasignacion — cuándo un cobro puede moverse', () => {
     it('rejects an EXCHANGE_CREDIT payment (system tender) like a gift card one', () => {
       expect(motivosDe(validarReasignacion(caso, cobro({ tenderSystemKind: 'EXCHANGE_CREDIT' }), vecina(), cancelada()))).toEqual(
         expect.arrayContaining([expect.stringContaining('crédito de cambio')]),
+      )
+    })
+
+    // hz:fa9494ad:D14: el anticipo «Pagado en línea» es de SU reserva; moverlo a otra cuenta la dejaría sin él.
+    it('🔴 rechaza un cobro «Pagado en línea» (tender de sistema RESERVATION_PREPAYMENT)', () => {
+      expect(motivosDe(validarReasignacion(caso, cobro({ tenderSystemKind: 'RESERVATION_PREPAYMENT' }), vecina(), cancelada()))).toEqual(
+        expect.arrayContaining([expect.stringContaining('pagado en línea')]),
       )
     })
 
@@ -456,7 +474,7 @@ describe('Codex r10 #6: la reasignación escribe TODO en una transacción, bajo 
 })
 
 describe('Tarea 6d, fix 1 (revisión): quién salda el destino, la mesa, y el estado efectivo con importe + propina', () => {
-  const conVales = () => cancelada({ items: [{ areaTicketLineId: 'atl-1', giftCardId: null }] })
+  const conVales = () => cancelada({ items: [{ areaTicketLineId: 'atl-1', giftCardId: null, creditPackId: null }] })
   const integrada = () => cancelada({ source: 'POS', externalId: 'SR-123' })
 
   it.each([

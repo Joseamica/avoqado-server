@@ -8,6 +8,7 @@
  */
 
 import { CashDrawerAutoCloseJob } from '@/jobs/cash-drawer-auto-close.job'
+import { subirVersionDeCajas } from '@/services/shared/versionDeCajas'
 import { AUTO_CLOSED_BY_NAME, AUTO_CLOSE_NOTE_PREFIX, businessDayStart, isAutoClosedSession } from '@/services/shared/cashDrawerAutoClose'
 import { shouldRetryDbConnectionError } from '@/utils/retry'
 
@@ -65,6 +66,8 @@ function harness(rows: SessionRow[], counts: number[] = []) {
       updateMany: jest.fn(),
       deleteMany: jest.fn(),
     },
+    // hz:de3ca3e4:D1 (S1): el cierre y el número de las cajas van en una transacción interactiva.
+    $transaction: jest.fn(async (cb: (tx: unknown) => unknown): Promise<unknown> => cb(prisma)),
   }
   const job = new CashDrawerAutoCloseJob({
     prisma: prisma as never,
@@ -80,6 +83,16 @@ function closeDataFor(prisma: ReturnType<typeof harness>['prisma'], id: string):
   if (!call) throw new Error(`no se intentó cerrar ${id}`)
   return call[0].data
 }
+
+describe('el número de las cajas (hz:de3ca3e4:D1, S1)', () => {
+  it('sube en la misma transacción sólo si la cerró; si la ganó una persona (0 filas), no', async () => {
+    const h = harness([session({ id: 'gana-el-barrido' }), session({ id: 'gano-una-persona' })], [1, 0])
+    ;(subirVersionDeCajas as jest.Mock).mockClear()
+    await h.job.runNow()
+    expect(subirVersionDeCajas).toHaveBeenCalledTimes(1)
+    expect(h.prisma.$transaction).toHaveBeenCalledTimes(2)
+  })
+})
 
 describe('businessDayStart — el corte de las 04:00 del día de negocio', () => {
   it('a mediodía, el corte es el de HOY a las 04:00 locales', () => {

@@ -90,7 +90,7 @@ describe('platformCharges.schemas — lo que entra por el cuerpo', () => {
       expect.arrayContaining([
         'El tipo de cliente debe ser ORGANIZATION, VENUE o STANDALONE',
         'Escribe el nombre del cliente',
-        'La periodicidad debe ser WEEKLY, BIWEEKLY, MONTHLY o ONE_TIME',
+        'La periodicidad debe ser WEEKLY, BIWEEKLY, MONTHLY, YEARLY o ONE_TIME',
         'La fecha debe tener el formato AAAA-MM-DD',
         'El IVA del concepto debe ser WITHOUT_IVA o WITH_IVA',
         'El monto debe estar en centavos enteros',
@@ -112,13 +112,13 @@ describe('platformCharges.schemas — lo que entra por el cuerpo', () => {
     expect(sinCampo.success && 'pastDatesOwed' in sinCampo.data.body).toBe(false)
   })
 
-  it('«una sola vez» (ONE_TIME) es una periodicidad válida al dar de alta y al editar; las demás siguen pasando', () => {
-    for (const frequency of ['WEEKLY', 'BIWEEKLY', 'MONTHLY', 'ONE_TIME']) {
+  it('«una sola vez» (ONE_TIME) y «anual» (YEARLY) son periodicidades válidas al dar de alta y al editar; las demás siguen pasando', () => {
+    for (const frequency of ['WEEKLY', 'BIWEEKLY', 'MONTHLY', 'YEARLY', 'ONE_TIME']) {
       expect(errores(createChargeSchema, body({ ...COBRO, frequency }))).toEqual([])
       expect(errores(updateChargeSchema, body({ frequency }))).toEqual([])
     }
     expect(errores(createChargeSchema, body({ ...COBRO, frequency: 'one_time' }))).toEqual([
-      'La periodicidad debe ser WEEKLY, BIWEEKLY, MONTHLY o ONE_TIME',
+      'La periodicidad debe ser WEEKLY, BIWEEKLY, MONTHLY, YEARLY o ONE_TIME',
     ])
   })
 
@@ -181,7 +181,7 @@ describe('platformCharges.schemas — lo que entra por el cuerpo', () => {
 
     it('sin invoiceId siguen siendo obligatorios, cada uno con su mensaje en español', () => {
       expect(errores(createChargeSchema, body(CLIENTE_Y_FECHA))).toEqual([
-        'La periodicidad debe ser WEEKLY, BIWEEKLY, MONTHLY o ONE_TIME',
+        'La periodicidad debe ser WEEKLY, BIWEEKLY, MONTHLY, YEARLY o ONE_TIME',
         'Agrega al menos un concepto al cobro',
         'El modo de factura debe ser AUTOMATIC, MANUAL o NONE',
       ])
@@ -362,10 +362,10 @@ describe('platformCharges.schemas — filtros y grupos de la lista', () => {
 
   it('un valor que no existe se rechaza en español, con el valor bueno y el malo mezclados también', () => {
     expect(errores(listOccurrencesSchema, query({ frequency: 'DIARIO' }))).toEqual([
-      'La periodicidad debe ser WEEKLY, BIWEEKLY, MONTHLY o ONE_TIME',
+      'La periodicidad debe ser WEEKLY, BIWEEKLY, MONTHLY, YEARLY o ONE_TIME',
     ])
     expect(errores(listOccurrencesSchema, query({ frequency: 'WEEKLY,DIARIO' }))).toEqual([
-      'La periodicidad debe ser WEEKLY, BIWEEKLY, MONTHLY o ONE_TIME',
+      'La periodicidad debe ser WEEKLY, BIWEEKLY, MONTHLY, YEARLY o ONE_TIME',
     ])
     expect(errores(listOccurrencesSchema, query({ invoice: 'FACTURADO' }))).toEqual([
       'El estado de la factura debe ser STAMPED, PROBLEM, PENDING o NONE',

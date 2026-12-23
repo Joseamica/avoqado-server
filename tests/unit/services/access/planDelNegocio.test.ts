@@ -19,6 +19,7 @@ import prisma from '../../../../src/utils/prismaClient'
 import { planDelNegocio } from '../../../../src/services/access/basePlan.service'
 import { repartosPublicados } from '../../../../src/services/access/repartosDeLaOferta'
 import {
+  funcionesClasicas,
   CODIGOS_DE_PILOTO,
   CODIGOS_EDITABLES,
   FREE_TIER_CODES,
@@ -56,10 +57,10 @@ const PUBLICADA_V4 = new Date('2026-09-01T00:00:00Z')
 const conVigente = (vigente: 3 | 4): Repartos => ({
   vigente,
   versiones: [
-    { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
-    { numero: 2, publicadaEn: PUBLICADA_V2, reparto: REPARTO_V1 },
-    { numero: 3, publicadaEn: PUBLICADA_V3, reparto: V3 },
-    ...(vigente === 4 ? [{ numero: 4, publicadaEn: PUBLICADA_V4, reparto: V4 }] : []),
+    { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
+    { numero: 2, publicadaEn: PUBLICADA_V2, ...funcionesClasicas(REPARTO_V1) },
+    { numero: 3, publicadaEn: PUBLICADA_V3, ...funcionesClasicas(V3) },
+    ...(vigente === 4 ? [{ numero: 4, publicadaEn: PUBLICADA_V4, ...funcionesClasicas(V4) }] : []),
   ],
 })
 

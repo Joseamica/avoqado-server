@@ -2143,6 +2143,30 @@ describe('platform-charges/charges.service — cobros de UNA SOLA VEZ, ONE_TIME 
     })
   })
 
+  describe('updateCharge — no se cambia de periodicidad a o desde «anual» (YEARLY)', () => {
+    // El último pago mensual taparía el primer cobro anual: la regla de periodo de un anual son 274 días.
+    it.each([
+      ['de mensual a anual', cobro({ frequency: 'MONTHLY', anchorDate: calendarDayToDb('2026-10-05') }), { frequency: 'YEARLY' as const }],
+      [
+        'de anual a semanal, aunque también cambie el ancla',
+        cobro({ frequency: 'YEARLY', anchorDate: calendarDayToDb('2026-10-05') }),
+        { frequency: 'WEEKLY' as const, anchorDate: '2026-11-23' },
+      ],
+    ])('%s: 400 PLATFORM_CHARGE_YEARLY_FIXED y no se escribe nada', async (_caso, row, cambio) => {
+      instalarOcurrencias([fila(FECHA)])
+      instalarFacturas([])
+      dadoElCobro(row)
+
+      const error = await updateCharge('cobro-1', cambio, 'staff-1', AHORA).catch((e: unknown) => e)
+
+      expect(error).toBeInstanceOf(BadRequestError)
+      expect((error as BadRequestError).statusCode).toBe(400)
+      expect((error as BadRequestError).code).toBe('PLATFORM_CHARGE_YEARLY_FIXED')
+      expect((error as BadRequestError).message).toMatch(/anual/i)
+      ningunaEscritura()
+    })
+  })
+
   describe('updateCharge — no se cambia de periodicidad a o desde «una sola vez»', () => {
     it.each([
       [

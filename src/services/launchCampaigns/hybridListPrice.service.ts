@@ -5,14 +5,23 @@ import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError
 import { FREE_TIER_CODES } from '@/services/access/basePlan.service'
 import prisma from '@/utils/prismaClient'
 import { utcTs } from '@/utils/sqlDates'
-import { exigirSinVersionDeLaOferta, type PlanPagado } from '@/services/billing/planOffer'
-import type { RepartoDePlanes } from '@/services/access/repartoDePlanes'
+import { exigirSinVersionDeLaOferta } from '@/services/billing/planOffer'
+import { nombresDeLosPlanes, vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
 import { audit, changed } from './hybridCampaign.service'
-import { compileHybridPublication } from './hybridOffer.service'
-import { hybridOfferDefinition } from './hybridOffer.schema'
+import { compileHybridPublication, type FuncionesDeLaOferta } from './hybridOffer.service'
+import { hybridOfferDefinition, type HybridOfferDefinition } from './hybridOffer.schema'
 import { assertPriceRuleForList } from './hybridPriceRule'
 import { ensureHybridPublicationPrices } from './hybridPrices'
-import { BASIC_PLAN_KEY, lockProducts, priceTransaction, productKeySql, type ProductKey } from './hybridProduct'
+import {
+  BASIC_PLAN_KEY,
+  identidadDeLaListaDelPlan,
+  llaveDeLaListaDelPlan,
+  lockProducts,
+  priceTransaction,
+  productKeySql,
+  type IntervaloDelPlan,
+  type ProductKey,
+} from './hybridProduct'
 
 export interface ListPriceRow {
   productKey: string
@@ -148,7 +157,12 @@ async function rowOf(productKey: string): Promise<ListPriceRow> {
 }
 
 export async function listPriceBoard(): Promise<ListPriceRow[]> {
-  return rowsFor(PRODUCTS)
+  const filas = await rowsFor(PRODUCTS)
+  // A8: con una vigente v2, el nombre visible de Pro y Premium es el de esa versión; con la v1 (o sin versión), «Pro» / «Premium» de la
+  // constante. Sólo el tablero lo lee: las demás lecturas de una fila no abren la oferta (la negativa rápida de B1 no la lee).
+  if (!(await vigenteV2ParaMostrar())) return filas
+  const nombres = await nombresDeLosPlanes()
+  return filas.map(f => (f.planTier ? { ...f, name: nombres[f.planTier] } : f))
 }
 
 type ListForFinalize = { id: string; currentPublicationId: string | null; status: string }
@@ -258,14 +272,18 @@ async function createPendingIn(
   // The Plan Básico is not a catalog product: no promotion is ever priced against it.
   if (key !== BASIC_PLAN_KEY) await assertPriceRuleForList(tx, key, compiled.definition.terms.price)
   const tail = key === BASIC_PLAN_KEY ? 'PLAN_BASICO' : (product.featureCode ?? `PLAN_${product.planTier}`)
+  // Planes libres (A5): la lista de un plan toma sus identidades de su plan y su intervalo (la mensual de Pro y Premium, las de hoy).
+  const def = compiled.definition
+  const plan = def.kind === 'PLAN' ? identidadDeLaListaDelPlan((def.planId ?? def.planTier)!, def.terms.interval) : null
+  if (plan && plan.key !== key) throw new Error(`createPendingIn: la publicación es de ${plan.key}, no de ${key}`)
   const list =
     found ??
     (await tx.hybridCampaign.create({
       data: {
         purpose: 'LIST',
         listProductKey: key,
-        code: `L_${tail}`.slice(0, 32),
-        slug: key === BASIC_PLAN_KEY ? 'plan-basico' : `lista-${tail.toLowerCase().replace(/_/g, '-')}`,
+        code: plan ? plan.code : `L_${tail}`.slice(0, 32),
+        slug: plan ? plan.slug : key === BASIC_PLAN_KEY ? 'plan-basico' : `lista-${tail.toLowerCase().replace(/_/g, '-')}`,
         // The publication (and so the Stripe Product, whose name is permanent, and the customer's quote lines and
         // contracts) takes this name: a plan list reads «Plan Pro» / «Plan Premium», never like the classic plan
         // products «Pro» / «Premium».
@@ -435,37 +453,60 @@ export async function retryListPrice(productKey: string, staffId: string, expect
 // 🔴 Since the plan offer has a version these three are the ONLY writers of `PLAN:PRO` / `PLAN:PREMIUM`, so they never call
 // `refusePlanListOnceOfferOwnsIt`: with it, the publisher would refuse itself after the v1. The old writers keep it.
 
-const planListKey = (tier: PlanPagado) => `PLAN:${tier}` as const
+// Planes libres (A5): each plan by its id, monthly (`PLAN:<id>`, today's for Pro and Premium) or yearly (`PLAN:<id>:YEARLY`).
+// `interval` goes last and defaults to MONTHLY so the publisher's calls of today (Pro and Premium, monthly) stay as they are.
 
 /** The plan list moved under the publisher (a lost CAS, or a ligada that is no longer on the list): reload and retry. */
-function planListStale(tier: PlanPagado): never {
+function planListStale(key: ProductKey): never {
   throw new ConflictError(
     'La lista de precios del plan cambió mientras se publicaba la versión. Vuelve a cargar la oferta.',
     'PLAN_OFFER_STALE',
-    { productKey: planListKey(tier) },
+    { productKey: key },
+  )
+}
+
+/** The product row of a plan's list: today's for Pro and Premium monthly; a plan by its id has none in «Precios». */
+function productoDeLaListaDelPlan(planId: string, interval: IntervaloDelPlan): ProductRow {
+  const productKey = llaveDeLaListaDelPlan(planId, interval)
+  return (
+    PRODUCTS.find(p => p.productKey === productKey) ?? {
+      productKey,
+      featureCode: null,
+      planTier: null,
+      name: planId,
+      category: 'plan',
+      minimumTier: null,
+      notEditableReason: 'PLAN_PHASE_2',
+    }
   )
 }
 
 /** Same price to the cent: both sides are pesos with at most two decimals. */
 const sameCents = (a: number, b: number) => Math.round(a * 100) === Math.round(b * 100)
 
-/** What a version puts on a plan list: its monthly price (pesos WITH IVA), its name and its lists (`reparto`, Task 12c). */
-export interface DatosDeLaListaDelPlan {
-  precio: number
-  nombre: string
-  reparto: RepartoDePlanes
-}
+/**
+ * What a version puts on a plan list: its price for the list's interval (pesos WITH IVA), its name and its lists (`reparto`, Task
+ * 12c; a v2 version passes its `porPlan` too). `porId: true` (Planes libres, A6: an explicit discriminant) is the plan BY ITS ID (a
+ * v2 version) and then `usuarios` is required (its seat cap, `null` = no cap); without it, the classic plan by its tier, as today
+ * (only Pro and Premium, monthly).
+ */
+export type DatosDeLaListaDelPlan = { precio: number; nombre: string; reparto: FuncionesDeLaOferta } & (
+  | { porId?: false; usuarios?: undefined }
+  | { porId: true; usuarios: number | null }
+)
 
-/** The plan list's publication for these data: kind PLAN, monthly, same price forever, composition from the version's lists. */
-function compilarListaDelPlan(tier: PlanPagado, datos: DatosDeLaListaDelPlan) {
+/** The plan list's publication for these data: kind PLAN, same price forever, composition from the version's lists. */
+function compilarListaDelPlan(planId: string, datos: DatosDeLaListaDelPlan, interval: IntervaloDelPlan) {
+  // Nunca cae al formato clásico en silencio: un plan por su id sin `usuarios` es un error de quien llama.
+  if (datos.porId && datos.usuarios === undefined) throw new Error(`La lista del plan ${planId} por su id necesita sus usuarios`)
   return compileHybridPublication(
     {
       schemaVersion: 1,
       kind: 'PLAN',
-      planTier: tier,
+      ...(datos.porId ? { planId, usuarios: datos.usuarios } : { planTier: planId }),
       terms: {
         currency: 'MXN',
-        interval: 'MONTHLY',
+        interval,
         price: datos.precio,
         taxIncluded: true,
         promotionCycles: null,
@@ -476,10 +517,14 @@ function compilarListaDelPlan(tier: PlanPagado, datos: DatosDeLaListaDelPlan) {
   )
 }
 
+/** The definition without its price: format (`planTier` or `planId`), `usuarios`, interval and the other frozen terms. */
+const sinPrecio = (d: HybridOfferDefinition) => JSON.stringify({ ...d, terms: { ...d.terms, price: 0 } })
+
 /**
- * The publication on sale already sells what the version brings: same name, same price and (Task 12c) the same composition. If
- * not, publishing the version recompiles the list: a NEW publication (a published one is immutable by trigger) with its own Stripe
- * price. The ONE rule both for `prepararListaDelPlan` and for what the preview announces (`diferenciaDeLaListaDelPlan`).
+ * The publication on sale already sells what the version brings: same name, same price and (Task 12c) the same composition, and
+ * (Planes libres, A5) the same format, `usuarios`, interval and frozen terms. If not, publishing the version recompiles the list: a
+ * NEW publication (a published one is immutable by trigger) with its own Stripe price; the old one stays for what was accepted with
+ * it. The ONE rule both for `prepararListaDelPlan` and for what the preview announces (`diferenciaDeLaListaDelPlan`).
  */
 function sirveLaEnVenta(
   current: { name: string; definition: Prisma.JsonValue; includedFeatureCodes: string[] },
@@ -490,6 +535,7 @@ function sirveLaEnVenta(
   return (
     current.name === datos.nombre &&
     sameCents(priceOf(current.definition), datos.precio) &&
+    sinPrecio(hybridOfferDefinition.parse(current.definition)) === sinPrecio(compiled.definition) &&
     codes.size === compiled.includedFeatureCodes.length &&
     compiled.includedFeatureCodes.every(code => codes.has(code))
   )
@@ -502,12 +548,13 @@ function sirveLaEnVenta(
  * (with nothing on sale everything enters). Price and name are not here: the preview has them in `cambios`.
  */
 export async function diferenciaDeLaListaDelPlan(
-  tier: PlanPagado,
+  planId: string,
   datos: DatosDeLaListaDelPlan,
+  interval: IntervaloDelPlan = 'MONTHLY',
 ): Promise<{ seRecompila: boolean; entran: string[]; salen: string[] }> {
-  const compiled = compilarListaDelPlan(tier, datos)
+  const compiled = compilarListaDelPlan(planId, datos, interval)
   const list = await prisma.hybridCampaign.findFirst({
-    where: { purpose: 'LIST', listProductKey: planListKey(tier) },
+    where: { purpose: 'LIST', listProductKey: llaveDeLaListaDelPlan(planId, interval) },
     select: { currentPublicationId: true },
   })
   const current = list?.currentPublicationId
@@ -538,17 +585,18 @@ export async function diferenciaDeLaListaDelPlan(
  * `HYBRID_LIST_PREPARING`, and the pending publication stays linked for the retry. `precio` arrives in pesos WITH IVA.
  */
 export async function prepararListaDelPlan(
-  tier: PlanPagado,
+  planId: string,
   datos: DatosDeLaListaDelPlan,
   staffId: string,
   version: {
     ligada: (tx: Prisma.TransactionClient) => Promise<string | null>
     ligar: (tx: Prisma.TransactionClient, r: { publicationId: string; reusada: boolean }) => Promise<void>
   },
+  interval: IntervaloDelPlan = 'MONTHLY',
 ): Promise<{ publicationId: string; reusada: boolean }> {
-  const key = planListKey(tier)
-  const product = PRODUCTS.find(p => p.planTier === tier)!
-  const compiled = compilarListaDelPlan(tier, datos)
+  const product = productoDeLaListaDelPlan(planId, interval)
+  const key = product.productKey as ProductKey
+  const compiled = compilarListaDelPlan(planId, datos, interval)
   const result = await priceTransaction(async tx => {
     await lockProducts(tx, [key])
     const ligada = await version.ligada(tx)
@@ -557,7 +605,7 @@ export async function prepararListaDelPlan(
     if (ligada) {
       if (list?.currentPublicationId === ligada) r = { publicationId: ligada, reusada: true }
       else if (list?.pendingPublicationId === ligada) r = { publicationId: ligada, reusada: false }
-      else planListStale(tier)
+      else planListStale(key)
     } else {
       const current = list?.currentPublicationId
         ? await tx.hybridOfferPublication.findUnique({
@@ -579,11 +627,11 @@ export async function prepararListaDelPlan(
               revision: { increment: 1 },
             },
           })
-          if (cleaned.count !== 1) planListStale(tier)
+          if (cleaned.count !== 1) planListStale(key)
         }
         r = { publicationId: list.currentPublicationId, reusada: true }
       } else {
-        const pending = await createPendingIn(tx, product, compiled, list, staffId, datos.nombre, () => planListStale(tier))
+        const pending = await createPendingIn(tx, product, compiled, list, staffId, datos.nombre, () => planListStale(key))
         r = { publicationId: pending.publicationId, reusada: false }
       }
     }
@@ -601,21 +649,27 @@ export async function prepararListaDelPlan(
  */
 export async function finalizarListaDelPlanEn(
   tx: Prisma.TransactionClient,
-  tier: PlanPagado,
+  planId: string,
   publicationId: string,
   staffId: string,
+  interval: IntervaloDelPlan = 'MONTHLY',
 ): Promise<void> {
-  const key = planListKey(tier)
+  const key = llaveDeLaListaDelPlan(planId, interval)
   const list = await tx.hybridCampaign.findFirst({ where: { purpose: 'LIST', listProductKey: key } })
   if (list?.currentPublicationId === publicationId) return
-  if (!list || !(await putPendingOnSaleIn(tx, list, publicationId, list.revision))) planListStale(tier)
+  if (!list || !(await putPendingOnSaleIn(tx, list, publicationId, list.revision))) planListStale(key)
   await afterPutOnSaleIn(tx, key, list, publicationId, staffId)
 }
 
 /** Discarding a version (caller holds the product locks): clears THAT pending publication of the plan list, nothing else. */
-export async function soltarListaPendienteDelPlanEn(tx: Prisma.TransactionClient, tier: PlanPagado, publicationId: string): Promise<void> {
+export async function soltarListaPendienteDelPlanEn(
+  tx: Prisma.TransactionClient,
+  planId: string,
+  publicationId: string,
+  interval: IntervaloDelPlan = 'MONTHLY',
+): Promise<void> {
   await tx.hybridCampaign.updateMany({
-    where: { purpose: 'LIST', listProductKey: planListKey(tier), pendingPublicationId: publicationId },
+    where: { purpose: 'LIST', listProductKey: llaveDeLaListaDelPlan(planId, interval), pendingPublicationId: publicationId },
     data: { pendingPublicationId: null, revision: { increment: 1 } },
   })
 }

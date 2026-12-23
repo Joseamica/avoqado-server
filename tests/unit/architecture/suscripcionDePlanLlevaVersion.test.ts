@@ -26,7 +26,10 @@ const FUNCION_SIGUIENTE = /^(?:export\s+)?(?:async\s+)?function\s+\w+/m
 const NO_SON_DE_PLAN: Record<string, string> = {
   'src/services/stripe.service.ts#setSubscriptionCancelAtPeriodEnd': 'sólo programa o quita la cancelación; no cambia el precio',
   'src/services/stripe.service.ts#applySubscriptionCoupon': 'sólo aplica un cupón; no cambia el precio',
-  'src/services/stripe.service.ts#pauseSubscriptionCollection': 'sólo pausa el cobro; no cambia el precio',
+  'src/services/stripe.service.ts#guardarLaTarjetaConQuePague': 'sólo dice que se guarde la tarjeta con la que paguen; no cambia el precio',
+  'src/services/stripe.service.ts#cobrarConLaPredeterminada': 'sólo cambia la tarjeta que se cobra; no cambia el precio',
+  'src/services/billing/cobroDeSucursalSuspendida.ts#conciliarSuscripcion':
+    'sólo pausa o reanuda el cobro de una sucursal suspendida; no cambia el precio',
   'src/services/payments/providers/stripe-connect.provider.ts': "cobros del negocio a SUS clientes (mode: 'payment')",
   'src/services/dashboard/creditPack.public.service.ts': "paquetes de créditos (mode: 'payment')",
   'src/services/dashboard/terminalOrder/stripeCheckout.service.ts': "pedido de terminales (mode: 'payment')",

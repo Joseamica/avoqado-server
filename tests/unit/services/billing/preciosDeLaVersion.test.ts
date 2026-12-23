@@ -246,3 +246,28 @@ describe('clasificarErrorDeStripe', () => {
     expect(clasificarErrorDeStripe(err)).toBe(esperado)
   })
 })
+
+// Planes libres (A5): la ranura de un plan v2 es `<id>:<periodicidad>`; la llave lleva el id en minúsculas. Pro y Premium igual que hoy.
+describe('Planes libres A5 · ranura de un plan por su id', () => {
+  it('llaves de BASICO_2', () => {
+    expect(llaveDeBusqueda(V, 'BASICO_2:annual')).toBe(`po_${V}_basico_2_annual`)
+    expect(llaveDeBusqueda(V, 'BASICO_2:monthly')).toBe(`po_${V}_basico_2_monthly`)
+    expect(llaveDeIdempotencia(V, 'BASICO_2:annual', 1)).toBe(`plan-offer-price:${V}:BASICO_2:annual:1`)
+  })
+
+  it('crea el anual de BASICO_2 por año, con el id del plan en su metadata, y lo recupera por su llave', async () => {
+    const r = await asegurarPrecioDeLaRanura({ ...base(), ranura: 'BASICO_2:annual', grossCents: 499000, productId: 'prod_basico_2' })
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lookup_key: `po_${V}_basico_2_annual`,
+        recurring: { interval: 'year', interval_count: 1 },
+        metadata: { kind: 'PLAN_OFFER_PRICE', planOfferVersionId: V, tier: 'BASICO_2', interval: 'annual' },
+      }),
+      expect.anything(),
+    )
+    create.mockClear()
+    const otra = await asegurarPrecioDeLaRanura({ ...base(), ranura: 'BASICO_2:annual', grossCents: 499000, productId: 'prod_basico_2' })
+    expect(otra.priceId).toBe(r.priceId)
+    expect(create).not.toHaveBeenCalled()
+  })
+})

@@ -64,6 +64,7 @@ import { randomBytes } from 'crypto'
 import prisma from '../src/utils/prismaClient'
 import logger from '../src/config/logger'
 import { saveVenueFeatures } from '../src/services/dashboard/feature.service'
+import { sembrarLoteEnSuTransaccion } from '../src/services/inventory/loteDeSemilla'
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 const NEW_SLUG = 'la-ribera-demo'
@@ -1371,8 +1372,10 @@ async function seed(force: boolean) {
         // El batch del PO es ~80% del stock actual; el resto vive en un batch de apertura.
         const remaining = d3(rmRef.def.stock * 0.8)
         const receivedDate = addDays(orderDate, 1)
-        const batch = await prisma.stockBatch.create({
-          data: {
+        // «Lotes con importe» (E24): la marca de la carga se lee con su candado, dentro de la transacción del lote; con ella
+        // el lote nace con su importe (`importeInicial` con su movimiento de recepción), sin ella se escribe exactamente lo de siempre.
+        await sembrarLoteEnSuTransaccion(prisma, {
+          lote: {
             venueId,
             rawMaterialId: rmRef.id,
             purchaseOrderItemId: poItem.id,
@@ -1385,12 +1388,10 @@ async function seed(force: boolean) {
             expirationDate: rmRef.def.perishable ? addDays(receivedDate, rmRef.def.shelfLifeDays ?? 7) : null,
             status: BatchStatus.ACTIVE,
           },
-        })
-        await prisma.rawMaterialMovement.create({
-          data: {
+          movimiento: {
+            ligado: true,
             venueId,
             rawMaterialId: rmRef.id,
-            batchId: batch.id,
             type: 'PURCHASE',
             quantity: item.qty,
             unit: item.unit,
@@ -1411,8 +1412,10 @@ async function seed(force: boolean) {
   const openingDate = subDays(new Date(), 28)
   for (const [, { id: rmId, def }] of rmByKey) {
     const remaining = d3(def.stock * 0.2)
-    await prisma.stockBatch.create({
-      data: {
+    // «Lotes con importe» (E24): igual que arriba. Su movimiento NO liga el lote (como hoy), así que prendido el lote guarda
+    // `centavos(restante × costo)` y ese movimiento queda como está.
+    await sembrarLoteEnSuTransaccion(prisma, {
+      lote: {
         venueId,
         rawMaterialId: rmId,
         batchNumber: `APERTURA-${def.sku}`,
@@ -1424,9 +1427,8 @@ async function seed(force: boolean) {
         expirationDate: def.perishable ? addDays(new Date(), Math.max(2, (def.shelfLifeDays ?? 7) - 1)) : null,
         status: BatchStatus.ACTIVE,
       },
-    })
-    await prisma.rawMaterialMovement.create({
-      data: {
+      movimiento: {
+        ligado: false,
         venueId,
         rawMaterialId: rmId,
         type: 'ADJUSTMENT',

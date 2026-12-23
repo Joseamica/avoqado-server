@@ -206,6 +206,21 @@ export async function removeTicket(req: Request, res: Response, next: NextFuncti
   }
 }
 
+/** hz:310453f8:D2: deja N piezas en un renglón del vale (0 = quitarlo) sin llevarse el vale completo. */
+export async function setTicketLineQuantity(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { venueId, sessionId, ticketId, lineId } = req.params
+    const checkout = await service.setAreaTicketLineQuantity(venueId, sessionId, ticketId, lineId, {
+      deviceUid: deviceUid(req),
+      staffId: staffId(req),
+      quantity: req.body?.quantity,
+    })
+    return success(res, { checkout })
+  } catch (error) {
+    return fail(error, req, res, next)
+  }
+}
+
 export async function materialize(req: Request, res: Response, next: NextFunction) {
   try {
     const checkout = await service.materializeAreaTicketCheckout(req.params.venueId, req.params.sessionId, {
@@ -226,6 +241,7 @@ export async function materialize(req: Request, res: Response, next: NextFunctio
       source: origenDelCobro(req.body?.source),
       customerName: req.body?.customerName,
       note: req.body?.note,
+      expectedAreaTicketLines: req.body?.expectedAreaTicketLines,
     })
     return success(res, { checkout })
   } catch (error) {

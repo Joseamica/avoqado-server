@@ -31,6 +31,7 @@ import {
   getSalesBySimTypeWeekly,
 } from '@/services/dashboard/sale-verification.org.dashboard.service'
 import { measureEventLoopBlock, EVENT_LOOP_BUDGET_MS } from '@/utils/eventLoopBudget'
+import { CATALOG_IMPORT_EVENT_LOOP_PROBE_SUPPORTED_V1, startCatalogImportEventLoopProbeV1 } from '../master-catalog/catalogImportEventLoopTestHarness'
 import prisma from '@/utils/prismaClient'
 
 jest.mock('@/utils/prismaClient', () => ({
@@ -156,8 +157,31 @@ describe('presupuesto de event loop — ninguna agregación retiene el hilo', ()
 
     const reportes: Array<() => Promise<unknown>> = [() => getSalesBySupervisor(ORG_ID, {}), () => getSalesByPromoterWeekly(ORG_ID, {})]
     for (const fn of reportes) {
-      const { maxBlockMs } = await measureEventLoopBlock(fn)
-      expect(maxBlockMs).toBeLessThan(EVENT_LOOP_BUDGET_MS)
+      // D7 (9-dic): el cronómetro solo daba 55–61 ms en GitHub y pasaba en máquinas rápidas. Con tantos grupos el reporte
+      // TIENE que soltar el hilo a ratos, y esto lo comprueba igual en cualquier máquina.
+      let turnos = 0
+      let midiendo = true
+      const contar = () => {
+        turnos++
+        if (midiendo) setImmediate(contar)
+      }
+      setImmediate(contar)
+
+      // 16-dic (hz:a001a134:D2): el reloj de pared solo dio 57 ms en GitHub aun corriendo sola (run 49640939087), y medido en
+      // la nube el tramo más largo del código es de 4.3 ms: el resto era la limpieza de memoria o la máquina sin darle turno.
+      // Con Node 22+ (el CI usa 24) se mide como el catálogo: lo mínimo entre pared y CPU del hilo, sin las pausas de memoria.
+      const sonda = startCatalogImportEventLoopProbeV1()
+      const { result, maxBlockMs } = await measureEventLoopBlock(fn)
+      const turnosDelHilo = sonda.stop()
+      midiendo = false
+
+      // Soltar el hilo a media cuenta no puede saltarse ni repetir un grupo.
+      expect((result as Array<{ total: number }>).reduce((a, r) => a + r.total, 0)).toBe(50_000)
+      expect(turnos).toBeGreaterThanOrEqual(9)
+      if (CATALOG_IMPORT_EVENT_LOOP_PROBE_SUPPORTED_V1) {
+        expect(turnosDelHilo.length).toBeGreaterThan(0)
+        expect(Math.max(...turnosDelHilo)).toBeLessThan(EVENT_LOOP_BUDGET_MS)
+      } else expect(maxBlockMs).toBeLessThan(EVENT_LOOP_BUDGET_MS)
     }
   })
 

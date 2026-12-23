@@ -64,9 +64,6 @@ jest.mock('../../../src/utils/prismaClient', () => ({
         staffOrganization: {
           create: jest.fn().mockResolvedValue({}),
         },
-        venue: {
-          findMany: jest.fn().mockResolvedValue([{ id: 'venue-1' }]),
-        },
       }
       return cb(tx)
     }),
@@ -106,7 +103,7 @@ describe('acceptInvitation — accept-time seat-cap off-by-one guard', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockTxInvitationUpdateMany.mockResolvedValue({ count: 1 })
-    mockTxQueryRaw.mockResolvedValue([])
+    mockTxQueryRaw.mockResolvedValue([{ id: 'venue-1' }]) // su sucursal, aún de su organización (hz:f5c19a81:D1)
     mockTxStaffVenueCreate.mockResolvedValue({})
   })
 
@@ -119,6 +116,18 @@ describe('acceptInvitation — accept-time seat-cap off-by-one guard', () => {
     expect(sql).toContain('"Invitation"')
     expect(sql).toContain('FOR UPDATE')
     expect(mockTxQueryRaw.mock.invocationCallOrder[0]).toBeLessThan(mockTxStaffVenueCreate.mock.invocationCallOrder[0])
+  })
+
+  it('hz:f5c19a81:D1: si su sucursal ya no es de la organización que invitó, 410 y no crea ninguna ficha', async () => {
+    mockTxQueryRaw.mockResolvedValue([])
+
+    await expect(
+      acceptInvitation('accept-token', { firstName: 'New', lastName: 'User', password: 'Zorro-verde-42' }),
+    ).rejects.toMatchObject({
+      statusCode: 410,
+      message: 'Esta invitación ya no es válida. Pide una nueva a quien te invitó.',
+    })
+    expect(mockTxStaffVenueCreate).not.toHaveBeenCalled()
   })
 
   // 🔴 Real race (Codex, 28-sep, reproduced): the invite was read PENDING at the start of the transaction but written
@@ -156,6 +165,7 @@ describe('acceptInvitation — accept-time seat-cap off-by-one guard', () => {
     expect(assertCanAddSeatsBulk).toHaveBeenCalledWith(['venue-1'], {
       primaryVenueId: 'venue-1',
       excludeInvitationId: 'inv-accept-1',
+      db: lockSeatCap.mock.calls[0][0], // la misma conexión que el candado (hz:fcd47470:D2)
     })
   })
 })

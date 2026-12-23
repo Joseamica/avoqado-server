@@ -74,8 +74,11 @@ describe('reservation_detail', () => {
       depositAmount: 200,
       depositStatus: 'PAID',
       depositPaidAt: new Date('2026-06-05T10:00:00Z'),
+      // hz:cf6cbc51:D1: lo que el cliente aceptó pagar en la cita al reservar
+      cobroAceptado: { v: 1, total: '450.00', hoy: '200.00', enLaCita: '250.00', precioVariable: false },
       checkedInAt: null,
       noShowAt: null,
+      classTimeChangedAt: new Date('2026-06-09T18:00:00Z'),
       createdAt: new Date('2026-06-01T10:00:00Z'),
       table: { number: '7' },
       productId: null,
@@ -96,6 +99,9 @@ describe('reservation_detail', () => {
       services: [],
       modifiers: [],
       deposit: { amount: 200, status: 'PAID' },
+      amountDueAtAppointment: 250,
+      // hz:6ecaa6e1:D2: el negocio movió la hora de la clase (cancelarla no le cuesta a la clienta).
+      classTimeChangedAt: '2026-06-09T18:00:00.000Z',
       specialRequests: 'Cumpleaños',
       internalNotes: 'Cliente VIP',
     })

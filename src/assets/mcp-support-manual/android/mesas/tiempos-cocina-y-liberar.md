@@ -11,7 +11,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.25.55
 sourceRepo: avoqado-android
-sourceRef: 19e09d27fcd1d12b9ace8d8d6d6a741a72916675
+sourceRef: 7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b
 keywords:
   - segundo tiempo
   - no me deja marcar el segundo tiempo
@@ -25,6 +25,7 @@ keywords:
   - deshacer comanda
   - servicio y entregas
   - ver preparación y liberar
+  - separé la cuenta y no aparece el producto para liberar
   - esa estación no tiene impresora al liberar
   - la caja y la cocina liberaron al mismo tiempo
   - terminar comanda
@@ -35,6 +36,7 @@ keywords:
   - terminar comanda gris sin conexión
   - espera a que se sincronice
   - no se pudo confirmar revisa el tablero
+  - liberé un tiempo y la pantalla de cocina estaba apagada
 ---
 
 ## Antes de empezar
@@ -55,10 +57,11 @@ En una mesa con tiempos (Primer, Segundo, Tercer tiempo…), lo *Inmediato* lleg
 - «No me deja marcar el segundo tiempo»: está «En espera de liberar». Libéralo desde *Servicio y entregas* o prende el interruptor de arriba para que la cocina lo libere.
 - La cocina no ve *Liberar*: el interruptor está apagado, o la persona no tiene permiso para actualizar cuentas.
 - Si la caja y la cocina liberan el mismo tiempo casi a la vez, se libera una sola vez y ninguna de las dos avisa error; si la otra tenía la ventana abierta, cambia sola a «0 disponibles».
+- Separé la cuenta con algo en espera: cada producto se libera desde la cuenta donde quedó, y la cocina conserva su misma comanda, con el folio de siempre. Si la cuenta nueva ya se cobró y faltaba liberar algo, búscalo en la cuenta original o en *Servicio y entregas*.
 - Con internet, liberar a una estación que sólo tiene pantalla ya no avisa «Esa estación no tiene impresora…»: la cocina lo ve en su pantalla.
-- En *Servicio y entregas* un producto que se anuló aparece en unos segundos como «ANULADO · …» con «Anulado en la caja: ya no se prepara ni se entrega.», sin cerrar la hoja.
+- En *Servicio y entregas* un producto que se anuló aparece en unos segundos como «CANCELADO · …» con «Cancelado en la caja: ya no se prepara ni se entrega.», sin cerrar la hoja.
 - Si un producto va a dos estaciones (cocina y barra), la pantalla de cocina no ofrece *Liberar*: lo libera la caja desde *Servicio y entregas*, para las dos a la vez.
-- Comandas de días pasados que no se quitaban: las de una cuenta ya cobrada o anulada se archivan solas al terminar el día del negocio (a las 4:00 a. m., y al menos una hora después de su último cambio). Las de una cuenta todavía abierta se quedan.
+- Comandas de días pasados que no se quitaban: las de una cuenta ya cobrada o cancelada se archivan solas al terminar el día del negocio (a las 4:00 a. m., y al menos una hora después de su último cambio). Las de una cuenta todavía abierta se quedan.
 - *Terminar comanda* (y todo lo de *Terminar comanda* y *Deshacer* de abajo) existe desde la versión 2.25.64 del POS; con una anterior no sale el botón. Deja «Listo» todo lo que faltaba, también lo que espera su tiempo, y dice «Comanda terminada». No pide PIN: lo usa quien puede marcar listo. Sin tocarlo, una comanda con algo retenido se queda en la pantalla.
 - Después de *Terminar comanda*, *Deshacer* regresa como «Preparando» también lo que esperaba su tiempo.
 - No veo *Terminar comanda*: sólo sale en las comandas con tiempos que todavía tienen algo sin terminar, a quien puede marcar listo y con la app actualizada.
@@ -72,7 +75,7 @@ En una mesa con tiempos (Primer, Segundo, Tercer tiempo…), lo *Inmediato* lleg
 ## Sin internet
 
 - *Preparar*, *Marcar listo* y *Liberar* (con el interruptor prendido) funcionan igual sin internet: se guardan en la tablet y suben solos. La comanda también sale de la pantalla al quedar todo listo.
-- *Recientes*, *Deshacer* y *Terminar comanda* necesitan internet. Sin internet, *Terminar comanda* se ve gris con «Sin conexión: márcala producto por producto o espera a que regrese la red»: *Preparar* y *Marcar listo* siguen funcionando.
+- *Recientes*, *Deshacer* y *Terminar comanda* necesitan internet. Sin internet, *Terminar comanda* se ve gris con «Sin conexión: márcala producto por producto o espera a que regrese la red»: *Preparar* y *Marcar listo* siguen funcionando. Desde la 2.25.85 hay una excepción: en una comanda que dice «Llegó tarde · revisa si ya se preparó», *Terminar comanda* funciona sin internet; deja listo lo pendiente y lo que se está preparando, y lo que espera su tiempo se queda.
 - Si la red se cae justo al tocar *Terminar*, sale «No se pudo confirmar. Revisa el tablero cuando vuelva la red.»: no se sabe si se terminó. Cuando regrese el internet, mira el tablero o *Recientes* antes de volver a tocarlo.
-- Si la caja libera sin internet y la pantalla de cocina tampoco le contesta por el WiFi del local, la hoja dice «Pendiente de sincronizar» y, si esa estación no tiene impresora, a los pocos segundos (menos de un minuto) dice «Esa estación no tiene impresora: revisa la configuración de impresoras.»: avisa a cocina. Al volver la red se libera una sola vez.
+- Si la caja libera sin internet y la pantalla de cocina tampoco le contesta por el WiFi del local, la hoja dice «Pendiente de sincronizar» y, si esa estación no tiene impresora, a los pocos segundos (menos de un minuto) dice «Esa estación no tiene impresora: revisa la configuración de impresoras.» (desde la 2.25.85, «Su pantalla no contesta. En cuanto la prendan, la comanda le llega sola.»): avisa a cocina. Desde la 2.25.85, al abrir esa pantalla le llega también lo que se liberó y el aviso se quita solo. Al volver la red se libera una sola vez.
 - Si el negocio apaga el interruptor mientras la tablet de cocina está sin internet, lo que esa tablet libere ya no se acepta al volver la red: queda marcado para revisión y lo libera la caja.

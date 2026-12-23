@@ -32,7 +32,7 @@ export function normalizeTargeting(body: {
   const terminalIds = Array.isArray(body.targetTerminalIds) ? body.targetTerminalIds.filter((v): v is string => typeof v === 'string') : []
 
   if (targetType === 'VENUES' && venueIds.length === 0) {
-    return { error: 'targetType VENUES requiere al menos un venue en targetVenueIds' }
+    return { error: 'targetType VENUES requiere al menos una sucursal en targetVenueIds' }
   }
   if (targetType === 'TERMINALS' && terminalIds.length === 0) {
     return { error: 'targetType TERMINALS requiere al menos una terminal en targetTerminalIds' }

@@ -1,8 +1,10 @@
 import crypto from 'crypto'
+import { vencerLigasAlCancelar, type ReservaConLiga } from '@/services/reservation/vencerLigasAlCancelar'
 import prisma from '../../utils/prismaClient'
 import { fromZonedTime } from 'date-fns-tz'
 import { DateTime } from 'luxon'
 import { NotFoundError, BadRequestError, ConflictError } from '../../errors/AppError'
+import { exigirClienteVivo } from '@/services/customers/clienteVivo'
 import { lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import type {
   CreateClassSessionDto,
@@ -19,11 +21,15 @@ import { logAction } from './activity-log.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { buildSyncKey, collapseSupersededOps, enqueuePush, resolveClassSessionPushTargets } from '@/services/google-calendar/outbox.service'
 import { publishPushNotification } from '@/communication/rabbitmq/gcal-push-consumer'
+import { avisarClaseCancelada, avisarClaseMovida } from '@/services/reservation/avisosDeClase'
 import logger from '../../config/logger'
 import { assertOrganizationStaffAvailability } from './appointmentStaffAssignment.service'
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
 import { passesForSessions } from '@/services/aggregators/passCapacity.service'
-import { cancelReservation, handleReservationDepositCancellation } from './reservation.dashboard.service'
+import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
+import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePrimeraClase'
+import { cancelReservation } from './reservation.dashboard.service'
+import { devolucionPedida, devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
 import { PROVIDER_LABEL, type Provider } from '@/services/aggregators/core/types'
 
 // ==========================================
@@ -52,6 +58,7 @@ const SESSION_INCLUDE = {
       confirmationCode: true,
       status: true,
       partySize: true,
+      spotIds: true, // lugares ocupados: el panel los apaga al mover una reserva a esta clase (hz:ea4f509b:D2)
       checkInMethod: true, // cómo llegó (MCP class_session_detail)
       guestName: true,
       guestPhone: true,
@@ -504,8 +511,12 @@ interface LockedClassSessionRow {
   originalStaffId: string | null
 }
 
+// D1: mover toma la clase y luego sus reservas; cancelar un lugar las toma al revés (con Google Calendar). Si Postgres elige a la
+// edición como la que pierde el bloqueo mutuo, se repite entera (dentro de la transacción sólo hay escrituras a la base).
+const SI_SE_TRABA_SE_REPITE = { reintentarInterbloqueo: true, etiqueta: 'updateClassSession' } as const
+
 export async function updateClassSession(venueId: string, sessionId: string, data: UpdateClassSessionDto, actorStaffId?: string) {
-  const { updated, pushRowIds } = await withSerializableRetry(async tx => {
+  const { updated, pushRowIds, antes, movidas, checkedAt, seMovioUnaClaseFutura } = await withSerializableRetry(async tx => {
     const sessions = await tx.$queryRaw<LockedClassSessionRow[]>(Prisma.sql`
       SELECT id, "startsAt", "endsAt", status, "assignedStaffId", "originalStaffId"
       FROM "ClassSession"
@@ -538,6 +549,16 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
       effectiveEndsAt.getTime() <= effectiveStartsAt.getTime()
     ) {
       throw new BadRequestError('La hora de inicio debe ser anterior a la hora de fin')
+    }
+
+    // D1: una clase que aún no empieza no se manda al pasado con reservas vivas (una fecha mal capturada): sus reservas se irían
+    // con ella y el «No Show» automático las marcaría. Corregir la hora de una clase que ya empezó sí se puede.
+    if (
+      session.startsAt.getTime() > checkedAt.getTime() &&
+      effectiveStartsAt.getTime() <= checkedAt.getTime() &&
+      (await tx.reservation.count({ where: { venueId, classSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED'] } } })) > 0
+    ) {
+      throw new BadRequestError('Esa fecha y hora ya pasó: una clase con reservas no se puede mover al pasado. Revisa la fecha.')
     }
 
     const hasStaffUpdate = 'assignedStaffId' in data
@@ -593,6 +614,54 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
       include: SESSION_INCLUDE,
     })
 
+    // D1 (hz:6ecaa6e1:D1): las reservas de una clase copian su hora al nacer. Si la clase se mueve, se mueven con ella; si no, la
+    // liga («Cambiar horario» y su plazo), los recordatorios y el «No Show» automático usarían la hora vieja.
+    let movidas: { id: string }[] = []
+    // Decisión A del founder (8-dic): CUALQUIER cambio de la hora de inicio que deje la clase por venir cuenta, aunque ya hubiera
+    // empezado (RECEPCIÓN la corrió porque la coach no llegó): la clienta se entera y cancelar no le cuesta hasta la hora nueva.
+    // Antes también se exigía que la hora vieja fuera futura (Codex r2 #2); eso abría carreras con una cancelación en curso y
+    // con dos ediciones seguidas (Codex r4 #2 y #4).
+    const seMovioUnaClaseFutura =
+      updated.startsAt.getTime() !== session.startsAt.getTime() && updated.startsAt.getTime() > checkedAt.getTime()
+    if (updated.startsAt.getTime() !== session.startsAt.getTime() || updated.endsAt.getTime() !== session.endsAt.getTime()) {
+      try {
+        movidas = await tx.reservation.updateManyAndReturn({
+          // Sólo las vivas: la cancelada, la «No Show» y la completada conservan su hora (su historial y los reportes por día).
+          where: { venueId, classSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] } },
+          data: {
+            startsAt: updated.startsAt,
+            endsAt: updated.endsAt,
+            blockedEndsAt: updated.endsAt,
+            duration: updated.duration,
+            // hz:6ecaa6e1:D2: el ESTUDIO cambió la hora de inicio de una clase ya reservada: cancelarla o cambiarla ya no le cuesta
+            // a la clienta hasta que empiece (`politicaDeCancelacionDeLaReserva`). Cambiar sólo el fin no cuenta, ni pasar la
+            // hora a una que ya pasó (Codex r1 #4): eso BORRA la marca anterior y su aviso pendiente ya no sale.
+            ...(seMovioUnaClaseFutura
+              ? { classTimeChangedAt: checkedAt }
+              : updated.startsAt.getTime() !== session.startsAt.getTime()
+                ? { classTimeChangedAt: null }
+                : {}),
+          },
+          select: { id: true },
+        })
+      } catch (e) {
+        // Una reserva con staff o mesa asignados que a esa hora ya tienen otra cita: el EXCLUDE de Reservation (23P01) es un 409
+        // claro y la clase no se mueve (la transacción entera se revierte), nunca un 500.
+        const x = e as { code?: string; meta?: { code?: string }; message?: string } | null
+        if (x?.code === '23P01' || x?.meta?.code === '23P01' || /23P01|no_overlap/.test(String(x?.message ?? '')))
+          throw new ConflictError(
+            'No se puede mover la clase: una de sus reservas tiene personal o mesa asignados que ya tiene otra cita a esa hora. Cambia esa reserva o elige otra hora.',
+            'CLASE_CHOCA_CON_RESERVA',
+          )
+        throw e
+      }
+    }
+    // hz:79185340:D6: la vigencia desde la primera clase cuenta la hora de la CLASE, con todas sus reservas (también «No llegó», que no
+    // se mueve arriba). Mover la clase es del estudio: no se frena aunque deje fuera otra reserva del periodo.
+    if (updated.startsAt.getTime() !== session.startsAt.getTime()) {
+      await recalcularVigenciaDeReservas(tx, { venueId, classSessionId: sessionId })
+    }
+
     await writeLegacyActivityAuditTx(tx, {
       staffId: actorStaffId ?? null,
       venueId,
@@ -624,8 +693,15 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
         : []
     await enqueuePassSessionSync(tx, venueId, updated.id)
 
-    return { updated, pushRowIds }
-  })
+    return { updated, pushRowIds, antes: session.startsAt, movidas, checkedAt, seMovioUnaClaseFutura }
+  }, SI_SE_TRABA_SE_REPITE)
+
+  // hz:6ecaa6e1:D2: si el estudio cambió la HORA de inicio de una clase que todavía no empieza, cada clienta confirmada recibe el
+  // aviso (correo y WhatsApp) con la hora de antes y la nueva. Ya guardado y sin esperarlo: un aviso que falla no deshace el cambio.
+  // Lleva la marca de ESTA edición: si otra la vuelve a mover, este aviso ya no sale (Codex r1 #2).
+  if (seMovioUnaClaseFutura) {
+    void avisarClaseMovida({ venueId, reservationIds: movidas.map(r => r.id), antes, nueva: updated.startsAt, marca: checkedAt })
+  }
 
   if (pushRowIds.length > 0) {
     publishPushNotification(pushRowIds).catch(err =>
@@ -645,21 +721,42 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
 export async function cancelClassSession(venueId: string, sessionId: string, actorStaffId?: string) {
   const session = await prisma.classSession.findFirst({ where: { id: sessionId, venueId } })
   if (!session) throw new NotFoundError('Sesión no encontrada')
-  if (session.status === 'CANCELLED') throw new ConflictError('La sesión ya está cancelada')
+  // Codex r8 A#8 (como D1 «B · Como Stripe»): repetir «Cancelar clase» tras perder la respuesta contesta lo que hay, sin tocar nada.
+  const yaCancelada = () => prisma.classSession.findUniqueOrThrow({ where: { id: sessionId }, include: SESSION_INCLUDE })
+  if (session.status === 'CANCELLED') return yaCancelada()
 
   const { refundCreditsForReservation } = await import('./creditPack.public.service')
-  const { cancelled, pushRowIds, conDeposito } = await prisma.$transaction(
+  const { cancelled, pushRowIds, conDeposito, canceladasIds, porPagar } = await prisma.$transaction(
     async tx => {
       // Reclamar la transición (spec fase 3 §7.2): sólo UNA solicitud pasa la clase a CANCELLED y su instante es el que queda.
-      // Otra que llegó a la vez espera el candado de la fila, ya no cumple la condición y sale con 409 sin tocar nada.
+      // Otra que llegó a la vez espera el candado de la fila, ya no cumple la condición y contesta la clase cancelada sin tocar nada.
       const now = new Date()
       const reclamadas = await tx.$executeRaw`
       UPDATE "ClassSession"
       SET status = 'CANCELLED', "cancelledAt" = ${utcTs(now)}, "updatedAt" = ${utcTs(now)}
       WHERE id = ${sessionId} AND "venueId" = ${venueId} AND status <> 'CANCELLED'`
-      if (reclamadas === 0) throw new ConflictError('La sesión ya está cancelada')
+      if (reclamadas === 0) {
+        return {
+          cancelled: await tx.classSession.findUniqueOrThrow({ where: { id: sessionId }, include: SESSION_INCLUDE }),
+          pushRowIds: [] as string[],
+          conDeposito: [] as { id: string; depositStatus: string | null }[],
+          canceladasIds: [] as string[],
+          porPagar: [] as ReservaConLiga[],
+        }
+      }
+
+      // hz:ea4f509b:D2 (Codex r9 #2): se apartan, en orden y después de la clase, las reservas que se cancelan Y las vencidas que un
+      // pago tardío podría revivir (`registrarCobroDelDeposito`, que aparta la misma reserva y lee la clase después). Si el pago la
+      // revivió antes de este candado, la escritura de abajo (otra sentencia: ve lo ya confirmado) la cancela con su devolución.
+      await tx.$queryRaw`
+        SELECT id FROM "Reservation"
+         WHERE "classSessionId" = ${sessionId}
+           AND (status IN ('PENDING', 'CONFIRMED') OR (status = 'CANCELLED' AND "depositStatus" = 'EXPIRED'))
+         ORDER BY id
+           FOR UPDATE`
 
       // Cancel all active reservations for this session
+      const motivo = 'Sesión cancelada por el negocio'
       const canceladas = await tx.reservation.updateManyAndReturn({
         where: {
           classSessionId: sessionId,
@@ -669,13 +766,49 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
           status: 'CANCELLED',
           cancelledAt: now,
           cancelledBy: 'SYSTEM',
-          cancellationReason: 'Sesión cancelada por el establecimiento',
+          cancellationReason: motivo,
         },
-        select: { id: true, depositStatus: true },
+        select: { id: true, venueId: true, depositStatus: true, checkoutSessionId: true, ecommerceMerchantId: true },
       })
+      // hz:ea4f509b:D2 (Codex r12 #5): el «Historial» de cada asistente suma el mismo evento que la cancelación de una sola
+      // ({ status, at, by, reason }), en una sola sentencia y dentro de esta transacción. Codex r13 #5: `at` es la hora de escribirlo
+      // (`clock_timestamp()`, ya con los candados tomados), en el mismo formato ISO que el resto del historial; la de antes de esperar
+      // los candados podía quedar antes de una confirmación que se hizo durante esa espera.
+      if (canceladas.length > 0) {
+        await tx.$executeRaw`
+          UPDATE "Reservation"
+             SET "statusLog" = (CASE WHEN jsonb_typeof("statusLog") = 'array' THEN "statusLog" ELSE '[]'::jsonb END)
+                 || jsonb_build_array(jsonb_build_object('status', 'CANCELLED',
+                                                         'at', to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+                                                         'by', ${actorStaffId ?? null}::text, 'reason', ${motivo}::text))
+           WHERE id IN (${Prisma.join(canceladas.map(r => r.id))})`
+      }
+
+      // hz:ea4f509b:D2 (dirección A): la devolución del depósito ya pagado queda pedida con la cancelación (el negocio canceló: nunca
+      // se retiene). La hace su único dueño: el intento de abajo y, si el proceso muere antes, el reintento de la conciliación.
+      const pagadas = canceladas.filter(r => r.depositStatus === 'PAID').map(r => r.id)
+      if (pagadas.length > 0) {
+        await tx.reservation.updateMany({
+          where: { id: { in: pagadas }, venueId, depositStatus: 'PAID', depositProcessorRef: { not: null }, refundStatus: null },
+          data: devolucionPedida(now),
+        })
+      }
 
       // Canceló el negocio, no la clienta: cada quien recupera su clase aunque la política diga otra cosa, y dentro de esta
       // transacción, para que un fallo deje la clase sin cancelar y se pueda reintentar (D14, 2-nov-2026).
+      // hz:433063d4:D18: los saldos y las compras de TODAS las reservas, antes de devolver la primera: reserva por reserva se cruzaban con
+      // otra clase de las mismas clientas, y esta transacción no se reintenta. Las reservas ya van tomadas: no puede llegar otro canje.
+      if (canceladas.length > 1) {
+        const canjes = await tx.creditTransaction.findMany({
+          where: { venueId, type: 'REDEEM', reservationId: { in: canceladas.map(r => r.id) } },
+          select: { creditItemBalanceId: true },
+          take: canceladas.length * 50, // una reserva tiene pocos canjes (uno por servicio); el tope sólo cuida la consulta
+        })
+        await bloquearSaldosYComprasPorId(
+          tx,
+          canjes.flatMap(c => c.creditItemBalanceId ?? []),
+        )
+      }
       let creditsRefunded = 0
       for (const reserva of canceladas) {
         const devolucion = await refundCreditsForReservation(
@@ -730,15 +863,30 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
         data: { cancelledAt: now.toISOString(), creditsRefunded },
       })
 
-      return { cancelled, pushRowIds, conDeposito: canceladas.filter(r => r.depositStatus === 'PAID') }
+      return {
+        cancelled,
+        pushRowIds,
+        conDeposito: canceladas.filter(r => r.depositStatus === 'PAID'),
+        canceladasIds: canceladas.map(r => r.id),
+        porPagar: canceladas.filter(r => r.depositStatus === 'PENDING'),
+      }
     },
-    { timeout: 30_000 },
+    // hz:ea4f509b:D2 (Codex r14 #3): un solo intento, y con la espera por conexión cabe en 32 s, menos que los 35 s que espera el panel:
+    // nunca se guarda después de que RECEPCIÓN ya releyó la clase.
+    { timeout: 30_000, maxWait: 2_000 },
   )
+
+  // hz:6ecaa6e1:D2: cada clienta cuya reserva se canceló con la clase recibe el correo «canceló tu reservación». Ya guardado y
+  // sin esperarlo: un aviso que falla no deshace la cancelación, y no espera detrás de las devoluciones a Stripe (Codex r1 #1).
+  void avisarClaseCancelada({ venueId, reservationIds: canceladasIds })
+  // hz:fa9494ad:D1: el anticipo que seguía por pagar ya no se puede pagar: su liga se vence (sin esperar a Stripe), ANTES de esperar
+  // las devoluciones de abajo (Codex r1 #1).
+  vencerLigasAlCancelar(porPagar)
 
   // El depósito pasa por Stripe y no cabe en la transacción: la clase YA se canceló, un fallo aquí no puede contestar que no.
   for (const reserva of conDeposito) {
     try {
-      await handleReservationDepositCancellation(reserva.id, venueId, { sinRetener: true })
+      await devolverDepositoPedido(reserva.id, venueId)
     } catch (err) {
       logger.error(`❌ [RESERVATION DEPOSIT] Failed for reservation ${reserva.id} of cancelled class ${sessionId}`, err)
     }
@@ -768,115 +916,127 @@ export async function addAttendee(venueId: string, sessionId: string, data: AddA
   if (data.customerId) {
     const customer = await prisma.customer.findFirst({
       where: { id: data.customerId, venueId },
-      select: { id: true, firstName: true, lastName: true },
+      select: { id: true, firstName: true, lastName: true, active: true },
     })
     if (!customer) throw new BadRequestError('El cliente no pertenece a este negocio')
+    // hz:575c6f3a:D1: una pantalla que se quedó con una clienta ya eliminada no la inscribe.
+    if (customer.active === false) throw new ConflictError('Este cliente fue eliminado.', 'CUSTOMER_DELETED')
     if (!guestName) guestName = `${customer.firstName ?? ''} ${customer.lastName ?? ''}`.trim() || null
   }
   if (!guestName) throw new BadRequestError('Se requiere guestName o customerId')
 
   // Use serializable transaction to prevent race conditions on capacity
-  return withSerializableRetry(async tx => {
-    // Lock the ClassSession row and verify it exists + belongs to venue
-    const session = await lockClassSession(tx, venueId, sessionId, 'Sesión no encontrada')
+  return withSerializableRetry(
+    async tx => {
+      // Lock the ClassSession row and verify it exists + belongs to venue
+      const session = await lockClassSession(tx, venueId, sessionId, 'Sesión no encontrada')
+      if (data.customerId) await exigirClienteVivo(tx, venueId, data.customerId)
 
-    if (session.status !== 'SCHEDULED') {
-      throw new BadRequestError('Solo se pueden añadir asistentes a sesiones programadas')
-    }
+      if (session.status !== 'SCHEDULED') {
+        throw new BadRequestError('Solo se pueden añadir asistentes a sesiones programadas')
+      }
 
-    // Sum enrolled from active reservations (under the ClassSession lock + SERIALIZABLE)
-    const enrolled = await sumOccupiedSeats(tx, sessionId)
+      // Sum enrolled from active reservations (under the ClassSession lock + SERIALIZABLE)
+      const enrolled = await sumOccupiedSeats(tx, sessionId)
 
-    if (enrolled + partySize > session.capacity) {
-      throw new ConflictError(`Sin capacidad suficiente — disponibles: ${session.capacity - enrolled}, solicitadas: ${partySize}`)
-    }
+      if (enrolled + partySize > session.capacity) {
+        throw new ConflictError(`Sin capacidad suficiente — disponibles: ${session.capacity - enrolled}, solicitadas: ${partySize}`)
+      }
 
-    const confirmationCode = generateConfirmationCode()
+      const confirmationCode = generateConfirmationCode()
 
-    // Walk-in flow short-circuits: when `checkInImmediately` is true the
-    // reservation arrives already-checked-in and we build the cashier Order
-    // in the same TX (idempotent helper — see createOrderFromReservation).
-    // Default behavior (flag absent) keeps the historical CONFIRMED-only
-    // semantics so existing dashboards and online bookings are untouched.
-    const targetStatus: ReservationStatus = data.checkInImmediately ? 'CHECKED_IN' : 'CONFIRMED'
+      // Walk-in flow short-circuits: when `checkInImmediately` is true the
+      // reservation arrives already-checked-in and we build the cashier Order
+      // in the same TX (idempotent helper — see createOrderFromReservation).
+      // Default behavior (flag absent) keeps the historical CONFIRMED-only
+      // semantics so existing dashboards and online bookings are untouched.
+      const targetStatus: ReservationStatus = data.checkInImmediately ? 'CHECKED_IN' : 'CONFIRMED'
 
-    const reservation = await tx.reservation.create({
-      data: {
-        venueId,
-        confirmationCode,
-        classSessionId: sessionId,
-        productId: session.productId,
-        startsAt: session.startsAt,
-        endsAt: session.endsAt,
-        // Clase: sin buffer post-servicio, el bloque coincide con la sesión.
-        blockedEndsAt: session.endsAt,
-        duration: session.duration,
-        status: targetStatus,
-        channel: 'DASHBOARD',
-        guestName,
-        guestPhone: data.guestPhone ?? null,
-        guestEmail: data.guestEmail ?? null,
-        partySize,
-        specialRequests: data.specialRequests ?? null,
-        customerId: data.customerId ?? null,
-        createdById: staffId,
-        confirmedAt: new Date(),
-        checkedInAt: data.checkInImmediately ? new Date() : null,
-        // Asistencia verificada (16-nov): quien la agrega ya llegada la marca «a mano» (cuenta para «sólo quien llegó»).
-        ...(data.checkInImmediately ? { checkInMethod: 'STAFF' as const, checkedInByStaffId: staffId ?? null } : {}),
-      },
-      include: {
-        customer: { select: { id: true, firstName: true, lastName: true } },
-      },
-    })
-
-    // ---- Google Calendar push outbox (Phase 2 — spec §14.2) ----
-    // Roster changed → bump the class's event description. Debounced 30s so
-    // the worker coalesces back-to-back attendee additions.
-    const classMeta = await tx.classSession.findUnique({
-      where: { id: sessionId },
-      select: { assignedStaffId: true },
-    })
-    if (classMeta) {
-      const classTargets = await resolveClassSessionPushTargets(tx, {
-        venueId,
-        assignedStaffId: classMeta.assignedStaffId ?? null,
-      })
-      if (classTargets.length > 0) {
-        await enqueuePush(tx, {
-          source: { kind: 'class', classSessionId: sessionId },
+      // Una sola hora del SERVIDOR para la llegada y la marca del sello (hz:ca384958:D4; la marca es su identidad, código r2 #2);
+      // sin cliente no hay a quién sellar.
+      const llegada = data.checkInImmediately ? new Date() : null
+      const reservation = await tx.reservation.create({
+        data: {
           venueId,
-          operation: 'UPDATE_ROSTER',
-          targetConnectionIds: classTargets.map(t => t.id),
-          debounceUntil: new Date(Date.now() + 30_000),
-        })
-      }
-    }
-    await enqueuePassSessionSync(tx, venueId, sessionId)
-
-    // Walk-in flow: build the cashier Order inline so the caller can deep-link
-    // to PaymentFlowScreen with no extra navigation. Helper is idempotent and
-    // gracefully returns null when the reservation has no productId — that
-    // path only triggers if the ClassSession.productId points to a
-    // soft-deleted product; we surface the warning rather than fail the TX.
-    let orderId: string | null = null
-    if (data.checkInImmediately) {
-      const orderResult = await createOrderFromReservation(tx, {
-        reservationId: reservation.id,
-        venueId,
-        createdByStaffId: staffId,
+          confirmationCode,
+          classSessionId: sessionId,
+          productId: session.productId,
+          startsAt: session.startsAt,
+          endsAt: session.endsAt,
+          // Clase: sin buffer post-servicio, el bloque coincide con la sesión.
+          blockedEndsAt: session.endsAt,
+          duration: session.duration,
+          status: targetStatus,
+          channel: 'DASHBOARD',
+          guestName,
+          guestPhone: data.guestPhone ?? null,
+          guestEmail: data.guestEmail ?? null,
+          partySize,
+          specialRequests: data.specialRequests ?? null,
+          customerId: data.customerId ?? null,
+          createdById: staffId,
+          confirmedAt: new Date(),
+          checkedInAt: llegada,
+          stampEligibleAt: llegada && data.customerId ? llegada : null,
+          // La generación de la marca (código r3 #2): reserva nueva, primera marca.
+          stampGeneration: 1,
+          // Asistencia verificada (16-nov): quien la agrega ya llegada la marca «a mano» (cuenta para «sólo quien llegó»).
+          ...(data.checkInImmediately ? { checkInMethod: 'STAFF' as const, checkedInByStaffId: staffId ?? null } : {}),
+        },
+        include: {
+          customer: { select: { id: true, firstName: true, lastName: true } },
+        },
       })
-      if (!orderResult) {
-        logger.warn(
-          `[addAttendee] Could not build Order from reservation ${reservation.id} ` +
-            `(productId=${session.productId} may be soft-deleted). Reservation is CHECKED_IN but uncharged.`,
-        )
-      }
-      orderId = orderResult?.orderId ?? null
-    }
 
-    return { reservation, orderId }
-  })
+      // ---- Google Calendar push outbox (Phase 2 — spec §14.2) ----
+      // Roster changed → bump the class's event description. Debounced 30s so
+      // the worker coalesces back-to-back attendee additions.
+      const classMeta = await tx.classSession.findUnique({
+        where: { id: sessionId },
+        select: { assignedStaffId: true },
+      })
+      if (classMeta) {
+        const classTargets = await resolveClassSessionPushTargets(tx, {
+          venueId,
+          assignedStaffId: classMeta.assignedStaffId ?? null,
+        })
+        if (classTargets.length > 0) {
+          await enqueuePush(tx, {
+            source: { kind: 'class', classSessionId: sessionId },
+            venueId,
+            operation: 'UPDATE_ROSTER',
+            targetConnectionIds: classTargets.map(t => t.id),
+            debounceUntil: new Date(Date.now() + 30_000),
+          })
+        }
+      }
+      await enqueuePassSessionSync(tx, venueId, sessionId)
+
+      // Walk-in flow: build the cashier Order inline so the caller can deep-link
+      // to PaymentFlowScreen with no extra navigation. Helper is idempotent and
+      // gracefully returns null when the reservation has no productId — that
+      // path only triggers if the ClassSession.productId points to a
+      // soft-deleted product; we surface the warning rather than fail the TX.
+      let orderId: string | null = null
+      if (data.checkInImmediately) {
+        const orderResult = await createOrderFromReservation(tx, {
+          reservationId: reservation.id,
+          venueId,
+          createdByStaffId: staffId,
+        })
+        if (!orderResult) {
+          logger.warn(
+            `[addAttendee] Could not build Order from reservation ${reservation.id} ` +
+              `(productId=${session.productId} may be soft-deleted). Reservation is CHECKED_IN but uncharged.`,
+          )
+        }
+        orderId = orderResult?.orderId ?? null
+      }
+
+      return { reservation, orderId }
+    },
+    { reintentarInterbloqueo: true, etiqueta: 'addAttendee' },
+  )
 }
 
 // ---- Remove attendee ----
@@ -891,7 +1051,9 @@ export async function removeAttendee(venueId: string, sessionId: string, reserva
     where: { id: reservationId, venueId, classSessionId: sessionId },
   })
   if (!reservation) throw new NotFoundError('Asistente no encontrado en esta sesión')
-  if (['CANCELLED', 'COMPLETED', 'NO_SHOW'].includes(reservation.status)) {
+  // Ya cancelada (una «×» repetida o la lista vieja de antes de un cambio de clase) sigue por cancelar: contesta «listo» o 409 con la
+  // de hoy (hz:ea4f509b:D2, Codex r5 #2 y #4).
+  if (['COMPLETED', 'NO_SHOW'].includes(reservation.status)) {
     throw new BadRequestError('Esta reservación ya no puede ser cancelada')
   }
   if (reservation.status === 'CHECKED_IN') throw new BadRequestError('Ya llegó a la clase: no se puede quitar.')

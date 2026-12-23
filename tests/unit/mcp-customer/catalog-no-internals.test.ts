@@ -11,6 +11,7 @@
 import { registerAllTools } from '../../../src/mcp/server'
 import type { McpScope } from '../../../src/mcp/scope'
 import { DIRECTORY_TOOLS } from '../../../src/mcp/directory/catalog'
+import { directoryInputSchema } from '../../../src/mcp/directory/input'
 
 /** Terms that must never appear in a customer-visible tool description. */
 const FORBIDDEN: Array<[string, RegExp]> = [
@@ -66,6 +67,30 @@ describe('customer tool catalog', () => {
   it('registers review_exchange only in the free catalog', () => {
     expect(customer.some(t => t.name === 'review_exchange')).toBe(true)
     expect(DIRECTORY_TOOLS.has('review_exchange')).toBe(false)
+  })
+
+  // Tarjeta de sellos fase 1: el premio ya no es «el más caro» a secas, y el dueño elige qué da sello desde el MCP.
+  it('redeem_stamp_reward ya no promete «el más caro»; configure_loyalty describe qué da sello y qué se regala', () => {
+    const redeem = customer.find(t => t.name === 'redeem_stamp_reward')!.desc
+    expect(redeem).not.toMatch(/most expensive|priciest|el más caro/i)
+    expect(redeem).toMatch(/preview/i)
+    const configure = customer.find(t => t.name === 'configure_loyalty')!.desc
+    expect(configure).toMatch(/earn a stamp|stamp card/i)
+    expect(configure).toMatch(/category/i)
+  })
+
+  it('el catálogo certificado (directorio) no ofrece las listas nuevas de configure_loyalty: conserva lo que se revisó', () => {
+    const entrada = {
+      venueId: 'x',
+      stampsRequired: 'x',
+      maxStampsPerDay: 'x',
+      stampEarnProductIds: 'x',
+      stampEarnCategoryIds: 'x',
+      stampRewardCategoryId: 'x',
+    }
+    expect(Object.keys(directoryInputSchema('configure_loyalty', entrada))).toEqual(['venueId', 'stampsRequired', 'maxStampsPerDay'])
+    // Y no toca a las demás herramientas.
+    expect(Object.keys(directoryInputSchema('loyalty_status', { venueId: 'x' }))).toEqual(['venueId'])
   })
 
   it.each(FORBIDDEN)('no customer-visible tool description exposes %s', (_label, pattern) => {

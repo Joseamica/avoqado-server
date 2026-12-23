@@ -6,6 +6,14 @@
 // R11-8 (sellos tardíos): el cierre toma la jerarquía de vales ANTES del candado de la venta; esta suite no prueba vales (sin sesión).
 // Pedidos en línea fase 2 (T8): las guardas de pedidos con tarjeta leen `onlineOrder`, que los `tx` a mano de esta suite no traen.
 // Esta suite prueba otra cosa; las guardas se prueban en `online-ordering/card/guards.test.ts` y `cardGuards.integration.test.ts`.
+// D18 (hz:433063d4:D18): estas cuentas no traen renglón de paquete; el gancho de «quedó pagada» sólo activa los sobres, como hoy (la
+// entrega de paquetes se prueba con la base real en `paqueteEnElFolio.entrega.integration.test.ts`).
+jest.mock('@/services/creditPacks/entregaDelFolio', () => ({
+  alQuedarPagadaEnTx: async (tx: unknown, p: unknown) => ({
+    ...(await require('@/services/giftCards/giftCardLedger').activarSobresDeCuentaPagadaEnTx(tx, p)),
+    paquetes: null,
+  }),
+}))
 jest.mock('@/services/online-ordering/card/guards', () => ({
   ...jest.requireActual('@/services/online-ordering/card/guards'),
   findCardOnlineOrderInTx: jest.fn(async () => null),
@@ -32,7 +40,12 @@ jest.mock('@/services/venueSalesGuard', () => ({
 // contratos históricos del servicio.
 jest.mock('@/services/shared/paymentShiftClaim', () => {
   const actual = jest.requireActual('@/services/shared/paymentShiftClaim')
-  return { ...actual, recordPendingPaymentShiftReconciliation: jest.fn().mockResolvedValue(undefined) }
+  // v12.3 #1: la caja del cobro se guarda en la tx (se prueba en cajaDelCobroEnTx y en integración); estos `tx` a mano no traen gavetas.
+  return {
+    ...actual,
+    recordPendingPaymentShiftReconciliation: jest.fn().mockResolvedValue(undefined),
+    guardarLaCajaDelCobroEnTx: jest.fn().mockResolvedValue(null),
+  }
 })
 
 import { Prisma } from '@prisma/client'
@@ -2376,7 +2389,7 @@ describe('manualPayment.service', () => {
       // `staffId` seguiría pasando y la prueba dejaría de guardar lo que dice guardar.
       expect(shiftFindFirst).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { venueId: VENUE_ID, endTime: null, status: { in: ['OPEN', 'CLOSING'] } },
+          where: { venueId: VENUE_ID, cashRegisterId: null, endTime: null, status: { in: ['OPEN', 'CLOSING'] } },
         }),
       )
     })

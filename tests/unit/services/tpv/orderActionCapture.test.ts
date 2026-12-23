@@ -64,6 +64,7 @@ jest.mock('@/utils/prismaClient', () => {
     stampReward: { findFirst: jest.fn(async () => null) },
     orderServiceCharge: {
       findMany: jest.fn(),
+      findFirst: jest.fn(),
       update: jest.fn(),
     },
     orderCustomer: {
@@ -78,7 +79,8 @@ jest.mock('@/utils/prismaClient', () => {
     kdsOrderItem: { findMany: jest.fn(async () => []) },
     terminalPaymentRequest: { findFirst: jest.fn(async () => null) },
     // Auditoría Fable 11-sep (P2-8): voidItems relee lo cobrado (Payment registrados) bajo el candado.
-    payment: { aggregate: jest.fn(async () => ({ _sum: { amount: null, tipAmount: null } })) },
+    // D1 (hz:bfdfe409:D1): el descuento también lee los cobros agrupados (`payment.groupBy`) para saber si hay abono: aquí ninguno.
+    payment: { aggregate: jest.fn(async () => ({ _sum: { amount: null, tipAmount: null } })), groupBy: jest.fn(async () => []) },
   }
   mockPrismaObj.$transaction = jest.fn((callback: any) => callback(mockPrismaObj))
   return { __esModule: true, default: mockPrismaObj }
@@ -772,7 +774,10 @@ describe('ActivityLog dual-write in order.tpv.service', () => {
         performedBy: 'user-A',
       })
 
-      expect(mockPrisma.orderDiscount.create).toHaveBeenCalledWith({ data: expect.objectContaining({ appliedById: 'sv-A' }) })
+      // D28: el motivo del personal nunca es el nombre que lee el cliente.
+      expect(mockPrisma.orderDiscount.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ appliedById: 'sv-A', name: 'Descuento', reason: 'Promo' }),
+      })
       expect(mockPrisma.orderAction.create).toHaveBeenCalledWith({
         data: expect.objectContaining({ actionType: 'DISCOUNT', performedById: 'user-A' }),
       })

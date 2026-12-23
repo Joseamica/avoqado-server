@@ -85,3 +85,30 @@ test('regression: no selection still creates venue and respects explicit approva
     expect.objectContaining({ data: expect.objectContaining({ status: 'ACTIVE', kycStatus: 'VERIFIED' }) }),
   )
 })
+// hz:e9a05344:D2 — el alta del SUPERADMIN no guarda una zona que no es IANA (el SERVIDOR y el POS cortarían el día distinto).
+test('a non-IANA venue timezone is rejected before anything is created', async () => {
+  await createVenueWizard(
+    {
+      body: { ...payload, documentRequest: undefined, venue: { ...payload.venue, timezone: 'GMT-7' } },
+      authContext: { userId: actorId },
+    } as any,
+    res,
+    next,
+  )
+  expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400, message: 'Zona horaria inválida' }))
+  expect(tx.organization.create).not.toHaveBeenCalled()
+  expect(tx.venue.create).not.toHaveBeenCalled()
+})
+test('an IANA venue timezone is stored as sent', async () => {
+  await createVenueWizard(
+    {
+      body: { ...payload, documentRequest: undefined, venue: { ...payload.venue, timezone: 'America/Hermosillo' } },
+      authContext: { userId: actorId },
+    } as any,
+    res,
+    next,
+  )
+  expect(tx.venue.create).toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ timezone: 'America/Hermosillo' }) }),
+  )
+})

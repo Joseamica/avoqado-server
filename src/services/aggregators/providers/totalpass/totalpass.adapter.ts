@@ -95,8 +95,11 @@ export const totalPassAdapter: PassAdapter = {
     // devuelve es siempre el de la llamada que falló (nunca uno que tape la causa original).
     const current = await totalPassCall(ctx, 'CHECKIN', 'GET', '/partner/webhook/get')
     if (!current.ok) return verdict(current)
-    const hooks: unknown[] = Array.isArray((current.data as any)?.webhooks) ? (current.data as any).webhooks : []
-    const exists = hooks.some((w: any) => w?.webhook_type === 'CHECKIN')
+    // TotalPass contesta la lista pelona con `webhookType` (medido el 22-dic-2026); su documentación decía
+    // `{ webhooks: [{ webhook_type }] }`. Se aceptan las dos: no reconocerlo lleva a `create` y a un 400 al reconectar.
+    const data = current.data as any
+    const hooks: unknown[] = Array.isArray(data) ? data : Array.isArray(data?.webhooks) ? data.webhooks : []
+    const exists = hooks.some((w: any) => (w?.webhookType ?? w?.webhook_type) === 'CHECKIN')
     const checkinHook = { webhook_url: urls.checkin, webhook_type: 'CHECKIN' }
     const chk = exists
       ? await totalPassCall(ctx, 'CHECKIN', 'PUT', '/partner/webhook/update', checkinHook)

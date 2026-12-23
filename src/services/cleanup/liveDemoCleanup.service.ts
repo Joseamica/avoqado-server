@@ -422,6 +422,7 @@ export async function deleteVenueDataTx(tx: TxConReintento, venueId: string): Pr
   await borrar(tx.inventoryMovement.deleteMany({ where: { wasteReport: { venueId } } }))
   await borrar(tx.inventoryWasteReport.deleteMany({ where: { venueId } }))
   // Órdenes de compra (cascada → PurchaseOrderItem) ANTES que los insumos: el renglón referencia el insumo con RESTRICT.
+  await borrar(tx.purchaseOrderDispatch.deleteMany({ where: { purchaseOrder: { venueId } } }))
   await borrar(tx.purchaseOrder.deleteMany({ where: { venueId } }))
   await borrar(tx.rawMaterial.deleteMany({ where: { venueId } }))
   await borrar(tx.inventory.deleteMany({ where: { venueId } }))
@@ -548,10 +549,15 @@ export async function deleteVenueDataTx(tx: TxConReintento, venueId: string): Pr
   await borrar(tx.productOption.deleteMany({ where: { venueId } }))
   await borrar(tx.inventoryTransfer.deleteMany({ where: { venueId } }))
   await borrar(tx.posCommand.deleteMany({ where: { venueId } }))
+  // Planes libres (ola r8, G): el apunte de cobro al vencer de un plan apunta al venue con RESTRICT y nada lo referencia con llave.
+  await borrar(tx.cobroAlVencer.deleteMany({ where: { venueId } }))
   // 🔴 Las terminales, por id (tarjeta na86c206): el borrado las toma en el orden en que Postgres las encuentra, y guardar
   // los ajustes de terminal las toma ordenadas por id. Con dos terminales cada uno podía quedarse con una y esperar la otra.
   await tx.$queryRaw(Prisma.sql`SELECT id FROM "Terminal" WHERE "venueId" = ${venueId} ORDER BY id FOR UPDATE`)
   await borrar(tx.terminal.deleteMany({ where: { venueId } }))
+  // Varias cajas (hz:de3ca3e4:D1): la caja extra apunta al venue con RESTRICT y la referencian (también con RESTRICT) las
+  // terminales, sesiones, turnos y pagos de arriba. Se va después de ellos y antes del venue.
+  await borrar(tx.cashRegister.deleteMany({ where: { venueId } }))
 
   // 11.7 🔴 Los ajustes del negocio, DESPUÉS de las terminales (tarjeta na86c206, 18-nov-2026). Guardar los ajustes de
   // terminal del negocio (`updateVenueTpvSettings`, y el carril de la terminal PAX) toma las terminales y después

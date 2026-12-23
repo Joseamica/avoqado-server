@@ -213,6 +213,34 @@ describe('getPromotionSales — por período', () => {
     // debe decir 18, no 17 (convertirla otra vez restaría el offset dos veces).
     expect(report.byPeriod![0].periodLabel).toContain('18')
   })
+
+  // Día de negocio (hz:117e7d39:D6): con la marca, días/semanas/meses se cuentan sobre la hora local menos las 4:00 (la 1:30 del sábado
+  // es del viernes) y la barra sigue siendo la FECHA de pared (la etiqueta no cambia de contrato); las horas no se mueven.
+  const cubeta = () => String(prismaMock.$queryRawUnsafe.mock.calls[1][0]).match(/SELECT\s+(.*) as period,/)![1]
+  const pared = `((COALESCE(o."clientCreatedAt", o."createdAt") AT TIME ZONE 'UTC') AT TIME ZONE '${TZ}')`
+
+  it.each([
+    ['days', 'day'],
+    ['weeks', 'week'],
+    ['months', 'month'],
+  ] as const)('%s con la marca resta el corte de las 4:00; sin ella, la cubeta de siempre', async (reportType, unidad) => {
+    await getPromotionSales(VENUE, { startDate: '2026-12-05', endDate: '2026-12-05', reportType, timezone: TZ, diaDeNegocio: true })
+    expect(cubeta()).toBe(`DATE_TRUNC('${unidad}', ${pared} - INTERVAL '4 hours')`)
+    prismaMock.$queryRawUnsafe.mockClear()
+    await getPromotionSales(VENUE, { startDate: '2026-12-05', endDate: '2026-12-05', reportType, timezone: TZ })
+    expect(cubeta()).toBe(`DATE_TRUNC('${unidad}', ${pared})`)
+  })
+
+  it('hours con la marca no cambia: una hora es una hora', async () => {
+    await getPromotionSales(VENUE, {
+      startDate: '2026-12-05',
+      endDate: '2026-12-05',
+      reportType: 'hours',
+      timezone: TZ,
+      diaDeNegocio: true,
+    })
+    expect(cubeta()).toBe(`DATE_TRUNC('hour', ${pared})`)
+  })
 })
 
 // ============================================================

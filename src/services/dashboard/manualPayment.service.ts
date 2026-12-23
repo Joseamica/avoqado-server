@@ -12,14 +12,18 @@ import { cerrarLealtadDeLaVenta, registrarErrorDeLealtad } from '@/services/shar
 
 import type { CreateManualPaymentInput } from '@/schemas/dashboard/manualPayment.schema'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
+import { assertVenueSalesEnabledInTx } from '@/utils/ventasApagadas'
 import { applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
-import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { postCashSaleToDrawer } from '@/services/shared/cashDrawerPosting'
+import { cajaDelPago } from '@/services/shared/cajaDelAparato'
+import { paymentCountsAsDrawerCash } from '@/services/shared/tenderSemantics'
 import {
   claimShiftForCapturedPayment,
   lockExistingOrderForPayment,
   recordPendingPaymentShiftReconciliation,
   resolvePaymentShiftReconciliationEnabled,
+  guardarLaCajaDelCobroEnTx,
 } from '@/services/shared/paymentShiftClaim'
 import { countPriorCompletedPayments } from '@/services/shared/priorCompletedPayments'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '@/services/shared/rappiEfectivoGuard'
@@ -29,6 +33,8 @@ import { contratoDePagoManual } from '@/services/fiscal/contratoDePrecio'
 import { operationHash } from '@/utils/operationHash'
 import { withDeadlockRetry, isRetryableDbError } from '@/utils/serializableRetry'
 import { enqueuePaymentCommissionInTx } from '@/services/tpv/paymentEffects.service'
+import type { FolioCambiado } from '@/services/online-ordering/constants'
+import { publicarFolioCambiado } from '@/services/online-ordering/traySocket'
 import { esVentaYaCobrada } from '@/services/shared/ligaDeClienteEnVenta'
 import { computeOrderBalance, type OrderBalance } from '@/services/shared/orderBalance'
 
@@ -112,7 +118,7 @@ export async function createManualPayment(
       select: { staffId: true },
     })
     if (!staffVenue) {
-      throw new BadRequestError('El mesero seleccionado no pertenece a este venue')
+      throw new BadRequestError('El mesero seleccionado no pertenece a esta sucursal')
     }
   }
 
@@ -123,7 +129,7 @@ export async function createManualPayment(
       select: { id: true },
     })
     if (!customer) {
-      throw new BadRequestError('El cliente seleccionado no pertenece a este venue')
+      throw new BadRequestError('El cliente seleccionado no pertenece a esta sucursal')
     }
   }
 
@@ -134,7 +140,7 @@ export async function createManualPayment(
       select: { id: true },
     })
     if (!table) {
-      throw new BadRequestError('La mesa seleccionada no pertenece a este venue')
+      throw new BadRequestError('La mesa seleccionada no pertenece a esta sucursal')
     }
   }
 
@@ -166,6 +172,8 @@ export async function createManualPayment(
       const metricsCustomerIds = new Set<string>()
       const metricsState: { orderTotal: Prisma.Decimal | null } = { orderTotal: null }
       const postingState: { id: string | null } = { id: null }
+      // hz:433063d4:D18: lo que la reapertura de un folio dejó cambiado; se publica DESPUÉS del commit (nace en cada intento).
+      const folioCambiado: FolioCambiado = {}
       const sesionState: { cerrada: boolean } = { cerrada: false }
 
       // 🔴 R11-8: PRIMERA sentencia, la jerarquía de vales (sesión → vales → venta; `null` sin sesión), ANTES del candado de la
@@ -197,6 +205,9 @@ export async function createManualPayment(
       // Order, así que conserva el camino seguro Shift → INSERT Order.
       if (input.orderId) {
         await lockExistingOrderForPayment(tx, { venueId, orderId: input.orderId })
+        // hz:ddfcd1d0:D5 (Codex r7 #2): una sucursal con las ventas apagadas no cobra una cuenta, tampoco desde el panel (como el efectivo del POS,
+        // Codex r3 #1). Bajo el candado de las ventas, después del de la venta: o termina antes del apagado o ya lo lee.
+        await assertVenueSalesEnabledInTx(tx, venueId)
         // Bajo ese candado y antes de la primera escritura (el reclamo del turno), lo que la venta dice HOY. El reintento por
         // serialización vuelve a entrar aquí desde cero, así que también vuelve a evaluar la regla.
         const venta = await tx.order.findFirst({
@@ -299,6 +310,7 @@ export async function createManualPayment(
             canal: 'manualPayment',
             idempotencyKey: input.idempotencyKey ?? null,
             staffId,
+            folioCambiado,
           })
         }
         // La cuenta con el estado con el que RECIBE este dinero: los saldos de abajo se calculan con él.
@@ -477,6 +489,17 @@ export async function createManualPayment(
         reconciliationEnabled,
       })
 
+      // hz:de3ca3e4:D1 (v12.3 B1): la gaveta abierta de su caja se GUARDA en el pago aquí (ayudante común de los escritores de efectivo):
+      // si alguien firma antes de que se anote el movimiento, entra NORMAL a ese corte.
+      await guardarLaCajaDelCobroEnTx(tx, {
+        venueId,
+        paymentId: payment.id,
+        caja: cajaDelPago(payment),
+        llegada: payment.createdAt,
+        horaDelCobro: payment.horaDelCobro ?? null,
+        efectivo: paymentCountsAsDrawerCash(payment),
+      })
+
       // Mirror the TPV recordFastPayment side effects so financial reports stay
       // aligned. These three writes used to be skipped for manual payments,
       // causing settlement / shift / payment-allocation reports to under-count
@@ -565,7 +588,7 @@ export async function createManualPayment(
           // 🔴 R11-8: este vale ya tomó todos los renglones (también los del vale v7): la sesión deja de presentarse cobrable.
           if (vales) sesionState.cerrada = await cerrarSesionDeValesAlCerrarLaVenta(tx, vales.session, { venueId, orderId: anchorOrderId })
           // R8: el pago manual que salda una cuenta de tarjetas activa sus sobres en la MISMA transacción.
-          await activarSobresDeCuentaPagadaEnTx(tx, {
+          await alQuedarPagadaEnTx(tx, {
             venueId,
             orderId: anchorOrderId,
             staffId,
@@ -603,6 +626,7 @@ export async function createManualPayment(
         metricsState,
         postingState,
         sesionState,
+        folioCambiado,
       }
     },
     { etiqueta: 'createManualPayment', isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000, maxWait: 5_000 },
@@ -636,7 +660,9 @@ export async function createManualPayment(
     metricsState,
     postingState,
     sesionState,
+    folioCambiado,
   } = bundle
+  publicarFolioCambiado(venueId, result.orderId, folioCambiado)
 
   // Audit only the committed attempt, never an aborted Serializable retry.
   logAction({
@@ -680,6 +706,7 @@ export async function createManualPayment(
   await postCashSaleToDrawer({
     venueId,
     paymentId: result.id,
+    caja: cajaDelPago(result),
     method: result.method,
     fundsFlow: result.fundsFlow,
     tenderTypeId: result.tenderTypeId,

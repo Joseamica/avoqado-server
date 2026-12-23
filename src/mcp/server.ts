@@ -1,4 +1,5 @@
 import { registerHybridBillingTools } from './tools/hybridBilling'
+import { registerMcpFeedbackTools } from './tools/mcpFeedback'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { ListToolsRequestSchema, type ListToolsResult } from '@modelcontextprotocol/sdk/types.js'
@@ -17,11 +18,14 @@ import { registerVenueAdministrationTools } from './tools/venueAdministration'
 import { registerSalesTools } from './tools/sales'
 import { registerSalesByChannelTools } from './tools/salesByChannel'
 import { registerCompareSalesPeriodsTools } from './tools/compareSalesPeriods'
+import { registerSalesPerLaborHourTools } from './tools/salesPerLaborHour'
 import { registerSettlementReportTools } from './tools/settlementReport'
 import { registerOrderTools } from './tools/orders'
+import { registerVoidedItemsTools } from './tools/voidedItems'
 import { registerTerminalTools } from './tools/terminals'
 import { registerReservationTools } from './tools/reservations'
 import { registerInventoryTools } from './tools/inventory'
+import { registerPurchaseIvaTools } from './tools/purchaseIva'
 import { registerRecipeTools } from './tools/recipes'
 import { registerSerializedTools } from './tools/serialized'
 import { registerProcurementTools } from './tools/procurement'
@@ -36,6 +40,7 @@ import { registerStaffTools } from './tools/staff'
 import { registerRhTools } from './tools/rh'
 import { registerReviewTools } from './tools/reviews'
 import { registerCustomerTools } from './tools/customers'
+import { registerImportCustomersTool } from './tools/importCustomers'
 import { registerCustomerGroupTools } from './tools/customerGroups'
 import { registerCampaignTools } from './tools/campaigns'
 import { registerReceiptLayoutTools } from './tools/receiptLayout'
@@ -49,6 +54,7 @@ import { registerCryptoOperationTools } from './tools/cryptoOperations'
 import { registerDiscountTools } from './tools/discounts'
 import { registerExchangeTools } from './tools/exchanges'
 import { registerStoreCreditTools } from './tools/storeCredit'
+import { registerCorteQueCuadraTools } from './tools/corteQueCuadra'
 import { registerUpsellTools } from './tools/upsell'
 import { registerPromotionTools } from './tools/promotions'
 import { registerServiceChargeTools } from './tools/service-charges'
@@ -69,6 +75,8 @@ import { registerPackageComponentSalesTools } from './tools/packageComponentSale
 import { registerProductVariantTools } from './tools/productVariants'
 import { registerDeviceMenuTools } from './tools/deviceMenus'
 import { registerScreenLockTools } from './tools/screenLock'
+import { registerFingerprintTools } from './tools/huellasDactilares'
+import { registerSetDeviceCashRegisterTools } from './tools/setDeviceCashRegister'
 import { registerTrendTools } from './tools/trends'
 import { registerOrganizationTools } from './tools/organizations'
 import { registerPaymentLinkTools } from './tools/paymentLinks'
@@ -135,11 +143,14 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerSalesTools(server, scope)
   registerSalesByChannelTools(server, scope)
   registerCompareSalesPeriodsTools(server, scope)
+  registerSalesPerLaborHourTools(server, scope)
   registerSettlementReportTools(server, scope)
   registerOrderTools(server, scope)
+  registerVoidedItemsTools(server, scope)
   registerTerminalTools(server, scope)
   registerReservationTools(server, scope)
   registerInventoryTools(server, scope)
+  registerPurchaseIvaTools(server, scope) // IVA de compra de un insumo (D8): sólo /mcp libre
   registerRecipeTools(server, scope)
   registerInterVenueTransferTools(server, scope)
   registerProcurementTools(server, scope)
@@ -151,9 +162,11 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerMenuTools(server, scope)
   registerCatalogInBulkTools(server, scope) // catálogo en bloque (buscar por código, precios, altas, existencias): sólo el MCP libre
   registerStaffTools(server, scope)
+  registerFingerprintTools(server, scope) // huellas del POS (ver y quitar): sólo /mcp libre (no está en src/mcp/directory/catalog.ts)
   registerRhTools(server, scope)
   registerReviewTools(server, scope)
   registerCustomerTools(server, scope)
+  registerImportCustomersTool(server, scope) // importar clientas con su paquete (hz:c222f6db:D1): sólo /mcp libre
   registerCustomerGroupTools(server, scope)
   registerCampaignTools(server, scope)
   registerReceiptLayoutTools(server, scope)
@@ -167,6 +180,7 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerDiscountTools(server, scope)
   registerExchangeTools(server, scope) // Exchange reads, review and settings: free mode only, outside the certified catalog.
   registerStoreCreditTools(server, scope) // Saldo a favor: ajuste, saldo del cliente y teléfono. Sólo modo libre; no entra al catálogo certificado.
+  registerCorteQueCuadraTools(server, scope) // hz:80ad6cb1:D1 corte que cuadra con el banco. Sólo modo libre.
   registerUpsellTools(server, scope)
   registerPromotionTools(server, scope)
   registerServiceChargeTools(server, scope)
@@ -188,6 +202,8 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerProductVariantTools(server, scope) // free mode only: not in the certified directory
   registerDeviceMenuTools(server, scope) // free mode only: not in the certified directory
   registerScreenLockTools(server, scope) // bloqueo de pantalla con PIN: sólo /mcp libre (no está en src/mcp/directory/catalog.ts)
+  registerMcpFeedbackTools(server, scope) // reportes de fallas con el «sí» del usuario: sólo /mcp libre (no está en src/mcp/directory/catalog.ts)
+  registerSetDeviceCashRegisterTools(server, scope) // caja de un aparato (varias cajas): sólo /mcp libre
   registerTrendTools(server, scope)
   registerOrganizationTools(server, scope)
   registerPaymentLinkTools(server, scope)

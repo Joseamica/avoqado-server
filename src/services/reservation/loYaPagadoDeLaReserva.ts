@@ -20,6 +20,7 @@
  * no como precio rebajado (perdería extras y comisiones a precio de lista; Codex 0-r1 #1, #7, #14). Va a la deuda.
  */
 import { Prisma } from '@prisma/client'
+import { reservaDeSuMarca } from './reservationPrepaymentPredicates'
 
 export const NOTA_PAGADA_CON_PAQUETE = 'Pagada con paquete'
 
@@ -62,4 +63,48 @@ export function tramosPorCreditos(productIds: string[], lugares: number, credito
     if (lugares - pagados > 0) tramos.push({ quantity: lugares - pagados, pagado: false })
     return tramos
   })
+}
+
+/** Los servicios de la reserva, en su orden: la lista de varios servicios o, si no hay, el servicio suelto. */
+export function productIdsDeLaReserva(r: { productIds: string[] | null; productId: string | null }): string[] {
+  return r.productIds && r.productIds.length > 0 ? r.productIds : r.productId ? [r.productId] : []
+}
+
+/**
+ * hz:nube0000:na59c6c6 · ¿La cuenta trae EXACTAMENTE lo que hoy reserva su cita (cada servicio, por sus lugares), en los renglones con que
+ * nació? Ni de más (un producto agregado, otra pieza del mismo) ni de menos (se separó o se quitó algo, o la reserva ya es para más
+ * personas). La de un folio que se cambió de clase, no.
+ */
+export async function traeSoloLoReservado(
+  tx: Pick<Prisma.TransactionClient, 'order' | 'reservation'>,
+  a: { venueId: string; orderId: string },
+): Promise<boolean> {
+  const cuenta = await tx.order.findFirst({
+    where: { id: a.orderId, venueId: a.venueId },
+    select: {
+      reservation: { select: { id: true, productId: true, productIds: true, partySize: true, changedToReservationId: true } },
+      items: { where: { removedAt: null }, select: { productId: true, quantity: true, externalId: true } },
+    },
+  })
+  if (!cuenta?.reservation || cuenta.reservation.changedToReservationId) return false
+  const { leerReservaDeHoy } = await import('./createOrderFromReservation')
+  for (const origen of new Set(cuenta.items.map(r => reservaDeSuMarca(r.externalId)))) {
+    if (origen === cuenta.reservation.id) continue
+    // A la que cambiaron de clase, su cuenta se le fue con ella y sus renglones dicen la reserva de antes: es la misma.
+    if (!origen || (await leerReservaDeHoy(tx, { venueId: a.venueId, reservationId: origen })) !== cuenta.reservation.id) return false
+  }
+  const diferencia = new Map<string | null, number>()
+  const suma = (id: string | null, n: number) => diferencia.set(id, (diferencia.get(id) ?? 0) + n)
+  for (const id of productIdsDeLaReserva(cuenta.reservation)) suma(id, cuenta.reservation.partySize ?? 1)
+  for (const renglon of cuenta.items) suma(renglon.productId, -renglon.quantity)
+  return [...diferencia.values()].every(n => n === 0)
+}
+
+/**
+ * Tarjeta de sellos, fase 3 (hz:ca384958:D4): los servicios de la reserva con al menos un lugar pagado por un crédito (un tramo
+ * `pagado`), con la MISMA regla que la cuenta del check-in. Un crédito de un servicio que ya no está en la reserva no cuenta.
+ */
+export function productosPagadosConPaquete(productIds: string[], lugares: number, creditos: Map<string, number>): string[] {
+  const tramos = tramosPorCreditos(productIds, lugares, creditos)
+  return productIds.filter((_, i) => tramos[i].some(t => t.pagado))
 }

@@ -386,8 +386,8 @@ describe('unpaid_area_tickets (vales sin cobrar del día)', () => {
     expect(result).toEqual({
       enabled: true,
       timezone: 'America/Mexico_City',
-      from: '2026-12-01T06:00:00.000Z',
-      to: '2026-12-02T05:59:59.999Z',
+      from: '2026-12-01T10:00:00.000Z',
+      to: '2026-12-02T09:59:59.999Z',
       count: 2,
       total: '225.60',
       shown: 1,
@@ -405,7 +405,7 @@ describe('unpaid_area_tickets (vales sin cobrar del día)', () => {
     })
   })
 
-  it('🔴 el día pedido se lee en la zona del negocio y sólo se consulta ESE negocio, ruta AVOQADO, sin cobrar', async () => {
+  it('🔴 el día pedido es un día de negocio en la zona del negocio (4:00 a. m. a 3:59:59.999 a. m.) y sólo se consulta ESE negocio, ruta AVOQADO, sin cobrar', async () => {
     await call('unpaid_area_tickets', { venueId: 'venue-1', date: '2026-11-30', limit: 20 })
 
     const consulta = prismaMock.areaTicket.findMany.mock.calls[0][0]
@@ -413,9 +413,22 @@ describe('unpaid_area_tickets (vales sin cobrar del día)', () => {
       venueId: 'venue-1',
       settlementRoute: 'AVOQADO',
       status: { in: ['ISSUED', 'CLAIMED', 'EXPIRED'] },
-      issuedAt: { gte: new Date('2026-11-30T06:00:00.000Z'), lte: new Date('2026-12-01T05:59:59.999Z') },
+      issuedAt: { gte: new Date('2026-11-30T10:00:00.000Z'), lte: new Date('2026-12-01T09:59:59.999Z') },
     })
     expect(consulta.take).toBe(20)
+  })
+
+  it('🔴 sin día, a la 1:30 a. m. del 6 es el día de negocio del 5: el vale de la 1:30 sale en la lista del 5 (hz:117e7d39:D6)', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-06T07:30:00.000Z'), doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] })
+    try {
+      await call('unpaid_area_tickets', { venueId: 'venue-1', limit: 20 })
+      expect(prismaMock.areaTicket.findMany.mock.calls[0][0].where.issuedAt).toEqual({
+        gte: new Date('2026-12-05T10:00:00.000Z'),
+        lte: new Date('2026-12-06T09:59:59.999Z'),
+      })
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   it('un negocio sin vales por área contesta enabled:false y no consulta vales', async () => {

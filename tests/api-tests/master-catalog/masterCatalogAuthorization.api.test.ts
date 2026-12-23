@@ -168,7 +168,7 @@ describe('H1A Task 4 test-only organization authorization harness', () => {
 
     const response = await request(app).get(`${BASE_URL}/access`).set('Authorization', `Bearer ${bearerToken()}`).expect(404)
 
-    expect(response.body.message).toBe('Organización no encontrada')
+    expect(response.body.message).toBe('Negocio no encontrado')
     expect(staffFindUnique).not.toHaveBeenCalled()
   })
 

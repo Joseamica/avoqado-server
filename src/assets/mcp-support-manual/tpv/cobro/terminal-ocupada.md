@@ -8,7 +8,7 @@ requiredPermissions: []
 money: true
 versionMin: 2.11.1
 sourceRepo: avoqado-tpv
-sourceRef: 031f14db2969606125a4a04c9f8f30bdd402a660
+sourceRef: 7810f438f2fdbe991f425903b941e67a7db20449
 keywords:
   - terminal ocupada
   - ocupada procesando otro cobro
@@ -19,6 +19,7 @@ keywords:
   - está bloqueada desde Avoqado
   - terminal en mantenimiento
   - no se abrió la devolución
+  - no se abrió el reembolso
 ---
 
 ## Antes de empezar
@@ -41,5 +42,5 @@ El punto de venta dice que la terminal está ocupada mientras tiene un cobro en 
 - Si aparece «Este cobro del POS NO se inició», espera a que termine el otro cobro; si es de otra venta, también puedes cobrar con otra terminal.
 - Si aparece «En la terminal: Está bloqueada desde Avoqado. Este cobro NO se inició.», no se cobró nada: la terminal muestra *Terminal bloqueada* y no acepta cobros. Pide a quien administra el negocio que la desbloquee desde Avoqado, o cobra con otra terminal.
 - Si aparece «En la terminal: Está en mantenimiento. Este cobro NO se inició.», no se cobró nada: en la terminal toca *Salir de mantenimiento* y vuelve a mandar el cobro desde el punto de venta.
-- Si al pedir una devolución aparece «La terminal está bloqueada desde Avoqado. No se abrió la devolución.» o «La terminal está en mantenimiento. No se abrió la devolución.», no se devolvió nada: quita el bloqueo o el mantenimiento como en los dos puntos anteriores y vuelve a pedirla.
+- Si al pedir un reembolso aparece «La terminal está bloqueada desde Avoqado. No se abrió el reembolso.» o «La terminal está en mantenimiento. No se abrió el reembolso.» (en versiones anteriores, «… No se abrió la devolución.»), no se devolvió nada: quita el bloqueo o el mantenimiento como en los dos puntos anteriores y vuelve a pedirla.
 - Si aparece *No se cobró* en el aviso de arriba, úsalo sólo si estás seguro de que no se cobró, como explica la guía para declarar que un cobro no se cobró desde el aviso.

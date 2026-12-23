@@ -24,6 +24,7 @@ import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { logAction } from '../dashboard/activity-log.service'
 import { conNegocio } from '../demo/candadoDemo'
+import { candadoDeFichaEnTx } from '@/services/customer/fichaVigente'
 
 const DIA_MS = 86_400_000
 /** Cien años: más que eso es «nunca» en la práctica y evita fechas fuera de rango (un `pointsExpireDays` de 2,147,483,647). */
@@ -70,7 +71,8 @@ export async function vencerPuntosDelCliente(
 ): Promise<VencimientoDelCliente> {
   return withDeadlockRetry(
     async tx => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${venueId}), hashtext(${customerId}))`
+      // hz:95925cb6:D13: una ficha que se juntó con otra no vence sola: sus puntos son de la que quedó (la revisión de la junta los pasa).
+      if ((await candadoDeFichaEnTx(tx, venueId, customerId)).estado === 'JUNTADA') return NADA
       const [cliente] = await tx.$queryRaw<Array<{ loyaltyPoints: number }>>`
         SELECT "loyaltyPoints" FROM "Customer" WHERE id = ${customerId} AND "venueId" = ${venueId} FOR UPDATE`
       if (!cliente || cliente.loyaltyPoints <= 0) return NADA

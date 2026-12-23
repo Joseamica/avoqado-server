@@ -37,6 +37,18 @@ describe('esErrorTransitorio — el SQLSTATE que Prisma deja adentro', () => {
     },
   )
 
+  it.each([
+    ['la cuenta de la cita nació en ese instante: el reintento ya la ve', ['reservationId'], true],
+    ['otro único es definitivo', ['venueId', 'externalId'], false],
+  ])('hz:e1c9f36f:D3 · P2002: %s', (_, target, esperado) => {
+    const choque = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+      code: 'P2002',
+      clientVersion: '6.19.3',
+      meta: { target },
+    })
+    expect(esErrorTransitorio(choque)).toBe(esperado)
+  })
+
   it('un error de modelo sin código con otro SQLSTATE NO es transitorio', () => {
     expect(esErrorTransitorio(deModelo('42P01'))).toBe(false)
   })

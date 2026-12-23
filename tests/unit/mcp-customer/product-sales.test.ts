@@ -127,4 +127,25 @@ describe('product_sales', () => {
     const out = parse(await call({ venueId: 'v1', name: 'sopa' }))
     expect(out).toMatchObject({ found: true, unitsSold: 0, revenue: 0, timesOrdered: 0 })
   })
+
+  it('🔴 «el 5» va de las 4:00 a. m. del 5 a las 3:59:59.999 del 6: cuenta la venta de la 1:30 a. m. del 6 (hz:117e7d39:D6)', async () => {
+    mockVenueFind.mockResolvedValueOnce({ timezone: 'America/Mexico_City' })
+    mockProductFind.mockResolvedValueOnce([{ id: 'p2', name: 'Hamburguesa BBQ' }])
+    mockQueryRaw.mockResolvedValueOnce([{ units: 1, revenue: 1, lines: 1n }])
+    const out = parse(await call({ venueId: 'v1', name: 'bbq', fromDate: '2026-12-05', toDate: '2026-12-05' }))
+    expect(out.window).toEqual({ start: '2026-12-05T10:00:00.000Z', end: '2026-12-06T09:59:59.999Z' })
+  })
+
+  it('sin fechas, a la 1:30 a. m. del 6: de hace 30 días de negocio a hoy de negocio (el 5)', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-06T07:30:00.000Z'), doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] })
+    try {
+      mockVenueFind.mockResolvedValueOnce({ timezone: 'America/Mexico_City' })
+      mockProductFind.mockResolvedValueOnce([{ id: 'p2', name: 'Hamburguesa BBQ' }])
+      mockQueryRaw.mockResolvedValueOnce([{ units: 1, revenue: 1, lines: 1n }])
+      const out = parse(await call({ venueId: 'v1', name: 'bbq' }))
+      expect(out.window).toEqual({ start: '2026-11-05T10:00:00.000Z', end: '2026-12-06T09:59:59.999Z' })
+    } finally {
+      jest.useRealTimers()
+    }
+  })
 })

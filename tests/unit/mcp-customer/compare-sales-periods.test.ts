@@ -81,17 +81,18 @@ it('🔴 sin el plan: aviso con el plan de la vigente y no lee nada', async () =
   expect(mockGetSalesSummary).not.toHaveBeenCalled()
 })
 
-it('🔴 sin fechas: los 7 días que terminan hoy («GMT-6» = Ciudad de México), hasta la misma hora, con anticipos en los dos lados', async () => {
+it('🔴 sin fechas: los 7 días de negocio que terminan hoy («GMT-6» = Ciudad de México), hasta la misma hora, con anticipos en los dos lados', async () => {
   const out = parse(await call({ venueId: 'v1' }))
   const [, actual] = mockGetSalesSummary.mock.calls[0]
   const [, otro] = mockGetSalesSummary.mock.calls[1]
-  expect(actual).toMatchObject({ startDate: '2026-11-17T06:00:00.000Z', endDate: AHORA.toISOString(), includePrepaid: true })
-  expect(otro).toMatchObject({ startDate: '2026-11-10T06:00:00.000Z', endDate: '2026-11-16T20:00:00.000Z', includePrepaid: true })
+  // Días de negocio (hz:117e7d39:D6): empiezan a las 4:00 a. m. (10:00Z en la Ciudad de México).
+  expect(actual).toMatchObject({ startDate: '2026-11-17T10:00:00.000Z', endDate: AHORA.toISOString(), includePrepaid: true })
+  expect(otro).toMatchObject({ startDate: '2026-11-10T10:00:00.000Z', endDate: '2026-11-16T20:00:00.000Z', includePrepaid: true })
   expect(out).toMatchObject({
     compareTo: 'previous_period',
     timezone: 'America/Mexico_City',
     untilSameTime: true,
-    current: { startDate: '2026-11-17T06:00:00.000Z', endDate: AHORA.toISOString() },
+    current: { startDate: '2026-11-17T10:00:00.000Z', endDate: AHORA.toISOString() },
   })
   expect(out.lines.find((l: { key: string }) => l.key === 'grossSales')).toEqual({
     key: 'grossSales',
@@ -123,4 +124,14 @@ it('🔴 lo que no se puede comparar se dice sin leer nada (ni el reporte de sie
   expect(largo.ok).toBe(false)
   expect(largo.error).toMatch(/año o menos/)
   expect(mockGetSalesSummary).not.toHaveBeenCalled()
+})
+
+it('🔴 sin fechas a la 1:30 a. m. del 6-dic: «hoy» todavía es el 5 de negocio, así que compara los 7 días que terminan el 5 (hz:117e7d39:D6)', async () => {
+  jest.setSystemTime(new Date('2026-12-06T07:30:00.000Z'))
+  const out = parse(await call({ venueId: 'v1' }))
+  const [, actual] = mockGetSalesSummary.mock.calls[0]
+  const [, otro] = mockGetSalesSummary.mock.calls[1]
+  expect(actual).toMatchObject({ startDate: '2026-11-29T10:00:00.000Z', endDate: '2026-12-06T07:30:00.000Z' })
+  expect(otro).toMatchObject({ startDate: '2026-11-22T10:00:00.000Z', endDate: '2026-11-29T07:30:00.000Z' })
+  expect(out).toMatchObject({ untilSameTime: true, current: { startDate: '2026-11-29T10:00:00.000Z' } })
 })

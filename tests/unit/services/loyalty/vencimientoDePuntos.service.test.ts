@@ -75,13 +75,28 @@ describe('vencerPuntosDelCliente', () => {
     const advisory = prismaMock.$executeRaw.mock.invocationCallOrder[0]
     const sqls = prismaMock.$queryRaw.mock.calls.map(sqlDe)
     expect(sqlDe(prismaMock.$executeRaw.mock.calls[0])).toContain('pg_advisory_xact_lock')
-    expect(sqls[0]).toMatch(/FROM "Customer".*FOR UPDATE/s)
-    expect(sqls[1]).toMatch(/FROM "LoyaltyConfig".*FOR SHARE/s)
+    // hz:95925cb6:D13: tras el advisory, el candado lee si la ficha se juntó con otra (sin tomar la fila).
+    expect(sqls[0]).toMatch(/"juntadaConId" FROM "Customer"/)
+    expect(sqls[1]).toMatch(/FROM "Customer".*FOR UPDATE/s)
+    expect(sqls[2]).toMatch(/FROM "LoyaltyConfig".*FOR SHARE/s)
     // La limpieza demo → real y el borrado de un negocio toman la fila del negocio ANTES que la del cliente (Codex r4 #1).
     expect(sqls.some((q: string) => /FROM "Venue"/.test(q))).toBe(false)
-    const [fila, config] = prismaMock.$queryRaw.mock.invocationCallOrder
+    const [, fila, config] = prismaMock.$queryRaw.mock.invocationCallOrder
     expect(advisory).toBeLessThan(fila)
     expect(fila).toBeLessThan(config)
+  })
+
+  it('hz:95925cb6:D13: una ficha que se juntó con otra no vence sola (sus puntos son de la que quedó)', async () => {
+    prepararCliente({ saldo: 40, ultimo: null })
+    const base = prismaMock.$queryRaw.getMockImplementation()!
+    prismaMock.$queryRaw.mockImplementation(((strings: TemplateStringsArray, ...v: unknown[]) =>
+      strings.join('?').includes('"juntadaConId" FROM "Customer"') && v[0] === CLIENTE
+        ? Promise.resolve([{ active: false, juntadaConId: 'cqueda00000000000000000000' }])
+        : v[0] === 'cqueda00000000000000000000'
+          ? Promise.resolve([{ active: true }])
+          : (base as any)(strings, ...v)) as any)
+    await expect(vencerPuntosDelCliente(VENUE, CLIENTE, reloj)).resolves.toEqual({ vencidos: 0 })
+    expect(prismaMock.loyaltyTransaction.create).not.toHaveBeenCalled()
   })
 
   it('una zona vieja («GMT-6») no tumba el cálculo: se normaliza como en los reportes', async () => {

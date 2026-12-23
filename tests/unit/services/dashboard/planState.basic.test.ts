@@ -19,6 +19,18 @@ import { basicPlanActive, getPlanState } from '@/services/dashboard/planState.se
 import { isLastDiscountedPeriod } from '@/services/billing/ultimoPeriodoConDescuento'
 
 const FIN = new Date('2026-12-05T17:00:00Z')
+// «Hoy» fijo, antes de FIN: con el reloj real la prueba caducó el 5-dic a las 17:00 UTC (hz:1d10e3f9:D11). Sólo se finge la
+// fecha; temporizadores y promesas siguen siendo reales.
+const HOY = new Date('2026-11-20T12:00:00Z')
+beforeAll(() => {
+  jest.useFakeTimers({
+    now: HOY,
+    doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'queueMicrotask'],
+  })
+})
+afterAll(() => {
+  jest.useRealTimers()
+})
 const BASICO = {
   slug: 'plan-basico',
   name: 'Básico',
@@ -60,6 +72,8 @@ const contratoBasico = (grants: unknown[] = [{ id: 'g1' }]) => ({
     definition: { kind: 'FEATURES', basicPlan: true, seatCap: 2, featureCodes: ['A'], terms: { price: 578.84 } },
   },
   grants,
+  paidThrough: FIN,
+  cancelAt: null,
 })
 
 beforeEach(() => {
@@ -96,7 +110,13 @@ describe('getPlanState — basicPlan (el contrato del Básico se ve como «Bási
     prismaMock.hybridContract.findFirst.mockImplementation(((args: { where: { publication?: unknown } }) =>
       Promise.resolve(args.where.publication ? contratoBasico() : null)) as never)
     const plan = await getPlanState('v1')
-    expect(plan.basicPlan).toEqual({ active: true, name: 'Básico', price: { base: 499, gross: 578.84, currency: 'MXN' } })
+    expect(plan.basicPlan).toEqual({
+      active: true,
+      name: 'Básico',
+      price: { base: 499, gross: 578.84, currency: 'MXN' },
+      currentPeriodEnd: FIN.toISOString(),
+      cancelAt: null,
+    })
     expect(plan.basicOffer).toBeNull()
     // La lectura del contrato del Básico filtra por la definición y por el negocio.
     expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith(

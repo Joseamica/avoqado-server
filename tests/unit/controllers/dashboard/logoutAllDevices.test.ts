@@ -22,7 +22,10 @@ jest.mock('@/utils/passwordChangeGuard', () => ({
   cerrarSesionesDeStaff: jest.fn().mockResolvedValue(undefined),
 }))
 
+jest.mock('@/communication/sockets/managers/socketManager', () => ({ __esModule: true, default: { disconnectBySession: jest.fn() } }))
+
 import jwt from 'jsonwebtoken'
+import prisma from '@/utils/prismaClient'
 import { generateAccessToken } from '@/jwt.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { revokeAllSessions } from '@/utils/passwordChangeGuard'
@@ -111,5 +114,31 @@ describe('logout with allDevices', () => {
 
     expect(mockedRevoke).not.toHaveBeenCalled()
     expect((res as any).status).toHaveBeenCalledWith(200)
+  })
+})
+
+// hz:4e87da3e:D11. El caso: alguien se quedó con la llave del panel del DUEÑO; el DUEÑO ya la cerró (revocada) pero la llave
+// todavía no vence → ⚠️ con ella se mandaba «Cerrar sesión en todos lados» y el SERVIDOR sacaba al DUEÑO de todos sus aparatos.
+describe('hz:4e87da3e:D11 · «en todos lados» sólo con una sesión que seguía viva', () => {
+  const tokenConSesion = () => generateAccessToken('staff-1', 'org-1', 'venue-1', StaffRole.OWNER, undefined, { sid: 'ses-1' })
+
+  it('🔴 la sesión de la llave ya estaba cerrada: no se cierra nada más y la respuesta lo dice', async () => {
+    ;(prisma.session.updateMany as jest.Mock).mockResolvedValueOnce({ count: 0 })
+    const res = fakeResponse()
+
+    await dashboardLogoutController(request({ allDevices: true }, tokenConSesion()), res)
+
+    expect(mockedRevoke).not.toHaveBeenCalled()
+    expect((res as any).json).toHaveBeenCalledWith(expect.objectContaining({ allDevices: false }))
+  })
+
+  it('la sesión seguía viva: sale de todos lados como siempre', async () => {
+    ;(prisma.session.updateMany as jest.Mock).mockResolvedValueOnce({ count: 1 })
+    const res = fakeResponse()
+
+    await dashboardLogoutController(request({ allDevices: true }, tokenConSesion()), res)
+
+    expect(mockedRevoke).toHaveBeenCalledWith('staff-1')
+    expect((res as any).json).toHaveBeenCalledWith(expect.objectContaining({ allDevices: true }))
   })
 })

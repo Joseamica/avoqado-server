@@ -1,0 +1,168 @@
+{
+  "pagina": "windows/caja/ventas-por-categoria-del-corte",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "9d543ef837c50ef32e5be7b67ed55a82aa947d82",
+  "version": "rama feat/hz310453f8-d3-corte-por-categoria en 9d543ef83 (sale en 2.25.85 o después)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 771,
+      "cita": "label = \"Caja\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
+      "linea": 84,
+      "cita": "HISTORY(\"Historial\"),"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CategoriasDelCorte.kt",
+      "linea": 34,
+      "cita": "const val TITULO = \"Ventas por categoría\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CategoriasDelCorte.kt",
+      "linea": 37,
+      "cita": "const val SUBTITULO = \"Lo cobrado en este corte, ya con descuentos.\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CategoriasDelCorte.kt",
+      "linea": 75,
+      "cita": "listOfNotNull(r.nombre, r.unidades?.takeIf { it != 0 }?.let { Plurales.contar(it, \"unidad\", \"unidades\") }).joinToString(\" · \")"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 683,
+      "cita": "ReportRow(label = \"Total\", value = formatCurrency(ventas.totalCents), isBold = true)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 594,
+      "cita": "text = if (isPrinting) \"Imprimiendo…\" else \"Imprimir corte\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CategoriasDelCorte.kt",
+      "linea": 81,
+      "cita": "p.printLine(TITULO.uppercase())"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
+      "linea": 1212,
+      "cita": "text = if (isPrintingCorte) \"Imprimiendo…\" else \"Corte parcial\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 91,
+      "cita": "const val OCULTO_CIEGO = \"Se revelan al cerrar la caja.\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 4209
+    },
+    {
+      "permiso": "cash-drawer:pos-section",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 427
+    },
+    {
+      "permiso": "payments:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 427
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 427
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin conexión la pantalla dice que no se pudieron consultar y que el corte no cambia",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CategoriasDelCorte.kt",
+      "linea": 39
+    },
+    {
+      "afirmacion": "Sin conexión el papel sale igual y dice que esa parte aparecerá al volver a imprimirlo",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CategoriasDelCorte.kt",
+      "linea": 40
+    },
+    {
+      "afirmacion": "Sin red no se pregunta: el papel sale al momento",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
+      "linea": 281
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "«No suma igual…»: sólo si el total no es el de «Ventas netas»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CategoriasDelCorte.kt",
+      "linea": 44
+    },
+    {
+      "ruta": "«Suma todas las formas de pago…»: el corte salió sin su desglose",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CategoriasDelCorte.kt",
+      "linea": 47
+    },
+    {
+      "ruta": "Conteo a ciegas: con la caja abierta el SERVIDOR no manda importes",
+      "archivo": "avoqado-server/src/services/mobile/categoriasDelCorte.service.ts",
+      "linea": 78
+    },
+    {
+      "ruta": "Ventas sin producto (importe libre), Cargos por servicio y Devoluciones van aparte",
+      "archivo": "avoqado-server/src/services/mobile/categoriasDelCorte.service.ts",
+      "linea": 157
+    },
+    {
+      "ruta": "Sin categorizar: producto sin categoría",
+      "archivo": "avoqado-server/src/services/mobile/categoriasDelCorte.service.ts",
+      "linea": 126
+    },
+    {
+      "ruta": "Cada producto se cuenta en el corte del cobro que lo pagó",
+      "archivo": "avoqado-server/src/services/mobile/categoriasDelCorte.service.ts",
+      "linea": 66
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS del laboratorio del Alien (escritorio)",
+    "version": "2.25.84-escritorio, copia de PRUEBA compilada en el WSL del Alien del commit a36cf1791 (la caja no cambió después), contra un SERVIDOR local propio con Toxiproxy delante y base desechable",
+    "apkSha256": "7fa84cbd61d3889aad53f50b8b765900b64a790ab5871f027387b9501a9ebf7c",
+    "fecha": "2026-12-22",
+    "fotos": [
+      "docs/audit/2026-12-22-ventas-por-categoria-en-el-corte/full-testing/win-02-corte-cerrado.png",
+      "docs/audit/2026-12-22-ventas-por-categoria-en-el-corte/full-testing/win-03-corte-categorias.png",
+      "docs/audit/2026-12-22-ventas-por-categoria-en-el-corte/full-testing/win-06-parcial-cajera-a-ciegas.png",
+      "docs/audit/2026-12-22-ventas-por-categoria-en-el-corte/full-testing/win-08-parcial-gerente.png",
+      "docs/audit/2026-12-22-ventas-por-categoria-en-el-corte/full-testing/win-09-cierre-colgado.png",
+      "docs/audit/2026-12-22-ventas-por-categoria-en-el-corte/full-testing/win-10-vuelve-solo.png",
+      "docs/audit/2026-12-22-ventas-por-categoria-en-el-corte/full-testing/papel-win-01.txt",
+      "docs/audit/2026-12-22-ventas-por-categoria-en-el-corte/full-testing/papel-win-05-colgado.txt"
+    ],
+    "filasCreadas": [
+      "CashDrawerSession cmxz8vvyq0007wafsnm7uzynw: fondo $100, cerrada con $377.80 y diferencia $0; Ventas netas $363.00 = Total de «Ventas por categoría» en pantalla y papel",
+      "CashDrawerSession cmxz97dvv002xwafsljrb3t1n: cerrada con el servidor colgado; al volver, una sola caja con diferencia $0 y sus categorías",
+      "CashDrawerSession cmxz9isul0044wafs561v0bq8: cerrada con la respuesta perdida; un solo movimiento de cierre"
+    ],
+    "nota": "Efectivo y «Tarjeta de crédito» registrada a mano, sin tarjeta real, en una sucursal de prueba de una base desechable. El papel se leyó en una impresora de prueba que guarda lo que recibe. apkSha256 es el de pos.jar. NO PROBADO: el papel en una impresora física y quitar la red de verdad (en el Alien no hay forma segura: se probó con el servidor colgado)."
+  },
+  "codex": {
+    "lote": 17,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

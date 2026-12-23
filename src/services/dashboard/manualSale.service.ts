@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { randomUUID } from 'crypto'
 import { fromZonedTime } from 'date-fns-tz'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
@@ -16,6 +17,7 @@ import {
 import type { ManualSaleOutcome } from './manualSale.resolvers'
 import { manualSaleRowSchema, type ManualSaleRowInput } from '../../schemas/dashboard/manualSale.schema'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
+import AppError from '@/errors/AppError'
 import { normalizeLinkingNumber, isValidTerminalNumber } from '../playtelecom/linkingNumber.rules'
 import { findDuplicatesForSales, type NumberMatchSummary } from '../playtelecom/linkingNumber.duplicates'
 
@@ -140,11 +142,20 @@ function resolveRowNumbers(row: ManualSaleRowInput, requireLinkingNumber: boolea
 
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 
+/** P2028: la base tardó y no se sabe si la venta quedó guardada (el COMMIT pudo pasar). Ver `isTransientDbError`. */
+const SIN_CONFIRMAR_ERROR = 'La base tardó y no se pudo confirmar si se guardó'
+
 /**
  * A transient DB error is one where a retry can succeed unchanged — a dropped
  * connection or a database that is briefly restarting/in-recovery (Render's small
  * Postgres instances OOM-restart and take a few seconds to come back). NOT retried:
  * resolver failures (bad ICCID, unknown seller) which are returned, never thrown.
+ *
+ *
+ * 🔴 P2028 (la transacción pasó de su tiempo) NO se reintenta: el reloj de Prisma también corre durante el COMMIT, así que
+ * la venta puede haber quedado guardada aunque llegue el P2028. Reintentar la duplicaría o la contaría como «omitida»
+ * (Codex, hz:0b19f986:D6 r1). La fila sólo lo dice: no manda a reenviarla ni a buscarla (r2 y r3), porque
+ * mientras no exista el candado «una SIM, una venta» (hz:0b19f986:D5) reenviar puede duplicarla.
  */
 function isTransientDbError(err: unknown): boolean {
   const message = (err as Error)?.message ?? ''
@@ -198,11 +209,39 @@ export async function createOneManualSale(
   const { outcome } = saleStatusResult
   // El motivo solo tiene sentido en una venta rechazada; en una aprobada se ignora.
   const rejectionNote = outcome === 'REJECTED' ? row.rejectionNote?.trim() || null : null
+  // 10 caracteres al azar (el folio es único por sucursal): con 4, dos cargas en el mismo milisegundo podían chocar.
+  const orderNumber = `ORD-EXT-${Date.now()}-${randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase()}`
+  // Lo que dejó escrito el último intento que llegó al final (su resultado, su bitácora y el id de su renglón). Si su COMMIT
+  // se guardó y sólo se perdió la respuesta, el reintento encuentra la SIM ligada a ESE renglón —un id único en la base, que
+  // otra carga no puede tener— y devuelve esta venta tal cual, con la custodia que ya no se puede leer (Codex r1 #4 y #5, r2).
+  let intentoQueEscribio: (Extract<TxResult, { ok: true }> & { orderItemId: string }) | null = null
   try {
     const result: TxResult = await runTxWithRetry<TxResult>(
       () =>
         prisma.$transaction(async (tx): Promise<TxResult> => {
-          // 1. Resolve the SIM (org-level; markAsSold sets sellingVenueId later).
+          // 1. Una SIM, una venta (hz:0b19f986:D5). Antes de leer nada se toma el candado de ESTA SIM en la organización: la
+          //    otra carga de la misma SIM espera aquí y, al seguir, cada lectura de abajo ya ve lo que esa guardó, también una
+          //    ficha de sucursal creada mientras esperaba (un `FOR UPDATE` sobre las fichas no la veía: Codex r1, #2). Luego
+          //    se leen TODAS sus fichas: la de organización y las de sus sucursales (la carga de stock por sucursal crea la
+          //    segunda). Sin esto, dos subidas a la vez vendían dos veces, y una SIM vendida por su ficha de sucursal se volvía
+          //    a vender por la de organización. Va antes de la primera escritura: perder la carrera no deja nada («omitir»).
+          await apartarLaSim(tx, orgId, row.iccid)
+          const fichas = await fichasDeLaSim(tx, orgId, row.iccid)
+          // Vendida = SOLD o todavía ligada a su venta: marcar dañada una ficha vendida no le quita su renglón (la devolución
+          // sí), y sigue siendo esa venta (Codex r1, #3).
+          const vendida = fichas.find(f => f.status === 'SOLD' || f.orderItemId !== null)
+          if (vendida) {
+            // Un reintento tras una conexión perdida: si una ficha quedó ligada al renglón que creó el intento anterior, su
+            // COMMIT sí se guardó y es esta venta. Si no, la vendió otra carga.
+            const previo = intentoQueEscribio
+            if (previo && fichas.some(f => f.orderItemId === previo.orderItemId)) {
+              const { orderItemId: _renglon, ...estaVenta } = previo
+              return estaVenta
+            }
+            return { ok: false as const, error: ICCID_ALREADY_SOLD_ERROR }
+          }
+
+          // 1b. Resolve the SIM (org-level; markAsSold sets sellingVenueId later) — ya con el candado de la SIM.
           const iccidResult = await resolveIccid(orgId, row.iccid, tx)
           if (isError(iccidResult)) return { ok: false as const, error: iccidResult.error }
           const { item } = iccidResult
@@ -235,7 +274,6 @@ export async function createOneManualSale(
           const soldAt = fromZonedTime(`${row.saleDate}T12:00:00`, venueTz)
 
           const zero = new Prisma.Decimal(0)
-          const orderNumber = `ORD-EXT-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
 
           // 4. Order (shadow MANUAL_ENTRY). taxAmount is required on the model.
           //
@@ -298,8 +336,8 @@ export async function createOneManualSale(
           //    `skipCustodyCheck`: a manual back-office sale bypasses the TPV custody precheck.
           //    These SIMs were sold outside the TPV (promoter without a terminal), so they're
           //    still SUPERVISOR_HELD/ADMIN_HELD and never PROMOTER_HELD — under ENFORCE mode the
-          //    precheck would throw SIM_NOT_ACCEPTED and roll back the whole row. resolveIccid's
-          //    AVAILABLE gate above still blocks re-selling an already-sold SIM.
+          //    precheck would throw SIM_NOT_ACCEPTED and roll back the whole row. Step 1 (the SIM's
+          //    lock, then no record of the ICCID sold) still blocks re-selling an already-sold SIM.
           await serializedInventoryService.markAsSold(venue.id, item.serialNumber, orderItem.id, tx, {
             staffId: sellerStaffId,
             skipCustodyCheck: true,
@@ -379,7 +417,16 @@ export async function createOneManualSale(
             amount: amount.toString(),
           }
 
-          return { ok: true, orderId: order.id, verificationId: verification.id, venueId: venue.id, saleStatus: outcome, audit }
+          const estaVenta = {
+            ok: true as const,
+            orderId: order.id,
+            verificationId: verification.id,
+            venueId: venue.id,
+            saleStatus: outcome,
+            audit,
+          }
+          intentoQueEscribio = { ...estaVenta, orderItemId: orderItem.id }
+          return estaVenta
         }),
       row.iccid,
     )
@@ -416,6 +463,10 @@ export async function createOneManualSale(
     }
   } catch (err) {
     logger.error(`[MANUAL SALE] createOneManualSale failed for iccid=${row.iccid}: ${(err as Error).message}`)
+    // Un error operativo ya viene escrito para el operador (p. ej. la tienda con las ventas apagadas): la fila dice POR QUÉ
+    // no se creó. Lo inesperado se queda con el texto genérico, sin detalles internos (hz:0b19f986:D6).
+    if (err instanceof AppError && err.isOperational && err.statusCode < 500) return { ok: false, error: err.message }
+    if ((err as { code?: string })?.code === 'P2028') return { ok: false, error: SIN_CONFIRMAR_ERROR }
     return { ok: false, error: 'No se pudo registrar la venta' }
   }
 }
@@ -443,6 +494,40 @@ async function writeCustodyEvent(audit: ManualSaleAuditPayload, actorStaffId: st
   } catch (err) {
     logger.error(`[MANUAL SALE] custody event write failed for serial=${audit.serialNumber}: ${(err as Error).message}`)
   }
+}
+
+type FichaDeLaSim = { id: string; status: string; orderItemId: string | null }
+
+/**
+ * La llave del candado de una SIM en una organización: el ICCID sin espacios y en mayúsculas, así la misma SIM tecleada en
+ * minúsculas toma el mismo candado (`resolveIccid` la encuentra igual, sin distinguir mayúsculas).
+ */
+export function llaveDeLaSim(orgId: string, iccid: string): string {
+  return `venta-externa-sim:${orgId}:${iccid.trim().toUpperCase()}`
+}
+
+/**
+ * El candado de una SIM (`pg_advisory_xact_lock`, se suelta solo al terminar la transacción). No aparta filas: así lo que la
+ * otra carga cree o venda mientras ésta espera (una ficha de sucursal nueva) lo ve la siguiente lectura (Codex r1, #2).
+ */
+async function apartarLaSim(tx: Prisma.TransactionClient, orgId: string, iccid: string): Promise<void> {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${llaveDeLaSim(orgId, iccid)}, 0))::text`
+}
+
+/**
+ * TODAS las fichas de un ICCID dentro de la organización: la de organización y las de sus sucursales. Busca el ICCID tal
+ * cual, en mayúsculas y en minúsculas (hay fichas viejas en minúsculas) por el índice de `serialNumber`, no con una
+ * comparación que recorra toda la organización. Se lee con el candado de la SIM ya tomado.
+ */
+async function fichasDeLaSim(tx: Prisma.TransactionClient, orgId: string, iccid: string): Promise<FichaDeLaSim[]> {
+  const tecleado = iccid.trim()
+  const variantes = [...new Set([tecleado, tecleado.toUpperCase(), tecleado.toLowerCase()])]
+  return tx.$queryRaw<FichaDeLaSim[]>`
+    SELECT si."id", si."status"::text AS "status", si."orderItemId"
+    FROM "SerializedItem" si
+    WHERE si."serialNumber" IN (${Prisma.join(variantes)})
+      AND (si."organizationId" = ${orgId} OR si."venueId" IN (SELECT v."id" FROM "Venue" v WHERE v."organizationId" = ${orgId}))
+    ORDER BY si."id"`
 }
 
 /**

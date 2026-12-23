@@ -64,9 +64,28 @@ describe('filtro de respuestas del catálogo de directorio', () => {
 
   it('elimina la invitación a subir de plan y conserva el aviso de qué falta', () => {
     const msg =
-      'Las reservaciones no está incluido en el plan actual de este local (requiere RESERVATIONS). El dueño puede subir de plan en el dashboard (Configuración → Plan).'
+      'Las reservaciones: el plan actual de este local no incluye esta función (requiere RESERVATIONS). El dueño puede subir de plan en el dashboard (Configuración → Plan).'
     const r = redactDirectoryResult(asText({ ok: false, planRequired: true, error: msg }))
-    expect(parsed(r).error).toBe('Las reservaciones no está incluido en el plan actual de este local (requiere RESERVATIONS).')
+    expect(parsed(r).error).toBe('Las reservaciones: el plan actual de este local no incluye esta función (requiere RESERVATIONS).')
+  })
+
+  // Tarjeta de sellos fase 1: `loyalty_status` ya estaba en la tanda revisada; su salida nueva (`stamps`) nace sólo en el MCP libre.
+  it('loyalty_status pierde `stamps` en el directorio (sólo esa herramienta y sólo en el primer nivel); otra herramienta con `stamps` lo conserva', () => {
+    const estado = {
+      venueId: 'v1',
+      configured: true,
+      stamps: { enabled: true, required: 7 },
+      program: { active: true, stamps: 'no es de primer nivel' },
+    }
+
+    expect(parsed(redactDirectoryResult(asText(estado), 'loyalty_status'))).toEqual({
+      venueId: 'v1',
+      configured: true,
+      program: { active: true, stamps: 'no es de primer nivel' },
+    })
+    // Otra herramienta, o ninguna, conserva su llave `stamps`: no es una llave censurada para todo el directorio.
+    expect(parsed(redactDirectoryResult(asText({ stamps: [1, 2] }), 'otra_herramienta'))).toEqual({ stamps: [1, 2] })
+    expect(parsed(redactDirectoryResult(asText({ stamps: [1, 2] })))).toEqual({ stamps: [1, 2] })
   })
 
   it('deja intactas las respuestas sin datos sensibles y el texto que no es JSON', () => {
@@ -74,5 +93,98 @@ describe('filtro de respuestas del catálogo de directorio', () => {
     expect(parsed(redactDirectoryResult(asText(data)))).toEqual(data)
     const plain = { content: [{ type: 'text', text: 'Orden KDS no encontrada' }], isError: true }
     expect(redactDirectoryResult(plain)).toEqual(plain)
+  })
+  // Varias cajas (Task 11): las tres herramientas de caja certificadas responden lo que se revisó; lo nuevo vive sólo en el MCP libre.
+  it('🔴 cajas certificadas: cash_closeout sin porCaja/sinCaja y las gavetas sin cajaId/cajaNombre; el resto intacto', () => {
+    const corte = redactDirectoryResult(
+      asText({
+        venueId: 'v1',
+        currentDrawer: { expectedCash: 10 },
+        recentCloseouts: [],
+        porCaja: [{ cajaId: null, nombre: 'Caja principal' }],
+        sinCaja: 5,
+      }),
+      'cash_closeout',
+    )
+    expect(parsed(corte)).toEqual({ venueId: 'v1', currentDrawer: { expectedCash: 10 }, recentCloseouts: [] })
+
+    const sesion = { id: 's1', status: 'OPEN', shiftId: null, cajaId: 'c1', cajaNombre: 'Barra', startingAmount: 500 }
+    const { cajaId, cajaNombre, ...revisada } = sesion
+    void cajaId
+    void cajaNombre
+    for (const tool of ['get_cash_drawer_status', 'list_cash_drawer_sessions']) {
+      expect(parsed(redactDirectoryResult(asText({ venueId: 'v1', sessions: [sesion], current: sesion }), tool))).toEqual({
+        venueId: 'v1',
+        sessions: [revisada],
+        current: revisada,
+      })
+    }
+    // Otra herramienta con una llave del mismo nombre no pierde nada.
+    expect(parsed(redactDirectoryResult(asText({ cajaId: 'c1', porCaja: [] }), 'daily_sales'))).toEqual({ cajaId: 'c1', porCaja: [] })
+  })
+
+  // hz:5e629f81:D4 (Codex r3): surtir en presentación vive sólo en el MCP libre; el certificado responde lo que se revisó.
+  it('🔴 traslados y presentaciones certificados: sin precio de surtido, área, ubicación ni presentación', () => {
+    const revisado = { id: 'i1', quantityRequested: '21.96', quantityDispatched: '21.96', quantityReceived: '0', unit: 'KILOGRAM' }
+    const nuevo = {
+      presentationName: 'caja',
+      presentationFactor: '21.96',
+      presentationQuantityRequested: '1',
+      presentationQuantityDispatched: '1',
+      presentationQuantityReceived: null,
+      presentationQuantityPending: '1',
+      quantityPending: '21.96',
+      unitPrice: '600',
+      amount: '600.00',
+      destinationArea: 'Cocina',
+      rawMaterialName: 'Huevo',
+      storageLocation: 'A1-P2',
+    }
+    for (const tool of ['inter_venue_transfer_detail', 'create_inter_venue_transfer', 'receive_inter_venue_transfer']) {
+      const insumo = { id: 'r1', name: 'Huevo · caja · Cocina' }
+      const transfer = {
+        id: 't1',
+        version: 7,
+        totalAmount: '600.00',
+        items: [{ ...revisado, ...nuevo, sourceRawMaterial: { ...insumo, storageLocation: 'A1-P2' } }],
+      }
+      expect(parsed(redactDirectoryResult(asText({ ok: true, transfer }), tool))).toEqual({
+        ok: true,
+        transfer: { id: 't1', version: 7, items: [{ ...revisado, sourceRawMaterial: insumo }] },
+      })
+    }
+    const caja = { nombre: 'caja', equivaleAUnidadesBase: 21.96, empaqueVacio: 2.5 }
+    for (const tool of ['raw_material_presentations', 'set_raw_material_presentations'])
+      expect(parsed(redactDirectoryResult(asText({ presentaciones: [{ ...caja, precioDeSurtido: 600 }] }), tool))).toEqual({
+        presentaciones: [caja],
+      })
+    expect(parsed(redactDirectoryResult(asText({ ok: true, name: 'Huevo', storageLocation: 'A1' }), 'update_raw_material'))).toEqual({
+      ok: true,
+      name: 'Huevo',
+    })
+    // Otra herramienta con una llave del mismo nombre no pierde nada.
+    expect(parsed(redactDirectoryResult(asText({ amount: 5 }), 'list_payments'))).toEqual({ amount: 5 })
+  })
+
+  // hz:de3ca3e4:D1 (v12.3 B11): lo que agregó «Caja que no falla» a cada sesión vive sólo en el MCP libre; el certificado responde lo
+  // revisado. El MCP libre no pasa por aquí: lo devuelve todo.
+  it('🔴 B11: las gavetas certificadas no publican llegoDespues, sus totales, su cursor, desgloseAlFirmar ni eventoId', () => {
+    const sesion = {
+      id: 's1',
+      status: 'CLOSED',
+      startingAmount: 500,
+      llegoDespues: [{ eventoId: 'e1', monto: 30 }],
+      llegoDespuesSiguiente: 'cursor-2',
+      totalLlegoDespues: 30,
+      diferenciaConLoQueLlego: -30,
+      desgloseAlFirmar: { firmadoEn: 'x', metodos: [] },
+    }
+    for (const tool of ['get_cash_drawer_status', 'list_cash_drawer_sessions']) {
+      expect(parsed(redactDirectoryResult(asText({ venueId: 'v1', sessions: [sesion] }), tool))).toEqual({
+        venueId: 'v1',
+        sessions: [{ id: 's1', status: 'CLOSED', startingAmount: 500 }],
+      })
+    }
+    expect(parsed(redactDirectoryResult(asText({ sessions: [sesion] }), 'otra_herramienta'))).toEqual({ sessions: [sesion] })
   })
 })

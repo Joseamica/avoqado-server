@@ -57,6 +57,8 @@ const orderListFilters = {
   search: z.string().optional(),
   startDate: z.string().optional(),
   endDate: z.string().optional(),
+  // «Con productos anulados» (hz:e9a77248:A): las cuentas con al menos un producto anulado. Otro valor se ignora.
+  withVoids: z.enum(['1', 'true']).optional().catch(undefined),
 }
 
 export const PaymentsListQuerySchema = z.object({

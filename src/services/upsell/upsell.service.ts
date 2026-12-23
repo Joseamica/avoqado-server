@@ -240,6 +240,8 @@ export async function listActiveRulesForPos(venueId: string): Promise<PosUpsellR
           buyQuantity: true,
           validFrom: true,
           validUntil: true,
+          // hz:3f9045b4:D2: uno con cupón activo sólo se da con su código, nunca desde la sugerencia.
+          _count: { select: { couponCodes: { where: { active: true } } } },
         },
       },
     },
@@ -280,6 +282,8 @@ export interface LinkedDiscountEligibilityInput {
   buyQuantity: number | null
   validFrom: Date | null
   validUntil: Date | null
+  /** Cupones ACTIVOS ligados (hz:3f9045b4:D2). Requerido para que los dos `select` no se desincronicen. */
+  _count: { couponCodes: number }
 }
 
 /** `null` = el POS lo puede cobrar sin riesgo. Cualquier otro valor es el motivo por el que no. */
@@ -294,6 +298,7 @@ export type LinkedDiscountRejectReason =
   | 'PRODUCT_NOT_TARGETED'
   | 'NOT_YET_STARTED'
   | 'EXPIRED'
+  | 'COUPON_ONLY'
 
 /**
  * La ÚNICA cadena de condiciones que decide si un descuento ligado a una regla
@@ -325,6 +330,8 @@ export function evaluateLinkedDiscountForPos(
   ahora: Date,
 ): LinkedDiscountRejectReason | null {
   if (!discount.active) return 'DISABLED'
+  // hz:3f9045b4:D2 (regla «a» del founder, 8-dic): con un cupón activo se da sólo tecleando su código.
+  if ((discount._count?.couponCodes ?? 0) > 0) return 'COUPON_ONLY'
   if (discount.type !== 'PERCENTAGE' && discount.type !== 'FIXED_AMOUNT') return 'UNSUPPORTED_TYPE'
   if (discount.buyQuantity !== null) return 'BUY_X_GET_Y_FREE'
   if (discount.minPurchaseAmount !== null) return 'HAS_MIN_PURCHASE'
@@ -423,7 +430,7 @@ async function assertSameVenue(venueId: string, input: CreateRuleInput): Promise
   const foundIds = new Set(found.map(p => p.id))
   const missing = productIds.filter(id => !foundIds.has(id))
   if (missing.length > 0) {
-    throw new UpsellValidationError(`Estos productos no existen en este venue: ${missing.join(', ')}`, 'PRODUCT_NOT_IN_VENUE')
+    throw new UpsellValidationError(`Estos productos no existen en esta sucursal: ${missing.join(', ')}`, 'PRODUCT_NOT_IN_VENUE')
   }
 
   const suggested = found.find(p => p.id === input.suggestedProductId)
@@ -442,7 +449,7 @@ async function assertSameVenue(venueId: string, input: CreateRuleInput): Promise
     const catIds = new Set(cats.map(c => c.id))
     const missingCats = input.triggerCategoryIds!.filter(id => !catIds.has(id))
     if (missingCats.length > 0) {
-      throw new UpsellValidationError(`Estas categorías no existen en este venue: ${missingCats.join(', ')}`, 'CATEGORY_NOT_IN_VENUE')
+      throw new UpsellValidationError(`Estas categorías no existen en esta sucursal: ${missingCats.join(', ')}`, 'CATEGORY_NOT_IN_VENUE')
     }
   }
 
@@ -528,7 +535,7 @@ export async function createRule(input: CreateRuleInput, performedBy: string) {
  */
 export async function approveRule(venueId: string, ruleId: string, performedBy: string) {
   const rule = await prisma.upsellRule.findFirst({ where: { id: ruleId, venueId } })
-  if (!rule) throw new UpsellValidationError('No encontré esa regla en este venue.', 'RULE_NOT_FOUND')
+  if (!rule) throw new UpsellValidationError('No encontré esa regla en esta sucursal.', 'RULE_NOT_FOUND')
   if (rule.status === UpsellRuleStatus.ACTIVE) return rule
 
   const product = await loadProductForValidation(venueId, rule.suggestedProductId)
@@ -562,7 +569,7 @@ export async function approveRule(venueId: string, ruleId: string, performedBy: 
  */
 export async function dismissRule(venueId: string, ruleId: string, performedBy: string) {
   const rule = await prisma.upsellRule.findFirst({ where: { id: ruleId, venueId } })
-  if (!rule) throw new UpsellValidationError('No encontré esa regla en este venue.', 'RULE_NOT_FOUND')
+  if (!rule) throw new UpsellValidationError('No encontré esa regla en esta sucursal.', 'RULE_NOT_FOUND')
 
   const updated = await prisma.upsellRule.update({
     where: { id: ruleId },
@@ -608,13 +615,13 @@ export interface UpdateRuleInput {
  */
 async function loadProductForValidation(venueId: string, productId: string): Promise<ProductForValidation> {
   const product = await prisma.product.findFirst({ where: { id: productId, venueId }, select: PRODUCT_VALIDATION_SELECT })
-  if (!product) throw new UpsellValidationError(`El producto ${productId} no existe en este venue`, 'PRODUCT_NOT_IN_VENUE')
+  if (!product) throw new UpsellValidationError(`El producto ${productId} no existe en esta sucursal`, 'PRODUCT_NOT_IN_VENUE')
   return product as ProductForValidation
 }
 
 export async function updateRule(venueId: string, ruleId: string, input: UpdateRuleInput, performedBy: string) {
   const rule = await prisma.upsellRule.findFirst({ where: { id: ruleId, venueId } })
-  if (!rule) throw new UpsellValidationError('No encontré esa regla en este venue.', 'RULE_NOT_FOUND')
+  if (!rule) throw new UpsellValidationError('No encontré esa regla en esta sucursal.', 'RULE_NOT_FOUND')
 
   // 🔴 Si cambia el producto O la selección, se revalida. Cambiar el producto de
   // una regla sin revalidar reintroduce el bug por la puerta de atrás: la regla

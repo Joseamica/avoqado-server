@@ -57,8 +57,9 @@ import {
   applyCommissionBounds,
   calculateBaseAmount,
   alreadyCommissionedItemBase,
-  calculateCategoryFilteredAmount,
-  calculateLeftoverAmount,
+  deCategorias,
+  loadOrderCommissionLines,
+  sobranteDe,
   validateStaffForCommission,
   commissionExistsForPayment,
   decimalToNumber,
@@ -76,6 +77,7 @@ import { COMMISSION_BASE, resolveCommissionBase } from './commission-base'
 import { redondearRepartido, repartir } from './repartoPorCobro'
 import { aplicaALaPersona } from './personasElegidas'
 import { categoriasPropias } from './duenoDeCategorias'
+import { comisionarPorRenglon, type Fraccion, fraccionesPorArticulos } from './comisionPorRenglon'
 import { asegurarIdsDelNegocio } from './idsDelNegocio'
 import { subMonths, startOfMonth, endOfMonth } from 'date-fns'
 import { toZonedTime, fromZonedTime } from 'date-fns-tz'
@@ -320,38 +322,43 @@ export async function createCommissionForPayment(
 
   const results: CommissionCalculationResult[] = []
 
+  const generalConfig = catchAll[0]
+
+  // 🔴 MONEY: la base por categorías y la del sobrante vienen de los ITEMS DE LA ORDEN pero esto corre POR COBRO. Cada cobro se lleva su parte
+  // proporcional (antes el PRIMERO se llevaba toda: devolverlo dejaba la comisión en $0 aunque seguía cobrada la otra mitad) y nunca más de
+  // lo que queda por comisionar (Mindform, $34.20 sobre una venta de $380; 268c5fc6). Y queda guardado renglón por renglón
+  // (`comisionPorRenglon.ts`): lo leen el siguiente cobro de la cuenta y la devolución de éste.
+  const porEsquema =
+    categoryScoped.length > 0 && payment.orderId
+      ? await comisionarPorRenglon(
+          db,
+          { id: payment.id, venueId: payment.venueId, orderId: payment.orderId },
+          enLaOrden,
+          await loadOrderCommissionLines(payment.orderId, db),
+          [
+            ...categoryScoped.map(config => ({ config, suyos: deCategorias(propias.get(config.id) ?? []) })),
+            ...(generalConfig ? [{ config: generalConfig, suyos: sobranteDe(claimed) }] : []),
+          ],
+          generalConfig ? null : sobranteDe(claimed),
+        )
+      : new Map<string, number>()
+  const deRenglones = (config: CommissionConfigWithRelations) => {
+    const tip = config.includeTips ? decimalToNumber(payment.tipAmount) : 0
+    return { baseAmount: (porEsquema.get(config.id) ?? 0) + tip, tipAmount: tip, discountAmount: 0, taxAmount: 0 }
+  }
+
   // 1) Category-scoped configs — each bills ONLY the categories it owns (`duenoDeCategorias.ts`).
   for (const config of categoryScoped) {
-    const suyas = propias.get(config.id) ?? []
-    if (!payment.orderId || suyas.length === 0) continue
-    const orderBase = await calculateCategoryFilteredAmount(
-      payment.orderId,
-      suyas,
-      {
-        includeTax: config.includeTax,
-        includeDiscount: config.includeDiscount,
-      },
-      db,
-    )
-    // 🔴 MONEY: la base viene de los ITEMS DE LA ORDEN pero esto corre POR COBRO. Cada cobro se lleva su parte proporcional
-    // (antes el PRIMERO se llevaba toda: devolverlo dejaba la comisión en $0 aunque seguía cobrada la otra mitad) y nunca más
-    // de lo que queda por comisionar (Mindform, $34.20 sobre una venta de $380; 268c5fc6).
-    let base = baseDelCobro(
-      enLaOrden,
-      orderBase,
-      await alreadyCommissionedItemBase(payment.orderId, config.id, db, true),
-      await otrosCobros(db, payment, config.id),
-    )
-    const tip = config.includeTips ? decimalToNumber(payment.tipAmount) : 0
-    if (config.includeTips) base += tip
-    if (base <= 0) continue
-    const r = await createCalcForConfig(payment, config, { baseAmount: base, tipAmount: tip, discountAmount: 0, taxAmount: 0 }, options)
+    // 🔴 hz:97eaf58b:D1: sin nada de sus categorías en este cobro, la propina sola no le paga.
+    if (!porEsquema.has(config.id)) continue
+    const amounts = deRenglones(config)
+    if (amounts.baseAmount <= 0) continue
+    const r = await createCalcForConfig(payment, config, amounts, options)
     if (r) results.push(r)
   }
 
   // 2) Catch-all config (highest priority) — bills the leftover. If there are
   //    no category-scoped configs, claimed is empty → whole payment (today's behavior).
-  const generalConfig = catchAll[0]
   if (generalConfig) {
     let amounts: { baseAmount: number; tipAmount: number; discountAmount: number; taxAmount: number } | null = null
     const esLista = resolveCommissionBase(generalConfig) === COMMISSION_BASE.PRECIO_DE_LISTA
@@ -392,25 +399,7 @@ export async function createCommissionForPayment(
       // La fila guarda la propina que ENTRÓ a la base (el reverso de un reembolso lo lee así).
       amounts = { ...r, tipAmount: generalConfig.includeTips ? r.tipAmount : 0 }
     } else if (payment.orderId) {
-      const orderLeftover = await calculateLeftoverAmount(
-        payment.orderId,
-        claimed,
-        {
-          includeTax: generalConfig.includeTax,
-          includeDiscount: generalConfig.includeDiscount,
-        },
-        db,
-      )
-      // 🔴 MONEY: mismo reparto que la rama por categorías — el sobrante también es base DE ORDEN evaluada POR COBRO.
-      let base = baseDelCobro(
-        enLaOrden,
-        orderLeftover,
-        await alreadyCommissionedItemBase(payment.orderId, generalConfig.id, db, true),
-        await otrosCobros(db, payment, generalConfig.id),
-      )
-      const tip = generalConfig.includeTips ? decimalToNumber(payment.tipAmount) : 0
-      if (generalConfig.includeTips) base += tip
-      amounts = { baseAmount: base, tipAmount: tip, discountAmount: 0, taxAmount: 0 }
+      amounts = deRenglones(generalConfig)
     }
     if (amounts && amounts.baseAmount > 0) {
       const r = await createCalcForConfig(payment, generalConfig, amounts, options)
@@ -432,8 +421,6 @@ const Exacto = Prisma.Decimal.clone({ precision: 100 })
 const CERO = new Exacto(0)
 /** Un monto como venga —`Decimal` de la base, texto o número del efecto en cola, o nada— en decimal exacto. */
 const dec = (v: unknown) => new Exacto(v == null ? 0 : String(v))
-/** Una fracción sin dividir: la división es la ÚLTIMA operación, en `tramo`. `den` siempre es positivo. */
-type Fraccion = { num: Prisma.Decimal; den: Prisma.Decimal }
 
 const CAMPOS_DEL_REVERSO = ['baseAmount', 'tipAmount', 'discountAmount', 'taxAmount', 'grossCommission', 'netCommission'] as const
 type CampoDelReverso = (typeof CAMPOS_DEL_REVERSO)[number]
@@ -502,7 +489,8 @@ async function revertidoPorLasOtras(
 /**
  * Create negative commission records for a refund.
  *
- * Mirrors ALL original payment's commissions proportionally (one per config and staff).
+ * Mirrors ALL original payment's commissions (one per config and staff): proportional to the refunded part of the payment or, when the
+ * refund names its items, to what each category scheme billed for THOSE items (`comisionPorRenglon.ts`).
  *
  * 🔴 MONEY (fase 3, A3; Codex r1-4 y plan r1-1/2/3): corre bajo el candado de la orden, el mismo que toma TODO el que crea un
  * reverso (la terminal, el dashboard y el worker), así que las devoluciones confirmadas que se ven aquí son exactamente las
@@ -569,6 +557,8 @@ export async function createRefundCommission(
   }
   const saleRatio = fraccion(devuelto._sum.amount, originalPayment.amount)
   const tipRatio = fraccion(devuelto._sum.tipAmount, originalPayment.tipAmount)
+  // hz:4df666f1:D1: si la devolución dice sus artículos, cada esquema por categorías pierde lo de los SUYOS, no la fracción del cobro.
+  const porArticulos = await fraccionesPorArticulos(db, originalPayment, dec(devuelto._sum.amount).abs())
   const results: CommissionCalculationResult[] = []
 
   for (const originalCalc of originalCalcs) {
@@ -593,6 +583,7 @@ export async function createRefundCommission(
     })
     if (enCola) continue
 
+    const ventaRatio = porArticulos?.get(originalCalc.configId) ?? saleRatio
     const base = dec(originalCalc.baseAmount)
     // `tipAmount` de la fila = la propina que ENTRÓ a su base (0 si la config la excluye), así que la
     // propina devuelta sólo pesa en la comisión que la incluyó.
@@ -600,10 +591,10 @@ export async function createRefundCommission(
     // ((base − propina) × venta + propina × propina devuelta) / base, con las dos fracciones sobre un denominador común.
     const refundRatio: Fraccion = base.gt(0)
       ? {
-          num: base.minus(tipInBase).mul(saleRatio.num).mul(tipRatio.den).plus(tipInBase.mul(tipRatio.num).mul(saleRatio.den)),
-          den: base.mul(saleRatio.den).mul(tipRatio.den),
+          num: base.minus(tipInBase).mul(ventaRatio.num).mul(tipRatio.den).plus(tipInBase.mul(tipRatio.num).mul(ventaRatio.den)),
+          den: base.mul(ventaRatio.den).mul(tipRatio.den),
         }
-      : saleRatio
+      : ventaRatio
     if (refundRatio.num.lte(0)) continue
 
     const ya = await revertidoPorLasOtras(db, {
@@ -615,8 +606,14 @@ export async function createRefundCommission(
     })
     // Lo que debe quedar revertido con TODAS las devoluciones, al centavo (½ hacia arriba, como redondea Postgres), menos lo
     // que ya revirtieron las demás. Nunca negativo: un reverso de más que dejó el código anterior no se «regresa» aquí.
+    // Una pieza de tres no cabe exacta en `num`: a 50 decimales, 1.00499… vuelve a ser el 1.005 que se redondea hacia arriba.
     const tramo = (total: Prisma.Decimal, f: Fraccion, yaCampo: Prisma.Decimal) =>
-      new Prisma.Decimal(Exacto.max(CERO, total.mul(f.num).div(f.den).toDecimalPlaces(2, Exacto.ROUND_HALF_UP).minus(yaCampo)).toFixed(2))
+      new Prisma.Decimal(
+        Exacto.max(
+          CERO,
+          total.mul(f.num).div(f.den).toDecimalPlaces(50, Exacto.ROUND_HALF_UP).toDecimalPlaces(2, Exacto.ROUND_HALF_UP).minus(yaCampo),
+        ).toFixed(2),
+      )
     const reverso: CamposDelReverso = {
       baseAmount: tramo(base, refundRatio, ya.baseAmount),
       tipAmount: tramo(tipInBase, tipRatio, ya.tipAmount),
@@ -1242,102 +1239,8 @@ export async function getVenueCommissionStats(venueId: string): Promise<{
   }
 }
 
-/**
- * Get commissions for multiple payments in a single query
- *
- * @param paymentIds - Array of Payment IDs to look up
- * @param venueId - Venue ID for tenant isolation
- * @returns Map of paymentId to commission data
- */
-export async function getCommissionsByPaymentIds(
-  paymentIds: string[],
-  venueId: string,
-): Promise<
-  Record<
-    string,
-    {
-      id: string
-      staffId: string
-      staffName: string
-      netCommission: number
-      effectiveRate: number
-      baseAmount: number
-      status: string
-      calculatedAt: Date
-      configName: string
-    }
-  >
-> {
-  if (paymentIds.length === 0) return {}
-
-  const calculations = await prisma.commissionCalculation.findMany({
-    where: {
-      paymentId: { in: paymentIds },
-      venueId,
-      status: { not: CommissionCalcStatus.VOIDED },
-    },
-    include: {
-      staff: {
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-        },
-      },
-      config: {
-        select: {
-          name: true,
-        },
-      },
-    },
-  })
-
-  const result: Record<
-    string,
-    {
-      id: string
-      staffId: string
-      staffName: string
-      netCommission: number
-      effectiveRate: number
-      baseAmount: number
-      status: string
-      calculatedAt: Date
-      configName: string
-    }
-  > = {}
-  for (const calc of calculations) {
-    if (calc.paymentId) {
-      result[calc.paymentId] = {
-        id: calc.id,
-        staffId: calc.staffId,
-        staffName: `${calc.staff.firstName} ${calc.staff.lastName}`,
-        netCommission: decimalToNumber(calc.netCommission),
-        effectiveRate: decimalToNumber(calc.effectiveRate),
-        baseAmount: decimalToNumber(calc.baseAmount),
-        status: calc.status,
-        calculatedAt: calc.calculatedAt,
-        configName: calc.config.name,
-      }
-    }
-  }
-  return result
-}
-
-/**
- * Get commission calculation for a specific payment
- *
- * Returns the commission record associated with a payment, including
- * staff information for display in the payment detail view.
- *
- * @param paymentId - Payment ID to look up
- * @param venueId - Venue ID for tenant isolation
- * @returns Commission calculation with staff info, or null if no commission exists
- */
-export async function getCommissionByPaymentId(
-  paymentId: string,
-  venueId: string,
-): Promise<{
+/** Una comisión de un cobro, como la enseña el panel. */
+interface ComisionDelCobro {
   id: string
   staffId: string
   staffName: string
@@ -1347,44 +1250,73 @@ export async function getCommissionByPaymentId(
   status: string
   calculatedAt: Date
   configName: string
-} | null> {
-  const calculation = await prisma.commissionCalculation.findFirst({
-    where: {
-      paymentId,
-      venueId,
-      status: { not: CommissionCalcStatus.VOIDED },
-    },
+}
+
+/** La comisión completa de un cobro: los campos de siempre, sumados, y cada comisión por separado en `breakdown`. */
+type ResumenDeComisionDelCobro = ComisionDelCobro & { breakdown: ComisionDelCobro[] }
+
+/**
+ * Comisión de varios cobros en una sola consulta, por id de cobro.
+ *
+ * Un cobro puede generar VARIAS comisiones (un esquema por categoría, o una liga de pago con varias personas): se suman
+ * (hz:b315a89d:D2: antes la última fila pisaba a las demás).
+ */
+export async function getCommissionsByPaymentIds(
+  paymentIds: string[],
+  venueId: string,
+): Promise<Record<string, ResumenDeComisionDelCobro>> {
+  if (paymentIds.length === 0) return {}
+
+  const calculations = await prisma.commissionCalculation.findMany({
+    where: { paymentId: { in: paymentIds }, venueId, status: { not: CommissionCalcStatus.VOIDED } },
     include: {
-      staff: {
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-        },
-      },
-      config: {
-        select: {
-          name: true,
-        },
-      },
+      staff: { select: { id: true, firstName: true, lastName: true } },
+      config: { select: { name: true } },
     },
+    orderBy: [{ calculatedAt: 'asc' }, { id: 'asc' }],
   })
 
-  if (!calculation) {
-    return null
+  const porCobro = new Map<string, typeof calculations>()
+  for (const calc of calculations) {
+    if (calc.paymentId) porCobro.set(calc.paymentId, [...(porCobro.get(calc.paymentId) ?? []), calc])
   }
 
-  return {
-    id: calculation.id,
-    staffId: calculation.staffId,
-    staffName: `${calculation.staff.firstName} ${calculation.staff.lastName}`,
-    netCommission: decimalToNumber(calculation.netCommission),
-    effectiveRate: decimalToNumber(calculation.effectiveRate),
-    baseAmount: decimalToNumber(calculation.baseAmount),
-    status: calculation.status,
-    calculatedAt: calculation.calculatedAt,
-    configName: calculation.config.name,
+  const result: Record<string, ResumenDeComisionDelCobro> = {}
+  for (const [paymentId, filas] of porCobro) {
+    const breakdown = filas.map(calc => ({
+      id: calc.id,
+      staffId: calc.staffId,
+      staffName: `${calc.staff.firstName} ${calc.staff.lastName}`,
+      netCommission: decimalToNumber(calc.netCommission),
+      effectiveRate: decimalToNumber(calc.effectiveRate),
+      baseAmount: decimalToNumber(calc.baseAmount),
+      status: calc.status as string,
+      calculatedAt: calc.calculatedAt,
+      configName: calc.config.name,
+    }))
+    if (breakdown.length === 1) {
+      result[paymentId] = { ...breakdown[0], breakdown }
+      continue
+    }
+    const neto = filas.reduce((total, calc) => total.plus(calc.netCommission), new Prisma.Decimal(0))
+    const base = filas.reduce((total, calc) => total.plus(calc.baseAmount), new Prisma.Decimal(0))
+    result[paymentId] = {
+      ...breakdown[0],
+      staffName: [...new Set(breakdown.map(c => c.staffName))].join(', '),
+      configName: [...new Set(breakdown.map(c => c.configName))].join(', '),
+      netCommission: neto.toNumber(),
+      baseAmount: base.toNumber(),
+      effectiveRate: base.isZero() ? breakdown[0].effectiveRate : neto.div(base).toDecimalPlaces(4).toNumber(),
+      status: (breakdown.find(c => c.status === CommissionCalcStatus.CALCULATED) ?? breakdown[0]).status,
+      breakdown,
+    }
   }
+  return result
+}
+
+/** Comisión de UN cobro, para su pantalla de detalle; null si no generó. */
+export async function getCommissionByPaymentId(paymentId: string, venueId: string): Promise<ResumenDeComisionDelCobro | null> {
+  return (await getCommissionsByPaymentIds([paymentId], venueId))[paymentId] ?? null
 }
 
 // ============================================
@@ -1475,16 +1407,23 @@ export async function createSplitCommissionForPayment(
   let totalTaxAmount: number
 
   if (config.filterByCategories && config.categoryIds.length > 0 && payment.orderId) {
-    const orderBase = await calculateCategoryFilteredAmount(
-      payment.orderId,
-      config.categoryIds,
-      { includeTax: config.includeTax, includeDiscount: config.includeDiscount },
-      db,
-    )
     // 🔴 MONEY: base DE ORDEN evaluada POR COBRO — su parte, y nunca más de lo que queda por comisionar (las N filas de un
     // cobro dividido suman la base completa, que es lo que `alreadyCommissionedItemBase` ve), contando también lo que sigue en
-    // cola, como la rama de una persona.
-    totalBaseAmount = baseDelCobro(enLaOrden, orderBase, await alreadyCommissionedItemBase(payment.orderId, config.id, db, true), otros)
+    // cola, como la rama de una persona. La liga paga con UN esquema: los renglones de los demás quedan guardados sin esquema.
+    const porEsquema = await comisionarPorRenglon(
+      db,
+      { id: payment.id, venueId: payment.venueId, orderId: payment.orderId },
+      enLaOrden,
+      await loadOrderCommissionLines(payment.orderId, db),
+      [{ config, suyos: deCategorias(config.categoryIds) }],
+      sobranteDe(config.categoryIds),
+    )
+    const base = porEsquema.get(config.id)
+    if (base === undefined) {
+      logger.info('Skipping split commission: nothing of the scheme in this payment', { paymentId, configId: config.id })
+      return []
+    }
+    totalBaseAmount = base
     totalTipAmount = config.includeTips ? decimalToNumber(payment.tipAmount) : 0
     totalDiscountAmount = 0
     totalTaxAmount = 0

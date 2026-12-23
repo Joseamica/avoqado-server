@@ -6,6 +6,7 @@
  * - Con la vigente dañada, el 503 `PLAN_NOT_CONFIGURED` del lector comercial, antes de tocar Stripe.
  */
 import { prismaMock } from '@tests/__helpers__/setup'
+import { definicionV2DePrueba, punteroA } from '@tests/__helpers__/planOfferFixtures'
 const mockRepartos = jest.fn()
 jest.mock('@/services/access/repartosDeLaOferta', () => ({
   repartosPublicados: (...a: unknown[]) => mockRepartos(...a),
@@ -18,7 +19,7 @@ jest.mock('@/services/stripe.service', () => ({
   estadoDeLaSuscripcion: (...a: unknown[]) => mockEstado(...a),
   stripeAfirmaQueNoExiste: () => false,
 }))
-import { REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
+import { funcionesClasicas, REPARTO_V1, type Repartos } from '@/services/access/repartoDePlanes'
 import { ofertaRota } from '@/services/billing/planOffer'
 import {
   assertNoIncluidaEnElPlan,
@@ -29,11 +30,15 @@ import {
 const V3: Repartos = {
   vigente: 3,
   versiones: [
-    { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
+    { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
     {
       numero: 3,
       publicadaEn: new Date('2026-11-01T00:00:00Z'),
-      reparto: { FREE: [], PRO: [...REPARTO_V1.PRO.filter(c => c !== 'PROMOTIONS'), 'INVENTORY_TRACKING'], PREMIUM: REPARTO_V1.PREMIUM },
+      ...funcionesClasicas({
+        FREE: [],
+        PRO: [...REPARTO_V1.PRO.filter(c => c !== 'PROMOTIONS'), 'INVENTORY_TRACKING'],
+        PREMIUM: REPARTO_V1.PREMIUM,
+      }),
     },
   ],
 }
@@ -95,5 +100,59 @@ describe('comprar una suelta con la vigente', () => {
     expect(mockRepartos).toHaveBeenCalledWith({ sinCache: true, estricto: true })
     prismaMock.venueFeature.findMany.mockResolvedValue(pro(3) as never)
     await expect(assertNoIncluidaEnElPlan('venue', ['PROMOTIONS'])).resolves.toBeUndefined()
+  })
+})
+
+// Planes libres B4 (P5): lo que da un plan nuevo son concesiones, no una fila PLAN_*: el plan clásico no lo ve y el 409 decía «FREE».
+describe('el nivel que dice el 409 (`details.tier`)', () => {
+  const conMarca = (conContratosNuevos: boolean) => prismaMock.venue.findUnique.mockResolvedValue({ conContratosNuevos } as never)
+  beforeEach(() => {
+    prismaMock.venueFeature.findMany.mockResolvedValue([] as never)
+    prismaMock.capabilityGrant.groupBy.mockResolvedValue([{ featureCode: 'LOYALTY_PROGRAM' }] as never)
+    const hoy = Date.now()
+    prismaMock.contratoLocal.findMany.mockResolvedValue([
+      {
+        id: 'clocal0000000000000prepago',
+        venueId: 'venue',
+        tipo: 'PREPAGO',
+        prorrogaDe: null,
+        planId: 'PRO',
+        ofertaNumero: 2,
+        featureCodes: ['LOYALTY_PROGRAM'],
+        seatCap: null,
+        startsAt: new Date(hoy - 864e5),
+        endsAt: new Date(hoy + 864e5),
+        endedAt: null,
+      },
+    ] as never)
+    prismaMock.hybridContract.findMany.mockResolvedValue([] as never)
+    prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv2', 2, definicionV2DePrueba()) as never)
+    prismaMock.planOfferVersion.findMany.mockResolvedValue([
+      { id: 'cv2', number: 2, status: 'PUBLISHED', definition: definicionV2DePrueba() },
+    ] as never)
+  })
+
+  it('🔴 con un plan nuevo es el de ese plan', async () => {
+    conMarca(true)
+    await expect(assertNoIncluidaEnElPlan('venue', ['LOYALTY_PROGRAM'])).rejects.toMatchObject({
+      code: 'FEATURE_INCLUDED_IN_PLAN',
+      details: { featureCodes: ['LOYALTY_PROGRAM'], tier: 'PRO' },
+    })
+  })
+
+  it('sin la marca de contratos nuevos, el de hoy, y no los lee', async () => {
+    conMarca(false)
+    await expect(assertNoIncluidaEnElPlan('venue', ['LOYALTY_PROGRAM'])).rejects.toMatchObject({
+      code: 'FEATURE_INCLUDED_IN_PLAN',
+      details: { featureCodes: ['LOYALTY_PROGRAM'], tier: 'FREE' },
+    })
+    expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+    expect(prismaMock.hybridContract.findMany).not.toHaveBeenCalled()
+  })
+
+  it('si no hay nada que negar, ni siquiera pregunta por la marca', async () => {
+    conMarca(true)
+    await expect(assertNoIncluidaEnElPlan('venue', ['INVENTORY_TRACKING'])).resolves.toBeUndefined()
+    expect(prismaMock.venue.findUnique).not.toHaveBeenCalled()
   })
 })

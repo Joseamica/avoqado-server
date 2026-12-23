@@ -61,8 +61,10 @@ describe('Cortesía en el POS de mesas pide orders:comp', () => {
     }
   })
 
-  it('el dueño se lo puede dar a un mesero desde el panel (tpv-orders:comp implica orders:comp)', () => {
-    expect(hasPermission(StaffRole.WAITER, ['tpv-orders:comp'], 'orders:comp')).toBe(true)
+  it('el dueño se lo puede dar a un mesero desde el panel con la casilla «Cortesía» (orders:comp, 4d)', () => {
+    expect(hasPermission(StaffRole.WAITER, ['orders:comp'], 'orders:comp')).toBe(true)
+    // 4d: el nombre viejo de la terminal ya no la concede por sí solo (Codex código r1 #2).
+    expect(hasPermission(StaffRole.WAITER, ['tpv-orders:comp'], 'orders:comp')).toBe(false)
   })
 
   it('regresión: el resto de la cuenta del mesero sigue en orders:update', () => {

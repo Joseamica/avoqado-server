@@ -15,15 +15,19 @@ import { zonaValida } from '@/utils/datetime'
 import { venueMonthKey } from '@/utils/venueDateKeys'
 import { getVenueTimezone } from './commission/commission-utils'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
-import { BadRequestError, NotFoundError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
+import { assertVenueSalesEnabledInTx } from '@/utils/ventasApagadas'
 import logger from '@/config/logger'
 import { CustomerApprovalStatus, OnlineOrderPaymentMode, OrderStatus, PaymentStatus, Prisma } from '@prisma/client'
 import { logAction } from './activity-log.service'
+import { candadoDelTelefono } from '@/services/customers/candadoDelTelefono'
+import { eliminarCliente } from '@/services/customers/eliminarCliente'
 import { decideCustomerApproval } from '@/services/public/customerBookingAccess.service'
 import { applySalePosting, createSalePostingInTx } from '../inventory/inventoryPosting.service'
-import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { avisarEfectivoConTarjetaEnDuda } from '../shared/avisoDeEfectivoConTarjetaEnDuda'
 import { postCashSaleToDrawer } from '../shared/cashDrawerPosting'
+import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
 import { esRappiEnEfectivo } from '../shared/rappiEfectivoGuard'
 import { assertNotCardOnlineOrderInTx } from '../online-ordering/card/guards'
 import { lockOrdersForUpdate } from '../shared/tableOrderLock'
@@ -32,8 +36,10 @@ import {
   claimShiftForCapturedPayment,
   recordPendingPaymentShiftReconciliation,
   resolvePaymentShiftReconciliationEnabled,
+  guardarLaCajaDelCobroEnTx,
 } from '../shared/paymentShiftClaim'
 import { phonesMatch } from '@/utils/phone'
+import { findCustomerIdByPhone } from '@/services/public/customerPhoneLookup'
 import { grantMarketingConsent, revokeMarketingConsent } from '@/services/customer/consent.service'
 import { NO_ES_COBRO_DEL_MOMENTO } from '../shared/porCobrar'
 import { notarDineroEnFolioCerradoEnTx } from '../shared/cuentaCancelada'
@@ -255,6 +261,8 @@ export async function getCustomers(
 
   const whereCondition = {
     venueId, // ✅ CRITICAL: Multi-tenant filter
+    // hz:575c6f3a:D1: una ficha eliminada (o juntada con otra, D13) ya no es del negocio: ni lista, ni búsqueda, ni POS.
+    active: true,
     ...groupFilter,
     ...tagFilter,
     ...searchConditions,
@@ -411,7 +419,13 @@ function contactoRepetido(error: unknown, email?: string, phone?: string) {
   return error
 }
 
-export async function createCustomer(venueId: string, data: CreateCustomerRequest, performedBy?: string) {
+export async function createCustomer(
+  venueId: string,
+  data: CreateCustomerRequest,
+  performedBy?: string,
+  // `sinBitacora`: quien llama ya deja SU renglón del alta (el MCP, esperado y con su procedencia); así queda uno solo.
+  opciones?: { sinBitacora?: boolean },
+) {
   // D15: "" es «sin ese dato» (el alta de las apps llega aquí sin Zod). Guardar "" chocaría con el único por negocio.
   const phone = data.phone || undefined
 
@@ -438,15 +452,17 @@ export async function createCustomer(venueId: string, data: CreateCustomerReques
   }
 
   if (phone) {
-    const existingByPhone = await prisma.customer.findFirst({
-      where: {
-        venueId,
-        phone,
-      },
-    })
+    // hz:95925cb6:D9: primero tal cual (también un número que no se entiende) y luego el mismo número escrito de otra forma.
+    const existingByPhone =
+      (await prisma.customer.findFirst({
+        where: {
+          venueId,
+          phone,
+        },
+      })) ?? (await findCustomerIdByPhone(prisma, venueId, phone))
 
     if (existingByPhone) {
-      throw new BadRequestError(`Ya existe un cliente con el teléfono ${phone} en este negocio`)
+      throw new BadRequestError(`Ya existe un cliente con el teléfono ${phone} en este negocio`, CUSTOMER_PHONE_TAKEN)
     }
   }
 
@@ -465,8 +481,14 @@ export async function createCustomer(venueId: string, data: CreateCustomerReques
   }
 
   const customer = await withDeadlockRetry(
-    tx =>
-      tx.customer.create({
+    async tx => {
+      if (phone) {
+        // hz:c222f6db:D1: otra alta o una importación pudo crearla después de la búsqueda de arriba.
+        await candadoDelTelefono(tx, venueId, phone)
+        if (await findCustomerIdByPhone(tx, venueId, phone))
+          throw new BadRequestError(`Ya existe un cliente con el teléfono ${phone} en este negocio`, CUSTOMER_PHONE_TAKEN)
+      }
+      return tx.customer.create({
         data: {
           venueId, // ✅ CRITICAL: Multi-tenant assignment
           email: normalizedEmail,
@@ -485,7 +507,8 @@ export async function createCustomer(venueId: string, data: CreateCustomerReques
         include: {
           customerGroup: true,
         },
-      }),
+      })
+    },
     { etiqueta: 'createCustomer' },
   ).catch(error => {
     throw contactoRepetido(error, data.email, phone)
@@ -496,13 +519,17 @@ export async function createCustomer(venueId: string, data: CreateCustomerReques
     customerId: customer.id,
   })
 
-  logAction({
-    venueId,
-    action: 'CUSTOMER_CREATED',
-    entity: 'Customer',
-    entityId: customer.id,
-    data: { email: customer.email, phone: customer.phone },
-  })
+  if (!opciones?.sinBitacora) {
+    logAction({
+      // hz:a3cf9914:D28: quién hizo el alta (con «PIN al tocar» la autoriza otra persona, que queda en PERMISSION_OVERRIDE_USED).
+      staffId: performedBy,
+      venueId,
+      action: 'CUSTOMER_CREATED',
+      entity: 'Customer',
+      entityId: customer.id,
+      data: { email: customer.email, phone: customer.phone },
+    })
+  }
 
   // 🔴 El consentimiento SOLO se otorga vía consent.service (ledger + cache + ActivityLog
   // atómicos, Task 3). Corre DESPUÉS de crear: el cliente ya existe, así que un fallo aquí
@@ -553,7 +580,7 @@ export async function createCustomer(venueId: string, data: CreateCustomerReques
       // Sólo si sigue sin código: el reparto en segundo plano (al activar o reactivar referidos) pudo darle uno, quizá ya
       // compartido. Entonces ése es el suyo y es el que va en el correo (D28, Codex r5 #2).
       const { count } = await withDeadlockRetry(
-        tx => tx.customer.updateMany({ where: { id: customer.id, referralCode: null }, data: { referralCode: generated } }),
+        tx => tx.customer.updateMany({ where: { id: customer.id, referralCode: null, active: true }, data: { referralCode: generated } }),
         { etiqueta: 'createCustomer' },
       )
       const code =
@@ -606,6 +633,8 @@ export async function createCustomer(venueId: string, data: CreateCustomerReques
 /** Códigos estables del 400 de «ya registrado»: las apps traducen por código, no por el texto en inglés. */
 export const CUSTOMER_PHONE_TAKEN = 'CUSTOMER_PHONE_TAKEN'
 export const CUSTOMER_EMAIL_TAKEN = 'CUSTOMER_EMAIL_TAKEN'
+export const CUSTOMER_DELETED = 'CUSTOMER_DELETED'
+export const CLIENTE_ELIMINADO = 'Este cliente fue eliminado.'
 
 export async function updateCustomer(venueId: string, customerId: string, data: UpdateCustomerRequest, performedBy?: string) {
   // Check if customer exists and belongs to this venue
@@ -619,6 +648,9 @@ export async function updateCustomer(venueId: string, customerId: string, data: 
   if (!existingCustomer) {
     throw new NotFoundError('El cliente no existe')
   }
+  // hz:575c6f3a:D1: editar nunca revive ni le devuelve el teléfono a una ficha eliminada; eliminar es «Eliminar» (con sus frenos).
+  if (!existingCustomer.active) throw new ConflictError(CLIENTE_ELIMINADO, CUSTOMER_DELETED)
+  if (data.active === false) throw new BadRequestError('Para eliminar a un cliente usa «Eliminar cliente».')
 
   // D15: el panel manda "" en el campo que la persona dejó vacío. Si el cliente no tenía ese dato, no cambia nada; si lo
   // tenía, no se borra (igual que el POS: los datos de contacto no se vacían) y se dice, en vez de fingir que se guardó.
@@ -650,13 +682,17 @@ export async function updateCustomer(venueId: string, customerId: string, data: 
   }
 
   if (phone && phone !== existingCustomer.phone) {
-    const duplicatePhone = await prisma.customer.findFirst({
-      where: {
-        venueId,
-        phone,
-        id: { not: customerId },
-      },
-    })
+    const duplicatePhone =
+      (await prisma.customer.findFirst({
+        where: {
+          venueId,
+          phone,
+          id: { not: customerId },
+        },
+      })) ??
+      // hz:95925cb6:D9: otro formato también es repetido, salvo que sólo reescriban SU número: una ficha que ya estaba doble se
+      // sigue pudiendo editar.
+      (phonesMatch(phone, existingCustomer.phone) ? null : await findCustomerIdByPhone(prisma, venueId, phone))
 
     if (duplicatePhone) {
       throw new BadRequestError(`Ya existe un cliente con el teléfono ${phone} en este negocio`, CUSTOMER_PHONE_TAKEN)
@@ -717,8 +753,12 @@ export async function updateCustomer(venueId: string, customerId: string, data: 
       (!!normalizedEmail && normalizedEmail !== existingNormalizedEmail))
 
   const updatedCustomer = await withDeadlockRetry(
-    tx =>
-      tx.customer.update({
+    async tx => {
+      // Se relee bajo la fila: una baja que entró después de la lectura de arriba gana y la edición no la pisa.
+      const [vigente] = await tx.$queryRaw<Array<{ active: boolean }>>`
+        SELECT "active" FROM "Customer" WHERE "id" = ${customerId} AND "venueId" = ${venueId} FOR NO KEY UPDATE`
+      if (!vigente?.active) throw new ConflictError(CLIENTE_ELIMINADO, CUSTOMER_DELETED)
+      return tx.customer.update({
         where: { id: customerId },
         data: {
           email: normalizedEmail,
@@ -734,12 +774,12 @@ export async function updateCustomer(venueId: string, customerId: string, data: 
           // 🔴 marketingConsent ya NO se escribe aquí (Task 5) — sólo consent.service lo escribe,
           // arriba. Si el grant/revoke falló, la fila conserva el valor previo (consistente: no
           // hubo cambio de verdad).
-          active: data.active,
         },
         include: {
           customerGroup: true,
         },
-      }),
+      })
+    },
     { etiqueta: 'updateCustomer' },
   ).catch(error => {
     // Dos aparatos asignan el mismo teléfono/correo a la vez: los dos pasan la búsqueda de arriba y el índice único
@@ -765,44 +805,13 @@ export async function updateCustomer(venueId: string, customerId: string, data: 
 }
 
 /**
- * Delete a customer (soft delete by setting active=false)
+ * Eliminar un cliente (hz:575c6f3a:D1): la baja de verdad vive en `services/customers/eliminarCliente.ts`, con sus frenos, sus
+ * candados y su bitácora en la misma transacción. El mensaje de siempre se conserva para las apps que lo lean.
  */
-export async function deleteCustomer(venueId: string, customerId: string) {
-  const customer = await prisma.customer.findFirst({
-    where: {
-      id: customerId,
-      venueId, // ✅ CRITICAL: Multi-tenant filter
-    },
-  })
-
-  if (!customer) {
-    throw new NotFoundError('El cliente no existe')
-  }
-
-  // Soft delete (set active=false)
-  await withDeadlockRetry(
-    tx =>
-      tx.customer.update({
-        where: { id: customerId },
-        data: { active: false },
-      }),
-    { etiqueta: 'deleteCustomer' },
-  )
-
-  logger.info(`Customer soft-deleted: ${customerId}`, {
-    venueId,
-    customerId,
-  })
-
-  logAction({
-    venueId,
-    action: 'CUSTOMER_DELETED',
-    entity: 'Customer',
-    entityId: customerId,
-    data: { email: customer.email, phone: customer.phone },
-  })
-
-  return { success: true, message: 'Customer deactivated successfully' }
+export async function deleteCustomer(venueId: string, customerId: string, staffId: string | null = null) {
+  const r = await eliminarCliente(venueId, customerId, staffId)
+  logger.info(`Customer deleted: ${customerId}`, { venueId, customerId, yaEstaba: r.yaEstaba })
+  return { ...r, message: 'Customer deactivated successfully' }
 }
 
 // ==========================================
@@ -820,7 +829,7 @@ export async function getCustomerStats(venueId: string): Promise<CustomerStatsRe
   const [totalCustomers, activeCustomers, newCustomersThisMonth, vipCustomers, avgStats, topSpenders] = await prisma.$transaction([
     // Total customers
     prisma.customer.count({
-      where: { venueId },
+      where: { venueId, active: true },
     }),
 
     // Active customers
@@ -832,6 +841,7 @@ export async function getCustomerStats(venueId: string): Promise<CustomerStatsRe
     prisma.customer.count({
       where: {
         venueId,
+        active: true,
         createdAt: { gte: firstDayOfMonth },
       },
     }),
@@ -840,13 +850,14 @@ export async function getCustomerStats(venueId: string): Promise<CustomerStatsRe
     prisma.customer.count({
       where: {
         venueId,
+        active: true,
         OR: [{ totalVisits: { gt: 10 } }, { totalSpent: { gt: 1000 } }],
       },
     }),
 
     // Average lifetime value and visits
     prisma.customer.aggregate({
-      where: { venueId },
+      where: { venueId, active: true },
       _avg: {
         totalSpent: true,
         totalVisits: true,
@@ -855,7 +866,7 @@ export async function getCustomerStats(venueId: string): Promise<CustomerStatsRe
 
     // Top 5 spenders
     prisma.customer.findMany({
-      where: { venueId },
+      where: { venueId, active: true },
       orderBy: { totalSpent: 'desc' },
       take: 5,
       select: {
@@ -997,6 +1008,9 @@ export async function settleCustomerBalance(
         if (vales) sesionesDeVales.set(orderId, vales.session)
       }
       await lockOrdersForUpdate(tx, { venueId, orderIds: targetOrderIds })
+      // hz:ddfcd1d0:D5 (Codex r7 #2): una sucursal con las ventas apagadas no cobra una cuenta, tampoco desde el panel (como el efectivo del POS,
+      // Codex r3 #1). Bajo el candado de las ventas, después del de la venta: o termina antes del apagado o ya lo lee.
+      await assertVenueSalesEnabledInTx(tx, venueId)
 
       for (const orderId of targetOrderIds) {
         // `pendingOrders` es únicamente el conjunto candidato. Monto, estado y
@@ -1094,6 +1108,18 @@ export async function settleCustomerBalance(
           tipPesos: shiftTip,
           reconciliationEnabled,
         })
+
+        // hz:de3ca3e4:D1 (v12.3 B1): la gaveta abierta de su caja se GUARDA en el pago aquí (ayudante común de los escritores de efectivo):
+        // si alguien firma antes de que se anote el movimiento, entra NORMAL a ese corte.
+        await guardarLaCajaDelCobroEnTx(tx, {
+          venueId,
+          paymentId: settlementPayment.id,
+          caja: { tipo: 'PRINCIPAL' },
+          llegada: settlementPayment.createdAt,
+          horaDelCobro: null,
+          efectivo: paymentCountsAsDrawerCash(settlementPayment),
+        })
+
         // 🔴 S9 v5 (B3): la nota del dinero que entra en cada cuenta; «Liquidar todo» nunca reabre (rechaza las canceladas).
         await notarDineroEnFolioCerradoEnTx(tx, {
           venueId,
@@ -1122,7 +1148,7 @@ export async function settleCustomerBalance(
         const sesion = sesionesDeVales.get(orderId)
         if (sesion && (await cerrarSesionDeValesAlCerrarLaVenta(tx, sesion, { venueId, orderId }))) sesionesDeValesCerradas += 1
         // R8: liquidar el saldo de un cliente también activa los sobres de una cuenta de tarjetas.
-        await activarSobresDeCuentaPagadaEnTx(tx, { venueId, orderId, staffId: null, items: itemsParaPosting })
+        await alQuedarPagadaEnTx(tx, { venueId, orderId, staffId: null, items: itemsParaPosting })
         // FT-GRAVES T2: el MISMO gancho de comisión que la terminal, con el dinero. El esquema decide a quién; sin persona, nada.
         await enqueuePaymentCommissionInTx(tx, settlementPayment.id)
       }
@@ -1157,6 +1183,8 @@ export async function settleCustomerBalance(
       await postCashSaleToDrawer({
         venueId,
         paymentId: s.paymentId,
+        // Varias cajas: la liquidación del panel es un pago nuevo sin aparato, de la principal (D-M15).
+        caja: { tipo: 'PRINCIPAL' },
         orderId: s.orderId,
         status: 'COMPLETED',
         type: 'REGULAR',
@@ -1293,14 +1321,27 @@ export async function updateCustomerMetrics(
         // Metrics for different orders of the same customer must serialize. Without
         // the row lock, two payments can read the same counters and the later
         // absolute update silently overwrites the earlier one.
-        const [customer] = await tx.$queryRaw<
-          Array<{ id: string; venueId: string; totalVisits: number; totalSpent: Prisma.Decimal; firstVisitAt: Date | null }>
-        >`
-        SELECT "id", "venueId", "totalVisits", "totalSpent", "firstVisitAt"
-        FROM "Customer"
-        WHERE "id" = ${customerId}
-        FOR UPDATE
-      `
+        type Fila = {
+          id: string
+          venueId: string
+          totalVisits: number
+          totalSpent: Prisma.Decimal
+          firstVisitAt: Date | null
+          juntadaConId: string | null
+        }
+        const leer = async (id: string) =>
+          (
+            await tx.$queryRaw<Fila[]>`
+            SELECT "id", "venueId", "totalVisits", "totalSpent", "firstVisitAt", "juntadaConId"
+            FROM "Customer"
+            WHERE "id" = ${id}
+            FOR UPDATE
+          `
+          )[0]
+        let customer = await leer(customerId)
+        // hz:95925cb6:D13: una venta que llega con el id de una ficha que se juntó con otra suma en la que quedó (la base ya guardó ahí
+        // la venta y su métrica). Un salto basta: juntar frena las cadenas.
+        if (customer?.juntadaConId) customer = await leer(customer.juntadaConId)
 
         if (!customer) {
           logger.warn(`Customer ${customerId} not found for metrics update`)
@@ -1312,7 +1353,7 @@ export async function updateCustomerMetrics(
         }
 
         const existing = await tx.customerOrderMetric.findUnique({
-          where: { customerId_orderId: { customerId, orderId } },
+          where: { customerId_orderId: { customerId: customer.id, orderId } },
           select: { id: true },
         })
         if (existing) return false
@@ -1322,12 +1363,12 @@ export async function updateCustomerMetrics(
         const now = new Date()
 
         await tx.customerOrderMetric.create({
-          data: { customerId, orderId, venueId: customer.venueId, amount: orderTotal },
+          data: { customerId: customer.id, orderId, venueId: customer.venueId, amount: orderTotal },
         })
         if (options?.skipVisit) {
           // No es una visita nueva: el gasto sí sube; el promedio se reparte entre las visitas que ya había (sin visitas, no se toca).
           await tx.customer.update({
-            where: { id: customerId },
+            where: { id: customer.id },
             data: {
               totalSpent: newTotalSpent,
               ...(customer.totalVisits > 0 ? { averageOrderValue: newTotalSpent / customer.totalVisits } : {}),
@@ -1336,7 +1377,7 @@ export async function updateCustomerMetrics(
           return true
         }
         await tx.customer.update({
-          where: { id: customerId },
+          where: { id: customer.id },
           data: {
             totalVisits: newTotalVisits,
             totalSpent: newTotalSpent,
@@ -1452,7 +1493,8 @@ export async function listCustomersAwaitingApproval(
   const page = Math.max(1, opts.page ?? 1)
   const pageSize = Math.min(100, Math.max(1, opts.pageSize ?? 20))
 
-  const where = { venueId, approvalStatus: CustomerApprovalStatus.PENDING }
+  // hz:575c6f3a:D1: una ficha eliminada ya no espera aprobación.
+  const where = { venueId, approvalStatus: CustomerApprovalStatus.PENDING, active: true }
   const [data, total] = await Promise.all([
     prisma.customer.findMany({
       where,

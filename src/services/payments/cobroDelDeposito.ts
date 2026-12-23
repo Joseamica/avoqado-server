@@ -10,12 +10,13 @@
  *    depósito (la recuperación de un pago hecho a tiempo cuyo aviso llegó tarde);
  *  - una reserva cancelada por una persona se queda cancelada: el cobro se registra (el dinero sí entró) JUNTO con una alerta de
  *    dinero, en la misma transacción (si el proceso cae antes de devolver, la obligación no se pierde: Codex 0-r2 #2); después se
- *    devuelve sola, sin retención (`devolverCobroDeReservaCancelada`), y si quedó devuelta la alerta se marca resuelta.
+ *    devuelve sola, sin retención: la devolución queda pedida con el cobro y la hace su único dueño (`devolucionDelDeposito.ts`).
  *  - cualquier otro estado (ya llegó, no asistió…) no se mueve: sólo se registra el cobro.
  */
 import { Prisma, ReservationStatus } from '@prisma/client'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
+import { devolucionPedida, devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
 
 export const CATEGORIA_COBRO_EN_CANCELADA = 'DEPOSIT_PAID_ON_CANCELLED_RESERVATION'
 
@@ -23,6 +24,21 @@ export const CATEGORIA_COBRO_EN_CANCELADA = 'DEPOSIT_PAID_ON_CANCELLED_RESERVATI
 export const MOTIVO_PLAZO_VENCIDO = 'Reservation deposit payment window expired'
 export const MOTIVO_SESION_VENCIDA = 'Stripe Checkout session expired'
 const MOTIVOS_DE_VENCIMIENTO_DEL_DEPOSITO = [MOTIVO_PLAZO_VENCIDO, MOTIVO_SESION_VENCIDA]
+/** La canceló el vencimiento del plazo (sus dos escritores). «SYSTEM» solo no basta: también cancela una clase que canceló el negocio. */
+const cancelaPorVencimiento = (r: { cancelledBy?: string | null; cancellationReason?: string | null }) =>
+  r.cancelledBy === 'SYSTEM' && MOTIVOS_DE_VENCIMIENTO_DEL_DEPOSITO.includes(r.cancellationReason ?? '')
+
+/**
+ * Lo que lee la página de la clienta (hz:fa9494ad:D15). Si alguien canceló antes de que pagara, el aviso de Stripe y el barrido dejan
+ * «EXPIRED» igual: ahí no hubo depósito (como D8), para que no diga que se le pasó el plazo. Sin autor guardado, se deja como está.
+ */
+export const depositoParaLaClienta = <T extends string | null>(r: {
+  status: string
+  depositStatus: T
+  cancelledBy?: string | null
+  cancellationReason?: string | null
+}): T | null =>
+  r.status === 'CANCELLED' && r.depositStatus === 'EXPIRED' && r.cancelledBy && !cancelaPorVencimiento(r) ? null : r.depositStatus
 
 export type DesenlaceDelCobro = 'CONFIRMADA' | 'COBRADA_EN_CANCELADA' | 'COBRADA' | 'SIN_CAMBIO'
 
@@ -43,29 +59,22 @@ export async function registrarCobroDelDeposito(
       checkoutSessionId: string | null
       cancelledBy: string | null
       cancellationReason: string | null
-      claseCancelada: boolean
+      classSessionId: string | null
     }>
-  >`SELECT r.status, r."depositStatus", r."checkoutSessionId", r."cancelledBy", r."cancellationReason",
-           COALESCE(cs.status = 'CANCELLED', FALSE) AS "claseCancelada"
-      FROM "Reservation" r LEFT JOIN "ClassSession" cs ON cs.id = r."classSessionId"
-     WHERE r.id = ${a.reservationId}
-       FOR UPDATE OF r`
+  >`SELECT status, "depositStatus", "checkoutSessionId", "cancelledBy", "cancellationReason", "classSessionId"
+      FROM "Reservation" WHERE id = ${a.reservationId} FOR UPDATE`
   if (!r || r.checkoutSessionId !== a.checkoutSessionId || !a.desde.includes(r.depositStatus as 'PENDING' | 'EXPIRED')) {
     return 'SIN_CAMBIO'
   }
   // Sólo el vencimiento del plazo del depósito (sus dos escritores y sus textos): «SYSTEM» también cancela una clase entera que
   // canceló el negocio (Codex 0-r3 #1), y ésa no se re-confirma. Tampoco la que venció por plazo y DESPUÉS el negocio canceló su
   // clase (la cancelación de la clase sólo toca reservas vivas, así que la vencida conserva su motivo: Codex 0-r4 #1).
-  // ponytail: la clase se lee SIN candado (sólo la reserva va `FOR UPDATE OF r`). Caso declarado (Codex 0-r5 #1, decisión «B» del
-  // 24-nov): si la cancelación de la clase está a milisegundos de confirmarse cuando llega este cobro, aquí se ve viva y la reserva
-  // vencida revive con su depósito en una clase cancelada. Pedir la clase con candado trajo un interbloqueo (r6) y, ordenado, dos
-  // regresiones (r7); se quitó.
-  const vencidaPorElPlazo =
-    r.status === 'CANCELLED' &&
-    r.depositStatus === 'EXPIRED' &&
-    r.cancelledBy === 'SYSTEM' &&
-    MOTIVOS_DE_VENCIMIENTO_DEL_DEPOSITO.includes(r.cancellationReason ?? '') &&
-    !r.claseCancelada
+  // hz:ea4f509b:D2 (Codex r9 #2): la clase se lee en OTRA sentencia, después de apartar la reserva. «Cancelar clase» aparta antes
+  // las vencidas de su clase: si la tenía, aquí se espera a que termine y se lee la clase ya cancelada (con la misma sentencia, la
+  // lectura de antes de esperar la veía viva). Si este cobro aparta primero y la revive, la cancelación la vuelve a cancelar después
+  // con su devolución. Sin candado de clase aquí: ése trajo un interbloqueo (0-r6) y dos regresiones (0-r7).
+  const vencida = r.status === 'CANCELLED' && r.depositStatus === 'EXPIRED' && cancelaPorVencimiento(r)
+  const vencidaPorElPlazo = vencida && !(r.classSessionId && (await claseCancelada(tx, r.classSessionId)))
   const confirmar = r.status === 'PENDING' || r.status === 'CONFIRMED' || vencidaPorElPlazo
   await tx.reservation.update({
     where: { id: a.reservationId },
@@ -78,6 +87,9 @@ export async function registrarCobroDelDeposito(
   })
   if (confirmar) return 'CONFIRMADA'
   if (r.status !== 'CANCELLED') return 'COBRADA'
+  // La devolución queda pedida en la MISMA transacción que el cobro; la hace su único dueño (`devolucionDelDeposito.ts`). Sin el
+  // cobro de Stripe no hay qué devolver solo: la alerta queda abierta para una persona.
+  if (a.paymentIntentId) await tx.reservation.update({ where: { id: a.reservationId }, data: devolucionPedida() })
   await tx.moneyAnomaly.upsert({
     where: { stripeEventId_category: { stripeEventId: llaveDeLaAlerta(a.checkoutSessionId), category: CATEGORIA_COBRO_EN_CANCELADA } },
     create: {
@@ -105,12 +117,17 @@ export async function resolverAlertaSiYaSeDevolvio(
   if (r?.depositStatus !== 'REFUNDED') return
   await db.moneyAnomaly.updateMany({
     where: { stripeEventId: llaveDeLaAlerta(a.checkoutSessionId), category: CATEGORIA_COBRO_EN_CANCELADA, resolvedAt: null },
-    data: { resolvedAt: new Date(), resolvedBy: 'SYSTEM', resolution: 'Devuelto solo al registrar el cobro' },
+    data: { resolvedAt: new Date(), resolvedBy: 'SYSTEM', resolution: 'Devuelto solo al registrar el cobro', resolutionKind: 'DEVUELTO' },
   })
 }
 
-/** Una alerta por sesión de Stripe: el aviso y la app pueden pasar los dos por aquí. */
-const llaveDeLaAlerta = (checkoutSessionId: string) => `deposito:${checkoutSessionId}`
+async function claseCancelada(tx: Prisma.TransactionClient, classSessionId: string) {
+  const [c] = await tx.$queryRaw<Array<{ status: string }>>`SELECT status FROM "ClassSession" WHERE id = ${classSessionId}`
+  return c?.status === 'CANCELLED'
+}
+
+/** Una alerta por sesión de Stripe: el aviso, la app y la cita que nace pagada (D7) pueden pasar por aquí. */
+export const llaveDeLaAlerta = (checkoutSessionId: string) => `deposito:${checkoutSessionId}`
 
 /**
  * Después de confirmar la transacción del cobro: el depósito de una reserva ya cancelada se devuelve, sin retención (la cancelación
@@ -119,8 +136,7 @@ const llaveDeLaAlerta = (checkoutSessionId: string) => `deposito:${checkoutSessi
  */
 export async function devolverCobroDeReservaCancelada(a: { reservationId: string; venueId: string; checkoutSessionId: string }) {
   try {
-    const { handleReservationDepositCancellation } = await import('@/services/dashboard/reservation.dashboard.service')
-    await handleReservationDepositCancellation(a.reservationId, a.venueId, { sinRetener: true })
+    await devolverDepositoPedido(a.reservationId, a.venueId)
     await resolverAlertaSiYaSeDevolvio(prisma, a)
   } catch (err) {
     logger.error('❌ [RESERVATION DEPOSIT] No se pudo devolver el depósito cobrado sobre una reserva cancelada', {

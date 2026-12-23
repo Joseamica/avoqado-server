@@ -65,6 +65,24 @@ describe('adjustInventoryStock — incremento atómico y corrección de negativo
     expect(Number(currentStock.increment)).toBe(5)
   })
 
+  it('[Codex r3 #1] un bloqueo mutuo (40P01) repite la entrada COMPLETA y responde con el intento que se confirmó', async () => {
+    prismaMock.product.findFirst.mockResolvedValue(mockProduct(10))
+    // Intento 1: escribe y LUEGO Postgres lo elige como víctima (todo lo suyo se deshace). Intento 2: otra venta ya bajó 1.
+    prismaMock.inventory.update.mockResolvedValueOnce(mockUpdatedInventory(15)).mockResolvedValueOnce(mockUpdatedInventory(14))
+    prismaMock.inventoryMovement.create.mockResolvedValue({})
+    let llamada = 0
+    prismaMock.$transaction.mockImplementation((async (cb: any) => {
+      const r = await cb(prismaMock)
+      if (++llamada === 1) throw Object.assign(new Error('deadlock detected'), { code: '40P01' })
+      return r
+    }) as any)
+
+    const result = await adjustInventoryStock(VENUE_ID, PRODUCT_ID, { type: 'PURCHASE', quantity: 5, unitCost: 12 } as any, 'staff-1')
+
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(2)
+    expect(result.currentStock).toBe(14)
+  })
+
   it('el movimiento deriva previousStock/newStock del resultado atómico (no de la lectura vieja)', async () => {
     // Lectura fuera de tx: 10. Una venta concurrente bajó 3 → la base resuelve
     // 10 − 3 + 5 = 12.

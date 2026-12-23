@@ -32,7 +32,7 @@ incompletos con dias cerrados.
 2. Selecciona periodo y sucursal.
 3. Revisa metricas principales y variaciones contra periodos anteriores.
 4. Identifica picos, caidas o patrones que necesiten seguimiento.
-5. Cruza hallazgos con **Reportes > Resumen de ventas** o **Ventas > Pedidos**.
+5. Cruza hallazgos con **Reportes > Resumen de ventas** o **Ventas > Historial de ventas**.
 6. Usa analitica para decidir donde investigar, no como unica fuente de conciliacion.
 
 ## Problemas frecuentes

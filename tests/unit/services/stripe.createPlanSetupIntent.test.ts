@@ -34,3 +34,10 @@ it('creates a customer-scoped SetupIntent and returns its client_secret', async 
   expect(arg.payment_method_types).toEqual(['card'])
   expect(arg.usage).toBe('off_session')
 })
+
+it('Planes libres E4: con metadatos, son ésos (más el negocio) en vez de los del alta', async () => {
+  await createPlanSetupIntent('v1', { kind: 'COBRO_AL_VENCER', revisionDeTarjeta: '5' })
+  const arg = mockSetupIntentCreate.mock.calls[0][0]
+  expect(arg.usage).toBe('off_session')
+  expect(arg.metadata).toEqual({ kind: 'COBRO_AL_VENCER', revisionDeTarjeta: '5', venueId: 'v1' })
+})

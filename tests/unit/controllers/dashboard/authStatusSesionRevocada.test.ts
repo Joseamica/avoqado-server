@@ -82,7 +82,7 @@ it('regresión: con la sesión viva, el flujo sigue a buscar a la persona', asyn
 
   await getAuthStatus(request(token(SID)), res)
 
-  expect(staffMock.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'staff-1' } }))
+  expect(staffMock.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'staff-1', active: true } }))
 })
 
 it('regresión: un token sin sesión (de antes del cambio) no pregunta por ella', async () => {

@@ -30,7 +30,8 @@ import {
   variantName,
 } from '@/services/product-variants/variantNaming'
 import { ETIQUETA_DE_IVA } from '@/services/fiscal/ivaTratamiento'
-import { venueEndOfDay, venueStartOfDay } from '@/utils/datetime'
+import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
+import { addCivilDays } from '@/utils/venueDateKeys'
 import { operationHash } from '@/utils/operationHash'
 import type { McpScope } from '../scope'
 import { ScopeError, createGuard } from '../guard'
@@ -44,7 +45,6 @@ import { auditMcpWrite } from '../audit'
  * No output carries a `variants` key on a product: the per-variant list is `breakdown` / `byVariant`.
  */
 
-// planGateMessage dice «<esto> no está incluido…»: masculino singular (/full-testing I-7).
 const CAPABILITY = 'El uso de variantes de producto'
 const DATE = z
   .string()
@@ -105,11 +105,12 @@ async function familySales(
   toDate?: string,
 ) {
   const tz = (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone || 'America/Mexico_City'
-  // Noon anchor keeps the venue's calendar day under any host zone. Without fromDate: the 30 days that END on toDate (product_sales
-  // counts them back from today even when toDate is in the past, which leaves an empty window — not copied here).
-  const endRef = toDate ? new Date(`${toDate}T12:00:00`) : new Date()
-  const start = venueStartOfDay(tz, fromDate ? new Date(`${fromDate}T12:00:00`) : new Date(endRef.getTime() - 30 * 24 * 60 * 60 * 1000))
-  const end = venueEndOfDay(tz, endRef)
+  // Días de NEGOCIO (hz:117e7d39:D6), de las 4:00 a. m. a 3:59:59.999 a. m. del día siguiente, leídos como texto en la zona del negocio
+  // (nunca la del proceso). Without fromDate: the 30 days that END on toDate (product_sales counts them back from today even when
+  // toDate is in the past, which leaves an empty window — not copied here); without toDate, today's business day.
+  const hasta = toDate ?? hoyDeNegocio(tz)
+  const start = inicioDelDiaDeNegocio(fromDate ?? addCivilDays(hasta, -30), tz)
+  const end = finDelDiaDeNegocio(hasta, tz)
   if (start > end) throw new BadRequestError('La fecha inicial es posterior a la final.')
   // One row per variant that sold (archived ones included): bounded by the family's own size, plus a backstop LIMIT.
   const rows = await prisma.$queryRaw<SalesRow[]>`

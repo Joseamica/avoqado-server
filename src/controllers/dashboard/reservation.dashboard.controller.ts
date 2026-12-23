@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express'
 import * as reservationService from '../../services/dashboard/reservation.dashboard.service'
-import { checkInReservationAndOpenOrder, deriveCheckInSource, undoCheckIn } from '../../services/reservation/checkIn.service'
+import { checkInReservationAndOpenOrder, deriveCheckInSource, deshacerLlegada } from '../../services/reservation/checkIn.service'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
 import { getReservationSettings, isStaffAware, updateReservationSettings } from '../../services/dashboard/reservationSettings.service'
 import * as reservationBrandingService from '../../services/dashboard/reservationBranding.service'
@@ -22,7 +22,7 @@ import { afterNoShowCorrection } from '../../services/reservation/noShowNotices.
 function resolveVenueId(req: Request): string {
   const venueId = req.params.venueId
   if (!venueId) {
-    throw new BadRequestError('Venue ID requerido en la ruta')
+    throw new BadRequestError('Falta el ID de la sucursal en la ruta')
   }
   return venueId
 }
@@ -88,7 +88,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
   try {
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
-    const { windowSemantics, allowOverCapacity, ...reservationInput } = req.body
+    const { windowSemantics, allowOverCapacity, checkDuplicates, allowDuplicate, ...reservationInput } = req.body
 
     const reservation = await reservationService.createReservation(
       venueId,
@@ -97,6 +97,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
         writeOrigin: 'DASHBOARD',
         ...(windowSemantics === 'base' ? { windowSemantics } : {}),
         ...(allowOverCapacity === true ? { allowOverCapacity: true } : {}),
+        ...(checkDuplicates === true ? { checkDuplicates: true } : {}),
+        ...(allowDuplicate === true ? { allowDuplicate: true } : {}),
       },
       userId,
     )
@@ -254,8 +256,11 @@ export async function deleteReservation(req: Request, res: Response, next: NextF
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     const { id } = req.params
+    // La razón que tecleó el personal (panel o POS). Las apps ya publicadas pueden no mandar nada: se acepta cualquier cuerpo y una
+    // razón demasiado larga se recorta, para que cancelar nunca falle por una nota.
+    const razon = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 1000) : ''
 
-    const reservation = await reservationService.cancelReservation(venueId, id, userId, 'Cancelada por staff')
+    const reservation = await reservationService.cancelReservation(venueId, id, userId, razon || 'Cancelada por staff')
     res.json(reservation)
   } catch (error) {
     next(error)
@@ -290,26 +295,25 @@ export async function confirmReservation(req: Request, res: Response, next: Next
 /**
  * POST /venues/:venueId/reservations/:id/check-in/undo  (D16)
  *
- * El kiosco es autoservicio: alguien va a tocar el nombre de al lado. Sin esta puerta,
- * `CHECKED_IN` no se revierte desde ninguna pantalla.
+ * El kiosco es autoservicio: alguien va a tocar el nombre de al lado. Lo piden el panel y el POS («Deshacer llegada»). Responde
+ * `{ outcome, reservation, cancelledOrder }`: la cuenta sin cobrar que abrió esa llegada y se canceló con ella, o null.
  */
 export async function undoReservationCheckIn(req: Request, res: Response, next: NextFunction) {
   try {
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     const { id } = req.params
-    const reason = typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 280) : undefined
 
-    const result = await prisma.$transaction(tx =>
-      undoCheckIn(tx, {
-        reservationId: id,
-        venueId,
-        actor: { type: 'HUMAN', staffId: userId },
-        source: deriveCheckInSource(req.headers['x-device-platform']),
-        now: new Date(),
-        reason,
-      }),
-    )
+    const result = await deshacerLlegada({
+      reservationId: id,
+      venueId,
+      actor: { type: 'HUMAN', staffId: userId },
+      source: deriveCheckInSource(req.headers['x-device-platform']),
+      now: new Date(),
+      reason: req.body?.reason || undefined,
+      llegadaVista: req.body?.expectedCheckedInAt ? new Date(req.body.expectedCheckedInAt) : undefined,
+      sinPermisoDeCancelar: (req as any).sinPermisoDeCancelarCuentas === true,
+    })
     res.json(result)
   } catch (error) {
     next(error)
@@ -328,6 +332,8 @@ export async function checkInReservation(req: Request, res: Response, next: Next
       actor: { type: 'HUMAN', staffId: userId },
       source: deriveCheckInSource(req.headers['x-device-platform']),
       now: new Date(),
+      // La llave del toque del POS: con ella la reserva reconoce que es el mismo.
+      opId: req.get('Idempotency-Key')?.trim().slice(0, 128) || undefined,
     })
     res.json(result)
   } catch (error) {
@@ -415,6 +421,32 @@ export async function resolveReservationNoShowCorrection(req: Request, res: Resp
     const { userId } = (req as any).authContext
     const source = deriveCheckInSource(req.headers['x-device-platform'])
     res.json(await resolveNoShowCorrection(resolveVenueId(req), req.params.id, userId, req.body?.note || undefined, source))
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /venues/:venueId/reservations/:id/reschedule-class — cambia una reserva de clase a otra clase del mismo servicio: cancela la
+ * vieja y reserva la nueva en un paso, y responde la NUEVA (hz:ea4f509b:D2). Mismo permiso que «Reagendar».
+ */
+export async function rescheduleClassReservation(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venueId = resolveVenueId(req)
+    const { userId } = (req as any).authContext
+    const { classSessionId, spotIds, expectedStartsAt, changeKey } = req.body
+    const reservation = await reservationService.rescheduleClassReservation({
+      venueId,
+      reservationId: req.params.id,
+      newClassSessionId: classSessionId,
+      newSpotIds: spotIds,
+      rescheduledBy: userId,
+      audiencia: 'PERSONAL',
+      // Codex r5 #6: la hora de la clase que enseñó el panel al elegirla.
+      startsAtEsperado: expectedStartsAt ? new Date(expectedStartsAt) : undefined,
+      llaveDelCambio: changeKey,
+    })
+    res.json(reservation)
   } catch (error) {
     next(error)
   }

@@ -9,7 +9,7 @@ import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { checkFeatureAccess } from '../../middlewares/checkFeatureAccess.middleware'
 import { validateRequest } from '../../middlewares/validation'
 import * as controller from '../../controllers/dashboard/floorPlan.dashboard.controller'
-import { getFloorPlanSchema, publishFloorPlanSchema } from '../../schemas/dashboard/floorPlan.schema'
+import { getFloorPlanSchema, publishFloorPlanSchema, setTableTimeColorsSchema } from '../../schemas/dashboard/floorPlan.schema'
 
 const router = Router({ mergeParams: true })
 
@@ -21,5 +21,9 @@ router.put(
   validateRequest(publishFloorPlanSchema),
   controller.publishFloorPlan,
 )
+
+// Colores de mesa por tiempo: sin candado de plan (todos los planes), sólo permisos.
+router.get('/time-colors', checkPermission('tables:read'), validateRequest(getFloorPlanSchema), controller.getTableTimeColors)
+router.put('/time-colors', checkPermission('tables:configure'), validateRequest(setTableTimeColorsSchema), controller.setTableTimeColors)
 
 export default router

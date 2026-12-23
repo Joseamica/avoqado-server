@@ -7,7 +7,7 @@ task: crear-o-editar-categoria
 requiredPermissions:
   - menu:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 219ce9a439e2f5a80ff3e5328ff646c758263f2e
+sourceRef: 135145d77868a8a2e3d0ffc1a589189ea376ece4
 keywords:
   - nueva categoría
   - crear categoría

@@ -12,6 +12,7 @@ import {
   sellarToqueDePersonaAlAnularEnTx,
 } from '../online-ordering/cortesiaDeFolio'
 import { devolverUsosDeCuentaAnuladaEnTx, soltarMarcaDeFilasSinDescuentoEnTx } from './usoDelDescuento'
+import { ventaConComboSinPagarEnTx } from '../wallet/ventaConCombo'
 import type { TxConReintento } from '@/utils/serializableRetry'
 
 /**
@@ -119,7 +120,7 @@ export async function assertNoLiveTerminalCharge(
   }
 }
 
-export const MENSAJE_CUENTA_DE_MESA = 'Esta cuenta es de una mesa: anúlala desde el POS, en la mesa («Anular cuenta»).'
+export const MENSAJE_CUENTA_DE_MESA = 'Esta cuenta es de una mesa: cancélala desde el POS, en la mesa («Cancelar cuenta»).'
 
 /** 🔴 `cancelExchange` reconoce estos dos rechazos por su texto exacto: usa las constantes, no copies la frase. */
 /**
@@ -151,6 +152,11 @@ export interface OrderCancelGuardOptions {
    * «Mover» puede ligarle una mesa entre una lectura previa y la cancelación (Codex código r1 #1, 30-oct).
    */
   rechazarCuentaDeMesa?: boolean
+  /**
+   * hz:nube0000:na59c6c6: quien llama ya comprobó, con la cuenta tomada, que todo lo que se le abonó se devolvió (el abono devuelto la
+   * deja PARTIAL debiéndolo todo, D19). Sólo «Deshacer llegada»; una PAID no se cancela ni así.
+   */
+  abonosYaDevueltos?: boolean
 }
 
 /** Se llama con la orden releída bajo su candado; sólo el aviso del proveedor puede cancelar un Rappi. */
@@ -179,7 +185,7 @@ export async function assertOrderCancellableUnderLock(
 
   // 🔴 Ninguna orden CON DINERO ENCIMA se cancela — ni PAID ni PARTIAL. Con pagos hechos el camino es reembolsar y
   // después cancelar, igual que en Square.
-  if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
+  if (order.paymentStatus === 'PAID' || (order.paymentStatus === 'PARTIAL' && !opciones.abonosYaDevueltos)) {
     throw new BadRequestError(
       opciones.mensajeConDinero ?? (order.paymentStatus === 'PAID' ? MENSAJE_CUENTA_PAGADA : MENSAJE_CUENTA_CON_PAGOS),
     )
@@ -200,6 +206,16 @@ export async function assertOrderCancellableUnderLock(
   }
 
   await assertNoLiveTerminalCharge(tx, input)
+
+  // S3 (hz:ca384958:D3): la venta con combo sin pagar cruza la comprobación de Cobro simple antes de cancelarse (toda puerta pasa
+  // por aquí). Una solicitud que no es «no se cobró», o una ocupada, la detiene con el 409 de siempre. No espera candados.
+  if (await ventaConComboSinPagarEnTx(tx, input)) {
+    const { aprobacionPorRegistrarDeLaOrdenEnTx } = await import('../terminal-payment.service')
+    const pendiente = await aprobacionPorRegistrarDeLaOrdenEnTx(tx, input)
+    if (pendiente) {
+      throw new ConflictError(MENSAJE_COBRO_VIVO, ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE, { requestId: pendiente.requestId })
+    }
+  }
 
   // Pedidos en línea fase 2 (Codex r1 #1): mientras el banco cobra la tarjeta, nadie cancela; con la tarjeta apartada, la
   // cancelación la suelta en esta MISMA transacción (`RELEASING`) y el conciliador la libera con Stripe.

@@ -7,6 +7,7 @@ import type { NextFunction, Request, Response } from 'express'
 import logger from '@/config/logger'
 import { BadRequestError, ServiceUnavailableError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
+import { pideDiaDeNegocio } from '@/utils/diaDeNegocio'
 import { getGiftCardSettings, updateGiftCardSettings } from '@/services/giftCards/giftCardSettings.service'
 import {
   getGiftCardDetail,
@@ -199,7 +200,9 @@ export async function storeCreditPhone(req: Request, res: Response) {
 
 export async function summary(req: Request, res: Response) {
   const { from, to } = req.query as { from: string; to: string }
-  res.json({ success: true, data: await getGiftCardSummary(req.params.venueId, { from, to }) })
+  // Marca de versión (hz:117e7d39:D6): sólo el panel nuevo pide días de 4:00 a 4:00. Los pendientes contables y la antigüedad
+  // de saldos siguen en calendario (son del contador), así que ellos no la leen.
+  res.json({ success: true, data: await getGiftCardSummary(req.params.venueId, { from, to, diaDeNegocio: pideDiaDeNegocio(req.query) }) })
 }
 
 export async function aging(req: Request, res: Response) {

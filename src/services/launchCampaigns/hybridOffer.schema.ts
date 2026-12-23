@@ -1,5 +1,7 @@
 import { z } from 'zod'
 import { Decimal } from '@prisma/client/runtime/library'
+import { ID_DE_PLAN } from '@/services/billing/planOfferV2'
+import { segunLaEntrada } from '@/utils/segunLaEntrada'
 import { featureCatalogQuery } from './featureCatalog.service'
 
 const errorMap: z.ZodErrorMap = () => ({ message: 'Valor requerido o formato no válido' })
@@ -18,44 +20,46 @@ const price = z
   .max(100_000, 'El precio máximo es $100,000.00 MXN')
   .refine(value => new Decimal(value).decimalPlaces() <= 2, 'El precio admite hasta dos decimales')
 
-const terms = z
-  .object(
-    {
-      currency: z.literal('MXN', { errorMap }),
-      interval: z.literal('MONTHLY', { errorMap }),
-      price,
-      taxIncluded: z.literal(true, { errorMap }),
-      promotionCycles: z
-        .number({ errorMap })
-        .int('Los ciclos deben ser enteros')
-        .min(1, 'Se requiere al menos un ciclo')
-        .max(24, 'Máximo 24 ciclos')
-        .nullable(),
-      renewal: z.discriminatedUnion(
-        'kind',
-        [
-          z.object({ kind: z.literal('SAME_PRICE', { errorMap }) }, { errorMap }).strict('Campo de renovación no admitido'),
-          z.object({ kind: z.literal('REPRICE', { errorMap }), price }, { errorMap }).strict('Campo de renovación no admitido'),
-          z.object({ kind: z.literal('END', { errorMap }) }, { errorMap }).strict('Campo de renovación no admitido'),
-        ],
-        { errorMap },
-      ),
-    },
-    { errorMap },
-  )
-  .strict('Condición comercial no admitida')
+/** Las condiciones comerciales. El clásico se vende por mes (`MONTHLY`); Planes libres (A5) agrega `YEARLY` sólo para un plan por su id. */
+const condiciones = <I extends z.ZodTypeAny>(interval: I) =>
+  z
+    .object(
+      {
+        currency: z.literal('MXN', { errorMap }),
+        interval,
+        price,
+        taxIncluded: z.literal(true, { errorMap }),
+        promotionCycles: z
+          .number({ errorMap })
+          .int('Los ciclos deben ser enteros')
+          .min(1, 'Se requiere al menos un ciclo')
+          .max(24, 'Máximo 24 ciclos')
+          .nullable(),
+        renewal: z.discriminatedUnion(
+          'kind',
+          [
+            z.object({ kind: z.literal('SAME_PRICE', { errorMap }) }, { errorMap }).strict('Campo de renovación no admitido'),
+            z.object({ kind: z.literal('REPRICE', { errorMap }), price }, { errorMap }).strict('Campo de renovación no admitido'),
+            z.object({ kind: z.literal('END', { errorMap }) }, { errorMap }).strict('Campo de renovación no admitido'),
+          ],
+          { errorMap },
+        ),
+      },
+      { errorMap },
+    )
+    .strict('Condición comercial no admitida')
 
-const common = { schemaVersion: z.literal(1, { errorMap }), terms }
-const offerUnion = z.discriminatedUnion(
-  'kind',
+// Una sola instancia: el JSON Schema del MCP la sigue citando con `$ref`, como antes.
+const schemaVersion = z.literal(1, { errorMap })
+
+/** Las funciones sueltas y el paquete a elección, iguales en las dos formas salvo sus condiciones. */
+const paquetes = <T extends z.ZodTypeAny>(terms: T) =>
   [
-    z
-      .object({ ...common, kind: z.literal('PLAN', { errorMap }), planTier: z.enum(['PRO', 'PREMIUM'], { errorMap }) }, { errorMap })
-      .strict('Campo de oferta no admitido'),
     z
       .object(
         {
-          ...common,
+          schemaVersion,
+          terms,
           kind: z.literal('FEATURES', { errorMap }),
           featureCodes: codes.min(1, 'Selecciona al menos una función'),
           // Plan Básico marker; optional with no default so today's definitions keep their hash.
@@ -74,7 +78,8 @@ const offerUnion = z.discriminatedUnion(
     z
       .object(
         {
-          ...common,
+          schemaVersion,
+          terms,
           kind: z.literal('CHOICE_BUNDLE', { errorMap }),
           eligibleFeatureCodes: codes.min(1, 'Selecciona al menos una función elegible'),
           choiceCount: z
@@ -86,14 +91,106 @@ const offerUnion = z.discriminatedUnion(
         { errorMap },
       )
       .strict('Campo de oferta no admitido'),
-  ],
-  { errorMap },
-)
+  ] as const
 
-export const hybridOfferDefinition = offerUnion.superRefine((offer, ctx) => {
+function reglaDelTope(offer: { kind: string; seatCap?: number | null; basicPlan?: true }, ctx: z.RefinementCtx) {
   if (offer.kind === 'FEATURES' && offer.seatCap !== undefined && offer.basicPlan !== true)
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['seatCap'], message: 'El tope de usuarios sólo aplica al Plan Básico' })
-})
+}
+
+/** La oferta clásica, tal cual era antes de Planes libres: sus errores (ruta, texto y orden) no cambian (Codex r4 #2). */
+const terminosClasicos = condiciones(z.literal('MONTHLY', { errorMap }))
+const ofertaClasica = z
+  .discriminatedUnion(
+    'kind',
+    [
+      z
+        .object(
+          {
+            schemaVersion,
+            terms: terminosClasicos,
+            kind: z.literal('PLAN', { errorMap }),
+            planTier: z.enum(['PRO', 'PREMIUM'], { errorMap }),
+          },
+          { errorMap },
+        )
+        .strict('Campo de oferta no admitido'),
+      ...paquetes(terminosClasicos),
+    ],
+    { errorMap },
+  )
+  .superRefine(reglaDelTope)
+
+const terminos = condiciones(z.enum(['MONTHLY', 'YEARLY'], { errorMap }))
+const ofertaConPlanesLibres = z
+  .discriminatedUnion(
+    'kind',
+    [
+      z
+        .object(
+          {
+            schemaVersion,
+            terms: terminos,
+            kind: z.literal('PLAN', { errorMap }),
+            // Clásico (hoy): el plan por su tier. Planes libres (A5): o el plan por su id (`planId`), con su tope de `usuarios`.
+            // Opcionales, sin default y DESPUÉS de `planTier`: una definición de hoy sale igual, byte a byte, y conserva su hash.
+            planTier: z.enum(['PRO', 'PREMIUM'], { errorMap }).optional(),
+            planId: z
+              .string({ errorMap })
+              .regex(ID_DE_PLAN, 'El id del plan no es válido')
+              .refine(id => id !== 'BASICO', 'El id BASICO está reservado')
+              .refine(id => id !== 'NONE', 'El id NONE está reservado')
+              .optional(),
+            usuarios: z
+              .number({ errorMap })
+              .int('El tope de usuarios debe ser entero')
+              .min(1, 'El tope de usuarios mínimo es 1')
+              .nullable()
+              .optional(),
+          },
+          { errorMap },
+        )
+        .strict('Campo de oferta no admitido'),
+      ...paquetes(terminos),
+    ],
+    { errorMap },
+  )
+  .superRefine((offer, ctx) => {
+    reglaDelTope(offer, ctx)
+    if (offer.kind === 'PLAN') {
+      if ((offer.planTier === undefined) === (offer.planId === undefined))
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['planId'],
+          message: 'Un plan se nombra por su tier o por su id, uno de los dos',
+        })
+      if (offer.usuarios !== undefined && offer.planId === undefined)
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['usuarios'], message: 'El tope de usuarios sólo aplica a un plan por su id' })
+    }
+    // Por año sólo se vende un plan por su id (lo publica la oferta v2). Lo de hoy (paquetes, elecciones y el plan por su tier, que
+    // también arma el editor de campañas) se cobra por mes: sus promociones, créditos y renovaciones sólo conocen el mes.
+    if (offer.terms.interval !== 'MONTHLY' && !(offer.kind === 'PLAN' && offer.planId !== undefined))
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['terms', 'interval'], message: 'Sólo un plan por su id se vende por año' })
+    // Planes libres (A6): las fases de un horario (`hybridSchedule.ts`) son por mes; un plan por año se vende siempre al mismo precio.
+    if (offer.terms.interval === 'YEARLY' && (offer.terms.promotionCycles !== null || offer.terms.renewal.kind !== 'SAME_PRICE'))
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['terms'],
+        message: 'Un plan por año se vende al mismo precio, sin ciclos de promoción',
+      })
+  })
+
+/** Planes libres (A5): un PLAN que trae la llave `planId` o `usuarios`. */
+const esPlanLibre = (v: unknown) =>
+  typeof v === 'object' && v !== null && (v as { kind?: unknown }).kind === 'PLAN' && ('planId' in v || 'usuarios' in v)
+
+/**
+ * Un PLAN con `planId` o `usuarios` se valida con las reglas de Planes libres; todo lo demás, con la oferta clásica (mismo dato o
+ * mismos errores que antes, también en asíncrono). El JSON Schema que anuncia el MCP sigue saliendo de la forma completa.
+ */
+export const hybridOfferDefinition = segunLaEntrada(ofertaConPlanesLibres, oferta =>
+  esPlanLibre(oferta) ? ofertaConPlanesLibres : ofertaClasica,
+)
 
 /** Superadmin simulation only. A customer's entitlements must never be accepted from this body at purchase time. */
 export const hybridOfferPreviewBody = z

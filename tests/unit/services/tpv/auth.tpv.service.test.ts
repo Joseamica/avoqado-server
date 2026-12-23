@@ -1,4 +1,4 @@
-import { staffSignIn } from '../../../../src/services/tpv/auth.tpv.service'
+import { masterSignIn, staffSignIn } from '../../../../src/services/tpv/auth.tpv.service'
 import { BadRequestError, NotFoundError } from '../../../../src/errors/AppError'
 import { StaffRole, VenueStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -16,6 +16,9 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     terminal: {
       findUnique: jest.fn(),
     },
+    venue: {
+      findUnique: jest.fn(),
+    },
     loyaltyConfig: {
       findUnique: jest.fn(),
     },
@@ -29,6 +32,14 @@ jest.mock('../../../../src/security', () => ({
   __esModule: true,
   generateAccessToken: jest.fn(),
   generateRefreshToken: jest.fn(),
+  StaffRole: jest.requireActual('@prisma/client').StaffRole,
+}))
+
+// La entrada de soporte valida un código TOTP: aquí siempre es válido (lo que se prueba es la sucursal).
+jest.mock('otplib', () => ({
+  TOTP: jest.fn().mockImplementation(() => ({ verify: jest.fn().mockResolvedValue({ valid: true }) })),
+  NobleCryptoPlugin: jest.fn(),
+  ScureBase32Plugin: jest.fn(),
 }))
 
 jest.mock('../../../../src/config/logger', () => ({
@@ -182,7 +193,7 @@ describe('TPV Auth Service - Venue-Specific PIN', () => {
     it('should throw BadRequestError when venueId is missing', async () => {
       // Act & Assert
       await expect(staffSignIn('', '1234', 'SERIAL-001')).rejects.toThrow(BadRequestError)
-      await expect(staffSignIn('', '1234', 'SERIAL-001')).rejects.toThrow('ID del venue es requerido')
+      await expect(staffSignIn('', '1234', 'SERIAL-001')).rejects.toThrow('ID de la sucursal es requerido')
     })
 
     it('should throw NotFoundError when staff not found', async () => {
@@ -236,6 +247,7 @@ describe('TPV Auth Service - Venue-Specific PIN', () => {
               logo: true,
               status: true,
               organizationId: true,
+              salesEnabled: true,
             },
           },
         },
@@ -255,7 +267,7 @@ describe('TPV Auth Service - Venue-Specific PIN', () => {
 
       // Act & Assert
       await expect(staffSignIn('venue-1', '1234', 'SERIAL-001')).rejects.toMatchObject({
-        message: 'Este establecimiento está suspendido temporalmente. Contacta al administrador para más información.',
+        message: 'Esta sucursal está suspendida temporalmente. Contacta al administrador para más información.',
       })
     })
 
@@ -272,7 +284,7 @@ describe('TPV Auth Service - Venue-Specific PIN', () => {
 
       // Act & Assert
       await expect(staffSignIn('venue-1', '1234', 'SERIAL-001')).rejects.toMatchObject({
-        message: 'Este establecimiento ha sido suspendido por el administrador. Contacta a soporte para más información.',
+        message: 'Esta sucursal ha sido suspendida por el administrador. Contacta a soporte para más información.',
       })
     })
 
@@ -289,8 +301,22 @@ describe('TPV Auth Service - Venue-Specific PIN', () => {
 
       // Act & Assert
       await expect(staffSignIn('venue-1', '1234', 'SERIAL-001')).rejects.toMatchObject({
-        message: 'Este establecimiento ha sido cerrado permanentemente.',
+        message: 'Esta sucursal ha sido cerrada permanentemente.',
       })
+    })
+
+    it('hz:ddfcd1d0:D5 (Codex r12 #4): una terminal de cobro no inicia sesión en una sucursal con las ventas apagadas', async () => {
+      ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue({
+        ...mockStaffVenue,
+        venue: { ...mockStaffVenue.venue, salesEnabled: false },
+      })
+      await expect(staffSignIn('venue-1', '1234', 'SERIAL-001')).rejects.toMatchObject({
+        statusCode: 403,
+        code: 'VENUE_SALES_DISABLED',
+        message: 'La sucursal "Test Restaurant" no está habilitada para registrar ventas',
+      })
+      expect(security.generateAccessToken).not.toHaveBeenCalled()
+      expect(prisma.staffVenue.update).not.toHaveBeenCalled()
     })
 
     it('should handle database errors gracefully', async () => {
@@ -326,6 +352,28 @@ describe('TPV Auth Service - Venue-Specific PIN', () => {
       expect(result.issuedAt).toBeDefined()
       expect(typeof result.issuedAt).toBe('string')
       expect(new Date(result.issuedAt)).toBeInstanceOf(Date)
+    })
+  })
+
+  describe('masterSignIn (entrada de soporte)', () => {
+    const venue = { ...mockStaffVenue.venue, slug: 'test', salesEnabled: true }
+    beforeEach(() => {
+      process.env.TOTP_MASTER_SECRET = 'JBSWY3DPEHPK3PXP'
+    })
+
+    it('hz:ddfcd1d0:D5 (Codex r12 #4): tampoco entra a una sucursal con las ventas apagadas', async () => {
+      ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue({ ...venue, salesEnabled: false })
+      await expect(masterSignIn('venue-1', '12345678', 'SERIAL-001')).rejects.toMatchObject({
+        statusCode: 403,
+        code: 'VENUE_SALES_DISABLED',
+      })
+      expect(security.generateAccessToken).not.toHaveBeenCalled()
+    })
+
+    it('en una sucursal que vende sigue entrando', async () => {
+      ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue(venue)
+      await expect(masterSignIn('venue-1', '12345678', 'SERIAL-001')).resolves.toBeDefined()
+      expect(security.generateAccessToken).toHaveBeenCalled()
     })
   })
 })

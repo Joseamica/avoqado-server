@@ -99,6 +99,13 @@ let valeProductId: string
 let sueltoProductId: string
 let valeInventoryId: string
 let sueltoInventoryId: string
+/**
+ * D16 (hz:ddfcd1d0:D16): la falta de existencia ya no hace fallar la liquidación (se resta y queda en negativo). Para provocar «la
+ * finalización falla con el dinero ya capturado» se esconde la fila del inventario del vale en otro negocio: «no se encontró el
+ * inventario» es lo que todavía la hace fallar. Reponer la existencia del vale (o `reiniciarInventario`) la regresa.
+ */
+let otroVenueId: string
+const sinInventarioDelVale = () => prisma.inventory.update({ where: { id: valeInventoryId }, data: { venueId: otroVenueId } })
 
 beforeAll(async () => {
   organizationId = (
@@ -115,6 +122,11 @@ beforeAll(async () => {
         timezone: 'America/Mexico_City',
         seatCapExempt: true,
       },
+    })
+  ).id
+  otroVenueId = (
+    await prisma.venue.create({
+      data: { organizationId, name: `itest-vales-cerrada-otro-${sello}`, slug: `itest-vales-cerrada-otro-${sello}`, seatCapExempt: true },
     })
   ).id
   // Ruling R12: los productos son al 0 %; el venue representa un negocio con IVA por producto encendido.
@@ -222,6 +234,7 @@ afterAll(async () => {
   await prisma.shift.deleteMany({ where: { venueId } })
   await prisma.staffVenue.deleteMany({ where: { venueId } })
   await prisma.venue.deleteMany({ where: { id: venueId } })
+  if (otroVenueId) await prisma.venue.deleteMany({ where: { id: otroVenueId } })
   if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } })
   if (cocinaId) await prisma.staff.deleteMany({ where: { id: cocinaId } })
   await prisma.organization.deleteMany({ where: { id: organizationId } })
@@ -280,7 +293,10 @@ async function cobroDeLaTerminal(orderId: string, pesos: number, llave = `r9-tpv
 /** Pasos 1-4 de la cadena: la venta queda PAID (saldada por el pago manual, corregido a $30) y su sesión PARTIALLY_PAID. */
 async function ventaDeValesCerradaPorOtroCanal() {
   // Cada caso parte de 10 piezas por producto (el anterior dejó su reserva ACTIVE a propósito: no estorba con 10).
-  await prisma.inventory.updateMany({ where: { id: { in: [valeInventoryId, sueltoInventoryId] } }, data: { currentStock: 10 } })
+  await prisma.inventory.updateMany({
+    where: { id: { in: [valeInventoryId, sueltoInventoryId] } },
+    data: { currentStock: 10, venueId: venueId! },
+  })
   const venta = await ventaDeVales()
   await cobroDeLaTerminal(venta.orderId, 50)
   expect(await estadoDeLaSesion(venta.sessionId)).toBe(AreaTicketCheckoutStatus.PARTIALLY_PAID)
@@ -403,16 +419,19 @@ describe('🔴 R9-1: el cobro tardío de la sesión de vales de una venta YA cer
   // terminal reenvía el cobro cuya finalización había fallado, la sesión lo concilia sobre una venta ya PAID: ahí el consumo de la
   // sesión es el PRIMER descuento de esa venta, no un segundo — saltarlo dejaba el stock sin descontar para siempre.
   it('🔴 venta cerrada por el barrido (sin vale de inventario) ⇒ el cobro reenviado SÍ consume reserva y suelto, una sola vez', async () => {
-    await prisma.inventory.updateMany({ where: { id: { in: [valeInventoryId, sueltoInventoryId] } }, data: { currentStock: 10 } })
+    await prisma.inventory.updateMany({
+      where: { id: { in: [valeInventoryId, sueltoInventoryId] } },
+      data: { currentStock: 10, venueId: venueId! },
+    })
     const venta = await ventaDeVales()
-    // La finalización del vale falla con el dinero ya capturado (la reserva ya no tiene existencia) ⇒ conciliación pendiente.
-    await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 0 } })
+    // La finalización del vale falla con el dinero ya capturado (no se encuentra su inventario) ⇒ conciliación pendiente.
+    await sinInventarioDelVale()
     const llave = `r9-tpv-reenvio-${sello}`
     const primero: any = await cobroDeLaTerminal(venta.orderId, 100, llave)
     expect(primero.areaTicketCheckoutState).toBe('RECONCILIATION_REQUIRED')
     // El barrido cierra la venta: PAID y COMPLETED, sin vale de inventario ni descuento.
     await reconcileOrderFromPayments(venta.orderId)
-    await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 10 } })
+    await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 10, venueId: venueId! } })
     const antes = await foto(venta)
     expect(antes.venta).toMatchObject({ paymentStatus: 'PAID', status: 'COMPLETED' })
     expect([antes.vales, antes.reservas, antes.sesion.status]).toEqual([0, [{ status: 'ACTIVE' }], 'RECONCILIATION_REQUIRED'])
@@ -461,7 +480,7 @@ describe('🔴 Ronda 10: constancia del consumo, reservas de otro canal y lealta
       where: { venueId, inventoryId: valeInventoryId, status: 'ACTIVE' },
       data: { status: 'RELEASED', releasedAt: new Date() },
     })
-    await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: vale } })
+    await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: vale, venueId: venueId! } })
     await prisma.inventory.update({ where: { id: sueltoInventoryId }, data: { currentStock: suelto } })
   }
   const intentoDe = (sessionId: string) =>
@@ -555,7 +574,7 @@ describe('🔴 Ronda 10: constancia del consumo, reservas de otro canal y lealta
   })
 
   describe('R10-3: la venta que cerró el barrido no pierde su lealtad', () => {
-    /** Venta de vales con el cliente X ligado ANTES de cobrar, y su cobro capturado atorado (la finalización falla sin existencia). */
+    /** Venta de vales con el cliente X ligado ANTES de cobrar, y su cobro capturado atorado (la finalización falla: su inventario no se encuentra). */
     async function ventaConClienteYCobroAtorado(llave: string) {
       await reiniciarInventario(10)
       const venta = await ventaDeVales()
@@ -565,10 +584,10 @@ describe('🔴 Ronda 10: constancia del consumo, reservas de otro canal y lealta
         })
       ).id
       await prisma.orderCustomer.create({ data: { orderId: venta.orderId, customerId: x, isPrimary: true } })
-      await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 0 } })
+      await sinInventarioDelVale()
       const primero: any = await cobroDeLaTerminal(venta.orderId, 100, llave)
       expect(primero.areaTicketCheckoutState).toBe('RECONCILIATION_REQUIRED')
-      await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 10 } })
+      await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 10, venueId: venueId! } })
       return { ...venta, x, cobroId: primero.id as string }
     }
     const lealtadDe = async (orderId: string, customerId: string) => {
@@ -582,7 +601,7 @@ describe('🔴 Ronda 10: constancia del consumo, reservas de otro canal y lealta
     it('🔴 barrido + reenvío ⇒ sello y puntos UNA vez al cliente ligado, con el empleado del cobro; COCINA liga a otro y no recibe nada', async () => {
       const llave = `r10-barrido-reenvio-${sello}`
       const venta = await ventaConClienteYCobroAtorado(llave)
-      // El barrido (sin poder retomar la sesión, p. ej. porque seguía sin existencia) la cierra sólo de estado: sin lealtad.
+      // El barrido (sin poder retomar la sesión, p. ej. porque seguía sin su inventario) la cierra sólo de estado: sin lealtad.
       await reconcileOrderFromPayments(venta.orderId)
       const cerrada = await prisma.order.findUniqueOrThrow({
         where: { id: venta.orderId },
@@ -665,7 +684,7 @@ const reiniciarInventario = async (vale: number, suelto = 10) => {
     where: { venueId, inventoryId: valeInventoryId, status: 'ACTIVE' },
     data: { status: 'RELEASED', releasedAt: new Date() },
   })
-  await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: vale } })
+  await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: vale, venueId: venueId! } })
   await prisma.inventory.update({ where: { id: sueltoInventoryId }, data: { currentStock: suelto } })
 }
 const lealtadDe = async (orderId: string, customerId: string) => {
@@ -678,12 +697,12 @@ const lealtadDe = async (orderId: string, customerId: string) => {
 }
 const nuevoCliente = async (nombre: string) =>
   (await prisma.customer.create({ data: { venueId: venueId!, firstName: nombre, phone: `+5255773${String(++n).padStart(5, '0')}` } })).id
-/** La venta de vales con su cobro de $100 capturado y atorado (la finalización falla: el queso sin existencia). */
+/** La venta de vales con su cobro de $100 capturado y atorado (la finalización falla: el inventario del queso no se encuentra). */
 async function cobroAtorado(llave: string, clienteAntes?: string) {
   await reiniciarInventario(10)
   const venta = await ventaDeVales()
   if (clienteAntes) await prisma.orderCustomer.create({ data: { orderId: venta.orderId, customerId: clienteAntes, isPrimary: true } })
-  await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 0 } })
+  await sinInventarioDelVale()
   const primero: any = await cobroDeLaTerminal(venta.orderId, 100, llave)
   expect(primero.areaTicketCheckoutState).toBe('RECONCILIATION_REQUIRED')
   return { ...venta, cobroId: primero.id as string }
@@ -705,7 +724,7 @@ const barridoDe = (orderId: string, enMinutos: number) =>
  *   · R11-2: captura completa → la venta sigue PENDING sin primario → COCINA liga a Y → recuperación ⇒ Y sin sello ni puntos.
  *   · R11-3: una sesión degradada «a la vieja» (sin vale SALE, intento UNKNOWN con `completedAt`, vales con `paidAt`, el suelto ya
  *     descontado) → reenvío ⇒ 9 se queda en 9.
- *   · R11-4: el barrido falla por existencia y cierra de estado; se repone; la siguiente pasada termina inventario y lealtad, una vez.
+ *   · R11-4: el barrido falla (sin inventario) y cierra de estado; se repone; la siguiente pasada termina inventario y lealtad, una vez.
  *     Y el intento que se quedó PENDING (el proceso murió antes de marcarlo incierto) también se rescata.
  *   · R11-7 (revertido en R12-2): la reserva la suelta el vale SALE de otro canal al crearse, aunque no se aplique o falle.
  *   · R11-8: terminal $50 → pago manual $50 ⇒ la sesión cierra; el registro tardío (dinero capturado, llave nueva) se registra
@@ -724,7 +743,7 @@ describe('🔴 Ronda 11: reembolso antes de recuperar, decisión A con el dinero
       reason: 'CUSTOMER_REQUEST' as never,
       staffId,
     })
-    await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 10 } })
+    await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 10, venueId: venueId! } })
 
     const reenvio: any = await cobroDeLaTerminal(venta.orderId, 100, llave)
 
@@ -759,7 +778,7 @@ describe('🔴 Ronda 11: reembolso antes de recuperar, decisión A con el dinero
         select: { isPrimary: true },
       }),
     ).toEqual({ isPrimary: false })
-    await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 10 } })
+    await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 10, venueId: venueId! } })
     const reenvio: any = await cobroDeLaTerminal(venta.orderId, 100, llave)
 
     expect(reenvio.areaTicketCheckoutState).toBe('PAID')
@@ -808,21 +827,21 @@ describe('🔴 Ronda 11: reembolso antes de recuperar, decisión A con el dinero
     expect(await prisma.payment.count({ where: { orderId: venta.orderId, status: 'COMPLETED' } })).toBe(1)
   })
 
-  it('🔴 R11-4: el barrido falla por existencia y cierra de estado → se repone → la siguiente pasada termina inventario y lealtad, UNA vez', async () => {
+  it('🔴 R11-4: el barrido falla (sin inventario) y cierra de estado → se repone → la siguiente pasada termina inventario y lealtad, UNA vez', async () => {
     const x = await nuevoCliente('Cliente R11-4')
     const venta = await cobroAtorado(`r11-barrido-${sello}`, x)
 
-    // 1.ª pasada: no puede retomar la sesión (sigue sin existencia) ⇒ cierra de estado.
+    // 1.ª pasada: no puede retomar la sesión (sigue sin su inventario) ⇒ cierra de estado.
     const primera = await barridoDe(venta.orderId, 10).runNow()
     expect(primera).toMatchObject({ scanned: 1, reconciled: 1, sessionsRecovered: 0 })
     expect(await prisma.order.findUniqueOrThrow({ where: { id: venta.orderId }, select: { status: true } })).toEqual({
       status: 'COMPLETED',
     })
     expect(await estadoDeLaSesion(venta.sessionId)).toBe(AreaTicketCheckoutStatus.RECONCILIATION_REQUIRED)
-    expect(await stockDe()).toEqual({ vale: 0, suelto: 10 })
+    expect(await stockDe()).toEqual({ vale: 10, suelto: 10 }) // nada se descontó
 
     // Se repone la mercancía; la venta ya COMPLETED no es candidata, pero su sesión sí (pasada su espera).
-    await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 10 } })
+    await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 10, venueId: venueId! } })
     const segunda = await barridoDe(venta.orderId, 120).runNow()
 
     expect(segunda).toMatchObject({ scanned: 0, sessionsRecovered: 1, failed: 0 })
@@ -857,7 +876,7 @@ describe('🔴 Ronda 11: reembolso antes de recuperar, decisión A con el dinero
       where: { id: venta.sessionId },
       data: { status: 'PAYMENT_PENDING', activePaymentAttemptId: intento.id },
     })
-    await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 10 } })
+    await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 10, venueId: venueId! } })
 
     // Dentro de la gracia del cobro en vivo: no se pisa (podría seguir finalizándose).
     expect(await barridoDe(venta.orderId, 1).runNow()).toMatchObject({ sessionsRecovered: 0 })
@@ -1002,7 +1021,7 @@ describe('🔴 Ronda 11: reembolso antes de recuperar, decisión A con el dinero
 
     it('🔴 sesión en conciliación (el primer cobro no pudo finalizar) + un cobro NUEVO de la terminal ⇒ se registra (antes: 409) y concilia la venta una vez', async () => {
       const venta = await cobroAtorado(`r11-rr-${sello}`)
-      await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 10 } })
+      await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 10, venueId: venueId! } })
 
       const nuevo: any = await cobroDeLaTerminal(venta.orderId, 50)
 
@@ -1240,7 +1259,7 @@ describe('🔴 Ronda 12: dinero capturado sobre una sesión cancelada, reservas 
     expect(atorado.contador).toBe(antes.contador + 1)
     expect(atorado.lista).toContain(venta.sessionId)
 
-    await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 10 } })
+    await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 10, venueId: venueId! } })
     await cobroDeLaTerminal(venta.orderId, 50)
 
     expect(await estadoDeLaSesion(venta.sessionId)).toBe(AreaTicketCheckoutStatus.PAID)
@@ -1834,7 +1853,10 @@ describe('🔴 S1: la cola sin red del POS sobre una venta de vales ya cerrada',
       where: { venueId, inventoryId: valeInventoryId, status: 'ACTIVE' },
       data: { status: 'RELEASED', releasedAt: new Date() },
     })
-    await prisma.inventory.updateMany({ where: { id: { in: [valeInventoryId, sueltoInventoryId] } }, data: { currentStock: 10 } })
+    await prisma.inventory.updateMany({
+      where: { id: { in: [valeInventoryId, sueltoInventoryId] } },
+      data: { currentStock: 10, venueId: venueId! },
+    })
   }
 
   it('🔴 PAID: la terminal cobró los $100 por la sesión; la cola reenvía $100 ⇒ se registran, PAID/0, sesión PAID, sin doble descuento, 🚨 una vez (antes: 400)', async () => {
@@ -1954,7 +1976,7 @@ describe('🔴 R2-3: la TERMINAL cobra una venta de vales devuelta que nunca se 
     })
     // Como la dejaba el código viejo (R13-4): hoy un reembolso deja la venta como estaba.
     await prisma.order.update({ where: { id: venta.orderId }, data: { paymentStatus: 'REFUNDED' } })
-    await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 10 } })
+    await prisma.inventory.update({ where: { id: valeInventoryId }, data: { currentStock: 10, venueId: venueId! } })
     const [vales, pagados] = await Promise.all([
       prisma.inventoryPosting.count({ where: { venueId, sourceKind: 'ORDER', sourceId: venta.orderId, effectKind: 'SALE' } }),
       prisma.areaTicket.count({ where: { id: venta.ticketId, paidAt: { not: null } } }),

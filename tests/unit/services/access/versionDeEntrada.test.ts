@@ -5,7 +5,7 @@
  * la copia a `VenueFeature.planOfferVersionNumber` en cada aviso. `null` en la columna = 1.
  */
 import { cambioDeEntradaSinTraslado, entradaDeLaFila, metadataDeFunciones, versionDeLaMetadata } from '@/services/access/versionDeEntrada'
-import { REPARTO_V1, versionEn, type Repartos } from '@/services/access/repartoDePlanes'
+import { funcionesClasicas, REPARTO_V1, versionEn, type Repartos } from '@/services/access/repartoDePlanes'
 
 describe('metadataDeFunciones', () => {
   it('escribe las dos claves nuevas, nunca planOfferVersion', () => {
@@ -89,9 +89,9 @@ describe('versionEn: la versión que regía en una fecha', () => {
   const r: Repartos = {
     vigente: 3,
     versiones: [
-      { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
-      { numero: 2, publicadaEn: new Date('2026-10-01T00:00:00Z'), reparto: REPARTO_V1 },
-      { numero: 3, publicadaEn: new Date('2026-11-01T00:00:00Z'), reparto: REPARTO_V1 },
+      { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
+      { numero: 2, publicadaEn: new Date('2026-10-01T00:00:00Z'), ...funcionesClasicas(REPARTO_V1) },
+      { numero: 3, publicadaEn: new Date('2026-11-01T00:00:00Z'), ...funcionesClasicas(REPARTO_V1) },
     ],
   }
 

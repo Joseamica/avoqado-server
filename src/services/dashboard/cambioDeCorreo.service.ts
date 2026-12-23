@@ -21,6 +21,7 @@ import logger from '@/config/logger'
 import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '../../errors/AppError'
 import { emisionDelToken, motivoDeConcesionInvalidada } from '../../utils/passwordChangeGuard'
 import { logAction } from './activity-log.service'
+import { escapeHtml } from '../../controllers/public/publicHtml'
 
 const VIGENCIA = '1h'
 const PROPOSITO = 'avoqado:cambio-de-correo'
@@ -97,7 +98,7 @@ export async function solicitarCambioDeCorreo(staffId: string, correoPedido: str
   const enviado = await emailService.sendEmail({
     to: correoNuevo,
     subject: 'Confirma tu nuevo correo en Avoqado',
-    html: `<p>Hola${staff.firstName ? ` ${staff.firstName}` : ''}:</p>
+    html: `<p>Hola${staff.firstName ? ` ${escapeHtml(staff.firstName)}` : ''}:</p>
 <p>Pediste usar este correo en tu cuenta de Avoqado. Para confirmarlo, abre este enlace (vale 1 hora):</p>
 <p><a href="${enlace}">Confirmar mi nuevo correo</a></p>
 <p>Si no fuiste tú, ignora este mensaje: tu cuenta no cambia.</p>`,

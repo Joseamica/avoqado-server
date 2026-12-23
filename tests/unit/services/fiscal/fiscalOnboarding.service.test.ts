@@ -6,6 +6,10 @@ import {
   getEmisorProviderStatus,
   EmisorOnboardingDeps,
 } from '../../../../src/services/fiscal/fiscalOnboarding.service'
+import { ProviderHttpError } from '../../../../src/services/fiscal/providers/facturapi.provider'
+import { BadRequestError, ServiceUnavailableError } from '../../../../src/errors/AppError'
+import { readFileSync } from 'fs'
+import { join } from 'path'
 
 const emisor = {
   id: 'e1',
@@ -187,6 +191,109 @@ describe('uploadEmisorCsd', () => {
     })
     const r = await uploadEmisorCsd({ emisorId: 'e1', cerBase64: 'AA==', keyBase64: 'BB==', csdPassword: 'pw', expectedVenueId: 'v1' }, d)
     expect(r.csdStatus).toBe('ACTIVE')
+  })
+
+  // hz:b0c28cec:D1 — confundir los archivos terminaba en un 500 «Error interno». Cada rechazo de Facturapi (códigos de
+  // docs.facturapi.io/docs/getting-started/errors, `OrganizationSettingsErrorCode`) sale como 400 con qué está mal y qué hacer.
+  describe('hz:b0c28cec:D1 — el rechazo del CSD dice qué está mal', () => {
+    const subir = (d: EmisorOnboardingDeps, cerBase64 = 'AA==') =>
+      uploadEmisorCsd({ emisorId: 'e1', cerBase64, keyBase64: 'BB==', csdPassword: 'pw', expectedVenueId: 'v1' }, d)
+    const conRechazo = (err: unknown) =>
+      deps({
+        findEmisor: jest.fn().mockResolvedValue({ ...provisioned, rfc: 'EKU9003173C9' }),
+        accountProvider: { uploadCsd: jest.fn().mockRejectedValue(err) } as any,
+      })
+
+    it.each([
+      ['private_key_password_incorrect', /contraseña no abre ese archivo \.key.*CSD.*no la de tu e\.firma/i],
+      ['private_key_certificate_mismatch', /\.cer y el \.key no son del mismo certificado/i],
+      ['csd_required', /es tu e\.firma, no tu CSD/i],
+      ['certificate_expired', /ya venció/i],
+      ['certificate_not_yet_valid', /todavía no está vigente/i],
+      ['certificate_files_invalid', /no pudimos leer el \.cer o el \.key/i],
+      ['certificate_invalid', /no pudimos leer el \.cer o el \.key/i],
+      ['certificate_previous_rfc_mismatch', /de otro RFC/i],
+      ['certificate_files_required', /falta el \.cer o el \.key/i],
+      ['certificate_file_required', /falta el \.cer o el \.key/i],
+      ['private_key_file_required', /falta el \.cer o el \.key/i],
+    ])('%s ⇒ 400 con su mensaje claro y el código de Facturapi', async (code, mensaje) => {
+      const d = conRechazo(new ProviderHttpError(400, code, 'texto de Facturapi'))
+      const err = await subir(d).catch(e => e)
+      expect(err).toBeInstanceOf(BadRequestError)
+      expect(err.statusCode).toBe(400)
+      expect(err.code).toBe(code)
+      expect(err.message).toMatch(mensaje)
+      expect(d.updateEmisor).not.toHaveBeenCalled()
+    })
+
+    it('un 4xx con código que no conocemos ⇒ 400 con el mensaje que dio Facturapi', async () => {
+      const d = conRechazo(new ProviderHttpError(422, 'codigo_nuevo', 'El certificado tiene un problema nuevo.'))
+      const err = await subir(d).catch(e => e)
+      expect(err).toBeInstanceOf(BadRequestError)
+      expect(err.message).toBe('El certificado tiene un problema nuevo.')
+      expect(err.code).toBe('codigo_nuevo')
+    })
+
+    it.each([
+      ['una caída del PAC (500)', new ProviderHttpError(500, null, 'Internal error')],
+      ['nuestra llave rechazada (401): no es culpa del dueño', new ProviderHttpError(401, 'unauthenticated', 'La API key no es válida')],
+      ['demasiadas peticiones (429)', new ProviderHttpError(429, 'rate_limit_exceeded', 'Too many')],
+      ['sin red / tiempo agotado', new TypeError('fetch failed')],
+    ])('%s ⇒ 503 «no pudimos conectar», nunca un 4xx que culpe al dueño', async (_caso, causa) => {
+      const d = conRechazo(causa)
+      const err = await subir(d).catch(e => e)
+      expect(err).toBeInstanceOf(ServiceUnavailableError)
+      expect(err.statusCode).toBe(503)
+      expect(err.message).toMatch(/no pudimos conectar con el servicio de facturación/i)
+      expect(d.updateEmisor).not.toHaveBeenCalled()
+    })
+
+    it('el log de la falla nunca lleva la contraseña ni los archivos', async () => {
+      const logger = jest.requireMock('../../../../src/config/logger').default
+      logger.error.mockClear()
+      const d = conRechazo(new ProviderHttpError(500, null, 'Internal error'))
+      await uploadEmisorCsd(
+        {
+          emisorId: 'e1',
+          cerBase64: 'Q0VSLVNFQ1JFVE8=',
+          keyBase64: 'S0VZLVNFQ1JFVE8=',
+          csdPassword: 'CONTRASENA-SECRETA',
+          expectedVenueId: 'v1',
+        },
+        d,
+      ).catch(() => null)
+      const lineas = JSON.stringify([logger.error.mock.calls, logger.warn.mock.calls, logger.info.mock.calls])
+      expect(logger.error).toHaveBeenCalled()
+      expect(lineas).not.toMatch(/CONTRASENA-SECRETA|Q0VSLVNFQ1JFVE8|S0VZLVNFQ1JFVE8/)
+    })
+
+    // Facturapi NO revisa que el CSD sea del RFC del emisor: en la primera subida toma el RFC del certificado y lo pone en la
+    // organización. Sin este candado, el negocio timbraría con un RFC distinto al que capturó.
+    const cerEKU = readFileSync(join(__dirname, '../../../fixtures/cfdi/csd-prueba-sat-EKU9003173C9.cer')).toString('base64')
+
+    it('un CSD de otro RFC ⇒ 400 antes de tocar Facturapi, con los dos RFC y qué hacer', async () => {
+      const d = deps({ findEmisor: jest.fn().mockResolvedValue({ ...provisioned, rfc: 'URE180429TM6' }) })
+      const err = await subir(d, cerEKU).catch(e => e)
+      expect(err).toBeInstanceOf(BadRequestError)
+      expect(err.code).toBe('csd_rfc_distinto_al_emisor')
+      expect(err.message).toBe(
+        'Ese CSD es del RFC EKU9003173C9, pero este emisor tiene el RFC URE180429TM6. Sube el CSD de URE180429TM6 o corrige el RFC del emisor.',
+      )
+      expect(d.accountProvider.uploadCsd).not.toHaveBeenCalled()
+    })
+
+    it('control: el CSD del mismo RFC (sin importar mayúsculas ni espacios) sí se sube', async () => {
+      const d = deps({ findEmisor: jest.fn().mockResolvedValue({ ...provisioned, rfc: ' eku9003173c9 ' }) })
+      const r = await subir(d, cerEKU)
+      expect(d.accountProvider.uploadCsd).toHaveBeenCalledTimes(1)
+      expect(r.csdStatus).toBe('ACTIVE')
+    })
+
+    it('control: un .cer que no sabemos leer no se frena aquí; decide Facturapi', async () => {
+      const d = deps({ findEmisor: jest.fn().mockResolvedValue({ ...provisioned, rfc: 'URE180429TM6' }) })
+      await subir(d, Buffer.from('no es un certificado').toString('base64'))
+      expect(d.accountProvider.uploadCsd).toHaveBeenCalledTimes(1)
+    })
   })
 })
 

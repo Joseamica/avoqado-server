@@ -15,9 +15,9 @@
  *
  * La libreta no se puede borrar (trigger): los sobres se quedan en la base desechable; cada negocio es único.
  */
-import { formatInTimeZone } from 'date-fns-tz'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { hoyDeNegocio } from '@/utils/diaDeNegocio'
 import { issueRefund, type AbonarSaldoAFavor } from '@/services/dashboard/refund.dashboard.service'
 import { abonarSaldoAFavorEnTx } from '@/services/giftCards/giftCardLedger'
 import { prepararMediosDeSaldoAFavor } from '@/services/storeCredit/storeCreditTender'
@@ -124,7 +124,8 @@ async function loQueSeVe(s: Seed) {
     perVenueAccess: new Map([[s.venueId, { role: 'OWNER', corePermissions: ['analytics:read'] }]]),
   } as unknown as McpScope
   registerSalesTools({ tool: (...a: unknown[]) => herramientas.set(a[0] as string, a[a.length - 1] as never) } as never, scope)
-  const hoy = formatInTimeZone(new Date(), TZ, 'yyyy-MM-dd')
+  // El MCP lee días de NEGOCIO (hz:117e7d39:D6): a las 00:05 el cobro de «ahora» es del día de negocio anterior, no del día de calendario.
+  const hoy = hoyDeNegocio(TZ)
   const mcp = JSON.parse(
     (await herramientas.get('export_sales_summary')!({ venueId: s.venueId, fromDate: hoy, toDate: hoy, sections: 'paymentMethods' }, {}))
       .content[0].text,

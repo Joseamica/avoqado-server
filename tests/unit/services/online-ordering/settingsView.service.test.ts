@@ -1,3 +1,4 @@
+import logger from '@/config/logger'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 jest.mock('@/services/online-ordering/presence.service', () => ({
@@ -236,5 +237,45 @@ describe('D662 v5 (Codex p2v4-r5 #2): una sola foto por respuesta', () => {
     // Lo leído era «Mi equipo» (offeredNow false); la respuesta sale toda de la relectura.
     expect(v.cardNadie).toMatchObject({ enabled: true, offeredNow: true })
     expect(v.requiresAcceptance).toBe(false)
+  })
+})
+
+/** Pedir sin caja prendida (§3.9, Task 6a): el interruptor dice si se puede prender y qué cajas siguen con la app vieja. */
+describe('settingsView: «al llegar» (6a)', () => {
+  beforeEach(() => prismaMock.ecommerceMerchant.findMany.mockResolvedValue([]))
+
+  /** Codex C6: el filtro de las cajas va en SQL; `$queryRaw` contesta el EXISTS de la capaz o la lista de viejas ya agrupada. */
+  const cajas = (hay: boolean, viejas: object[] = []) =>
+    prismaMock.$queryRaw.mockImplementation(((q: any) =>
+      Promise.resolve((Array.isArray(q) ? q.join('') : '').includes('SELECT EXISTS') ? [{ hay }] : viejas)) as any)
+
+  it('sin caja capaz: alLlegarBloqueo NO_AL_LLEGAR_DEVICE y sin cajas viejas; trae prepareOnArrival', async () => {
+    ;(getSettings as jest.Mock).mockResolvedValue({ ...SETTINGS, prepareOnArrival: false })
+    cajas(false)
+    const v = await settingsView('v1')
+    expect(v.prepareOnArrival).toBe(false)
+    expect(v.alLlegarBloqueo).toBe('NO_AL_LLEGAR_DEVICE')
+    expect(v.alLlegarCajasViejas).toEqual([])
+    expect(v.alLlegarCajasViejasHayMas).toBe(false)
+  })
+
+  it('Codex M5: si leer las cajas falla, la vista no se cae: sin bloqueo, sin aviso y un logger.warn', async () => {
+    prismaMock.$queryRaw.mockRejectedValue(new Error('conexión perdida'))
+    const v = await settingsView('v1')
+    expect(v.alLlegarBloqueo).toBeNull()
+    expect(v.alLlegarCajasViejas).toEqual([])
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('estado de las cajas'), expect.objectContaining({ venueId: 'v1' }))
+  })
+
+  it('con una capaz y una vieja en otro aparato: sin bloqueo, y la vieja sale en el aviso con su app y su camino', async () => {
+    ;(getSettings as jest.Mock).mockResolvedValue({ ...SETTINGS, prepareOnArrival: true })
+    cajas(true, [{ deviceKey: 'AVQD-1', terminalId: 't1', appVersion: '2.21.3' }])
+    prismaMock.terminal.findMany.mockResolvedValue([{ id: 't1', name: 'Caja 1', type: 'TPV_ANDROID', brand: 'PAX' }] as any)
+    const v = await settingsView('v1')
+    expect(v.prepareOnArrival).toBe(true)
+    expect(v.alLlegarBloqueo).toBeNull()
+    expect(v.alLlegarCajasViejas).toEqual([
+      { deviceKey: 'AVQD-1', terminalId: 't1', nombre: 'Caja 1', app: 'TPV_PAX', version: '2.21.3', camino: 'AVISO_TPV' },
+    ])
   })
 })
