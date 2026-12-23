@@ -6,7 +6,7 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     terminalOrder: { findUnique: jest.fn(), findMany: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
-    moneyAnomaly: { findFirst: jest.fn(), createMany: jest.fn() },
+    moneyAnomaly: { findMany: jest.fn(), createMany: jest.fn() },
     venue: { findUnique: jest.fn() },
   },
 }))
@@ -44,7 +44,7 @@ const hace = (dias: number) => new Date(Date.now() - dias * 24 * 60 * 60 * 1000)
 beforeEach(() => {
   jest.clearAllMocks()
   db.venue.findUnique.mockResolvedValue({ kycStatus: 'VERIFIED', status: 'ACTIVE' })
-  db.moneyAnomaly.findFirst.mockResolvedValue(null)
+  db.moneyAnomaly.findMany.mockResolvedValue([])
   db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
   db.terminalOrder.updateMany.mockResolvedValue({ count: 1 })
   intento.mockResolvedValue(cobrado())
@@ -109,14 +109,20 @@ describe('porQueNoSale', () => {
   it('SPEI: no le pregunta a Stripe; el caso de dinero cerrado como «Devuelto» sí la detiene', async () => {
     const spei = { ...PEDIDO, paymentMethod: 'SPEI', stripePaymentIntentId: null }
     expect(await porQueNoSale(spei)).toBeNull()
-    db.moneyAnomaly.findFirst.mockResolvedValue({ id: 'caso' })
+    db.moneyAnomaly.findMany.mockResolvedValue([{ resolvedAt: hace(1), resolutionKind: 'DEVUELTO' }])
     expect(await porQueNoSale(spei)).toMatchObject({ devuelto: true })
-    expect(db.moneyAnomaly.findFirst).toHaveBeenLastCalledWith(
+    expect(db.moneyAnomaly.findMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        where: { category: 'TERMINAL_PAID_NOT_SHIPPED', stripeEventId: 'terminal-sin-enviar:ord_1', resolutionKind: 'DEVUELTO' },
+        where: { category: 'TERMINAL_PAID_NOT_SHIPPED', stripeEventId: { startsWith: 'terminal-sin-enviar:ord_1:' } },
       }),
     )
     expect(intento).not.toHaveBeenCalled()
+  })
+
+  it('tarjeta: «Devuelto» en el caso no basta si en Stripe el cobro sigue en pie: no sale ni se da por devuelto', async () => {
+    db.moneyAnomaly.findMany.mockResolvedValue([{ resolvedAt: hace(1), resolutionKind: 'DEVUELTO' }])
+    expect(await porQueNoSale(PEDIDO)).toMatchObject({ devuelto: false, motivo: expect.stringMatching(/en Stripe el cobro sigue en pie/) })
+    expect(db.terminalOrder.updateMany).not.toHaveBeenCalled()
   })
 })
 
@@ -138,11 +144,42 @@ describe('revisarPagadosSinEnviar (cada 6 horas)', () => {
     expect(data).toEqual([
       expect.objectContaining({
         category: 'TERMINAL_PAID_NOT_SHIPPED',
-        stripeEventId: 'terminal-sin-enviar:ord_1',
+        stripeEventId: 'terminal-sin-enviar:ord_1:0',
         venueId: 'v1',
         amount: '4640.00',
       }),
     ])
+  })
+
+  it('con un caso abierto no nace otro; cerrado como «Explicado», vuelve a los 14 días si sigue sin salir', async () => {
+    const viejo = { ...PEDIDO, createdAt: hace(40) }
+    db.moneyAnomaly.findMany.mockResolvedValue([{ resolvedAt: null, resolutionKind: null }])
+    await revisarPagadosSinEnviar([viejo])
+    db.moneyAnomaly.findMany.mockResolvedValue([{ resolvedAt: hace(13), resolutionKind: 'EXPLICADO' }])
+    await revisarPagadosSinEnviar([viejo])
+    expect(db.moneyAnomaly.createMany).not.toHaveBeenCalled()
+    db.moneyAnomaly.findMany.mockResolvedValue([{ resolvedAt: hace(15), resolutionKind: 'EXPLICADO' }])
+    await revisarPagadosSinEnviar([viejo])
+    expect(db.moneyAnomaly.createMany.mock.calls[0][0].data[0].stripeEventId).toBe('terminal-sin-enviar:ord_1:1')
+  })
+
+  it('si Stripe nunca contesta por un pedido viejo, el caso se abre igual', async () => {
+    intento.mockRejectedValue(new Error('timeout'))
+    await revisarPagadosSinEnviar([PEDIDO])
+    expect(db.moneyAnomaly.createMany).not.toHaveBeenCalled()
+    await revisarPagadosSinEnviar([{ ...PEDIDO, createdAt: hace(15) }])
+    expect(db.moneyAnomaly.createMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('el caso dice qué falta de verdad: los documentos, o sólo enviarla', async () => {
+    const texto = async () => {
+      db.moneyAnomaly.createMany.mockClear()
+      await revisarPagadosSinEnviar([{ ...PEDIDO, createdAt: hace(15) }])
+      return db.moneyAnomaly.createMany.mock.calls[0][0].data[0].observedState.texto
+    }
+    expect(await texto()).toMatch(/Ya puede salir: envíala y márcala como enviada/)
+    db.venue.findUnique.mockResolvedValue({ kycStatus: 'REJECTED', status: 'ACTIVE' })
+    expect(await texto()).toMatch(/Pide los documentos que falten/)
   })
 
   it('una disputa abre el caso el mismo día', async () => {

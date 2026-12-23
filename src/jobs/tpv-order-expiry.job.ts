@@ -17,7 +17,7 @@ import { revisarPagadosSinEnviar } from '../services/dashboard/terminalOrder/pue
  *    - Día 3: primer recordatorio
  *    - Día 7: último recordatorio (faltan 7 para expirar)
  *
- * 3. Revisa los pagados que esperan salir (hz:7ec64f51:D2): registra lo devuelto y abre un caso de dinero por lo que lleva 14 días.
+ * 3. Revisa los pagados que no han salido (hz:7ec64f51:D2): registra lo devuelto y abre un caso de dinero por lo que lleva 14 días.
  *
  * Corre cada 6 horas.
  */
@@ -103,7 +103,7 @@ export class TpvOrderExpiryJob {
     const pedidos = await retry(
       () =>
         prisma.terminalOrder.findMany({
-          where: { paymentStatus: 'PAID', fulfillmentStatus: 'AWAITING_SERIALS' },
+          where: { paymentStatus: 'PAID', fulfillmentStatus: { in: ['AWAITING_SERIALS', 'SERIALS_ASSIGNED'] } },
           orderBy: { createdAt: 'asc' },
           take: this.PAID_ORDERS_PER_RUN,
         }),

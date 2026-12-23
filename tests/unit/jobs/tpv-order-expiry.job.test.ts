@@ -17,7 +17,7 @@ it('manda a revisar sólo lo pagado que no ha salido, del más viejo al más nue
   db.terminalOrder.findMany.mockImplementation(async ({ where }: any) => (where.paymentStatus === 'PAID' ? [pedido] : []))
   await new TpvOrderExpiryJob().runOnce()
   expect(db.terminalOrder.findMany).toHaveBeenCalledWith({
-    where: { paymentStatus: 'PAID', fulfillmentStatus: 'AWAITING_SERIALS' },
+    where: { paymentStatus: 'PAID', fulfillmentStatus: { in: ['AWAITING_SERIALS', 'SERIALS_ASSIGNED'] } },
     orderBy: { createdAt: 'asc' },
     take: 200,
   })

@@ -2655,7 +2655,9 @@ Avoqado Dashboard
    * Send payment confirmation email to customer after a TPV Shop order is paid.
    * Sent to order.contactEmail after the Stripe checkout.session.completed webhook (or SPEI confirmation) flips the order to PAID.
    */
-  async sendTerminalOrderPaymentConfirmed(data: TerminalOrderEmailData & { subirDocumentosUrl?: string }): Promise<boolean> {
+  async sendTerminalOrderPaymentConfirmed(
+    data: TerminalOrderEmailData & { subirDocumentosUrl?: string; subirDocumentosBoton?: string },
+  ): Promise<boolean> {
     const h = escaparTextos(data) // lo que va al HTML, escapado (hz:9274cfdc:D1); el texto plano usa `data`
     const { order, items } = data
     const subject = `✅ Pago confirmado ${order.orderNumber}`
@@ -2703,7 +2705,7 @@ Avoqado Dashboard
     </div>
     ${
       h.subirDocumentosUrl
-        ? `<div style="margin-bottom: 24px;"><a href="${h.subirDocumentosUrl}" style="display: inline-block; background: #000; color: #fff; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 14px;">Activar mis cobros</a></div>`
+        ? `<div style="margin-bottom: 24px;"><a href="${h.subirDocumentosUrl}" style="display: inline-block; background: #000; color: #fff; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 14px;">${h.subirDocumentosBoton ?? 'Activar mis cobros'}</a></div>`
         : ''
     }
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
@@ -2732,7 +2734,7 @@ Avoqado Dashboard
       items.map(i => `${i.productName} × ${i.quantity}: ${fmtMx(i.unitPriceCents * i.quantity)}`).join('\n') +
       `\n\nSubtotal: ${fmtMx(order.subtotalCents)}\nIVA (16%): ${fmtMx(order.taxCents)}\nTotal: ${fmtMx(order.totalCents)}\n` +
       (order.stripeReceiptUrl ? `\nRecibo: ${order.stripeReceiptUrl}\n` : '') +
-      `\n${queSigue}\n${data.subirDocumentosUrl ? `Activar mis cobros: ${data.subirDocumentosUrl}\n` : ''}\nAvoqado`
+      `\n${queSigue}\n${data.subirDocumentosUrl ? `${data.subirDocumentosBoton ?? 'Activar mis cobros'}: ${data.subirDocumentosUrl}\n` : ''}\nAvoqado`
 
     return this.sendEmail({ to: order.contactEmail, subject, html, text })
   }

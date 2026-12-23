@@ -145,6 +145,13 @@ function generateActivationCode(): string {
   return code
 }
 
+/** La escritura exige el estado que se leyó: si alguien más lo cambió, la base contesta P2025 y se dice en claro. */
+function siElPedidoCambio(err: unknown): never {
+  if ((err as { code?: string })?.code === 'P2025')
+    throw new Error('El pedido cambió mientras lo trabajabas. Ábrelo otra vez para ver cómo quedó.')
+  throw err
+}
+
 export async function assignSerials(input: AssignSerialsInput) {
   const order = await prisma.terminalOrder.findUnique({
     where: { id: input.orderId },
@@ -184,46 +191,48 @@ export async function assignSerials(input: AssignSerialsInput) {
   const freno = await porQueNoSale(order)
   if (freno) throw new Error(freno.motivo)
 
-  const updatedOrder = await prisma.$transaction(async tx => {
-    const allSerials = input.items.flatMap(p => p.units.map(u => u.serial.trim()))
-    const existing = await tx.terminal.findFirst({
-      where: { serialNumber: { in: allSerials } },
-    })
-    if (existing) {
-      throw new Error(`Ese número de serie ya está en uso: ${existing.serialNumber}`)
-    }
+  const updatedOrder = await prisma
+    .$transaction(async tx => {
+      const allSerials = input.items.flatMap(p => p.units.map(u => u.serial.trim()))
+      const existing = await tx.terminal.findFirst({
+        where: { serialNumber: { in: allSerials } },
+      })
+      if (existing) {
+        throw new Error(`Ese número de serie ya está en uso: ${existing.serialNumber}`)
+      }
 
-    const { sinCaja } = await cajaPorDefectoDelNegocio(tx, order.venueId, 'TPV_ANDROID')
-    const terminalsToCreate = input.items.flatMap(payload => {
-      const item = itemsById[payload.orderItemId]
-      return payload.units.map(unit => ({
-        venueId: order.venueId,
-        terminalOrderId: order.id,
-        brand: item.brand,
-        model: item.model,
-        name: unit.name.trim(),
-        serialNumber: unit.serial.trim(),
-        type: 'TPV_ANDROID' as const,
-        sinCaja,
-        status: 'PENDING_ACTIVATION' as const,
-        activationCode: generateActivationCode(),
-        activationCodeExpiry: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-      }))
-    })
+      const { sinCaja } = await cajaPorDefectoDelNegocio(tx, order.venueId, 'TPV_ANDROID')
+      const terminalsToCreate = input.items.flatMap(payload => {
+        const item = itemsById[payload.orderItemId]
+        return payload.units.map(unit => ({
+          venueId: order.venueId,
+          terminalOrderId: order.id,
+          brand: item.brand,
+          model: item.model,
+          name: unit.name.trim(),
+          serialNumber: unit.serial.trim(),
+          type: 'TPV_ANDROID' as const,
+          sinCaja,
+          status: 'PENDING_ACTIVATION' as const,
+          activationCode: generateActivationCode(),
+          activationCodeExpiry: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        }))
+      })
 
-    await tx.terminal.createMany({ data: terminalsToCreate })
+      await tx.terminal.createMany({ data: terminalsToCreate })
 
-    return tx.terminalOrder.update({
-      // Si lo devolvieron, o alguien más asignó otras series mientras tanto, la transacción se deshace con sus terminales.
-      where: { id: order.id, paymentStatus: 'PAID', fulfillmentStatus: order.fulfillmentStatus },
-      data: {
-        fulfillmentStatus: 'SERIALS_ASSIGNED',
-        serialsAssignedAt: new Date(),
-        serialsAssignedBy: input.assignedBy,
-      },
-      include: { items: true, terminals: true },
+      return tx.terminalOrder.update({
+        // Si lo devolvieron, o alguien más asignó otras series mientras tanto, la transacción se deshace con sus terminales.
+        where: { id: order.id, paymentStatus: 'PAID', fulfillmentStatus: order.fulfillmentStatus },
+        data: {
+          fulfillmentStatus: 'SERIALS_ASSIGNED',
+          serialsAssignedAt: new Date(),
+          serialsAssignedBy: input.assignedBy,
+        },
+        include: { items: true, terminals: true },
+      })
     })
-  })
+    .catch(siElPedidoCambio)
 
   // Fire the shipped email — don't fail the assignment if email fails
   try {
@@ -260,15 +269,17 @@ export async function markShipped(input: MarkShippedInput) {
   // Entre asignar las series y enviarla pudo devolverse el dinero o suspenderse el negocio.
   const freno = await porQueNoSale(order)
   if (freno) throw new Error(freno.motivo)
-  return prisma.terminalOrder.update({
-    where: { id: input.orderId, paymentStatus: 'PAID', fulfillmentStatus: 'SERIALS_ASSIGNED' },
-    data: {
-      fulfillmentStatus: 'SHIPPED',
-      trackingNumber: input.trackingNumber,
-      carrier: input.carrier,
-      shippedAt: new Date(),
-    },
-  })
+  return prisma.terminalOrder
+    .update({
+      where: { id: input.orderId, paymentStatus: 'PAID', fulfillmentStatus: 'SERIALS_ASSIGNED' },
+      data: {
+        fulfillmentStatus: 'SHIPPED',
+        trackingNumber: input.trackingNumber,
+        carrier: input.carrier,
+        shippedAt: new Date(),
+      },
+    })
+    .catch(siElPedidoCambio)
 }
 
 interface MarkDeliveredInput {
@@ -469,16 +480,20 @@ export async function approveSpei(input: ApproveSpeiInput) {
  */
 export async function avisarPagoAprobado(updated: TerminalOrder, items: TerminalOrderItem[], serialToken: string): Promise<void> {
   let esperaDocumentos = false
+  let sinCuenta = false
   let subirDocumentosUrl: string | undefined
+  let subirDocumentosBoton: string | undefined
   try {
     const venue = await prisma.venue.findUnique({ where: { id: updated.venueId }, select: { kycStatus: true, slug: true } })
     esperaDocumentos = await faltanDocumentos(updated.venueId, venue?.kycStatus)
+    sinCuenta = !(await getEffectivePaymentConfig(updated.venueId))
     if (esperaDocumentos && venue) {
       // «Activar mis cobros» sólo abre para dueño y administrador; a quien compró sin serlo, su pedido le dice a quién pedírselo.
       const puedeActivar = await prisma.staffVenue.findFirst({
         where: { venueId: updated.venueId, staffId: updated.createdById, active: true, role: { in: ['OWNER', 'ADMIN'] } },
         select: { id: true },
       })
+      if (!puedeActivar) subirDocumentosBoton = 'Ver mi pedido'
       subirDocumentosUrl = puedeActivar ? buildPaymentActivationUrl(venue.slug) : buildVenueOrderDetailUrl(venue.slug, updated.id)
     }
   } catch (err) {
@@ -489,7 +504,7 @@ export async function avisarPagoAprobado(updated: TerminalOrder, items: Terminal
     })
   }
   try {
-    await emailService.sendTerminalOrderPaymentConfirmed({ order: updated as any, items, subirDocumentosUrl })
+    await emailService.sendTerminalOrderPaymentConfirmed({ order: updated as any, items, subirDocumentosUrl, subirDocumentosBoton })
   } catch (err) {
     logger.error('Failed to send payment-confirmed email', { orderId: updated.id, error: err instanceof Error ? err.message : String(err) })
   }
@@ -499,6 +514,7 @@ export async function avisarPagoAprobado(updated: TerminalOrder, items: Terminal
       items,
       ...buildSerialAssignmentUrls(updated.id, serialToken),
       esperaDocumentos,
+      sinCuenta,
     })
   } catch (err) {
     logger.error('Failed to send serial-assignment email', { orderId: updated.id, error: err instanceof Error ? err.message : String(err) })

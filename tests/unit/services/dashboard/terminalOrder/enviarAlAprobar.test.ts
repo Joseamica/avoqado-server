@@ -8,7 +8,7 @@ jest.mock('@/utils/prismaClient', () => ({
     terminal: { findFirst: jest.fn(), createMany: jest.fn() },
     venue: { findUnique: jest.fn() },
     staffVenue: { findFirst: jest.fn() },
-    moneyAnomaly: { findFirst: jest.fn() },
+    moneyAnomaly: { findMany: jest.fn() },
     $transaction: jest.fn(),
   },
 }))
@@ -65,6 +65,7 @@ beforeEach(() => {
   db.terminalOrder.findUnique.mockResolvedValue(PEDIDO)
   db.venue.findUnique.mockResolvedValue({ kycStatus: 'NOT_SUBMITTED', slug: 'mi-negocio' })
   cuentaDeCobro.mockResolvedValue(null)
+  db.moneyAnomaly.findMany.mockResolvedValue([])
   db.staffVenue.findFirst.mockResolvedValue({ id: 'sv_1' })
   intento.mockResolvedValue({ status: 'succeeded', latest_charge: { id: 'ch_1', refunded: false, disputed: false } })
   db.$transaction.mockResolvedValue({ ...PEDIDO, fulfillmentStatus: 'SERIALS_ASSIGNED', terminals: [] })
@@ -101,6 +102,7 @@ describe('entre asignar y enviar', () => {
     db.venue.findUnique.mockResolvedValue({ kycStatus: 'VERIFIED' })
     db.terminalOrder.findUnique.mockResolvedValue(ASIGNADO)
     db.terminalOrder.updateMany.mockResolvedValue({ count: 1 })
+    db.terminalOrder.update.mockResolvedValue({ id: 'ord_1' })
   })
 
   it('si se devolvió el dinero, no se marca enviada y el pedido queda cancelado', async () => {
@@ -113,6 +115,12 @@ describe('entre asignar y enviar', () => {
   it('un pedido ya reembolsado tampoco', async () => {
     db.terminalOrder.findUnique.mockResolvedValue({ ...ASIGNADO, paymentStatus: 'REFUNDED' })
     await expect(markShipped(envio)).rejects.toThrow(/no está pagado/)
+  })
+
+  it('dos personas asignan a la vez: la segunda lee que el pedido cambió, no un error de la base', async () => {
+    db.terminalOrder.findUnique.mockResolvedValue(PEDIDO)
+    db.$transaction.mockRejectedValue(Object.assign(new Error('No record was found for an update.'), { code: 'P2025' }))
+    await expect(assignSerials(SERIES)).rejects.toThrow('El pedido cambió mientras lo trabajabas. Ábrelo otra vez para ver cómo quedó.')
   })
 
   it('si sigue en pie, sí; y sólo si nadie lo cambió entretanto', async () => {
@@ -143,6 +151,15 @@ describe('pago confirmado', () => {
     await avisarPagoAprobado(PEDIDO, PEDIDO.items, 'tok')
     expect(pagoConfirmado.mock.calls[0][0].subirDocumentosUrl).toBeUndefined()
     expect(pedirSeries.mock.calls[0][0].esperaDocumentos).toBe(false)
+  })
+
+  it('si compra con los documentos ya aprobados, el equipo sabe si todavía no tiene cuenta de cobro', async () => {
+    db.venue.findUnique.mockResolvedValue({ kycStatus: 'VERIFIED', slug: 'mi-negocio' })
+    await avisarPagoAprobado(PEDIDO, PEDIDO.items, 'tok')
+    expect(pedirSeries.mock.calls[0][0].sinCuenta).toBe(true)
+    cuentaDeCobro.mockResolvedValue({ source: 'venue' })
+    await avisarPagoAprobado(PEDIDO, PEDIDO.items, 'tok')
+    expect(pedirSeries.mock.calls[1][0].sinCuenta).toBe(false)
   })
 
   it('si no se pudo leer el negocio, los correos salen igual (el freno sigue en asignar series)', async () => {
