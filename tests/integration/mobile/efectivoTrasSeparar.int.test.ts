@@ -540,7 +540,7 @@ describe('El efectivo de una separación rechazada va a donde están sus product
 })
 
 describe('Las cuentas se juntaron mientras el dinero viajaba: sigue a sus productos (S7, hz:14c40593:D4)', () => {
-  const DESHACER = { porCuenta: true, deshacerSeparacion: true }
+  const DESHACER = { porCuenta: true, deshacerSeparacion: true } as const
 
   /** Las puertas del efectivo ya cobrado sin red: `PAY_CASH` y `POST /orders/:id/pay` con `isOfflineReplay` (la red se cayó a medio cobro). */
   type Puerta = (m: Mesa, nueva: string, cents: number, id: string) => Promise<Record<string, unknown>>
