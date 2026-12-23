@@ -10,6 +10,8 @@ sourceRef: 81dcf3b7ffb7d8dc98210be534cca3a1d95f4346
 keywords:
   - cambiar usuario
   - cambiar de cajero
+  - círculo con iniciales
+  - iniciales junto al reloj
   - PIN
   - otro mesero
   - cerrar sesión
@@ -28,7 +30,7 @@ Lo que se ve y se puede hacer en el aparato depende de quién entró. Cambiar de
 
 ## Pasos
 
-1. En *Más*, toca *Cambiar usuario*.
+1. En *Más*, toca *Cambiar usuario*. Desde la versión 2.25.86, en tableta también puedes tocar el círculo con tus iniciales, abajo a la izquierda junto al reloj, sin salir de la pantalla. En teléfono ese círculo no sale: entra por *Más*.
 2. Que la persona que va a usar el aparato teclee su PIN y toque *Cambiar*. Si entra, el aparato queda con su nombre, su rol y sus permisos, y las ventas salen a su nombre.
 3. Si cambiaste el rol de alguien en el panel, que vuelva a entrar con *Cambiar usuario* y su PIN para que el aparato tome el rol nuevo.
 4. Para salir del todo, toca *Cerrar sesión*.
