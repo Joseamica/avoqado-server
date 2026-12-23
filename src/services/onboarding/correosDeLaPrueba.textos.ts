@@ -38,7 +38,8 @@ export interface DatosDelCorreo {
   /** `https://…/venues/<slug>`, sin diagonal al final. */
   panel: string
   giro: VenueType
-  esEmpresa: boolean
+  /** null = no lo ha dicho: se le explica qué agregar si lo es. */
+  esEmpresa: boolean | null
   documentos: Record<Documento, boolean>
   diasDesdeElAlta: number
   /** Sólo los usa el 4B. */
@@ -50,6 +51,12 @@ export interface DatosDelCorreo {
 
 /** Un bloque del cuerpo: un párrafo, o una lista (con números si `pasos`). */
 type Bloque = string | { lista: string[]; pasos?: true }
+/** Una frase que termina en una liga. */
+interface FraseConLiga {
+  antes: string
+  liga: string
+  url: string
+}
 interface Contenido {
   asunto: string
   vistaPrevia: string
@@ -58,19 +65,25 @@ interface Contenido {
   /** Va después del cuerpo, con su imagen. */
   videos?: Array<{ url: string; titulo: string; duracion: string; imagen: string }>
   /** El texto gris bajo el botón. */
-  nota?: string
-  /** La frase de baja, con su liga en las últimas palabras. */
-  baja?: { antes: string; liga: string; url: string }
+  nota?: string | FraseConLiga
+  baja?: FraseConLiga
 }
 
 const WHATSAPP = 'https://wa.me/525640070001'
 const TOPE_DEL_ASUNTO = 60
+/** Los giros donde el cliente llega con cita; en los demás, «cita» es la palabra de otro negocio. */
+const CON_CITA: VenueType[] = ['SALON', 'SPA', 'CLINIC', 'VETERINARY']
 const unirConY = (cosas: string[]) => (cosas.length < 2 ? cosas.join('') : `${cosas.slice(0, -1).join(', ')} y ${cosas[cosas.length - 1]}`)
 
 function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
   const V = d.negocio
   const subir = `${d.panel}/settings/local/documents`
-  const pide = documentosQuePide(d.esEmpresa)
+  const pide = documentosQuePide(d.esEmpresa === true)
+  // La misma frase de la bienvenida: sin saber si es una empresa, «los 4» no serían todos.
+  const siEsEmpresa =
+    d.esEmpresa === null
+      ? ['Si tu negocio es una empresa (S.A., S. de R.L., S.C.…), agrega también el acta constitutiva y el poder de quien firma.']
+      : []
   const whatsapp = { texto: 'Escribir por WhatsApp', url: WHATSAPP }
   const comprar = { texto: 'Comprar mi terminal', url: `${d.panel}/devices?action=buy` }
 
@@ -82,6 +95,7 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
         cuerpo: [
           'Esto es lo que necesitas y dónde encontrarlo:',
           { lista: pide.map(x => DOCUMENTO[x].donde) },
+          ...siEsEmpresa,
           'Puedes subirlos en PDF, JPG o PNG, de hasta 10 MB cada uno. Se guardan conforme los subes: empieza con uno y regresa después por los demás.',
         ],
         boton: { texto: 'Subir mis documentos', url: subir },
@@ -103,6 +117,7 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
                 'La encuentras en la app de tu banco, en la primera hoja de tu estado de cuenta. La usamos para saber a qué cuenta depositarte.',
               ]
             : [{ lista: faltan.map(x => DOCUMENTO[x].donde) }]),
+          ...siEsEmpresa,
         ],
         boton: { texto: 'Subir lo que falta', url: subir },
         nota: 'Después toca «Enviar a Revisión» y nosotros seguimos.',
@@ -115,6 +130,7 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
         cuerpo: [
           `Los documentos de ${V} están completos y guardados. Falta un toque para que podamos revisarlos:`,
           { lista: ['Entra a tus documentos', 'Toca «Enviar a Revisión»'], pasos: true },
+          ...siEsEmpresa.map(s => s.replace('agrega también', 'antes agrega')),
           'Hasta que lo hagas no nos llegan, y no podemos activar tus cobros con tarjeta.',
         ],
         boton: { texto: 'Enviar mis documentos', url: subir },
@@ -126,24 +142,34 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
         vistaPrevia: 'Tómale una foto y súbela. Lo demás puede esperar.',
         cuerpo: [
           `No tienes que juntar los ${pide.length} documentos hoy. Empieza con el que tienes a la mano: tu INE.`,
-          `Tómale una foto por los dos lados, súbela y se queda guardada. Después agregas ${unirConY(despues)}.`,
+          `Tómale una foto por los dos lados, súbela en un solo archivo y se queda guardada. Después agregas ${unirConY(despues)}.`,
           `Con los ${pide.length} podemos revisar tu cuenta para que ${V} cobre con tarjeta.`,
+          ...siEsEmpresa,
         ],
         boton: { texto: 'Subir mi INE', url: subir },
       }
     }
-    case '4':
+    case '4': {
+      const sinEnviar = pide.every(x => d.documentos[x])
       return {
         asunto: '¿Te ayudamos con tus documentos?',
-        vistaPrevia: 'Dinos en cuál te atoraste y lo vemos contigo.',
+        vistaPrevia: sinEnviar ? 'Ya están guardados: falta enviarlos.' : 'Dinos en cuál te atoraste y lo vemos contigo.',
         cuerpo: [
-          `${V} todavía no puede cobrar con tarjeta porque faltan sus documentos.`,
+          sinEnviar
+            ? `${V} todavía no puede cobrar con tarjeta: sus documentos están guardados, pero falta que toques «Enviar a Revisión».`
+            : `${V} todavía no puede cobrar con tarjeta porque faltan sus documentos.`,
           'Si te atoraste con alguno, o no sabes si el que tienes sirve, escríbenos. Te contesta una persona del equipo.',
-          'Tu cuenta sigue abierta y puedes subirlos cuando quieras.',
+          `Tu cuenta sigue abierta y puedes ${sinEnviar ? 'enviarlos' : 'subirlos'} cuando quieras.`,
         ],
         boton: whatsapp,
-        nota: 'También puedes responder a este correo con tu duda. Por seguridad, súbelos con el botón y no como archivo adjunto.',
+        nota: {
+          antes:
+            'También puedes responder a este correo con tu duda. Por seguridad, no nos mandes tus documentos por WhatsApp ni por correo: ',
+          liga: 'súbelos en tu panel',
+          url: subir,
+        },
       }
+    }
     case '4B':
       return {
         asunto: `${d.diasDePrueba === 1 ? 'Te queda 1 día' : `Te quedan ${d.diasDePrueba} días`} de prueba y no cobras con tarjeta`,
@@ -161,7 +187,7 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
         asunto: 'Sólo te falta la terminal para cobrar con tarjeta',
         vistaPrevia: 'Tus documentos ya están aprobados.',
         cuerpo: [
-          `Lo más tardado ya está: los documentos de ${V} están aprobados. Para cobrar con tarjeta en tu negocio sólo falta tu terminal.`,
+          `Lo más tardado ya está: los documentos de ${V} están aprobados. Para cobrar con tarjeta en tu negocio, de tu parte sólo falta la terminal.`,
           'Cada cobro que hagas con ella aparece en tu panel junto con tus ventas en efectivo, sin que lo captures.',
         ],
         boton: comprar,
@@ -179,8 +205,7 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
       }
     case '8': {
       // «cita» según el giro, como en las notas aprobadas: «cuenta» en un restaurante, «venta» en una tienda.
-      const categoria = categoryOfVenueType(d.giro)
-      const cita = categoria === 'FOOD_SERVICE' ? 'cuenta' : categoria === 'RETAIL' ? 'venta' : 'cita'
+      const cita = CON_CITA.includes(d.giro) ? 'cita' : categoryOfVenueType(d.giro) === 'FOOD_SERVICE' ? 'cuenta' : 'venta'
       return {
         asunto: 'Tu terminal está lista para su primer cobro',
         vistaPrevia: `Úsala con tu siguiente ${cita}.`,
@@ -205,11 +230,15 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
         asunto: 'Pregúntale a tu IA cuánto vendiste hoy',
         vistaPrevia: 'Conecta Claude o ChatGPT con Avoqado. Te enseñamos en un video.',
         cuerpo: [
-          `Conecta ${V} con Claude o ChatGPT y pregúntale: «¿Cómo van las ventas de hoy?» o «¿Qué citas tengo mañana?». Está incluido en tu prueba.`,
+          `Conecta ${V} con Claude o ChatGPT y pregúntale: «¿Cómo van las ventas de hoy?» o «${CON_CITA.includes(d.giro) ? '¿Qué citas tengo mañana?' : '¿Qué fue lo que más se vendió esta semana?'}». Está incluido en tu prueba.`,
           '¿Cuál usas? Toca su video y te enseña paso a paso:',
         ],
         videos: [VIDEO.claude, VIDEO.chatgpt],
-        nota: 'Sólo ve lo que tu usuario puede ver en Avoqado. ¿Prefieres leerlo? avoqado.io/help/dashboard/configuracion/conectar-avoqado-con-claude-o-chatgpt.',
+        nota: {
+          antes: 'Sólo ve lo que tu usuario puede ver en Avoqado. ¿Prefieres leerlo? ',
+          liga: 'Abre la guía',
+          url: 'https://avoqado.io/help/dashboard/configuracion/conectar-avoqado-con-claude-o-chatgpt',
+        },
         baja: { antes: 'Si no quieres recibir consejos como éste, ', liga: 'date de baja aquí', url: d.baja },
       }
   }
@@ -228,6 +257,10 @@ export function armarCorreo(correo: Correo, d: DatosDelCorreo): { subject: strin
   const porQue = `Recibiste este correo porque diste de alta ${d.negocio} en Avoqado.`
   const logo = 'https://avoqado.io/isotipo.svg'
 
+  const enTexto = (f: string | FraseConLiga) => (typeof f === 'string' ? f : `${f.antes}${f.liga}: ${f.url}`)
+  const enHtml = (f: string | FraseConLiga) =>
+    typeof f === 'string' ? aHtml(f) : `${escapeHtml(f.antes)}<a href="${escapeHtml(f.url)}" style="color:#666;">${f.liga}</a>.`
+
   const text = [
     saludo,
     ...c.cuerpo.flatMap(b =>
@@ -235,8 +268,8 @@ export function armarCorreo(correo: Correo, d: DatosDelCorreo): { subject: strin
     ),
     ...(c.videos ?? []).map(v => `  - ${v.titulo} (${v.duracion}): ${v.url}`),
     ...(c.boton ? ['', `${c.boton.texto}: ${c.boton.url}`] : []),
-    ...(c.nota ? ['', c.nota] : []),
-    ...(c.baja ? ['', `${c.baja.antes}${c.baja.liga}: ${c.baja.url}`] : []),
+    ...(c.nota ? ['', enTexto(c.nota)] : []),
+    ...(c.baja ? ['', enTexto(c.baja)] : []),
     '',
     '---',
     'Servicios Tecnologicos Avo S.A. de C.V.',
@@ -283,8 +316,8 @@ export function armarCorreo(correo: Correo, d: DatosDelCorreo): { subject: strin
     </div>`
         : ''
     }
-    ${c.nota ? gris(aHtml(c.nota)) : ''}
-    ${c.baja ? gris(`${c.baja.antes}<a href="${escapeHtml(c.baja.url)}" style="color:#666;">${c.baja.liga}</a>.`) : ''}
+    ${c.nota ? gris(enHtml(c.nota)) : ''}
+    ${c.baja ? gris(enHtml(c.baja)) : ''}
 
     <hr style="border:none;border-top:1px solid #e5e7eb;margin:32px 0;" />
     <div style="margin-bottom:16px;">

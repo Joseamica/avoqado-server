@@ -3,7 +3,8 @@
  * qué le falta a cada negocio HOY y le manda a lo más UN correo. Promesa: docs/audit/2026-12-23-correos-automaticos-prueba/ del workspace.
  *
  *  - Documentos (2, 3A/3B/3C, 4, 4B): sólo con `kycStatus` NOT_SUBMITTED y sin cuenta de cobros; se detienen al tocar «Enviar a Revisión».
- *  - Terminal (7B, 7C): con los documentos aprobados y sin terminal ni pedido pagado (o con su comprobante arriba).
+ *    El 4 y el 4B tampoco salen si ya cobra en línea: dicen «no cobras con tarjeta».
+ *  - Terminal (7B, 7C): con los documentos aprobados y sin terminal ni pedido pagado o por SPEI en camino.
  *  - Primer cobro (8): con la terminal activa y la cuenta de cobros lista, hasta el primer cobro con tarjeta por Avoqado.
  *  - IA (9): con ventas y sin haberla conectado. Es un consejo: lleva liga de baja y la respeta. Los demás son avisos de su cuenta.
  *  La bienvenida (1), los avisos de sus documentos (5, 6 y 7) y los del fin de la prueba ya existían y NO viven aquí.
@@ -54,7 +55,8 @@ export interface Hechos {
   slug: string
   giro: VenueType
   zona: string
-  esEmpresa: boolean
+  /** null = no lo ha dicho: el alta corta no lo pregunta. */
+  esEmpresa: boolean | null
   /** Cuando terminó su alta. */
   alta: Date
   kycStatus: VerificationStatus
@@ -82,10 +84,10 @@ export function correoQueToca(h: Hechos, ahora: Date): Correo | null {
   const dias = diasDesde(h.alta)
 
   if (h.kycStatus === 'NOT_SUBMITTED' && !h.cuentaLista) {
-    const pide = documentosQuePide(h.esEmpresa)
+    const pide = documentosQuePide(h.esEmpresa === true)
     const listos = pide.filter(d => h.documentos[d]).length
     const el3 = listos === 0 ? '3C' : listos === pide.length ? '3B' : '3A'
-    const correo = dias < 1 || dias > 20 ? null : dias < 3 ? '2' : dias < 7 ? el3 : dias < 14 ? '4' : '4B'
+    const correo = dias < 1 || dias > 20 ? null : dias < 3 ? '2' : dias < 7 ? el3 : h.cobroConTarjeta ? null : dias < 14 ? '4' : '4B'
     if (correo && siNoSalio(correo)) return correo
   }
   if (h.kycStatus === 'VERIFIED' && h.aprobadoEn && !h.conTerminal) {
@@ -106,22 +108,25 @@ export function correoQueToca(h: Hechos, ahora: Date): Correo | null {
  * trae), en operación, sin demos, y con algo reciente (las ventanas de `correoQueToca`, con margen). Las ligas de los documentos nunca
  * salen de la base: sólo si están.
  */
-async function leerHechos(desde: string, ahora: Date, cual: { despues: string } | { venueId: string }): Promise<Hechos[]> {
+async function leerHechos(desde: string, ahora: Date, cual: { despues: string | null } | { venueId: string }): Promise<Hechos[]> {
   const hace = (dias: number) => new Date(ahora.getTime() - dias * DIA_MS)
   const alta = Prisma.sql`GREATEST(v."onboardingCompletedAt", o."onboardingCompletedAt")`
   // La cuenta con la que cobra: la suya o, si no tiene, la de su organización (`getEffectivePaymentConfig`).
   const cuentaLista = Prisma.sql`COALESCE(vpc."createdAt", opc."createdAt")`
   const filas = await prisma.$queryRaw<Array<Omit<Hechos, 'documentos'> & Record<Documento, boolean>>>`
     SELECT v."id" AS "venueId", v."name" AS "nombre", v."slug", v."type"::text AS "giro", v."timezone" AS "zona",
-      v."entityType" IS NOT DISTINCT FROM 'PERSONA_MORAL' AS "esEmpresa",
-      ${alta} AS "alta", v."kycStatus"::text AS "kycStatus", v."kycCompletedAt" AS "aprobadoEn",
+      v."entityType" = 'PERSONA_MORAL' AS "esEmpresa", ${alta} AS "alta", v."kycCompletedAt" AS "aprobadoEn",
+      -- Mandó sus documentos por la liga que le dio el equipo (linkRequestToVenueTx, que no toca kycStatus): ya los tenemos.
+      CASE WHEN v."kycStatus" = 'NOT_SUBMITTED' AND EXISTS (SELECT 1 FROM "DocumentRequestVenueLink" l WHERE l."venueId" = v."id")
+        THEN 'PENDING_REVIEW' ELSE v."kycStatus"::text END AS "kycStatus",
       COALESCE(v."idDocumentUrl", '') <> '' AS "ine", COALESCE(v."rfcDocumentUrl", '') <> '' AS "constancia",
       COALESCE(v."comprobanteDomicilioUrl", '') <> '' AS "domicilio", COALESCE(v."caratulaBancariaUrl", '') <> '' AS "caratula",
       COALESCE(v."actaDocumentUrl", '') <> '' AS "acta", COALESCE(v."poderLegalUrl", '') <> '' AS "poder",
       ${cuentaLista} AS "cuentaLista", t."activa" AS "terminalActivaDesde",
       (t."cuantas" > 0 OR EXISTS (
         SELECT 1 FROM "TerminalOrder" ped WHERE ped."venueId" = v."id"
-          AND ped."paymentStatus" IN ('PAID', 'PROOF_UPLOADED') AND ped."fulfillmentStatus" <> 'CANCELLED'
+          -- Por SPEI, también el que espera su transferencia o su comprobante: ofrecérsela otra vez lo haría pagar dos veces.
+          AND ped."paymentStatus" IN ('PAID', 'PROOF_UPLOADED', 'AWAITING_PROOF', 'REJECTED') AND ped."fulfillmentStatus" <> 'CANCELLED'
       )) AS "conTerminal",
       EXISTS (
         SELECT 1 FROM "Payment" p WHERE p."venueId" = v."id" AND p."status" = 'COMPLETED' AND p."amount" > 0
@@ -147,11 +152,12 @@ async function leerHechos(desde: string, ahora: Date, cual: { despues: string } 
       AND ${alta} >= ${utcTs(new Date(new Date(`${desde}T00:00:00.000Z`).getTime() - DIA_MS))}
       AND (${alta} >= ${utcTs(hace(45))} OR v."kycCompletedAt" >= ${utcTs(hace(20))}
         OR t."activa" >= ${utcTs(hace(12))} OR ${cuentaLista} >= ${utcTs(hace(12))})
-      AND ${'venueId' in cual ? Prisma.sql`v."id" = ${cual.venueId}` : Prisma.sql`v."id" > ${cual.despues}`}
-    ORDER BY v."id"
+      AND ${'venueId' in cual ? Prisma.sql`v."id" = ${cual.venueId}` : cual.despues === null ? Prisma.sql`true` : Prisma.sql`v."id" < ${cual.despues}`}
+    ORDER BY v."id" DESC -- los más nuevos primero: si el cupo no alcanza, su ventana es la más corta
     LIMIT ${PAGINA}`
   return filas.map(({ ine, constancia, domicilio, caratula, acta, poder, ...h }) => ({
     ...h,
+    esEmpresa: h.esEmpresa ?? (acta || poder ? true : null),
     documentos: { ine, constancia, domicilio, caratula, acta, poder },
   }))
 }
@@ -182,10 +188,11 @@ async function diaOcupado(staffId: string, email: string, zona: string, ahora: D
       where: {
         recipientId: staffId,
         createdAt: hoy,
-        channels: { has: 'EMAIL' },
-        type: {
-          in: ['KYC_IN_REVIEW', 'KYC_APPROVED', 'KYC_REJECTED', 'SUBSCRIPTION_TRIAL_ENDING', 'SUBSCRIPTION_PAYMENT_FAILED'],
-        },
+        OR: [
+          { type: { in: ['KYC_IN_REVIEW', 'KYC_APPROVED', 'KYC_REJECTED'] }, channels: { has: 'EMAIL' } },
+          // El aviso de Stripe guarda sólo el de la campana (`IN_APP`) y manda su correo aparte.
+          { type: { in: ['SUBSCRIPTION_TRIAL_ENDING', 'PAYMENT_FAILED'] } },
+        ],
       },
       select,
     }),
@@ -234,9 +241,11 @@ async function mandarElDeHoy(venueId: string, desde: string, ahora: Date): Promi
   if (correo === '9' ? (await isBlocked(email)) || !(await isAnnouncementEmailOn(dueno.staffId)) : await isSuppressed(email)) return false
   if (await diaOcupado(dueno.staffId, email, h.zona, ahora)) return false
 
-  // El 4B dice cuándo termina su prueba y el 9 dice «Está incluido en tu prueba»: sin prueba vigente no salen.
-  const fin = correo === '4B' || correo === '9' ? await finDeSuPrueba(venueId) : null
+  const fin = await finDeSuPrueba(venueId)
   const diasDePrueba = fin ? diasHastaElFin(ahora, fin, h.zona) : 0
+  // Stripe avisa «tu prueba termina» 3 días antes, a la hora en que empezó: puede llegar después de esta corrida.
+  if (diasDePrueba === 3) return false
+  // El 4B dice cuándo termina su prueba y el 9 dice «Está incluido en tu prueba»: sin prueba vigente no salen.
   if ((correo === '4B' || correo === '9') && diasDePrueba < 1) return false
 
   if (correo === '9' && !env.BASE_URL) throw new Error('Falta BASE_URL: la liga de baja saldría rota')
@@ -285,8 +294,8 @@ async function mandarElDeHoy(venueId: string, desde: string, ahora: Date): Promi
   if (envio?.ok) {
     await prisma.correoDeLaPrueba.update({ where: { id: fila.id }, data: { enviadoEn: ahora } })
     logger.info('[Correos de la prueba] Enviado', { venueId, correo })
-  } else if (envio && (envio.notSent || envio.statusCode === 429 || esErrorDeCupo(envio.errorCode))) {
-    // Seguro que NO salió (no se llamó a Resend, o contestó «sin cupo»): se suelta para otro día.
+  } else if (envio && (envio.notSent || [401, 403, 422, 429].includes(envio.statusCode ?? 0) || esErrorDeCupo(envio.errorCode))) {
+    // Seguro que NO salió (no se llamó a Resend, o lo rechazó: llave, dominio, datos o cupo): se suelta para otro día.
     await prisma.correoDeLaPrueba.delete({ where: { id: fila.id } })
     logger.warn('[Correos de la prueba] No salió; se intenta otro día', { venueId, correo, codigo: envio.errorCode })
   } else {
@@ -303,7 +312,7 @@ export async function mandarCorreosDeLaPrueba(
   let intentados = 0
   if (!desde) return { intentados }
 
-  for (let despues = ''; ; ) {
+  for (let despues: string | null = null; ; ) {
     const pagina = await retry(() => leerHechos(desde, ahora, { despues }), {
       retries: 2,
       initialDelay: 1500,
@@ -315,7 +324,7 @@ export async function mandarCorreosDeLaPrueba(
       try {
         if (!tocaHoy(h, desde, ahora)) continue
         if (intentados >= TOPE_POR_CORRIDA || campanasPausadasPorCupo(ahora)) {
-          logger.warn('[Correos de la prueba] Se detiene por el cupo de correo; los demás van mañana', { intentados })
+          logger.warn('[Correos de la prueba] Se detiene por el cupo de correo; los demás esperan a otro día', { intentados })
           return { intentados }
         }
         if (!(await mandarElDeHoy(h.venueId, desde, ahora))) continue

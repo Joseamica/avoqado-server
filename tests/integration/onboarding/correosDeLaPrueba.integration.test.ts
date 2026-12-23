@@ -164,6 +164,12 @@ async function cobro(venueId: string, data: Record<string, unknown> = {}) {
   })
 }
 
+/** El plan de UN negocio, simulado; el de los demás se lee de verdad. */
+const planDe = (venueId: string, plan: () => Promise<unknown>) => {
+  const real = jest.requireActual('@/services/dashboard/planState.service').getPlanState
+  ;(getPlanState as jest.Mock).mockImplementation((id: string, ...resto: unknown[]) => (id === venueId ? plan() : real(id, ...resto)))
+}
+
 describe('una sola vez', () => {
   it('dos corridas seguidas mandan uno; el día 3 le toca el siguiente', async () => {
     const v = await negocio({ dias: 1 })
@@ -219,6 +225,7 @@ describe('una sola vez', () => {
 
   it.each<[string, EmailSendResult]>([
     ['sin cupo del día', { ok: false, transient: true, statusCode: 429, errorCode: 'daily_quota_exceeded' }],
+    ['Resend rechazó la llave', { ok: false, transient: false, statusCode: 403, errorCode: 'validation_error' }],
     ['nunca se llamó a Resend', { ok: false, transient: true, notSent: true, errorCode: 'EMAIL_SERVICE_UNAVAILABLE' }],
   ])('si seguro que no salió se intenta al día siguiente (%s)', async (_caso, r) => {
     const v = await negocio({ dias: 1 })
@@ -244,10 +251,12 @@ describe('nunca dos el mismo día', () => {
     expect(asuntosDe(de.email)).toEqual([EL_2, EL_2])
   })
 
-  const aviso = (type: 'KYC_IN_REVIEW' | 'KYC_APPROVED', channels: Array<'IN_APP' | 'EMAIL'>) => (v: { id: string; venueId: string }) =>
-    prisma.notification.create({
-      data: { recipientId: v.id, venueId: v.venueId, type, title: 't', message: 'm', channels, createdAt: AHORA },
-    })
+  const aviso =
+    (type: 'KYC_IN_REVIEW' | 'KYC_APPROVED' | 'SUBSCRIPTION_TRIAL_ENDING' | 'PAYMENT_FAILED', channels: Array<'IN_APP' | 'EMAIL'>) =>
+    (v: { id: string; venueId: string }) =>
+      prisma.notification.create({
+        data: { recipientId: v.id, venueId: v.venueId, type, title: 't', message: 'm', channels, createdAt: AHORA },
+      })
   const sello = (data: Record<string, unknown>) => (v: { venueId: string }) =>
     prisma.venueFeature.create({
       data: { venueId: v.venueId, featureId: ids.feature, active: true, monthlyPrice: 999, endDate: enDias(20), ...data },
@@ -255,6 +264,9 @@ describe('nunca dos el mismo día', () => {
   type Ocupa = (v: { id: string; venueId: string }) => Promise<unknown>
   it.each<[string, Ocupa]>([
     ['un aviso de sus documentos', aviso('KYC_APPROVED', ['IN_APP', 'EMAIL'])],
+    // Stripe guarda sólo la campana y manda el correo aparte.
+    ['«tu prueba termina» de Stripe', aviso('SUBSCRIPTION_TRIAL_ENDING', ['IN_APP'])],
+    ['«tu pago fue rechazado»', aviso('PAYMENT_FAILED', ['IN_APP'])],
     ['el recordatorio de cobro de su plan', sello({ renewalReminderSentAt: AHORA })],
     ['«Tu prueba termina», con Stripe', sello({ freeTrialNoticeFor: AHORA, stripeSubscriptionId: `sub_d3_${stamp}` })],
     ['«Tu prueba termina» de una regalada (guarda la fecha anunciada)', sello({ freeTrialNoticeFor: enDias(20) })],
@@ -273,6 +285,14 @@ describe('nunca dos el mismo día', () => {
   ])('el día en que ya le llegó %s espera al siguiente', async (_caso, ocupa) => {
     const v = await negocio({ dias: 1 })
     await ocupa(v)
+    await correr()
+    expect(asuntosDe(v.email)).toEqual([])
+    await correr(1)
+    expect(asuntosDe(v.email)).toEqual([EL_2])
+  })
+
+  it('tres días antes de que termine su prueba no sale: ese día avisa Stripe, a veces más tarde', async () => {
+    const v = await negocio({ dias: 1, prueba: enDias(3) })
     await correr()
     expect(asuntosDe(v.email)).toEqual([])
     await correr(1)
@@ -359,13 +379,13 @@ describe('a quién no', () => {
   })
 
   it('un negocio que falla no detiene a los demás', async () => {
-    // Al del 4B se le pregunta por su prueba, y esa lectura falla. Los ids van en orden: el que falla va primero.
+    const v1 = await negocio({ dias: 1 })
     const falla = await negocio({ dias: 14, prueba: enDias(16) })
     const v = await negocio({ dias: 1 })
-    ;(getPlanState as jest.Mock).mockRejectedValueOnce(new Error('lectura incompleta'))
+    planDe(falla.venueId, () => Promise.reject(new Error('lectura incompleta')))
     await correr()
     expect(asuntosDe(falla.email)).toEqual([])
-    expect(asuntosDe(v.email)).toEqual([EL_2])
+    expect([...asuntosDe(v.email), ...asuntosDe(v1.email)]).toEqual([EL_2, EL_2])
   })
 })
 
@@ -376,6 +396,46 @@ describe('se detiene por lo que ya hizo', () => {
     await correr()
     expect(asuntosDe(v.email)).toEqual(['Sólo te falta la carátula de tu banco'])
     expect(asuntosDe(listo.email)).toEqual([])
+  })
+
+  it('sin tipo de persona avisa qué agregar si es una empresa; con su acta arriba ya la cuenta como empresa', async () => {
+    const cuatro = { idDocumentUrl: 'x', rfcDocumentUrl: 'x', comprobanteDomicilioUrl: 'x', caratulaBancariaUrl: 'x' }
+    const sinDecir = await negocio({ dias: 3, venue: cuatro })
+    const fisica = await negocio({ dias: 3, venue: { ...cuatro, entityType: 'PERSONA_FISICA' } })
+    const conActa = await negocio({ dias: 3, venue: { ...cuatro, actaDocumentUrl: 'x' } })
+    await correr()
+    const texto = (email: string) => envios.find(e => e.to === email)!.text
+    expect(asuntosDe(sinDecir.email)).toEqual(['Ya subiste todo: sólo falta enviarlo'])
+    expect(texto(sinDecir.email)).toContain('Si tu negocio es una empresa')
+    expect(texto(fisica.email)).not.toContain('empresa')
+    expect(asuntosDe(conActa.email)).toEqual(['Sólo te falta el poder de quien firma'])
+  })
+
+  it('documentos enviados por la liga del equipo: ya no se los pide', async () => {
+    const v = await negocio({ dias: 1 })
+    const solicitud = await prisma.documentRequest.create({
+      data: {
+        organizationId: v.orgId,
+        provider: 'x',
+        entityType: 'PERSONA_FISICA',
+        businessName: 'x',
+        tokenHash: `d3-${stamp}-${++n}`,
+        status: 'SUBMITTED',
+        submissionVersion: 1,
+        expiresAt: enDias(5),
+      },
+    })
+    const entrega = await prisma.documentRequestSubmission.create({
+      data: { requestId: solicitud.id, submissionVersion: 1, snapshot: {}, submittedAt: AHORA },
+    })
+    await prisma.documentRequestVenueLink.create({
+      data: { requestId: solicitud.id, organizationId: v.orgId, submissionId: entrega.id, venueId: v.venueId, actorId: v.id },
+    })
+    await correr()
+    expect(asuntosDe(v.email)).toEqual([])
+    await prisma.documentRequestVenueLink.deleteMany({ where: { requestId: solicitud.id } })
+    await prisma.documentRequestSubmission.deleteMany({ where: { requestId: solicitud.id } })
+    await prisma.documentRequest.delete({ where: { id: solicitud.id } })
   })
 
   const aprobado = { kycStatus: 'VERIFIED', kycCompletedAt: enDias(-3) }
@@ -406,6 +466,9 @@ describe('se detiene por lo que ya hizo', () => {
     ['cancelado', 'PAID', 'CANCELLED', true],
     ['pagado', 'PAID', undefined, false],
     ['con su comprobante arriba', 'PROOF_UPLOADED', undefined, false],
+    ['por SPEI sin comprobante', 'AWAITING_PROOF', undefined, false],
+    ['por SPEI con su comprobante rechazado', 'REJECTED', undefined, false],
+    ['vencido', 'EXPIRED', undefined, true],
   ])('terminal: pedido %s', async (_caso, pago, entrega, sale) => {
     const v = await negocio({ dias: 8, venue: aprobado })
     await pedido(v, pago, entrega)
@@ -458,13 +521,13 @@ describe('la prueba', () => {
 
   it('en un negocio con contratos nuevos manda SU contrato de prueba', async () => {
     const v = await negocio({ dias: 14 })
-    ;(getPlanState as jest.Mock).mockResolvedValueOnce({
+    planDe(v.venueId, async () => ({
       grandfathered: false,
       state: 'none',
       trialEndsAt: null,
       planId: 'BASICO_2',
       planLocal: { tipo: 'PRUEBA', planId: 'BASICO_2', planName: 'Básico', hasta: enDias(9).toISOString() },
-    })
+    }))
     const cortesia = await negocio({ dias: 14 })
     await correr()
     expect(asuntosDe(v.email)).toEqual(['Te quedan 9 días de prueba y no cobras con tarjeta'])

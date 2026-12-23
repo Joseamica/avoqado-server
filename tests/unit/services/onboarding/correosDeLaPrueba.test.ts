@@ -68,6 +68,11 @@ describe('documentos', () => {
     for (const dia of [1, 3, 7, 14]) expect(toca(dia, { kycStatus })).toBeNull()
   })
 
+  it('quien ya cobra en línea no recibe el 4 ni el 4B («no cobras con tarjeta» sería falso)', () => {
+    for (const dia of [7, 14]) expect(toca(dia, { cobroConTarjeta: true })).toBeNull()
+    expect(toca(3, { cobroConTarjeta: true })).toBe('3C')
+  })
+
   it('no le pide documentos a quien ya puede cobrar', () => {
     for (const dia of [1, 3, 7, 14]) expect(toca(dia, { cuentaLista: ALTA })).toBeNull()
   })
@@ -208,6 +213,25 @@ describe('textos', () => {
     expect(c).toContain('Con los 6 podemos revisar tu cuenta')
   })
 
+  it('sin saber si es una empresa, no le dice que 4 son todos (el alta corta no lo pregunta)', () => {
+    const agrega = /Si tu negocio es una empresa .* el acta constitutiva y el poder de quien firma\./
+    for (const correo of ['2', '3A', '3B', '3C'] as Correo[]) {
+      const documentos = correo === '3B' ? CUATRO : { ...NINGUNO, ine: true }
+      expect(armarCorreo(correo, datos({ esEmpresa: null, documentos })).text).toMatch(agrega)
+      expect(armarCorreo(correo, datos({ documentos })).text).not.toMatch(agrega)
+      expect(armarCorreo(correo, datos({ esEmpresa: true, documentos })).text).not.toMatch(agrega)
+    }
+  })
+
+  it('4: con todo arriba dice que falta enviarlo; y no invita a mandar documentos por WhatsApp', () => {
+    expect(armarCorreo('4', datos()).text).toContain('porque faltan sus documentos.')
+    const c = armarCorreo('4', datos({ documentos: CUATRO }))
+    expect(c.text).toContain('sus documentos están guardados, pero falta que toques «Enviar a Revisión».')
+    expect(c.text).not.toContain('faltan sus documentos')
+    expect(c.html).toContain('no nos mandes tus documentos por WhatsApp ni por correo')
+    expect(c.html).toContain('href="https://panel.test/venues/negocio-de-prueba/settings/local/documents"')
+  })
+
   it('4B lleva los días y la fecha de SU prueba', () => {
     const c = armarCorreo('4B', datos({ diasDesdeElAlta: 15, diasDePrueba: 9, finDeLaPrueba: '29 de enero' }))
     expect(c.subject).toBe('Te quedan 9 días de prueba y no cobras con tarjeta')
@@ -220,11 +244,23 @@ describe('textos', () => {
     ['SALON', 'cita'],
     ['RESTAURANT', 'cuenta'],
     ['CLOTHING', 'venta'],
+    ['FITNESS', 'venta'],
+    ['NIGHTCLUB', 'venta'],
+    ['OTHER', 'venta'],
   ] as const)('8 en %s habla de su %s', (giro, palabra) => {
     const c = armarCorreo('8', datos({ giro }))
     expect(c.text).toContain(`Pruébala con tu siguiente ${palabra}:`)
     expect(c.html).toContain(`Úsala con tu siguiente ${palabra}.`)
     expect(c.html).toContain('href="https://avoqado.io/help/guias/activar-avoqado-en-la-terminal"')
+  })
+
+  it('9 sólo habla de citas donde hay citas', () => {
+    for (const giro of ['SALON', 'CLINIC'] as const) expect(armarCorreo('9', datos({ giro })).text).toContain('¿Qué citas tengo mañana?')
+    for (const giro of ['CLOTHING', 'RESTAURANT', 'HOTEL', 'OTHER'] as const) {
+      const c = armarCorreo('9', datos({ giro })).text
+      expect(c).toContain('¿Qué fue lo que más se vendió esta semana?')
+      expect(c).not.toContain('cita')
+    }
   })
 
   it('9 lleva los dos videos con su imagen y la liga de baja', () => {
