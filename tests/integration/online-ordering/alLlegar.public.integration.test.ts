@@ -866,6 +866,23 @@ describe('pedir sin caja prendida · tarea 3: POST /orders con modalidad y GET /
         await enEspera(clienta, 'RELEASED')
         await enEspera(clienta, 'CAPTURE_FAILED')
         await enEspera(clienta, 'CAPTURED', { salidaDeReservaId: 'r-itest' })
+        // Ni su tarjeta de AHORA sin resolver (un borrador de «Nadie» sin `alLlegar`): ésa sólo ocupa el tope de cobros.
+        await prisma.onlineOrderCharge.create({
+          data: {
+            venueId: venueId!,
+            ecommerceMerchantId: comercioId,
+            idempotencyKey: cuid(),
+            trackingToken: cuid(),
+            customerPhone: '',
+            request: { nadie: true, customerId: clienta.id, telefonoVerificado: clienta.tel, cierreDeFranja: null },
+            requestHash: cuid(),
+            checkoutExpiresAt: enUnaHora(),
+            platformFeeBps: 0,
+            applicationFeeCents: 0,
+            amount: 200,
+            merchantSnapshot: {},
+          },
+        })
         expect(await cuenta(clienta)).toEqual(base)
 
         expect((await pedir(llave(), cuerpo(alLlegar), clienta)).status).toBe(201)

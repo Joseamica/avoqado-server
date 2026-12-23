@@ -500,8 +500,8 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
 
       await lockAdmission(tx, venueId)
       if (alCotizar) {
-        // hz:be9ff982:D1: reloj y ajustes leídos otra vez con su fila tomada, como el guardado: una pausa, un horario o la casilla que
-        // cambiaron mientras se cotizaba ganan. Después, los DOS topes: el de «al llegar» (con los guardados) y el de cobros de «Nadie».
+        // hz:be9ff982:D1: reloj y ajustes leídos otra vez con su fila tomada (`FOR UPDATE`; el guardado, `FOR SHARE`): una pausa, un
+        // horario o la casilla que cambiaron mientras se cotizaba ganan. Después, los DOS topes: el de «al llegar» (con los guardados) y el de cobros de «Nadie».
         await tx.$queryRaw`SELECT 1 FROM "OnlineOrderingSettings" WHERE "venueId" = ${venueId} FOR UPDATE`
         const ahora = input.now ?? new Date()
         const estado = estadoAlEscribir(alCotizar.state, await getSettings(venueId, tx), ahora)

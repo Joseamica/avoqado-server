@@ -11,8 +11,9 @@ export const guardadoVivoWhere = (venueId: string, now: Date): Prisma.OnlineOrde
 })
 
 /**
- * Shake al salir (hz:a5bfc2b4:D1): los vivos que cuentan en los topes de «Se prepara al llegar» (por teléfono y por negocio). Los
- * pedidos para la salida de una clase no entran: su tope es el de la barra (`piezasEnLaVentana`).
+ * Shake al salir (hz:a5bfc2b4:D1): los guardados vivos que cuentan en los topes de «Se prepara al llegar» (por clienta, su ficha o su
+ * teléfono probado, y por negocio), junto con lo pagado con tarjeta (`tope.ts`). Los pedidos para la salida de una clase no entran: su
+ * tope es el de la barra (`piezasEnLaVentana`).
  */
 export const guardadoNormalVivoWhere = (venueId: string, now: Date): Prisma.OnlineOrderGuardadoWhereInput => ({
   ...guardadoVivoWhere(venueId, now),
