@@ -819,6 +819,29 @@ describe('listFolios · sección al llegar (6b)', () => {
     expect(prismaMock.onlineOrderGuardado.findFirst.mock.calls[0][0].where.OR).toHaveLength(3)
   })
 
+  it.each([
+    ['vivo, pidiendo otra sección', { section: 'toPay' as const, vivos: 1, enPagina: false }],
+    ['ya sólo vencido, en la página', { section: undefined, vivos: 0, enPagina: true }],
+    ['ya sólo vencido, pidiendo otra sección', { section: 'toPay' as const, vivos: 0, enPagina: false }],
+  ])('hz:be9ff982:D1: tienda apagada, sin guardados y un pagado %s: el sondeo sigue en 30 s sin prender el mosaico', async (_, caso) => {
+    ;(getSettings as jest.Mock).mockResolvedValue({ enabled: false, requiresAcceptance: false })
+    const dePagados = (a: any) => JSON.stringify(a.where).includes('pickupDeadlineAt')
+    const vencido = {
+      id: 'oo1',
+      orderId: 'ord1',
+      createdAt: NOW,
+      pickupDeadlineAt: new Date(NOW.getTime() - 60_000),
+      charge: { status: 'CAPTURED', request: {} },
+      order: { orderNumber: 'F-1', customerName: 'Ana', total: new Prisma.Decimal('200.00'), items: [] },
+    }
+    prismaMock.onlineOrder.findMany.mockImplementation((async (a: any) => (dePagados(a) && caso.enPagina ? [vencido] : [])) as any)
+    prismaMock.onlineOrder.count.mockImplementation((async (a: any) => (dePagados(a) ? caso.vivos : 0)) as any)
+    prismaMock.onlineOrder.findFirst.mockImplementation((async (a: any) => (dePagados(a) ? { id: 'oo1' } : null)) as any)
+    const pedir = (alLlegar: { pagados?: boolean }) => listFolios({ venueId: 'v1', section: caso.section, now: NOW, alLlegar })
+    expect(await pedir({ pagados: true })).toMatchObject({ showTile: false, pollSeconds: 30 })
+    expect(await pedir({})).toMatchObject({ showTile: false, pollSeconds: 600 })
+  })
+
   it('Codex plan2-r1 #7: «Mi equipo», cero folios y un guardado vivo: showTile false (el panel no enseña «Por pagar»/«Por entregar» vacíos), alLlegar trae 1 y el sondeo sigue en 30 s', async () => {
     ;(getSettings as jest.Mock).mockResolvedValue({ enabled: true, requiresAcceptance: true })
     GUARDADOS = [guardadoRow(1)]

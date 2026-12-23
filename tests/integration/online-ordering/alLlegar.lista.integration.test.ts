@@ -312,6 +312,8 @@ describe('pedir sin caja prendida · la lista de guardados en la caja y en el pa
     let otroId = ''
 
     beforeAll(async () => {
+      // El folio por pagar que dejó la prueba del LLEGO encendería el mosaico y el sondeo él solo.
+      await prisma.order.deleteMany({ where: { venueId: m.venueId } })
       const codigo = `ITEST_LISTA_${m.RUN}`
       proveedorId = (await prisma.paymentProvider.create({ data: { code: codigo, name: codigo, type: 'PAYMENT_PROCESSOR' } })).id
       comercioId = (
@@ -588,16 +590,16 @@ describe('pedir sin caja prendida · la lista de guardados en la caja y en el pa
 
     it('pollSeconds rápido mientras haya un pagado en espera, sin encender el mosaico de folios', async () => {
       await apagarTienda()
-      const antes = await porPagar(CON_PAGADOS)
+      const quieta = { showTile: false, pollSeconds: 600 }
+      expect((await porPagar(CON_PAGADOS)).body.data).toMatchObject(quieta)
       const { orderId } = await pagado()
       for (const query of [{}, { section: 'toPay' }, { q: 'nadie se llama así' }] as Array<Record<string, string>>) {
         const r = await porPagar(CON_PAGADOS, query)
-        expect(r.body.data.pollSeconds).toBe(30)
-        expect(r.body.data.showTile).toBe(antes.body.data.showTile)
-        expect(r.body.data.counts.alLlegar).toBe(1)
+        expect(r.body.data).toMatchObject({ showTile: false, pollSeconds: 30, counts: { alLlegar: 1 } })
       }
+      expect((await porPagar(POS_NUEVO)).body.data).toMatchObject(quieta)
       await prisma.onlineOrder.update({ where: { orderId }, data: { status: 'COMPLETED' } })
-      expect((await porPagar(CON_PAGADOS)).body.data.pollSeconds).toBe(antes.body.data.pollSeconds)
+      expect((await porPagar(CON_PAGADOS)).body.data).toMatchObject(quieta)
     })
 
     it('🔴 no salen ni cuentan: el de otra sucursal, el que ya llegó, el devuelto, el que se está devolviendo, el que no se cobró y el de la salida de una clase', async () => {

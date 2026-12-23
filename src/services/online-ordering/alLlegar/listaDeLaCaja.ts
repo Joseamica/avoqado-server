@@ -42,7 +42,10 @@ export type RenglonAlLlegar = Omit<GuardadoParaCaja, 'guardadoId'> & {
   clave?: string
   /** La cuenta del pagado; `null` en un guardado. */
   orderId?: string | null
-  /** Sólo con el cargo ya cobrado (`CAPTURED`): mientras el banco confirma, `false`. */
+  /**
+   * Sólo con el cargo ya cobrado (`CAPTURED`). Qué tipo de renglón es lo dicen `clave` u `orderId`, nunca este campo: uno con `orderId` y
+   * `pagado: false` está confirmando el pago y no se cobra en caja.
+   */
   pagado?: boolean
   vencido?: boolean
 }
@@ -235,7 +238,7 @@ function pagadoParaCaja(o: FilaDePagado, now: Date): RenglonAlLlegar {
 export const enOrdenDeLlegada = (filas: Array<FilaDeGuardado | FilaDePagado>) =>
   filas.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1))
 
-const esPagado = (f: FilaDeGuardado | FilaDePagado): f is FilaDePagado => 'orderId' in f
+const esPagado = (f: FilaDeGuardado | FilaDePagado): f is FilaDePagado => 'pickupDeadlineAt' in f
 
 /** La página para la caja que pidió los pagados: los dos, en el orden en que vienen. */
 export async function alLlegarParaCaja(
