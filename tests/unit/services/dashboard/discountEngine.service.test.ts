@@ -1229,6 +1229,55 @@ describe('Discount Engine Service', () => {
       expect(result[0].amount).toBe(10) // 10% of 100
     })
 
+    // hz:a9657299:D2: «50 % en leches» sobre 2 cafés con leche bajaba una sola leche. Cuántas veces se cobró el extra lo dice el renglón.
+    describe('un descuento dirigido a un extra cuenta lo que el renglón cobró por él', () => {
+      const leche = (price: number, quantity = 1, id: string | null = 'leche') => ({
+        price: new Decimal(price),
+        quantity,
+        modifier: id ? { id, groupId: 'leches' } : null,
+      })
+      const evaluar = async (renglon: Record<string, any>, regla: Record<string, any> = {}) => {
+        prismaMock.order.findUnique.mockResolvedValue({
+          id: 'order-123',
+          venueId: 'venue-123',
+          customerId: null,
+          subtotal: new Decimal(renglon.total),
+          items: [
+            {
+              id: 'item-1',
+              productId: 'p1',
+              originSystem: 'AVOQADO',
+              unitPrice: new Decimal(15),
+              product: { id: 'p1', categoryId: 'c1', taxRate: new Decimal(0.16) },
+              ...renglon,
+              total: new Decimal(renglon.total),
+            },
+          ],
+          orderDiscounts: [],
+        } as any)
+        prismaMock.discount.findMany.mockResolvedValue([
+          createMockDbDiscount({ value: new Decimal(50), scope: 'MODIFIER', targetModifierIds: ['leche'], ...regla }),
+        ])
+        const [r] = await evaluateAutomaticDiscounts('order-123')
+        return { baja: r?.amount, pesos: r?.pesosPorRenglon }
+      }
+      const porGrupo = { scope: 'MODIFIER_GROUP', targetModifierIds: [], targetModifierGroupIds: ['leches'] }
+
+      it.each([
+        ['1 pieza', { quantity: 1, total: 30, modifiers: [leche(15)] }, {}, 7.5, 15],
+        ['2 piezas', { quantity: 2, total: 60, modifiers: [leche(15)] }, {}, 15, 30],
+        ['2 piezas, por grupo', { quantity: 2, total: 80, modifiers: [leche(15), leche(10, 1, 'coco')] }, porGrupo, 25, 50],
+        ['el extra guardado con cantidad 2, en 2 piezas', { quantity: 2, total: 90, modifiers: [leche(15, 2)] }, {}, 30, 60],
+        // El extra borrado del menú no lleva descuento, pero sí cuenta para saber que el renglón se cobró por pieza.
+        ['junto a un extra ya borrado', { quantity: 2, total: 70, modifiers: [leche(15), leche(5, 1, null)] }, {}, 15, 30],
+        ['delivery: por renglón', { quantity: 2, total: 60, originSystem: 'DELIVERY_PLATFORM', modifiers: [leche(15)] }, {}, 7.5, 15],
+        ['reserva: por renglón', { quantity: 2, total: 60, modifiers: [leche(30)] }, {}, 15, 30],
+        ['por peso', { quantity: 1, weightQuantity: new Decimal(0.5), total: 22.5, modifiers: [leche(15)] }, {}, 7.5, 15],
+      ])('%s', async (_caso, renglon, regla, baja, cobrado) => {
+        expect(await evaluar(renglon, regla)).toEqual({ baja, pesos: { 'item-1': cobrado } })
+      })
+    })
+
     it('should throw NotFoundError for non-existent order', async () => {
       prismaMock.order.findUnique.mockResolvedValue(null)
 

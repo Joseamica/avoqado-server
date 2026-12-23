@@ -2,6 +2,7 @@
 import { ConsentAction, CustomerCampaignAudience, CustomerCampaignDeliveryStatus, CustomerCampaignStatus, Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { env } from '@/config/env'
+import { fraseDelCandado } from '@/mcp/planGate'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { periodoDeEnvio, reservarCuota } from '@/services/marketing/emailQuota.service'
 import { filtrarSuprimidos, normalizeEmail } from '@/services/marketing/emailSuppression.service'
@@ -126,6 +127,20 @@ export async function resolverAudiencia({
   return { elegibles: elegibles as Array<{ id: string; email: string; tags: string[] }>, omitidas }
 }
 
+/** El candado de las campañas: con planes libres, el plan que la compra le vendería a ese negocio; apagado o con la v1, el de develop. */
+export function mensajeCampanasSinPlan(venueId: string): Promise<string> {
+  return fraseDelCandado(
+    'CUSTOMER_CAMPAIGNS',
+    venueId,
+    {
+      conPlan: plan => `Las campañas de correo requieren el plan ${plan}. Actualiza el plan del negocio para poder mandar campañas.`,
+      retirada: 'Las campañas de correo ya no se incluyen en los planes.',
+      escribenos: 'Las campañas de correo no vienen en tu plan. Escríbenos para agregarlas.',
+    },
+    'PRO',
+  )
+}
+
 export async function enqueueCampaign({
   venueId,
   campaignId,
@@ -136,7 +151,7 @@ export async function enqueueCampaign({
   // plan, nada se escribe (ni el CAS de la campaña, ni una sola delivery).
   const tieneAcceso = await venueHasFeatureAccess(venueId, 'CUSTOMER_CAMPAIGNS')
   if (!tieneAcceso) {
-    throw new ForbiddenError('Las campañas de correo requieren el plan PRO. Actualiza el plan del negocio para poder mandar campañas.')
+    throw new ForbiddenError(await mensajeCampanasSinPlan(venueId))
   }
 
   const { encoladas, omitidas, period } = await prisma.$transaction(async tx => {

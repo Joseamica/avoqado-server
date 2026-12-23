@@ -21,7 +21,7 @@ import { aV2, planDe } from '@/services/billing/planOfferV2'
 
 /**
  * MCP tools for the Free-tier seat cap + Pro→Free downgrade reconciliation:
- *  - get_venue_seat_status     (read)  — cap / current / can-add / exempt
+ *  - get_venue_seat_status     (read)  — cap / current / can-add / exempt / limite (new plan: its name and the one that gives more)
  *  - get_venue_downgrade_preview (read) — who'd be affected by a downgrade
  *  - downgrade_venue_to_free   (write) — schedule the downgrade keeping ≤2 users
  *  - reactivate_seat_cap_suspended_users (write) — «Volver a activarlas»: bring back whom the cap turned off
@@ -32,7 +32,7 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'get_venue_seat_status',
-    'Free-tier user-seat status for a venue you can access: the seat cap (null = unlimited on a paid plan or grandfathered venue), how many seats are in use right now broken down into ACTIVE non-support users and OUTSTANDING (pending, not-yet-expired) invitations, the combined total, whether another user can still be invited/added, whether the venue is exempt (grandfathered) from the cap, and who the cap turned off (suspendedByCap: total and the most recent names; they do NOT come back by themselves when the plan is paid again — the owner brings them back with reactivate_seat_cap_suspended_users or «Volver a activarlas» in Equipo). Pending invitations COUNT against the cap (a venue at the cap via pending invites can\'t send more). Answers "¿cuántos usuarios puedo tener? ¿ya llegué al límite (contando invitaciones pendientes)? ¿puedo agregar a alguien más?". Pass venueId. Read-only — does not add, remove or change any user.',
+    'User-seat status for a venue you can access, on the Free tier or on a plan with its own user cap: the seat cap (null = unlimited on a paid plan or grandfathered venue), how many seats are in use right now broken down into ACTIVE non-support users and OUTSTANDING (pending, not-yet-expired) invitations, the combined total, whether another user can still be invited/added, whether the venue is exempt (grandfathered) from the cap, and who the cap turned off (suspendedByCap: total and the most recent names; they do NOT come back by themselves when the plan is paid again — the owner brings them back with reactivate_seat_cap_suspended_users or «Volver a activarlas» in Equipo). When the cap comes from a plan with its own user cap, limite gives that plan\'s name and the first plan with more seats (limite.sube; usuarios null = unlimited, sube null = none on sale has more: contact Avoqado). Pending invitations COUNT against the cap (a venue at the cap via pending invites can\'t send more). Answers "¿cuántos usuarios puedo tener? ¿ya llegué al límite (contando invitaciones pendientes)? ¿puedo agregar a alguien más?". Pass venueId. Read-only — does not add, remove or change any user.',
     {
       venueId: z.string().describe('Venue whose seat status to read (must be in your scope)'),
     },
@@ -49,6 +49,7 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
         allowed: status.allowed, // whether one more seat can be added/invited right now
         exempt: status.exempt, // grandfathered → cap never enforced
         suspendedByCap: status.suspendedByCap, // turned off by the cap; nobody comes back alone (hz:4f44541a:D13)
+        limite: status.limite, // the cap comes from a new plan: its name and the plan that gives more seats (absent otherwise)
       })
     },
   )

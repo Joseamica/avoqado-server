@@ -18,6 +18,7 @@ import { topeDeUsuarios, topeYContrato } from '@/services/access/seatCap.service
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { ofertaVigente, tomarCandadoDeLaOferta } from '@/services/billing/planOffer'
 import { aV2, planDe } from '@/services/billing/planOfferV2'
+import { terminarAltaPorPlanRegalado } from '@/services/onboarding/terminarAltaCobrada'
 import prisma from '@/utils/prismaClient'
 import { DEMO_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import {
@@ -135,7 +136,7 @@ export async function darCortesia(venueId: string, staffId: string, i: { planId:
     if (viva) throw new ConflictError('Este negocio ya tiene una cortesía de ese plan. Corrige su fecha de fin.', 'CORTESIA_VIGENTE')
     return { daCobertura: true, vigente, plan }
   }
-  return cambiarElPlan(venueId, revisar, async (tx, ahora, topeAntes, { vigente, plan }) => {
+  const cortesia = await cambiarElPlan(venueId, revisar, async (tx, ahora, topeAntes, { vigente, plan }) => {
     const ganador = await planQueManda(venueId, ahora, tx)
     const contrato = await crearContratoLocal(tx, {
       venueId,
@@ -162,6 +163,9 @@ export async function darCortesia(venueId: string, staffId: string, i: { planId:
       })
     return { resultado: contrato, auditar }
   })
+  // D1, como los regalos clásicos: ya confirmada, quien se quedó en la pantalla de la tarjeta sale del alta (nunca deshace la cortesía).
+  await terminarAltaPorPlanRegalado(venueId, staffId)
+  return cortesia
 }
 
 /** Mueve el fin de la PRUEBA del negocio `dias` (1..365) desde SU fin, aunque ya haya pasado. */
