@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { EFECTOS_DE_DEVOLUCION } from '@/services/online-ordering/card/devuelto'
 import { ACTIVE_CURSOR_PATTERN } from '@/services/online-ordering/constants'
 import { HHMM_PATTERN, isValidOrderingHours, MAX_RANGES_PER_DAY } from '@/services/online-ordering/hours'
 import { safeId } from '@/schemas/public/onlineOrdering.schema'
@@ -227,6 +228,10 @@ export const cardRefundSchema = z.object({
     // D661: a dónde va el dinero; sin él, a la tarjeta (como siempre). Saldo a favor llega con la Task 6.
     destino: z
       .enum(['CARD', 'STORE_CREDIT'], { errorMap: () => ({ message: 'El destino del reembolso debe ser CARD o STORE_CREDIT' }) })
+      .optional(),
+    // hz:be9ff982:D1: el `efecto` que dio la lista de devoluciones, tal cual. Sin él, un pedido «al llegar» no se devuelve.
+    efecto: z
+      .enum(EFECTOS_DE_DEVOLUCION, { errorMap: () => ({ message: 'El efecto del reembolso no es válido: actualiza la página' }) })
       .optional(),
   }),
 })

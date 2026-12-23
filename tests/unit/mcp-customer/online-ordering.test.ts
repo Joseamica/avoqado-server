@@ -61,9 +61,11 @@ const mockRefundCard = jest.fn()
 const mockResolveCardRefund = jest.fn()
 const mockRevisarStripe = jest.fn(async () => true)
 const mockPorDevolver = jest.fn()
+const mockEfecto = jest.fn()
 jest.mock('@/services/online-ordering/card/refund.service', () => ({
   listCardRefunds: (...a: unknown[]) => mockListCardRefunds(...(a as [])),
   porDevolverDeUnPedido: (...a: unknown[]) => mockPorDevolver(...(a as [])),
+  efectoDeDevolverUnPedido: (...a: unknown[]) => mockEfecto(...(a as [])),
   refundCardOnlineOrder: (...a: unknown[]) => mockRefundCard(...(a as [])),
   resolveReversedCardRefund: (...a: unknown[]) => mockResolveCardRefund(...(a as [])),
   revisarStripeAntesDeOtroMedio: (...a: unknown[]) => mockRevisarStripe(...(a as [])),
@@ -1518,6 +1520,7 @@ describe('devoluciones a la tarjeta de un pedido en línea', () => {
     })
     mockResolveCardRefund.mockResolvedValue({ status: 'RESOLVED', replay: false })
     mockPorDevolver.mockResolvedValue(new Prisma.Decimal('250.00'))
+    mockEfecto.mockResolvedValue(null)
   })
 
   it('D661 · C1: la vista previa pide lo que el servicio va a exigir (lo que QUEDA por devolver, no lo cobrado) y avisa la comisión de Stripe', async () => {
@@ -1641,6 +1644,7 @@ describe('devoluciones a la tarjeta de un pedido en línea', () => {
   it('MCP: la vista previa de un pedido «Nadie» trae el total y dice «también lo cierra como Devuelto» sólo si está entregable; el efecto esperado viaja en la confirmación y se revalida bajo el candado: si cambió, 409 y pide una vista previa nueva; destino sólo CARD', async () => {
     const nadie = { ...cobrado, requiresAcceptance: false, status: 'ACCEPTED' }
     mockGetInboxOrder.mockResolvedValue(nadie)
+    mockEfecto.mockResolvedValue('POR_ENTREGAR')
     const args = { venueId: 'v1', orderId: 'ord1', amount: 250, reason: 'CANCELLED_ORDER' }
 
     // En «Nadie» sólo el total: un monto parcial no da vista previa, dice cuánto es.
@@ -1667,18 +1671,25 @@ describe('devoluciones a la tarjeta de un pedido en línea', () => {
     expect(mockRefundCard).not.toHaveBeenCalled()
     const ok = parse(await call('online_order_card_refund', { ...confirmar, expectedClosesAsRefunded: true }))
     expect(ok).toMatchObject({ ok: true, cardRefundId: 'cr2' })
-    expect(mockRefundCard.mock.calls[0][0]).toMatchObject({ destino: 'CARD', efectoEsperado: { cierraComoDevuelto: true } })
+    expect(mockRefundCard.mock.calls[0][0]).toMatchObject({
+      destino: 'CARD',
+      efectoEsperado: { cierraComoDevuelto: true, efecto: 'POR_ENTREGAR' },
+    })
 
     // Bajo el candado cambió (se entregó entre la vista previa y la confirmación): 409 del servicio, que pide otra vista previa.
     mockRefundCard.mockRejectedValueOnce(
-      new ConflictError('El pedido cambió desde la vista previa. Pide una vista previa nueva. No se aplicó nada.', 'REFUND_EFFECT_CHANGED'),
+      new ConflictError('El pedido cambió. Revísalo otra vez.', 'REFUND_EFFECT_CHANGED', {
+        efecto: 'ENTREGADO',
+        cierraComoDevuelto: false,
+      }),
     )
     const cambio = parse(await call('online_order_card_refund', { ...confirmar, expectedClosesAsRefunded: true }))
-    expect(cambio).toMatchObject({ ok: false, code: 'REFUND_EFFECT_CHANGED' })
-    expect(cambio.error).toContain('vista previa nueva')
+    expect(cambio).toMatchObject({ ok: false, code: 'REFUND_EFFECT_CHANGED', details: { efecto: 'ENTREGADO' } })
+    expect(cambio.error).toContain('Revísalo otra vez')
 
     // Ya entregado: el total, sin «también lo cierra»; se confirma sin efecto y viaja como «no lo cierra».
     mockGetInboxOrder.mockResolvedValue({ ...nadie, status: 'COMPLETED' })
+    mockEfecto.mockResolvedValue('ENTREGADO')
     const entregado = parse(await call('online_order_card_refund', args))
     expect(entregado.preview).toMatchObject({ total: 250 })
     expect(entregado.preview.efecto).not.toContain('Devuelto')
@@ -1690,10 +1701,40 @@ describe('devoluciones a la tarjeta de un pedido en línea', () => {
       confirm: true,
       confirmationToken: entregado.confirmationToken,
     })
-    expect(mockRefundCard.mock.calls[0][0]).toMatchObject({ destino: 'CARD', efectoEsperado: { cierraComoDevuelto: false } })
+    expect(mockRefundCard.mock.calls[0][0]).toMatchObject({
+      destino: 'CARD',
+      efectoEsperado: { cierraComoDevuelto: false, efecto: 'ENTREGADO' },
+    })
 
     // Destino sólo tarjeta: la herramienta no tiene con qué pedir otro.
     expect(Object.keys(shapes.get('online_order_card_refund')!)).not.toContain('destino')
+  })
+
+  it('hz:be9ff982:D1: devolver uno pagado que espera a que lleguen por él: la vista previa dice en qué va, y se confirma el efecto FIRMADO, no el de ahora', async () => {
+    // La bandeja enseña ACCEPTED (las apps no conocen el estado de espera): el efecto sale de su propia lectura.
+    mockGetInboxOrder.mockResolvedValue({ ...cobrado, requiresAcceptance: false, status: 'ACCEPTED' })
+    const args = { venueId: 'v1', orderId: 'ord1', amount: 250, reason: 'CANCELLED_ORDER' }
+    for (const [efecto, dice] of [
+      ['EN_ESPERA', 'todavía no llegan por él'],
+      ['SIN_LLEGADA', 'nadie registró que llegaran por él'],
+    ]) {
+      mockRefundCard.mockClear()
+      mockEfecto.mockResolvedValue(efecto)
+      const previa = parse(await call('online_order_card_refund', args))
+      expect(mockEfecto).toHaveBeenLastCalledWith('v1', 'ord1')
+      expect(previa).toMatchObject({ requiresConfirmation: true, expectedClosesAsRefunded: true })
+      expect(previa.preview.efecto).toContain('También lo cierra como «Devuelto»')
+      expect(previa.preview.efecto).toContain(dice)
+      mockEfecto.mockResolvedValue('POR_ENTREGAR') // llegó en medio: el servicio lo revisa contra lo que se vio
+      await call('online_order_card_refund', {
+        ...args,
+        expectedLatestRefundId: previa.expectedLatestRefundId,
+        expectedClosesAsRefunded: true,
+        confirm: true,
+        confirmationToken: previa.confirmationToken,
+      })
+      expect(mockRefundCard.mock.calls[0][0].efectoEsperado).toEqual({ cierraComoDevuelto: true, efecto })
+    }
   })
 
   it('online_order_card_refund_resolve: en efectivo exige payments:refund-to-cash; por transferencia, payments:refund; dos pasos', async () => {

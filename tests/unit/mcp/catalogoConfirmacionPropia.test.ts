@@ -155,6 +155,7 @@ jest.mock('@/services/online-ordering/inbox.service', () => ({
 }))
 jest.mock('@/services/online-ordering/card/refund.service', () => ({
   listCardRefunds: async () => [],
+  efectoDeDevolverUnPedido: async () => null,
   porDevolverDeUnPedido: async () => new (jest.requireActual('@prisma/client').Prisma.Decimal)(300),
   refundCardOnlineOrder: (...a: unknown[]) => mockRefund(...a),
   resolveReversedCardRefund: jest.fn(),

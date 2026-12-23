@@ -19,7 +19,9 @@ import { listFolios } from '@/services/online-ordering/folios.service'
 import { MENSAJE_ABRIR_DESDE_LA_CAJA, mensajeNoSeEntrega } from '@/services/online-ordering/card/guards'
 import type { CardMerchantStatus } from '@/services/online-ordering/card/merchant'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
+import { EFECTOS_DE_DEVOLUCION, cierraComoDevuelto, type EfectoDeDevolucion } from '@/services/online-ordering/card/devuelto'
 import {
+  efectoDeDevolverUnPedido,
   listCardRefunds,
   porDevolverDeUnPedido,
   refundCardOnlineOrder,
@@ -84,6 +86,11 @@ const EFFECT: Record<Exclude<Action, 'ACCEPT' | 'PREPARE_NOW'>, string> = {
   READY: 'Se le avisa al comensal que su pedido está listo para recoger.',
   DELIVERED: 'El pedido queda entregado. Debe estar cobrado antes.',
   CANCEL: 'La cuenta se cancela (sólo si no tiene cobros) y se le avisa al comensal.',
+}
+/** hz:be9ff982:D1: devolver uno pagado «al llegar» sin que hayan llegado por él: la vista previa dice en qué va. */
+const QUE_CIERRA: Partial<Record<EfectoDeDevolucion, string>> = {
+  EN_ESPERA: ' (ya se pagó y todavía no llegan por él)',
+  SIN_LLEGADA: ' (ya se pagó y nadie registró que llegaran por él)',
 }
 const AUDIT: Record<Action, string> = {
   ACCEPT: 'ONLINE_ORDER_ACCEPTED_VIA_MCP',
@@ -854,7 +861,8 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
             error: `Este pedido se devuelve completo: $${new Prisma.Decimal(total).toFixed(2)}. Pide la vista previa con ese monto; no se aplicó nada.`,
           })
         }
-        const cierra = nadie && (order.status === 'ACCEPTED' || order.status === 'READY')
+        const efecto = await efectoDeDevolverUnPedido(venueId, orderId)
+        const cierra = cierraComoDevuelto(efecto)
         // Lo visto lo fija el servidor al hacer la vista previa y queda atado a la firma: confirmar no puede renovarlo. El efecto,
         // también: si al confirmar ya no es cierto (se entregó en medio), el servicio contesta 409 bajo el candado.
         const vista = (await listCardRefunds(venueId, orderId))[0]?.id ?? null
@@ -873,13 +881,14 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
             nota,
             efecto:
               `Se devuelven $${monto.toFixed(2)} a la tarjeta del cliente.` +
-              (cierra ? ' También lo cierra como «Devuelto»: ya no se entrega ni se prepara.' : '') +
+              (cierra ? ` También lo cierra como «Devuelto»${QUE_CIERRA[efecto!] ?? ''}: ya no se entrega ni se prepara.` : '') +
               ' Con tarjeta, el negocio no recupera la comisión de Stripe de este cobro.',
           },
           confirmationToken: issueConfirmation(scope, 'online_order_card_refund', {
             ...datos,
             expectedLatestRefundId: vista,
             ...(cierra ? { cierraComoDevuelto: true } : {}),
+            efecto,
           }),
           mensaje: `Confírmalo con la persona y vuelve a llamar con los mismos datos, confirm:true, el confirmationToken y expectedLatestRefundId${cierra ? ' y expectedClosesAsRefunded' : ''}.`,
         })
@@ -887,13 +896,16 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
 
       const vista = expectedLatestRefundId ?? null
       const cierra = expectedClosesAsRefunded === true
-      if (
-        !validConfirmation(confirmationToken, scope, 'online_order_card_refund', {
+      // hz:be9ff982:D1: el efecto con su nombre viaja sólo en la firma; se confirma el que se firmó, no el de ahora.
+      const efecto = [null, ...EFECTOS_DE_DEVOLUCION].find(e =>
+        validConfirmation(confirmationToken, scope, 'online_order_card_refund', {
           ...datos,
           expectedLatestRefundId: vista,
           ...(cierra ? { cierraComoDevuelto: true } : {}),
-        })
-      ) {
+          efecto: e,
+        }),
+      )
+      if (efecto === undefined) {
         return text({
           ok: false,
           error: `La vista previa venció (dura ${CONFIRMATION_TTL / 60} minutos) o estos datos no son los que se vieron (pedido, monto, motivo, nota, expectedLatestRefundId o expectedClosesAsRefunded). Pide una vista previa nueva y confírmala tal cual.`,
@@ -913,7 +925,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
           expectedLatestRefundId: vista,
           // D661: el MCP sólo devuelve a la tarjeta, y el efecto que se vio se revalida bajo el candado de la orden.
           destino: 'CARD',
-          efectoEsperado: { cierraComoDevuelto: cierra },
+          efectoEsperado: { cierraComoDevuelto: cierra, ...(efecto ? { efecto } : {}) },
         })
         // Se escribe también en un replay (Codex r2 #1): si el primer intento murió antes de esta línea, el replay es el único que la
         // deja. Una entrada de más en un replay lleva `replay: true`; la devolución misma la registra una vez su servicio.
@@ -927,7 +939,12 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         return text({ ok: true, ...r })
       } catch (err) {
         if (!(err instanceof AppError)) throw err
-        return text({ ok: false, error: err.message, ...(err.code ? { code: err.code } : {}) })
+        return text({
+          ok: false,
+          error: err.message,
+          ...(err.code ? { code: err.code } : {}),
+          ...(err.details ? { details: err.details } : {}),
+        })
       }
     },
   )
