@@ -183,6 +183,16 @@ describe('D5 · la DUEÑA crea y edita un paquete con un total para varias clase
     expect(await renglones(id)).toEqual([uno([c.hatha, c.yin], 5, suRenglon), uno([c.vinyasa], 3)])
   })
 
+  it('pasar una clase de un renglón al otro: cada renglón sigue siendo el suyo', async () => {
+    const id = await estudio.paquete([
+      { cubre: [c.hatha, c.yin], quantity: 8 },
+      { cubre: [c.vinyasa, c.prenatal], quantity: 4 },
+    ])
+    const [{ id: deHatha }, { id: deVinyasa }] = await renglones(id)
+    await editar(id, { items: [renglon([c.hatha, c.prenatal], 8), renglon([c.vinyasa, c.yin], 4)] })
+    expect(await renglones(id)).toEqual([uno([c.hatha, c.prenatal], 8, deHatha), uno([c.vinyasa, c.yin], 4, deVinyasa)])
+  })
+
   describe('editor viejo (la tablet de hoy: nunca manda `alsoProductIds`)', () => {
     let id: string
     const viejo = (productId: string, quantity: number) => ({ productId, quantity })
