@@ -9,9 +9,10 @@
  *   ligada al cliente: `payment_method.attached` desliga la NUEVA si repite la huella de otra.
  * - `quitarTarjeta`: siempre sube la revisión, y se elige dentro del candado (R12): el apunte PENDIENTE se quita; la compra de un
  *   apunte (cobrando, o con su factura abierta en sus 3 días) se cierra con `cerrarCompraDeApunte` (R36); un periodo pagado con la
- *   tarjeta viva se cancela al fin, como hoy (`cancelHybridContract`). E9 (spec ~328): si ese periodo ya terminó (la renovación no se
- *   cobró: sus 3 días), se cierra como en el corte del barrido (`cerrarLaSuscripcion`: anula la factura y cancela con la misma llave
- *   `CANCEL_AT_CUT`, así que el corte después no cancela otra vez) y el plan sigue hasta el fin de la gracia (lo corta el barrido).
+ *   tarjeta viva se cancela al fin, como hoy (`cancelHybridContract`). E9 (spec ~328) y B4 P6: si hoy no corre ninguno (la renovación no
+ *   se cobró: sus 3 días; o se le devolvió), se cierra como en el corte del barrido (`cerrarLaSuscripcion`: anula la factura y cancela con
+ *   la misma llave `CANCEL_AT_CUT`, así que el corte después no cancela otra vez) y el plan sigue hasta el fin de la gracia (lo corta el
+ *   barrido).
  * - `cambiarIntervalo`: «Paga 12 meses» (o cada mes) con un apunte PENDIENTE: la misma fila, la misma tarjeta.
  *
  * Stripe nunca dentro de una transacción ni con un candado tomado; cada cambio deja su ActivityLog.
@@ -38,11 +39,14 @@ import { ofertaDelContrato } from '../pagoManual/cotizacion'
 import { pagosDelNegocio } from '../contratoLocal.service'
 import {
   cobroEnCursoSiVencio,
+  COMPRA_PAGADA,
   esDeEsteCiclo,
   estadoDelPlan,
+  estaSuspendida,
   finDeCobertura,
   GRACIA_DIAS,
   loQueVence,
+  pagadoPorAdelantado,
   TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
   tomarCandadosDelPlan,
   type ComoLeer,
@@ -80,7 +84,14 @@ const cobrandoTuPlan = () => new ConflictError('Estamos cobrando tu plan: espera
 /** P2 (planes libres): el MCP lo compara para no registrar como programada una baja que no se hizo. */
 export const YA_SE_HABIA_COBRADO =
   'Tu tarjeta ya se había cobrado y tu plan sigue. Si no quieres que se renueve, toca «Quitar tarjeta» otra vez'
-const sinCobertura = () => new ConflictError('Tu plan ya no está cubierto. Págalo desde Tu plan: se cobra hoy.', 'SIN_COBERTURA')
+/** B4 P6: con un plan de hoy (`CLASICO`) no se le acabó nada: el suyo sigue, y esta tarjeta sólo sirve para un plan nuevo. */
+const sinCobertura = (fuente: PlanQueManda['fuente']) =>
+  new ConflictError(
+    fuente === 'CLASICO'
+      ? 'Tu plan de hoy sigue y esta tarjeta no le hace falta. Si quieres otro plan, escríbenos y hacemos el cambio contigo; no se cobró nada.'
+      : 'Tu plan ya no está cubierto. Págalo desde Tu plan: se cobra hoy.',
+    'SIN_COBERTURA',
+  )
 const cambioSeCobraHoy = (planId: string) =>
   new ConflictError('Cambiar a otro plan se cobra hoy. Cámbialo desde Tu plan: se cobra hoy.', 'CAMBIO_SE_COBRA_HOY', { planId })
 const otroIntervalo = () =>
@@ -94,9 +105,11 @@ const mensajeDeCobro = (fin: Date | null, zona: string | null) =>
 /**
  * El día en que se cobra la tarjeta guardada: el fin de la cadena (`loQueVence(...).fin`), el mismo que espera el cobro al vencer
  * (`cobrar.service.ts`). Lo que se le dice a la dueña sale de aquí (Codex b1e r1 #8), nunca de `finDeCobertura`, que en una cadena
- * (un periodo que empieza dentro de la gracia del anterior) es el fin del primer tramo.
+ * (un periodo que empieza dentro de la gracia del anterior) es el fin del primer tramo. Con la sucursal suspendida, null: no se cobra
+ * mientras siga así (B4 P6; founder, 22-dic).
  */
 export async function fechaDelCobro(venueId: string, ahora: Date, db: Db = prisma, o: ComoLeer = {}): Promise<Date | null> {
+  if (estaSuspendida(await db.venue.findUnique({ where: { id: venueId }, select: { status: true } }))) return null
   return (await loQueVence(venueId, ahora, db, o)).fin
 }
 
@@ -153,7 +166,7 @@ export async function prepararTarjeta(
   const { manda, alFin, obligacion } = await estadoDelPlan(venueId, ahora)
   const fin = manda.finDeCobertura
   const cubre = fin && fin > ahora ? alFin : null
-  if (!cubre) throw sinCobertura()
+  if (!cubre) throw sinCobertura(manda.fuente)
   // Ola E r4 (b1e r2 #4): «Cambiar tarjeta» conserva lo que ella autorizó en su apunte (plan, publicación, versión, intervalo e
   // importe), aunque una cortesía de otro plan termine la cobertura; el SetupIntent lleva el apunte y su revisión para confirmarlo.
   const apunte = obligacion?.tipo === 'APUNTE' && obligacion.estado === 'AL_DIA' ? obligacion.apunte : undefined
@@ -361,7 +374,7 @@ export async function aplicarTarjeta(setupIntentId: string, venueId?: string): P
 }
 
 type Camino =
-  | { tipo: 'APUNTE'; tarjeta: string }
+  | { tipo: 'APUNTE'; tarjeta: string; pendiente: boolean }
   | { tipo: 'COMPRA'; purchaseId: string; apunteId: string | null; tarjeta: string | null }
   | { tipo: 'CONTRATO'; contractId: string; revision: number }
   | { tipo: 'CONTRATO_EN_GRACIA'; id: string; purchaseId: string; stripeSubscriptionId: string }
@@ -380,14 +393,15 @@ export async function quitarTarjeta(
     if (c.obligacionId !== undefined && (c.obligacionId !== id || c.revision !== revision))
       throw new ConflictError('Tu tarjeta o tu plan cambiaron después. Revisa tu plan y vuelve a intentarlo.', 'CONFIRMACION_VIEJA')
   }
-  const { camino, fin, zona } = await conLosCandados(venueId, async tx => {
+  const { camino, fin, obligacion, sigueHasta, zona } = await conLosCandados(venueId, async tx => {
     const venue = await tx.venue.update({
       where: { id: venueId },
       data: { revisionDeTarjeta: { increment: 1 } },
       select: { revisionDeTarjeta: true, timezone: true },
     })
     // Revisión de la ola r1, M4: la fecha del mensaje y «en sus 3 días» son las del cobro (el fin de la cadena), como al guardarla.
-    const fin = await fechaDelCobro(venueId, ahora, tx)
+    // B4 P6: y de esa misma lectura, hasta cuándo llega lo ya pagado de lo que se quita.
+    const { fin, obligacion } = await estadoDelPlan(venueId, ahora, tx)
     const vivo = await tx.cobroAlVencer.findFirst({ where: { venueId, estado: { in: VIVOS } } })
     // La compra de un apunte sin terminar: la de E12 (cobrando, o con su factura abierta en sus 3 días) o un «Pagar ahora» (R35).
     const abierta = await tx.hybridPurchase.findFirst({
@@ -404,44 +418,51 @@ export async function quitarTarjeta(
         : null
     const fallo = ultimoFallo && fin && (await esDeEsteCiclo(venueId, ultimoFallo, fin, tx)) ? ultimoFallo : null
     const purchaseId = abierta?.id ?? (vivo?.estado === 'COBRANDO' ? vivo.purchaseId : null) ?? fallo?.purchaseId ?? null
+    const guardada = vivo ?? fallo
     let camino: Camino
     if (purchaseId) {
       const apunteId = abierta?.cobroAlVencerId ?? vivo?.id ?? fallo?.id ?? null
       const apunte = apunteId ? await tx.cobroAlVencer.findFirst({ where: { id: apunteId, venueId } }) : null
       laQueVio(apunte?.id, apunte?.revision)
       camino = { tipo: 'COMPRA', purchaseId, apunteId, tarjeta: apunte?.stripePaymentMethodId ?? null }
-    } else if (vivo ?? fallo) {
-      const apunte = (vivo ?? fallo)!
-      laQueVio(apunte.id, apunte.revision)
-      await tx.cobroAlVencer.update({ where: { id: apunte.id }, data: { estado: 'QUITADO', revision: { increment: 1 } } })
-      camino = { tipo: 'APUNTE', tarjeta: apunte.stripePaymentMethodId }
+    } else if (guardada && (c.obligacionId === undefined || c.obligacionId === guardada.id)) {
+      laQueVio(guardada.id, guardada.revision)
+      camino = { tipo: 'APUNTE', tarjeta: guardada.stripePaymentMethodId, pendiente: guardada.estado === 'PENDIENTE' }
+      await tx.cobroAlVencer.update({ where: { id: guardada.id }, data: { estado: 'QUITADO', revision: { increment: 1 } } })
     } else {
-      // Codex b2-s2 r1 #2: una ya cortada en sus 3 días (su `CANCEL_AT_CUT` observado) ya no cobra, como en `planQueManda`: un segundo
-      // toque no la vuelve a cortar ni guarda otra selección.
+      // B4 P6: aquí también si lo que vio no es la guardada: su suscripción, reanudada en Stripe después de guardar otra tarjeta. Se quita la
+      // que vio y la guardada se queda.
+      // La que enseña «Tu plan» (`decidirCobro`): la más nueva que ya se pagó. Codex b2-s2 r1 #2: una ya cortada en sus 3 días (su
+      // `CANCEL_AT_CUT` observado) ya no cobra, como en `planQueManda`: un segundo toque no la vuelve a cortar ni guarda otra selección.
       const contrato = await tx.hybridContract.findFirst({
         where: {
           venueId,
           planId: { not: null },
           endedAt: null,
           cancelAt: null,
-          purchase: { operations: { none: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' } } },
+          purchase: { status: { in: COMPRA_PAGADA }, operations: { none: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' } } },
         },
-        select: { id: true, revision: true, purchaseId: true, stripeSubscriptionId: true, paidThrough: true },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, revision: true, purchaseId: true, stripeSubscriptionId: true },
+        orderBy: { id: 'desc' },
       })
       laQueVio(contrato?.id, contrato?.revision)
-      // Su periodo ya terminó (la renovación no se cobró): `cancelHybridContract` no la cubre (HYBRID_RENEWAL_PENDING); se cierra como
-      // en el corte (E9, spec ~328).
-      camino = !contrato
-        ? { tipo: 'NADA' }
-        : contrato.paidThrough && contrato.paidThrough <= ahora
-          ? {
-              tipo: 'CONTRATO_EN_GRACIA',
-              id: contrato.id,
-              purchaseId: contrato.purchaseId,
-              stripeSubscriptionId: contrato.stripeSubscriptionId,
-            }
-          : { tipo: 'CONTRATO', contractId: contrato.id, revision: contrato.revision }
+      if (!contrato) camino = { tipo: 'NADA' }
+      else {
+        // B4 P6: con otra compra a medias (p. ej. su anual) no se quita nada: esa compra la cobraría igual (el 409 de `cancelHybridContract`).
+        const otraCompra = await tx.hybridPurchase.findFirst({
+          where: { venueId, id: { not: contrato.purchaseId }, status: { notIn: COMPRA_TERMINADA } },
+          select: { id: true },
+        })
+        if (otraCompra) throw new ConflictError('Resuelve primero la compra pendiente.', 'HYBRID_PROVIDER_UNKNOWN')
+        // Con un periodo pagado corriendo hoy se detiene al terminar. Sin él (la renovación no se cobró, o se le devolvió)
+        // `cancelHybridContract` no la cubre (HYBRID_RENEWAL_PENDING): se cierra como en el corte (E9, spec ~328). Nunca por `paidThrough`,
+        // que se queda adelante cuando se devuelve.
+        const { id, revision, purchaseId, stripeSubscriptionId } = contrato
+        const corre = (await pagadoPorAdelantado(venueId, ahora, tx)).some(p => p.stripeSubscriptionId === stripeSubscriptionId)
+        camino = corre
+          ? { tipo: 'CONTRATO', contractId: id, revision }
+          : { tipo: 'CONTRATO_EN_GRACIA', id, purchaseId, stripeSubscriptionId }
+      }
     }
     // B2-S2 (Codex d3 plan r3 H7, spec §3.3): «quién se queda» al pasar a Gratis, para el recorte al perder el plan, con cuántos pagos
     // llevaba el negocio al elegir: el recorte la ignora si ella pagó otra vez, así que no se deshace aunque la cancelación falle o se
@@ -454,12 +475,13 @@ export async function quitarTarjeta(
         fin && new Date(fin.getTime() + GRACIA_DIAS * DIA_MS),
         await pagosDelNegocio(tx, venueId),
       )
+    const delApunte = camino.tipo === 'APUNTE' || camino.tipo === 'COMPRA' ? guardada : null
     await writeLegacyActivityAuditTx(tx, {
       staffId,
       venueId,
       action: 'TARJETA_DEL_PLAN_QUITADA',
-      entity: vivo || fallo ? 'CobroAlVencer' : 'Venue',
-      entityId: vivo?.id ?? fallo?.id ?? venueId,
+      entity: delApunte ? 'CobroAlVencer' : 'Venue',
+      entityId: delApunte?.id ?? venueId,
       data: {
         camino: camino.tipo,
         revisionDeTarjeta: venue.revisionDeTarjeta,
@@ -467,22 +489,23 @@ export async function quitarTarjeta(
         ...(camino.tipo === 'CONTRATO_EN_GRACIA' ? { contratoId: camino.id, purchaseId: camino.purchaseId } : {}),
       },
     })
-    return { camino, fin, zona: venue.timezone }
+    const quitado = camino.tipo === 'CONTRATO' ? camino.contractId : camino.tipo === 'APUNTE' ? guardada?.id : null
+    return { camino, fin, obligacion, sigueHasta: obligacion?.id === quitado ? obligacion?.sigueHasta : null, zona: venue.timezone }
   })
   const f = (d: Date) => fechaCorta(d, zona)
-  const finDeGracia = fin && new Date(fin.getTime() + GRACIA_DIAS * DIA_MS)
-  const noVolveremos = finDeGracia
-    ? `Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el ${f(finDeGracia)}`
-    : 'Listo. No volveremos a intentar el cobro'
+  // «Hasta el X» es el último día con acceso (el fin guardado es el primer instante sin él); «se cobra el X», el momento.
+  const hastaEl = (d: Date) => f(new Date(d.getTime() - 1))
+  // B4 P6: «Tu plan sigue hasta el…» sólo con lo ya pagado de ESE plan (`sigueHasta`). Qué pasa después (otro plan, una cortesía, Gratis) y
+  // cuándo lo dice «Tu plan» (`pasaAGratisEl`), no esta respuesta.
+  const noVolveremos = 'Listo. No volveremos a intentar el cobro'
+  const yaNoSeCobra = 'Listo. Ya no se cobrará tu plan'
   const planSigue = () => ({ mensaje: YA_SE_HABIA_COBRADO, quitada: false })
-  // Con el fin ya pasado está en sus 3 días: la fecha que se enseña es la del fin de la gracia, nunca una que ya pasó.
-  const enLaGracia = !!fin && fin <= ahora
-
   if (camino.tipo === 'APUNTE') {
     await desligarSiNadieLaUsa(venueId, camino.tarjeta)
-    if (enLaGracia) return { mensaje: noVolveremos, quitada: true }
+    // Con el fin ya pasado está en sus 3 días. Todavía PENDIENTE, nadie intentó cobrarla: su tarjeta no falló.
+    if (fin && fin <= ahora) return { mensaje: camino.pendiente ? yaNoSeCobra : noVolveremos, quitada: true }
     return {
-      mensaje: fin ? `Listo. Ya no se cobrará el ${f(fin)}. Tu plan sigue hasta el ${f(fin)}` : 'Listo. Ya no se cobrará tu plan',
+      mensaje: fin && sigueHasta ? `Listo. Ya no se cobrará el ${f(fin)}. Tu plan sigue hasta el ${hastaEl(sigueHasta)}` : yaNoSeCobra,
       quitada: true,
     }
   }
@@ -522,18 +545,19 @@ export async function quitarTarjeta(
       entityId: camino.id,
       data: { purchaseId: camino.purchaseId, subscriptionId: camino.stripeSubscriptionId },
     })
-    return { mensaje: noVolveremos, quitada: true }
+    // Al día (se le devolvió el mes) no hay un cobro que haya fallado: «No volveremos a intentar…» sólo con una renovación sin cobrar.
+    const alDia = obligacion?.id === camino.id && obligacion.estado === 'AL_DIA'
+    return { mensaje: alDia ? yaNoSeCobra : noVolveremos, quitada: true }
   }
   if (camino.tipo === 'CONTRATO') {
-    const { cancelAt } = await cancelHybridContract(venueId, camino.contractId, staffId, { expectedRevision: camino.revision })
-    return { mensaje: `Listo. Tu tarjeta ya no se cobrará. Tu plan sigue hasta el ${f(new Date(cancelAt))}`, quitada: true }
+    await cancelHybridContract(venueId, camino.contractId, staffId, { expectedRevision: camino.revision })
+    return {
+      mensaje: sigueHasta ? `Listo. Tu tarjeta ya no se cobrará. Tu plan sigue hasta el ${hastaEl(sigueHasta)}` : yaNoSeCobra,
+      quitada: true,
+    }
   }
   // Sin nada que quitar (Codex b2-s1 r2 #3: `quitada` dice si de verdad se dejó de cobrar algo; el MCP sólo audita la baja si sí).
-  if (enLaGracia) return { mensaje: noVolveremos, quitada: false }
-  return {
-    mensaje: fin ? `Listo. No tienes una tarjeta guardada. Tu plan sigue hasta el ${f(fin)}` : 'Listo. No tienes una tarjeta guardada',
-    quitada: false,
-  }
+  return { mensaje: 'Listo. No tienes una tarjeta guardada', quitada: false }
 }
 
 /**

@@ -17,6 +17,7 @@ keywords:
   - fusionar cuentas
   - unir mesas
   - una sola cuenta
+  - ya se juntó con otra
 ---
 
 ## Antes de empezar
@@ -32,5 +33,6 @@ Abre la cuenta que se queda: en *Mesas*, toca esa mesa y luego *Ver cuenta*.
 
 - «No hay otras mesas con cuenta abierta ahora mismo.»: no hay otra cuenta que juntar.
 - «No se pudo verificar qué otras cuentas están abiertas — revisa tu conexión.»: revisa el internet y toca *Reintentar*.
+- «Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.»: otro aparato la juntó mientras la tenías abierta. Regresa a *Mesas* y abre la mesa: ahí siguen sus productos.
 - «Las dos cuentas tienen descuentos o cargos distintos: quita uno o cóbralas por separado.»: abre la mesa que vas a elegir en la lista (la que se pasa a la otra), toca *Pagar* y luego *Quitar* junto a su descuento o cargo, y junta las cuentas. Revisa el total: lo que pasó toma el % y el servicio de la cuenta que se queda; vuelve a poner sólo lo que falte. Si el aviso sale otra vez, quítalo también en la otra. Un cobro por servicio automático no trae *Quitar*, salvo en una cuenta que ya se separó: si no lo trae, cobra esas cuentas por separado.
 - «Quita los descuentos (o la recompensa) de la cuenta origen antes de fusionarla: su monto se calculó sobre esa cuenta.»: la cuenta origen es la de la mesa que eliges. Ábrela, toca *Pagar* y luego *Quitar* junto a él; junta las cuentas y vuelve a ponerlo (una recompensa, desde el POS).

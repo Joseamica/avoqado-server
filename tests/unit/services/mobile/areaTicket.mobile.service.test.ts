@@ -723,7 +723,7 @@ describe('area tickets — addAreaTicketItems decides on the locked Order (Plan 
     const model = (...names: string[]) => Object.fromEntries(names.map(name => [name, jest.fn()]))
     tx = {
       $queryRaw: jest.fn().mockResolvedValue([{ id: 'order-1' }]),
-      order: model('count', 'findFirstOrThrow', 'findUniqueOrThrow', 'updateMany', 'update'),
+      order: model('count', 'findFirst', 'findFirstOrThrow', 'findUniqueOrThrow', 'updateMany', 'update'),
       orderItem: model('create', 'findMany'),
       orderDiscount: model('findMany'),
     }

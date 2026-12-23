@@ -388,14 +388,14 @@ describe('las compras de un apunte (R36, R43, R45)', () => {
     ] as never)
     ops[`${APUNTE_COMPRA}:PAY_INVOICE`] = { id: 'copcobro', providerId: 'in_rechazada', status: 'OBSERVED', createdAt: AHORA }
     expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
-    expect(cerrarCompraDeApunte).toHaveBeenCalledWith(V, APUNTE_COMPRA, null)
+    expect(cerrarCompraDeApunte).toHaveBeenCalledWith(V, APUNTE_COMPRA, null, { venceSiDevuelta: true })
     expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
   })
 
   it('sin PAY_INVOICE → cerrarCompraDeApunte y sigue con el corte (R43)', async () => {
     conCompraDeApunte()
     expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
-    expect(cerrarCompraDeApunte).toHaveBeenCalledWith(V, APUNTE_COMPRA, null)
+    expect(cerrarCompraDeApunte).toHaveBeenCalledWith(V, APUNTE_COMPRA, null, { venceSiDevuelta: true })
     expect(s.subsCancel).toHaveBeenCalled()
   })
 

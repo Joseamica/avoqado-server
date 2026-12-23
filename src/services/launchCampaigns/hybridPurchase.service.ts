@@ -25,6 +25,7 @@ import { assertCartDependencyTerms, projectionCodes, retainedCoverage } from './
 import { buildHybridQuote, esLineaDePlan, loQueTraeLaLinea, sueltaYaIncluida, type QuoteLine } from './hybridQuote'
 import { exigirQueNingunPrepagoLaTraiga } from '@/services/planesLibres/contratoLocal.service'
 import { hybridHash } from './hybridProvider'
+import { STRIPE_MIN_CHARGE_CENTS_MXN } from './launchOfferMath'
 import { readHybridCreditSource } from './hybridSources'
 import { assertHybridBalanceUsable } from './hybridFundingGraph'
 import { audienceIncludes, hybridOfferBlocker, type HybridOfferBlocker } from './hybridOfferEligibility'
@@ -541,7 +542,13 @@ export async function observeHybridQuote(
     (tier, code) => elPlanTraeAlComprar(tier, code, repartos),
   )
   if (!compatible.ok)
-    throw new ConflictError('La compra se superpone con una obligación vigente. Revisa qué suscripciones reemplazarás.', compatible.codigo)
+    throw new ConflictError(
+      // B4 P6: quien compra un plan por su id no elige qué reemplaza; lo arreglamos con ella.
+      publications.some(p => esPlanPorSuId(p.definition))
+        ? 'Tu negocio ya tiene un cobro automático que choca con este plan. Escríbenos y hacemos el cambio contigo; no se cobró nada.'
+        : 'La compra se superpone con una obligación vigente. Revisa qué suscripciones reemplazarás.',
+      compatible.codigo,
+    )
   const sources: Awaited<ReturnType<typeof readHybridCreditSource>>[] = []
   // Provider fan-out is bounded to the eight explicitly selected source subscriptions.
   for (const source of replaced) {
@@ -557,6 +564,8 @@ export async function observeHybridQuote(
   const paymentMethodId = contexto.paymentMethodId || card?.id
   const credit = sources.reduce((sum, source) => sum.add(source.amount), new Prisma.Decimal(0))
   const net = new Prisma.Decimal(composition.total).sub(credit).add(new Prisma.Decimal(balance).div(100))
+  // B4 P6: Stripe no cobra menos de $10; da la factura por pagada y suma lo que faltó al siguiente cobro.
+  const seSuma = net.gt(0) && net.lt(fromStripeAmount(STRIPE_MIN_CHARGE_CENTS_MXN))
   const repriced = await repricedFunctions(
     venueId,
     [...new Set(retained.replacedContracts.map(contract => contract.stripeSubscriptionId))],
@@ -578,7 +587,8 @@ export async function observeHybridQuote(
     ...(contexto.ligaToken ? { ligaToken: contexto.ligaToken } : {}),
     effectiveAt,
     credit: credit.toFixed(2),
-    dueNow: Prisma.Decimal.max(0, net).toFixed(2),
+    dueNow: (seSuma ? new Prisma.Decimal(0) : Prisma.Decimal.max(0, net)).toFixed(2),
+    ...(seSuma ? { seSumaAlSiguiente: net.toFixed(2) } : {}),
     creditBalanceAfter: Prisma.Decimal.max(0, net.negated()).toFixed(2),
     existingBalance: balance < 0 ? fromStripeAmount(-balance).negated().toFixed(2) : fromStripeAmount(balance).toFixed(2),
     sources,
@@ -914,7 +924,7 @@ export function hybridPurchaseView(
   },
 ) {
   return {
-    // Only on the quote response: which saved card the one-click Básico charges.
+    // Sólo en la respuesta de la cotización: a qué tarjeta cobra el Básico de un clic o, con $0 hoy, a cuál irán los siguientes cobros de un plan.
     ...(purchase.paymentCard ? { paymentCard: purchase.paymentCard } : {}),
     id: purchase.id,
     status: purchase.status,

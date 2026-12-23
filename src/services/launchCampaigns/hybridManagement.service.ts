@@ -422,8 +422,14 @@ export async function cancelHybridContract(venueId: string, contractId: string, 
       let request: Request
       if (savedOperation) request = savedOperation.request as unknown as Request
       else {
+        // B4 P6: su baja anterior no cuenta. Con ella puesta sale arriba (`cancelAt`): si llega aquí, la reanudaron en Stripe y ese recibo ya
+        // no describe el programa. Se revisan sus fases, como la primera vez.
         const prior = await tx.hybridBillingOperation.findFirst({
-          where: { purchaseId: contract.purchaseId, step: { startsWith: 'SCHEDULE_CONFIGURE' }, resultHash: { not: null } },
+          where: {
+            purchaseId: contract.purchaseId,
+            step: { startsWith: 'SCHEDULE_CONFIGURE', not: { startsWith: `SCHEDULE_CONFIGURE:${contractId}:` } },
+            resultHash: { not: null },
+          },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         })
         if (prior && prior.resultHash !== hybridScheduleReceipt(schedule)) throw stale()
