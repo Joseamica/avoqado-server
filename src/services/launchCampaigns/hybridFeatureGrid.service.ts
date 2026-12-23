@@ -5,7 +5,9 @@ import { FEATURE_CATALOG, RETIRADAS_DE_LA_VENTA, type FeatureCatalogEntry } from
 import { FREE_TIER_CODES, getVenueGrantedFeatureCodes, planDelNegocio } from '@/services/access/basePlan.service'
 import { elPlanIncluye, repartoVigente, type PlanDelNegocio, type Repartos } from '@/services/access/repartoDePlanes'
 import { resolveGrandfathered } from '@/services/access/grandfather'
+import { vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { aV2, planDe } from '@/services/billing/planOfferV2'
 import { catalogVersion, conPlanMinimo } from './featureCatalog.service'
 import { bestOffersByProduct, offerView, type BestOffers } from './hybridBestOffer'
 import { hybridOfferDefinition } from './hybridOffer.schema'
@@ -44,6 +46,8 @@ export interface FeatureGridOffer {
   suVersion?: { ofertaNumero: number; publicationId: string; price: number; includedFeatureCodes: string[]; usuarios: number | null }
   /** P1: el plan ya no se vende (retirado u oculto) y sólo sale porque este negocio es su titular; los de arriba son los de su versión. */
   fueraDeVenta?: true
+  /** Con `fueraDeVenta`: no está retirado sino oculto; se sigue vendiendo con su liga, que es como entró su titular. */
+  oculto?: true
   /** B2-S2 (Codex d3 plan r2 H5): el tope de usuarios de un plan por su id (null = sin tope); los planes por tier no lo traen. */
   usuarios?: number | null
 }
@@ -215,9 +219,9 @@ export async function getHybridFeatureGrid(venueId: string): Promise<FeatureGrid
  * Ola r5 (E, coherencia r3 #6): `planesDeLaOferta` por id de plan y, en el plan del que este negocio es titular, la lista de la versión
  * de su contrato (lo que `cotizarPlan` le cotiza), junto al precio público. P1: siempre con su tope (aunque su publicación sea la de la
  * venta: un cambio sólo del precio anual reusa la mensual), y también si ese plan ya no se vende (retirado u oculto), marcado
- * `fueraDeVenta`; sólo a su titular. Los candidatos son los planes que pueden ser suyos (los que nombra su estado y sus contratos con
- * tarjeta cerrados que siguen en su gracia, filtrados en la base), nunca el catálogo entero, que sólo crece. Sólo se muestra: si algo no se puede leer, queda lo que
- * se vende, al precio público.
+ * `fueraDeVenta` (y `oculto` si sólo se vende con su liga); sólo a su titular. Los candidatos son los planes que pueden ser suyos (los que
+ * nombra su estado y sus contratos con tarjeta cerrados que siguen en su gracia, filtrados en la base), nunca el catálogo entero, que sólo
+ * crece. Sólo se muestra: si algo no se puede leer, queda lo que se vende, al precio público.
  */
 async function conSuVersion(
   venueId: string,
@@ -235,7 +239,11 @@ async function conSuVersion(
       import('@/services/planesLibres/pagoManual/cotizacion'),
       import('@/services/planesLibres/compraDePlan.service'),
     ])
-    const [estado, enGracia] = await Promise.all([estadoDelPlan(venueId, now), planesConGraciaHibrida(prisma, venueId, now)])
+    const [estado, enGracia, vigente] = await Promise.all([
+      estadoDelPlan(venueId, now),
+      planesConGraciaHibrida(prisma, venueId, now),
+      vigenteV2ParaMostrar(),
+    ])
     const candidatos = new Set(
       [estado.manda.planId, estado.alFin?.planId, estado.obligacion?.planId, ...enGracia].filter(
         (id): id is string => typeof id === 'string' && id !== 'FREE',
@@ -245,6 +253,7 @@ async function conSuVersion(
       const numero = await ofertaDeLaTitular(prisma, venueId, id, now, estado)
       if (numero === null) continue
       const listas = await listasDeLaVersion(prisma, numero)
+      const oculto = !!vigente && planDe(aV2(vigente.definition), id)?.estado === 'OCULTO'
       for (const llave of [id, `${id}:YEARLY`]) {
         const publicationId = listas?.[llave]
         const publica = porId[llave]
@@ -271,8 +280,10 @@ async function conSuVersion(
         conLaSuya[llave] = publica
           ? { ...publica, suVersion }
           : {
-              ...offerView({ ...fila, publicationId, productKey: `PLAN:${llave}` as ProductKey }, definicion.data, null),
+              // Su precio es el de la lista de su versión: `listPrice` lo dice, y el panel lo pinta «+ IVA» como los que se venden.
+              ...offerView({ ...fila, publicationId, productKey: `PLAN:${llave}` as ProductKey }, definicion.data, suVersion.price),
               fueraDeVenta: true,
+              ...(oculto ? { oculto } : {}),
               suVersion,
             }
       }
