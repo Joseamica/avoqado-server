@@ -841,6 +841,9 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
           processedById: true,
           createdAt: true,
           method: true,
+          // «Órdenes» por persona (`contarOrdenesCobradas`).
+          orderId: true,
+          type: true,
           // R3 (r1 B-3): la marca de cuenta de tarjetas (un renglón basta), la misma de `SHIFT_PAYMENT_TOTALS_SELECT`.
           order: { select: ORDEN_DE_TARJETAS_SELECT },
           processedBy: {
@@ -901,6 +904,9 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
       processedById: true,
       createdAt: true,
       method: true,
+      // «Órdenes» por persona (`contarOrdenesCobradas`).
+      orderId: true,
+      type: true,
       // R3 (r1 B-3): la marca de cuenta de tarjetas (un renglón basta), la misma de `SHIFT_PAYMENT_TOTALS_SELECT`.
       order: { select: ORDEN_DE_TARJETAS_SELECT },
       processedBy: {
@@ -939,7 +945,11 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
   const staffTipsMap: Map<string, { name: string; amount: number; count: number }> = new Map()
 
   // Create a map to track sales per staff member
-  const staffSalesMap: Map<string, { name: string; totalSales: number; totalOrders: number; totalTips: number }> = new Map()
+  // `cobros` se guarda para contar ÓRDENES al final: una cuenta dividida en 3 pagos es una (hz:3f3a16d1:D3).
+  const staffSalesMap: Map<
+    string,
+    { name: string; totalSales: number; totalTips: number; cobros: Parameters<typeof contarOrdenesCobradas>[0][number][] }
+  > = new Map()
 
   // Create maps for payment methods and time-series data
   const paymentMethodMap: Map<string, number> = new Map()
@@ -983,9 +993,9 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
             const d = staffSalesMap.get(pStaffId)!
             d.totalSales += venta
             d.totalTips += tipAmount
-            d.totalOrders += 1
+            d.cobros.push(payment)
           } else {
-            staffSalesMap.set(pStaffId, { name: sName, totalSales: venta, totalTips: tipAmount, totalOrders: 1 })
+            staffSalesMap.set(pStaffId, { name: sName, totalSales: venta, totalTips: tipAmount, cobros: [payment] })
           }
         }
       }
@@ -1045,9 +1055,9 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
           const d = staffSalesMap.get(oStaffId)!
           d.totalSales += venta
           d.totalTips += tipAmount
-          d.totalOrders += 1
+          d.cobros.push(payment)
         } else {
-          staffSalesMap.set(oStaffId, { name: sName, totalSales: venta, totalTips: tipAmount, totalOrders: 1 })
+          staffSalesMap.set(oStaffId, { name: sName, totalSales: venta, totalTips: tipAmount, cobros: [payment] })
         }
       }
     }
@@ -1140,7 +1150,7 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
         staffId: id,
         name: d.name,
         totalSales: +d.totalSales.toFixed(2),
-        totalOrders: d.totalOrders,
+        totalOrders: contarOrdenesCobradas(d.cobros),
         totalTips: +d.totalTips.toFixed(2),
       }))
       .sort((a, b) => b.totalSales - a.totalSales),
