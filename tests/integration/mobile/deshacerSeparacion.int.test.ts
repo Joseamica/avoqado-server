@@ -453,7 +453,12 @@ describe('Ninguna puerta dice «cancelada» de una cuenta que se juntó', () => 
     return { m, juntada, cancelada }
   }
   /** Lo que contesta un controlador, por `res` o por `next`. */
-  const porHttp = async (puerta: typeof cancelarEnElPos, m: Mesa, orderId: string, body: object = {}) => {
+  const porHttp = async (
+    puerta: (...args: Parameters<typeof cancelarEnElPos>) => Promise<unknown>,
+    m: Mesa,
+    orderId: string,
+    body: object = {},
+  ) => {
     const res = { status: jest.fn().mockReturnThis(), json: jest.fn(), setHeader: jest.fn() }
     const req = { params: { venueId: m.venueId, orderId }, body, authContext: { userId: m.staffId } }
     let error: unknown
