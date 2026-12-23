@@ -190,7 +190,7 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
   'mcp/tools/features.ts': { usa: { estado: 2 }, porque: ESTADO_COMUN },
   'mcp/tools/hybridBilling.ts': { usa: { contratos: 2 }, porque: 'sólo el nombre de la entidad en la bitácora' },
   'mcp/tools/launchCampaigns.ts': { usa: { planTier: 8 }, porque: CAMPANA },
-  'mcp/tools/planAdmin.ts': { usa: { contratos: 7, estado: 2, planTier: 5 }, porque: ESTADO_COMUN },
+  'mcp/tools/planAdmin.ts': { usa: { contratos: 9, estado: 2, planTier: 5 }, porque: ESTADO_COMUN },
   'mcp/tools/subscriptions.ts': {
     usa: { contratos: 1, planTier: 2, codigos: 1 },
     porque: 'los renglones de superadmin/subscription.service, que ya traen el plan nuevo',
