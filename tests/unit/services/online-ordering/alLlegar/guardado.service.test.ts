@@ -411,18 +411,25 @@ describe('pedido guardado: la rama «al llegar» de createOnlineOrder', () => {
   })
 
   it('topes con guardados VIVOS: 60 por sucursal y 3 por teléfono canónico (los vencidos no cuentan: `valeHasta > ahora`)', async () => {
-    prismaMock.onlineOrderGuardado.count.mockImplementation(async (a: any) => (a.where.verifiedPhone ? 3 : 0))
+    prismaMock.onlineOrderGuardado.count.mockImplementation(async (a: any) => (a.where.OR ? 3 : 0))
     const porTelefono = await rechazo(createOnlineOrder(noche(), PUEDE_CREAR))
     expect(porTelefono).toMatchObject({ statusCode: 409, code: 'TOO_MANY_PENDING_ORDERS', final: true })
-    const where = (prismaMock.onlineOrderGuardado.count.mock.calls[0][0] as any).where
+    const where = (prismaMock.onlineOrderGuardado.count.mock.calls as any[][]).map(c => c[0].where).find(w => w.OR)
     // Los pedidos para la salida de una clase (hz:a5bfc2b4:D1) no cuentan aquí: su tope es el de la barra.
-    expect(where).toEqual({ venueId: 'v1', status: 'GUARDADO', valeHasta: { gt: NOCHE }, verifiedPhone: TEL, salidaDeReservaId: null })
+    expect(where).toEqual({
+      venueId: 'v1',
+      status: 'GUARDADO',
+      valeHasta: { gt: NOCHE },
+      salidaDeReservaId: null,
+      // hz:be9ff982:D1: la clienta es su ficha o su teléfono probado, igual para el guardado y para la tarjeta.
+      OR: [{ customerId: 'cust1' }, { verifiedPhone: TEL }],
+    })
 
-    prismaMock.onlineOrderGuardado.count.mockImplementation(async (a: any) => (a.where.verifiedPhone ? 2 : 60))
+    prismaMock.onlineOrderGuardado.count.mockImplementation(async (a: any) => (a.where.OR ? 2 : 60))
     const porSucursal = await rechazo(createOnlineOrder(noche({ idempotencyKey: 'i'.repeat(32) }), PUEDE_CREAR))
     expect(porSucursal).toMatchObject({ statusCode: 409, code: 'TOO_MANY_UNPAID_FOLIOS', final: true })
 
-    prismaMock.onlineOrderGuardado.count.mockImplementation(async (a: any) => (a.where.verifiedPhone ? 2 : 59))
+    prismaMock.onlineOrderGuardado.count.mockImplementation(async (a: any) => (a.where.OR ? 2 : 59))
     await expect(createOnlineOrder(noche({ idempotencyKey: 'j'.repeat(32) }), PUEDE_CREAR)).resolves.toMatchObject({ replay: false })
   })
 

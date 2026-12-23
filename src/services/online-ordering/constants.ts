@@ -162,6 +162,16 @@ export const apartadosNadieWhere = (venueId: string) => ({
   requiresAcceptance: false,
   paymentMode: OnlineOrderPaymentMode.CARD_ONLINE,
 })
+/**
+ * hz:be9ff982:D1: pedidos «al llegar» pagados con tarjeta cuyo cobro aún no termina (ni cobrado ni liberado), vigentes o vencidos. Con los
+ * borradores y los apartados llenan el tope de cobros de «Nadie»: un intento lo ocupa desde su borrador hasta que su cargo se resuelve.
+ */
+export const cobrosAlLlegarSinResolverWhere = (venueId: string) => ({
+  venueId,
+  status: OnlineOrderStatus.AWAITING_ARRIVAL,
+  salidaDeReservaId: null,
+  charge: { status: { in: [OnlineOrderChargeStatus.AUTHORIZED, OnlineOrderChargeStatus.CAPTURING, OnlineOrderChargeStatus.RELEASING] } },
+})
 /** Tienda híbrida: lo que de verdad espera a «Mi equipo» (saturación y topes). Los folios (`requiresAcceptance:false`) no cuentan. */
 export const awaitingAcceptanceWhere = (venueId: string) => ({
   venueId,

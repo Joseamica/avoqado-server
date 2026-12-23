@@ -32,8 +32,6 @@ import {
   MAX_PENDING_PER_PHONE,
   MAX_PENDING_PER_VENUE,
   MAX_UNPAID_FOLIOS_PER_VENUE,
-  MAX_AL_LLEGAR_PER_PHONE,
-  MAX_AL_LLEGAR_PER_VENUE,
   OPEN_ORDER_STATUSES,
   SALIDA_VIGENCIA_HORAS,
   awaitingAcceptanceWhere,
@@ -43,7 +41,7 @@ import {
 } from './constants'
 import { closesAt, isWithinHours } from './hours'
 import type { AcceptingState, OnlineOrderingConfig, Reloj } from './types'
-import { admisionAlLlegar, type AdmisionAlLlegar } from './alLlegar/admision'
+import { admisionAlLlegar, estadoAlEscribir, mismaVentana, type AdmisionAlLlegar } from './alLlegar/admision'
 import { decisionDeLaLlave } from './alLlegar/decisionDeLaLlave'
 import {
   escribirGuardadoEnTx,
@@ -52,7 +50,8 @@ import {
   type GuardadoCreado,
   type PedidoGuardadoRequest,
 } from './alLlegar/guardado.service'
-import { guardadoNormalVivoWhere, guardadoVivoWhere } from './alLlegar/vivo'
+import { exigirLugarAlLlegar } from './alLlegar/tope'
+import { guardadoVivoWhere } from './alLlegar/vivo'
 import { admitirSalida, leerSuSalida, rechazoDeSalida, siYaPidio } from './salida/oferta'
 import { paraElla } from './salida/enEspera'
 import { plazosDeFolios, plazosDeSalida, salidaALaVista, valeHastaDeHoy, type SalidaALaVista } from './salida/proyeccion'
@@ -930,10 +929,6 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
   /** La zona del negocio y el estado de la tienda al cotizar (los lee la admisión «al llegar»; la rama nocturna los reusa). */
   let zona = 'America/Mexico_City'
   let estadoAlCotizar: AcceptingState | null = null
-  /** ¿La ventana de hoy es la que vio la clienta? Sin `valeHastaVisto`, no. */
-  const mismaVentana = (v: { valeHasta: Date; abrimos: Date | null }) =>
-    v.valeHasta.getTime() === Date.parse(input.valeHastaVisto ?? '') &&
-    (v.abrimos?.getTime() ?? null) === (input.abrimosVisto ? Date.parse(input.abrimosVisto) : null)
   /** Shake al salir: ¿este pedido entra a la salida que ella vio? (`admitirSalida`), con los ajustes y la hora de quien pregunta. */
   const admitir = (db: Prisma.TransactionClient, salida: SalidaDeReserva, ajustes: OnlineOrderingConfig, ahora: Date) =>
     admitirSalida(db, {
@@ -1003,25 +998,12 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
     })
     return guardadoComoResultado(salida ? { ...guardado, valeHasta: salida.cierre } : guardado, false)
   }
-  /** Un guardado normal: la ventana que vio y los topes de guardados vivos. */
+  /** Un guardado normal: la ventana que vio y el tope «al llegar», que comparte con la tarjeta (`alLlegar/tope.ts`). */
   const admitirDeHoy = async (tx: Prisma.TransactionClient, config: OnlineOrderingConfig, alEscribir: Date) => {
-    // Sin `getAcceptingStatus` aquí: usa el cliente global y la pausa sola, y éste es un cuerpo reintentable (S5b). Con `alCrear` sólo
-    // frenan el apagado y la pausa de verdad, que se leen de la fila releída; caja, horario y saturación no cuentan (Codex r11 R9-01).
-    const pausada = config.manualPause || (!!config.pausedUntil && new Date(config.pausedUntil) > alEscribir)
-    const estado: AcceptingState = !config.enabled
-      ? { status: 'DISABLED', reason: 'NOT_ENABLED', config }
-      : pausada
-        ? { status: 'PAUSED', reason: 'MANUAL_PAUSE', config }
-        : { ...estadoAlCotizar!, config }
+    const estado = estadoAlEscribir(estadoAlCotizar!, config, alEscribir)
     const admision = await admisionAlLlegar(estado, input.venueId, zona, alEscribir, tx, { alCrear: true })
-    if (!admision.permitido || !mismaVentana(admision)) throw modalidadCambio(estado, admision)
-    const vivos = guardadoNormalVivoWhere(input.venueId, alEscribir)
-    if ((await tx.onlineOrderGuardado.count({ where: { ...vivos, verifiedPhone: phone! } })) >= MAX_AL_LLEGAR_PER_PHONE) {
-      throw new ConflictError('Ya tienes pedidos guardados en este negocio.', 'TOO_MANY_PENDING_ORDERS')
-    }
-    if ((await tx.onlineOrderGuardado.count({ where: vivos })) >= MAX_AL_LLEGAR_PER_VENUE) {
-      throw new ConflictError('Hay muchos pedidos esperando en este negocio. Pide directo en caja.', 'TOO_MANY_UNPAID_FOLIOS')
-    }
+    if (!admision.permitido || !mismaVentana(admision, input)) throw modalidadCambio(estado, admision)
+    await exigirLugarAlLlegar(tx, input.venueId, { customerId, telefono: phone }, alEscribir)
     return { valeHasta: admision.valeHasta, abrimos: admision.abrimos }
   }
   /** Codex r3: el rechazo definitivo se guarda y la transacción CONFIRMA devolviéndolo; se lanza después del commit. */
@@ -1091,7 +1073,7 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
       else {
         estadoAlCotizar = state
         const admision = await admisionAlLlegar(state, input.venueId, zona, now, undefined, { alCrear: alLlegar })
-        if (alLlegar ? !admision.permitido || !mismaVentana(admision) : admision.permitido) throw modalidadCambio(state, admision)
+        if (alLlegar ? !admision.permitido || !mismaVentana(admision, input) : admision.permitido) throw modalidadCambio(state, admision)
       }
     }
     if (!alLlegar && state.status !== 'OPEN') {
