@@ -4,7 +4,12 @@
  * intento ya creado va con la cuenta CONGELADA en la ficha; un error al crear el intento NO suelta la ficha.
  * Las fichas (Task 3) y Stripe se simulan; la carrera real de las fichas está en la integración de la Task 3.
  */
-jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
+jest.mock('@/services/venueSalesGuard', () => ({
+  __esModule: true,
+  assertVenueSalesEnabled: jest.fn(),
+  assertVenueTakesOnlinePayments: jest.fn(),
+  assertVenueOperational: jest.fn(),
+}))
 jest.mock('@/services/superadmin/platformSettings.service', () => ({ getVatRateBps: jest.fn().mockResolvedValue(1600) }))
 jest.mock('@/services/access/basePlan.service', () => ({ __esModule: true, venueHasFeatureAccess: jest.fn() }))
 jest.mock('@/services/mercado-pago/connection.service', () => ({

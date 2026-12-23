@@ -163,7 +163,7 @@ describe('login por passkey — crea Session BIOMETRIC y emite sid', () => {
     prismaMock.staffPasskey.update.mockResolvedValue({})
   })
 
-  async function conUnaAsercionValida(staff: ReturnType<typeof staffFixture>) {
+  async function conUnaAsercionValida(staff: ReturnType<typeof staffFixture>, deviceId?: string) {
     prismaMock.staffPasskey.findUnique.mockResolvedValue({
       id: 'pk_1',
       credentialId: 'cred-1',
@@ -175,7 +175,7 @@ describe('login por passkey — crea Session BIOMETRIC y emite sid', () => {
     // El challenge vive en un Map privado del módulo — sembrarlo es la única forma de
     // llegar a verifyPasskeyAssertion sin repetir la criptografía real de WebAuthn.
     const { challengeKey } = await generatePasskeyChallenge()
-    return verifyPasskeyAssertion(CREDENTIAL, challengeKey)
+    return verifyPasskeyAssertion(CREDENTIAL, challengeKey, undefined, deviceId)
   }
 
   it('crea una Session BIOMETRIC y mete su id como sid del token', async () => {
@@ -195,6 +195,18 @@ describe('login por passkey — crea Session BIOMETRIC y emite sid', () => {
     expect(r.staff.venues[0]).toMatchObject({ operationalRole: 'CEDIS', salesEnabled: false })
     const consulta = prismaMock.staffPasskey.findUnique.mock.calls.at(-1)[0]
     expect(consulta.include.staff.select.venues.include.venue.select).toMatchObject({ operationalRole: true, salesEnabled: true })
+  })
+
+  it('hz:23ae0a89:D1 · con dos sucursales, la huella también entra a la última que usó ese aparato y la manda primero', async () => {
+    const otra = staffVenue({ venueId: 'venue_otra', venue: { ...VENUE, id: 'venue_otra' }, startDate: new Date('2026-02-01') })
+    prismaMock.terminal.findFirst.mockResolvedValueOnce({ venueId: 'venue_otra' })
+
+    const r = await conUnaAsercionValida(staffFixture({ venues: [staffVenue({ startDate: new Date('2026-01-01') }), otra] }), 'tablet-1')
+
+    expect(prismaMock.terminal.findFirst.mock.calls.at(-1)[0].where).toMatchObject({ deviceUid: 'tablet-1' })
+    expect(r.selectedVenueId).toBe('venue_otra')
+    expect(r.staff.venues.map((v: { id: string }) => v.id)).toEqual(['venue_otra', VENUE_ID])
+    expect(sessionService.createSession).toHaveBeenLastCalledWith(expect.objectContaining({ venueId: 'venue_otra', deviceId: 'tablet-1' }))
   })
 
   it('pasa el sid de la sesión a access y refresh token', async () => {

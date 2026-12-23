@@ -21,7 +21,7 @@
       "requiredPermissions": []
     },
     "android/caja/abrir-y-cerrar-caja": {
-      "sha256": "e1b1da359bde22ecf77c045d8bb40fc4b461a7f73343e7ad69b7594800247208",
+      "sha256": "d0c038c5cacfae59316362f944fab9a6c00738aa8d92d1d587f47fb46e2b1bc6",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -185,7 +185,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
-      "sha256": "575c88eeff714206d0b68045feaeffed458cd4c5874104b2394bfb1065d2b7a9",
+      "sha256": "4eb39e6562d86707ae6b475c26dda5474491b323a44513da39c99e7ecb621c48",
       "requiredPermissions": []
     },
     "android/impresoras/pantalla-de-cocina-sin-internet": {
@@ -412,7 +412,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "8632260d9ac2e7c2a3cfb37e630fd8aeaadab42c0d664d335a32bc0cbb3dfeac",
+      "sha256": "a9e7cd373ab3a92884d52fa3edd0765de9838725196ebe8078602d4091006cfd",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -454,7 +454,7 @@
       "requiredPermissions": []
     },
     "android/personal/iniciar-sesion": {
-      "sha256": "fabbaea3dec518cbe4721d0992ee9db2a2817751ff08082be736bf8ada9778b8",
+      "sha256": "e3a145cae03b1d07b7b1e031b091975a8c3427ebd9ed9659fc6d12a26977093e",
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
@@ -488,7 +488,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "164c4e1e9ad6260ffa2ff414dc70b18cf6db1e74d14e40690e2ef8183c44a1cd",
+      "sha256": "875fd5ec86510051203372cf4bc7a9de14e11746b46aa102502ebca40209c8cc",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -925,6 +925,12 @@
       "featureCode": "CFDI",
       "gateKind": "FEATURE"
     },
+    "dashboard/impresoras/aviso-de-impresora-que-no-imprime": {
+      "sha256": "9fe3e1b9d237b4ef1086b93b550ae2c1ab2a4b4bf289908e8047b9d4e9794f86",
+      "requiredPermissions": [
+        "printers:read"
+      ]
+    },
     "dashboard/inicio/cambiar-contrasena": {
       "sha256": "59576660d447f08e0d01ea6aee160260b98c89817c634656b5f554a71e7498e4",
       "requiredPermissions": []
@@ -948,7 +954,7 @@
       "requiredPermissions": []
     },
     "dashboard/inventario/agregar-ingrediente": {
-      "sha256": "c5df295dce6f075c46b3445dadde0c74574f2f07360263645b4e37b1e16faa81",
+      "sha256": "4d2b7ca7e36b92ce0dd7898632b3d90babc0bdf8623cf7d6165029693d8ed288",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -1385,7 +1391,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/sucursal/suspender-o-reactivar-sucursal": {
-      "sha256": "eb522b90db0c011718a671526117cf03385b1cafb8c3659f44e6b3526430a3b1",
+      "sha256": "80208c49577b1e9299aafc1c06282a1f9b4b0aa51e9187d3ecc49ccefded4e2b",
       "requiredPermissions": [
         "venues:manage"
       ]
@@ -1793,7 +1799,7 @@
       "requiredPermissions": []
     },
     "windows/caja/abrir-y-cerrar-caja": {
-      "sha256": "adc9cd9da638a934461cac1d365a9e9482d2e987d813c66c566fc44404b8b672",
+      "sha256": "174cddcb49bf123a8d48b93b039b672fd25963658f3c1e51c08599397172e83e",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -1892,6 +1898,12 @@
         "discounts:apply"
       ]
     },
+    "windows/cobro/caja-cerrada-al-cobrar": {
+      "sha256": "ab9bc6f60063872c0f88aee58fa59ce4f5eaedf09c5f74a5d435daeb7374dbf3",
+      "requiredPermissions": [
+        "payments:create"
+      ]
+    },
     "windows/cobro/cancelar-cobro-en-la-terminal": {
       "sha256": "575ccbeedd22e107383118b5357abe6503abb45c0b173faf9600bdbf4336cb3c",
       "requiredPermissions": [
@@ -1943,7 +1955,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {
-      "sha256": "a7641a51bd5c37e7bd47a833e5cc81e216239994ce7247998dac7751b4068b92",
+      "sha256": "b4e022cd706257ed4f3a8975500f0e1aecf31c7e5e08039713f905e15c8e521e",
       "requiredPermissions": []
     },
     "windows/impresoras/pantalla-de-cocina-sin-internet": {
@@ -2167,7 +2179,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "6a187d1beb036972faffa3cfca4af0a535563275092bc4e8acfed0a37f11c597",
+      "sha256": "1220a560843d3ac1041931b2727866efb1909654a68caac256b6dd29194d8a47",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -2206,7 +2218,7 @@
       "requiredPermissions": []
     },
     "windows/personal/iniciar-sesion": {
-      "sha256": "4ea1bd974dd5d101f0e436e08ac10176f9b63bc2fd3dc23a2b1c3c4c6c5712f3",
+      "sha256": "f4f597e47026b27d0df55bf339933f4568f875d53cc067376e5a003f04359cf3",
       "requiredPermissions": []
     },
     "windows/personal/registrar-huellas": {
@@ -2246,7 +2258,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "cf1256e50193300a88e6cbee5c15ddcadb5265a7bceb12ca74d68ecc330f6867",
+      "sha256": "288d0ce933bbff0f070633d8b27c44e36cbe330e5fddd5694d5627d2ce94861e",
       "requiredPermissions": [
         "reservations:update"
       ],

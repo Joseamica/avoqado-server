@@ -66,9 +66,13 @@ function planSentence(
   // En una prueba con tarjeta esa fecha es el PRIMER cobro, no una renovación (D3). Ola r5 (revisión r4 Important 1) y hz:e5b93316:D3
   // (también apagado, en un plan clásico o un contrato v1): nunca con una fecha que ya pasó (una renovación que no se cobró, o Stripe
   // que no contestó): mejor nada que decir que se renueva.
-  if (until && new Date(until) > now)
-    return state.state === 'trial' ? `Tu primer cobro será el ${t.date(until)}.` : `Se renueva el ${t.date(until)}.`
-  return null
+  if (!until || new Date(until) <= now) return null
+  // hz:627e2d60:D8: suspender detiene la renovación (founder, 22-dic): lo mismo que lee el dueño en el panel (`SuspendedPlanNote`).
+  if (state.sucursalSuspendida)
+    return state.state === 'trial'
+      ? `Tu prueba termina el ${t.date(until)}. Si para entonces la sucursal sigue suspendida, no se te cobrará y el plan terminará.`
+      : `Está pagado hasta el ${t.date(until)} y no se renovará mientras la sucursal esté suspendida.`
+  return state.state === 'trial' ? `Tu primer cobro será el ${t.date(until)}.` : `Se renueva el ${t.date(until)}.`
 }
 
 /**
