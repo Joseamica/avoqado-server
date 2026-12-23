@@ -25,6 +25,7 @@ jest.mock('@/services/access/basePlan.service', () => ({
   venueHasFeatureAccess: jest.fn().mockResolvedValue(true),
 }))
 
+import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 import cuid from 'cuid'
 import * as loyalty from '@/services/shared/loyaltyOnPaidOrder'
@@ -378,6 +379,47 @@ describe('cobro con saldo · Postgres real', () => {
       redeemed: [{ giftCardId: t.id, amount: 600, balanceAfter: 400 }],
     })
     expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).paymentStatus).toBe('PAID')
+  })
+
+  // La caja ya mandó la comanda con este abono; la de una venta que NACE del saldo (`giftpay:`) sale al liquidar.
+  it.each([
+    ['una venta de «Cobrar» que ya existía', randomUUID, 1],
+    ['una venta que nació del saldo', () => `giftpay:${randomUUID()}`, 0],
+  ] as const)('hz:fb02e3e1:D7: un abono con saldo a %s: %#', async (_caso, llave, esperadas) => {
+    n += 1
+    const categoryId = (await prisma.menuCategory.create({ data: { venueId, name: 'Comida', slug: `comida-${SUF}-${n}` } })).id
+    const productId = (await prisma.product.create({ data: { venueId, sku: `taco-${SUF}-${n}`, name: 'Taco', categoryId, price: D(600) } }))
+      .id
+    const estacion = await prisma.printStation.create({ data: { venueId, name: `Cocina ${n}`, isDefault: true, hasKitchenDisplay: true } })
+    try {
+      const [t, orderId] = [await tarjeta(1000), await cuentaDeMercancia(600)]
+      await prisma.order.update({
+        where: { id: orderId },
+        data: {
+          source: 'AVOQADO_ANDROID',
+          payLater: false,
+          externalId: llave(),
+          items: { updateMany: { where: {}, data: { productId } } },
+        },
+      })
+      const abonar = (cuanto: number) =>
+        payGiftCardBalanceOnOrder(venueId, orderId, {
+          idempotencyKey: randomUUID(),
+          proof: { kind: 'CODE' as const, code: t.codigo },
+          amount: D(cuanto),
+          tip: D(0),
+          staffId,
+          deviceId: null,
+        })
+      const enCocina = () => prisma.kdsOrder.count({ where: { orderId } })
+      expect(await abonar(200)).toMatchObject({ orderPaymentStatus: 'PARTIAL' })
+      expect(await enCocina()).toBe(esperadas)
+      expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).kitchenPendingAt).toBeNull()
+      expect(await abonar(400)).toMatchObject({ orderPaymentStatus: 'PAID' })
+      expect(await enCocina()).toBe(1)
+    } finally {
+      await prisma.printStation.update({ where: { id: estacion.id }, data: { active: false, isDefault: false } })
+    }
   })
 
   it('una cuenta de tarjetas no se paga con saldo de otra tarjeta', async () => {
