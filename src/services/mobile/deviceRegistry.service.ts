@@ -304,6 +304,21 @@ export async function registerDeviceSeen(params: {
   return ensureDeviceTerminal(params)
 }
 
+/**
+ * Alguien entró a esta sucursal con este aparato, o se cambió a ella (hz:23ae0a89:D1): ahí entra la siguiente persona. Va aparte del
+ * registro porque quien pierde el alta contra otra petición sólo relee su fila. Nunca regresa la fecha y nunca lanza.
+ */
+export async function anotarEntradaDelPos(venueId: string, deviceUid: string, cuando: Date): Promise<void> {
+  try {
+    await prisma.terminal.updateMany({
+      where: { venueId, deviceUid, OR: [{ lastPosEntryAt: null }, { lastPosEntryAt: { lt: cuando } }] },
+      data: { lastPosEntryAt: cuando },
+    })
+  } catch (error) {
+    logger.error(`[DEVICE REGISTRY] No se anotó la entrada del aparato (no bloqueante) | venue=${venueId}`, error)
+  }
+}
+
 // ─── IVA por producto (spec planes 6-7, §5.5, D12): sesión del POS sin identidad de aparato ─────────────────────────────
 
 /**
