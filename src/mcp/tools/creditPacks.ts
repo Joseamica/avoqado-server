@@ -23,6 +23,7 @@ import {
   conTodasSusClases,
   enOrden,
 } from '@/services/credits/coberturaDelSaldo'
+import { palabrasDelPaquete, tiposDe, type Tipo } from '@/services/credits/palabrasDelPaquete'
 import { ultimoMovimiento, yaMovido } from '@/services/credits/llaveDelMovimiento'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es } from 'date-fns/locale'
@@ -54,6 +55,8 @@ const renglonDelPaquete = (it: {
   }
 }
 const fechaDelNegocio = (d: Date, tz: string) => formatInTimeZone(d, tz, "d 'de' MMMM 'de' yyyy", { locale: es })
+// hz:05efe1a4:D2: «primera clase», «primera cita» o las dos, según lo que traiga el paquete.
+const primeraDe = (renglones: Parameters<typeof tiposDe>[0]) => `primera ${palabrasDelPaquete(tiposDe(renglones)).reserva}`
 const dias = (n: number) => `${n} ${n === 1 ? 'día' : 'días'}`
 const zonaDe = async (venueId: string) =>
   (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone || 'America/Mexico_City'
@@ -163,11 +166,11 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         limit: 50,
       })
       type Saldo = {
-        product?: { name?: string } | null
+        product?: { name?: string; type?: Tipo } | null
         remainingQuantity: number
         originalQuantity: number
         unlimited?: boolean
-        covers?: { name: string }[]
+        covers?: { name: string; type?: Tipo }[]
       }
       const saldos = (p: unknown) => (p as { itemBalances?: Saldo[] }).itemBalances ?? []
       const tz = result.purchases.some(p => saldos(p).some(b => b.unlimited)) ? await zonaDe(venueId) : null
@@ -218,7 +221,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
                 display: p.expiresAt
                   ? `Ilimitado · vence el ${fechaDelNegocio(p.expiresAt, tz!)}`
                   : p.daysFromFirstClass
-                    ? `Ilimitado · empieza en su primera clase · ${dias(p.daysFromFirstClass)}`
+                    ? `Ilimitado · empieza en su ${primeraDe(saldos(p))} · ${dias(p.daysFromFirstClass)}`
                     : 'Ilimitado',
                 ...sirvePara(b.covers),
               }
@@ -615,7 +618,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         }
         // hz:79185340:D6 (Codex código r1 H8): con el interruptor la compra nace sin estrenar; sus días corren desde su primera clase.
         const vigencia =
-          pack.validityStartsOnFirstClass && pack.validityDays ? ` (vigencia: ${dias(pack.validityDays)} desde su primera clase)` : ''
+          pack.validityStartsOnFirstClass && pack.validityDays ? ` (vigencia: ${dias(pack.validityDays)} desde su ${primeraDe(items)})` : ''
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -717,6 +720,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
               daysFromFirstClass: true,
               updatedAt: true,
               creditPack: { select: { name: true } },
+              itemBalances: { select: { product: { select: { type: true } }, ...OTRAS_NOMBRES } },
             },
             orderBy: [{ purchasedAt: 'desc' }, { id: 'desc' }],
             skip: (pagina - 1) * POR_PAGINA,
@@ -737,7 +741,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         c.expiresAt
           ? `vence el ${fechaDelNegocio(c.expiresAt, tz)}`
           : c.daysFromFirstClass
-            ? `empieza en su primera clase · ${dias(c.daysFromFirstClass)}`
+            ? `empieza en su ${primeraDe(c.itemBalances)} · ${dias(c.daysFromFirstClass)}`
             : 'sin vencimiento'
       if (total > 1) {
         const pages = Math.ceil(total / POR_PAGINA)
@@ -776,7 +780,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           },
           message:
             `Esto CAMBIARÁ el vencimiento de "${compra.creditPack.name}" de ${cliente}, comprado el ${fechaDelNegocio(compra.purchasedAt, tz)}: hoy ${vence(compra)}; servirá hasta el final del ${expiresOn}.` +
-            `${compra.daysFromFirstClass ? ' Deja de contar desde su primera clase.' : ''} Vuelve a llamar con confirm:true para aplicar.`,
+            `${compra.daysFromFirstClass ? ` Deja de contar desde su ${primeraDe(compra.itemBalances)}.` : ''} Vuelve a llamar con confirm:true para aplicar.`,
         })
       }
 

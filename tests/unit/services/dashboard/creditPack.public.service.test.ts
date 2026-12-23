@@ -454,6 +454,28 @@ describe('CreditPack Public Service', () => {
       expect(r).not.toHaveProperty('requestedStartsAt')
     })
 
+    // hz:05efe1a4:D2: «Empieza en tu primera cita» habla de lo que trae la compra; el filtro por producto esconde los demás saldos.
+    it('una compra sin estrenar dice los tipos de TODO lo que trae, aunque se pida un solo producto; la estrenada no trae el campo', async () => {
+      const saldo = { ...createMockBalance(), product: { id: 'prod-yoga', type: 'CLASS' } }
+      prismaMock.customer.findFirst.mockResolvedValue(createMockCustomer())
+      prismaMock.creditPackPurchase.findMany.mockResolvedValue([
+        createMockPurchase({ id: 'p-nueva', expiresAt: null, daysFromFirstClass: 30, _count: { itemBalances: 0 }, itemBalances: [saldo] }),
+        createMockPurchase({ id: 'p-usada', daysFromFirstClass: 30, _count: { itemBalances: 0 }, itemBalances: [saldo] }),
+      ] as any)
+      prismaMock.creditItemBalance.findMany.mockResolvedValue([
+        { creditPackPurchaseId: 'p-nueva', product: { type: 'CLASS' }, alsoCovers: [] },
+        { creditPackPurchaseId: 'p-nueva', product: { type: 'APPOINTMENTS_SERVICE' }, alsoCovers: [] },
+      ] as any)
+
+      const { purchases } = await lookupCustomerCredits(VENUE_ID, CUSTOMER_ID, { productId: 'prod-yoga' })
+
+      expect((purchases as any[])[0].productTypes).toEqual(['CLASS', 'APPOINTMENTS_SERVICE'])
+      expect((purchases as any[])[1]).not.toHaveProperty('productTypes')
+      expect(prismaMock.creditItemBalance.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { creditPackPurchaseId: { in: ['p-nueva'] } } }),
+      )
+    })
+
     it('should order by expiration (soonest first)', async () => {
       const customer = createMockCustomer()
       prismaMock.customer.findFirst.mockResolvedValue(customer)
