@@ -137,6 +137,13 @@ export function hybridFundingReader(venueId: string) {
       } else if (row.type !== 'invoice_too_small' || esUso(row)) {
         // El `invoice_too_small` de una renovación no entra: sólo pasa lo que faltó al siguiente cobro.
         let debit = fromStripeAmount(row.amount)
+        // Lo que una persona quita a mano sale primero de lo que ya no tiene respaldo, en todos los lotes: el importe de su caso es justo eso.
+        if (row.type === 'adjustment')
+          for (const lot of lots) {
+            const sinRespaldo = Decimal.min(lot.nominal.sub(lot.valid), debit)
+            lot.nominal = lot.nominal.sub(sinRespaldo)
+            debit = debit.sub(sinRespaldo)
+          }
         while (debit.gt(0) && lots.length) {
           const lot = lots[0],
             used = Decimal.min(lot.nominal, debit),

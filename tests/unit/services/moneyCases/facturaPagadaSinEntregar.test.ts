@@ -113,7 +113,7 @@ describe('casoDeFacturaSinEntregar: el mismo caso lo abra quien lo abra', () => 
     })
   })
 
-  it('el del saldo a favor cuyo pago ya no tiene Avoqado: la llave de ese estado del saldo, lo que perdió y todo lo que hay que quitar', () => {
+  it('el del saldo a favor cuyo pago ya no tiene Avoqado: la llave de ese estado del saldo, lo que hay que quitar y todo lo que tiene', () => {
     expect(
       casoDeSaldoSinRespaldo('venue', 'cus_1', {
         nominal: new Prisma.Decimal('4766.4'),
@@ -128,7 +128,7 @@ describe('casoDeFacturaSinEntregar: el mismo caso lo abra quien lo abra', () => 
       expectedState: { texto: 'Su saldo a favor en Stripe viene de un pago que sigue con Avoqado' },
       observedState: {
         texto:
-          'Le sobró saldo a favor al cambiar de plan, y el pago de donde salió ya se devolvió o está en disputa. Quítale ese saldo en Stripe, en la página de su cliente, antes de su siguiente cobro: si se queda, ese cobro no le da su plan y no puede contratar otro. Si una parte sí es suya, quítalo todo y vuelve a agregarle esa parte. Si era una disputa y Avoqado la gana, regrésaselo.',
+          'Le sobró saldo a favor al cambiar de plan o de funciones, y el pago de donde salió ya se devolvió o está en disputa. Quítale de su saldo en Stripe, en la página de su cliente, el importe de este caso, antes de su siguiente cobro: si se queda, ese cobro no le da lo que contrató y no puede contratar nada más. No cierres el caso antes de quitárselo. Si su saldo en Stripe ya no es el que dice este caso, no le quites nada y ciérralo: lo que falte por quitarle está en un caso más nuevo. Si era una disputa y Avoqado la gana, regrésaselo.',
         cliente: 'cus_1',
         saldoAFavor: '4766.40',
       },

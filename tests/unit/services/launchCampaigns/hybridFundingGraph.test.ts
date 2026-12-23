@@ -5,6 +5,7 @@ const paid = new Map<string, any[]>()
 const purchases = new Map<string, any>()
 let balance: any[] = []
 let truncated = false
+let disputas: Array<{ status: string }> = []
 /** Las facturas que el lector pidió para saber de dónde salió un saldo. */
 const leidas: string[] = []
 jest.mock('@/services/stripe.service', () => ({
@@ -12,6 +13,7 @@ jest.mock('@/services/stripe.service', () => ({
     invoices: { retrieve: async (id: string) => (leidas.push(id), invoices.get(id)) },
     invoicePayments: { list: async ({ invoice }: any) => ({ data: paid.get(invoice) ?? [], has_more: false }) },
     creditNotes: { list: async () => ({ data: [], has_more: false }) },
+    disputes: { list: async () => ({ data: disputas, has_more: false }) },
     customers: { listBalanceTransactions: async () => ({ data: [...balance].reverse(), has_more: truncated }) },
   },
   STRIPE_DENTRO_DEL_CANDADO: {},
@@ -84,6 +86,7 @@ beforeEach(() => {
   purchases.clear()
   balance = []
   truncated = false
+  disputas = []
   leidas.length = 0
   prismaMock.moneyAnomaly.createMany.mockReset().mockResolvedValue({ count: 1 })
   prismaMock.hybridPurchase.findUnique.mockImplementation(async ({ where }: any) => purchases.get(where.initialInvoiceId) ?? null)
@@ -253,22 +256,30 @@ describe('el saldo a favor que sobra de un cambio de plan', () => {
       return renovacion
     })
   const devolver = (factura: string, centavos: number) => (paid.get(factura)![0].payment.charge.amount_refunded = centavos)
+  /** Stripe deja el cobro marcado aunque la disputa ya se haya ganado: lo que cuenta es su estado. */
+  const disputar = (factura: string, status: string) => {
+    paid.get(factura)![0].payment.charge.disputed = true
+    disputas = [{ status }]
+  }
 
-  it.each<[string, number, string[]]>([
+  it.each<[string, number | string, string[]]>([
     ['sigue con Avoqado: las seis quedan cubiertas', 0, ['926.84', '926.84', '926.84', '926.84', '926.84', '926.84']],
     ['se devolvió entero: sólo cuenta lo que pagó con tarjeta', 578840, ['0.00', '0.00', '0.00', '0.00', '0.00', '794.64']],
     ['se devolvió en parte: gasta primero lo que tiene respaldo', 300000, ['926.84', '888.88', '0.00', '0.00', '0.00', '794.64']],
-  ])('c22, y el pago de donde salió %s', async (_caso, devuelto, cubre) => {
+    ['está en disputa: deja de contar entero', 'needs_response', ['0.00', '0.00', '0.00', '0.00', '0.00', '794.64']],
+    ['estuvo en disputa y Avoqado la ganó: vuelve a contar', 'won', ['926.84', '926.84', '926.84', '926.84', '926.84', '926.84']],
+  ])('c22, y el pago de donde salió %s', async (_caso, devueltoODisputa, cubre) => {
     const compra = compraDeC22()
     const renovaciones = renovacionesDeC22()
-    devolver('anual', devuelto)
+    if (typeof devueltoODisputa === 'number') devolver('anual', devueltoODisputa)
+    else disputar('anual', devueltoODisputa)
     const leer = (factura: Stripe.Invoice) => hybridFundingReader('venue').invoice(factura)
     const leido = []
     for (const renovacion of renovaciones) leido.push(await leer(renovacion))
     expect(leido.map(r => r.funded)).toEqual(cubre)
     expect(leido.map(r => r.impaired)).toEqual(cubre.map(monto => monto !== '926.84'))
     // El mes que compró se cubre primero: sólo se pierde si no queda nada.
-    expect((await leer(compra)).funded).toBe(devuelto === 578840 ? '0.00' : '926.84')
+    expect((await leer(compra)).funded).toBe(cubre[0])
   })
 
   it('c31, sus tres movimientos tal cual: al bajar y regresar, la compra de regreso y su renovación siguen cubiertas', async () => {
@@ -360,6 +371,43 @@ describe('el saldo a favor que sobra de un cambio de plan', () => {
       compraDeC22()
       await expect(assertHybridBalanceUsable('venue', 'cus', -476640)).resolves.toBeUndefined()
       await expect(assertHybridBalanceUsable('venue', 'cus', 419)).resolves.toBeUndefined()
+      expect(casos()).toEqual([])
+    })
+
+    // Con $3,000 devueltos, su caso dice $2,950.68. Ya quitados, los $1,815.72 que quedan son de ella.
+    it.each<[string, Array<[number, number]>]>([
+      ['justo lo que dice su caso', [[295068, -181572]]],
+      [
+        'todo, y le agrega lo que sí es suyo',
+        [
+          [476640, 0],
+          [-181572, -181572],
+        ],
+      ],
+    ])('una persona le quitó %s: la deja, sin otro caso, y ese saldo paga su siguiente mes', async (_cuanto, ajustes) => {
+      compraDeC22()
+      devolver('anual', 300000)
+      balance.push(...ajustes.map(([monto, queda]) => mov('adjustment', monto, queda)))
+      await expect(assertHybridBalanceUsable('venue', 'cus', -181572)).resolves.toBeUndefined()
+      expect(casos()).toEqual([])
+      const renovacion = invoice('r1', 92684, 0)
+      renovacion.starting_balance = -181572
+      renovacion.ending_balance = -88888
+      balance.push(mov('applied_to_invoice', 92684, -88888, 'r1'))
+      expect(await hybridFundingReader('venue').invoice(renovacion)).toMatchObject({ funded: '926.84', impaired: false })
+    })
+
+    it('una persona se lo quitó y antes ya tenía otro saldo, suyo: también sale primero lo que no tiene respaldo', async () => {
+      const compra = compraDeC22()
+      compra.starting_balance = -50000
+      compra.ending_balance = -526640
+      devolver('anual', 300000)
+      balance = [
+        mov('adjustment', -50000, -50000),
+        mov('applied_to_invoice', -476640, -526640, 'compra'),
+        mov('adjustment', 295068, -231572),
+      ]
+      await expect(assertHybridBalanceUsable('venue', 'cus', -231572)).resolves.toBeUndefined()
       expect(casos()).toEqual([])
     })
 

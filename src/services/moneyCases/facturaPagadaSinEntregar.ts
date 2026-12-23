@@ -103,7 +103,10 @@ export function casoDeDisputaGanada(
   }
 }
 
-/** El saldo a favor que sobró de un cambio de plan y cuyo pago ya no tiene Avoqado. Un caso por cada estado del saldo (su `ultimo` id). */
+/**
+ * El saldo a favor que sobró de un cambio de plan o de funciones y cuyo pago ya no tiene Avoqado: su importe es justo lo que hay que
+ * quitar. Un caso por cada estado del saldo (su `ultimo` id).
+ */
 export function casoDeSaldoSinRespaldo(
   venueId: string,
   cliente: string,
@@ -117,7 +120,7 @@ export function casoDeSaldoSinRespaldo(
     expectedState: { texto: 'Su saldo a favor en Stripe viene de un pago que sigue con Avoqado' },
     observedState: {
       texto:
-        'Le sobró saldo a favor al cambiar de plan, y el pago de donde salió ya se devolvió o está en disputa. Quítale ese saldo en Stripe, en la página de su cliente, antes de su siguiente cobro: si se queda, ese cobro no le da su plan y no puede contratar otro. Si una parte sí es suya, quítalo todo y vuelve a agregarle esa parte. Si era una disputa y Avoqado la gana, regrésaselo.',
+        'Le sobró saldo a favor al cambiar de plan o de funciones, y el pago de donde salió ya se devolvió o está en disputa. Quítale de su saldo en Stripe, en la página de su cliente, el importe de este caso, antes de su siguiente cobro: si se queda, ese cobro no le da lo que contrató y no puede contratar nada más. No cierres el caso antes de quitárselo. Si su saldo en Stripe ya no es el que dice este caso, no le quites nada y ciérralo: lo que falte por quitarle está en un caso más nuevo. Si era una disputa y Avoqado la gana, regrésaselo.',
       cliente,
       saldoAFavor: nominal.toFixed(2),
     },
