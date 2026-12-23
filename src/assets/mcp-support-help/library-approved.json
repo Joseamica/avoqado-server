@@ -83,7 +83,7 @@
       ]
     },
     "android/clientes/canjear-credito": {
-      "sha256": "743bcb5d1f46cb5c145d4273a12d04befcc1054d758725ca8aa29ba957e18ec5",
+      "sha256": "2c9559a8ae65a55e7edc02f541cf17916de37c01098b12f41b1ece5165555290",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
@@ -730,7 +730,7 @@
       ]
     },
     "dashboard/clientes/importar-clientes": {
-      "sha256": "1afcc087dd715bd120a785716e592cfd28bc41bcd0f54306ffbea1f2a37241d3",
+      "sha256": "3c79433eae91bb7f66eeb512a6df4c137e610840ca3732d457fff7cf4788cee4",
       "requiredPermissions": [
         "customers:read",
         "customers:create"
@@ -1117,14 +1117,14 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "25c7f956ced3668f81f435e5491a3e9ee5e39bc241915f7d6a62df1a6b6de907",
+      "sha256": "fcab615c6284746d6470931ab01dc49aa5c7d37f7c2ed754eb85a5509bc7fa1e",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "fb91d9810ae0f2203e8b772f5f36819ddd99e9062feca8c8540c9e344cb621e9",
+      "sha256": "d9032bd151c4f9cc94470c942e746f094d3dd09c4d106fa9233cd78038a0dcd6",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -1170,7 +1170,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea": {
-      "sha256": "7391ffb1ba2fdbf4a21655f100550c14eb715ff974c4dd672daa7333b19fac51",
+      "sha256": "e1761b714743951e849ed4869834a5b5655310750de1e9fa917bc46a6176adc2",
       "requiredPermissions": [
         "creditPacks:update"
       ],
@@ -1333,7 +1333,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/cambiar-reserva-de-clase": {
-      "sha256": "e7927c1eca3e67b4c9e10f636f6e6a17f5b3d67c4fb5bc3c80f82cf6e3578be7",
+      "sha256": "7ee8d8c90cda5e535bf9306c456e9c4236f1989a850c3491d30283618fdc5945",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1350,7 +1350,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "70ea884a3bb3275963ff911ad9560b7058a2847e9bd7d369ea4866064e1b3828",
+      "sha256": "e6777fc5980ad929c71c955d69297f59701f431ad5450bc90034e4cf6843f1f8",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1853,7 +1853,7 @@
       ]
     },
     "windows/clientes/canjear-credito": {
-      "sha256": "a86023b1dcaf22bd4d2898972fbfd25db3845ed2dc940626e668fdb0af1d98f2",
+      "sha256": "ab573ea41b002ecda8faaa5fe4dde4955d6c6b82d006538e647e741527d63aff",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",

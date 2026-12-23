@@ -2,7 +2,7 @@
   "pagina": "dashboard/clientes/importar-clientes",
   "sourceRepo": "avoqado-web-dashboard",
   "sourceRef": "7d407adffccfccdff2864ba45c39053d73f1a623",
-  "version": "develop",
+  "version": "develop + hz:cf6cbc51:D5 (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -91,8 +91,8 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/customers.json",
-      "linea": 209,
-      "cita": "\"submit\": \"Ajustar Puntos\","
+      "linea": 504,
+      "cita": "\"submit\": \"Importar {{count}}\","
     },
     {
       "paso": 5,
@@ -152,7 +152,7 @@
     {
       "ruta": "Cómo: vence contando desde la compra",
       "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
-      "linea": 306
+      "linea": 309
     },
     {
       "ruta": "Cómo: venció o sin clases, queda sin paquete",
@@ -172,12 +172,12 @@
     {
       "ruta": "Problema: no existe el paquete",
       "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
-      "linea": 272
+      "linea": 275
     },
     {
       "ruta": "Problema: cuentas separadas",
       "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
-      "linea": 297
+      "linea": 300
     },
     {
       "ruta": "Problema: sin encabezados",
@@ -202,12 +202,12 @@
     {
       "ruta": "Problema: ya hay otra ficha con ese nombre",
       "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
-      "linea": 357
+      "linea": 360
     },
     {
       "ruta": "Problema: ese teléfono ya es de",
       "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
-      "linea": 261
+      "linea": 264
     },
     {
       "ruta": "Problema: salir sin importar",
@@ -218,6 +218,31 @@
       "ruta": "Problema: permiso para paquetes",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
       "linea": 10925
+    },
+    {
+      "ruta": "Problema: cuentas separadas = más de un renglón; uno para varias clases sí se importa (hz:cf6cbc51:D5)",
+      "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
+      "linea": 298
+    },
+    {
+      "ruta": "Problema: los demás renglones se borran con el bote de basura",
+      "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
+      "linea": 711
+    },
+    {
+      "ruta": "Problema: la compra traída conserva todas sus clases",
+      "archivo": "avoqado-server/src/services/customers/importar/importarClientas.ts",
+      "linea": 106
+    },
+    {
+      "ruta": "Problema: «Revisar otra vez»",
+      "archivo": "src/locales/es/customers.json",
+      "linea": 549
+    },
+    {
+      "ruta": "Problema: salvo que todos sus renglones sean Ilimitado (hz:cf6cbc51:D5)",
+      "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
+      "linea": 294
     }
   ],
   "aparato": {
@@ -241,7 +266,7 @@
       "docs/audit/2026-12-22-importar-clientas-con-paquete/fotos/sin-permiso.png"
     ],
     "filasCreadas": [],
-    "nota": "Recorrido real con el panel, el SERVIDOR y Postgres (recorrido-temprano.md): pasos 1 a 6, dueño y recepción sin permiso de paquetes, archivo repetido, dos pestañas y corte con red lenta. No se probaron en el navegador: más de 1,000 renglones ni el archivo sin encabezados (los cubren sus pruebas)."
+    "nota": "Recorrido real con el panel, el SERVIDOR y Postgres (recorrido-temprano.md): pasos 1 a 6, dueño y recepción sin permiso de paquetes, archivo repetido, dos pestañas y corte con red lenta. No se probaron en el navegador: más de 1,000 renglones ni el archivo sin encabezados (los cubren sus pruebas). «Este paquete lleva cuentas separadas por clase» frente a un total para varias clases (hz:cf6cbc51:D5) se comprobó en el código, no en el navegador."
   },
   "codex": {
     "lote": 1,
