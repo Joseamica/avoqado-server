@@ -205,6 +205,17 @@ it('con internet y un abono: la cuenta ya existe cuando sale el papel de una est
   expect(await cerradas(enCocina)).toEqual([enCocina])
 })
 
+it('si la venta no llega en 12 h, el aviso de papel sí la cierra: a ésa ya no se le arma comanda y la tarjeta se quedaría para siempre', async () => {
+  const folio = `sale:${randomUUID()}:${cocina}`
+  await subir('caja', salioEnPapel(folio, cocina))
+  const haceHoras = (horas: number) =>
+    prisma.kdsOrder.updateMany({ where: { venueId, sourceKey: folio }, data: { createdAt: new Date(Date.now() - horas * 3_600_000) } })
+  await haceHoras(11)
+  expect(await cerradas(folio)).toEqual([])
+  await haceHoras(13)
+  expect(await cerradas(folio)).toEqual([folio])
+})
+
 it('sin preparación por producto, el papel la sigue quitando de la pantalla en cuanto llega su venta', async () => {
   const ext = randomUUID()
   const folio = `sale:${ext}:${cocina}`

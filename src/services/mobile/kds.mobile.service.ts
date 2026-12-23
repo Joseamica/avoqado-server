@@ -24,6 +24,7 @@ import {
 import { toKdsModifierLabels } from '../kds/kdsModifierLabels'
 import { venueTienePantallaDeCocina } from '../kds/kitchenDisplayStations'
 import { authorKitchenTickets } from '../kds/kitchenTicketAuthoring.service'
+import { KITCHEN_STALENESS_MS } from '../kds/kitchenTicketPlanning'
 import { RECIENTES_VENTANA_MS, recallPreparationTicket } from '../kds/kitchenPreparation.service'
 
 // Use string constants instead of Prisma enum to avoid runtime import issues with tsx
@@ -354,6 +355,7 @@ export async function listCerradasRecientes(venueId: string, stationId?: string)
  *
  * hz:74e85c6b:D2: el aviso «salió en papel» que llegó antes que su venta todavía no cierra nada: no se sabe si se prepara por producto, y
  * ahí el papel no quita la comanda de la pantalla. Con un abono se arma hasta que se liquida la cuenta: la cocina se quedaba sin ella.
+ * A las 12 h sí, porque a esa venta ya no se le arma comanda.
  */
 export const KDS_FOLIOS_POR_PREGUNTA_MAX = 100
 
@@ -372,7 +374,16 @@ export async function listFoliosCerrados(
   // instante, así una comanda que nace en medio nunca sale como cerrada. Si alguna condición da desconocido (NULL), la fila no
   // sale: conservar una copia de más es el lado seguro.
   const filas = await prisma.kdsOrder.findMany({
-    where: { venueId, sourceKey: { in: pedidos }, NOT: activo, OR: [{ orderId: { not: null } }, { status: { not: KdsStatus.NEW } }] },
+    where: {
+      venueId,
+      sourceKey: { in: pedidos },
+      NOT: activo,
+      OR: [
+        { orderId: { not: null } },
+        { status: { not: KdsStatus.NEW } },
+        { createdAt: { lt: new Date(Date.now() - KITCHEN_STALENESS_MS) } },
+      ],
+    },
     select: { sourceKey: true },
     take: pedidos.length,
   })
