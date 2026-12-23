@@ -13,6 +13,19 @@
  * @see /docs/DATETIME_SYNC.md - Date synchronization architecture
  */
 
+import {
+  endOfDay,
+  endOfISOWeek,
+  endOfMonth,
+  endOfQuarter,
+  endOfYear,
+  startOfDay,
+  startOfISOWeek,
+  startOfMonth,
+  startOfQuarter,
+  startOfYear,
+} from 'date-fns'
+import { fromZonedTime, toZonedTime } from 'date-fns-tz'
 import { sqlOrdenSinTarjetas } from '@/services/giftCards/giftCardMarks'
 import { sqlHoraReal, sqlRangoHoraRealSql } from '@/services/shared/horaRealDelAparato'
 import prisma from '@/utils/prismaClient'
@@ -86,6 +99,24 @@ function getTruncateExpression(grouping: HistoricalGrouping, timezone: string, a
     case HistoricalGrouping.YEARLY:
       return localInstantRaw(safeTz, `DATE_TRUNC('year', ${wall})`)
   }
+}
+
+const EDGES: Record<HistoricalGrouping, [(d: Date) => Date, (d: Date) => Date]> = {
+  [HistoricalGrouping.DAILY]: [startOfDay, endOfDay],
+  [HistoricalGrouping.WEEKLY]: [startOfISOWeek, endOfISOWeek], // Monday, like DATE_TRUNC('week')
+  [HistoricalGrouping.MONTHLY]: [startOfMonth, endOfMonth],
+  [HistoricalGrouping.QUARTERLY]: [startOfQuarter, endOfQuarter],
+  [HistoricalGrouping.YEARLY]: [startOfYear, endOfYear],
+}
+
+/**
+ * The requested range, widened to WHOLE periods on the venue clock. The TPV always asks for "30 days ago … now": taken literally, the
+ * card that says «noviembre» only added up its last days, and was then compared against the whole month before it.
+ */
+function toWholePeriods(startDate: Date, endDate: Date, grouping: HistoricalGrouping, timezone: string): { from: Date; to: Date } {
+  const tz = sanitizeTimezone(timezone)
+  const [startOf, endOf] = EDGES[grouping]
+  return { from: fromZonedTime(startOf(toZonedTime(startDate, tz)), tz), to: fromZonedTime(endOf(toZonedTime(endDate, tz)), tz) }
 }
 
 /**
@@ -219,7 +250,7 @@ function queryPeriods(
   timezone: string,
   from: Date,
   to: Date,
-  page: { before?: Date; take?: number } = {},
+  page?: { before?: Date; take: number }, // without it (the comparison): every period, and no products, which nobody reads there
 ): Promise<PeriodRow[]> {
   return prisma.$queryRaw<PeriodRow[]>`
     WITH cobros AS (
@@ -234,7 +265,9 @@ function queryPeriods(
       SELECT
         ${Prisma.raw(getTruncateExpression(grouping, timezone, 'o'))} AS period_start,
         COUNT(*) AS total_orders,
-        SUM((SELECT COALESCE(SUM(oi.quantity), 0) FROM "OrderItem" oi WHERE oi."orderId" = o.id)) AS total_products
+        ${
+          page ? Prisma.sql`SUM((SELECT COALESCE(SUM(oi.quantity), 0) FROM "OrderItem" oi WHERE oi."orderId" = o.id))` : Prisma.sql`0`
+        } AS total_products
       FROM "Order" o
       WHERE o."venueId" = ${venueId}
         AND ${sqlRangoHoraRealSql('o', from, to)}
@@ -248,9 +281,9 @@ function queryPeriods(
       COALESCE(ordenes.total_orders, 0) AS total_orders,
       COALESCE(ordenes.total_products, 0) AS total_products
     FROM cobros FULL JOIN ordenes USING (period_start)
-    ${page.before ? Prisma.sql`WHERE period_start < ${page.before}` : Prisma.empty}
+    ${page?.before ? Prisma.sql`WHERE period_start < ${page.before}` : Prisma.empty}
     ORDER BY period_start DESC
-    ${page.take === undefined ? Prisma.empty : Prisma.sql`LIMIT ${page.take}`}
+    ${page ? Prisma.sql`LIMIT ${page.take}` : Prisma.empty}
   `
 }
 
@@ -342,7 +375,8 @@ export async function getHistoricalSummaries(
   }
 
   // 3. Query aggregated data by period
-  const periodsRaw = await queryPeriods(venueId, grouping, timezone, startDate, endDate, { before, take: limit + 1 })
+  const { from, to } = toWholePeriods(startDate, endDate, grouping, timezone)
+  const periodsRaw = await queryPeriods(venueId, grouping, timezone, from, to, { before, take: limit + 1 })
 
   // Determine if there are more results
   const hasMore = periodsRaw.length > limit

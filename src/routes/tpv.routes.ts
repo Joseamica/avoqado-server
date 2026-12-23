@@ -1871,14 +1871,14 @@ router.get(
  *         schema:
  *           type: string
  *           format: date-time
- *         description: Start date for historical range (ISO 8601)
+ *         description: Start date for historical range (ISO 8601). Widened to the start of its period on the venue clock
  *       - in: query
  *         name: endDate
  *         required: true
  *         schema:
  *           type: string
  *           format: date-time
- *         description: End date for historical range (ISO 8601)
+ *         description: End date for historical range (ISO 8601). Widened to the end of its period on the venue clock
  *       - in: query
  *         name: cursor
  *         required: false

@@ -130,13 +130,27 @@ describe('Historial contra Resumen de la terminal', () => {
     expect(periods.map(p => [p.totalSales, p.totalOrders])).toEqual([[r.totalSales, r.ordersCount]])
   })
 
-  it.each([HistoricalGrouping.WEEKLY, HistoricalGrouping.MONTHLY, HistoricalGrouping.QUARTERLY, HistoricalGrouping.YEARLY])(
-    '%s: la suma de los periodos es la del Resumen del mismo rango',
-    async g => {
-      const { periods } = await historial(g, 10, 14)
-      const r = await resumen(10, 14)
-      expect(periods.map(p => [p.totalSales, p.totalOrders])).toEqual([[r.totalSales, r.ordersCount]])
-      expect(r.totalSales).toBe(440)
+  // La terminal siempre pide «ahora − 30 días … ahora», a media tarde. Una tarjeta que dice «noviembre» trae noviembre completo: aquí el
+  // rango empieza el 11 a las 14:10 (después del abono) y termina el 14 a las 9:00 (antes de la venta de ese día).
+  it.each([
+    [HistoricalGrouping.DAILY, 4],
+    [HistoricalGrouping.WEEKLY, 1],
+    [HistoricalGrouping.MONTHLY, 1],
+    [HistoricalGrouping.QUARTERLY, 1],
+    [HistoricalGrouping.YEARLY, 1],
+  ])(
+    '%s: cada tarjeta dice lo mismo que el Resumen de su inicio a su fin, aunque el rango empiece y termine a medio periodo',
+    async (g, tarjetas) => {
+      const { periods } = await getHistoricalSummaries(n.venueId, g, a(11, 14, 10), a(14, 9))
+      expect(periods).toHaveLength(tarjetas)
+      expect(periods[periods.length - 1].totalSales).toBe(g === HistoricalGrouping.DAILY ? 330 : 440)
+      for (const p of periods) {
+        const { summary } = await getShiftsSummary(n.venueId, {
+          startTime: p.periodStart.toISOString(),
+          endTime: p.periodEnd.toISOString(),
+        })
+        expect([p.totalSales, p.totalOrders]).toEqual([summary.totalSales, summary.ordersCount])
+      }
     },
   )
 

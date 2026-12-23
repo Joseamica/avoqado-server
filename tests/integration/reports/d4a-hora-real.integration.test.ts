@@ -426,7 +426,7 @@ describe('D4a · reportes del negocio a la hora real', () => {
       undefined,
       10,
     )
-    // La orden pasa al 15; lo cobrado se queda el 13, donde está su cobro, igual que en el Resumen de la terminal (hz:3f3a16d1:D1).
+    // La orden pasa al 15; lo cobrado se queda el 13, a la hora real de su cobro (hz:3f3a16d1:D1).
     expect(r.periods.map(p => [dia(p.periodStart), p.totalOrders, p.totalSales])).toEqual([
       ['2026-11-15', 1, 0],
       ['2026-11-13', 0, 20],
