@@ -215,6 +215,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   inventory_postings: 'read',
   invite_staff: 'write',
   isr_provisional: 'read',
+  kitchen_ticket_history: 'read',
   issue_refund: 'write',
   journal_entries: 'read',
   landing_leads: 'read',

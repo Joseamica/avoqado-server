@@ -54,6 +54,7 @@ const estacionDePantallaParaRepartoMock = jest.fn()
 jest.mock('../../../../src/services/kds/kitchenDisplayStations', () => ({
   __esModule: true,
   estacionDePantallaParaReparto: (...a: any[]) => estacionDePantallaParaRepartoMock(...a),
+  cocinaEnPantalla: async () => true,
 }))
 
 const link: any = { id: 'link1', venueId: 'venue1', provider: 'DELIVERECT', orderAcceptanceMode: 'AUTO' }

@@ -125,6 +125,7 @@ const LECTORES: Record<string, Decision> = {
   'services/giftCards/giftCardPayKey.ts': 'NO-SUMA: existencia de un cobro por su llave',
   'services/inventory/costoDelRegreso.ts': 'NO-SUMA: liga regresos de insumos con el reembolso; no suma importes',
   'services/inventory/regresoConImporte.ts': 'NO-SUMA: liga regresos de insumos con el reembolso; no suma importes',
+  'services/kds/kitchenTicketAuthoring.service.ts': 'NO-SUMA: hora del primer cobro de una venta de la app pagada en partes',
   'services/liveDemo.service.ts': 'NO-SUMA: tope de cobros simulados de la demo',
   'services/marketing/metaConversions.service.ts': 'NO-SUMA: fecha del primer cobro del negocio (aviso «Primera venta» a Meta)',
   'services/mobile/avisoDeVentaSinRed.ts': 'NO-SUMA: datos del POS de un cobro por id',

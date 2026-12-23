@@ -16,6 +16,7 @@ import {
   type CambioDePrecio,
   type PrecioDecidido,
 } from '../mobile/precioQueVioElCliente'
+import { getContext } from '../../observability/executionContext'
 import prisma from '../../utils/prismaClient'
 import { findCustomerIdByPhone } from '../public/customerPhoneLookup'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
@@ -2138,6 +2139,8 @@ export async function addItemsToOrder(
   // create corren en loop y sus createdAt difieren por ms — agrupar por
   // createdAt partiría la ronda).
   const roundSentAt = asNewRound ? new Date() : null
+  // Y la hora en que se tocó en el aparato, si llegó por la cola: la lleva cada renglón, para cualquiera que arme su comanda.
+  const sentAt = asNewRound ? (getContext()?.toque?.hora ?? null) : null
 
   // A package is ONE sale reference, never a custom-price/catalog product.
   // Existing TPV carts keep their original path; only table rounds carry refs.
@@ -2278,6 +2281,7 @@ export async function addItemsToOrder(
           {
             deferTotalsToCaller: true,
             sentToKitchenAt: combosVendidosEn ?? roundSentAt!,
+            sentAt,
             ...(item.externalId && /^sync:[^:]+:\d+$/.test(item.externalId) ? { componentExternalIdPrefix: item.externalId } : {}),
           },
         )
@@ -2511,6 +2515,7 @@ export async function addItemsToOrder(
                 seat: item.seat ?? null,
                 externalId: customExternalId,
                 sentToKitchenAt: roundSentAt,
+                sentAt,
               },
               include: {
                 product: {
@@ -2733,6 +2738,7 @@ export async function addItemsToOrder(
                 externalId: normalizedExternalId,
                 // Sin esto las rondas offline (ADD_ITEMS inyecta llaves) nunca quedaban «enviadas a cocina».
                 sentToKitchenAt: esperaAlCobro?.(product) ? null : roundSentAt,
+                sentAt: esperaAlCobro?.(product) ? null : sentAt,
                 modifiers: {
                   create: itemModifiers.map(modifierId => {
                     const modifier = modifiers.find(m => m.id === modifierId)!
@@ -2871,6 +2877,7 @@ export async function addItemsToOrder(
             ...(item.serviceCourse ? { serviceCourse: item.serviceCourse as Prisma.InputJsonValue } : {}),
             seat: item.seat ?? null,
             sentToKitchenAt: esperaAlCobro?.(product) ? null : roundSentAt,
+            sentAt: esperaAlCobro?.(product) ? null : sentAt,
             modifiers: {
               create: itemModifiers.map(modifierId => {
                 const modifier = modifiers.find(m => m.id === modifierId)!

@@ -6,10 +6,12 @@ import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { tomarCandadoDeComandas } from './kitchenTicketAuthoring.service'
+import { horaDeLaMarca } from '../shared/horaRealDelAparato'
 import { KITCHEN_STALENESS_MS, LLAVE_DE_RONDA } from './kitchenTicketPlanning'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import {
   accionYaCumplida,
+  horasDelProducto,
   pasosParaTerminar,
   type PasoDeTerminar,
   parsePreparation,
@@ -411,7 +413,7 @@ export async function applyKitchenPreparation(
         after: transitionPreparation(before, command.action, item.quantity, item.from, command.reason, urgencyRequestId),
       })
     }
-    for (const { row, after } of updates) {
+    for (const { row, before, after } of updates) {
       const cas = await tx.kdsOrderItem.updateMany({
         // D15: `removedAt: null` también aquí (además de la guarda de arriba): lo anulado nunca vuelve a cocina.
         where: {
@@ -420,7 +422,11 @@ export async function applyKitchenPreparation(
           removedAt: null,
           kdsOrder: { venueId, orderId: row.kdsOrder.orderId },
         },
-        data: { preparation: after as Prisma.InputJsonValue, preparationRevision: { increment: 1 } },
+        data: {
+          preparation: after as Prisma.InputJsonValue,
+          preparationRevision: { increment: 1 },
+          ...horasDelProducto(row, before, after, horaDeLaMarca(row.kdsOrder.sentAt)),
+        },
       })
       if (cas.count !== 1) throw new ConflictError('Otro compañero cambió el producto. Revisa su estado.', 'PREPARATION_CONFLICT')
     }
@@ -530,7 +536,7 @@ export async function recallPreparationTicket(
     await tomarCandadoDeComandas(tx, orderId)
     const ticket = await tx.kdsOrder.findFirst({
       where: { id: kdsOrderId, venueId, orderId, preparationVersion: PREPARATION_VERSION },
-      select: { id: true, status: true, kitchenDoneAt: true, archivedAt: true },
+      select: { id: true, status: true, kitchenDoneAt: true, archivedAt: true, sentAt: true },
     })
     if (!ticket || ticket.archivedAt) throw new NotFoundError('No hay una comanda terminada con ese id para regresar')
     if (ticket.status !== 'READY' && ticket.status !== 'COMPLETED') {
@@ -555,7 +561,15 @@ export async function recallPreparationTicket(
     }
     const rows = await tx.kdsOrderItem.findMany({
       where: { kdsOrderId: ticket.id, kdsOrder: { venueId, orderId } },
-      select: { id: true, orderItemId: true, quantity: true, preparation: true, preparationRevision: true },
+      select: {
+        id: true,
+        orderItemId: true,
+        quantity: true,
+        preparation: true,
+        preparationRevision: true,
+        releasedTimes: true,
+        readyTimes: true,
+      },
       orderBy: { id: 'asc' },
       take: 5001,
     })
@@ -568,10 +582,14 @@ export async function recallPreparationTicket(
         'KDS_RECALL_NOTHING_READY',
       )
     }
-    for (const { row, after } of cambios) {
+    for (const { row, before, after } of cambios) {
       const cas = await tx.kdsOrderItem.updateMany({
         where: { id: row.id, preparationRevision: row.preparationRevision, kdsOrder: { venueId, orderId } },
-        data: { preparation: after as Prisma.InputJsonValue, preparationRevision: { increment: 1 } },
+        data: {
+          preparation: after as Prisma.InputJsonValue,
+          preparationRevision: { increment: 1 },
+          ...horasDelProducto(row, before, after, horaDeLaMarca(ticket.sentAt)),
+        },
       })
       if (cas.count !== 1) throw new ConflictError('Otro compañero cambió el producto. Revisa su estado.', 'PREPARATION_CONFLICT')
     }
@@ -644,7 +662,7 @@ export async function finishPreparationTicket(
     await tomarCandadoDeComandas(tx, orderId)
     const ticket = await tx.kdsOrder.findFirst({
       where: { id: kdsOrderId, venueId, orderId, preparationVersion: PREPARATION_VERSION },
-      select: { id: true, kitchenDoneAt: true, printStationId: true },
+      select: { id: true, kitchenDoneAt: true, printStationId: true, sentAt: true },
     })
     if (!ticket) throw new NotFoundError('No hay una comanda con tiempos con ese id')
     const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true, mergedIntoOrderId: true } })
@@ -664,6 +682,8 @@ export async function finishPreparationTicket(
         preparation: true,
         preparationRevision: true,
         removedAt: true,
+        releasedTimes: true,
+        readyTimes: true,
       },
       orderBy: { id: 'asc' },
       take: 5001,
@@ -704,10 +724,14 @@ export async function finishPreparationTicket(
       throw new ConflictError('La comanda cambió. Revisa el tablero.', 'KDS_FINISH_STALE')
     }
     // Una escritura por fila con el estado final; la revisión sube un paso por cada botón (lo intermedio vive en la bitácora).
-    for (const { row, after, pasos } of cambios) {
+    for (const { row, before, after, pasos } of cambios) {
       const cas = await tx.kdsOrderItem.updateMany({
         where: { id: row.id, preparationRevision: row.preparationRevision, removedAt: null, kdsOrder: { venueId, orderId } },
-        data: { preparation: after as Prisma.InputJsonValue, preparationRevision: { increment: pasos.length } },
+        data: {
+          preparation: after as Prisma.InputJsonValue,
+          preparationRevision: { increment: pasos.length },
+          ...horasDelProducto(row, before, after, horaDeLaMarca(ticket.sentAt)),
+        },
       })
       if (cas.count !== 1) throw new ConflictError('Otro compañero cambió el producto. Revisa su estado.', 'PREPARATION_CONFLICT')
     }
