@@ -107,7 +107,7 @@ interface VenueBlueprint {
   /** Demo RFC so the chart-of-accounts (póliza) seeds without depending on Facturapi. */
   rfc: string
   legalName: string
-  /** Whether to seed a future appointment (SALON + CLINIC). */
+  /** Giro de citas: siembra una cita futura y prende su página de reservas (SALON, CLINIC, FITNESS). */
   seedReservation: boolean
   /** Ventas pagadas en los últimos 30 días (un mes que se vea real). */
   historyOrders: number
@@ -446,6 +446,8 @@ async function recrearNegocio(bp: VenueBlueprint, organizationId: string, usuari
           onboardingCompletedAt: ahora,
           active: true,
           operationalSince: ahora,
+          // El teléfono es inventado: sin «Escríbenos» en la página de reservas, que abriría un WhatsApp que no existe.
+          whatsappContactMode: 'DISABLED',
         },
         select: { id: true, slug: true },
       })
@@ -908,6 +910,10 @@ async function seedReservation(
 ): Promise<void> {
   if (!bp.seedReservation) return
 
+  // Su página de reservas nace prendida para enseñarla en una demo (de fábrica viene apagada). Las citas se pagan en el local
+  // (`appointmentUpfrontDefault`), y la confirmación a quien reserve la para el candado.
+  await prisma.reservationSettings.create({ data: { venueId, publicBookingEnabled: true } })
+
   const service = products.find(p => p.type === ProductType.APPOINTMENTS_SERVICE)
   if (!service) {
     logger.warn('   ⚠️ No service product to attach reservation to — skipping reservation')
@@ -1360,7 +1366,7 @@ async function sembrarContenido(bp: VenueBlueprint, venueId: string, organizatio
   // Branded payment link
   await seedPaymentLink(bp, venueId, ownerStaffId, venueStaffId, products)
 
-  // Reservation (SALON + CLINIC)
+  // Página de reservas y cita futura (SALON, CLINIC, FITNESS)
   await seedReservation(bp, venueId, venueStaffId, customers[0]?.id ?? '', products)
 
   // CFDI (optional): emisor + MerchantFiscalConfig linking the merchant fiscally.
