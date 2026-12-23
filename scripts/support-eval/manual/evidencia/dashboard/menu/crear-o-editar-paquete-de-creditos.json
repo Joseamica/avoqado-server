@@ -509,7 +509,7 @@
     {
       "ruta": "D5: el pago en línea no se crea si no cumple",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
-      "linea": 376
+      "linea": 377
     },
     {
       "ruta": "D5: la lista del panel manda qué clases lo frenan",
@@ -924,12 +924,12 @@
     {
       "ruta": "Total para varias clases (hz:cf6cbc51:D5): al cancelar, cuánto regresa lo dice la política del negocio",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
-      "linea": 1169
+      "linea": 1170
     },
     {
       "ruta": "Total para varias clases (hz:cf6cbc51:D5): y regresa al mismo saldo",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
-      "linea": 1293
+      "linea": 1294
     },
     {
       "ruta": "Total para varias clases (hz:cf6cbc51:D5): la clienta ve un solo saldo, «Te quedan 5 clases»",
@@ -1059,7 +1059,7 @@
     {
       "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): lo de una compra reembolsada ya no regresa al cancelar",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
-      "linea": 1270
+      "linea": 1271
     },
     {
       "ruta": "Problema: no le sale su paquete (hz:cf6cbc51:D5): sólo se ofrece con la cuenta abierta",
@@ -1094,7 +1094,7 @@
     {
       "ruta": "Problema: «El paquete cambió. Revísalo antes de pagar.», antes de abrir el pago",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
-      "linea": 404
+      "linea": 405
     },
     {
       "ruta": "Problema: y la página vuelve a leer los paquetes",
