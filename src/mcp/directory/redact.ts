@@ -105,6 +105,9 @@ const OMITTED_OUTPUT_DEEP: Record<string, ReadonlySet<string>> = {
   raw_material_presentations: new Set(['precioDeSurtido']),
   set_raw_material_presentations: new Set(['precioDeSurtido']),
   update_raw_material: new Set(['storageLocation']),
+  // hz:cf6cbc51:D5: la lista de clases de un paquete con un solo total; su nombre junto ya sale en `product`.
+  list_credit_packs: new Set(['goodFor']),
+  customer_credit_balance: new Set(['goodFor']),
 }
 
 const UPSELL = / ?El dueño puede subir de plan en el dashboard \(Configuración → Plan\)\./g
