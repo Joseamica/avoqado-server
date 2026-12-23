@@ -26,6 +26,7 @@ import {
 } from './planOfferImpacto'
 import { fotoVigenteSql } from '../crm/clientFacts'
 import { getDestinatariosDelAlta } from '../superadmin/platformSettings.service'
+import { signupPlanUrl } from '../../utils/dashboardLinks'
 import { estadoDelInterruptor } from './interruptorPlanesEditables'
 import { FUNCIONES_EDITABLES_LISTAS } from './funcionesListas'
 import {
@@ -174,6 +175,8 @@ export interface EstadoDeLaOferta {
     entradaV2?: PlanOfferInputV2
     /** A6: la liga de cada plan OCULTO, por su id (`{}` si no hay). Sólo con una v2 vigente, como `entradaV2`. */
     ligasDeOcultos?: Record<string, string>
+    /** La liga completa del alta de cada plan OCULTO, por su id: la que se comparte. Va junto a `ligasDeOcultos`. */
+    ligasDelAlta?: Record<string, string>
     /** Las funciones que trae cada plan, ya resueltas; el editor siembra de aquí su borrador. */
     reparto: RepartoDePlanes
     publishedAt: Date | null
@@ -855,10 +858,12 @@ export async function estadoDeLaOferta(): Promise<EstadoDeLaOferta> {
 }
 
 /** A6: lo que sólo viaja con una v2 vigente: la entrada del editor de planes libres y la liga de cada plan OCULTO. */
-function camposDeLaV2(def: PlanOfferDefinitionV2): Pick<EstadoDeLaOferta['vigente'], 'entradaV2' | 'ligasDeOcultos'> {
+function camposDeLaV2(def: PlanOfferDefinitionV2): Pick<EstadoDeLaOferta['vigente'], 'entradaV2' | 'ligasDeOcultos' | 'ligasDelAlta'> {
+  const ligas = def.planes.flatMap(p => (p.ligaToken ? [[p.id, p.ligaToken] as const] : []))
   return {
     entradaV2: { schemaVersion: 2, planes: def.planes.map(entradaDelPlan) },
-    ligasDeOcultos: Object.fromEntries(def.planes.flatMap(p => (p.ligaToken ? [[p.id, p.ligaToken] as const] : []))),
+    ligasDeOcultos: Object.fromEntries(ligas),
+    ligasDelAlta: Object.fromEntries(ligas.map(([id, token]) => [id, signupPlanUrl(token)])),
   }
 }
 

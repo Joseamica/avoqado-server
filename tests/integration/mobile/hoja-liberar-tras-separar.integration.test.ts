@@ -239,7 +239,10 @@ describe('la hoja «Liberar» sigue al producto que se pasó a otra cuenta', () 
         { action: 'REOPEN', reason: 'Se equivocó', items: [{ id: flan.id, expectedRevision: flan.preparationRevision, quantity: 1 }] },
         staffId,
       ),
-    ).rejects.toMatchObject({ code: 'PREPARATION_ORDER_CANCELLED' })
+    ).rejects.toMatchObject({
+      code: 'PREPARATION_ORDER_CANCELLED',
+      message: 'Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.',
+    })
     expect((await filasDe(a.flan))[0]).toMatchObject({ preparationRevision: flan.preparationRevision, kdsOrder: { status: 'COMPLETED' } })
   })
 

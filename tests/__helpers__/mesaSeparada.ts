@@ -188,6 +188,32 @@ export async function separarRefrescoYPozole(m: Awaited<ReturnType<typeof mesa4>
   return r.created.id
 }
 
+/** Otra cuenta de la misma mesa, sin descuento ni servicio, con un Postre de `pesos` (y una galleta de cortesía si se pide). */
+export async function tercera(
+  m: { venueId: string; staffId: string; tableId: string },
+  pesos: number,
+  { covers = 2, cortesia = false } = {},
+) {
+  const { id } = await prisma.order.create({
+    data: {
+      venueId: m.venueId,
+      tableId: m.tableId,
+      orderNumber: randomUUID(),
+      servedById: m.staffId,
+      covers,
+      subtotal: 0,
+      taxAmount: 0,
+      total: 0,
+      contratoDePrecio: 'IVA_INCLUIDO',
+    },
+    select: { id: true },
+  })
+  const postre = await renglon(id, 'Postre', pesos, 0, 40)
+  const galleta = cortesia ? await renglon(id, 'Galleta', 0, 0, 41, { isCortesia: true, unitPrice: 30 }) : null
+  await recalcular(id)
+  return { id, postre, galleta }
+}
+
 export const dinero = (id: string) =>
   prisma.order.findUniqueOrThrow({
     where: { id },
@@ -308,11 +334,15 @@ export async function borrarLasMesas() {
   if (venues.length === 0) return
   const ordenes = (await prisma.order.findMany({ where: { venueId: { in: venues } }, select: { id: true }, take: 500 })).map(o => o.id)
   await prisma.separacionDeCuenta.deleteMany({ where: { venueId: { in: venues } } })
+  // Con la bitácora simulada quedan pendientes, y el barrido de cancelaciones (25 por vuelta) no alcanzaría los de otra prueba.
+  await prisma.posSyncIntent.deleteMany({ where: { venueId: { in: venues } } })
   await prisma.orderAction.deleteMany({ where: { orderId: { in: ordenes } } })
   await prisma.orderDiscount.deleteMany({ where: { orderId: { in: ordenes } } })
   await prisma.orderServiceCharge.deleteMany({ where: { orderId: { in: ordenes } } })
   await prisma.orderItem.deleteMany({ where: { orderId: { in: ordenes } } })
   await prisma.table.updateMany({ where: { venueId: { in: venues } }, data: { currentOrderId: null } })
   await prisma.order.deleteMany({ where: { id: { in: ordenes }, payments: { none: {} } } }) // la cobrada se queda como evidencia
+  // Y su efectivo sale del conciliador de caja: revisa 200 pagos por vuelta de toda la base, y el de otra prueba se quedaba fuera.
+  await prisma.payment.updateMany({ where: { venueId: { in: venues }, sinCaja: false }, data: { sinCaja: true } })
   await prisma.$disconnect()
 }

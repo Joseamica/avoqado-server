@@ -22,7 +22,6 @@ import { barrerNegocio, barrerVencidos } from '@/services/planesLibres/barrido.s
 import { endLapsedHybridContracts } from '@/services/launchCampaigns/hybridSeats'
 import { quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
 import { instruirTransferencia } from '@/services/planesLibres/pagoManual/intentos.service'
-import { fechaCorta } from '@/services/depositos/depositos.service'
 import {
   crearContratoLocal,
   moverFinDelContratoLocal,
@@ -872,7 +871,7 @@ describe('E7 · el corte de un plan v2 pagado con tarjeta (Postgres de verdad, S
 
       const r = await quitarTarjeta(a.venueId, quien)
 
-      expect(r.mensaje).toBe(`Listo. No volveremos a intentar el cobro. Tu plan sigue hasta el ${fechaCorta(finDeLaGracia, ZONA)}`)
+      expect(r.mensaje).toBe('Listo. No volveremos a intentar el cobro')
       expect(mockStripe.facturas.get(a.sub)!.find(f => f.id === a.abierta)!.status).toBe('void')
       expect(mockStripe.subs.get(a.sub)!.status).toBe('canceled')
       expect(mockStripe.cancelaciones).toEqual([a.sub])

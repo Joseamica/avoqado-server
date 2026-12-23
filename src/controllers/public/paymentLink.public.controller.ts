@@ -212,6 +212,8 @@ export async function completeCharge(req: Request, res: Response) {
       ...(error.code === 'PAYMENT_OUTCOME_UNKNOWN' && typeof req.body?.sessionId === 'string'
         ? { code: error.code, sessionId: req.body.sessionId }
         : {}),
+      // hz:77a30fe8:D4: con estos dos consta que NO se cobró (el banco dijo que no, o el negocio está suspendido). Ningún otro 400 lo asegura.
+      ...(['PAYMENT_NOT_CHARGED', 'VENUE_NOT_OPERATIONAL'].includes(error.code) ? { code: error.code } : {}),
     })
   }
 }

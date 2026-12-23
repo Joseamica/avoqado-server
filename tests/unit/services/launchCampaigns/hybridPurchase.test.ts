@@ -174,6 +174,7 @@ describe('server-owned hybrid quotes', () => {
     await expect(createHybridQuote('venue', 'staff', { lines: [{ publicationId: pubId }] })).rejects.toMatchObject({
       statusCode: 409,
       code: 'OBLIGACIONES_INCOMPATIBLES',
+      message: 'La compra se superpone con una obligación vigente. Revisa qué suscripciones reemplazarás.',
     })
     expect(prismaMock.hybridPurchase.create).not.toHaveBeenCalled()
   })

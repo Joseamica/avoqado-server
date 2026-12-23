@@ -1,7 +1,7 @@
 {
   "pagina": "windows/mesas/abrir-mesa-y-ordenar",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee",
+  "sourceRef": "84b7b77caade4e2526ac44b0e5a18d1041473909",
   "version": "rama feat/hza9657299-d1-peso-en-mesas (sin publicar, PR #655): en una mesa, un producto por kilo pide su peso, también al repetirlo (hz:a9657299:D1)",
   "pasos": [
     {
@@ -25,7 +25,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 1463,
+      "linea": 1469,
       "cita": "estado !is TableActionState.Working -> \"Abrir mesa y ordenar\""
     },
     {
@@ -43,49 +43,49 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1017,
+      "linea": 1042,
       "cita": "ProductDetailPanel("
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 744,
+      "linea": 1206,
       "cita": "text = \"Agregar al carrito\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1169,
+      "linea": 1198,
       "cita": "catalogViewModel.codigosEscaneados.collect { alDisparar(it) }"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2004,
+      "linea": 2028,
       "cita": "text = if (isSending) \"Enviando...\" else \"Enviar\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 800,
+      "linea": 822,
       "cita": "text = \"Ver cheque\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 1515,
+      "linea": 1609,
       "cita": "fun sendRound(alTerminar: (Boolean, String) -> Unit = { _, _ -> }) {"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2066,
+      "linea": 2090,
       "cita": ") { Text(\"Guardar\") }"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1740,
+      "linea": 1764,
       "cita": "contentDescription = \"Volver al plano\""
     },
     {
@@ -97,7 +97,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 4080,
+      "linea": 4110,
       "cita": "internal fun VentanaDePeso("
     }
   ],

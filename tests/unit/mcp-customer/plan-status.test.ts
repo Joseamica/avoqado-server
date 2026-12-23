@@ -265,6 +265,7 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
         estado: 'FALLO',
         seCobraEl: FIN,
         hasta: HASTA,
+        sigueHasta: null,
       },
     })
     expect(parse(await call('v1')).obligacion).toEqual({
@@ -280,7 +281,11 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
       estado: 'FALLO',
       seCobraEl: '2027-01-04 23:59',
       hasta: '2027-01-07 23:59',
+      sigueHasta: null,
     })
+    // B4 P6: hasta cuándo llega lo que ya pagó de ese plan, también en la hora del negocio.
+    getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN, obligacion: { tipo: 'SUSCRIPCION', seCobraEl: FIN, sigueHasta: FIN } })
+    expect(parse(await call('v1')).obligacion).toMatchObject({ sigueHasta: '2027-01-04 23:59' })
     getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN, obligacion: null })
     expect(parse(await call('v1'))).toMatchObject({ obligacion: null })
   })
@@ -427,6 +432,9 @@ describe('get_venue_plan_status · la descripción con el interruptor', () => {
     // La descripción explica la tarjeta guardada (sólo prendido: apagado es la de develop).
     expect(desc).toMatch(/cobroAlVencer[^.]*tarjeta/i)
     expect(desc).toMatch(/obligacion dice lo que el negocio autorizó pagar/)
+    expect(desc).toMatch(/lo que ya pagó \(o su prueba\) de ese plan \(sigueHasta;/)
+    // B4 P6 (founder, 22-dic): suspendida no se cobra, y esa fecha viene null.
+    expect(desc).toMatch(/seCobraEl es null [^;]*sucursal está suspendida/)
     expect(desc.endsWith('Sólo lectura: no cambia el plan, la exención ni la prueba.')).toBe(true)
   })
 })

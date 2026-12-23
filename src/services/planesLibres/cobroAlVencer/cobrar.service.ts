@@ -5,7 +5,8 @@
  *  2. si el negocio ya no sigue en su plan (pasaron sus 3 días), el apunte queda VENCIDO sin cobrar (R36); si la cobertura la termina
  *     otro plan que ella pagó o contrató (Codex b1e r1 #1: un cambio por transferencia; M1: una cortesía no), REEMPLAZADO sin cobrar
  *     (cuenta en `vencidos`);
- *  3. con otra compra híbrida en curso, se queda PENDIENTE para la siguiente pasada (la guardia de compra pendiente de hoy);
+ *  3. con otra compra híbrida en curso (la guardia de compra pendiente de hoy), se queda PENDIENTE para la siguiente pasada; si ya
+ *     puede cobrarse y la sucursal está suspendida, VENCIDO sin cobrar (no se cobra solo al reactivarla);
  *  4. en Stripe, su tarjeta (o la ligada con la misma huella) debe seguir ligada al cliente; si no, FALLO y el correo COBRO_FALLIDO;
  *  5. cotiza la publicación EXACTA del apunte con esa tarjeta y acepta con la llave `cobro-<apunte>-<revisión>` (E6 ⚠️3: un apunte
  *     que vuelve a PENDIENTE porque un prepago alargó la cobertura se cobra al nuevo fin con otra compra); dentro de la transacción de la
@@ -19,6 +20,7 @@
 import type { CobroAlVencer } from '@prisma/client'
 import logger from '@/config/logger'
 import AppError from '@/errors/AppError'
+import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { lockSeatCap } from '@/services/access/seatCap.service'
 import { acceptHybridQuote, createHybridQuote } from '@/services/launchCampaigns/hybridPurchase.service'
@@ -113,7 +115,11 @@ async function cobrarUno(apunte: CobroAlVencer, ahora: Date): Promise<Desenlace>
   })
   if (reciente) return 'pospuestos'
 
-  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { stripeCustomerId: true, timezone: true } })
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { stripeCustomerId: true, timezone: true, status: true } })
+  // B4 P6 (founder, 22-dic): al suspenderla se le dice que si se reactiva tendrá que contratarlo otra vez: lo que vence suspendida se
+  // cierra y no se cobra solo después.
+  if (venue && NON_OPERATIONAL_VENUE_STATUSES.includes(venue.status))
+    return (await cerrar(apunte, 'VENCIDO', actor, { motivo: 'SUCURSAL_SUSPENDIDA' })) ? 'vencidos' : null
   /** FALLO con el correo COBRO_FALLIDO del día en que terminó la cobertura («Tu plan» ofrece «Pagar ahora»). */
   const fallar = async (datos: Record<string, string>): Promise<Desenlace> => {
     const paraFecha = diaLocal(fin, zonaValida(venue?.timezone))
