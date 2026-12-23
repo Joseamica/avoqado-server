@@ -187,8 +187,8 @@ const CODIGOS_DEL_BANCO: Record<string, string> = {
   TX_015: 'TX_003',
 }
 
-/** El comercio o su sucursal en Blumon no existen, no están activos o no admiten este tipo de cobro. No es culpa de la tarjeta. */
-const ES_DEL_NEGOCIO = /^((BR|BS|CRP)_\d{3}|TX_0(04|07|11|20|28|29))$/
+/** El comercio, su sucursal o su dispositivo en Blumon no pueden cobrar así, o la petición salió mal. No es culpa de la tarjeta. */
+const ES_DEL_NEGOCIO = /^(0?3|58|(BR|BS|CRP|DV|RQ)_\d{3}|TX_0(0[47]|11|2[0-3589]))$/
 
 /**
  * Parse Blumon error into user-friendly message

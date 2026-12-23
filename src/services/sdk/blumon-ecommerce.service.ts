@@ -43,17 +43,18 @@ import {
 // ═══════════════════════════════════════════════════════════════════════════
 
 /**
- * Los únicos códigos con los que Blumon dice que NO cobró. Es la lista de la terminal (avoqado-tpv, Clasificador.NEGATIVAS_DEL_BANCO) más los de su
- * catálogo que hablan de la tarjeta, de un tope o del comercio. Cualquier otro es «no sé»: una lista de los dudosos siempre queda incompleta, y
- * tomar una duda como rechazo deja pagar dos veces.
+ * Los únicos códigos con los que consta que NO se cobró. Cualquier otro es «no sé»: una lista de los dudosos siempre queda incompleta, y tomar una
+ * duda como rechazo deja pagar dos veces. Salen del catálogo de Blumon completo (avoqado-tpv, blumon-catalogo-de-rechazos.tsv). Quedan fuera a
+ * propósito los de aprobada, tiempo agotado, falla del sistema, «reintente», duplicado, devoluciones y los que el catálogo no explica.
  */
 const RECHAZOS_DEL_BANCO = new Set(
   (
-    '01 03 04 05 07 12 13 14 15 33 34 36 39 41 43 51 54 55 56 57 58 59 61 62 65 75 82 83 1A N0 N2 N7 P9 Q1 T3 T5 ' +
-    'TX_001 TX_002 TX_003 TX_004 TX_007 TX_010 TX_011 TX_015 TX_020 TX_026 TX_027 TX_028 TX_029 TX_030 TX_031'
+    '01 02 03 04 05 07 12 13 14 15 1A 30 31 33 34 36 38 39 41 43 51 54 55 56 57 58 59 61 62 65 75 82 83 87 89 ' +
+    'N0 N2 N6 N7 O4 O6 O8 P9 Q1 Q2 Q8 T3 T5 T9'
   ).split(' '),
 )
-const COMERCIO_NO_ACTIVO = /^(BR|BS|CRP)_\d{3}$/
+/** Los que pone Blumon antes de llegar al banco: tarjeta, tope, comercio, sucursal o dispositivo que no puede cobrar, o petición mal hecha. */
+const RECHAZOS_DE_BLUMON = /^(TX_0(0[0-7]|1[0125]|2[0-35-9]|3[01])|(BR|BS|CRP|DV)_00[1-3]|RQ_00[1235])$/
 
 function codigoDeBlumon(error: any): string {
   const codigo = String(error?.code ?? '')
@@ -62,18 +63,14 @@ function codigoDeBlumon(error: any): string {
   return /^\d$/.test(codigo) ? `0${codigo}` : codigo
 }
 
-const esCodigoDeRechazo = (codigo: string) => RECHAZOS_DEL_BANCO.has(codigo) || COMERCIO_NO_ACTIVO.test(codigo)
-
-/** Un `status: false` sólo es rechazo si trae un código que lo diga. El 409 de adentro es un rechazo normal del banco. */
+/** Vale igual con HTTP 200 o 4xx por fuera. El 409 de adentro es un rechazo normal del banco. */
 function esRechazoClaro(error: any): boolean {
-  const http = Number(error?.httpStatusCode ?? 200)
-  return esCodigoDeRechazo(codigoDeBlumon(error)) && ((http >= 200 && http < 300) || [400, 402, 404, 409, 422].includes(http))
-}
-
-/** Un HTTP 4xx es la petición rechazada en la puerta, salvo que adentro venga la respuesta de un banco (dos caracteres) o de su host que no diga que no. */
-function traeRespuestaDudosa(error: any): boolean {
   const codigo = codigoDeBlumon(error)
-  return /^([0-9A-Z]{2}|RQ_00[46]|NF_001)$/.test(codigo) && !esCodigoDeRechazo(codigo)
+  const http = Number(error?.httpStatusCode ?? 200)
+  return (
+    (RECHAZOS_DEL_BANCO.has(codigo) || RECHAZOS_DE_BLUMON.test(codigo)) &&
+    ((http >= 200 && http < 300) || [400, 402, 404, 409, 422].includes(http))
+  )
 }
 
 /** Puros ceros cuentan como dato: la terminal también los acepta y Blumon no los documenta como un «no». */
@@ -347,14 +344,17 @@ export class BlumonEcommerceService implements IBlumonEcommerceService {
       // 🔴 Ampliada 2026-09-30: sólo un 4xx que no sea 408/409/429 es rechazo definitivo. Un 408 (timeout), 409
       // (conflicto) o 429 (límite) no dice que el cargo NO pasó, y Blumon no recibe identificador del pedido para
       // deduplicar: se queda fail-closed.
+      // hz:77a30fe8:D4: si ese 4xx trae código, manda la misma lista que con 200. Sin código (o con el `000000` de una credencial vencida) la petición
+      // no pasó de la puerta.
       const status = error.response?.status
-      const providerRejected =
-        status != null && status < 500 && ![408, 409, 429].includes(status) && !traeRespuestaDudosa(error.response?.data?.error)
+      const motivo = error.response?.data?.error
+      const sinCodigo = ['', '000000'].includes(codigoDeBlumon(motivo))
+      const providerRejected = status != null && status < 500 && ![408, 409, 429].includes(status) && (sinCodigo || esRechazoClaro(motivo))
       if (!providerRejected) {
         throw new PaymentOutcomeUnknownError()
       }
 
-      throw new BadRequestError(error.response?.data?.message || error.message || 'Failed to charge payment')
+      throw new BadRequestError(sinCodigo ? error.response?.data?.message || error.message : JSON.stringify(motivo))
     }
   }
 

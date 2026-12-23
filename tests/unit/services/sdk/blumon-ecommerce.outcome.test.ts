@@ -117,8 +117,41 @@ it('🔴 de TODOS los códigos de dos caracteres, sólo estos son rechazo', asyn
     else expect(error).toBeInstanceOf(PaymentOutcomeUnknownError)
   }
   expect(rechazados.join(' ')).toBe(
-    '01 03 04 05 07 12 13 14 15 1A 33 34 36 39 41 43 51 54 55 56 57 58 59 61 62 65 75 82 83 N0 N2 N7 P9 Q1 T3 T5',
+    '01 02 03 04 05 07 12 13 14 15 1A 30 31 33 34 36 38 39 41 43 51 54 55 56 57 58 59 61 62 65 75 82 83 87 89 N0 N2 N6 N7 O4 O6 O8 P9 Q1 Q2 Q8 T3 T5 T9',
   )
+})
+
+// Codex r3 #1 y #2: los códigos propios de Blumon, y la MISMA lista venga el HTTP que venga por fuera.
+const PROPIOS_DE_BLUMON = ['AF', 'BR', 'BS', 'CR', 'CRP', 'CT', 'DV', 'MOB', 'NF', 'RQ', 'TX'].flatMap(familia =>
+  Array.from({ length: 41 }, (_, n) => `${familia}_${String(n).padStart(3, '0')}`),
+)
+it.each([200, 400, 403, 404, 422])('🔴 con HTTP %d por fuera, de los códigos propios de Blumon sólo estos son rechazo', async http => {
+  const rechazados: string[] = []
+  for (const code of [...PROPIOS_DE_BLUMON, '2000', 'ZZ_999']) {
+    const cuerpo = rechazo({ code, httpStatusCode: 400 })
+    const servicio =
+      http === 200
+        ? serviceAnswering(cuerpo)
+        : serviceRejecting(Object.assign(httpError(http), { response: { status: http, data: cuerpo } }))
+    const error = await servicio.authorizePayment(REQUEST).catch((e: unknown) => e)
+    if (error instanceof BadRequestError) rechazados.push(code)
+    else expect(error).toBeInstanceOf(PaymentOutcomeUnknownError)
+  }
+  expect(rechazados.join(' ')).toBe(
+    'BR_001 BR_002 BR_003 BS_001 BS_002 BS_003 CRP_001 CRP_002 CRP_003 DV_001 DV_002 DV_003 RQ_001 RQ_002 RQ_003 RQ_005 ' +
+      'TX_000 TX_001 TX_002 TX_003 TX_004 TX_005 TX_006 TX_007 TX_010 TX_011 TX_012 TX_015 TX_020 TX_021 TX_022 TX_023 TX_025 TX_026 TX_027 TX_028 TX_029 TX_030 TX_031',
+  )
+})
+
+it.each([
+  ['51 es rechazo', { code: '51', httpStatusCode: 409 }, BadRequestError],
+  ['51 con 500 por dentro es duda', { code: '51', httpStatusCode: 500 }, PaymentOutcomeUnknownError],
+  ['68 es duda', { code: '68', httpStatusCode: 409 }, PaymentOutcomeUnknownError],
+  ['sin código es rechazo: no pasó de la puerta', { description: 'BAD REQUEST' }, BadRequestError],
+])('con HTTP 400 por fuera, %s', async (_label, error, esperado) => {
+  const e: any = httpError(400)
+  e.response.data = rechazo(error)
+  await expect(serviceRejecting(e).authorizePayment(REQUEST)).rejects.toBeInstanceOf(esperado)
 })
 
 it('un HTTP 401 con el «000000» de una credencial vencida sigue siendo rechazo: la petición no pasó de la puerta', async () => {
