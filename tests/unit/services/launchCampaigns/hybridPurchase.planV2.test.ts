@@ -399,7 +399,8 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
     expect(quote.aviso).toBe('Tu cortesía de Premium sigue hasta el 4-ene; Pro se cobra hoy')
   })
 
-  it('una cortesía de un plan menor no lleva ese aviso: el plan nuevo manda desde hoy', async () => {
+  // R3-3: su regalo menor sigue corriendo debajo y no le descuenta nada: se le dice antes de pagar.
+  it('desde una cortesía de un plan menor: también dice hasta cuándo sigue, y que Pro se cobra hoy', async () => {
     mockManda.mockResolvedValue({
       ...NINGUNO,
       fuente: 'LOCAL',
@@ -410,8 +411,11 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
       rango: 1,
       finDeCobertura: new Date('2027-01-05T05:59:00.000Z'),
     })
+    prismaMock.contratoLocal.findUnique.mockImplementation((async ({ where }: any) =>
+      where.id === 'cl_contrato' ? { endsAt: new Date('2027-01-05T06:00:00.000Z') } : null) as never)
     vivos([{ tipo: 'CORTESIA', planId: 'BASICO_2' }])
-    expect(await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })).not.toHaveProperty('aviso')
+    const quote = await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })
+    expect(quote.aviso).toBe('Tu cortesía de Básico sigue hasta el 4-ene; Pro se cobra hoy')
   })
 
   it('con prueba vigente del mismo plan: 409 GUARDA_LA_TARJETA', async () => {
