@@ -212,6 +212,8 @@ export async function completeCharge(req: Request, res: Response) {
       ...(error.code === 'PAYMENT_OUTCOME_UNKNOWN' && typeof req.body?.sessionId === 'string'
         ? { code: error.code, sessionId: req.body.sessionId }
         : {}),
+      // hz:77a30fe8:D4: el banco dijo que no y la sesión quedó libre; ningún otro 400 lo asegura.
+      ...(error.code === 'PAYMENT_NOT_CHARGED' ? { code: error.code } : {}),
     })
   }
 }

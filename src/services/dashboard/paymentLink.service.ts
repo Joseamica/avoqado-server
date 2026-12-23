@@ -3793,9 +3793,12 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
     // se queda CHARGING (atorada pero segura) para reconciliación manual.
     const outcomeUnknown = error instanceof PaymentOutcomeUnknownError
     if (!outcomeUnknown) {
-      await prisma.checkoutSession
+      const suelta = await prisma.checkoutSession
         .updateMany({ where: { id: session.id, status: 'CHARGING' }, data: { status: 'PROCESSING' } })
         .catch(() => undefined)
+      // hz:77a30fe8:D4: con este código la página sabe que NO se cobró y olvida el intento. Sin él, un 400 también puede ser
+      // «ya fue procesado», y la página conserva el aviso de «Pago pendiente».
+      if (error instanceof BadRequestError && suelta?.count === 1) throw new BadRequestError(error.message, 'PAYMENT_NOT_CHARGED')
     } else {
       logger.error('🚨 [PaymentLink] Resultado del cobro DESCONOCIDO — sesión retenida en CHARGING para reconciliación', {
         sessionId: session.sessionId,

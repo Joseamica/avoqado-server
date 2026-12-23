@@ -1185,6 +1185,31 @@ describe('PaymentLink Service', () => {
       )
     })
 
+    // hz:77a30fe8:D4: la página sólo olvida un intento si el SERVIDOR dice expresamente que no se cobró.
+    it('un rechazo definitivo con la sesión ya libre dice PAYMENT_NOT_CHARGED', async () => {
+      prismaMock.checkoutSession.findUnique.mockResolvedValueOnce(createMockCheckoutSession())
+      mockBlumonService.authorizePayment.mockRejectedValueOnce(new BadRequestError('Tarjeta declinada'))
+
+      await expect(completeCharge('abc12345', 'cs_pl_test123')).rejects.toMatchObject({
+        statusCode: 400,
+        code: 'PAYMENT_NOT_CHARGED',
+        message: 'Tarjeta declinada',
+      })
+    })
+
+    it.each([
+      ['no se pudo escribir', () => Promise.reject(new Error('db'))],
+      ['ya no estaba en CHARGING', () => Promise.resolve({ count: 0 })],
+    ])('🔴 si la sesión no quedó libre (%s), no lo dice', async (_label, soltar) => {
+      prismaMock.checkoutSession.findUnique.mockResolvedValueOnce(createMockCheckoutSession())
+      prismaMock.checkoutSession.updateMany.mockResolvedValueOnce({ count: 1 }).mockImplementationOnce(soltar)
+      mockBlumonService.authorizePayment.mockRejectedValueOnce(new BadRequestError('Tarjeta declinada'))
+
+      const error = await completeCharge('abc12345', 'cs_pl_test123').catch(e => e)
+      expect(error.message).toBe('Tarjeta declinada')
+      expect(error.code).toBeUndefined()
+    })
+
     it('🔴 resultado DESCONOCIDO (timeout post-envío) NO suelta el claim — la sesión queda CHARGING', async () => {
       // El doble cargo del audit: Blumon aprueba pero la respuesta se pierde.
       // Si el claim se soltara aquí, el cliente reintenta, gana el CAS otra vez

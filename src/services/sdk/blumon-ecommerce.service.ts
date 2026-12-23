@@ -39,6 +39,27 @@ import {
 // This allows sharing between real and mock implementations
 
 // ═══════════════════════════════════════════════════════════════════════════
+// ¿RECHAZO O «NO SÉ»? (hz:77a30fe8:D4)
+// ═══════════════════════════════════════════════════════════════════════════
+
+/** Códigos con los que Blumon NO dice que no cobró: los «no sé» de la terminal (avoqado-tpv, Clasificador.NO_SE) y los de aprobada (00, 10). */
+const CODIGOS_SIN_RECHAZO = new Set(['00', '09', '10', '68', '90', '91', '92', '94', '96', 'R9', 'RQ_006', 'TX_033', 'TX_035'])
+
+function codigoDeBlumon(error: any): string {
+  const codigo = String(error?.code ?? '')
+    .trim()
+    .toUpperCase()
+  return /^\d+$/.test(codigo) ? codigo.replace(/^0+/, '').padStart(2, '0') : codigo
+}
+
+/** Un `status: false` sólo es rechazo si trae un código que lo diga. El 409 de adentro es un rechazo normal del banco. */
+function esRechazoClaro(error: any): boolean {
+  const codigo = codigoDeBlumon(error)
+  const http = Number(error?.httpStatusCode ?? 200)
+  return codigo !== '' && !CODIGOS_SIN_RECHAZO.has(codigo) && ((http >= 200 && http < 300) || [400, 402, 404, 409, 422].includes(http))
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
 // BLUMON ECOMMERCE SERVICE
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -248,6 +269,7 @@ export class BlumonEcommerceService implements IBlumonEcommerceService {
           fullResponse: JSON.stringify(data),
         })
 
+        if (!esRechazoClaro(data.error)) throw new PaymentOutcomeUnknownError()
         throw new BadRequestError(errorMessage)
       }
 
@@ -264,9 +286,9 @@ export class BlumonEcommerceService implements IBlumonEcommerceService {
         authorizationCode: data.dataResponse?.authorization,
       }
     } catch (error: any) {
-      // El rechazo de negocio de arriba (Blumon respondió status:false) ya
-      // viene tipado — se propaga tal cual: ES un rechazo definitivo.
-      if (error instanceof BadRequestError) {
+      // Lo que Blumon respondió con status:false ya viene clasificado arriba
+      // (rechazo definitivo o resultado desconocido): se propaga tal cual.
+      if (error instanceof BadRequestError || error instanceof PaymentOutcomeUnknownError) {
         throw error
       }
 
@@ -294,7 +316,11 @@ export class BlumonEcommerceService implements IBlumonEcommerceService {
       // (conflicto) o 429 (límite) no dice que el cargo NO pasó, y Blumon no recibe identificador del pedido para
       // deduplicar: se queda fail-closed.
       const status = error.response?.status
-      const providerRejected = status != null && status < 500 && ![408, 409, 429].includes(status)
+      const providerRejected =
+        status != null &&
+        status < 500 &&
+        ![408, 409, 429].includes(status) &&
+        !CODIGOS_SIN_RECHAZO.has(codigoDeBlumon(error.response?.data?.error))
       if (!providerRejected) {
         throw new PaymentOutcomeUnknownError()
       }
