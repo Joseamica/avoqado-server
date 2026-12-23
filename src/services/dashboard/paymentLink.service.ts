@@ -39,7 +39,7 @@ import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { OPCIONES_DE_TRANSACCION_DEL_INTENTO } from '@/services/tpv/candadoDeIntento'
 import { sendReceiptWhatsApp, sendPaymentLinkShareWhatsApp } from '@/services/whatsapp.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
-import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
+import { assertVenueOperational, assertVenueSalesEnabled, assertVenueTakesOnlinePayments } from '@/services/venueSalesGuard'
 import { avisarDineroEnSucursalSinVentas, declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
 import { awardLoyaltyForPaidOrder } from '@/services/shared/loyaltyOnPaidOrder'
 import { paymentLinksDashboardUrl } from '@/services/dashboard/paymentLink.dashboardUrl'
@@ -1669,6 +1669,7 @@ export async function getPaymentLinkByShortCode(shortCode: string, browserToken?
           // WhatsApp del negocio (la página lo ofrece si el descuento ya no está disponible) y su zona para evaluar horarios.
           phone: true,
           timezone: true,
+          status: true,
         },
       },
       ...BUNDLE_ITEMS_INCLUDE,
@@ -1694,6 +1695,9 @@ export async function getPaymentLinkByShortCode(shortCode: string, browserToken?
   if (!paymentLink.isReusable && paymentLink.paymentCount > 0) {
     throw new BadRequestError('Esta liga de pago ya fue utilizada', 'PAYMENT_LINK_ALREADY_PAID', await ligaYaPagada(paymentLink))
   }
+
+  // hz:77a30fe8:D1: de una sucursal suspendida, el cliente ve el aviso al abrir y no hasta teclear su tarjeta.
+  assertVenueOperational(paymentLink.venue.status)
 
   // Check if link is active
   if (paymentLink.status !== 'ACTIVE') {
@@ -2254,7 +2258,7 @@ export async function createStripePaymentIntentForPaymentLink(
   })
 
   if (!paymentLink) throw new NotFoundError('Liga de pago no encontrada')
-  await assertVenueSalesEnabled(paymentLink.venueId)
+  await assertVenueTakesOnlinePayments(paymentLink.venueId)
   if (paymentLink.status !== 'ACTIVE') throw new BadRequestError('Esta liga de pago no está disponible')
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
     await prisma.paymentLink.update({ where: { id: paymentLink.id }, data: { status: 'EXPIRED' } })
@@ -3349,7 +3353,7 @@ export async function createStripeCheckoutForPaymentLink(
 
   if (!paymentLink) throw new NotFoundError('Liga de pago no encontrada')
   if (paymentLink.productGroupId) throw new BadRequestError(SOLO_EN_SU_PAGINA)
-  await assertVenueSalesEnabled(paymentLink.venueId)
+  await assertVenueTakesOnlinePayments(paymentLink.venueId)
   if (paymentLink.status !== 'ACTIVE') throw new BadRequestError('Esta liga de pago no está disponible')
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
     await prisma.paymentLink.update({ where: { id: paymentLink.id }, data: { status: 'EXPIRED' } })
@@ -3539,7 +3543,7 @@ export async function createCheckoutSession(
     throw new NotFoundError('Liga de pago no encontrada')
   }
   if (paymentLink.productGroupId) throw new BadRequestError(SOLO_EN_SU_PAGINA)
-  await assertVenueSalesEnabled(paymentLink.venueId)
+  await assertVenueTakesOnlinePayments(paymentLink.venueId)
 
   if (paymentLink.status !== 'ACTIVE') {
     throw new BadRequestError('Esta liga de pago no está disponible')
@@ -3719,13 +3723,14 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
     throw new BadRequestError('Sesión no pertenece a esta liga de pago')
   }
   if (session.paymentLink.productGroupId) throw new BadRequestError(SOLO_EN_SU_PAGINA)
-  await assertVenueSalesEnabled(session.paymentLink.venueId)
 
   if (session.status !== 'PROCESSING') {
     throw new BadRequestError(
       session.status === 'COMPLETED' ? 'Este pago ya fue procesado' : `No se puede cobrar una sesión con estado ${session.status}`,
     )
   }
+  // hz:77a30fe8:D1: después de mirar la sesión: a quien ya pagó se le dice que ya pagó, no que el negocio no recibe pagos.
+  await assertVenueTakesOnlinePayments(session.paymentLink.venueId)
 
   // Valida el snapshot antes de autorizar en el banco; nunca sustituye al cliente elegido por el pagador.
   const loyaltyCustomerId = await resolvePaymentLinkCustomerId(
@@ -4569,7 +4574,7 @@ export async function createMercadoPagoPaymentIntentForPaymentLink(
 
   if (!paymentLink) throw new NotFoundError('Liga de pago no encontrada')
   if (paymentLink.productGroupId) throw new BadRequestError(SOLO_EN_SU_PAGINA)
-  await assertVenueSalesEnabled(paymentLink.venueId)
+  await assertVenueTakesOnlinePayments(paymentLink.venueId)
   if (paymentLink.status !== 'ACTIVE') throw new BadRequestError('Esta liga de pago no está disponible')
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
     await prisma.paymentLink.update({ where: { id: paymentLink.id }, data: { status: 'EXPIRED' } })
@@ -4729,7 +4734,7 @@ export async function executeMercadoPagoPaymentForPaymentLink(
     throw new BadRequestError('La sesión no pertenece a esta liga de pago')
   }
   if (session.paymentLink.productGroupId) throw new BadRequestError(SOLO_EN_SU_PAGINA)
-  await assertVenueSalesEnabled(session.paymentLink.venueId)
+  await assertVenueTakesOnlinePayments(session.paymentLink.venueId)
   if (session.ecommerceMerchant.provider?.code !== 'MERCADO_PAGO') {
     throw new BadRequestError('Esta sesión no usa Mercado Pago')
   }

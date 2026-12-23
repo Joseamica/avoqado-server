@@ -10,7 +10,7 @@ requiredPermissions:
   - payments:read
 money: true
 sourceRepo: avoqado-android
-sourceRef: 96063bea93a74153d4e9ee9712bb5eb972450f72
+sourceRef: 0fe67812367dcdd34c9267c70aa0f4a9a82d34a2
 deviceTested: 2026-12-05
 keywords:
   - abrir caja
@@ -27,6 +27,7 @@ keywords:
   - turno en curso
   - caja actual
   - cobré antes de abrir la caja
+  - guardando el cierre
 ---
 
 ## Antes de empezar
@@ -41,6 +42,10 @@ keywords:
 4. Para cerrar, toca *Cerrar caja* y escribe en *Conteo real ($)* todo el efectivo del cajón, con el fondo inicial y la venta del día. Si dejas fondo, prende *Dejar fondo para mañana* (desde la versión 2.25.71).
 5. Toca *Cerrar caja*. Si pregunta «¿Contaste lo que quedó dentro del cajón?», toca *Volver a contar* o *Cerrar con este conteo*.
 6. Sale el *Corte de caja* con el resultado. Toca *Imprimir corte* para sacarlo en papel.
+
+## Si dice «Guardando el cierre…»
+
+Desde la versión 2.25.85, mientras dice *Guardando el cierre…* la hoja no se quita, aunque la arrastres, toques fuera o gires la tableta. Con internet malo puede tardar hasta medio minuto: espera a que salga el *Corte de caja*. En una versión anterior, no quites la hoja ni gires la tableta mientras guarda; si ya la quitaste y no salió el corte, mira *Caja actual*: si la caja sigue abierta, ciérrala otra vez; si ya no, el corte está en *Historial*.
 
 ## Si ya cobraste en efectivo antes de abrir
 

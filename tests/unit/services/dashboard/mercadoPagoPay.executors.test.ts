@@ -184,6 +184,13 @@ it('liga ajena y venue ajeno no crean pago en MP', async () => {
   await expect(execute('venue')).rejects.toThrow('La sesión no pertenece')
   expect(paymentService.createPayment).not.toHaveBeenCalled()
 })
+it('hz:77a30fe8:D1: el aviso de un pago ya aprobado registra la venta aunque la sucursal esté suspendida', async () => {
+  prismaMock.venue.findUnique.mockResolvedValue({ id: 'v-1', name: 'Venue', salesEnabled: true, status: 'SUSPENDED' } as any)
+  providerStatus = 'approved'
+  await execute('IPN')
+  expect(session.status).toBe('COMPLETED')
+  expect(prismaMock.payment.create).toHaveBeenCalledTimes(1)
+})
 it('IPN sólo encuentra sesión del merchant propietario', async () => {
   session.ecommerceMerchantId = 'other-merchant'
   expect(await execute('IPN')).toEqual({ status: 'ignored', reason: 'session_not_found' })

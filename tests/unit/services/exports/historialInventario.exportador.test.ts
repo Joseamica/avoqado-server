@@ -199,7 +199,14 @@ describe('exportador historial-inventario', () => {
     expect(p[0]).toMatchObject({ staffName: 'Ana Ruiz', category: 'PRODUCT', totalCost: -20 })
     expect(p[1]).toMatchObject({ staffName: null, category: 'INGREDIENT', supplierName: 'Molinos', totalCost: 50 })
     const staffWhere = prismaMock.staff.findMany.mock.calls[0][0]!.where as any
-    expect(staffWhere).toEqual({ id: { in: ['staff-1'] }, venues: { some: { venueId: 'v1' } } })
+    // Sólo gente de ESTE negocio: dada de alta en la sucursal, o el dueño de su organización.
+    expect(staffWhere).toEqual({
+      id: { in: ['staff-1'] },
+      OR: [
+        { venues: { some: { venueId: 'v1' } } },
+        { organizations: { some: { role: 'OWNER', organization: { venues: { some: { id: 'v1' } } } } } },
+      ],
+    })
   })
 
   it('🔴 recorrer todas las páginas no repite ni pierde renglones (mezcla de dos tablas, con empates de fecha)', async () => {
