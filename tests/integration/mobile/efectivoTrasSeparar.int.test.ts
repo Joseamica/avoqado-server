@@ -10,9 +10,12 @@
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { moneyIntegrityWatchdogJob } from '@/jobs/money-integrity-watchdog.job'
+import { logAction } from '@/services/dashboard/activity-log.service'
 import { mergeOrders, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { itemsSinResolver } from '@/services/mobile/separarCuenta/separarEnLaCola'
 import { processIntents, type SyncIntentAck, type SyncIntentInput } from '@/services/mobile/sync.mobile.service'
-import { borrarLasMesas, dinero, directaLenta, hastaQueAlguienEspere, linea, mesa4 } from '@tests/__helpers__/mesaSeparada'
+import { CUENTA_CON_COBRO_SIN_SEPARAR } from '@/services/shared/cuentaConAbono'
+import { borrarLasMesas, delCatalogo, dinero, directaLenta, hastaQueAlguienEspere, linea, mesa4 } from '@tests/__helpers__/mesaSeparada'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomerPassUpdated: jest.fn() }))
@@ -174,6 +177,44 @@ describe('La cuenta del efectivo de una separación', () => {
     // Y en otro envío, igual.
     expect(await subirUno(m, agregarCafe(m.llave))).toMatchObject({ status: 'ACKED', result: { orderId: m.orderId } })
     expect(await cafes(m)).toEqual([m.orderId, m.orderId])
+  })
+
+  it.each([
+    ['la tableta de la caja', (m: Mesa) => ({ orderId: m.llave, localOrderId: m.llave })],
+    ['una pantalla de cocina, que sólo sabe la comanda', () => ({})],
+  ])('lo pedido en esa cuenta se marca «listo» desde %s, en el producto que ahora vive en «Mesa 4»', async (_quien, cuentaQueNombra) => {
+    const m = await mesa()
+    await rechazar(m, separar(m))
+    const productId = await delCatalogo(m.venueId, m.tacos, 'Tacos', 120)
+    const serviceCourse = { id: 'immediate', label: 'Inmediato', kind: 'IMMEDIATE', preparationVersion: 1 }
+    const ronda = intento('ADD_ITEMS', { localOrderId: m.llave, items: [{ productId, quantity: 1, serviceCourse }] })
+    expect(await subirUno(m, ronda)).toMatchObject({ status: 'ACKED', result: { orderId: m.orderId } })
+
+    const externalId = `sync:${ronda.id}:0`
+    const sourceKey = `round:${ronda.id}:none`
+    const marcar = (action: string, expectedRevision: number) =>
+      intento('KDS_ITEM_PROGRESS', {
+        ...cuentaQueNombra(m),
+        sourceKey,
+        action,
+        items: [{ externalId, sourceKey, stationId: null, expectedRevision, quantity: 1 }],
+      })
+    for (const ack of await subir(m, [marcar('START', 0), marcar('READY', 1)])) expect(ack).toMatchObject({ status: 'ACKED' })
+    const suyo = await prisma.orderItem.findFirstOrThrow({ where: { orderId: m.orderId, externalId }, select: { id: true } })
+    expect(
+      await prisma.kdsOrderItem.findMany({
+        where: { externalLineId: externalId },
+        select: { orderItemId: true, preparationRevision: true, preparation: true, kdsOrder: { select: { orderId: true } } },
+        take: 2,
+      }),
+    ).toEqual([
+      {
+        orderItemId: suyo.id,
+        preparationRevision: 2,
+        preparation: expect.objectContaining({ READY: 1 }),
+        kdsOrder: { orderId: m.orderId },
+      },
+    ])
   })
 
   it.each([2, 6])('%i separaciones seguidas, todas rechazadas: el efectivo de la última cae en «Mesa 4» (9-b)', async cuantas => {
@@ -377,6 +418,179 @@ describe('La llave de una separación rechazada no es otro nombre de «Mesa 4» 
       ['REJECTED', 'INVALID_PAYLOAD', 'MERGE_ORDERS requiere el cheque destino y el origen (orderId/localOrderId)'],
       ['REJECTED', 'INVALID_PAYLOAD', 'CANCEL_ORDER requiere orderId/localOrderId'],
     ])
+  })
+})
+
+describe('Tres comensales sin red: todo lo que mandó la tableta llega en un solo envío (hz:14c40593:D4)', () => {
+  const SIN_PERMISO = 'No tienes permiso para reproducir SPLIT_ORDER.'
+
+  const separarSolo = (m: Mesa, renglon: string, llave: string) =>
+    intento('SPLIT_ORDER', { orderId: m.orderId, itemRefs: [{ id: renglon }], newLocalOrderId: llave })
+  /** El efectivo de una cuenta, con lo que la tableta creía que debía, y su «Liberar mesa». */
+  const cobrarYLiberar = (m: Mesa, cual: { orderId: string } | { localOrderId: string }, cents: number) => [
+    intento('PAY_CASH', { ...cual, amountCents: cents, tipCents: 0, expectedBalanceBeforeCents: cents }),
+    intento('CLEAR_TABLE', { tableId: m.tableId, ...cual }),
+  ]
+  /** Pozole ($89.10) y Refresco ($39.60), cada uno en su cuenta; Tacos ($118.80) se queda en «Mesa 4». */
+  const tresComensales = (m: Mesa) => {
+    const delRefresco = randomUUID()
+    return [
+      separarSolo(m, m.pozole, m.llave),
+      ...cobrarYLiberar(m, { localOrderId: m.llave }, 8_910),
+      separarSolo(m, m.refresco, delRefresco),
+      ...cobrarYLiberar(m, { localOrderId: delRefresco }, 3_960),
+      ...cobrarYLiberar(m, { orderId: m.orderId }, 11_880),
+    ]
+  }
+
+  /** Lo sube todo junto y dice cómo quedó: qué hay que revisar, los cobros, cada cuenta (pago, total, cobrado, saldo) y la mesa. */
+  async function subirTodo(m: Mesa, toques: SyncIntentInput[], sinPermiso?: SyncIntentInput) {
+    const acks = await subir(m, toques, i => i.id !== sinPermiso?.id)
+    // Un rechazo no corta el envío: cada toque tiene su acuse.
+    expect(acks.map(a => a.id)).toEqual(toques.map(t => t.id))
+    const cuentas = await prisma.order.findMany({
+      where: { venueId: m.venueId, status: { not: 'CANCELLED' } },
+      orderBy: { createdAt: 'asc' },
+      take: 5,
+    })
+    return {
+      porRevisar: acks.flatMap((a, i) => (a.status === 'ACKED' ? [] : [[toques[i].type, a.message]])),
+      cobros: (await cobros(m)).map(([, pesos]) => pesos),
+      cuentas: cuentas.map(o => [o.paymentStatus, ...[o.total, o.paidAmount, o.remainingBalance].map(Number)]),
+      mesa: (await prisma.table.findUniqueOrThrow({ where: { id: m.tableId } })).status,
+      // `COBRO_SIN_RED_CON_DIFERENCIA`: lo que la tableta creía que debía la cuenta y lo que de verdad debía.
+      conOtroSaldo: jest
+        .mocked(logAction)
+        .mock.calls.filter(([l]) => l.venueId === m.venueId && l.action === 'COBRO_SIN_RED_CON_DIFERENCIA')
+        .map(([l]) => l.data as { saldoEsperado: number; saldoDelServidor: number })
+        .map(d => [d.saldoEsperado, d.saldoDelServidor]),
+    }
+  }
+
+  it('cada cuenta queda pagada por lo suyo, la mesa libre, nada por revisar y el vigilante sin casos', async () => {
+    const m = await mesa()
+    expect(await subirTodo(m, tresComensales(m))).toEqual({
+      porRevisar: [],
+      cobros: [89.1, 39.6, 118.8],
+      cuentas: [
+        ['PAID', 118.8, 118.8, 0],
+        ['PAID', 89.1, 89.1, 0],
+        ['PAID', 39.6, 39.6, 0],
+      ],
+      mesa: 'AVAILABLE',
+      conOtroSaldo: [],
+    })
+    // El vigilante corre junto con otra mesa a la que sí le sobra dinero: así se sabe que ya le tocó a ésta.
+    const conDeMas = await mesa()
+    await subir(
+      conDeMas,
+      [24_750, 100].map(amountCents => intento('PAY_CASH', { orderId: conDeMas.orderId, amountCents })),
+    )
+    await vigilar(m, conDeMas)
+    expect(await casos(conDeMas)).toHaveLength(1)
+    expect(await casos(m)).toEqual([])
+  })
+
+  it('la segunda separación se rechaza y sus productos siguen en «Mesa 4»: $247.50 en dos cuentas exactas', async () => {
+    const m = await mesa()
+    const toques = tresComensales(m)
+    expect(await subirTodo(m, toques, toques[3])).toEqual({
+      porRevisar: [['SPLIT_ORDER', SIN_PERMISO]],
+      cobros: [89.1, 39.6, 118.8],
+      cuentas: [
+        ['PAID', 158.4, 158.4, 0],
+        ['PAID', 89.1, 89.1, 0],
+      ],
+      mesa: 'AVAILABLE',
+      conOtroSaldo: [[39.6, 158.4]],
+    })
+  })
+
+  it('otro aparato se llevó el Refresco: no se rechaza ningún efectivo y el vigilante abre los $39.60 de más', async () => {
+    const m = await mesa()
+    await splitOrderItems(m.venueId, m.orderId, [m.refresco], m.staffId, { newLocalOrderId: randomUUID() })
+    expect(await subirTodo(m, tresComensales(m))).toEqual({
+      porRevisar: [['SPLIT_ORDER', itemsSinResolver().message]],
+      cobros: [89.1, 39.6, 118.8],
+      cuentas: [
+        ['PAID', 118.8, 158.4, 0],
+        ['PENDING', 39.6, 0, 39.6],
+        ['PAID', 89.1, 89.1, 0],
+      ],
+      mesa: 'OCCUPIED',
+      conOtroSaldo: [
+        [39.6, 118.8],
+        [118.8, 79.2],
+      ],
+    })
+    await vigilar(m)
+    expect((await casos(m)).map(c => [c.category, c.amount?.toFixed(2)])).toEqual([['WATCHDOG_OVERPAYMENT', '39.60']])
+  })
+
+  it('en cadena: se rechaza la primera, su efectivo es un abono de «Mesa 4» y con abono la segunda tampoco se separa', async () => {
+    const m = await mesa()
+    const toques = tresComensales(m)
+    expect(await subirTodo(m, toques, toques[0])).toEqual({
+      porRevisar: [
+        ['SPLIT_ORDER', SIN_PERMISO],
+        ['SPLIT_ORDER', CUENTA_CON_COBRO_SIN_SEPARAR],
+      ],
+      cobros: [89.1, 39.6, 118.8],
+      cuentas: [['PAID', 247.5, 247.5, 0]],
+      mesa: 'AVAILABLE',
+      conOtroSaldo: [
+        [89.1, 247.5],
+        [39.6, 158.4],
+      ],
+    })
+  })
+
+  it('«Mesa 4» se cobró primero y la separación se rechaza: la mesa se libera con el último efectivo', async () => {
+    const m = await mesa()
+    const toques = [
+      separarSolo(m, m.pozole, m.llave),
+      ...cobrarYLiberar(m, { orderId: m.orderId }, 15_840),
+      ...cobrarYLiberar(m, { localOrderId: m.llave }, 8_910),
+    ]
+    expect(await subirTodo(m, toques, toques[0])).toEqual({
+      porRevisar: [
+        ['SPLIT_ORDER', SIN_PERMISO],
+        ['CLEAR_TABLE', expect.stringContaining('Cannot clear table with unpaid order')],
+      ],
+      cobros: [158.4, 89.1],
+      cuentas: [['PAID', 247.5, 247.5, 0]],
+      mesa: 'AVAILABLE',
+      conOtroSaldo: [[158.4, 247.5]],
+    })
+  })
+
+  it('separar, deshacer, volver a separar y cobrar las dos: entra todo y suma $247.50', async () => {
+    const m = await mesa()
+    const otraVez = randomUUID()
+    const deshacer = intento('MERGE_ORDERS', {
+      orderId: m.orderId,
+      sourceLocalOrderId: m.llave,
+      porCuenta: true,
+      deshacerSeparacion: true,
+      esperado: { destino: { tableId: m.tableId }, origenes: [{ orderId: m.llave, tableId: m.tableId }] },
+    })
+    const toques = [
+      separarSolo(m, m.pozole, m.llave),
+      deshacer,
+      separarSolo(m, m.pozole, otraVez),
+      ...cobrarYLiberar(m, { localOrderId: otraVez }, 8_910),
+      ...cobrarYLiberar(m, { orderId: m.orderId }, 15_840),
+    ]
+    expect(await subirTodo(m, toques)).toEqual({
+      porRevisar: [],
+      cobros: [89.1, 158.4],
+      cuentas: [
+        ['PAID', 158.4, 158.4, 0],
+        ['PAID', 89.1, 89.1, 0],
+      ],
+      mesa: 'AVAILABLE',
+      conOtroSaldo: [],
+    })
   })
 })
 
