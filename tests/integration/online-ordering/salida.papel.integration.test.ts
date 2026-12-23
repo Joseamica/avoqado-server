@@ -626,7 +626,7 @@ describe('Shake al salir: el papel, la cocina y sus avisos (integración, base r
       await asentar() // lo que corre tras aceptarlo no cuenta aquí
       expect(await leidas(deHoy)).toEqual({
         cuantas: todas([0, 0]),
-        enTotal: { lista: 11, conSalidas: 12, detalle: 1, bandeja: 9, cocina: 12, reclamo: 2 },
+        enTotal: { lista: 11, conSalidas: 12, detalle: 1, bandeja: 9, cocina: 14, reclamo: 2 },
       })
       const [orderId] = [await esperando(), await esperando()]
       await pasada(a('08:45'))
