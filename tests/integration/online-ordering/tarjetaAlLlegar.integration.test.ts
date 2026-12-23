@@ -3,24 +3,47 @@
  * Integration (REAL DB) — hz:be9ff982:D1: confirmar la tarjeta que se pagó AL PEDIR con la caja apagada. El borrador nace como pedido
  * pagado en espera (`AWAITING_ARRIVAL`) con su cargo `CAPTURING` en la misma transacción, y se cobra después del commit. Lo que los
  * simulacros no prueban: qué ve OTRA conexión cuando sale la captura, el reloj leído bajo el candado real de admisión, el folio contra
- * la base y que, si el proceso muere antes de Stripe, el conciliador lo cobre con la misma clave.
+ * la base y que, si el proceso muere antes o después de Stripe, el conciliador lo termine sin cobrar dos veces.
  * Stripe es un doble con su estado por PaymentIntent (nunca el de verdad). El negocio de prueba: `alLlegar.mundo.ts`.
- * Aquí se afirma lo que Stripe recibió y que nada se suelta; cómo queda el pedido al TERMINAR la captura es de `finishCapture`.
+ * Al terminar: cobrado, la venta queda pagada y cerrada y el pedido sigue en espera, sin comanda, inventario ni aviso; sin cobrar, se
+ * cierra como un cobro fallido y los beneficios regresan.
  */
 import { Prisma } from '@prisma/client'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import { socketManager } from '@/communication/sockets/managers/socketManager'
+import { logAction } from '@/services/dashboard/activity-log.service'
 import { StripeConnectProvider } from '@/services/payments/providers/stripe-connect.provider'
 import { SIMULACION } from '@/services/online-ordering/beneficios.service'
+import { cerrarCanceladasReleyendo } from '@/services/online-ordering/cancelledOrderSync'
+import { acceptCardOnlineOrder, failCapture, finishCapture } from '@/services/online-ordering/card/capture.service'
 import { confirmCardAuthorization } from '@/services/online-ordering/card/confirm.service'
 import { createCardOnlineDraft } from '@/services/online-ordering/card/draft.service'
 import { reconcileCardCharges, visitEarlyNadieDrafts } from '@/services/online-ordering/card/reconcile.service'
+import {
+  cerrarFoliosDelDiaTerminado,
+  leerPedidosVencidos,
+  listFolios,
+  syncPaidClosedFolios,
+  syncPaidFolios,
+} from '@/services/online-ordering/folios.service'
 import { ventanaAlLlegar } from '@/services/online-ordering/hours'
+import { listInbox } from '@/services/online-ordering/inbox.service'
 import { notifyOrderEvent } from '@/services/online-ordering/notifications.service'
 import { lockAdmission } from '@/services/online-ordering/order.service'
 import { generateOrderNumber } from '@/services/online-ordering/orderNumber'
 import { generateTrackingToken } from '@/services/online-ordering/trackingToken'
+import { emitOnlineOrderUpdated } from '@/services/online-ordering/traySocket'
+import {
+  acceptOnlineOrder,
+  cancelOnlineOrderByCustomer,
+  expireOnlineOrder,
+  markOnlineOrderDelivered,
+  markOnlineOrderReady,
+  prepararYaMismo,
+  rejectOnlineOrder,
+} from '@/services/online-ordering/transitions.service'
+import { armarComandasTrasCommit } from '@/services/kds/kitchenTicketAuthoring.service'
 import { HORARIO, TZ, dormir, mundoYaLlego } from './alLlegar.mundo'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
@@ -68,6 +91,10 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
   const pis = new Map<string, { estado: 'requires_capture' | 'succeeded' | 'canceled'; centavos: number; autorizado?: Date }>()
   /** El proceso muere justo después del commit: ni la captura ni su relectura llegan a Stripe. */
   let muerto = false
+  /** El proceso muere después de que Stripe cobró y antes de escribir nada. */
+  let muereTrasCobrar = false
+  /** Stripe no cobra: el banco anula la tarjeta apartada. */
+  let rechaza = false
   let captureSpy: jest.SpyInstance
   let voidSpy: jest.SpyInstance
   const espias: jest.SpyInstance[] = []
@@ -103,7 +130,7 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
 
   type Clienta = { id: string; phone: string }
   /** El borrador que deja la tienda con `modalidad: 'AL_LLEGAR'` (o, sin `alLlegar`, la tarjeta de ahora), por su servicio real. */
-  const borrador = async (o: { clienta?: Clienta; now?: Date; deAhora?: boolean } = {}) => {
+  const borrador = async (o: { clienta?: Clienta; now?: Date; deAhora?: boolean; premioId?: string; total?: string } = {}) => {
     const now = o.now ?? new Date()
     const c = o.clienta ?? (await m.clienta())
     const v = ventanaAlLlegar(HORARIO, now, TZ)!
@@ -113,7 +140,8 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
         venueSlug: `itest-yallego-tarjeta-${m.RUN}`,
         idempotencyKey: `alllegar-tarjeta-${m.RUN}-${++seq}-`.padEnd(40, 'x'),
         items: [{ productId: m.productoP, quantity: 2 }],
-        expectedTotal: '200.00',
+        expectedTotal: o.total ?? '200.00',
+        ...(o.premioId ? { beneficios: { premioId: o.premioId } } : {}),
         customer: { name: 'Clienta ITEST' },
         customerId: c.id,
         verifiedPhone: c.phone,
@@ -160,8 +188,65 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
     })
     expect(pis.get(b.pi)!.estado).toBe('succeeded')
     expect(liberacionesA(b.pi)).toHaveLength(0)
-    expect(['CAPTURING', 'CAPTURED']).toContain((await cargo(b.chargeId)).status)
+    await registrado(b)
   }
+  /** Lo que Stripe cobró quedó escrito una sola vez: venta pagada y cerrada, y el pedido sigue en espera, sin nada para la cocina. */
+  const registrado = async (b: { chargeId: string; pi: string }) => {
+    const c = await cargo(b.chargeId)
+    expect(c).toMatchObject({ status: 'CAPTURED', capturedAt: expect.any(Date), lastError: null })
+    const oo = await pedidoDe(b.chargeId)
+    expect(oo).toMatchObject({ status: 'AWAITING_ARRIVAL', arrivedAt: null, acceptedAt: null, estimatedReadyAt: null })
+    const { orderId, order } = oo
+    expect(order).toMatchObject({ status: 'COMPLETED', paymentStatus: 'PAID', completedAt: c.capturedAt, kitchenPendingAt: null })
+    expect([Number(order.total), Number(order.paidAmount), Number(order.remainingBalance)]).toEqual([200, 200, 0])
+    const pagosDe = await prisma.payment.findMany({ where: { venueId: m.venueId, orderId }, take: 5 })
+    expect(pagosDe).toHaveLength(1)
+    expect(pagosDe[0]).toMatchObject({
+      status: 'COMPLETED',
+      type: 'REGULAR',
+      source: 'WEB',
+      processor: 'stripe',
+      processorId: b.pi,
+      idempotencyKey: `online-order:${orderId}:capture`,
+    })
+    expect(Number(pagosDe[0].amount)).toBe(200)
+    expect(await prisma.inventoryPosting.count({ where: { venueId: m.venueId, orderId } })).toBe(0)
+    return { orderId, pago: pagosDe[0], cargo: c }
+  }
+  /** El proceso vuelve y el conciliador retoma el cargo que se quedó en duda hace 2 min. */
+  const conciliar = async (chargeId: string) => {
+    muerto = muereTrasCobrar = false
+    await prisma.onlineOrderCharge.update({ where: { id: chargeId }, data: { updatedAt: hace(2 * MIN) } })
+    await reconcileCardCharges(new Date(), read => read())
+  }
+  const meta = { staffId: null, estimatedMinutes: 15 }
+  /** `lockExistingOrderForPayment`, por como empieza: Postgres recorta la consulta que enseña antes de su FOR UPDATE. */
+  const CANDADO_DE_LA_ORDEN = /WITH RECURSIVE input AS/
+  /** Stripe ya cobró y el proceso murió: cargo CAPTURING, sin `Payment`. */
+  const cobradoSinRegistrar = async (o: Parameters<typeof pagado>[0] = {}) => {
+    const b = await pagado(o)
+    muereTrasCobrar = true
+    await expect(confirmCardAuthorization(b.chargeId)).resolves.toBe('CREATED')
+    muerto = muereTrasCobrar = false
+    expect(pis.get(b.pi)!.estado).toBe('succeeded')
+    const { orderId } = await pedidoDe(b.chargeId)
+    expect((await cargo(b.chargeId)).status).toBe('CAPTURING')
+    expect(await prisma.payment.count({ where: { venueId: m.venueId, orderId } })).toBe(0)
+    return { ...b, orderId }
+  }
+  /** Se cerró como un cobro fallido (D661): cuenta cancelada, pedido rechazado, cargo sellado y ningún cobro. */
+  const cerradoSinCobrar = async (b: { chargeId: string }) => {
+    expect((await cargo(b.chargeId)).status).toBe('CAPTURE_FAILED')
+    const oo = await pedidoDe(b.chargeId)
+    expect(oo).toMatchObject({
+      status: 'REJECTED',
+      rejectReason: 'PAYMENT_FAILED',
+      order: { status: 'CANCELLED', paymentStatus: 'PENDING' },
+    })
+    expect(await prisma.payment.count({ where: { venueId: m.venueId, orderId: oo.orderId } })).toBe(0)
+  }
+  /** Lo que salió por sockets: nunca el estado que las apps instaladas no conocen. */
+  const sockets = () => (socketManager.broadcastToVenue as jest.Mock).mock.calls.map(([, , d]) => d)
   const liberadoSinPedido = async (b: { chargeId: string; pi: string }) => {
     expect(await cargo(b.chargeId)).toMatchObject({ status: 'RELEASED', onlineOrderId: null })
     expect(await ordenesDe(b.chargeId)).toBe(0)
@@ -218,7 +303,7 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
   })
 
   beforeEach(async () => {
-    muerto = false
+    muerto = muereTrasCobrar = rechaza = false
     alCobrar.length = 0
     captureSpy.mockImplementation((async (_m: any, x: any) => {
       const c = await prisma.onlineOrderCharge.findFirst({
@@ -227,7 +312,15 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
       })
       alCobrar.push({ pedido: c?.onlineOrder?.status, cargo: c?.status })
       if (muerto) throw murio()
+      if (rechaza) {
+        pis.get(x.paymentIntentId)!.estado = 'canceled'
+        throw Object.assign(new Error('canceled'), { type: 'StripeInvalidRequestError' })
+      }
       pis.get(x.paymentIntentId)!.estado = 'succeeded'
+      if (muereTrasCobrar) {
+        muerto = true
+        throw murio()
+      }
       return leerPi(x.paymentIntentId)
     }) as any)
     voidSpy.mockImplementation((async (_m: any, x: any) => {
@@ -306,7 +399,6 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
 
   it('ni «pedido nuevo» a las apps ni aviso a la clienta: nadie lo abre todavía', async () => {
     const b = await pagado()
-    muerto = true // sólo lo que hace la confirmación: lo del final de la captura es de `finishCapture`
     await expect(confirmCardAuthorization(b.chargeId)).resolves.toBe('CREATED')
     expect(creados()).toEqual([])
     expect(notifyOrderEvent).not.toHaveBeenCalled()
@@ -339,14 +431,265 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
     expect((await pedidoDe(b.chargeId)).status).toBe('AWAITING_ARRIVAL')
     expect(pis.get(b.pi)!.estado).toBe('requires_capture')
 
-    muerto = false
-    await prisma.onlineOrderCharge.update({ where: { id: b.chargeId }, data: { updatedAt: hace(2 * MIN) } })
-    await reconcileCardCharges(new Date(), read => read())
+    await conciliar(b.chargeId)
     const envios = capturasA(b.pi)
     expect(envios).toHaveLength(2)
     expect(envios[1][1]).toEqual(envios[0][1]) // la misma clave y los mismos parámetros
     expect(pis.get(b.pi)!.estado).toBe('succeeded')
     expect(liberacionesA(b.pi)).toHaveLength(0)
+    await registrado(b)
+  })
+
+  // ── Stripe cobró: la venta queda registrada y el pedido sigue en espera ─────────────────────────────────────────────────────
+
+  it('finishCapture de un pagado en espera: Payment y cuenta pagada; ni aceptado, ni cocina, ni inventario, ni aviso', async () => {
+    const b = await cobradoSinRegistrar()
+    jest.mocked(socketManager.broadcastToVenue).mockClear()
+    ;(logAction as jest.Mock).mockClear()
+    await expect(finishCapture(b.chargeId, leerPi(b.pi) as any, meta)).resolves.toEqual({ outcome: 'AWAITING_ARRIVAL' })
+    await registrado(b)
+    expect(await m.comandas(b.orderId)).toBe(0)
+    expect(armarComandasTrasCommit).not.toHaveBeenCalled()
+    expect(notifyOrderEvent).not.toHaveBeenCalled()
+    expect(sockets()).toEqual([])
+    const { onlineOrderId } = await cargo(b.chargeId)
+    const bitacoras = (logAction as jest.Mock).mock.calls.map(([x]) => x).filter(x => [b.orderId, onlineOrderId].includes(x.entityId))
+    expect(bitacoras).toEqual([
+      {
+        staffId: null,
+        venueId: m.venueId,
+        action: 'ONLINE_ORDER_CARD_CAPTURED',
+        entity: 'OnlineOrder',
+        entityId: onlineOrderId,
+        data: expect.objectContaining({ chargeId: b.chargeId, amount: '200.00', orderNumber: expect.any(String) }),
+      },
+    ])
+  })
+
+  it('el Payment lleva la hora en que Avoqado registró el cobro y la cuenta queda COMPLETED con esa hora', async () => {
+    const b = await cobradoSinRegistrar()
+    // El pedido es de hace 40 min: la venta se fecha cuando se registra, no cuando se pidió.
+    await prisma.order.update({ where: { id: b.orderId }, data: { createdAt: hace(40 * MIN) } })
+    const antes = Date.now()
+    await finishCapture(b.chargeId, leerPi(b.pi) as any, meta)
+    const { pago, cargo: c } = await registrado(b) // completedAt === capturedAt
+    for (const hora of [pago.createdAt, c.capturedAt!]) {
+      expect(hora.getTime()).toBeGreaterThanOrEqual(antes - 1_000)
+      expect(hora.getTime()).toBeLessThanOrEqual(Date.now() + 1_000)
+    }
+  })
+
+  it('🔴 el proceso muere después de que Stripe cobró y antes del Payment: el conciliador lo registra sin volver a cobrar', async () => {
+    const b = await cobradoSinRegistrar()
+    await conciliar(b.chargeId)
+    await cobradoUnaVez(b)
+  })
+
+  it('el aviso de Stripe repetido: un solo Payment, y la segunda vez no dice el estado que las apps no conocen', async () => {
+    const b = await cobradoSinRegistrar()
+    await finishCapture(b.chargeId, leerPi(b.pi) as any, meta)
+    await expect(finishCapture(b.chargeId, leerPi(b.pi) as any, meta)).resolves.toEqual({ outcome: 'STALE', status: 'ACCEPTED' })
+    await expect(confirmCardAuthorization(b.chargeId)).resolves.toBe('ALREADY')
+    await conciliar(b.chargeId)
+    await cobradoUnaVez(b)
+  })
+
+  it('🔴 el conciliador y la confirmación registran a la vez: uno espera al otro y queda un solo Payment', async () => {
+    const b = await cobradoSinRegistrar()
+    const registrar = () => finishCapture(b.chargeId, leerPi(b.pi) as any, meta)
+    const r = await m.cruce(registrar, registrar, CANDADO_DE_LA_ORDEN)
+    expect(r).toEqual([{ outcome: 'AWAITING_ARRIVAL' }, { outcome: 'STALE', status: 'ACCEPTED' }])
+    await cobradoUnaVez(b)
+  })
+
+  it('la cuenta se canceló mientras Stripe cobraba: no se cierra como venta; el cargo sigue CAPTURING y lo ve una persona', async () => {
+    const b = await cobradoSinRegistrar()
+    await prisma.order.update({ where: { id: b.orderId }, data: { status: 'CANCELLED' } })
+    await expect(finishCapture(b.chargeId, leerPi(b.pi) as any, meta)).resolves.toEqual({ outcome: 'CONFIRMING_PAYMENT' })
+    expect(await cargo(b.chargeId)).toMatchObject({ status: 'CAPTURING', lastError: 'ACCEPT_STALE' })
+    expect((await pedidoDe(b.chargeId)).order).toMatchObject({ status: 'CANCELLED', paymentStatus: 'PENDING', completedAt: null })
+    expect(await prisma.payment.count({ where: { venueId: m.venueId, orderId: b.orderId } })).toBe(0)
+  })
+
+  it('el total cambió antes de registrar: no se escribe nada y queda para una persona (TOTAL_CHANGED), como hoy', async () => {
+    const b = await cobradoSinRegistrar()
+    await prisma.order.update({ where: { id: b.orderId }, data: { total: 300 } })
+    await expect(finishCapture(b.chargeId, leerPi(b.pi) as any, meta)).resolves.toEqual({ outcome: 'CONFIRMING_PAYMENT' })
+    expect(await cargo(b.chargeId)).toMatchObject({ status: 'CAPTURING', lastError: 'TOTAL_CHANGED' })
+    expect(await prisma.payment.count({ where: { venueId: m.venueId, orderId: b.orderId } })).toBe(0)
+  })
+
+  // ── Stripe no cobró ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  it('failCapture: la cuenta se cancela, el pedido no queda AWAITING_ARRIVAL y el premio regresa a la clienta', async () => {
+    const clienta = await m.clienta({ premio: 50 })
+    const b = await pagado({ clienta, premioId: clienta.premioId, total: '150.00' })
+    const premio = () => prisma.stampReward.findUniqueOrThrow({ where: { id: clienta.premioId } })
+    rechaza = true
+    let durante = ''
+    const deSiempre = captureSpy.getMockImplementation()!
+    captureSpy.mockImplementationOnce(async (...a: unknown[]) => {
+      durante = (await premio()).status
+      return deSiempre(...a)
+    })
+    await expect(confirmCardAuthorization(b.chargeId)).resolves.toBe('CREATED')
+    expect(durante).toBe('REDEEMED') // el pedido nació con el premio canjeado
+    await cerradoSinCobrar(b)
+    expect((await premio()).status).toBe('PENDING')
+    expect(JSON.stringify(sockets())).not.toContain('AWAITING_ARRIVAL')
+    // El conciliador ya no tiene nada que hacer con él.
+    await conciliar(b.chargeId)
+    await cerradoSinCobrar(b)
+    expect(capturasA(b.pi)).toHaveLength(1)
+  })
+
+  it('pasó la gracia sin saber de Stripe: el conciliador suelta la tarjeta y cierra el pedido; ya no se cobra', async () => {
+    const b = await pagado()
+    muerto = true
+    await expect(confirmCardAuthorization(b.chargeId)).resolves.toBe('CREATED')
+    const { id } = await pedidoDe(b.chargeId)
+    await prisma.onlineOrder.update({ where: { id }, data: { acceptDeadlineAt: hace(10 * MIN) } })
+    await conciliar(b.chargeId)
+    expect(pis.get(b.pi)!.estado).toBe('canceled')
+    expect(liberacionesA(b.pi)).toHaveLength(1)
+    await cerradoSinCobrar(b)
+  })
+
+  it('🔴 el cobro fallido y el cobro registrado a la vez: gana uno; nunca una venta cobrada y cancelada', async () => {
+    const b = await cobradoSinRegistrar()
+    const [cobro] = await m.cruce(
+      () => finishCapture(b.chargeId, leerPi(b.pi) as any, meta),
+      () => failCapture(b.chargeId, { staffId: null }),
+      CANDADO_DE_LA_ORDEN,
+    )
+    expect(cobro).toEqual({ outcome: 'AWAITING_ARRIVAL' })
+    await registrado(b)
+  })
+
+  // ── Nadie más lo mueve ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  /** El de la salida de una clase (hz:a5bfc2b4:D1) comparte el estado, pero ya se cobró en caja: nada de aquí lo toca. */
+  const deSalida = async (chargeId: string) => {
+    const { id } = await pedidoDe(chargeId)
+    return prisma.onlineOrder.update({ where: { id }, data: { salidaDeReservaId: 'r-itest' } })
+  }
+
+  it('ni la caja, ni el panel, ni la clienta lo mueven: confirmándose o ya cobrado, y nunca oyen AWAITING_ARRIVAL', async () => {
+    const enDuda = await cobradoSinRegistrar()
+    const cobrado = await pagado()
+    await confirmCardAuthorization(cobrado.chargeId)
+    // Un cargo que no es CAPTURING y una cuenta sin dinero: sólo la regla del rechazo lo protege.
+    const sinCargo = await cobradoSinRegistrar()
+    await prisma.onlineOrderCharge.update({ where: { id: sinCargo.chargeId }, data: { status: 'CAPTURE_FAILED' } })
+    for (const b of [enDuda, cobrado, sinCargo]) {
+      const antes = await pedidoDe(b.chargeId)
+      const i = { venueId: m.venueId, orderId: antes.orderId, staffId: m.cajeraA }
+      const respuestas = [
+        await rejectOnlineOrder({ ...i, reason: 'OTHER', porPersona: true }),
+        await rejectOnlineOrder({ ...i, reason: 'PAYMENT_FAILED', porPersona: true }),
+        // Aunque alguien mandara la opción interna, sin el sello del cargo no vale.
+        await rejectOnlineOrder({ ...i, reason: 'PAYMENT_FAILED', porFalloDeCobro: true }),
+        await rejectOnlineOrder({ ...i, reason: 'OTHER', porFalloDeCobro: true, afterCas: async () => undefined }),
+        await acceptOnlineOrder({ ...i, porPersona: true, abrirPagadoEnLinea: true }),
+        await acceptOnlineOrder({ ...i, porPersona: true }),
+        await acceptCardOnlineOrder(i),
+        await prepararYaMismo(i),
+        await markOnlineOrderReady(i),
+        await markOnlineOrderDelivered(i),
+        await expireOnlineOrder({ venueId: m.venueId, orderId: antes.orderId, now: new Date(Date.now() + 24 * 60 * MIN) }),
+        await cancelOnlineOrderByCustomer({ venueId: m.venueId, trackingToken: antes.trackingToken }),
+      ]
+      expect(respuestas.map(r => r.outcome)).not.toContain('OK')
+      expect(JSON.stringify(respuestas)).not.toContain('AWAITING_ARRIVAL')
+      expect(await pedidoDe(b.chargeId)).toEqual(antes)
+    }
+    expect(JSON.stringify(sockets())).not.toContain('AWAITING_ARRIVAL')
+  })
+
+  it('el cobro fallido tampoco rechaza uno de salida en espera', async () => {
+    const b = await cobradoSinRegistrar()
+    await deSalida(b.chargeId)
+    const sello = jest.fn(async () => undefined)
+    await expect(
+      rejectOnlineOrder({
+        venueId: m.venueId,
+        orderId: b.orderId,
+        staffId: null,
+        reason: 'PAYMENT_FAILED',
+        allowCapturing: true,
+        porFalloDeCobro: true,
+        afterCas: sello,
+      }),
+    ).resolves.toEqual({ outcome: 'STALE', status: 'ACCEPTED' })
+    expect(await pedidoDe(b.chargeId)).toMatchObject({ status: 'AWAITING_ARRIVAL', order: { status: 'PENDING' } })
+  })
+
+  it('el conciliador no libera un AUTHORIZED/CAPTURED cuyo pedido está AWAITING_ARRIVAL', async () => {
+    const apartado = await pagado()
+    muerto = true
+    await confirmCardAuthorization(apartado.chargeId)
+    muerto = false
+    const cobrado = await pagado()
+    await confirmCardAuthorization(cobrado.chargeId)
+    await prisma.onlineOrderCharge.update({ where: { id: apartado.chargeId }, data: { status: 'AUTHORIZED' } })
+    await conciliar(apartado.chargeId)
+    await conciliar(cobrado.chargeId)
+    expect((await cargo(apartado.chargeId)).status).toBe('AUTHORIZED')
+    expect((await pedidoDe(apartado.chargeId)).status).toBe('AWAITING_ARRIVAL')
+    expect([...liberacionesA(apartado.pi), ...liberacionesA(cobrado.pi)]).toHaveLength(0)
+    await registrado(cobrado)
+    // Uno de salida no es «al llegar»: el conciliador lo trata como siempre.
+    await deSalida(apartado.chargeId)
+    await conciliar(apartado.chargeId)
+    expect(liberacionesA(apartado.pi)).toHaveLength(1)
+  })
+
+  it('el corte del día, los folios cerrados que se saldaron y los vencidos no lo tocan, ni confirmándose ni cobrado', async () => {
+    const enDuda = await cobradoSinRegistrar()
+    const cobrado = await pagado()
+    await confirmCardAuthorization(cobrado.chargeId)
+    const antes = [await pedidoDe(enDuda.chargeId), await pedidoDe(cobrado.chargeId)]
+    const luego = new Date(Date.now() + 3 * 24 * 60 * MIN)
+    const barrer = async () => {
+      const scope = { venueId: m.venueId }
+      return {
+        movidos:
+          (await cerrarCanceladasReleyendo(scope, () => luego)).length +
+          (await syncPaidFolios(scope, () => luego)) +
+          (await syncPaidClosedFolios(scope, () => luego)) +
+          (await cerrarFoliosDelDiaTerminado(scope, () => luego)),
+        vencidos: (await leerPedidosVencidos(luego, null)).filter(v => antes.some(a => a.orderId === v.orderId)),
+      }
+    }
+    expect(await barrer()).toEqual({ movidos: 0, vencidos: [] })
+    expect([await pedidoDe(enDuda.chargeId), await pedidoDe(cobrado.chargeId)]).toEqual(antes)
+    // La misma cuenta ya «Por entregar» sí la cierra el corte: lo que la protege es su estado, no los datos de la prueba.
+    await prisma.onlineOrder.update({ where: { id: antes[1].id }, data: { status: 'ACCEPTED', acceptedAt: new Date() } })
+    expect((await barrer()).movidos).toBe(1)
+  })
+
+  it('no sale en tarjetasPorAbrir ni en «Por pagar» ni en «Por entregar», ni en la bandeja; y ninguna lista dice AWAITING_ARRIVAL', async () => {
+    const enDuda = await cobradoSinRegistrar()
+    const cobrado = await pagado()
+    await confirmCardAuthorization(cobrado.chargeId)
+    const suyos = [(await pedidoDe(enDuda.chargeId)).orderId, (await pedidoDe(cobrado.chargeId)).orderId]
+    const listas = [
+      await listFolios({ venueId: m.venueId }),
+      await listFolios({ venueId: m.venueId, salidas: true }),
+      await listInbox({ venueId: m.venueId }),
+      await listInbox({ venueId: m.venueId, filter: 'active' as never }),
+    ]
+    const texto = JSON.stringify(listas)
+    for (const orderId of suyos) expect(texto).not.toContain(orderId)
+    expect(texto).not.toContain('AWAITING_ARRIVAL')
+    expect(listas[0]).toMatchObject({ toPay: [], toDeliver: [] })
+  })
+
+  it('ningún evento de socket lleva onlineStatus AWAITING_ARRIVAL, tampoco si quien lo emite se lo pasa', () => {
+    const e = { venueId: m.venueId, orderId: 'o-itest', orderNumber: 'ITEST', now: new Date() }
+    emitOnlineOrderUpdated({ ...e, onlineStatus: 'AWAITING_ARRIVAL' })
+    emitOnlineOrderUpdated({ ...e, onlineStatus: 'READY' })
+    expect(sockets().map(d => d.onlineStatus)).toEqual(['ACCEPTED', 'READY'])
   })
 
   // ── El plazo ────────────────────────────────────────────────────────────────────────────────────────────────────────────────

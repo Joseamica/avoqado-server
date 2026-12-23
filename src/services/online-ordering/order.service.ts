@@ -36,6 +36,7 @@ import {
   SALIDA_VIGENCIA_HORAS,
   awaitingAcceptanceWhere,
   cargoDeNadie,
+  haciaAfuera,
   liveCardDraftsWhere,
   unpaidFoliosWhere,
 } from './constants'
@@ -68,7 +69,6 @@ import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrde
 import { errorDePaquete, textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { traePaquete, versionDelPaquete } from './paqueteDeLaTienda'
 import { generateTrackingToken } from './trackingToken'
-import { haciaAfuera } from './transitions.service'
 import { CAPTURED_OUTSIDE, confirmCardAuthorization } from './card/confirm.service'
 import { chargeMerchant, cardOnlineAvailable } from './card/merchant'
 import {

@@ -23,12 +23,11 @@ import { decryptGiftCardCode, formatGiftCardCode } from '@/services/giftCards/gi
 import { esSobreDeSaldoAFavorSql } from '@/services/giftCards/giftCardLedger'
 import { revalidarSesionEnTx } from '@/services/giftCards/giftCardClaim.service'
 import { guardadoVivoWhere } from '@/services/online-ordering/alLlegar/vivo'
-import { OPEN_ONLINE_STATUSES } from '@/services/online-ordering/constants'
+import { OPEN_ONLINE_STATUSES, haciaAfuera } from '@/services/online-ordering/constants'
 import { fromActiveCursor, toActiveCursor } from '@/services/online-ordering/inbox.service'
 import { paraElla } from '@/services/online-ordering/salida/enEspera'
 import { estadoDeHoy, plazosDeSalida, salidaALaVista, type SalidaALaVista } from '@/services/online-ordering/salida/proyeccion'
 import { esperasDeSalida } from '@/services/online-ordering/salida/tocaPreparar'
-import { haciaAfuera } from '@/services/online-ordering/transitions.service'
 import {
   DEVOLUCIONES_PUBLICAS,
   PUBLIC_CARD_STATUS,

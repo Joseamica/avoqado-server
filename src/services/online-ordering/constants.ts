@@ -9,6 +9,13 @@ import {
 import { FOLIO_PAID_STATUSES } from '@/services/shared/orderBalance'
 import type { ProviderRequestLimits } from '@/services/payments/providers/provider.interface'
 
+/**
+ * El estado que sale a las cajas, al panel, a los eventos y a la clienta: uno que ya se pagó y espera (`AWAITING_ARRIVAL`) es «Por entregar»
+ * para ellos. Las apps instaladas no conocen la espera; la hora viaja aparte (`sale`).
+ */
+export const haciaAfuera = (s: OnlineOrderStatus): OnlineOrderStatus =>
+  s === OnlineOrderStatus.AWAITING_ARRIVAL ? OnlineOrderStatus.ACCEPTED : s
+
 /** Estados del pedido en línea que todavía esperan algo del restaurante. */
 export const OPEN_ONLINE_STATUSES: OnlineOrderStatus[] = [
   OnlineOrderStatus.PENDING_ACCEPTANCE,

@@ -21,7 +21,8 @@ import { releaseCharge } from './card/release.service'
 import { announceCancelledElsewhere, syncOnlineOrdersOfCancelledOrders, type CancelledElsewhere } from './cancelledOrderSync'
 import { despertarPasesTrasCommit } from './cortesiaDeFolio'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
-import { MAX_CART_LINES, OPEN_ORDER_STATUSES, PREPAID_MODES, estadoDeFolioPagado } from './constants'
+import { esperaLlegada } from './alLlegar/visibilidad'
+import { MAX_CART_LINES, OPEN_ORDER_STATUSES, PREPAID_MODES, estadoDeFolioPagado, haciaAfuera } from './constants'
 import { notifyOrderEvent } from './notifications.service'
 import { esperasDeSalida, tocaAlPagar, tocaPreparar } from './salida/tocaPreparar'
 import { getSettings } from './settings.service'
@@ -64,6 +65,8 @@ export type TransitionResult =
   | { outcome: 'CONFIRMING_PAYMENT' }
   /** D661: un apartado de tarjeta de «Nadie» se abre (= se cobra) sólo desde una caja actualizada; nada se escribió ni se cobró. */
   | { outcome: 'OPEN_FROM_CAJA' }
+  /** hz:be9ff982:D1: la captura registró el cobro de uno que espera a que ella llegue: pagado, sin aceptar. Nunca llega a una caja. */
+  | { outcome: 'AWAITING_ARRIVAL' }
 
 export type TransitionKind = 'ACCEPT' | 'REJECT' | 'EXPIRE' | 'CUSTOMER_CANCEL' | 'READY' | 'DELIVER'
 
@@ -254,10 +257,12 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
   // espera a que ella llegue tiene el mismo estado y no es de aquí.
   const deSalida = a.kind === 'ACCEPT' && row.salidaDeReservaId != null
   const esperaba = deSalida && row.status === OnlineOrderStatus.AWAITING_ARRIVAL
-  if (!rule.from.includes(row.status) && !esperaba) return stale(row.status)
   // R46: un folio no se rechaza: se quita con «Cancelar folio» (§12, `orders:cancel-unpaid`). Un REJECTED de folio queda sólo por
   // datos que lo traigan. D661: la única excepción es el cobro fallido de un apartado de tarjeta, que lo pide el escritor del cargo.
   const rechazoPorCobro = a.porFalloDeCobro === true && row.paymentMode === OnlineOrderPaymentMode.CARD_ONLINE
+  // hz:be9ff982:D1: el que espera a que ella llegue nació sin cobrar; sólo ese mismo cobro fallido lo cierra.
+  const falloEnEspera = a.kind === 'REJECT' && rechazoPorCobro && esperaLlegada(row)
+  if (!rule.from.includes(row.status) && !esperaba && !falloEnEspera) return stale(row.status)
   if (a.kind === 'REJECT' && row.requiresAcceptance === false && !rechazoPorCobro) return stale(row.status)
 
   const hasMoney = row.order.paymentStatus !== PaymentStatus.PENDING || new Prisma.Decimal(row.order.paidAmount).gt(0)
@@ -324,7 +329,7 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
   const cas = await tx.onlineOrder.updateMany({
     where: {
       id: row.id,
-      status: esperaba ? row.status : { in: rule.from },
+      status: esperaba || falloEnEspera ? row.status : { in: rule.from },
       ...(a.extraWhere?.(now, hasMoney) ?? {}),
       ...(venceSinCancelar ? { requiresAcceptance: false } : {}),
     },
@@ -452,13 +457,6 @@ async function casTransition(a: CasArgs, afterCas?: AfterCasInTx, alConfirmar?: 
   if (result.r === 'OK') despertarPasesTrasCommit(a.venueId, result.clientasConPremio)
   return result
 }
-
-/**
- * El estado que sale a las cajas, al panel, a los eventos y a la clienta: uno que ya se pagó y espera (`AWAITING_ARRIVAL`) es «Por entregar»
- * para ellos. Las apps instaladas no conocen la espera; la hora viaja aparte (`sale`).
- */
-export const haciaAfuera = (s: OnlineOrderStatus): OnlineOrderStatus =>
-  s === OnlineOrderStatus.AWAITING_ARRIVAL ? OnlineOrderStatus.ACCEPTED : s
 
 /**
  * Lo que anota una aceptación: la que queda esperando dice a qué hora sale; «Preparar ya», que alguien no esperó esa hora; y la que encontró

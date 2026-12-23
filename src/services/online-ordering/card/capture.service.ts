@@ -3,9 +3,10 @@
  * Fase 2 — aceptar un pedido pagado con tarjeta en línea COBRA la tarjeta apartada, una sola vez:
  *   1. transacción corta bajo el candado de la orden: cargo `AUTHORIZED → CAPTURING` (sólo uno gana);
  *   2. `capture` con Stripe FUERA de toda transacción, con la clave `online-order:<orderId>:capture` y la comisión congelada;
- *   3. `finishCapture`: en UNA transacción el cargo `CAPTURED`, el `Payment`, la cuenta pagada y la aceptación.
+ *   3. `finishCapture`: en UNA transacción el cargo `CAPTURED`, el `Payment`, la cuenta pagada y la aceptación. El que espera a que ella
+ *      llegue (hz:be9ff982:D1) se cobró al pedir: queda pagado y cerrado, sin aceptar; su comanda y su inventario salen en «Ya llegó».
  * Si la respuesta se pierde, el cargo se queda `CAPTURING` («Confirmando el pago») y nada más mueve el pedido hasta que esto o el
- * conciliador (tarea 7) sepan el desenlace. Nunca hay un `Payment` sobre un pedido que no quedó aceptado.
+ * conciliador (tarea 7) sepan el desenlace. Nunca hay un `Payment` sobre un pedido que no quedó aceptado o esperándola.
  */
 import {
   OnlineOrderChargeStatus,
@@ -42,6 +43,8 @@ import {
   type CasResult,
   type TransitionResult,
 } from '../transitions.service'
+import { esperaLlegada } from '../alLlegar/visibilidad'
+import { haciaAfuera } from '../constants'
 import { captureKey, cardPaymentData } from './capturedPayment'
 import { chargeMerchant } from './merchant'
 import { releaseCharge } from './release.service'
@@ -81,7 +84,8 @@ export async function acceptCardOnlineOrder(i: AcceptInput): Promise<TransitionR
     if (!row) return { do: 'ANSWER', result: { outcome: 'NOT_FOUND' } }
     const charge = row.charge
     if (charge?.status === OnlineOrderChargeStatus.CAPTURING) return { do: 'ANSWER', result: { outcome: 'CONFIRMING_PAYMENT' } }
-    if (row.status !== OnlineOrderStatus.PENDING_ACCEPTANCE) return { do: 'ANSWER', result: { outcome: 'STALE', status: row.status } }
+    if (row.status !== OnlineOrderStatus.PENDING_ACCEPTANCE)
+      return { do: 'ANSWER', result: { outcome: 'STALE', status: haciaAfuera(row.status) } }
     // La cuenta cancelada por otra vía (R2): la aceptación de siempre lo sincroniza (no acepta nada).
     if (row.order.status === OrderStatus.CANCELLED || row.order.status === OrderStatus.DELETED) return { do: 'ACCEPT_WITHOUT_CAPTURE' }
     // Fix r1 I1: un pedido de tarjeta nunca se acepta sin cobrar (entregarlo no pide cobro). Sin cargo no hay con qué cobrar.
@@ -306,7 +310,10 @@ export async function finishCapture(
   const feeAmount = new Prisma.Decimal(paymentData.feeAmount as Prisma.Decimal)
 
   let done: {
-    r: Extract<CasResult, { r: 'OK' }>
+    /** La aceptación; `null` si el pedido espera a que ella llegue (hz:be9ff982:D1): no se acepta, sólo queda pagado. */
+    r: Extract<CasResult, { r: 'OK' }> | null
+    onlineOrderId: string
+    orderNumber: string
     paymentId: string
     postingId: string | null
     cobroDoble: boolean
@@ -327,14 +334,20 @@ export async function finishCapture(
         const order = await tx.order.findUniqueOrThrow({
           where: { id: orderId },
           select: {
+            orderNumber: true,
+            status: true,
             total: true,
             paidAmount: true,
             paymentStatus: true,
+            onlineOrder: { select: { status: true, salidaDeReservaId: true } },
             items: { include: { modifiers: { include: { modifier: true } } } },
           },
         })
         // Fix r1 I2: bajo el candado, la cuenta debe valer lo cobrado; si cambió desde la primera transacción, se revierte todo.
         if (!new Prisma.Decimal(order.total).equals(capturedAmount)) throw new CaptureNotAccepted('TOTAL_CHANGED')
+        // hz:be9ff982:D1: el que espera a que ella llegue es venta desde el pago, pero nada se prepara ni se descuenta hasta «Ya llegó».
+        // Una cuenta ya cancelada no se cierra: sigue el camino de hoy (la aceptación la rechaza y se revierte todo).
+        const enEspera = esperaLlegada(order.onlineOrder) && order.status !== OrderStatus.CANCELLED && order.status !== OrderStatus.DELETED
         // T8 fix r1 (ruling): otro camino ya metió dinero (p. ej. la TPV registró un cobro hecho) mientras Stripe cobraba. Stripe ya
         // cobró, así que no se rechaza: se registra el de tarjeta, lo cobrado suma los dos y, tras el commit, 🚨 + bitácora para que
         // el negocio devuelva uno.
@@ -352,14 +365,20 @@ export async function finishCapture(
             paymentStatus: PaymentStatus.PAID,
             paidAmount: yaCobrado.plus(capturedAmount),
             remainingBalance: 0,
+            ...(enEspera ? { status: OrderStatus.COMPLETED, completedAt: escritura } : {}),
             ...(order.paymentStatus !== PaymentStatus.PAID && new Prisma.Decimal(order.total).gt(0)
               ? { loyaltyEligibleAt: new Date(), loyaltyStaffId: meta.staffId }
               : {}),
           },
         })
-        const posting = await createSalePostingInTx(tx, { venueId, orderId, items: order.items as any, staffId: meta.staffId })
+        const posting = enEspera
+          ? null
+          : await createSalePostingInTx(tx, { venueId, orderId, items: order.items as any, staffId: meta.staffId })
         // R8: como cada vale de una venta saldada (la tienda en línea hoy no vende tarjetas de regalo: no encuentra sobres).
         await alQuedarPagadaEnTx(tx, { venueId, orderId, staffId: meta.staffId, items: order.items })
+
+        const hecho = { paymentId: payment.id, postingId: posting?.id ?? null, cobroDoble, sinVentas }
+        if (enEspera) return { r: null, onlineOrderId: charge.onlineOrderId!, orderNumber: order.orderNumber, ...hecho }
 
         // La cuenta ya está pagada, así que la aceptación no mira la hora límite: el cobro empezó a tiempo.
         const r = await casTransitionInTx(tx, {
@@ -373,7 +392,7 @@ export async function finishCapture(
         })
         // Nunca un Payment sobre un pedido no aceptado: se revierte todo.
         if (r.r !== 'OK') throw new CaptureNotAccepted(`ACCEPT_${r.r}`)
-        return { r, paymentId: payment.id, postingId: posting?.id ?? null, cobroDoble, sinVentas }
+        return { r, onlineOrderId: r.onlineOrderId, orderNumber: r.orderNumber, ...hecho }
       },
       { etiqueta: 'finishCapture', ...ORDER_LOCK_WAIT_BUDGET },
     )
@@ -388,7 +407,7 @@ export async function finishCapture(
 
   if (!done) {
     const current = await prisma.onlineOrder.findFirst({ where: { orderId, venueId }, select: { status: true } })
-    return { outcome: 'STALE', status: current?.status ?? null }
+    return { outcome: 'STALE', status: current && haciaAfuera(current.status) }
   }
 
   // Ya cobrado y comprometido: el vale de inventario es reintentable y su barrido lo retoma si esto falla.
@@ -422,15 +441,17 @@ export async function finishCapture(
     { via: 'online-ordering-card', chargeId, orderId, paymentId: done.paymentId },
     done.sinVentas,
   )
-  const result = announceAccepted({ venueId, orderId, staffId: meta.staffId, minutes, marcarCocina }, done.r)
+  const result: TransitionResult = done.r
+    ? announceAccepted({ venueId, orderId, staffId: meta.staffId, minutes, marcarCocina }, done.r)
+    : { outcome: 'AWAITING_ARRIVAL' }
   void logAction({
     staffId: meta.staffId,
     venueId,
     action: 'ONLINE_ORDER_CARD_CAPTURED',
     entity: 'OnlineOrder',
-    entityId: done.r.onlineOrderId,
+    entityId: done.onlineOrderId,
     data: {
-      orderNumber: done.r.orderNumber,
+      orderNumber: done.orderNumber,
       chargeId,
       paymentId: done.paymentId,
       amount: capturedAmount.toFixed(2),
@@ -484,7 +505,7 @@ export async function failCapture(
     } catch (error) {
       if (!(error instanceof ChargeNoLongerCapturing)) throw error
       const current = await prisma.onlineOrder.findFirst({ where: { id: charge.onlineOrderId! }, select: { status: true } })
-      return { outcome: 'STALE', status: current?.status ?? null }
+      return { outcome: 'STALE', status: current && haciaAfuera(current.status) }
     }
   }
   // Si la cuenta no se pudo cancelar (la transición se revirtió entera), el cargo igual dice la verdad: no se cobró.
