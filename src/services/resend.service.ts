@@ -321,7 +321,7 @@ export async function sendKycSubmissionNotification(data: KycNotificationData): 
     const fullActionUrl = `${dashboardUrl}${data.actionUrl}`
     const terminalPagada =
       data.terminalPagada &&
-      `Ya pagó su terminal: ${data.terminalPagada}. Elige el procesador de esa marca (PAX con Blumon, NexGo con AngelPay) y al aprobar te llega el aviso para enviarla.`
+      `Ya pagó su terminal: ${data.terminalPagada}. Al aprobar te llega el aviso para enviarla. Su cuenta de cobros va con el procesador de esa marca (PAX con Blumon, NexGo con AngelPay).`
 
     // Validate recipients
     if (!data.recipients || data.recipients.length === 0) {

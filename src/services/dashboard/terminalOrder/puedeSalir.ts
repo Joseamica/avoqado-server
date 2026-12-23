@@ -1,0 +1,158 @@
+/**
+ * ¿La terminal ya pagada puede salir? (hz:7ec64f51:D2). Se vende desde el día 1 y se envía cuando el negocio ya puede cobrar (founder,
+ * 23-dic-2026; cambia su D5 del 17-sep): docs/audit/2026-12-23-terminal-antes-de-los-documentos/promesa.md del workspace.
+ *
+ * El dinero se devuelve A MANO (en Stripe o desde el banco), quizá semanas después de pagar. Por eso se le pregunta a Stripe en el
+ * momento de asignar las series y de marcarla enviada, y cada 6 horas para los pedidos por enviar: así no depende de que Stripe tenga
+ * prendido el aviso de las devoluciones o de las disputas.
+ */
+import Stripe from 'stripe'
+import type { TerminalOrder } from '@prisma/client'
+import prisma from '@/utils/prismaClient'
+import logger from '@/config/logger'
+import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
+import { logAction } from '@/services/dashboard/activity-log.service'
+import { abrirCasos } from '@/services/moneyCases/abrirCasos'
+import { getEffectivePaymentConfig } from '@/services/organization-payment-config.service'
+
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '', { timeout: 10_000, maxNetworkRetries: 1 })
+
+type Pedido = Pick<
+  TerminalOrder,
+  'id' | 'venueId' | 'orderNumber' | 'paymentMethod' | 'stripePaymentIntentId' | 'fulfillmentStatus' | 'totalCents'
+>
+type Freno = { motivo: string; devuelto: boolean }
+
+/** Pagada y sin salir: alguien del equipo la envía o devuelve el dinero. Uno por pedido, en «Casos de dinero». */
+const CATEGORIA_SIN_ENVIAR = 'TERMINAL_PAID_NOT_SHIPPED'
+const DIAS_SIN_ENVIAR = 14
+const llaveDelCaso = (orderId: string) => `terminal-sin-enviar:${orderId}`
+
+/** Ya puede cobrar si tiene sus documentos aprobados o una cuenta de cobro, propia o de su organización. */
+export async function faltanDocumentos(venueId: string, kycStatus: string | null | undefined): Promise<boolean> {
+  return kycStatus !== 'VERIFIED' && !(await getEffectivePaymentConfig(venueId))
+}
+
+/** Lo que el panel avisa antes de pagar y en el pedido. El panel sólo conoce `kycStatus`, no si ya tiene cuenta de cobro. */
+export async function esperaDocumentos(venueId: string): Promise<boolean> {
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { kycStatus: true } })
+  return faltanDocumentos(venueId, venue?.kycStatus)
+}
+
+/** Disputas que ya no se llevan el dinero. Cualquier otro estado (abierta, en revisión o perdida) detiene el envío. */
+const DISPUTA_CERRADA_A_FAVOR = ['won', 'warning_closed', 'prevented']
+
+async function comoSigueElCobro(paymentIntentId: string | null): Promise<'COBRADO' | 'DEVUELTO' | 'EN_DISPUTA' | 'SIN_COBRAR'> {
+  if (!paymentIntentId) return 'SIN_COBRAR'
+  const intento = await stripe.paymentIntents.retrieve(paymentIntentId, { expand: ['latest_charge'] })
+  const cargo = intento.latest_charge as Stripe.Charge | null
+  if (intento.status !== 'succeeded' || !cargo) return 'SIN_COBRAR'
+  // Sólo la devolución COMPLETA: una parcial (p. ej. un descuento) no quita el derecho a la terminal.
+  if (cargo.refunded) return 'DEVUELTO'
+  if (!cargo.disputed) return 'COBRADO'
+  const { data } = await stripe.disputes.list({ charge: cargo.id, limit: 100 })
+  return data.length > 0 && data.every(d => DISPUTA_CERRADA_A_FAVOR.includes(d.status)) ? 'COBRADO' : 'EN_DISPUTA'
+}
+
+/** El pedido queda reembolsado y, si no había salido, cancelado. Si ya salió, el envío sigue contando lo que pasó. */
+async function registrarDevolucion(pedido: Pedido): Promise<void> {
+  const yaSalio = pedido.fulfillmentStatus === 'SHIPPED' || pedido.fulfillmentStatus === 'DELIVERED'
+  const { count } = await prisma.terminalOrder.updateMany({
+    where: { id: pedido.id, paymentStatus: 'PAID', fulfillmentStatus: pedido.fulfillmentStatus },
+    data: {
+      paymentStatus: 'REFUNDED',
+      ...(!yaSalio && { fulfillmentStatus: 'CANCELLED', serialAssignmentToken: null, serialAssignmentTokenExpiresAt: null }),
+    },
+  })
+  if (count !== 1) return // Otro lo cambió en ese instante: la siguiente revisión lo ve.
+  void logAction({
+    staffId: null,
+    venueId: pedido.venueId,
+    action: 'PEDIDO_TERMINAL_REEMBOLSADO',
+    entity: 'TerminalOrder',
+    entityId: pedido.id,
+    data: { orderNumber: pedido.orderNumber, totalCents: pedido.totalCents, envio: pedido.fulfillmentStatus },
+  })
+}
+
+/** ¿El dinero sigue aquí? Si Stripe no contesta, LANZA: con la duda no se envía. */
+async function frenoDelCobro(pedido: Pedido): Promise<Freno | null> {
+  const devueltoAMano = await prisma.moneyAnomaly.findFirst({
+    where: { category: CATEGORIA_SIN_ENVIAR, stripeEventId: llaveDelCaso(pedido.id), resolutionKind: 'DEVUELTO' },
+    select: { id: true },
+  })
+  let estado: Awaited<ReturnType<typeof comoSigueElCobro>> = devueltoAMano ? 'DEVUELTO' : 'COBRADO'
+  if (!devueltoAMano && pedido.paymentMethod === 'CARD_STRIPE') {
+    try {
+      estado = await comoSigueElCobro(pedido.stripePaymentIntentId)
+    } catch (err) {
+      logger.error('puedeSalir: Stripe no contestó', { orderId: pedido.id, error: err instanceof Error ? err.message : String(err) })
+      throw new Error('No pudimos comprobar con Stripe que este pago siga en pie. No la envíes todavía; intenta otra vez en un momento.')
+    }
+  }
+  if (estado === 'DEVUELTO') {
+    await registrarDevolucion(pedido)
+    return { devuelto: true, motivo: 'No la envíes: ya se devolvió todo el dinero de este pedido.' }
+  }
+  if (estado === 'EN_DISPUTA')
+    return { devuelto: false, motivo: 'No la envíes todavía: el cliente reclamó este cobro con su banco. Revisa la disputa en Stripe.' }
+  if (estado === 'SIN_COBRAR')
+    return {
+      devuelto: false,
+      motivo: 'No la envíes todavía: en Stripe este pago no aparece cobrado. Revísalo antes de asignar las series.',
+    }
+  return null
+}
+
+/** Por qué todavía no puede salir, dicho para el equipo; `null` = ya puede. Lo comparten asignar series, marcar enviada y el correo. */
+export async function porQueNoSale(pedido: Pedido): Promise<Freno | null> {
+  const venue = await prisma.venue.findUnique({ where: { id: pedido.venueId }, select: { kycStatus: true, status: true } })
+  if (venue && NON_OPERATIONAL_VENUE_STATUSES.includes(venue.status))
+    return {
+      devuelto: false,
+      motivo:
+        'No la envíes todavía: este negocio está suspendido o cerrado. Si se reactiva, asigna las series; si no va a volver, devuélvele todo su dinero.',
+    }
+  if (await faltanDocumentos(pedido.venueId, venue?.kycStatus))
+    return {
+      devuelto: false,
+      motivo:
+        'No la envíes todavía: este negocio todavía no tiene aprobados sus documentos y no podría cobrar con tarjeta. Al aprobarlos te llega el aviso.',
+    }
+  return frenoDelCobro(pedido)
+}
+
+/**
+ * Cada 6 horas (`tpv-order-expiry`), con los pedidos pagados que esperan salir: registra lo que ya se devolvió y abre un caso de dinero
+ * por lo que está en disputa o lleva 14 días sin enviarse (no mandó sus documentos, no se aprobaron o se olvidó): se envía o se devuelve.
+ */
+export async function revisarPagadosSinEnviar(pedidos: (Pedido & { createdAt: Date })[]): Promise<void> {
+  for (const pedido of pedidos) {
+    try {
+      const freno = await frenoDelCobro(pedido)
+      if (freno?.devuelto) continue
+      const dias = Math.floor((Date.now() - pedido.createdAt.getTime()) / (24 * 60 * 60 * 1000))
+      if (!freno && dias < DIAS_SIN_ENVIAR) continue
+      await abrirCasos(prisma, [
+        {
+          category: CATEGORIA_SIN_ENVIAR,
+          key: llaveDelCaso(pedido.id),
+          venueId: pedido.venueId,
+          amount: (pedido.totalCents / 100).toFixed(2),
+          expectedState: { texto: 'Una terminal pagada se envía, o se devuelve todo el dinero' },
+          observedState: {
+            texto:
+              freno?.motivo ??
+              `El pedido ${pedido.orderNumber} lleva ${dias} días sin enviarse. Pide los documentos que falten o devuelve el dinero; al cerrar este caso como «Devuelto», el pedido ya no se puede enviar.`,
+            pedido: pedido.orderNumber,
+          },
+        },
+      ])
+    } catch (err) {
+      logger.error('revisarPagadosSinEnviar: falló un pedido', {
+        orderId: pedido.id,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
+}

@@ -794,6 +794,23 @@ export async function notifyVenueOwnerKycApproved(venueId: string, venueName: st
         actionLabel: 'Ver mi pedido',
       }
     }
+    // Eligió SPEI y su pago va en camino: ofrecerle «Comprar mi terminal» lo haría pagar dos veces.
+    const porConfirmar = await prisma.terminalOrder.findFirst({
+      where: { venueId, paymentMethod: 'SPEI', paymentStatus: { in: ['PROOF_UPLOADED', 'AWAITING_PROOF', 'REJECTED'] } },
+      select: { id: true, paymentStatus: true },
+      orderBy: { createdAt: 'desc' },
+    })
+    if (porConfirmar) {
+      return {
+        ...base,
+        message:
+          porConfirmar.paymentStatus === 'PROOF_UPLOADED'
+            ? `${listo}\n\nYa tenemos el comprobante de tu terminal: en cuanto confirmemos tu pago la enviamos. No tienes que pagar otra vez.`
+            : `${listo}\n\nTu pedido de terminal espera tu transferencia. Si ya la hiciste, sube tu comprobante; no pagues otra vez.`,
+        actionUrl: `/venues/${venue.slug}/devices/orders/${porConfirmar.id}`,
+        actionLabel: 'Ver mi pedido',
+      }
+    }
     // Sólo las de cobro: una tableta con el POS no cobra con tarjeta y no quita la oferta.
     if (await prisma.terminal.count({ where: { venueId, type: 'TPV_ANDROID' } })) {
       return {

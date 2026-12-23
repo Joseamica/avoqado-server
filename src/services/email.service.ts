@@ -600,6 +600,10 @@ export interface SerialAssignmentRequestEmailData extends TerminalOrderEmailData
   esperaDocumentos?: boolean
   /** Ya estaba pagado y se acaban de aprobar sus documentos: ya se puede enviar. */
   documentosAprobados?: boolean
+  /** Documentos aprobados, pero todavía no debe salir (negocio suspendido, cobro en disputa): por qué. */
+  noEnviar?: string
+  /** El negocio todavía no tiene cuenta de cobro: sus papeles van al procesador DESPUÉS de aprobarlos. */
+  sinCuenta?: boolean
 }
 
 interface TpvFeedbackEmailData {
@@ -2746,18 +2750,25 @@ Avoqado Dashboard
     }
 
     const { order, items, serialAssignmentUrl, adminUiUrl, esperaDocumentos } = data
-    // La terminal se paga desde el día 1 y se envía al aprobar los documentos (hz:7ec64f51:D2): el correo dice cuál de los tres casos es.
+    // La terminal se paga desde el día 1 y se envía al aprobar los documentos (hz:7ec64f51:D2): el correo dice en cuál caso va.
     const titulo = esperaDocumentos
       ? 'Pedido pagado: todavía no lo envíes'
-      : data.documentosAprobados
-        ? 'Documentos aprobados: ya puedes enviar la terminal'
-        : 'Pedido pagado: asigna los números de serie'
-    // Una devolución por SPEI se hace desde el banco y no cambia el pedido: aquí se pregunta antes de enviar.
-    const ojoDevolucion = data.documentosAprobados ? ' Si ya le devolviste el dinero, no la envíes.' : ''
-    const queHacer = esperaDocumentos
-      ? 'Este negocio todavía no tiene aprobados sus documentos y no podría cobrar con tarjeta. Al aprobarlos te llega otro correo para enviarla. Si no se aprueban, hay que devolverle todo su dinero.'
-      : `Asigna los números de serie de las terminales que vas a enviar. El cliente recibe el aviso solo.${ojoDevolucion}`
-    const subject = `${esperaDocumentos ? '⏳' : '💰'} ${titulo} (${order.orderNumber})`
+      : data.noEnviar
+        ? 'Documentos aprobados, pero todavía no envíes la terminal'
+        : data.documentosAprobados
+          ? 'Documentos aprobados: ya puedes enviar la terminal'
+          : 'Pedido pagado: asigna los números de serie'
+    // Una devolución por SPEI se hace desde el banco y no cambia el pedido: aquí se pregunta antes de enviar. La de tarjeta la dice Stripe.
+    const ojoDevolucion = data.documentosAprobados && order.paymentMethod === 'SPEI' ? ' Si ya le devolviste el dinero, no la envíes.' : ''
+    const ojoCuenta = data.sinCuenta
+      ? ' Todavía no tiene cuenta de cobros: va con el procesador de esa marca (PAX con Blumon, NexGo con AngelPay) y sin ella la terminal no cobra con tarjeta.'
+      : ''
+    const queHacer = data.noEnviar
+      ? data.noEnviar
+      : esperaDocumentos
+        ? 'Este negocio todavía no tiene aprobados sus documentos y no podría cobrar con tarjeta. Al aprobarlos te llega otro correo para enviarla. Si no se aprueban, hay que devolverle todo su dinero.'
+        : `Asigna los números de serie de las terminales que vas a enviar. El cliente recibe el aviso solo.${ojoDevolucion}${ojoCuenta}`
+    const subject = `${esperaDocumentos || data.noEnviar ? '⏳' : '💰'} ${titulo} (${order.orderNumber})`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
     const fmtMx = (cents: number) =>
       `$${(cents / 100).toLocaleString('es-MX', {

@@ -65,6 +65,20 @@ describe('aprobados', () => {
     expect(n).toMatchObject({ actionLabel: 'Ver mi pedido', actionUrl: '/venues/estetica-luna/devices/orders/ord_1' })
   })
 
+  it.each([
+    ['PROOF_UPLOADED', /Ya tenemos el comprobante/],
+    ['AWAITING_PROOF', /espera tu transferencia/],
+    ['REJECTED', /espera tu transferencia/],
+  ])('si eligió SPEI y su pago va en camino (%s): lo lleva a su pedido, no le vende otra', async (paymentStatus, texto) => {
+    db.terminalOrder.findFirst.mockImplementation(async ({ where }: any) =>
+      where.paymentMethod === 'SPEI' ? { id: 'ord_2', paymentStatus } : null,
+    )
+    await approveKyc('v1', 'sa')
+    const [n] = alDueno()
+    expect(n.message).toMatch(texto)
+    expect(n).toMatchObject({ actionLabel: 'Ver mi pedido', actionUrl: '/venues/estetica-luna/devices/orders/ord_2' })
+  })
+
   it('si ya tiene terminal: no le vende otra', async () => {
     db.terminal.count.mockResolvedValue(1)
     await approveKyc('v1', 'sa')

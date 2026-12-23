@@ -14,7 +14,7 @@ import emailService from '@/services/email.service'
 import logger from '@/config/logger'
 import { uploadFileToStorage, buildStoragePath } from '@/services/storage.service'
 import { signApprovalToken, signSerialAssignmentToken } from './token.service'
-import { buildMagicLinkUrls, buildPaymentActivationUrl, buildSerialAssignmentUrls } from './urls'
+import { buildMagicLinkUrls, buildPaymentActivationUrl, buildSerialAssignmentUrls, buildVenueOrderDetailUrl } from './urls'
 import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
 import cuid from 'cuid'
 import type { TerminalOrder, TerminalOrderItem } from '@prisma/client'
@@ -30,6 +30,7 @@ import {
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { getEffectivePaymentConfig } from '@/services/organization-payment-config.service'
+import { faltanDocumentos, porQueNoSale } from './puedeSalir'
 
 export function calculateTotals(items: CreateOrderItemInput[]): OrderTotals {
   if (items.length === 0) {
@@ -144,15 +145,6 @@ function generateActivationCode(): string {
   return code
 }
 
-/**
- * La terminal se vende desde el día 1 y se envía cuando el negocio ya puede cobrar (founder, 23-dic-2026; cambia su D5 del 17-sep):
- * docs/audit/2026-12-23-terminal-antes-de-los-documentos/promesa.md del workspace. Ya puede cobrar si tiene sus documentos aprobados
- * o una cuenta de cobro, propia o de su organización.
- */
-async function faltanDocumentos(venueId: string, kycStatus: string | null | undefined): Promise<boolean> {
-  return kycStatus !== 'VERIFIED' && !(await getEffectivePaymentConfig(venueId))
-}
-
 export async function assignSerials(input: AssignSerialsInput) {
   const order = await prisma.terminalOrder.findUnique({
     where: { id: input.orderId },
@@ -164,12 +156,6 @@ export async function assignSerials(input: AssignSerialsInput) {
   }
   if (order.fulfillmentStatus === 'SERIALS_ASSIGNED' || order.fulfillmentStatus === 'SHIPPED' || order.fulfillmentStatus === 'DELIVERED') {
     throw new Error(`El pedido ${order.orderNumber} ya está asignado`)
-  }
-  const venue = await prisma.venue.findUnique({ where: { id: order.venueId }, select: { kycStatus: true } })
-  if (await faltanDocumentos(order.venueId, venue?.kycStatus)) {
-    throw new Error(
-      'No la envíes todavía: este negocio todavía no tiene aprobados sus documentos y no podría cobrar con tarjeta. Al aprobarlos te llega el aviso.',
-    )
   }
 
   // Validate payloads against order items
@@ -195,6 +181,8 @@ export async function assignSerials(input: AssignSerialsInput) {
       throw new Error(`Faltan unidades de ${item.productName}`)
     }
   }
+  const freno = await porQueNoSale(order)
+  if (freno) throw new Error(freno.motivo)
 
   const updatedOrder = await prisma.$transaction(async tx => {
     const allSerials = input.items.flatMap(p => p.units.map(u => u.serial.trim()))
@@ -226,8 +214,8 @@ export async function assignSerials(input: AssignSerialsInput) {
     await tx.terminal.createMany({ data: terminalsToCreate })
 
     return tx.terminalOrder.update({
-      // Si lo devolvieron mientras se tecleaban las series, no sale: la transacción se deshace.
-      where: { id: order.id, paymentStatus: 'PAID' },
+      // Si lo devolvieron, o alguien más asignó otras series mientras tanto, la transacción se deshace con sus terminales.
+      where: { id: order.id, paymentStatus: 'PAID', fulfillmentStatus: order.fulfillmentStatus },
       data: {
         fulfillmentStatus: 'SERIALS_ASSIGNED',
         serialsAssignedAt: new Date(),
@@ -266,8 +254,14 @@ export async function markShipped(input: MarkShippedInput) {
   if (order.fulfillmentStatus !== 'SERIALS_ASSIGNED') {
     throw new Error(`El pedido debe tener series asignadas antes de enviarse (estado actual: ${order.fulfillmentStatus})`)
   }
+  if (order.paymentStatus !== 'PAID') {
+    throw new Error(`El pedido ${order.orderNumber} no está pagado (estado: ${order.paymentStatus})`)
+  }
+  // Entre asignar las series y enviarla pudo devolverse el dinero o suspenderse el negocio.
+  const freno = await porQueNoSale(order)
+  if (freno) throw new Error(freno.motivo)
   return prisma.terminalOrder.update({
-    where: { id: input.orderId },
+    where: { id: input.orderId, paymentStatus: 'PAID', fulfillmentStatus: 'SERIALS_ASSIGNED' },
     data: {
       fulfillmentStatus: 'SHIPPED',
       trackingNumber: input.trackingNumber,
@@ -479,7 +473,14 @@ export async function avisarPagoAprobado(updated: TerminalOrder, items: Terminal
   try {
     const venue = await prisma.venue.findUnique({ where: { id: updated.venueId }, select: { kycStatus: true, slug: true } })
     esperaDocumentos = await faltanDocumentos(updated.venueId, venue?.kycStatus)
-    if (esperaDocumentos && venue) subirDocumentosUrl = buildPaymentActivationUrl(venue.slug)
+    if (esperaDocumentos && venue) {
+      // «Activar mis cobros» sólo abre para dueño y administrador; a quien compró sin serlo, su pedido le dice a quién pedírselo.
+      const puedeActivar = await prisma.staffVenue.findFirst({
+        where: { venueId: updated.venueId, staffId: updated.createdById, active: true, role: { in: ['OWNER', 'ADMIN'] } },
+        select: { id: true },
+      })
+      subirDocumentosUrl = puedeActivar ? buildPaymentActivationUrl(venue.slug) : buildVenueOrderDetailUrl(venue.slug, updated.id)
+    }
   } catch (err) {
     // Los correos salen como siempre; el freno de verdad está en `assignSerials`.
     logger.error('avisarPagoAprobado: no se pudo leer si faltan documentos', {
@@ -505,22 +506,32 @@ export async function avisarPagoAprobado(updated: TerminalOrder, items: Terminal
 }
 
 /**
- * Al aprobar los documentos: el equipo recibe «ya puedes enviarla» de cada pedido que ya estaba pagado. La liga es nueva porque la del
- * pago dura 30 días y los documentos pueden tardar más. Nunca lanza: no puede tumbar la aprobación.
+ * Al aprobar los documentos: el equipo recibe «ya puedes enviarla» de cada pedido que ya estaba pagado, o por qué todavía no (negocio
+ * suspendido, cobro en disputa). De uno que ya se devolvió no sale nada. La liga es nueva porque la del pago dura 30 días y los documentos
+ * pueden tardar más. Nunca lanza: no puede tumbar la aprobación.
  */
 export async function avisarPedidosPorEnviar(venueId: string): Promise<void> {
   try {
     const pedidos = await prisma.terminalOrder.findMany({
       where: { venueId, paymentStatus: 'PAID', fulfillmentStatus: 'AWAITING_SERIALS' },
       include: { items: true },
+      orderBy: { createdAt: 'asc' },
+      take: 50, // de UN negocio y sin enviar: hoy uno o dos
     })
+    if (pedidos.length === 0) return
+    const sinCuenta = !(await getEffectivePaymentConfig(venueId))
     for (const pedido of pedidos) {
       try {
+        // Si Stripe no contesta, el correo sale igual: `assignSerials` lo vuelve a preguntar.
+        const freno = await porQueNoSale(pedido).catch(() => null)
+        if (freno?.devuelto) continue
         await emailService.sendTerminalOrderSerialAssignmentRequest({
           order: pedido as any,
           items: pedido.items,
           ...buildSerialAssignmentUrls(pedido.id, signSerialAssignmentToken(pedido.id)),
           documentosAprobados: true,
+          noEnviar: freno?.motivo,
+          sinCuenta,
         })
       } catch (err) {
         logger.error('avisarPedidosPorEnviar: falló un correo', {

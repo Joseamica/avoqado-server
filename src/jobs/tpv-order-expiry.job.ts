@@ -5,6 +5,7 @@ import logger from '../config/logger'
 import emailService from '../services/email.service'
 import { scheduleJob } from '../observability/jobContext'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
+import { revisarPagadosSinEnviar } from '../services/dashboard/terminalOrder/puedeSalir'
 
 /**
  * Job que maneja el ciclo de vida de órdenes TPV pendientes:
@@ -16,6 +17,8 @@ import { retry, shouldRetryDbConnectionError } from '../utils/retry'
  *    - Día 3: primer recordatorio
  *    - Día 7: último recordatorio (faltan 7 para expirar)
  *
+ * 3. Revisa los pagados que esperan salir (hz:7ec64f51:D2): registra lo devuelto y abre un caso de dinero por lo que lleva 14 días.
+ *
  * Corre cada 6 horas.
  */
 export class TpvOrderExpiryJob {
@@ -24,6 +27,8 @@ export class TpvOrderExpiryJob {
   private readonly STRIPE_EXPIRY_DAYS = 7
   private readonly SPEI_EXPIRY_DAYS = 14
   private readonly REMINDER_DAYS = [3, 7]
+  /** Terminales pagadas por enviar en TODA la plataforma: hoy son decenas. Una pregunta a Stripe por cada una. */
+  private readonly PAID_ORDERS_PER_RUN = 200
 
   constructor() {
     this.job = scheduleJob('tpv-order-expiry', this.CRON_PATTERN, this.runOnce.bind(this), null, false, 'America/Mexico_City')
@@ -48,6 +53,7 @@ export class TpvOrderExpiryJob {
       await this.expireStripeOrders()
       await this.expireSpeiOrders()
       await this.sendSpeiReminders()
+      await this.reviewPaidOrdersNotShipped()
     } catch (err) {
       logger.error('TpvOrderExpiryJob failed', {
         error: err instanceof Error ? err.message : String(err),
@@ -91,6 +97,19 @@ export class TpvOrderExpiryJob {
       logger.info(`📅 Expired ${result.count} stale SPEI AWAITING_PROOF orders`)
     }
     return result.count
+  }
+
+  private async reviewPaidOrdersNotShipped(): Promise<void> {
+    const pedidos = await retry(
+      () =>
+        prisma.terminalOrder.findMany({
+          where: { paymentStatus: 'PAID', fulfillmentStatus: 'AWAITING_SERIALS' },
+          orderBy: { createdAt: 'asc' },
+          take: this.PAID_ORDERS_PER_RUN,
+        }),
+      { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'tpv-order-expiry.paidNotShipped' },
+    )
+    await revisarPagadosSinEnviar(pedidos)
   }
 
   private async sendSpeiReminders(): Promise<number> {
