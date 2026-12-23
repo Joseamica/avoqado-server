@@ -53,6 +53,12 @@ import {
 // ---------------------------------------------------------------------------
 
 /**
+ * hz:00e03653:D5: el catálogo sólo guarda un precio fijo. Las apps ya instaladas ofrecen «Precio variable» y lo mandan aquí: antes el
+ * alta quedaba en $0 y la edición lo ignoraba, diciendo que se guardó.
+ */
+const PRECIO_VARIABLE_NO_EXISTE = 'Todavía no se puede guardar un producto con precio variable: elige precio fijo y escribe el precio.'
+
+/**
  * Shared Prisma include for product queries (matches dashboard shape).
  */
 const productInclude = {
@@ -236,6 +242,9 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, message: 'name es requerido' })
     }
+    if (req.body.priceType === 'VARIABLE') {
+      return res.status(400).json({ success: false, message: PRECIO_VARIABLE_NO_EXISTE })
+    }
     // Misma regla que el dashboard: una clase o una cita no llevan existencias (la venta les descontaba).
     if (isNonInventoriable(type ?? 'FOOD_AND_BEV', trackInventory)) {
       return res.status(400).json({ success: false, message: NON_INVENTORIABLE_MESSAGE })
@@ -379,6 +388,9 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
 export async function updateProduct(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueId, productId } = req.params
+    if (req.body?.priceType === 'VARIABLE') {
+      return res.status(400).json({ success: false, message: PRECIO_VARIABLE_NO_EXISTE })
+    }
 
     // Verify the product belongs to this venue and is not deleted
     const existing = await prisma.product.findFirst({
@@ -403,7 +415,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
     }
 
     // Whitelist: only these fields may be updated via the mobile endpoint.
-    // Anything else in req.body (e.g. `priceType`, `id`, relations) is ignored.
+    // Anything else in req.body (e.g. `id`, relations) is ignored.
     // `taxRate` NO está en esta lista: el IVA se escribe SÓLO como `ivaTratamiento`
     // (ver normalizarIvaDeProducto más abajo) — el trigger de Product deriva la tupla.
     const allowed = [
