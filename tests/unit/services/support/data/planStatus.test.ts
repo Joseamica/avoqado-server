@@ -451,7 +451,7 @@ describe('la prueba que empezó sin tarjeta', () => {
   it('dice cuándo termina y que sólo se cobra con tarjeta, en vez de prometer un cobro', async () => {
     mockSuscripcion = { sinTarjeta: true }
     expect(await leido(prueba())).toBe(
-      `${PLAN_LINE} Tu prueba termina el 20-nov-2026. Ese día sólo se cobra si ya pusiste tu tarjeta en «Tu plan».`,
+      `${PLAN_LINE} Tu prueba termina el 20-nov-2026. Ese día sólo se cobra si ya guardaste una tarjeta.`,
     )
   })
 

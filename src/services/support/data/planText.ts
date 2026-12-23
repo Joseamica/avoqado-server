@@ -74,9 +74,9 @@ function planSentence(
       ? `Tu prueba termina el ${t.date(until)}. Si para entonces la sucursal sigue suspendida, no se te cobrará y el plan terminará.`
       : `Está pagado hasta el ${t.date(until)} y no se renovará mientras la sucursal esté suspendida.`
   if (state.state !== 'trial') return `Se renueva el ${t.date(until)}.`
-  // Sin tarjeta no hay cobro: la frase es verdad la haya puesto ya o no.
+  // Sin tarjeta no hay cobro: la frase es verdad la haya guardado ya o no, en «Tu plan» o en «Métodos de pago».
   return state.pruebaSinTarjeta
-    ? `Tu prueba termina el ${t.date(until)}. Ese día sólo se cobra si ya pusiste tu tarjeta en «Tu plan».`
+    ? `Tu prueba termina el ${t.date(until)}. Ese día sólo se cobra si ya guardaste una tarjeta.`
     : `Tu primer cobro será el ${t.date(until)}.`
 }
 
