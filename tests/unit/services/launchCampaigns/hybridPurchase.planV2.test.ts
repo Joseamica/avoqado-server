@@ -388,6 +388,7 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
       planId: 'PREMIUM',
       planName: 'Premium',
       rango: 3,
+      finDelContrato: new Date(Date.now() + 24 * 60 * 60 * 1000),
       // La cobertura sigue después con un prepago: la fecha del aviso es la de la cortesía.
       finDeCobertura: new Date('2027-01-21T05:59:00.000Z'),
     })
