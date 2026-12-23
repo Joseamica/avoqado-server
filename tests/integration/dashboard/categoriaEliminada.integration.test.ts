@@ -285,7 +285,11 @@ describe('eliminar una categoría que sólo guarda archivados', () => {
     const destino = await alta()
 
     expect(destino).toMatchObject({ creada: true })
-    expect(await categoria(destino.id)).toMatchObject({ name: 'Sin categoría', active: true, deletedAt: null })
+    expect(await prisma.menuCategory.findUnique({ where: { id: destino.id } })).toMatchObject({
+      name: 'Sin categoría',
+      active: true,
+      deletedAt: null,
+    })
     expect(await categoria(general.id)).toMatchObject({ active: false })
   })
 })
