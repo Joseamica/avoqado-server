@@ -8,7 +8,7 @@ requiredPermissions:
   - tpv:create
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 432bfce62701b244509078a45a9c2017d4d5728a
+sourceRef: fd9dc8841827804366097a501b929482c1b7122c
 browserTested: 2026-12-23
 keywords:
   - comprar terminal

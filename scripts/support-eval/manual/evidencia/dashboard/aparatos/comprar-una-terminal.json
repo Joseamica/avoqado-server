@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/aparatos/comprar-una-terminal",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "432bfce62701b244509078a45a9c2017d4d5728a",
+  "sourceRef": "fd9dc8841827804366097a501b929482c1b7122c",
   "version": "sin publicar; sale con el PR de hz:7ec64f51:D2 a develop",
   "pasos": [
     {
@@ -106,7 +106,7 @@
     {
       "ruta": "Antes: no se envía sin documentos aprobados",
       "archivo": "avoqado-server/src/services/dashboard/terminalOrder/puedeSalir.ts",
-      "linea": 165
+      "linea": 171
     },
     {
       "ruta": "Problema: pagado y faltan documentos",
@@ -167,7 +167,9 @@
       "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/10-correo-aprobados.jpg",
       "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/11-pedido-faltan-documentos-telefono.jpg",
       "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/12-asistente-telefono-red-lenta.jpg",
-      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/13-campana.jpg"
+      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/13-campana.jpg",
+      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/14-doble-toque-un-solo-pedido.jpg",
+      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/15-pedido-gerente-sin-boton.jpg"
     ],
     "filasCreadas": [],
     "nota": "Con el navegador integrado de Claude. Compra por SPEI y con tarjeta sin documentos, freno al enviar, documentos enviados, rechazados y aprobados, y devolución."
