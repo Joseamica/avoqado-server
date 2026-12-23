@@ -292,9 +292,23 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": [],
+    "estado": "PROBADO",
+    "aparato": "Computadora con Windows 11 del laboratorio del Alien",
+    "version": "2.25.84-escritorio, paquete compilado en feab1d46c (rama feat/hz1c2e2347-d7-4e4-merma), contra el SERVIDOR de la misma rama en una copia local de la base",
+    "apkSha256": "e19291e1a7091a31b85af80cb6f4b2f4232c92ced33c29b6f5046a573d24313b",
+    "fotos": [
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/w01-pide-el-pin-al-abrir.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/w03-confirmar.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/w04-merma-registrada.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/w05-la-segunda-pide-otro-pin.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/w08-sin-red-despues-del-pin.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/w09-guardada-sin-red.jpg"
+    ],
+    "filasCreadas": [
+      "InventoryWasteReport APPLIED, una por folio, a nombre de quien la capturó",
+      "PermissionOverride atado merma:<folio>, gastado una vez"
+    ],
+    "nota": "La huella es la del paquete avoqado-pos-windows-prueba.zip. Registrar con el PIN, la segunda con otro PIN, cancelar al abrir y registrar con la red cortada después del PIN: docs/audit/2026-12-20-permisos-4e/full-testing-4e4/report.md",
     "fecha": "2026-12-22"
   },
   "codex": {

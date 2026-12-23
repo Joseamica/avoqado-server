@@ -8,6 +8,7 @@ requiredPermissions:
   - inventory:log-waste
 sourceRepo: avoqado-android
 sourceRef: feab1d46ccc58e72540cd5ba41304eadadc828f2
+deviceTested: 2026-12-22
 keywords:
   - merma
   - registrar merma

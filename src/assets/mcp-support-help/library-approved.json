@@ -1997,7 +1997,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/registrar-merma": {
-      "sha256": "cd5b9d1ec81b6b3722498b726921f8b4b72f7f2118c0e5654e17d2d333306084",
+      "sha256": "d555254bb45f7cfb3d2eb441307f7e041db6219f559618e58b47e8a1ebcdff6c",
       "requiredPermissions": [
         "inventory:log-waste"
       ]

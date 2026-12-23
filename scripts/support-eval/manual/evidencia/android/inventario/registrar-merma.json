@@ -283,23 +283,27 @@
   ],
   "aparato": {
     "estado": "PROBADO",
-    "aparato": "SAMSUNG del laboratorio del Alien (Android, por USB)",
-    "version": "2.25.84-dev, copia de QA com.avoqado.pos.p4e3 compilada en bb6eefc56 (rama feat/hz1c2e2347-d7-4e4-merma), contra el SERVIDOR de la misma rama en una copia local de la base",
-    "apkSha256": "870c95b3b7e8888914902edc643a97d8c65e3012eef5048e9d677ea9713e5543",
+    "aparato": "SAMSUNG, CPAD y D3 del laboratorio del Alien (Android, por USB)",
+    "version": "2.25.84-dev, copia de QA com.avoqado.pos.p4e3 compilada en feab1d46c (rama feat/hz1c2e2347-d7-4e4-merma), contra el SERVIDOR de la misma rama en una copia local de la base",
+    "apkSha256": "2ad195fb8ee243347a3f79c855eb1bd9f096035bdde8f6559a14350585a5a269",
     "fotos": [
-      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e4-01-pin-al-abrir.png",
-      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e4-02-formulario-del-mesero.png",
-      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e4-03-sin-red-tras-el-pin.png",
-      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e4-04-confirmar.png",
-      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e4-05-guardada-sin-red.png",
-      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e4-06-mermas-por-subir.png"
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/t01-pide-el-pin-al-abrir.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/t02-codigo-del-mesero-no-autoriza.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/t04-confirmar.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/t05-registrada.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/t06-la-segunda-pide-otro-pin.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/t13-sin-wifi-al-abrir.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/t15-el-gerente-ya-no-sirve.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/t16-mermas-por-subir.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/t17-descartada.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/t22-pin-de-gerente-apagado.jpg"
     ],
     "filasCreadas": [
       "InventoryWasteReport APPLIED, una por folio, a nombre de quien la capturó",
       "PermissionOverride atado merma:<folio>, gastado una vez",
       "RawMaterial: la existencia baja una sola vez por merma"
     ],
-    "nota": "Registrar una merma con el PIN de un gerente, con el WiFi apagado después del PIN y la app cerrada a la fuerza, y actualizar la app con una merma en la cola: docs/audit/2026-12-20-permisos-4e/recorrido-temprano.md",
+    "nota": "Prueba completa: docs/audit/2026-12-20-permisos-4e/full-testing-4e4/report.md. Actualizar la app con una merma en la cola: docs/audit/2026-12-20-permisos-4e/recorrido-temprano.md",
     "fecha": "2026-12-22"
   },
   "codex": {
