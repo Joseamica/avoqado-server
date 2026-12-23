@@ -11,7 +11,7 @@
  *   - CLASICO: filas PLAN_PRO/PLAN_PREMIUM en ventana de acceso y contratos híbridos sin `planId` de Pro/Premium con concesión viva.
  * Todo con el `db` y el `ahora` de quien llama (una transacción ve lo suyo). Lo leen el tope de usuarios, /plan-tier y «Tu plan» (B4).
  */
-import { Prisma, type CobroAlVencer, type PlanTier, type PrismaClient } from '@prisma/client'
+import { Prisma, type CobroAlVencer, type PlanTier, type PrismaClient, type VenueStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import AppError from '@/errors/AppError'
@@ -33,6 +33,7 @@ import { lockSeatCap } from '@/services/access/seatCap.service'
 import { esEsperaVencida } from '@/utils/esperaDeCandados'
 import { isDatabaseUnavailableError } from '@/utils/serializableRetry'
 import { zonaValida } from '@/utils/datetime'
+import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { formatInTimeZone } from 'date-fns-tz'
 
 export const GRACIA_DIAS = 3
@@ -100,7 +101,7 @@ interface CobroDelContrato {
   paidThrough: Date | null
   revision: number
   publication: { definition: unknown } | null
-  venue: { timezone: string | null } | null
+  venue: { timezone: string | null; status: VenueStatus } | null
   purchase: { status: string; operations: { id: string }[] } | null
 }
 interface ContratoV2 {
@@ -788,9 +789,12 @@ export interface ObligacionDeCobro {
   intervalo: 'MONTHLY' | 'YEARLY' | null
   /** Con IVA: el del apunte, o el de la suscripción en la versión de su contrato (ola r5, D); null si esa versión no se puede leer. */
   importeCents: number | null
-  /** El próximo cobro (o el que no pasó): el fin del último periodo de la suscripción, o el fin de la cobertura continua del apunte. */
+  /**
+   * El próximo cobro (o el que no pasó): el fin del último periodo de la suscripción, o el fin de la cobertura continua del apunte. Null si
+   * no se sabe, o si está al día y la sucursal suspendida (no se cobra mientras siga así).
+   */
   seCobraEl: Date | null
-  /** `seCobraEl` + 3 días. */
+  /** Ese fin + 3 días, también con la sucursal suspendida. */
   hasta: Date | null
   /**
    * B4 P6: hasta cuándo llega lo que ya pagó (o su prueba) de ESTE plan, si es después de ahora; si no, null. No es `seCobraEl`: con la
@@ -902,6 +906,8 @@ interface DatosDelCobro {
   cobros: Map<string, CobroDelContrato>
   /** El apunte vivo más recientemente tocado. */
   apunte?: ApunteDeLaObligacion | null
+  /** La sucursal de ese apunte está suspendida. */
+  suspendida?: boolean
   /** El `acceptedAt` de la compra automática de ese apunte. */
   compraAceptadaEn?: Date | null
   /** Stripe avisó de un intento rechazado en ESTE ciclo. */
@@ -909,6 +915,10 @@ interface DatosDelCobro {
 }
 type Pide = { pide: 'APUNTE' } | { pide: 'COMPRA'; purchaseId: string } | ({ pide: 'AVISO' } & ReturnType<typeof ventanaDelAviso>)
 type Cobro = Pick<EstadoDelPlan, 'obligacion' | 'porCortar'>
+
+/** B4 P6 (founder, 22-dic): con la sucursal suspendida no se cobra su plan; decir el día sería prometer un cobro que no va a pasar. */
+const estaSuspendida = (venue: { status: VenueStatus } | null | undefined) =>
+  !!venue && NON_OPERATIONAL_VENUE_STATUSES.includes(venue.status)
 
 /** Pura: la obligación de la tarjeta guardada, `null` si no lo es, o lo que falta leer para saberlo. */
 function decidirApunte(vence: LoQueVence, ahora: Date, d: DatosDelCobro): ObligacionDeCobro | Pide | null {
@@ -928,8 +938,9 @@ function decidirApunte(vence: LoQueVence, ahora: Date, d: DatosDelCobro): Obliga
   }
   if (apunte.estado === 'PENDIENTE' || apunte.estado === 'COBRANDO') {
     if (apunte.estado === 'PENDIENTE' && loReemplazaOtroPlan(vence.alFin, apunte)) return null
-    const seCobraEl = vence.fin
-    return { ...base, seCobraEl, hasta: seCobraEl && masGracia(seCobraEl), estado: apunte.estado === 'PENDIENTE' ? 'AL_DIA' : 'COBRANDO' }
+    const { fin } = vence
+    const alDia = apunte.estado === 'PENDIENTE'
+    return { ...base, seCobraEl: alDia && d.suspendida ? null : fin, hasta: fin && masGracia(fin), estado: alDia ? 'AL_DIA' : 'COBRANDO' }
   }
   // FALLO o REVISAR: sólo en la gracia de la cobertura y si es de ESTE ciclo (`esDeEsteCiclo`, lo que acepta «Pagar ahora»).
   const cobertura = vence.manda.finDeCobertura
@@ -994,7 +1005,7 @@ function decidirCobro(l: Leido, vence: LoQueVence, ahora: Date, versiones: Versi
         ofertaNumero: sub.ofertaNumero,
         intervalo,
         importeCents: importeDeLaSuscripcion(versiones, sub, intervalo),
-        seCobraEl,
+        seCobraEl: !terminado && estaSuspendida(c.venue) ? null : seCobraEl,
         hasta,
         sigueHasta: pagado && pagado > ahora ? pagado : null,
         estado: !terminado ? 'AL_DIA' : d.avisoDeFallo ? 'FALLO' : 'COBRANDO',
@@ -1017,7 +1028,7 @@ async function leerCobros(contratos: { id: string; venueId: string }[], db: Db):
       paidThrough: true,
       revision: true,
       publication: { select: { definition: true } },
-      venue: { select: { timezone: true } },
+      venue: { select: { timezone: true, status: true } },
       purchase: {
         select: { status: true, operations: { where: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' }, select: { id: true }, take: 1 } },
       },
@@ -1065,11 +1076,11 @@ async function leerEstados(
       // son cientos por negocio, `DISTINCT ON` en SQL.
       distinct: ['venueId'],
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
-      select: { ...SELECT_APUNTE, venueId: true },
+      select: { ...SELECT_APUNTE, venueId: true, venue: { select: { status: true } } },
       take: sinApunte.length,
     })
-    const vivos = new Map(filas.map(({ venueId, ...apunte }) => [venueId, apunte]))
-    for (const { venueId } of sinApunte) datosDe(venueId).apunte = vivos.get(venueId) ?? null
+    const vivos = new Map(filas.map(({ venueId, venue, ...apunte }) => [venueId, { apunte, suspendida: estaSuspendida(venue) }]))
+    for (const { venueId } of sinApunte) datos.set(venueId, { cobros, apunte: null, ...vivos.get(venueId) })
   }
 
   const sinCompra = losQuePiden('COMPRA')

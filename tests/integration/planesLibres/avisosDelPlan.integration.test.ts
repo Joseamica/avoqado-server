@@ -250,8 +250,8 @@ describe('D4 · el correo del plan sale una vez (Postgres de verdad)', () => {
 })
 
 // Codex P5 r2 #1: la dueña en Gratis volvió a contratar y dejó a medias el pago: ese día no se le pide que regrese.
-// B4 P6 (founder, 22-dic): una sucursal suspendida no cobra su tarjeta guardada; tampoco se le promete el cobro.
-describe('«Tu tarjeta se cobrará…» y la sucursal suspendida', () => {
+// B4 P6 (founder, 22-dic): una sucursal suspendida no cobra su plan ni enseña dónde pagarlo: ni se le promete el cobro ni se le pide.
+describe('«Tu tarjeta se cobrará…», «Tu plan vence…» y la sucursal suspendida', () => {
   const conTarjeta = async () => {
     const { venueId, endsAt } = await negocioConPlan(7)
     await prisma.cobroAlVencer.create({
@@ -303,11 +303,22 @@ describe('«Tu tarjeta se cobrará…» y la sucursal suspendida', () => {
     expect(await filas(venueId)).toEqual([])
   })
 
-  it('suspendida y sin tarjeta guardada: «Tu plan vence…» sale como hoy', async () => {
-    const { venueId, endsAt } = await negocioConPlan(7)
+  it.each([
+    ['VENCE_7D', 7],
+    ['VENCE_1D', 1],
+    ['VENCE_HOY', 0],
+  ] as const)('suspendida y sin tarjeta guardada: «Tu plan vence…» no sale (%s); reactivada ese mismo día, sí', async (tipo, dias) => {
+    const { venueId, endsAt } = await negocioConPlan(dias)
+    const dia = diaLocal(endsAt, ZONA)
     await estado(venueId, 'SUSPENDED')
-    await expect(mandarAviso(venueId, 'VENCE_7D', diaLocal(endsAt, ZONA))).resolves.toBe(true)
-    expect(asuntos()).toEqual([expect.stringMatching(/^Tu plan vence el /)])
+    await expect(mandarAviso(venueId, tipo, dia)).resolves.toBe(false)
+    expect(await filas(venueId)).toEqual([expect.objectContaining({ tipo, estado: 'DESCARTADO' })])
+    expect(asuntos()).toEqual([])
+
+    await estado(venueId, 'ACTIVE')
+    await registrarAvisoDelDia(venueId, new Date())
+    await expect(mandarAviso(venueId, tipo, dia)).resolves.toBe(true)
+    expect(asuntos()).toEqual([expect.stringMatching(/^Tu plan vence /)])
   })
 })
 

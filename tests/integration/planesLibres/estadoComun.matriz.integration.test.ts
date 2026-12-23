@@ -1273,6 +1273,61 @@ describe('B4 P6 · su plan venció con la sucursal suspendida', () => {
   }, 60_000)
 })
 
+// B4 P6 (founder, 22-dic): suspendida no se cobra su plan. Mientras siga así, nadie dice el día de un cobro que no va a pasar.
+describe('B4 P6 · con la sucursal suspendida, su cobro al día se enseña sin fecha; reactivada, como antes', () => {
+  it.each([
+    ['su suscripción', false, (venueId: string) => suscripcionDelBasico(venueId, enDias(5))],
+    [
+      'su tarjeta guardada',
+      true,
+      async (venueId: string) => {
+        await local(venueId, 'PRUEBA', 'BASICO_2', -10, 5)
+        await tarjetaDelBasico(venueId)
+      },
+    ],
+  ])(
+    '%s: «Tu plan», el asistente, «Suscripciones» y el bot; «Pagar ahora» contesta lo mismo',
+    async (_, elBotDiceElDia, sembrar) => {
+      const venueId = await negocio()
+      await sembrar(venueId)
+      const poner = (status: 'ACTIVE' | 'SUSPENDED') => prisma.venue.update({ where: { id: venueId }, data: { status } })
+      const todas = async () => {
+        const { cobro, mcp, bot } = await ver(venueId)
+        return {
+          tuPlan: cobro,
+          asistente: mcp,
+          suscripciones: (await enLasDemas(venueId)).cobro,
+          elBotDiceElDia: bot.includes('Tu tarjeta paga'),
+          pagarAhora: await pagarAhora(venueId, ids.staff, unico('pagar')).catch(e => e.message),
+        }
+      }
+
+      await poner('ACTIVE')
+      const operando = await todas()
+      expect(operando).toMatchObject({
+        tuPlan: { estado: 'AL_DIA', el: expect.any(String) },
+        asistente: { estado: 'AL_DIA', seCobraEl: expect.any(String) },
+        suscripciones: { estado: 'AL_DIA', el: expect.any(String) },
+        elBotDiceElDia,
+        pagarAhora: 'Tu plan sigue cubierto: no hay nada que pagar ahora.',
+      })
+
+      await poner('SUSPENDED')
+      expect(await todas()).toEqual({
+        ...operando,
+        tuPlan: { ...operando.tuPlan, el: null },
+        asistente: { ...operando.asistente, seCobraEl: null },
+        suscripciones: { ...operando.suscripciones, el: null },
+        elBotDiceElDia: false,
+      })
+
+      await poner('ACTIVE')
+      expect(await todas()).toEqual(operando)
+    },
+    60_000,
+  )
+})
+
 /** Ola r6 (A), r7 (B): la factura de la renovación que empezaba en `inicio` y que Stripe intentó cobrar y rechazó. */
 const rechazada = (inicio: Date, extra: Record<string, unknown> = {}) => ({
   billing_reason: 'subscription_cycle',

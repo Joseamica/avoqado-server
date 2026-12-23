@@ -31,7 +31,7 @@ const FRASES_DE_PLANES_LIBRES =
   'pasaAGratisEl dice el día en que el negocio pasa a Gratis si nada lo renueva (fecha y hora del negocio); null si una tarjeta o suscripción lo renueva o si no aplica. ' +
   'pagaDoce dice por dónde se pagaría el plan por 12 meses: APUNTE (la tarjeta guardada pasa al anual, con su importe en pesos con IVA), COMPRA (se compra el anual de su plan), GUARDAR (se guarda la tarjeta para el anual) o PAGAR_HOY (se compra hoy el anual); null si no aplica. ' +
   'obligacion dice lo que el negocio autorizó pagar, aparte del plan que usa hoy (una cortesía nunca lo es): tipo SUSCRIPCION (su tarjeta se renueva sola) o APUNTE (la tarjeta guardada), su id y su revision, el plan (planId, planName), el intervalo (MONTHLY o YEARLY), el importe en pesos con IVA (importe; null si no se sabe), su estado (AL_DIA, COBRANDO, FALLO o REVISAR), cuándo se cobra o cuándo no se pudo cobrar (seCobraEl), hasta cuándo puede pagarlo (hasta) y hasta cuándo llega lo que ya pagó (o su prueba) de ese plan (sigueHasta; null si ya terminó o si la cobertura termina en otro plan), fecha y hora del negocio; null si no tiene un cobro automático de un plan nuevo. ' +
-  'En los dos, FALLO quiere decir que el banco rechazó la tarjeta, y REVISAR que el cobro no se intentó porque ya no era el que el negocio autorizó. '
+  'En los dos, seCobraEl es null si no se sabe o si la sucursal está suspendida, porque no se cobra mientras siga así; FALLO quiere decir que el banco rechazó la tarjeta, y REVISAR que el cobro no se intentó porque ya no era el que el negocio autorizó. '
 
 export function registerPlanAdminTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)

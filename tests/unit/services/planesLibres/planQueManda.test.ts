@@ -1194,6 +1194,50 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
     })
   })
 
+  // B4 P6 (founder, 22-dic): suspendida no se cobra su plan. Sólo se vacía la fecha del que está al día, y al contestar.
+  describe('(B4 P6) con la sucursal suspendida, lo que está al día sale sin fecha de cobro', () => {
+    const conSuscripcion = (status: string) =>
+      prismaMock.hybridContract.findMany.mockResolvedValue([suscripcion({ venue: { timezone: 'America/Mexico_City', status } })])
+    const conTarjeta = (status: string, o: Record<string, unknown> = {}) =>
+      prismaMock.cobroAlVencer.findMany.mockResolvedValue([{ ...apunte(o), venueId: v, venue: { status } }] as never)
+    beforeEach(() => {
+      prismaMock.contratoLocal.findMany.mockResolvedValue([])
+      prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ endsAt: ENE_14 })])
+    })
+
+    describe.each(['SUSPENDED', 'ADMIN_SUSPENDED', 'CLOSED'])('%s', status => {
+      it('su suscripción: lo demás, igual que operando', async () => {
+        conSuscripcion('ACTIVE')
+        const operando = await estadoDelPlan(v, ENE_13)
+        expect(operando.obligacion).toMatchObject({ tipo: 'SUSCRIPCION', estado: 'AL_DIA', seCobraEl: ENE_14, hasta: ENE_17 })
+        conSuscripcion(status)
+        expect(await estadoDelPlan(v, ENE_13)).toEqual({ ...operando, obligacion: { ...operando.obligacion, seCobraEl: null } })
+      })
+
+      it('su tarjeta guardada: lo demás, igual que operando (el estado de la sucursal no viaja en `apunte`)', async () => {
+        prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ endsAt: ENE_14 })])
+        conTarjeta('ACTIVE')
+        const operando = await estadoDelPlan(v, ENE_13)
+        expect(operando.obligacion).toMatchObject({ tipo: 'APUNTE', estado: 'AL_DIA', seCobraEl: ENE_14, hasta: ENE_17, apunte: apunte() })
+        conTarjeta(status)
+        expect(await estadoDelPlan(v, ENE_13)).toEqual({ ...operando, obligacion: { ...operando.obligacion, seCobraEl: null } })
+      })
+    })
+
+    it('con el periodo de su suscripción ya terminado sigue COBRANDO y, con su rechazo, FALLO: las mismas fechas que sin suspender', async () => {
+      conSuscripcion('SUSPENDED')
+      expect((await estadoDelPlan(v, ENE_15)).obligacion).toMatchObject({ estado: 'COBRANDO', seCobraEl: ENE_14, hasta: ENE_17 })
+      hayAvisoDeFallo()
+      expect((await estadoDelPlan(v, ENE_15)).obligacion).toMatchObject({ estado: 'FALLO', seCobraEl: ENE_14, hasta: ENE_17 })
+    })
+
+    it.each(['COBRANDO', 'FALLO', 'REVISAR'])('su tarjeta guardada en %s conserva su fecha', async estado => {
+      prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ endsAt: ENE_14 })])
+      conTarjeta('SUSPENDED', { estado, updatedAt: ENE_15 })
+      expect((await estadoDelPlan(v, ENE_15)).obligacion).toMatchObject({ estado, seCobraEl: ENE_14, hasta: ENE_17 })
+    })
+  })
+
   it('sin nada que la dueña haya autorizado pagar (Gratis, prueba o cortesía sin tarjeta): null', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPremium()])
     expect((await estadoDelPlan(v, ENE_13)).obligacion).toBeNull()

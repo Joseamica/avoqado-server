@@ -433,6 +433,8 @@ describe('get_venue_plan_status · la descripción con el interruptor', () => {
     expect(desc).toMatch(/cobroAlVencer[^.]*tarjeta/i)
     expect(desc).toMatch(/obligacion dice lo que el negocio autorizó pagar/)
     expect(desc).toMatch(/lo que ya pagó \(o su prueba\) de ese plan \(sigueHasta;/)
+    // B4 P6 (founder, 22-dic): suspendida no se cobra, y esa fecha viene null.
+    expect(desc).toMatch(/seCobraEl es null [^;]*sucursal está suspendida/)
     expect(desc.endsWith('Sólo lectura: no cambia el plan, la exención ni la prueba.')).toBe(true)
   })
 })
