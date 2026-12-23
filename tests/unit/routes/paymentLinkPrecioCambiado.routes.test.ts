@@ -80,7 +80,11 @@ jest.mock(
   () => new Proxy({}, { get: () => (_req: any, res: any) => res.json({ ok: true }) }),
 )
 jest.mock('@/services/dashboard/venueCheckout.service', () => new Proxy({}, { get: () => jest.fn() }))
-jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
+jest.mock('@/services/venueSalesGuard', () => ({
+  __esModule: true,
+  assertVenueSalesEnabled: jest.fn(),
+  assertVenueTakesOnlinePayments: jest.fn(),
+}))
 jest.mock('@/services/superadmin/platformSettings.service', () => ({ getVatRateBps: jest.fn().mockResolvedValue(1600) }))
 jest.mock('@/services/mercado-pago/connection.service', () => ({
   loadCredentials: jest.fn().mockResolvedValue({ accessToken: 'fixture', publicKey: 'pk', mpUserId: 1, expiresAt: new Date('2099-01-01') }),

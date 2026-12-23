@@ -31,7 +31,7 @@ import { llegaAlHorario, veredictoDelSaldo } from '@/services/credits/veredictoD
 import { PAQUETE_VENDIBLE_EN_LINEA } from '@/services/credits/paqueteVendible'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
 import { noAntesDe, recalcularVigencia, usosVivos } from '@/services/credits/vigenciaDesdePrimeraClase'
-import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
+import { assertVenueTakesOnlinePayments } from '@/services/venueSalesGuard'
 import {
   buildCreditPackSnapshot,
   CREDIT_PACK_LINE_HELD,
@@ -333,8 +333,9 @@ export async function createCheckoutSession(
     paraLaClase?: string
   },
 ) {
-  // hz:ddfcd1d0:D5: un almacén no vende paquetes en línea (ni por el QR del kiosco): se corta antes de ir a Stripe.
-  await assertVenueSalesEnabled(venueId)
+  // hz:ddfcd1d0:D5: un almacén no vende paquetes en línea (ni por el QR del kiosco), ni una sucursal suspendida (hz:77a30fe8:D1): se
+  // corta antes de ir a Stripe.
+  await assertVenueTakesOnlinePayments(venueId)
   const sessionCustomerId = identity?.customerId ?? null
 
   // 🔴 Fase 1 — el gate va ANTES de Stripe, no después. Si el negocio no aprobó a esta
