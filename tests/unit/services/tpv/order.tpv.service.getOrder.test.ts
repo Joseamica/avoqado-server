@@ -33,6 +33,8 @@ jest.mock('@/utils/prismaClient', () => ({
     $queryRaw: jest.fn(),
     // Pedidos en línea fase 2: la lectura de la TPV pregunta si la cuenta es un pedido con tarjeta; aquí no lo es.
     onlineOrder: { findFirst: jest.fn().mockResolvedValue(null) },
+    // hz:14c40593:D4: con descuentos se pregunta si alguno es un premio (esa cuenta no se separa); aquí ninguno.
+    stampReward: { findFirst: jest.fn().mockResolvedValue(null) },
   },
 }))
 
@@ -108,7 +110,7 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
         include: expect.objectContaining({
           // D15: también el reparto, para decir qué fila quedó fija al cobrar vales (no viaja en la respuesta).
           // hz:80ad6cb1:D2: y su fecha, para repartir lo que rebajó cada descuento en orden (la tarjeta de la cuenta).
-          orderDiscounts: { select: { ...SELECT_DESCUENTO_DE_LA_CUENTA, reparto: true, createdAt: true } },
+          orderDiscounts: { select: expect.objectContaining({ ...SELECT_DESCUENTO_DE_LA_CUENTA, reparto: true, createdAt: true }) },
           serviceCharges: true,
         }),
       }),
@@ -252,6 +254,27 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
       expect(result.items[0]).not.toHaveProperty('chargedTotal')
       expect(result.amount_left).toBeDefined()
     })
+  })
+
+  // hz:14c40593:D4: lo que vale cada producto y si la cuenta se puede separar se prueba contra Postgres (tests/integration/tpv/
+  // cuentaParaSeparar.int.test.ts). Aquí, lo que allá no se puede provocar: que falle esa lectura.
+  it('si no se puede saber si se separa, la cuenta abre igual y va como con un SERVIDOR que no lo dice', async () => {
+    const reparto = { v: 1, espejo: false, alcance: 'CUENTA', conPromociones: false, renglones: { cafe: 1000 } }
+    const cafe = { id: 'cafe', quantity: 1, unitPrice: 100, total: new Decimal('100.00'), createdAt: new Date('2026-07-01T00:00:00Z') }
+    findUniqueMock.mockResolvedValue(
+      buildOrderFixture({
+        contratoDePrecio: 'IVA_INCLUIDO',
+        items: [cafe],
+        orderDiscounts: [{ id: 'od-1', name: 'Cupón', type: 'PERCENTAGE', amount: new Decimal('10.00'), reparto }],
+      }),
+    )
+    const leer = async () => {
+      const { items, noSePuedeSeparar, amount_left }: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+      return { parteCents: items[0].parteCents, noSePuedeSeparar, amount_left }
+    }
+    expect(await leer()).toEqual({ parteCents: 10_300, noSePuedeSeparar: null, amount_left: 103 })
+    ;(prisma as any).stampReward.findFirst.mockRejectedValueOnce(new Error('se cayó la base'))
+    expect(await leer()).toEqual({ parteCents: null, noSePuedeSeparar: undefined, amount_left: 103 })
   })
 
   // REGRESSION TESTS — existing shape must survive untouched ────────────────

@@ -4,6 +4,8 @@ import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { cobradoQueCubreEnTx } from '@/services/shared/saldoReabiertoAlReembolsar'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { esLlaveDeRonda } from '../mobile/llaveDeRonda'
+import { noSePuedeSeparar } from '../mobile/separarCuenta/noSePuedeSeparar'
+import { partesDeLosRenglones } from '../mobile/separarCuenta/parteDelRenglon'
 import {
   cambiosDeOrdenExistente,
   decidirPrecios,
@@ -52,7 +54,7 @@ import {
 import { descuentosDeLosClientes } from '../shared/descuentoDelCliente.service'
 import { autorizadorDelDescuentoDelCliente, cubreElImporte, reclamarPinDeCuentaEnTx } from '../mobile/permission-override.mobile.service'
 import { CUPON_CAMBIO_DE_VALOR, apartarCupon, canjearCuponEnTx, cuponDeLaVenta, ligarCupon, montoDelCupon } from '../shared/cuponDeLaVenta'
-import { computeStoredOrderTotal, impuestoQueSeCobraAparte } from '../shared/orderBalance'
+import { computeStoredOrderTotal, impuestoQueSeCobraAparte, summarizeRefunds } from '../shared/orderBalance'
 import { chargedTotalDe, leerCobradoDeLaOrden, type CobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { seRetiraSolo } from '../shared/cargoPorRenglones'
 import { restanteDeLaMesa } from './restanteDeLaMesa'
@@ -330,7 +332,7 @@ export async function getOrder(
   venueId: string,
   orderId: string,
   _orgId?: string,
-): Promise<Order & { amount_left: number; tableName: string | null; lastSplitType: string | null }> {
+): Promise<Order & { amount_left: number; tableName: string | null; lastSplitType: string | null; noSePuedeSeparar?: string | null }> {
   const order = await prisma.order.findUnique({
     where: {
       id: orderId,
@@ -394,8 +396,21 @@ export async function getOrder(
       // relation names, same field selection) — additive only, no existing
       // field removed or renamed.
       // D15: también el reparto, sólo para decir qué fila quedó fija al cobrar vales (`congeladoPorVales`); no viaja.
-      orderDiscounts: { select: { ...SELECT_DESCUENTO_DE_LA_CUENTA, reparto: true, createdAt: true } },
+      orderDiscounts: {
+        select: {
+          ...SELECT_DESCUENTO_DE_LA_CUENTA,
+          reparto: true,
+          createdAt: true,
+          // hz:14c40593:D4: éstos y las dos relaciones de abajo, sólo para saber si la cuenta se puede separar; no viajan.
+          taxReduction: true,
+          isComp: true,
+          loyaltyTransactionId: true,
+          aplicacionId: true,
+        },
+      },
       serviceCharges: true,
+      orderCustomers: { select: { customerId: true, isPrimary: true } },
+      areaTicketCheckoutSession: { select: { id: true } },
     },
   })
 
@@ -426,7 +441,8 @@ export async function getOrder(
   // Construct table name for display in Android app
   const tableName = etiquetaDeCuenta(order)
 
-  const flattenedOrder = flattenOrderModifiers(order)
+  // `orderCustomers` no puede viajar así: una terminal instalada espera ahí la ficha de cada cliente y, sin ella, no abre la cuenta.
+  const { orderCustomers, areaTicketCheckoutSession, ...flattenedOrder } = flattenOrderModifiers(order)
 
   // 🐛 DEBUG: Log flattened response to verify flattening worked
   logger.info(`🔍 [GET ORDER] After flattening - Items count: ${flattenedOrder.items.length}`)
@@ -452,16 +468,32 @@ export async function getOrder(
 
   logger.info(`🔍 [GET ORDER] paidItemIds: ${paidItemIds.length > 0 ? paidItemIds.join(', ') : 'none'}`)
 
-  const [tarjeta, cobrado] = await Promise.all([conOrigenes(tarjetaParaLaTerminal(order), venueId, order), cobradoParaLaTerminal(order)])
+  // hz:14c40593:D4: lo que vale cada producto en una cuenta aparte y por qué ésta no se puede separar, como en el POS. Si no se puede saber, no
+  // se dice ninguno de los dos (como un SERVIDOR anterior): nunca tumba la lectura con la que se cobra.
+  const [tarjeta, cobrado, porQueNo] = await Promise.all([
+    conOrigenes(tarjetaParaLaTerminal(order), venueId, order),
+    cobradoParaLaTerminal(order),
+    noSePuedeSeparar(prisma, order, order.orderDiscounts ?? [], order.serviceCharges ?? [], () =>
+      summarizeRefunds(order.payments.filter(p => p.status === 'COMPLETED')).netPaidAmount.greaterThan(0),
+    ).catch(error => {
+      logger.warn(`⚠️ [GET ORDER] No se pudo saber si ${orderId} se puede separar; va sin decirlo`, { error })
+      return undefined
+    }),
+  ])
+  const partes = porQueNo === undefined ? null : partesDeLosRenglones(order)
 
   return {
     ...flattenedOrder,
     items: flattenedOrder.items.map((item: { id: string }) => {
       const chargedTotal = chargedTotalDe(cobrado, item.id)
-      return chargedTotal === undefined ? item : { ...item, chargedTotal }
+      const conParte = { ...item, parteCents: partes?.get(item.id) ?? null }
+      return chargedTotal === undefined ? conParte : { ...conParte, chargedTotal }
     }),
+    noSePuedeSeparar: porQueNo,
     // D15: cada descuento dice si quedó fijo al cobrar vales (Mesas pinta su «Quitar» en gris); el reparto no viaja.
-    orderDiscounts: (order.orderDiscounts ?? []).map(conMarcaDeVales),
+    orderDiscounts: (order.orderDiscounts ?? []).map(({ taxReduction, isComp, loyaltyTransactionId, aplicacionId, ...descuento }) =>
+      conMarcaDeVales(descuento),
+    ),
     // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
     // Con `isAutomatic: true` la terminal esconde «Quitar»: el de una cuenta separada ya no se retira solo.
     serviceCharges: (order.serviceCharges ?? []).map(sc => ({ ...sc, isAutomatic: seRetiraSolo(sc) })),

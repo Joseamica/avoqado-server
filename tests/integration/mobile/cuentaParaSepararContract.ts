@@ -179,6 +179,20 @@ export function casosAlLeerLaCuenta(quien: string, getOrder: (venueId: string, o
       await expect(splitOrderItems(m.venueId, m.orderId, [m.pozole], m.staffId)).rejects.toMatchObject({ message: texto })
     })
 
+    it('una tarjeta que no pasó y un abono ya devuelto no la frenan: tampoco frenan al separar', async () => {
+      const m = await mesas.mesa4()
+      const deLaCuenta = { venueId: m.venueId, orderId: m.orderId, feePercentage: 0, feeAmount: 0 }
+      await prisma.payment.createMany({
+        data: [
+          { ...deLaCuenta, method: 'CREDIT_CARD', status: 'FAILED', amount: 60, netAmount: 60 },
+          { ...deLaCuenta, method: 'CASH', status: 'COMPLETED', amount: 50, netAmount: 50 },
+          { ...deLaCuenta, method: 'CASH', status: 'COMPLETED', type: 'REFUND', amount: -50, netAmount: -50, reopenedAmount: 50 },
+        ],
+      })
+      expect((await leer(m)).noSePuedeSeparar).toBeNull()
+      await mesas.separarRefrescoYPozole(m)
+    })
+
     it('con el IVA aparte no inventa importes; con un descuento que restó IVA con la regla anterior, además dice por qué', async () => {
       const m = await mesas.mesaConIvaAparte()
       const sinImportes = { partes: { [m.tacos]: null, [m.pozole]: null }, total: 25_119 }
