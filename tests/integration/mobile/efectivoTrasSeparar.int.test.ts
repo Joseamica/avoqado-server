@@ -13,7 +13,14 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { moneyIntegrityWatchdogJob } from '@/jobs/money-integrity-watchdog.job'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { mergeOrders, mergeOrdersInTransaction, payCashOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { createTenderType } from '@/services/dashboard/tenderType.dashboard.service'
+import {
+  type CashPaymentInput,
+  mergeOrders,
+  mergeOrdersInTransaction,
+  payCashOrder,
+  splitOrderItems,
+} from '@/services/mobile/order.mobile.service'
 import { itemsSinResolver } from '@/services/mobile/separarCuenta/separarEnLaCola'
 import { processIntents, type SyncIntentAck, type SyncIntentInput } from '@/services/mobile/sync.mobile.service'
 import { CUENTA_CON_COBRO_SIN_SEPARAR } from '@/services/shared/cuentaConAbono'
@@ -703,6 +710,103 @@ describe('Las cuentas se juntaron mientras el dinero viajaba: sigue a sus produc
     expect(await subirUno(m, cobrar(m.llave, 0))).toMatchObject({ status: 'ACKED', result: { orderId: nueva } })
     expect(await cobros(m).then(filas => filas.filter(([orden]) => orden === m.orderId))).toEqual([])
     expect((await cuenta(m.orderId)).paymentStatus).toBe('PENDING')
+  })
+
+  describe('lo que la caja registra en vivo y ya se cobró por otro lado', () => {
+    type Medio = Pick<CashPaymentInput, 'method' | 'externalSource' | 'tenderTypeId' | 'tenderRevision'>
+    const registrar = (m: Mesa, orderId: string, id: string, medio: Medio, mas: Partial<CashPaymentInput> = {}) =>
+      payCashOrder(m.venueId, orderId, { amount: 12_870, staffId: m.staffId, idempotencyKey: id, ...medio, ...mas })
+    const propia = async (m: Mesa, countsAsPhysicalCash: boolean): Promise<Medio> => {
+      const suya = { name: 'Vale', countsAsPhysicalCash, captureTip: false, satFormaPago: '01' }
+      const { id, revision } = await createTenderType(m.venueId, suya, m.staffId)
+      return { tenderTypeId: id, tenderRevision: revision }
+    }
+    const TRANSFERENCIA: Medio = { method: 'BANK_TRANSFER' }
+
+    it.each<[string, (m: Mesa) => Promise<Medio>]>([
+      ['una transferencia', async () => TRANSFERENCIA],
+      ['una tarjeta de otra terminal', async () => ({ method: 'CREDIT_CARD', externalSource: 'OTRA_TERMINAL' })],
+      ['una forma de pago externa', m => propia(m, false)],
+    ])('%s: queda en «Mesa 4», una sola vez, y «Mesa 4 - 2» sigue juntada', async (_medio, con) => {
+      const { m, nueva } = await deshecha()
+      const [medio, id] = [await con(m), randomUUID()]
+      const primera = await registrar(m, nueva, id, medio)
+      expect(primera).toMatchObject({ orderId: nueva, cuentaAparte: { orderId: m.orderId, orderNumber: await folio(m.orderId) } })
+      // La respuesta se perdió: la repite en vivo y después por su cola, con la misma llave.
+      for (const otraVez of [{}, { isOfflineReplay: true }]) {
+        expect(await registrar(m, nueva, id, medio, otraVez)).toMatchObject({ orderId: nueva, paymentId: primera.paymentId })
+      }
+
+      expect(await cobros(m)).toEqual([[m.orderId, 128.7]])
+      expect(Number((await cuenta(m.orderId)).remainingBalance)).toBeCloseTo(118.8, 2)
+      const juntada = await prisma.order.findUniqueOrThrow({ where: { id: nueva }, select: { status: true, mergedIntoOrderId: true } })
+      expect(juntada).toEqual({ status: 'CANCELLED', mergedIntoOrderId: m.orderId })
+      expect(await rastro(m, 'ORDER_REOPENED_BY_CAPTURED_PAYMENT')).toEqual([])
+      expect(await rastro(m, 'COBRO_EN_CUENTA_JUNTADA')).toHaveLength(1)
+    })
+
+    it('se juntan justo antes de tomar la cuenta: queda en «Mesa 4» y «Mesa 4 - 2» no revive', async () => {
+      const m = await mesa()
+      const nueva = await separarDirecto(m)
+      const cobro = await mientrasSeJuntan(m, nueva, () => registrar(m, nueva, randomUUID(), TRANSFERENCIA))
+      expect(cobro).toMatchObject({ orderId: nueva, cuentaAparte: { orderId: m.orderId } })
+      expect(await cobros(m)).toEqual([[m.orderId, 128.7]])
+      expect((await cuenta(nueva)).status).toBe('CANCELLED')
+    })
+
+    it('una forma de pago propia que cuenta como efectivo se rechaza, como el efectivo', async () => {
+      const { m, nueva } = await deshecha()
+      await expect(registrar(m, nueva, randomUUID(), await propia(m, true))).rejects.toMatchObject({
+        statusCode: 400,
+        message: 'Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.',
+      })
+      expect(await cobros(m)).toEqual([])
+    })
+
+    it('«Mesa 4» ya está cobrada: el rechazo de siempre, y no se escribe nada', async () => {
+      const { m, nueva } = await deshecha()
+      expect(await subirUno(m, intento('PAY_CASH', { orderId: m.orderId, amountCents: 24_750 }))).toMatchObject({ status: 'ACKED' })
+      await expect(registrar(m, nueva, randomUUID(), TRANSFERENCIA)).rejects.toMatchObject({
+        statusCode: 400,
+        message: 'Order is already paid',
+      })
+      expect(await cobros(m)).toEqual([[m.orderId, 247.5]])
+      expect((await cuenta(nueva)).status).toBe('CANCELLED')
+      expect(await rastro(m, 'COBRO_EN_CUENTA_JUNTADA')).toEqual([])
+    })
+  })
+
+  it('no avisa una diferencia que no existe: lo que el aparato esperaba era el saldo de «Mesa 4 - 2»; el dinero de más sí se avisa', async () => {
+    const avisos = (m: Mesa) =>
+      jest
+        .mocked(logAction)
+        .mock.calls.map(([aviso]) => aviso)
+        .filter(a => a.venueId === m.venueId && ['COBRO_SIN_RED_CON_DIFERENCIA', 'VENTA_SIN_RED_PRECIO_CAMBIADO'].includes(a.action))
+        .map(a => [a.action, (a.data as { motivo?: string }).motivo])
+    const deLaTerminal = async ({ m, nueva }: { m: Mesa; nueva: string }) => {
+      const cobro = {
+        amount: 12_870,
+        staffId: m.staffId,
+        idempotencyKey: randomUUID(),
+        isOfflineReplay: true,
+        terminalSerialNumber: 'TERMINAL-1',
+        saldoEsperadoSinRed: { antesCents: 12_870, deviceId: 'terminal-1' },
+      }
+      await payCashOrder(m.venueId, nueva, cobro)
+      await payCashOrder(m.venueId, nueva, cobro) // el reintento también avisa
+    }
+    const abierta = await deshecha()
+    const pagada = await deshecha()
+    await subirUno(pagada.m, intento('PAY_CASH', { orderId: pagada.m.orderId, amountCents: 24_750 }))
+    await deLaTerminal(abierta)
+    await deLaTerminal(pagada)
+
+    // Los avisos salen después de contestar: cuando llega el de la segunda, el de la primera ya habría salido.
+    for (let i = 0; i < 50 && avisos(pagada.m).length === 0; i += 1) await new Promise(seguir => setTimeout(seguir, 100))
+    expect([...new Set(avisos(pagada.m).map(String))]).toEqual(['VENTA_SIN_RED_PRECIO_CAMBIADO,se registraron $128.70 de más'])
+    expect(await rastro(pagada.m, 'SOBREPAGO_DETECTADO')).toHaveLength(1)
+    expect(avisos(abierta.m)).toEqual([])
+    expect(await rastro(abierta.m, 'COBRO_EN_CUENTA_JUNTADA')).toHaveLength(1)
   })
 
   describe('una ronda de la que se juntó', () => {

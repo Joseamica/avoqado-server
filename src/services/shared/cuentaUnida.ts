@@ -54,18 +54,20 @@ export async function juntadaCon(
 /**
  * S7 (hz:14c40593:D4): lo que ya pasó (dinero cobrado o una ronda servida) en una cuenta que se juntó mientras viajaba va a donde
  * quedaron sus productos. Si su llave ya tiene pago, manda la cuenta de ese pago: un reenvío nunca crea otro. null = no se juntó, o su
- * pago ya está en ella.
+ * pago ya está en ella. `soloSiYaCobro`: todavía no se sabe si es dinero ya cobrado; sólo se sigue una llave que ya tiene su pago.
  */
 export async function cuentaDeLoQueYaPaso(
   db: Pick<Prisma.TransactionClient, 'order' | 'payment'>,
   venueId: string,
   cuenta: { id: string; mergedIntoOrderId: string | null },
   llave: string | null | undefined,
+  soloSiYaCobro = false,
 ) {
   if (!cuenta.mergedIntoOrderId) return null
   const pago = llave
     ? await db.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: llave } }, select: { orderId: true } })
     : null
+  if (soloSiYaCobro && !pago) return null
   return pago?.orderId === cuenta.id ? null : cuentaDondeQuedo(db, venueId, cuenta.mergedIntoOrderId, pago?.orderId)
 }
 

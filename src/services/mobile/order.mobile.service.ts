@@ -6617,7 +6617,10 @@ export interface CashPaymentInput {
    * (decide quién INICIA un cobro, no quién registra dinero capturado); aquí sólo deja rastro en `ActivityLog`.
    */
   mesaAjena?: { ownerId: string; ownerName: string }
-  /** S7: la cuenta que cobró el aparato, si se juntó con ésta mientras el dinero viajaba. Marca INTERNA, nunca del body. */
+  /**
+   * S7: la cuenta que cobró el aparato, si se juntó con ésta mientras el dinero viajaba. Con ella ya se sabe que es dinero ya cobrado.
+   * Marca INTERNA, nunca del body.
+   */
   cuentaPedida?: string
   /**
    * 🔴 R5-1 (Codex r4): la propiedad de mesa dejó pasar esta petición SÓLO para recuperar el pago que ya tiene su llave (el reintento
@@ -7014,6 +7017,8 @@ export interface CuentaBajoCandado {
     /** Rappi 2b: el carril de efectivo con dinero de terceros (lo lee el cobro con saldo para rechazarlo). */
     thirdPartyCashDue: Prisma.Decimal | null
   }>
+  /** `esCobroNuevo`, ya con el medio resuelto: false = dinero ya cobrado. */
+  readonly cobroNuevo: boolean
   readonly previousPayments: ReadonlyArray<
     Readonly<{
       amount: Prisma.Decimal
@@ -7397,7 +7402,7 @@ export async function registrarAbonoEnTx(
 
   // Tarea A7: el cobro con saldo bloquea aquí sus sobres (Order → sobres → turno) y valida el monto contra el saldo.
   // `payCashOrder` consulta aquí la terminal antes del primer cierre en $0.
-  await entrada.trasCandadoDeOrden?.(tx, { fresh, previousPayments })
+  await entrada.trasCandadoDeOrden?.(tx, { fresh, previousPayments, cobroNuevo })
 
   // 🔴 La aritmética canónica, ya no una copia local en FLOAT.
   //
@@ -8038,12 +8043,14 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
     throw new NotFoundError('Order not found')
   }
   // S7 (hz:14c40593:D4): se juntó mientras el dinero viajaba ⇒ se cobra donde quedaron sus productos. Un $0 no es dinero: como hoy.
-  const quedoEn =
-    input.isOfflineReplay && hayDineroQueSeGuarda(amount, tip)
-      ? await cuentaDeLoQueYaPaso(prisma, venueId, order, input.idempotencyKey)
-      : null
+  // En vivo, si es un cobro nuevo o dinero ya cobrado (una transferencia) se sabe bajo el candado: ahí se lanza `SeJuntoLaCuenta`.
+  const cuentaPedida = input.cuentaPedida ?? orderId
+  const sigueASusProductos = cuentaPedida !== orderId
+  const yaCobrado = input.isOfflineReplay === true || input.cuentaPedida !== undefined
+  const quedoEn = hayDineroQueSeGuarda(amount, tip)
+    ? await cuentaDeLoQueYaPaso(prisma, venueId, order, input.idempotencyKey, !yaCobrado)
+    : null
   if (quedoEn) {
-    const cuentaPedida = input.cuentaPedida ?? orderId
     const cobro = await payCashOrder(venueId, quedoEn.id, { ...input, mesaAjena: undefined, cuentaPedida })
     return { ...cobro, orderId, cuentaAparte: cobro.cuentaAparte ?? { orderId: quedoEn.id, orderNumber: quedoEn.orderNumber } }
   }
@@ -8077,7 +8084,8 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
     // hz:bdd815fd:D2 (encargo 8cfa9e): un saldo que la terminal ya sabía que iba a quedar (abono parcial de Mesas, que la TPV manda
     // por la cola también con red) no es «una venta sin conexión que no cuadra». Lo decide `abonoEsperadoAlCobrar`, sólo en el cobro
     // nuevo; el reintento avisa como antes. El sobrepago avisa siempre, como antes.
-    if ((saldoCents > 1 && !abonoQueLaTerminalEsperaba) || sobrepagoCents > 1) {
+    // S7: lo que falta en la cuenta a la que siguió a sus productos tampoco es un saldo que no cuadre.
+    if ((saldoCents > 1 && !abonoQueLaTerminalEsperaba && !sigueASusProductos) || sobrepagoCents > 1) {
       avisarSiEsDeLaColaDeTerminal(venueId, input, 'PRECIO_CAMBIADO', {
         ...delAviso,
         motivo:
@@ -8254,13 +8262,12 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   })
   const effectiveStaffId = vendedor.staffId
   const vendedorDeBaja = vendedor.deBaja
-  const { cuentaPedida } = input
   const dentroDeLaTx: CashPaymentInput['dentroDeLaTx'] =
-    vendedorDeBaja || cuentaPedida
+    vendedorDeBaja || sigueASusProductos
       ? async (tx, cobro) => {
           await input.dentroDeLaTx?.(tx, cobro)
           if (vendedorDeBaja) await anotarVendedorDeBajaEnTx(tx, venueId, vendedorDeBaja, { ...cobro, sesion: input.sesionStaffId })
-          if (cuentaPedida) {
+          if (sigueASusProductos) {
             await anotarCobroEnCuentaJuntada(tx, { venueId, staffId: effectiveStaffId, cuentaPedida, ...cobro, importe: amount / 100 })
           }
         }
@@ -8363,11 +8370,10 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
                           mensaje: 'Hay un cobro en curso en la terminal. Espera su resultado antes de cerrar esta cuenta en $0.',
                         },
                       )
-                  : input.isOfflineReplay
-                    ? async (_tx, { fresh }) => {
-                        if (fresh.mergedIntoOrderId && !order.mergedIntoOrderId) throw new SeJuntoLaCuenta()
-                      }
-                    : undefined,
+                  : async (_tx, { fresh, cobroNuevo }) => {
+                      const yaSeBusco = yaCobrado && order.mergedIntoOrderId
+                      if (fresh.mergedIntoOrderId && !cobroNuevo && !yaSeBusco) throw new SeJuntoLaCuenta()
+                    },
             },
             reconciliationEnabled,
           )
@@ -8376,7 +8382,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
       )
       break // ganamos la transición
     } catch (err: any) {
-      if (err instanceof SeJuntoLaCuenta) return payCashOrder(venueId, orderId, input)
+      if (err instanceof SeJuntoLaCuenta) return payCashOrder(venueId, orderId, { ...input, cuentaPedida })
       // 🛡️ Carrera IDEMPOTENTE: si dos requests con la MISMA idempotencyKey pasan
       // el findUnique de arriba (ninguna había commiteado aún), la segunda choca
       // en el índice único (P2002); la atrapamos y devolvemos el pago ganador —
@@ -8498,7 +8504,8 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   // 🔴 D5 · bloque P: la tablet cobró la mesa sin red creyendo otro saldo (otra tablet le agregó o le cobró algo, o una escritura
   // propia de desenlace incierto). Sólo rastro para el gerente, después del commit: el cobro ya quedó como siempre. No reemplaza al
   // aviso de sobrepago. Sólo aquí: los retornos idempotentes de arriba no crearon un cobro nuevo. Montos en pesos, como la bitácora.
-  const esperado = input.saldoEsperadoSinRed
+  // S7: si siguió a sus productos a otra cuenta, el saldo de ésta no es el que esperaba el aparato: no se comparan.
+  const esperado = sigueASusProductos ? undefined : input.saldoEsperadoSinRed
   if (esperado && Math.abs(esperado.antesCents - paymentResult.saldoAntesCents) > 1) {
     void (await import('../dashboard/activity-log.service')).logAction({
       action: 'COBRO_SIN_RED_CON_DIFERENCIA',
