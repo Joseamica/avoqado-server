@@ -125,7 +125,7 @@ it('🔴 de TODOS los códigos de dos caracteres, sólo estos son rechazo', asyn
 const PROPIOS_DE_BLUMON = ['AF', 'BR', 'BS', 'CR', 'CRP', 'CT', 'DV', 'MOB', 'NF', 'RQ', 'TX'].flatMap(familia =>
   Array.from({ length: 41 }, (_, n) => `${familia}_${String(n).padStart(3, '0')}`),
 )
-it.each([200, 400, 403, 404, 422])('🔴 con HTTP %d por fuera, de los códigos propios de Blumon sólo estos son rechazo', async http => {
+it.each([200, 400, 403, 404, 409, 422])('🔴 con HTTP %d por fuera, de los códigos propios de Blumon sólo estos son rechazo', async http => {
   const rechazados: string[] = []
   for (const code of [...PROPIOS_DE_BLUMON, '2000', 'ZZ_999']) {
     const cuerpo = rechazo({ code, httpStatusCode: 400 })
@@ -146,6 +146,9 @@ it.each([200, 400, 403, 404, 422])('🔴 con HTTP %d por fuera, de los códigos 
 it.each([
   ['51 es rechazo', { code: '51', httpStatusCode: 409 }, BadRequestError],
   ['51 con 500 por dentro es duda', { code: '51', httpStatusCode: 500 }, PaymentOutcomeUnknownError],
+  ['51 con 429 por dentro es duda', { code: '51', httpStatusCode: 429 }, PaymentOutcomeUnknownError],
+  ['51 con 408 por dentro es duda', { code: '51', httpStatusCode: 408 }, PaymentOutcomeUnknownError],
+  ['BS_002 con 403 por dentro es rechazo', { code: 'BS_002', httpStatusCode: 403 }, BadRequestError],
   ['68 es duda', { code: '68', httpStatusCode: 409 }, PaymentOutcomeUnknownError],
   ['sin código es rechazo: no pasó de la puerta', { description: 'BAD REQUEST' }, BadRequestError],
 ])('con HTTP 400 por fuera, %s', async (_label, error, esperado) => {

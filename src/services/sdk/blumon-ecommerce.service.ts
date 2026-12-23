@@ -44,8 +44,9 @@ import {
 
 /**
  * Los únicos códigos con los que consta que NO se cobró. Cualquier otro es «no sé»: una lista de los dudosos siempre queda incompleta, y tomar una
- * duda como rechazo deja pagar dos veces. Salen del catálogo de Blumon completo (avoqado-tpv, blumon-catalogo-de-rechazos.tsv). Quedan fuera a
- * propósito los de aprobada, tiempo agotado, falla del sistema, «reintente», duplicado, devoluciones y los que el catálogo no explica.
+ * duda como rechazo deja pagar dos veces. Salen del catálogo de Blumon completo (avoqado-tpv, blumon-catalogo-de-rechazos.tsv), más `07` y `59`,
+ * que la terminal ya trata como rechazo. Quedan fuera a propósito los de aprobada, tiempo agotado, falla del sistema, «reintente», duplicado,
+ * devoluciones y los que el catálogo no explica.
  */
 const RECHAZOS_DEL_BANCO = new Set(
   (
@@ -63,14 +64,11 @@ function codigoDeBlumon(error: any): string {
   return /^\d$/.test(codigo) ? `0${codigo}` : codigo
 }
 
-/** Vale igual con HTTP 200 o 4xx por fuera. El 409 de adentro es un rechazo normal del banco. */
+/** Vale igual con HTTP 200 o 4xx por fuera. Por dentro, sólo un tiempo agotado, un límite o una falla suya ponen en duda el código. */
 function esRechazoClaro(error: any): boolean {
   const codigo = codigoDeBlumon(error)
   const http = Number(error?.httpStatusCode ?? 200)
-  return (
-    (RECHAZOS_DEL_BANCO.has(codigo) || RECHAZOS_DE_BLUMON.test(codigo)) &&
-    ((http >= 200 && http < 300) || [400, 402, 404, 409, 422].includes(http))
-  )
+  return (RECHAZOS_DEL_BANCO.has(codigo) || RECHAZOS_DE_BLUMON.test(codigo)) && http < 500 && http !== 408 && http !== 429
 }
 
 /** Puros ceros cuentan como dato: la terminal también los acepta y Blumon no los documenta como un «no». */
@@ -349,7 +347,8 @@ export class BlumonEcommerceService implements IBlumonEcommerceService {
       const status = error.response?.status
       const motivo = error.response?.data?.error
       const sinCodigo = ['', '000000'].includes(codigoDeBlumon(motivo))
-      const providerRejected = status != null && status < 500 && ![408, 409, 429].includes(status) && (sinCodigo || esRechazoClaro(motivo))
+      const providerRejected =
+        status != null && status < 500 && ![408, 429].includes(status) && (sinCodigo ? status !== 409 : esRechazoClaro(motivo))
       if (!providerRejected) {
         throw new PaymentOutcomeUnknownError()
       }
