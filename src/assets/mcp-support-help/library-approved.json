@@ -576,6 +576,12 @@
         "tpv-settings:update"
       ]
     },
+    "dashboard/aparatos/comprar-una-terminal": {
+      "sha256": "0e5d9d232254e51990dabd49ba819f2bc93784e47cecb85e8f6d6a51640a10a7",
+      "requiredPermissions": [
+        "tpv:create"
+      ]
+    },
     "dashboard/caja/corregir-conteo-de-caja": {
       "sha256": "6d2e3ff78517e8c7e826cda0b5926f6980e92b62c7174cb4d31ee50ba042d70a",
       "requiredPermissions": [

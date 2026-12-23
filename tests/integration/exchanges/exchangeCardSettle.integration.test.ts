@@ -66,6 +66,29 @@ describe('settle card exchange by evidence', () => {
     expect(await complete(e.id)).toMatchObject({ status: 'COMPLETED' })
     expect(await prisma.exchangeCreditLink.count({ where: { exchangeId: e.id } })).toBe(1)
   })
+  it('hz:fb02e3e1:D7: la diferencia de un cambio cobrada en la terminal no manda a cocina lo que el cliente ya se llevó', async () => {
+    const { exchange: e } = await reserve()
+    const { id: featureId } = await prisma.feature.upsert({
+      where: { code: 'PLAN_PRO' },
+      update: {},
+      create: { code: 'PLAN_PRO', name: 'Pro', category: 'OPERATIONS', monthlyPrice: 0 },
+    })
+    await prisma.venueFeature.create({ data: { venueId: s.venueId, featureId, monthlyPrice: 0 } })
+    // Prendida desde antes del cambio: lo anterior a prenderla no sale nunca.
+    await prisma.printStation.create({
+      data: { venueId: s.venueId, name: 'Cocina', isDefault: true, hasKitchenDisplay: true, kitchenDisplaySince: new Date(0) },
+    })
+    const cocina = () =>
+      Promise.all([
+        prisma.kdsOrder.count({ where: { venueId: s.venueId } }),
+        prisma.order.findUniqueOrThrow({ where: { id: e.newOrderId }, select: { source: true, payLater: true, kitchenPendingAt: true } }),
+      ])
+    await prisma.order.update({ where: { id: e.newOrderId }, data: { source: 'AVOQADO_ANDROID' } })
+    await s.terminalCharge(e.newOrderId, 10000)
+    expect(await cocina()).toEqual([0, { source: 'AVOQADO_ANDROID', payLater: false, kitchenPendingAt: null }])
+    expect(await complete(e.id)).toMatchObject({ status: 'COMPLETED' })
+    expect((await cocina())[0]).toBe(0)
+  })
   it('m2: a partial refund row on a still-COMPLETED card causes review without credit refund or original stock return', async () => {
     const { exchange: e } = await reserve()
     const charge = await s.terminalCharge(e.newOrderId, 10000)
