@@ -42,7 +42,7 @@ import {
 } from '@/services/moneyCases/pagadosSinLlegada'
 import { cerrarCobrosFallidos, marcarSinLlegada } from '@/services/online-ordering/alLlegar/sinLlegada'
 import { yaLlegoPagado } from '@/services/online-ordering/alLlegar/yaLlegoPagado.service'
-import { failCapture } from '@/services/online-ordering/card/capture.service'
+import { failCapture, finishCapture } from '@/services/online-ordering/card/capture.service'
 import { mensajeNoSeEntrega } from '@/services/online-ordering/card/guards'
 import { SYNC_BATCH_SIZE } from '@/services/online-ordering/constants'
 import {
@@ -92,7 +92,7 @@ describe('hz:be9ff982:D1 · pagado con tarjeta y sin llegada (integration, real 
   const vencido = (o: Parameters<typeof pagadoEnEspera>[2] = {}) =>
     pagado({ hace: 2, ...o, pedido: { pickupDeadlineAt: hace(60_000), ...o.pedido } })
   const marcar = (reloj = () => new Date()) => marcarSinLlegada({ venueId: m.venueId }, reloj)
-  const cerrarFallidos = () => cerrarCobrosFallidos({ venueId: m.venueId }, () => new Date())
+  const cerrarFallidos = () => cerrarCobrosFallidos({ venueId: m.venueId })
   const pedidoDe = (orderId: string) => prisma.onlineOrder.findUniqueOrThrow({ where: { orderId }, include: { charge: true } })
   const cuentaDe = (orderId: string) => prisma.order.findUniqueOrThrow({ where: { id: orderId } })
   const marcaDe = async (orderId: string) => (await pedidoDe(orderId)).noArrivalAt
@@ -300,6 +300,133 @@ describe('hz:be9ff982:D1 · pagado con tarjeta y sin llegada (integration, real 
       const { orderId } = await vencido()
       await abrirCasosDePagadosSinLlegada()
       expect(await casosDe(orderId)).toEqual([])
+    })
+
+    describe('venció y nunca se pudo marcar', () => {
+      /** Venció hace `ms` y sigue sin marca. */
+      const atorado = (ms: number, o: Parameters<typeof pagadoEnEspera>[2] = {}) =>
+        vencido({ ...o, pedido: { pickupDeadlineAt: hace(ms), ...o.pedido } })
+      const VENCIDO = 3 * DIA + 60_000
+      const TODAVIA_NO = 3 * DIA - 60_000
+      const PARCIAL = { status: 'PENDING', paymentStatus: 'PARTIAL', paidAmount: 150, remainingBalance: 50 } as const
+      /** El cobro sigue sin confirmarse; quizá la cuenta ya tenga algo de otro camino. */
+      const enDuda = async (ms: number, otro = 0) => {
+        const p = await atorado(ms, { cargo: 'CAPTURING', ...(otro ? { cuenta: { paymentStatus: 'PARTIAL', paidAmount: otro } } : {}) })
+        if (otro) await cobro(p.orderId, otro)
+        return p
+      }
+      const incompleto = async (ms: number) => {
+        const p = await atorado(ms, { cuenta: PARCIAL })
+        await cobro(p.orderId, 150)
+        return p
+      }
+      const sinMarca = async (ms: number, pedido: Partial<Prisma.OnlineOrderUncheckedCreateWithoutOrderInput> = {}) => {
+        const p = await atorado(ms, { pedido })
+        await cobro(p.orderId, 200, { method: 'CREDIT_CARD', source: 'WEB' })
+        return p
+      }
+
+      it('el cobro sigue sin confirmarse: un caso por el importe del cargo, y manda revisar Stripe antes de devolver', async () => {
+        for (const [otro, pagado] of [
+          [0, '0.00'],
+          [50, '50.00'],
+        ] as const) {
+          const { orderId, folio } = await enDuda(VENCIDO, otro)
+          await abrirCasosDePagadosSinLlegada()
+          await abrirCasosDePagadosSinLlegada()
+          const [caso, ...otros] = await casosDe(orderId)
+          expect(otros).toEqual([])
+          expect(caso.amount?.toFixed(2)).toBe('200.00')
+          expect(caso.observedState).toMatchObject({
+            folio,
+            cargo: 'CAPTURING',
+            pagado,
+            sinLlegadaDesde: null,
+            causa: expect.stringContaining('sigue sin confirmarse'),
+          })
+          const { motivo } = caso.expectedState as { motivo: string }
+          expect(motivo).toContain('Todavía no se sabe si su tarjeta se cobró: revísalo primero en Stripe')
+          expect(motivo).not.toContain('La clienta pagó')
+        }
+      })
+
+      it('ya con su caso, se confirma y se marca: no se abre otro', async () => {
+        const { orderId } = await enDuda(VENCIDO)
+        await abrirCasosDePagadosSinLlegada()
+        const antes = await casosDe(orderId)
+        expect(antes).toHaveLength(1)
+        await expect(
+          finishCapture(
+            (await pedidoDe(orderId)).charge!.id,
+            { piStatus: 'succeeded', amountReceivedCents: 20_000 } as Parameters<typeof finishCapture>[1],
+            { staffId: null, estimatedMinutes: 15 },
+          ),
+        ).resolves.toEqual({ outcome: 'AWAITING_ARRIVAL' })
+        expect(await marcar()).toBe(1)
+        await prisma.onlineOrder.update({ where: { orderId }, data: { noArrivalAt: hace(VENCIDO) } })
+        await abrirCasosDePagadosSinLlegada()
+        expect(await casosDe(orderId)).toEqual(antes)
+      })
+
+      it('la tarjeta se cobró pero la cuenta no está pagada completa: su caso lo dice, por lo que hay en la cuenta', async () => {
+        const { orderId } = await incompleto(VENCIDO)
+        expect(await marcar()).toBe(0)
+        await abrirCasosDePagadosSinLlegada()
+        const [caso] = await casosDe(orderId)
+        expect(caso.amount?.toFixed(2)).toBe('150.00')
+        expect(caso.observedState).toMatchObject({ cargo: 'CAPTURED', causa: expect.stringContaining('la cuenta no está pagada completa') })
+      })
+
+      it('pagado completo cuya marca no se ha podido guardar: también abre su caso y lo dice', async () => {
+        const { orderId } = await sinMarca(VENCIDO)
+        await abrirCasosDePagadosSinLlegada()
+        const [caso] = await casosDe(orderId)
+        expect(caso.amount?.toFixed(2)).toBe('200.00')
+        expect(caso.observedState).toMatchObject({
+          cargo: 'CAPTURED',
+          sinLlegadaDesde: null,
+          causa: expect.stringContaining('el sistema no ha podido marcarlo'),
+        })
+        expect((caso.expectedState as { motivo: string }).motivo).toContain('La clienta pagó')
+      })
+
+      it('antes de los 3 días, o de salida, ninguno', async () => {
+        const deSalida = { pedido: { salidaDeReservaId: 'reserva-itest' } }
+        const sin = [
+          await enDuda(TODAVIA_NO),
+          await incompleto(TODAVIA_NO),
+          await sinMarca(TODAVIA_NO),
+          await atorado(VENCIDO, { cargo: 'CAPTURING', ...deSalida }),
+          await sinMarca(VENCIDO, deSalida.pedido),
+        ]
+        await abrirCasosDePagadosSinLlegada()
+        for (const { orderId } of sin) expect(await casosDe(orderId)).toEqual([])
+      })
+    })
+
+    it('la cuenta ya se devolvió completa, con propina, y nadie puso `refundedAt`: no pide devolver otra vez; si falta un peso, sí', async () => {
+      // Como la guarda hoy `writeRefundInTx`: otra fila COMPLETED, con importe y propina en negativo.
+      const devolver = (orderId: string, venta: number, propina: number) =>
+        cobro(orderId, -venta, { tipAmount: -propina, type: 'REFUND', method: 'CREDIT_CARD', source: 'WEB' })
+      const REEMBOLSADA = { cuenta: { paymentStatus: 'REFUNDED' } } as const
+      const conPropina = async (o: Parameters<typeof pagadoEnEspera>[2]) => {
+        const p = await vencido({ ...REEMBOLSADA, ...o })
+        await cobro(p.orderId, 200, { tipAmount: 20 })
+        return p
+      }
+      const marcado = { pedido: { pickupDeadlineAt: hace(4 * DIA), noArrivalAt: hace(4 * DIA) } }
+      const devueltos = [
+        await conPropina(marcado),
+        await conPropina({ pedido: { pickupDeadlineAt: hace(4 * DIA) } }),
+        await conPropina({ cargo: 'CAPTURE_FAILED', cuenta: { paymentStatus: 'PARTIAL', paidAmount: 200 } }),
+      ]
+      for (const { orderId } of devueltos) await devolver(orderId, 200, 20)
+      const falta = await conPropina(marcado)
+      await devolver(falta.orderId, 200, 19)
+      await abrirCasosDePagadosSinLlegada()
+      for (const { orderId } of devueltos) expect(await casosDe(orderId)).toEqual([])
+      const [caso] = await casosDe(falta.orderId)
+      expect(caso.amount?.toFixed(2)).toBe('1.00')
     })
 
     it('con tope por corrida: los más viejos primero y lo demás en la siguiente', async () => {

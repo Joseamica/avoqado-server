@@ -33,6 +33,8 @@ import type { Reloj } from './types'
  * D661 (Task 4): el estado real que «Entregado» no pisa: «No lo recogió» (`notPickedUpAt`, lo pone el corte del día), «Devolviendo…»
  * (`refundRequestedAt`) y «Devuelto» (`refundedAt`). Sólo viajan las puestas, y sólo en la respuesta de entregar y (Task 5) de «Listo».
  * hz:be9ff982:D1: con la del corte viaja `arrivedAt`, si llegó: se lee «Llegó · nadie marcó Entregado» (`marcaDelCorte`).
+ * No excluye los de salida (ahí `arrivedAt` es cuando se soltaron a la barra): no llegan aquí, porque el corte sólo pone `notPickedUpAt` con la
+ * tarjeta ya capturada y ésos se pagan en caja.
  */
 type MarcasDeCierre<T> = { notPickedUpAt?: T; arrivedAt?: T; refundRequestedAt?: T; refundedAt?: T }
 type MarcasLeidas = MarcasDeCierre<Date | null>

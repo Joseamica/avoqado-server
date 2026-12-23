@@ -282,6 +282,7 @@ async function retirarReservaEnTx(
   if (ENTREGABLE.includes(pedido.status)) {
     await tx.order.updateMany({ where: { id: i.orderId, venueId: i.venueId }, data: { kitchenPendingAt: i.now } })
   }
+  // `arrivedAt` sin excluir los de salida (ahí es otra hora): éstos se pagan en caja y nunca llegan a una devolución a la tarjeta.
   return { orderNumber: pedido.order.orderNumber, status: pedido.status, arrivedAt: pedido.arrivedAt }
 }
 

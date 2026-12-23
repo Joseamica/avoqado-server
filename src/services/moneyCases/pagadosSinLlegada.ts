@@ -6,10 +6,13 @@ import { abrirCasos, type CasoNuevo } from './abrirCasos'
 
 /**
  * Bandeja de casos de dinero (hz:be9ff982:D1): un pedido en línea «al llegar» que se quedó con el dinero de la clienta y nadie resolvió.
- * Uno por cuenta, en dos casos:
- *  (a) pagó con tarjeta, venció sin llegada (`noArrivalAt`) y a los 3 días sigue sin devolverse ni entregarse; o
- *  (b) su tarjeta FALLÓ y la cuenta tiene dinero de otro camino: no se rechaza (tiene dinero) ni se marca (no pagó con la tarjeta), así que
+ * Uno por cuenta, en tres casos:
+ *  (a) pagó con tarjeta, venció sin llegada (`noArrivalAt`) y a los 3 días sigue sin devolverse ni entregarse;
+ *  (b) lleva 3 días vencido y nunca se pudo marcar, sin importar por qué: el cobro sigue en duda (`CAPTURING`: Stripe pudo cobrar), la
+ *      cuenta no quedó pagada completa o la marca falla en cada pasada; o
+ *  (c) su tarjeta FALLÓ y la cuenta tiene dinero de otro camino: no se rechaza (tiene dinero) ni se marca (no pagó con la tarjeta), así que
  *      ni la caja ni el dueño lo ven. Se abre en cuanto vence. Extremadamente raro.
+ * Sin dinero neto en la cuenta no hay caso (ya se le devolvió todo), salvo en `CAPTURING`: ahí el dinero todavía no está anotado.
  * Lee datos ya guardados: una caída nunca pierde el caso, y su llave nunca se repite ni se reabre.
  */
 export const CATEGORIA_PAGADO_SIN_LLEGADA = 'ONLINE_ORDER_PAID_NO_ARRIVAL'
@@ -23,9 +26,24 @@ export const LIMITE_DE_PAGADOS_SIN_LLEGADA_MS = 20_000
 
 const MOTIVO =
   'La clienta pagó un pedido en línea y nadie registró que llegara por él. Averigua con el negocio si se lo llevó o devuélvele su dinero, y ciérralo «Devuelto» con la referencia o «Explicado»'
+/** Con el cobro en duda no se sabe si pagó: primero Stripe, y devolver sólo si de verdad se cobró. */
+const MOTIVO_EN_DUDA =
+  'Todavía no se sabe si su tarjeta se cobró: revísalo primero en Stripe. Si no se cobró, ciérralo «Explicado». Si sí se cobró, averigua con el negocio si la clienta se llevó su pedido o devuélvele su dinero, y ciérralo «Devuelto» con la referencia o «Explicado»'
 const CAUSA_SIN_LLEGADA = `Venció sin que nadie registrara su llegada y lleva más de ${DIAS_SIN_RESOLVER} días sin devolverse ni entregarse`
 const CAUSA_TARJETA_FALLIDA =
   'Su tarjeta falló y la cuenta tiene dinero de otro camino: el pedido venció sin poder cerrarse solo, y ni la caja ni el panel lo enseñan'
+const SIN_MARCAR = `Venció hace más de ${DIAS_SIN_RESOLVER} días y`
+const CAUSA_EN_DUDA = `${SIN_MARCAR} el cobro a su tarjeta sigue sin confirmarse. El monto es el del cargo, no lo que hay en la cuenta`
+const CAUSA_CUENTA_INCOMPLETA = `${SIN_MARCAR} su tarjeta se cobró, pero la cuenta no está pagada completa: por eso no se marcó sin llegada`
+const CAUSA_SIN_MARCA = `${SIN_MARCAR} el sistema no ha podido marcarlo como pagado sin llegada: revisa también por qué falla`
+
+/** Qué le pasó a cada uno, en llano. */
+function causaDe(r: { sin_llegada: Date | null; cargo: string; cuenta: string }): string {
+  if (r.sin_llegada) return CAUSA_SIN_LLEGADA
+  if (r.cargo === 'CAPTURING') return CAUSA_EN_DUDA
+  if (r.cargo === 'CAPTURE_FAILED') return CAUSA_TARJETA_FALLIDA
+  return r.cuenta === 'PAID' ? CAUSA_SIN_MARCA : CAUSA_CUENTA_INCOMPLETA
+}
 
 export async function abrirCasosDePagadosSinLlegada(): Promise<number> {
   return prisma.$transaction(
@@ -39,6 +57,7 @@ export async function abrirCasosDePagadosSinLlegada(): Promise<number> {
 
 export async function abrirCasosDePagadosSinLlegadaEn(db: Pick<Prisma.TransactionClient, '$queryRawUnsafe' | 'moneyAnomaly'>) {
   // Lee por índice sólo lo que sigue en `AWAITING_ARRIVAL` (lo resuelto sale de ahí), nunca toda la tabla.
+  // Las devoluciones son filas COMPLETED con importe y propina en negativo, como en `netoCobradoPorCuenta`: el neto las resta solo.
   const filas = await db.$queryRawUnsafe<
     Array<{
       order_id: string
@@ -47,22 +66,27 @@ export async function abrirCasosDePagadosSinLlegadaEn(db: Pick<Prisma.Transactio
       total: string
       pagado: string
       cargo: string
+      importe_del_cargo: string
+      cuenta: string
       vencio: Date
       sin_llegada: Date | null
       devolucion_pedida: Date | null
     }>
   >(
     `SELECT o.id AS order_id, oo."venueId" AS venue_id, o."orderNumber" AS folio, o.total::numeric(12, 2)::text AS total,
-            (SELECT COALESCE(SUM(p.amount + p."tipAmount"), 0) FROM "Payment" p WHERE p."orderId" = o.id AND p.status = 'COMPLETED')::numeric(12, 2)::text AS pagado,
-            c.status::text AS cargo, oo."pickupDeadlineAt" AS vencio, oo."noArrivalAt" AS sin_llegada,
+            dinero.neto::numeric(12, 2)::text AS pagado, c.status::text AS cargo, c.amount::numeric(12, 2)::text AS importe_del_cargo,
+            o."paymentStatus"::text AS cuenta, oo."pickupDeadlineAt" AS vencio, oo."noArrivalAt" AS sin_llegada,
             oo."refundRequestedAt" AS devolucion_pedida
      FROM "OnlineOrder" oo
      JOIN "Order" o ON o.id = oo."orderId"
      JOIN "OnlineOrderCharge" c ON c."onlineOrderId" = oo.id
+     CROSS JOIN LATERAL (SELECT COALESCE(SUM(p.amount + p."tipAmount"), 0) AS neto
+                         FROM "Payment" p WHERE p."orderId" = o.id AND p.status = 'COMPLETED') dinero
      WHERE ${sqlFilaEsperaLlegada('oo')}
        AND oo."pickupDeadlineAt" <= (now() AT TIME ZONE 'utc')
        AND oo."refundedAt" IS NULL
-       AND (oo."noArrivalAt" <= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
+       AND (dinero.neto > 0 OR c.status = 'CAPTURING')
+       AND (COALESCE(oo."noArrivalAt", oo."pickupDeadlineAt") <= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
          OR (oo."noArrivalAt" IS NULL AND c.status = 'CAPTURE_FAILED' AND (o."paymentStatus" <> 'PENDING' OR o."paidAmount" > 0)))
        AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $2 || o.id AND m.category = $3)
      ORDER BY oo."pickupDeadlineAt", oo.id
@@ -76,13 +100,14 @@ export async function abrirCasosDePagadosSinLlegadaEn(db: Pick<Prisma.Transactio
   const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null)
   return abrirCasos(
     db,
-    filas.map(
-      (r): CasoNuevo => ({
+    filas.map((r): CasoNuevo => {
+      const enDuda = r.cargo === 'CAPTURING'
+      return {
         category: CATEGORIA_PAGADO_SIN_LLEGADA,
         key: llaveDePagadoSinLlegada(r.order_id),
         venueId: r.venue_id,
-        amount: r.pagado,
-        expectedState: { venueId: r.venue_id, orderId: r.order_id, orderNumber: r.folio, motivo: MOTIVO },
+        amount: enDuda ? r.importe_del_cargo : r.pagado,
+        expectedState: { venueId: r.venue_id, orderId: r.order_id, orderNumber: r.folio, motivo: enDuda ? MOTIVO_EN_DUDA : MOTIVO },
         observedState: {
           folio: r.folio,
           total: r.total,
@@ -91,9 +116,9 @@ export async function abrirCasosDePagadosSinLlegadaEn(db: Pick<Prisma.Transactio
           vencio: iso(r.vencio),
           sinLlegadaDesde: iso(r.sin_llegada),
           devolucionPedida: iso(r.devolucion_pedida),
-          causa: r.sin_llegada ? CAUSA_SIN_LLEGADA : CAUSA_TARJETA_FALLIDA,
+          causa: causaDe(r),
         },
-      }),
-    ),
+      }
+    }),
   )
 }

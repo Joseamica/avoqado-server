@@ -54,7 +54,7 @@ interface OnlineOrderAcceptanceExpiryDependencies {
   /** hz:be9ff982:D1: pagó «al llegar» y venció sin llegada: sólo se marca para el dueño; no cambia de estado. */
   marcarSinLlegada: (reloj: Reloj, readEntry: ReadCandidates) => Promise<number>
   /** hz:be9ff982:D1: el «al llegar» cuya tarjeta falló con un cobro de terminal en duda; se rechaza cuando ya no hay dinero ni duda. */
-  cerrarCobrosFallidos: (reloj: Reloj, readEntry: ReadCandidates) => Promise<number>
+  cerrarCobrosFallidos: (readEntry: ReadCandidates) => Promise<number>
   /** Shake al salir (hz:a5bfc2b4:D1): lo pedido para la salida de una clase, con la clase de hoy; el único que lo vence. */
   ajustarSalidas: (reloj: Reloj, readEntry: ReadCandidates) => Promise<number>
   /** R1/R49/R50: lo vencido sin un peso con la cuenta abierta (folios y «Mi equipo»). */
@@ -96,7 +96,7 @@ const defaults: OnlineOrderAcceptanceExpiryDependencies = {
   syncPaidClosedFolios: (reloj, readEntry) => syncPaidClosedFolios({}, reloj, readEntry),
   cerrarFoliosDelDia: (reloj, readEntry) => cerrarFoliosDelDiaTerminado({}, reloj, readEntry),
   marcarSinLlegada: (reloj, readEntry) => marcarSinLlegada({}, reloj, readEntry),
-  cerrarCobrosFallidos: (reloj, readEntry) => cerrarCobrosFallidos({}, reloj, readEntry),
+  cerrarCobrosFallidos: readEntry => cerrarCobrosFallidos({}, readEntry),
   ajustarSalidas,
   soltarSalidas,
   leerVencidos: leerPedidosVencidos,
@@ -205,7 +205,7 @@ export class OnlineOrderAcceptanceExpiryJob {
         logger.error('Online-order expiry: no se pudieron marcar los pedidos pagados sin llegada (la pasada sigue)', { error })
       }
       try {
-        await this.dependencies.cerrarCobrosFallidos(reloj, this.readEntry('online-order-acceptance-expiry.cerrarCobrosFallidos'))
+        await this.dependencies.cerrarCobrosFallidos(this.readEntry('online-order-acceptance-expiry.cerrarCobrosFallidos'))
       } catch (error) {
         logger.error('Online-order expiry: no se pudieron cerrar los pedidos cuya tarjeta falló (la pasada sigue)', { error })
       }

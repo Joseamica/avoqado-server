@@ -189,18 +189,19 @@ describe('online-order-acceptance-expiry.job', () => {
     await expect(h2.job.checkNow()).resolves.toMatchObject({ porEntregar: 3, expired: 2, errors: 0 })
   })
 
-  it('hz:be9ff982:D1: marca lo pagado que venció sin llegada y cierra lo que no se pudo cobrar, después de lo pagado y con el reloj; si falla uno, lo demás sigue', async () => {
+  it('hz:be9ff982:D1: marca lo pagado que venció sin llegada y cierra lo que no se pudo cobrar, después de lo pagado; si falla uno, lo demás sigue', async () => {
     const falla = () => jest.fn().mockRejectedValue(new Error('db'))
     const h = harness({ marcarSinLlegada: falla(), cerrarCobrosFallidos: falla() })
     await expect(h.job.checkNow()).resolves.toMatchObject({ expired: 2, errors: 0 })
     const orden = (m: jest.Mock) => m.mock.invocationCallOrder[0]
+    expect(h.marcarSinLlegada).toHaveBeenCalledWith(h.now, expect.any(Function))
+    expect(h.cerrarCobrosFallidos).toHaveBeenCalledWith(expect.any(Function))
     for (const paso of [h.marcarSinLlegada, h.cerrarCobrosFallidos]) {
-      expect(paso).toHaveBeenCalledWith(h.now, expect.any(Function))
       expect(orden(h.cerrarFoliosDelDia)).toBeLessThan(orden(paso))
       expect(orden(paso)).toBeLessThan(orden(h.ajustarSalidas))
       // Su lectura se reintenta si se cae la conexión (cron-jobs.md).
       const leer = jest.fn().mockRejectedValueOnce(Object.assign(new Error('sin base'), { code: 'P1001' }))
-      await paso.mock.calls[0][1](leer)
+      await paso.mock.calls[0].at(-1)(leer)
       expect(leer).toHaveBeenCalledTimes(2)
     }
   })

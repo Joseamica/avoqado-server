@@ -53,6 +53,8 @@ async function porFila<T extends { id: string; venueId: string }>(filas: T[], qu
  * Marca una página de vencidos; lo que sobre lo toma la siguiente pasada. Cada fila en su transacción y bajo el candado de la orden: un
  * «Ya llegó» que entró antes del plazo y confirma después gana, y la marca no cae sobre un pedido que ya llegó. No avisa a nadie: para
  * la clienta y para la caja ya había vencido.
+ * ponytail: la lectura no lleva cursor: 100 filas viejas que fallaran siempre taparían a las siguientes. A los 3 días de vencidas todas
+ * abren su caso de dinero, marcadas o no; si un día pasa, avanzar por llave estable (`pickupDeadlineAt`, `id`).
  */
 export async function marcarSinLlegada(scope: Alcance, reloj: Reloj, readCandidates: ReadCandidates = read => read()): Promise<number> {
   const filas = await readCandidates(() =>
@@ -94,8 +96,10 @@ export async function marcarSinLlegada(scope: Alcance, reloj: Reloj, readCandida
  * `HAS_PAYMENTS`. Nadie más lo vuelve a intentar: el cargo ya es final. Aquí se repite el MISMO rechazo cuando ya no hay dinero; si la
  * terminal todavía puede cobrar, vuelve a contestar `HAS_PAYMENTS` y espera a la siguiente pasada. Con dinero de otro camino no se
  * cierra: al vencer abre su caso.
+ * ponytail: tampoco lleva cursor: 100 que contesten siempre `HAS_PAYMENTS` taparían a las siguientes. Las tapadas no tienen dinero (por eso
+ * tampoco abren caso): sólo siguen en espera. Mismo arreglo que `marcarSinLlegada`.
  */
-export async function cerrarCobrosFallidos(scope: Alcance, reloj: Reloj, readCandidates: ReadCandidates = read => read()): Promise<number> {
+export async function cerrarCobrosFallidos(scope: Alcance, readCandidates: ReadCandidates = read => read()): Promise<number> {
   const filas = await readCandidates(() =>
     prisma.onlineOrder.findMany({
       where: {

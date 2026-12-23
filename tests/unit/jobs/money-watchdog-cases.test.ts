@@ -836,7 +836,17 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] pagados sin llegada', expect.objectContaining({ error: 'pedidos lentos' }))
     expect(db.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = ${LIMITE_DE_PAGADOS_SIN_LLEGADA_MS}`)
 
-    const fila = { venue_id: 'venue', folio: 'F-1', total: '200.00', pagado: '200.00', cargo: 'CAPTURED', vencio: NOW, sin_llegada: NOW }
+    const fila = {
+      venue_id: 'venue',
+      folio: 'F-1',
+      total: '200.00',
+      pagado: '200.00',
+      cargo: 'CAPTURED',
+      importe_del_cargo: '200.00',
+      cuenta: 'PAID',
+      vencio: NOW,
+      sin_llegada: NOW,
+    }
     responder({
       sinLlegada: Array.from({ length: PAGADOS_SIN_LLEGADA_POR_CORRIDA }, (_, i) => ({
         ...fila,
