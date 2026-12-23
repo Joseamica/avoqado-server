@@ -30,15 +30,22 @@ import { ETIQUETA_LLEGADA_DESHECHA } from '@/services/reservation/reservationPre
 /** El texto del founder (3-oct). El código es el de la solicitud a la terminal (`terminal-payment.service.ts:1737`): las apps ya lo conocen. */
 export const MENSAJE_CUENTA_CANCELADA = 'Esta cuenta está cancelada, abre una nueva.'
 
+/** hz:14c40593:D4: la que se juntó también queda cancelada, pero sus productos están en la otra: abrir una nueva cobraría la mesa dos veces. */
+export const MENSAJE_CUENTA_JUNTADA = 'Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.'
+/** `siSeCancelo`: el texto propio de quien llama para una cancelada de verdad. */
+export const textoDeCuentaAnulada = (mergedIntoOrderId?: string | null, siSeCancelo: string = MENSAJE_CUENTA_CANCELADA): string =>
+  mergedIntoOrderId ? MENSAJE_CUENTA_JUNTADA : siSeCancelo
+
 type CuentaParaEditar = { venueId: string; orderId: string; additionalOrderIds?: string[] }
 
 /** Quien llama ya posee el candado: esta relectura no toma otro ni amplía su alcance. */
 export async function rechazarSiCuentaAnuladaEnTx(tx: Prisma.TransactionClient, input: CuentaParaEditar): Promise<void> {
   const ids = [...new Set([input.orderId, ...(input.additionalOrderIds ?? [])])]
-  const anuladas = await tx.order.count({
-    where: { venueId: input.venueId, id: { in: ids }, status: { in: ['CANCELLED', 'DELETED'] } },
-  })
-  if (anuladas > 0) throw new BadRequestError(MENSAJE_CUENTA_CANCELADA, 'ORDER_CANCELLED_NO_EDIT')
+  const where: Prisma.OrderWhereInput = { venueId: input.venueId, id: { in: ids }, status: { in: ['CANCELLED', 'DELETED'] } }
+  if ((await tx.order.count({ where })) > 0) {
+    const anulada = await tx.order.findFirst({ where, select: { mergedIntoOrderId: true } })
+    throw new BadRequestError(textoDeCuentaAnulada(anulada?.mergedIntoOrderId), 'ORDER_CANCELLED_NO_EDIT')
+  }
 }
 
 /** Conserva el candado financiero completo o el de atribución, que no interbloquea las métricas del cliente. */
@@ -68,8 +75,10 @@ export function esCobroNuevo(a: { enVivo: boolean; efectivoDeCajon: boolean }): 
 }
 
 /** Un cobro nuevo sobre una cancelada o borrada ⇒ 400, nada se escribe. Vale para cualquier origen: rechazar no esconde dinero. */
-export function rechazarCobroNuevoSobreCancelada(status: string): void {
-  if (claseDeEstado(status) === 'CANCELADA') throw new BadRequestError(MENSAJE_CUENTA_CANCELADA, 'ORDER_CANCELLED_NO_NEW_CHARGE')
+export function rechazarCobroNuevoSobreCancelada(status: string, mergedIntoOrderId?: string | null): void {
+  if (claseDeEstado(status) === 'CANCELADA') {
+    throw new BadRequestError(textoDeCuentaAnulada(mergedIntoOrderId), 'ORDER_CANCELLED_NO_NEW_CHARGE')
+  }
 }
 
 /**

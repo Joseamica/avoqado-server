@@ -306,7 +306,7 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
     const noShowGraceMin = settings.scheduling.noShowGraceMin
     if (!evaluateKioskWindow({ startsAt: current.startsAt, now: cmd.now, noShowGraceMin })) {
       throw new ValidationError(
-        'El check-in solo esta disponible desde 20 minutos antes de tu clase hasta su inicio',
+        'Tu llegada se puede registrar desde 20 minutos antes de tu clase hasta su inicio',
         CHECK_IN_OUTSIDE_WINDOW,
         {
           startsAt: current.startsAt,
@@ -350,7 +350,7 @@ export async function checkInReservation(tx: Prisma.TransactionClient, cmd: Chec
   if (cas.count === 0) {
     const reread = await tx.reservation.findUniqueOrThrow({ where: { id: cmd.reservationId }, select: { status: true } })
     if (reread.status === 'CHECKED_IN') return finish(tx, cmd, 'ALREADY_CHECKED_IN')
-    throw new ConflictError(`La reservacion cambio a ${reread.status} y ya no admite check-in`, RESERVATION_NOT_CHECKINABLE)
+    throw new ConflictError(`Ya no se puede marcar la llegada: ${laCitaEsta(reread.status)}.`, RESERVATION_NOT_CHECKINABLE)
   }
 
   // ActivityLog DENTRO de la tx: si falla, el check-in se revierte (sin rastro no hay check-in).
@@ -640,7 +640,7 @@ export async function undoCheckIn(
   // 🔴 D4: una llegada que corrigió un «No asistió» ya re-descontó la clase. Si volviera a CONFIRMED, una cancelación o
   // un nuevo «No asistió» la devolvería otra vez. Aquí, y no en una ruta: lo comparten panel, POS, MCP y pases.
   if (await tx.reservationNoShowCorrection.findUnique({ where: { reservationId: cmd.reservationId }, select: { id: true } })) {
-    throw new ConflictError('Esta llegada corrigió un “No asistió”: no se puede deshacer.', CHECK_IN_UNDO_NOT_APPLICABLE)
+    throw new ConflictError('Esta llegada corrigió un “No se presentó”: no se puede deshacer.', CHECK_IN_UNDO_NOT_APPLICABLE)
   }
 
   // Su cuenta se toma ANTES de leerla: su dinero, su unión y sus productos ya no cambian hasta guardar (Codex código r1 #7). Sin

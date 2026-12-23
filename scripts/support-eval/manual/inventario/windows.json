@@ -162,7 +162,7 @@
     {
       "id": "accion:nav:\"reservations/{reservationId}\"/hacer-check-in",
       "tipo": "accion",
-      "nombre": "Check-in",
+      "nombre": "Marcar llegada",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt:211",
       "quienLaVe": "Quien abre la reserva, con reservations:update (app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt:40; la app lee los permisos reservations:* de la sesión (app/src/main/java/com/avoqado/pos/reservations/domain/ReservationsCapability.kt:12-22)) y según el estado.",
       "paginas": ["windows/reservas/atender-una-cita"]

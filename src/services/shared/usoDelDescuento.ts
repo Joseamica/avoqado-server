@@ -249,15 +249,14 @@ type ParteQueSale = { id: string; orderId: string; discountId: string | null; ap
  *
  * 🔴 Quien llama YA tomó la fila `Discount` (`tomarFilas`): aquí se relee la marca y las hermanas DESPUÉS del candado, así que dos cuentas
  * de la misma aplicación que se anulan a la vez se forman una detrás de otra y la segunda ve lo que dejó la primera (R6-2).
- * `sostiene`: `marca` = el uso lo sostiene `usoContado` (Mesas); `siempre` = la fila lo sostiene por su camino (el motor de la TPV);
- * `soloPasar` = la fila se retira sin devolver nada (RETIRAR, como hoy): sólo pasa su marca. Devuelve cuántos usos bajar y si la fila
- * que sale devolvió el suyo.
+ * `sostiene`: `marca` = el uso lo sostiene `usoContado` (Mesas); `siempre` = la fila lo sostiene por su camino (el motor de la TPV).
+ * Devuelve cuántos usos bajar y si la fila que sale devolvió el suyo.
  */
 async function salidaDeLaParteEnTx(
   tx: TxConReintento,
   venueId: string,
   fila: ParteQueSale,
-  sostiene: 'marca' | 'siempre' | 'soloPasar',
+  sostiene: 'marca' | 'siempre',
 ): Promise<{ usos: number; propia: boolean }> {
   const ninguno = { usos: 0, propia: false }
   if (!fila.discountId || !fila.aplicacionId) return ninguno
@@ -281,7 +280,6 @@ async function salidaDeLaParteEnTx(
     // Todas las que cuentan ya sostienen una marca: la de la que sale sobra y se devuelve.
     return marcada && sostiene === 'marca' ? { usos: 1, propia: true } : ninguno
   }
-  if (sostiene === 'soloPasar') return ninguno
   // Nadie más descuenta: la aplicación ya no sostiene nada. Las marcas que quedaron en hermanas que no cuentan regresan también.
   const huerfanas = hermanas.filter(h => h.usoContado).map(h => h.id)
   if (huerfanas.length > 0) {
@@ -312,15 +310,6 @@ export async function devolverUsoDeLaFilaQueSeQuitaEnTx(
   await tomarFilas(tx, venueId, [fila.discountId])
   const { usos } = await salidaDeLaParteEnTx(tx, venueId, fila, sostiene)
   for (let i = 0; i < usos; i++) await devolverUsoDelDescuentoEnTx(tx, venueId, fila.discountId)
-}
-
-/**
- * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
- * RETIRAR (la fila se borra porque todos sus productos salen de la cuenta) no devuelve el uso, como hoy; pero si la fila sostenía la
- * marca de una aplicación que sigue descontando en otra cuenta, se la pasa. Quien llama ya tomó las filas `Discount`.
- */
-export async function pasarLaMarcaDeLaParteEnTx(tx: TxConReintento, venueId: string, fila: ParteQueSale): Promise<void> {
-  await salidaDeLaParteEnTx(tx, venueId, fila, 'soloPasar')
 }
 
 /**

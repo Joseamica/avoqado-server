@@ -1,4 +1,4 @@
-import { MENSAJE_CUENTA_CANCELADA, bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
+import { bloquearCuentaParaEditar, textoDeCuentaAnulada } from '../shared/cuentaCancelada'
 import cuid from 'cuid'
 import prisma from '../../utils/prismaClient'
 import { Prisma, StampRewardStatus, StampRewardType, type StampReward } from '@prisma/client'
@@ -683,11 +683,11 @@ export async function valorarComboEnTx(
 
 /** 🔴 LEALTAD (hz:a8104ac8:D1, Codex r1 #2): anular una venta le devuelve al cliente su premio; repetir la creación de esa venta (misma
  * `externalId`) no puede volver a quemarlo. Una venta anulada es final (founder 3-oct, «como Square y Toast»). */
-function rechazarSiCuentaCancelada(order: { status: string }): void {
+function rechazarSiCuentaCancelada(order: { status: string; mergedIntoOrderId?: string | null }): void {
   // Codex código r2 · R6: el MISMO texto y código que la guarda del candado (`rechazarSiCuentaAnuladaEnTx`): la vista previa y el canje
   // dicen lo mismo.
   if (order.status === 'CANCELLED' || order.status === 'DELETED') {
-    throw new BadRequestError(MENSAJE_CUENTA_CANCELADA, 'ORDER_CANCELLED_NO_EDIT')
+    throw new BadRequestError(textoDeCuentaAnulada(order.mergedIntoOrderId), 'ORDER_CANCELLED_NO_EDIT')
   }
 }
 
@@ -788,6 +788,7 @@ export async function vistaPreviaDelCanjeEnTx(
         paymentStatus: true,
         originSystem: true,
         status: true,
+        mergedIntoOrderId: true,
         _count: CON_PAQUETE,
       },
     })

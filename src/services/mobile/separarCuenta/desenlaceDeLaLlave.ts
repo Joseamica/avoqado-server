@@ -32,9 +32,12 @@ export function leerLlaveDeSeparar(valor: unknown): string | undefined {
  */
 export type DesenlaceDeLaLlave =
   | { aplicada: SeparacionDeCuenta }
-  | { cerrada: { origenOrderId: string | null; origenLocalRef: string | null; errorCode: string; message: string } }
+  | { cerrada: { origenOrderId: string | null; origenLocalRef: string | null; itemRefs: unknown; errorCode: string; message: string } }
   | { enCurso: true }
   | null
+
+/** Dónde guarda la fila de una separación rechazada los productos que pedía (S13); el acuse repetido no la enseña. */
+export const PRODUCTOS_PEDIDOS = '__productosPedidos'
 
 /** La tabla de la cola no guarda el texto de un rechazo (sólo su código): se repite con uno fijo que dice qué hacer. */
 export const SEPARACION_YA_RECHAZADA = 'Esta separación ya se había rechazado. Revisa la cuenta y vuelve a separarla.'
@@ -56,7 +59,7 @@ export async function desenlaceDeLaLlave(
       ...(reservaPropia ? { idempotencyKey: { not: reservaPropia } } : {}),
     },
     orderBy: { createdAt: 'desc' },
-    select: { status: true, errorCode: true, origenOrderId: true, localRef: true },
+    select: { status: true, errorCode: true, origenOrderId: true, localRef: true, resultJson: true },
   })
   if (!reserva) return null
   if (reserva.status === 'PROCESSING') return { enCurso: true }
@@ -64,6 +67,7 @@ export async function desenlaceDeLaLlave(
     cerrada: {
       origenOrderId: reserva.origenOrderId,
       origenLocalRef: reserva.localRef,
+      itemRefs: (reserva.resultJson as Record<string, unknown> | null)?.[PRODUCTOS_PEDIDOS],
       errorCode: reserva.errorCode ?? 'OUTCOME_UNKNOWN',
       message: SEPARACION_YA_RECHAZADA,
     },

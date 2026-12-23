@@ -191,7 +191,10 @@ export async function cancelOrder(req: Request, res: Response): Promise<void> {
 
     const cancellationReason = typeof reason === 'string' ? reason : undefined
     const result = await withDeadlockRetry(
-      tx => orderMobileService.cancelOrderInTransaction(tx, venueId, orderId, cancellationReason, staffId),
+      tx =>
+        orderMobileService.cancelOrderInTransaction(tx, venueId, orderId, cancellationReason, staffId, undefined, {
+          rechazarJuntada: true,
+        }),
       { etiqueta: 'cancelOrder', ...ORDER_LOCK_WAIT_BUDGET },
     )
     try {

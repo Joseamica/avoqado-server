@@ -11,11 +11,13 @@ import { randomUUID } from 'crypto'
 import cuid from 'cuid'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { getOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
 import { syncAutomaticServiceCharges } from '@/services/mobile/service-charge.mobile.service'
 import { CUENTA_CON_COBRO_SIN_SEPARAR } from '@/services/shared/cuentaConAbono'
 import { nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
+import { borrarLasMesas } from '@tests/__helpers__/mesaSeparada'
+import { casosAlLeerLaCuenta } from './cuentaParaSepararContract'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomerPassUpdated: jest.fn() }))
@@ -471,3 +473,6 @@ describe('Separar cuenta con descuento de cuenta y servicio, una sola operación
     expect(totales.reduce((s, t) => s + Number(t.total), 0)).toBeCloseTo(297, 2)
   })
 })
+
+casosAlLeerLaCuenta('el POS', getOrder)
+afterAll(borrarLasMesas)

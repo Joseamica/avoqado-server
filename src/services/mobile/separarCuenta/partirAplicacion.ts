@@ -114,19 +114,26 @@ export function partirDescuento<F extends FilaDescuento>(
     )
     reduccion = partirMapa(Object.fromEntries(ids.map((id, i) => [id, partes[i]] as const)), movidos)
   }
-  // Lo guardado de cada renglón viaja con él. En un fijo es su TECHO (lo que tenía al separar), también el de un renglón que hoy no tiene
-  // lugar (una cortesía): si se lo devuelven, vuelve. En un % se guarda lo de hoy, con lo que hoy le queda al renglón; lo guardado sin base
-  // (un 0 a propósito, `fundirPartesEnTx`) sigue sin ella.
+  // Se guarda lo de HOY de cada renglón. En un % va con lo que hoy le queda; lo guardado sin base (un 0 a propósito, `fundirPartesEnTx`)
+  // sigue sin ella. En un fijo que ya se había separado, lo que hoy no cabe en nadie de su cuenta se reparte entre los que les falta
+  // (hz:14c40593:D4): Σ = lo guardado de antes, también lo de un renglón que ya se fue, que se queda en la original.
   const sinBase = (id: string) => reparto.guardadoPorRenglon?.[id] !== undefined && reparto.basePorRenglon?.[id] === undefined
   const basesDeHoy = bases && Object.fromEntries(Object.entries(bases).filter(([id]) => !sinBase(id)))
-  const guardado = partirMapa(bases ? hoy : { ...hoy, ...reparto.guardadoPorRenglon }, movidos)
+  const antes = (!bases && reparto.guardadoPorRenglon) || hoy
+  const falta = Object.entries(antes).filter(([id, c]) => c > (hoy[id] ?? 0))
+  const noCupo = repartirProporcional(
+    suma(antes) - suma(hoy),
+    falta.map(([id, c]) => c - (hoy[id] ?? 0)),
+  )
+  const memoria = { ...hoy, ...Object.fromEntries(falta.map(([id], i) => [id, (hoy[id] ?? 0) + noCupo[i]] as const)) }
+  const guardado = partirMapa(memoria, movidos)
   const basesPartidas = basesDeHoy && partirMapa(basesDeHoy, movidos)
-  const reduccionGuardada =
-    reparto.guardadoPorRenglon && !bases
-      ? reparto.reduccionPorRenglon || reparto.reduccionGuardadaPorRenglon
-        ? partirMapa({ ...reparto.reduccionPorRenglon, ...reparto.reduccionGuardadaPorRenglon }, movidos)
-        : null
-      : reduccion
+  // Con sus centavos va el IVA que restan: el de hoy y, en lo que no cupo, lo que restaba entonces en la misma proporción.
+  const previa = reparto.reduccionGuardadaPorRenglon ?? {}
+  const ivaQueNoCupo = partirMapa(
+    Object.fromEntries(falta.map(([id, c]) => [id, Math.round(((previa[id] ?? 0) * memoria[id]) / c)] as const)),
+    movidos,
+  )
 
   // El tope en pesos también se parte: lo que cada parte ya usa más lo que sobra, según lo que VALE cada cuenta y no lo que ya usó (la
   // que se lleva sólo un combo no ha usado nada). Σ = el tope; si nadie cobra, lo que sobra se queda en la original.
@@ -158,10 +165,10 @@ export function partirDescuento<F extends FilaDescuento>(
       renglones: suyos,
       ...(delCatalogo === undefined ? {} : { tope: aPesos(tope[cual]) }),
       guardaLoQueCabe: true,
-      ...(suReduccion ? { reduccionPorRenglon: suReduccion } : {}),
+      ...(suReduccion ? { reduccionPorRenglon: suReduccion, reduccionGuardadaPorRenglon: { ...suReduccion, ...ivaQueNoCupo[cual] } } : {}),
       guardadoPorRenglon: guardado[cual],
       ...(basesPartidas ? { basePorRenglon: basesPartidas[cual] } : {}),
-      ...(reduccionGuardada ? { reduccionGuardadaPorRenglon: reduccionGuardada[cual] } : {}),
+      ...(reparto.conPromociones ? { conCombos: true } : {}),
     }
     return {
       ...fila,
