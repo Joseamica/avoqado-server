@@ -14,8 +14,9 @@
  * autoridad del contrato v7.
  */
 
-import { createHash, randomInt } from 'node:crypto'
+import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { esRechazoPorTopeEnVales } from '../shared/descuentoConTopeEnVales'
+import { abrirCasos, CATEGORIA_APROBADO_TARDIO } from '../moneyCases/abrirCasos'
 import {
   AreaSettlementRoute,
   AreaTicketCheckoutStatus,
@@ -3428,6 +3429,8 @@ export async function lockAreaTicketCheckoutForPayment(
      * nunca recibe 409 de la sesión. Sin decirlo, falla CERRADO como un cobro NUEVO (el efectivo del POS, `cobroNuevo`).
      */
     dineroCapturado?: boolean
+    /** Todo lo que entró, en pesos (venta + propina + ajuste de efectivo): el importe del caso de dinero. Sin decirlo, `amount`. */
+    cobrado?: Prisma.Decimal
   },
 ): Promise<LockedAreaTicketPayment | null> {
   // Los candados son reentrantes dentro de la misma transacción: si el registrador ya los tomó, aquí no cuestan.
@@ -3440,11 +3443,10 @@ export async function lockAreaTicketCheckoutForPayment(
   // final), una orden anulada es lo mismo que una sesión cancelada: el dinero se registra a nivel venta. Si la sesión todavía no tenía
   // cobro (OPEN/MATERIALIZED), se deja como la deja la ruta de vales (vales liberados, sesión CANCELLED); una sesión ya PAID (venta
   // devuelta y cancelada) no se toca.
-  const ordenAnulada =
-    input.dineroCapturado === true &&
-    ['CANCELLED', 'DELETED'].includes(
-      (await tx.order.findFirst({ where: { id: input.orderId, venueId: input.venueId }, select: { status: true } }))?.status ?? '',
-    )
+  const orden = input.dineroCapturado
+    ? await tx.order.findFirst({ where: { id: input.orderId, venueId: input.venueId }, select: { status: true, orderNumber: true } })
+    : null
+  const ordenAnulada = ['CANCELLED', 'DELETED'].includes(orden?.status ?? '')
   if (ordenAnulada && checkoutStatusIn(session.status, [AreaTicketCheckoutStatus.OPEN, AreaTicketCheckoutStatus.MATERIALIZED])) {
     await liberarValesYCancelarSesion(tx, { venueId: input.venueId, sessionId: session.id, cancelIdempotencyKey: null })
     await tx.activityLog.create({
@@ -3478,6 +3480,32 @@ export async function lockAreaTicketCheckoutForPayment(
         idempotencyKey: input.idempotencyKey ?? null,
       },
     )
+    // hz:310453f8:D2 («Dinero: siempre hay un control», founder 9-dic): los vales que quedaron libres pudieron cobrarse otra vez en otra
+    // venta, y eso sólo lo coteja una persona. Un caso por venta y cobro (repetir la petición no abre otro), con el MISMO `tx`: si el
+    // cobro se revierte, no queda caso. Una sesión con cobros (venta devuelta y luego cancelada) no soltó sus vales.
+    const cobrado = input.cobrado ?? input.amount
+    const valesLibres = checkoutStatusIn(session.status, [
+      AreaTicketCheckoutStatus.OPEN,
+      AreaTicketCheckoutStatus.MATERIALIZED,
+      AreaTicketCheckoutStatus.CANCELLED,
+      AreaTicketCheckoutStatus.EXPIRED,
+    ])
+    if (cobrado.gt(0))
+      await abrirCasos(tx, [
+        {
+          category: CATEGORIA_APROBADO_TARDIO,
+          // Los dos registradores exigen llave en una venta de vales; si un día faltara, cada cobro abre el suyo (nunca se esconde uno).
+          key: `vales-soltados:${input.orderId}:${input.idempotencyKey ?? randomUUID()}`,
+          venueId: input.venueId,
+          amount: cobrado,
+          expectedState: {
+            motivo: valesLibres
+              ? 'Entró dinero de una venta de vales que ya se había cancelado y sus vales quedaron libres: revisa si se cobraron otra vez en otra venta y, si es así, corrige una de las dos.'
+              : 'Entró dinero de una venta de vales que ya se había cancelado: revisa si se cobró de más y, si es así, devuélvelo.',
+          },
+          observedState: { orderId: input.orderId, orderNumber: orden?.orderNumber ?? null, metodoDePago: input.method },
+        },
+      ])
     return null
   }
   const idempotencyKey = requireIdempotencyKey(input.idempotencyKey)

@@ -4260,6 +4260,7 @@ export async function recordOrderPayment(
             // 🔴 R11-8: lo que registra la TPV ya se capturó (el banco lo aprobó o el efectivo ya entró): una sesión cerrada por otro
             // canal, en conciliación o con otro intento vivo lo recibe igual (nunca 409). Sólo el cobro NUEVO se rechaza.
             dineroCapturado: paymentData.cobroNuevo !== true,
+            cobrado: new Prisma.Decimal(totalAmount).plus(tipAmount),
           })
         }
 

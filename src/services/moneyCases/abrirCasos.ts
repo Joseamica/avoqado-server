@@ -17,6 +17,12 @@ export type CasoNuevo = {
 }
 
 /**
+ * Entró dinero de una venta que ya se había liberado («Cobro tardío sobre una venta ya liberada» en el SUPERADMIN). Dos fuentes, con
+ * llaves distintas: la venta POS → TPV dada por «no cobrada» (`casosDelVigilante.ts`) y la venta de vales cancelada (vales v7).
+ */
+export const CATEGORIA_APROBADO_TARDIO = 'CARD_APPROVED_LATE'
+
+/**
  * Abre los casos que no existen todavía (una llave que ya existe se salta: no duplica ni reabre).
  * Devuelve cuántos nacieron. Un error de la base SE PROPAGA: quien llama decide si eso frena algo.
  */

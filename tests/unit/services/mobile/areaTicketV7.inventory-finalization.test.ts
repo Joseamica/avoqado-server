@@ -1432,6 +1432,7 @@ describe('🔴 R12: dinero capturado sobre una sesión cancelada y reservas viej
       orderId,
       idempotencyKey: 'llave-r12',
       amount: new Prisma.Decimal('100.00'),
+      cobrado: new Prisma.Decimal('105.00'),
       method: 'CASH' as any,
       ...(dineroCapturado === undefined ? {} : { dineroCapturado }),
     })
@@ -1439,7 +1440,10 @@ describe('🔴 R12: dinero capturado sobre una sesión cancelada y reservas viej
     prismaMock.$queryRaw.mockResolvedValue([])
     prismaMock.areaTicketPaymentAttempt.findUnique.mockResolvedValue(null)
     prismaMock.areaTicketPaymentAttempt.create.mockResolvedValue({ id: 'intento-nuevo' } as any)
+    prismaMock.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
   })
+  /** El caso de dinero (hz:310453f8:D2) que se escribió con el mismo `tx`; `null` = ninguno. */
+  const casoAbierto = () => prismaMock.moneyAnomaly.createMany.mock.calls.map(([a]: any) => a.data).flat()[0] ?? null
 
   describe('R12-1: la sesión cancelada no es razón de 409 para el dinero ya capturado', () => {
     it.each([AreaTicketCheckoutStatus.CANCELLED, AreaTicketCheckoutStatus.EXPIRED])(
@@ -1457,8 +1461,30 @@ describe('🔴 R12: dinero capturado sobre una sesión cancelada y reservas viej
           expect.stringContaining('🚨'),
           expect.objectContaining({ checkoutSessionId: sessionId, orderId, estadoDeLaSesion: status }),
         )
+        // D2 A: y un caso con llave de venta + cobro, por TODO lo que entró, que manda a buscar los vales en otra venta.
+        expect(prismaMock.moneyAnomaly.createMany).toHaveBeenCalledTimes(1)
+        expect(casoAbierto()).toMatchObject({
+          category: 'CARD_APPROVED_LATE',
+          stripeEventId: `vales-soltados:${orderId}:llave-r12`,
+          venueId,
+          amount: new Prisma.Decimal('105.00'),
+          expectedState: { motivo: expect.stringContaining('sus vales quedaron libres') },
+          observedState: { orderId, metodoDePago: 'CASH' },
+        })
       },
     )
+
+    it('D2 A: una venta ya cobrada, devuelta y luego cancelada (sesión PAID) ⇒ caso, pero sin decir que sus vales quedaron libres', async () => {
+      prismaMock.areaTicketCheckoutSession.findFirst.mockResolvedValue(sesion(AreaTicketCheckoutStatus.PAID) as any)
+      prismaMock.order.findFirst.mockResolvedValue({ status: 'CANCELLED', orderNumber: 'ORD-1' } as any)
+
+      await expect(registrar(true)).resolves.toBeNull()
+
+      expect(casoAbierto().expectedState.motivo).toBe(
+        'Entró dinero de una venta de vales que ya se había cancelado: revisa si se cobró de más y, si es así, devuélvelo.',
+      )
+      expect(casoAbierto().observedState).toEqual({ orderId, orderNumber: 'ORD-1', metodoDePago: 'CASH' })
+    })
 
     it.each([AreaTicketCheckoutStatus.CANCELLED, AreaTicketCheckoutStatus.EXPIRED])(
       'regresión: un cobro NUEVO sobre una sesión %s ⇒ 409 antes de tomar el dinero',
@@ -1467,6 +1493,7 @@ describe('🔴 R12: dinero capturado sobre una sesión cancelada y reservas viej
 
         await expect(registrar()).rejects.toMatchObject({ statusCode: 409, code: 'CHECKOUT_PAYMENT_NOT_ALLOWED' })
         expect(prismaMock.areaTicketPaymentAttempt.create).not.toHaveBeenCalled()
+        expect(casoAbierto()).toBeNull()
       },
     )
   })
