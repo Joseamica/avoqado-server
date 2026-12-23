@@ -1307,7 +1307,7 @@ describe('búsqueda y orden', () => {
   it('busca por mesa, por nombre y por folio', async () => {
     const acabanEn7 = ['7', 'Mesa 7', 'M7', 'Mesa M7', 'T7', 'T 7']
     const dicenMesa = [...acabanEn7, '17', 'M17', '70', 'M70', '107', 'M1', 'M11', 'M12', 'Mesa Terraza', 'Mesa 1001', 'M1001', '10011']
-    const mesas = [...dicenMesa, 'Barra 7', 'VIP2', 'ÁREA 5', '50% off_!']
+    const mesas = [...dicenMesa, 'Barra 7', 'Barra M7', 'VIP2', 'ÁREA 5', '50% off_!']
     const quien = new Map<string, string>()
     for (const mesa of mesas) quien.set((await comanda(undefined, { mesa })).id, mesa)
     quien.set((await comanda(undefined, { cliente: 'José Peña', folio: 'ORD-1001777' })).id, 'José')
@@ -1315,10 +1315,10 @@ describe('búsqueda y orden', () => {
 
     const casos: Array<[string, string[]]> = [
       // Sólo el número: la mesa cuyo nombre acaba en ese número completo. Con «mesa» delante, sólo las que se llaman mesa.
-      ['7', [...acabanEn7, 'Barra 7']],
+      ['7', [...acabanEn7, 'Barra 7', 'Barra M7']],
       ['mesa 7', acabanEn7],
       ['  MESA  7 ', acabanEn7],
-      ['7\u0000', [...acabanEn7, 'Barra 7']],
+      ['7\u0000', [...acabanEn7, 'Barra 7', 'Barra M7']],
       ['17', ['17', 'M17']],
       ['1', ['M1']],
       ['2', ['VIP2']],
