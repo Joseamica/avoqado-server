@@ -104,7 +104,12 @@ const VALID_TRANSITIONS: Record<ReservationStatus, ReservationStatus[]> = {
 function validateTransition(current: ReservationStatus, target: ReservationStatus): void {
   const allowed = VALID_TRANSITIONS[current]
   if (!allowed || !allowed.includes(target)) {
-    throw new BadRequestError(`No se puede cambiar de ${current} a ${target}. Transiciones validas: ${allowed?.join(', ') || 'ninguna'}`)
+    // El texto no se toca: las apps ya instaladas lo leen. El código es para que el panel lo diga en llano.
+    throw new BadRequestError(
+      `No se puede cambiar de ${current} a ${target}. Transiciones validas: ${allowed?.join(', ') || 'ninguna'}`,
+      'RESERVATION_INVALID_TRANSITION',
+      { status: current },
+    )
   }
 }
 
