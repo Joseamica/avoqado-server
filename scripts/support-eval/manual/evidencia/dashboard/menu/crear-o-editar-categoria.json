@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-categoria",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "135145d77868a8a2e3d0ffc1a589189ea376ece4",
+  "sourceRef": "8e35ba6da28e1cd51a7e1279bef899efe19652f2",
   "version": "main",
   "pasos": [
     {
@@ -133,7 +133,7 @@
     {
       "paso": 5,
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 422,
+      "linea": 434,
       "cita": "{saveCategory.isPending ? t('categoryDetail.buttons.saving') : t('categoryDetail.buttons.save')}"
     },
     {
@@ -157,13 +157,13 @@
     {
       "paso": 6,
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 393,
+      "linea": 405,
       "cita": "toggleActive.mutate(newActiveState)"
     },
     {
       "paso": 6,
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 396,
+      "linea": 408,
       "cita": "{toggleActive.isPending ? '...' : form.watch('active') ? t('forms.labels.active') : t('forms.labels.inactive')}"
     },
     {
@@ -273,12 +273,12 @@
     {
       "ruta": "Problema: Guardar apagado sin cambios",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 417
+      "linea": 429
     },
     {
       "ruta": "Problema: Eliminar abre una confirmación",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 399
+      "linea": 411
     },
     {
       "ruta": "Problema: texto Eliminar",
@@ -293,27 +293,27 @@
     {
       "ruta": "Problema: el SERVIDOR no borra una categoría con productos",
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 779
+      "linea": 836
     },
     {
       "ruta": "Problema: tampoco con subcategorías",
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 797
+      "linea": 854
     },
     {
       "ruta": "Problema: el SERVIDOR sí borra la que no tiene productos",
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 819
+      "linea": 876
     },
     {
       "ruta": "Problema: la que ya no existe contesta NotFound",
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 747
+      "linea": 804
     },
     {
       "ruta": "Área: el apartado Reportes va al final de la ficha",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 696
+      "linea": 707
     },
     {
       "ruta": "Área: título Reportes",
@@ -358,7 +358,7 @@
     {
       "ruta": "Área: Guardar manda el área sólo si cambió",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 294
+      "linea": 304
     },
     {
       "ruta": "Área: Ventas por categoría agrupa por área cuando alguna categoría tiene",
@@ -408,7 +408,7 @@
     {
       "ruta": "Problema: Área sólo está en la ficha, no en el alta",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 695
+      "linea": 706
     },
     {
       "ruta": "Problema: lo escrito que ya existe con otras mayúsculas o acentos no ofrece Nueva área",
@@ -493,7 +493,7 @@
     {
       "ruta": "Problema: Eliminar rechazado enseña un aviso con el porqué",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 180
+      "linea": 187
     },
     {
       "ruta": "Problema: texto No se pudo eliminar la categoría",
@@ -518,22 +518,22 @@
     {
       "ruta": "Problema: quitar un producto (su ✕) manda la lista de quitados al guardar",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 283
+      "linea": 293
     },
     {
       "ruta": "Problema: texto bajo el campo, los quitados pasan a Sin categoría",
       "archivo": "src/pages/Menu/Categories/categoryId.tsx",
-      "linea": 565
+      "linea": 576
     },
     {
-      "ruta": "Problema: texto «Los productos que quites pasan a «Sin categoría».»",
+      "ruta": "Problema: texto bajo el campo, con qué se quedan los quitados (impresora, horario, clave SAT y descuentos)",
       "archivo": "src/locales/es/menu.json",
       "linea": 186
     },
     {
       "ruta": "Problema: el servidor los pasa a Sin categoría, en los mismos menús, y se siguen vendiendo",
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 445
+      "linea": 465
     }
   ],
   "aparato": {

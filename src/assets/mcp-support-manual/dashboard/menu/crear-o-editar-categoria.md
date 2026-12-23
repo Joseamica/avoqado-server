@@ -7,7 +7,7 @@ task: crear-o-editar-categoria
 requiredPermissions:
   - menu:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 135145d77868a8a2e3d0ffc1a589189ea376ece4
+sourceRef: 8e35ba6da28e1cd51a7e1279bef899efe19652f2
 keywords:
   - nueva categoría
   - crear categoría
@@ -23,16 +23,16 @@ keywords:
 
 ## Antes de empezar
 
-Necesitas permiso para ver el menú. Para crear una categoría necesitas permiso para crear; para cambiarla o pausarla, permiso para editar, y para borrarla, permiso para borrar. Si prefieres llenar todo en una sola pantalla, en la ventana de *Nueva categoría* toca *Usar formulario manual* y al final *Guardar*.
+Necesitas permiso para ver el menú. Para crear una categoría necesitas permiso para crear; para cambiarla o pausarla, permiso para editar, y para borrarla, permiso para borrar. Para llenar todo en una sola pantalla, en *Nueva categoría* toca *Usar formulario manual* y al final *Guardar*.
 
 ## Pasos
 
-1. En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Categorías* y toca *Nueva categoría*.
+1. En la barra lateral, abre el menú de tu catálogo (según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Categorías* y toca *Nueva categoría*.
 2. Escribe el *Nombre* y toca *Siguiente*.
 3. En *Disponibilidad*, si quieres, elige *Disponible desde*, *Disponible hasta* y *Días disponibles*. Toca *Siguiente*.
 4. En *Asignaciones*, elige los *Menús en los que aparecerá la categoría* y, si quieres, los productos en *Agregar productos a esta categoría*. Toca *Finalizar*.
 5. Para cambiar una, ábrela en la lista, haz el cambio y toca *Guardar*.
-6. Para pausarla o volver a activarla, usa el interruptor de la columna *Activa* en la lista, o el botón de arriba de la categoría que dice *✓ Activa* o *✗ Inactiva*.
+6. Para pausarla o activarla, usa el interruptor de la columna *Activa* en la lista, o el botón de arriba de la categoría (*✓ Activa* o *✗ Inactiva*).
 
 ## Área para sumar categorías en el reporte
 
@@ -43,7 +43,7 @@ Necesitas permiso para ver el menú. Para crear una categoría necesitas permiso
 
 ## Problemas frecuentes
 
-- Si quitas un producto (su ✕) y guardas, pasa a *Sin categoría* y se sigue vendiendo.
+- Si quitas un producto (su ✕) y guardas, pasa a *Sin categoría* y se sigue vendiendo, con la impresora, horario, clave SAT y descuentos de esa categoría.
 - Sin nombre, *Siguiente* no avanza y sale «El nombre es requerido.»
 - Con la hora de inicio igual o después de la de cierre, *Siguiente* se apaga y sale «La hora de inicio debe ser anterior a la hora de cierre.»
 - *Guardar* se prende hasta que cambias algo.
