@@ -521,8 +521,8 @@ async function moverASinCategoria(tx: Prisma.TransactionClient, venueId: string,
      GROUP BY m.id
     HAVING bool_or(todas."categoryId" = ${destino.id} OR todas."categoryId" IN (SELECT id FROM cadena))`
   let nuevos = menus.filter(m => !m.yaEsta)
-  // La tienda vende una categoría en las horas de sus menús en línea, o a toda hora si no está en ninguno. A un menú que le cambiaría
-  // esas horas no se suma si «Sin categoría» ya tiene algo que se vende en línea (lo pausado cuenta: puede volver).
+  // La tienda vende una categoría en las horas de sus menús en línea, o a toda hora si no está en ninguno. A un menú con otro horario
+  // no se suma si «Sin categoría» ya vende algo en línea (lo pausado cuenta: puede volver). ponytail: ni aunque quepa en el suyo.
   const enLinea = menus.filter(m => m.enLinea)
   const suyas = new Set(enLinea.filter(m => m.yaEsta).map(horarioEnLaTienda))
   const aTodaHora = suyas.size > 0 ? suyas.has('') : enLinea.some(m => horarioEnLaTienda(m) === '')
