@@ -405,7 +405,7 @@ export const SIN_CATEGORIA = 'Sin categoría'
  * mayúsculas ni acentos: «Sin categoria» es ésta; si hay dos, la que está a la venta); una que eliminó se vuelve a mostrar,
  * prendida, como al crearla a mano; si no hay, se crea sin menú (los menús los pone quien la usa).
  */
-async function sinCategoriaDelNegocio(tx: Prisma.TransactionClient, venueId: string) {
+export async function sinCategoriaDelNegocio(tx: Prisma.TransactionClient, venueId: string) {
   const datos = { id: true, name: true, displayOrder: true, active: true, parentId: true } as const
   const conEseNombre = async (
     deletedAt: Prisma.MenuCategoryWhereInput['deletedAt'],

@@ -8,7 +8,7 @@ function txFalsa(categorias: Array<{ id: string } | null>, insertadas = 1) {
     menuCategory: {
       findFirst,
       createMany: jest.fn().mockResolvedValue({ count: insertadas }),
-      findUnique: jest.fn().mockResolvedValue({ id: 'cat-general' }),
+      findUnique: jest.fn().mockResolvedValue({ id: 'cat-general', active: true, deletedAt: null }),
     },
   }
 }
@@ -38,7 +38,7 @@ describe('categoriaParaProductoSinCategoria — dónde cae un producto que llega
     })
     expect(tx.menuCategory.findUnique).toHaveBeenCalledWith({
       where: { venueId_slug: { venueId: 'v1', slug: 'general' } },
-      select: { id: true, deletedAt: true }, // una «General» eliminada vuelve a verse (encargo bc1dcc)
+      select: { id: true, active: true, deletedAt: true }, // una «General» eliminada vuelve a verse (encargo bc1dcc)
     })
   })
 

@@ -271,6 +271,23 @@ describe('eliminar una categoría que sólo guarda archivados', () => {
 
     expect(destino).toEqual({ id: bebidas.id, creada: false })
   })
+
+  it('con «General» apagada y ninguna otra: vacía se prende; con productos sigue apagada y el nuevo va a «Sin categoría» (hz:d5513640:D1)', async () => {
+    const x = await negocio()
+    const general = await prisma.menuCategory.create({ data: { venueId: x.venueId, name: 'General', slug: 'general', active: false } })
+    const alta = () => prisma.$transaction(tx => categoriaParaProductoSinCategoria(tx, x.venueId))
+
+    expect(await alta()).toEqual({ id: general.id, creada: false })
+    expect(await categoria(general.id)).toMatchObject({ active: true, deletedAt: null })
+
+    await prisma.product.create({ data: { venueId: x.venueId, name: 'Playera', sku: 'GENERAL-1', price: 100, categoryId: general.id } })
+    await prisma.menuCategory.update({ where: { id: general.id }, data: { active: false } })
+    const destino = await alta()
+
+    expect(destino).toMatchObject({ creada: true })
+    expect(await categoria(destino.id)).toMatchObject({ name: 'Sin categoría', active: true, deletedAt: null })
+    expect(await categoria(general.id)).toMatchObject({ active: false })
+  })
 })
 
 describe('la base: nunca algo vivo ni prendido donde el dueño no lo ve', () => {

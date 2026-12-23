@@ -1,4 +1,6 @@
 import type { Prisma } from '@prisma/client'
+import { ConflictError } from '../../errors/AppError'
+import { sinCategoriaDelNegocio } from '../dashboard/menu.dashboard.service'
 
 /**
  * La categoría donde cae un producto que llega sin categoría desde las apps.
@@ -35,11 +37,19 @@ export async function categoriaParaProductoSinCategoria(
   const { count } = await tx.menuCategory.createMany({ data: [{ venueId, name: 'General', slug: 'general' }], skipDuplicates: true })
   const general = await tx.menuCategory.findUnique({
     where: { venueId_slug: { venueId, slug: 'general' } },
-    select: { id: true, deletedAt: true },
+    select: { id: true, active: true, deletedAt: true },
   })
   if (!general) throw new Error(`No se pudo leer la categoría General del negocio ${venueId}`)
-  // La «General» que el dueño eliminó vuelve a verse, prendida (como «Sin categoría»): si no, el validador del alta la rechaza por
-  // eliminada y el producto sin categoría ya no se podría dar de alta (Codex r3 B7), o quedaría dado de alta sin poder venderse.
-  if (general.deletedAt) await tx.menuCategory.update({ where: { id: general.id }, data: { active: true, deletedAt: null } })
+  if (general.active && !general.deletedAt) return { id: general.id, creada: count === 1 }
+
+  // Apagada con productos no se prende: volvería a vender lo que el dueño apagó. El nuevo va a «Sin categoría», que nace a la venta.
+  if (!general.deletedAt && (await tx.product.count({ where: { venueId, categoryId: general.id, deletedAt: null } })) > 0) {
+    const sin = await sinCategoriaDelNegocio(tx, venueId)
+    if (!sin.active) throw new ConflictError('Todas tus categorías están desactivadas. Activa una en el panel y vuelve a intentarlo.')
+    return { id: sin.id, creada: sin.creada }
+  }
+  // La que el dueño eliminó, o la apagada y vacía, vuelve a verse prendida: si no, el validador del alta la rechaza por eliminada y el
+  // producto sin categoría ya no se podría dar de alta (Codex r3 B7), o quedaría dado de alta sin poder venderse.
+  await tx.menuCategory.update({ where: { id: general.id }, data: { active: true, deletedAt: null } })
   return { id: general.id, creada: count === 1 }
 }
