@@ -102,20 +102,29 @@ const ERROR_MESSAGES: Record<string, FriendlyError> = {
   },
 
   // Transaction limit errors
+  // Son topes que Blumon le puso al NEGOCIO, no al cliente: su banco no los puede cambiar.
   TX_001: {
     title: 'Límite de Transacción Excedido',
-    message: 'El monto de esta transacción excede el límite permitido por tu banco.',
-    action: 'Intenta con un monto menor o contacta a tu banco para aumentar tu límite.',
+    message: 'El importe pasa lo que este negocio puede cobrar en línea en un solo pago.',
+    action: 'Comunícate con el negocio.',
     canRetry: false,
     code: 'TX_001',
   },
 
   TX_003: {
-    title: 'Límite Mensual Excedido',
-    message: 'Has alcanzado el límite mensual de transacciones permitidas.',
-    action: 'Intenta con otra tarjeta o espera hasta el próximo mes.',
-    canRetry: true,
+    title: 'Límite de Cobros Alcanzado',
+    message: 'Este negocio llegó a su límite de cobros en línea.',
+    action: 'Comunícate con el negocio.',
+    canRetry: false,
     code: 'TX_003',
+  },
+
+  BUSINESS_UNAVAILABLE: {
+    title: 'Pago No Disponible',
+    message: 'Este negocio no puede recibir pagos en línea por ahora.',
+    action: 'Comunícate con el negocio.',
+    canRetry: false,
+    code: 'BUSINESS_UNAVAILABLE',
   },
 
   // Network and system errors
@@ -170,6 +179,17 @@ const ERROR_MESSAGES: Record<string, FriendlyError> = {
   },
 }
 
+/** Códigos del banco con un texto más preciso que «rechazada». Los de perdida, robada o fraude (41, 43, 07, 59) nunca van aquí. */
+const CODIGOS_DEL_BANCO: Record<string, string> = {
+  '51': 'INSUFFICIENT_FUNDS',
+  '54': 'EXPIRED_CARD',
+  TX_002: 'TX_003',
+  TX_015: 'TX_003',
+}
+
+/** El comercio, su sucursal o su dispositivo en Blumon no pueden cobrar así, o la petición salió mal. No es culpa de la tarjeta. */
+const ES_DEL_NEGOCIO = /^(0?3|58|(BR|BS|CRP|DV|RQ)_\d{3}|TX_0(0[47]|11|2[0-3589]))$/
+
 /**
  * Parse Blumon error into user-friendly message
  *
@@ -205,21 +225,19 @@ export function parseBlumonError(error: any): FriendlyError {
     const parsed: BlumonErrorResponse = JSON.parse(errorMessage)
 
     // Look up by error code
-    if (parsed.code && ERROR_MESSAGES[parsed.code]) {
-      return ERROR_MESSAGES[parsed.code]
-    }
+    const code = String(parsed.code ?? '')
+      .trim()
+      .toUpperCase()
+    const porCodigo = ERROR_MESSAGES[ES_DEL_NEGOCIO.test(code) ? 'BUSINESS_UNAVAILABLE' : (CODIGOS_DEL_BANCO[code] ?? code)]
+    if (porCodigo) return porCodigo
 
-    // Fallback to description matching
-    if (parsed.description) {
-      return matchErrorByDescription(parsed.description)
-    }
+    // Fallback to description matching. Un rechazo con código que no conocemos es una tarjeta rechazada, no un error nuestro.
+    const porDescripcion = matchErrorByDescription(String(parsed.description ?? ''))
+    return code && porDescripcion === ERROR_MESSAGES.UNKNOWN_ERROR ? ERROR_MESSAGES.CARD_DECLINED : porDescripcion
   } catch {
     // Not JSON, try to match by plain text description
     return matchErrorByDescription(errorMessage)
   }
-
-  // Ultimate fallback
-  return ERROR_MESSAGES.UNKNOWN_ERROR
 }
 
 /**
@@ -235,7 +253,12 @@ function matchErrorByDescription(description: string): FriendlyError {
   const lowerDescription = description.toLowerCase()
 
   // Card declined variations
-  if (lowerDescription.includes('rechazada') || lowerDescription.includes('declined') || lowerDescription.includes('denegada')) {
+  if (
+    lowerDescription.includes('rechazada') ||
+    lowerDescription.includes('declinada') ||
+    lowerDescription.includes('declined') ||
+    lowerDescription.includes('denegada')
+  ) {
     return ERROR_MESSAGES.CARD_DECLINED
   }
 
@@ -249,7 +272,12 @@ function matchErrorByDescription(description: string): FriendlyError {
   }
 
   // Expired card
-  if (lowerDescription.includes('expirado') || lowerDescription.includes('vencida') || lowerDescription.includes('expired')) {
+  if (
+    lowerDescription.includes('expirado') ||
+    lowerDescription.includes('tarjeta expirada') ||
+    lowerDescription.includes('vencida') ||
+    lowerDescription.includes('expired')
+  ) {
     return ERROR_MESSAGES.EXPIRED_CARD
   }
 
