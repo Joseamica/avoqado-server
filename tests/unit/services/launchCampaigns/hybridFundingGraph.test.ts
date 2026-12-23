@@ -370,6 +370,7 @@ describe('el saldo a favor que sobra de un cambio de plan', () => {
     it('de una renovación que Stripe anuló: lo que ya no tenía respaldo vuelve igual, sin respaldo', async () => {
       compraDeC22()
       renovacionesDeC22().at(-1)!.status = 'void'
+      paid.set('r6', []) // Stripe sólo anula una factura sin pagar.
       balance.push(mov('unapplied_from_invoice', -13220, -13220, 'r6'))
       expect(await leer()).toMatchObject({ saldo: '132.20', conRespaldo: '132.20' })
       devolver('anual', 578840)
