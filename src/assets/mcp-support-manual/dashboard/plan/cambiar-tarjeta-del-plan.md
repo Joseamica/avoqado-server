@@ -11,7 +11,7 @@ requiredPermissions:
   - billing:payment-methods:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 7594559e57631e99691ba2ecaf9774d1a49110a2
+sourceRef: 944cb2c2a6c3d7b8f92e94912a12977ed28c9a43
 browserTested: 2026-12-21
 keywords:
   - cambiar tarjeta
@@ -28,6 +28,7 @@ keywords:
   - actualizar método de pago apagado
   - eliminar la tarjeta del plan
   - con ésta se paga tu plan
+  - pagar mi plan con ésta
 ---
 
 ## Antes de empezar
@@ -46,5 +47,5 @@ keywords:
 - Cuando falla el cobro sigues con tu plan 7 días (4 si acababa de terminar tu prueba gratis). Si no se paga, el plan se suspende y, 7 días después, se cancela. Pagando antes, vuelve solo.
 - La tarjeta con la que pagas la factura pendiente se queda para los siguientes cobros del plan.
 - *Actualizar método de pago* no sale en Gratis, en un plan de cortesía, en un negocio fundador ni junto a *Cancelar renovación*.
-- Agregar una tarjeta en la pestaña *Métodos de pago* no cambia la del plan hasta que la marcas *Predeterminado*. Marcarla no paga lo pendiente: para eso usa *Actualizar método de pago*.
-- En *Métodos de pago*, la tarjeta con la que se cobra tu plan dice «Con ésta se paga tu plan». Si tocas *Eliminar* en ella, el panel te avisa qué día no habrá con qué cobrarlo (sin el día si tu pago está pendiente). *Elegir otra* no cambia nada: regresas a tus tarjetas para marcar otra con *Establecer como Predeterminado* o, si es la única, se abre *Agregar Método de Pago*. *Eliminar de todas formas* sí la borra. Si ninguna trae la marca, tu plan no se cobra con ellas o no pudimos comprobarlo.
+- En la pestaña *Métodos de pago*, la tarjeta con la que se cobra tu plan dice «Con ésta se paga tu plan». Agregar otra no siempre lo cambia: para pagar con otra, toca en ella *Establecer como Predeterminado* o, si ya es la predeterminada, *Pagar mi plan con ésta*. Eso no paga lo pendiente: para eso usa *Actualizar método de pago*. Si ninguna trae la marca, tu plan no se cobra con ellas o no pudimos comprobarlo.
+- Si tocas *Eliminar* en la tarjeta de tu plan, el panel te avisa qué pasaría: con cuál otra se cobrará, o que no habrá con qué cobrarlo (sin el día si tu pago está pendiente). Si no hay otra, *Elegir otra* no cambia nada: regresas a tus tarjetas o, si es la única, se abre *Agregar Método de Pago*. Si la guardaste para cuando termine tu prueba o tu cortesía, sale *Cambiarla en «Tu plan»*. *Eliminar de todas formas* sí la borra.
