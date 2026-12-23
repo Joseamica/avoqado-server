@@ -5227,10 +5227,15 @@ router.get(
   areaTicketV7MobileController.getPaymentAttempt,
 )
 
+// Quien cobra vales suelta la venta si no tiene dinero, sin la casilla «Cancelar vales» (founder, 22-dic-2026): hz:310453f8:D2
+// Hacen falta los DOS: el mesero trae `orders:cancel-unpaid` de fábrica y no cobra vales. `basta` no repite la revisión del dinero: la
+// hace `cancelAreaTicketCheckout` con la venta bloqueada, para todos, y contesta su 409; aquí sería una lectura sin candado y un 403 falso.
 router.post(
   '/venues/:venueId/area-ticket-checkouts/:sessionId/cancel',
   authenticateTokenMiddleware,
-  checkPermission('area-tickets:cancel'),
+  checkPermission('area-tickets:cancel', {
+    otroPermiso: { permiso: ['area-tickets:checkout', 'orders:cancel-unpaid'], basta: async () => true },
+  }),
   areaTicketV7MobileController.cancelCheckout,
 )
 

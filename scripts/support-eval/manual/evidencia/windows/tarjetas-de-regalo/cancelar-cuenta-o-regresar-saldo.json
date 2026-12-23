@@ -1,13 +1,13 @@
 {
   "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "24f2c1ed9570fef9783760ed4a7b5862c4327d46",
+  "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d",
   "version": "2.25.82",
   "permisos": [
     {
       "permiso": "orders:cancel-unpaid",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
-      "linea": 159
+      "linea": 162
     },
     {
       "permiso": "orders:cancel-unpaid",
@@ -17,7 +17,7 @@
     {
       "permiso": "giftCards:redeem",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 4627
+      "linea": 4626
     },
     {
       "permiso": "giftCards:redeem",
@@ -57,37 +57,37 @@
     {
       "ruta": "Antes: con el PIN de gerente prendido, «Cancelar cuenta» sale sin el permiso",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
-      "linea": 162
+      "linea": 164
     },
     {
       "ruta": "Antes: «Regresar» sale sin el permiso sólo con PIN prendido y saldo en tarjetas",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 4591
+      "linea": 4590
     },
     {
       "ruta": "Problema: «No tienes permiso para cancelar cuentas. Pídeselo a tu gerente.»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
-      "linea": 1148
+      "linea": 1193
     },
     {
       "ruta": "Problema: «No tienes permiso para regresar el saldo. Pídeselo a tu gerente.»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
-      "linea": 1474
+      "linea": 1545
     },
     {
-      "ruta": "Problema: «Ese código no autoriza «…»»",
+      "ruta": "Problema: «Ese PIN no autoriza «…»»",
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 83
+      "linea": 128
     },
     {
-      "ruta": "Problema: «Código incorrecto»",
+      "ruta": "Problema: «PIN incorrecto»",
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 82
+      "linea": 127
     },
     {
       "ruta": "Problema: «Demasiados intentos. Espera 15 minutos.»",
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 84
+      "linea": 129
     },
     {
       "ruta": "Problema: «No pudimos confirmar si la cuenta se canceló…»",
@@ -102,19 +102,19 @@
     {
       "ruta": "Problema: «Volver a consultar»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
-      "linea": 1003
+      "linea": 1049
     },
     {
       "ruta": "Problema: «Esta cuenta no tiene saldo pendiente.»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
-      "linea": 824
+      "linea": 859
     }
   ],
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 661,
+      "linea": 662,
       "cita": "label = \"Cuentas\","
     },
     {
@@ -126,13 +126,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3809,
+      "linea": 3825,
       "cita": "PrimaryButton(text = \"Cobrar saldo\", onClick = onCobrar)"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1649,
+      "linea": 1711,
       "cita": "com.avoqado.pos.payment.presentation.DialogoDeRegresoDeSaldo("
     },
     {
@@ -144,7 +144,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
-      "linea": 1152,
+      "linea": 1199,
       "cita": "placeholder = \"Motivo\""
     },
     {
@@ -162,7 +162,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 52,
+      "linea": 92,
       "cita": "title: String = \"Se necesita autorización\","
     },
     {
@@ -186,7 +186,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 177,
+      "linea": 180,
       "cita": "const val SALDO_REGRESADO = \"Cuenta cancelada\""
     }
   ],

@@ -1,13 +1,13 @@
 {
   "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee",
+  "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d",
   "version": "sin publicar; sale en 2.25.83 o después",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 677,
+      "linea": 678,
       "cita": "label = com.avoqado.pos.onlineorders.presentation.TextosPedidosEnLinea.MENU,"
     },
     {
@@ -331,14 +331,14 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 52,
+      "linea": 92,
       "cita": "title: String = \"Se necesita autorización\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 55,
-      "cita": "?: \"Para ${prompt.actionLabel}. Pide a un encargado su código.\""
+      "linea": 94,
+      "cita": "${aQuienPedirElPin(prompt.permission)}"
     },
     {
       "paso": 2,
@@ -389,7 +389,7 @@
     {
       "permiso": "orders:update",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 258
+      "linea": 262
     },
     {
       "permiso": "orders:update",
@@ -409,7 +409,7 @@
     {
       "permiso": "online-orders:pause",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 272
+      "linea": 276
     },
     {
       "permiso": "orders:cancel-unpaid",
@@ -419,7 +419,7 @@
     {
       "permiso": "orders:cancel-unpaid",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 265
+      "linea": 269
     },
     {
       "permiso": "orders:update",
@@ -545,7 +545,7 @@
     {
       "ruta": "Antes: en Más, Pedidos en línea",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 677
+      "linea": 678
     },
     {
       "ruta": "Antes: con orders:update, o con el PIN de gerente prendido, salen los botones de acción (Reimprimir y Cobrar sólo con orders:update)",
@@ -680,7 +680,7 @@
     {
       "ruta": "Problema: «Incluido en el Plan …» (teaser)",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 686
+      "linea": 687
     },
     {
       "ruta": "Problema: la clienta ve «Este negocio no recibe pedidos en línea por el momento.» (403 PLAN_REQUIRED)",
@@ -770,7 +770,7 @@
     {
       "ruta": "Problema: «No tienes permiso para hacer esto. Pídele a un administrador que te active «…»» (403 de permiso, antes «Forbidden»)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ServerErrorText.kt",
-      "linea": 216
+      "linea": 221
     },
     {
       "ruta": "Problema: el 403 de Pedidos en línea pasa por el traductor de avisos",
@@ -778,19 +778,19 @@
       "linea": 162
     },
     {
-      "ruta": "Problema: «Ese código no autoriza «…»» con el nombre de la acción",
+      "ruta": "Problema: «Ese PIN no autoriza «…»» con el nombre de la acción",
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 83
+      "linea": 128
     },
     {
-      "ruta": "Problema: «Código incorrecto»",
+      "ruta": "Problema: «PIN incorrecto»",
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 82
+      "linea": 127
     },
     {
       "ruta": "Problema: «Demasiados intentos. Espera 15 minutos.»",
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 84
+      "linea": 129
     },
     {
       "ruta": "Problema: «Cancelar el pedido …» pide el código de un gerente",

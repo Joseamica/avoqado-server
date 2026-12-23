@@ -55,7 +55,7 @@ export class OverrideInvalidPinError extends Error {
 export class OverrideDisabledError extends Error {
   readonly code = 'OVERRIDE_DISABLED' as const
   constructor() {
-    super('Este negocio no tiene activada la autorización con código de encargado')
+    super('Este negocio no tiene activado el PIN de gerente')
     this.name = 'OverrideDisabledError'
   }
 }

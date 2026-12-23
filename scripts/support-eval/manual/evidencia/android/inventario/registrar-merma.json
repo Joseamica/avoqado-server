@@ -1,7 +1,7 @@
 {
   "pagina": "android/inventario/registrar-merma",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2",
+  "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d",
   "version": "2.25.85",
   "pasos": [
     {
@@ -37,7 +37,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/presentation/LogWasteScreen.kt",
-      "linea": 152,
+      "linea": 153,
       "cita": "placeholder = TextosMerma.BUSCAR,"
     },
     {
@@ -49,13 +49,13 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/presentation/LogWasteScreen.kt",
-      "linea": 164,
+      "linea": 165,
       "cita": "Seccion(TextosMerma.CANTIDAD)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/presentation/LogWasteScreen.kt",
-      "linea": 180,
+      "linea": 181,
       "cita": "Seccion(TextosMerma.MOTIVO)"
     },
     {
@@ -115,7 +115,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/presentation/LogWasteScreen.kt",
-      "linea": 141,
+      "linea": 142,
       "cita": "Text(TextosMerma.IMPRIMIR_COMPROBANTE)"
     }
   ],
@@ -228,7 +228,7 @@
     {
       "ruta": "Si aparece: debajo dice qué hacer con cada producto",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/presentation/LogWasteScreen.kt",
-      "linea": 364
+      "linea": 365
     },
     {
       "ruta": "Problema: la cola sólo toma las filas de la sesión actual (staffId)",
@@ -276,9 +276,9 @@
       "linea": 112
     },
     {
-      "ruta": "Problema: «Ese código no autoriza «…»»",
+      "ruta": "Problema: «Ese PIN no autoriza «…»»",
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 123
+      "linea": 128
     }
   ],
   "aparato": {

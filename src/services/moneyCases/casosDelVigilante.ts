@@ -5,7 +5,7 @@
 import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
-import { abrirCasos } from './abrirCasos'
+import { abrirCasos, CATEGORIA_APROBADO_TARDIO, llaveDeCobroTrasLiberar } from './abrirCasos'
 import { AVISO_DEL_MOTOR_SQL, BLUMON_WEBHOOK_ERROR_REASONS } from '../tpv/blumon-webhook.service'
 import {
   ACCION_TARJETA_CONFIRMADA_TARDE,
@@ -460,12 +460,11 @@ async function abrirCasosDeTarjetasTardiasEn(db: Prisma.TransactionClient): Prom
  *    referencia repetida, la terminal dijo que cobró, o evidencia que no acredita su terminal). Su bitácora va con la solicitud y
  *    se avisa por correo. Monto = el PEDIDO (cobro + propina de la solicitud; el del banco puede diferir).
  * Las dos se leen en la MISMA consulta y, por solicitud, gana el registrado. Si nació el de la señal y el cobro se registra
- * después, el caso sigue siendo uno: el motivo pide revisar en la solicitud. Ningún caso se escribe en
- * la transacción del cobro (Codex r2 #1 de la bandeja): nacen aquí, desde la bitácora guardada.
+ * después, el caso sigue siendo uno: el motivo pide revisar en la solicitud. Estos casos no se escriben en
+ * la transacción del cobro (Codex r2 #1 de la bandeja): nacen aquí, desde la bitácora guardada. La excepción es la venta de VALES ya
+ * cancelada (hz:310453f8:D2, `lockAreaTicketCheckoutForPayment`): su caso nace con el cobro y usa esta MISMA llave, así que queda uno.
  */
 export const ACCION_APROBADO_TARDIO = 'TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW'
-export const CATEGORIA_APROBADO_TARDIO = 'CARD_APPROVED_LATE'
-export const llaveDeCobroTrasLiberar = (solicitud: string) => `cobro-tras-liberar:${solicitud}`
 
 /** Las señales de cobro sobre una venta ya liberada que NO crean el cobro (re-retención y evidencia sin identidad). */
 export const ACCIONES_DE_SENAL_SIN_REGISTRAR = [
