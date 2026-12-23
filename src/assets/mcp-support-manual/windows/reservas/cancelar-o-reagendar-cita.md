@@ -42,7 +42,7 @@ keywords:
 
 ## Problemas frecuentes
 
-- *Reagendar* y *Cancelar* sólo salen antes de marcar la llegada del cliente, y si tienes el permiso (en una versión anterior a la 2.25.85 salen en gris). Si la cita ya cambió en otro aparato (otra recepción la canceló o ya marcó la llegada), el botón ya no sale.
+- *Reagendar* y *Cancelar* sólo salen antes de marcar la llegada del cliente, y si tienes el permiso (en una versión anterior a la 2.25.85 salen en gris). Si la cita ya cambió en otro aparato (otra recepción la canceló o ya marcó la llegada), el botón ya no sale. Si la llegada se marcó por error, toca *Deshacer llegada* (desde la versión 2.25.85) y vuelven a salir.
 - Una cita cancelada no se puede volver a abrir.
 - Si sale «Sin número de teléfono», el cliente no recibirá aviso por WhatsApp ni SMS.
 - Si en *Editar* cambias cuántas personas son o el servicio y sale «Esta reserva ya tiene su cuenta…», no se guardó nada: esa cuenta seguiría cobrando lo de antes. Para sumar a alguien, crea otra cita para esa persona. Si es menos gente u otro servicio, la cita se queda como está y el cambio va en la cuenta que dice el aviso: si todavía no tiene ningún pago, corrígela ahí; si ya tiene uno, primero se devuelve ese pago (o la parte que toque).

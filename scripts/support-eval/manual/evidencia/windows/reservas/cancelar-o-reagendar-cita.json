@@ -93,7 +93,7 @@
     {
       "permiso": "reservations:read",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 187
+      "linea": 189
     },
     {
       "permiso": "reservations:read",
@@ -103,7 +103,7 @@
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 224
+      "linea": 249
     },
     {
       "permiso": "reservations:update",
@@ -113,7 +113,7 @@
     {
       "permiso": "reservations:cancel",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 197
+      "linea": 199
     },
     {
       "permiso": "reservations:cancel",
@@ -130,7 +130,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4737
+      "linea": 4822
     }
   ],
   "sinInternet": [
@@ -299,7 +299,7 @@
     {
       "ruta": "Problema: la cita ya tiene cuenta y se cambian las personas o el servicio",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1803
+      "linea": 1834
     },
     {
       "ruta": "Problema (hz:b7281909:D1): sólo salen los botones que aplican a como va la cita y al permiso",
