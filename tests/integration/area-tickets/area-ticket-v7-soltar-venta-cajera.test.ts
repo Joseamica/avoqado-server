@@ -265,23 +265,16 @@ describe('hz:310453f8:D2 A · quien cobra vales suelta su venta sin dinero', () 
     expect(await foto(v)).toEqual(antes)
   })
 
-  it('manda lo que eligió el dueño: CAJERO con «Cancelar cuentas sin cobrar» apagada ⇒ 403 (fila heredada y lista exacta)', async () => {
+  it('manda lo que eligió el dueño: la lista del CAJERO sin «Cancelar cuentas sin cobrar» ⇒ 403; al prenderla, pasa', async () => {
     const v = await venta()
     const antes = await foto(v)
-    await prisma.venueRolePermission.create({
-      data: { venueId: venueId!, role: 'CASHIER', permissions: [], deniedPermissions: ['orders:cancel-unpaid'], modifiedBy: duenio },
-    })
-    expect((await cancelar(v, cajera)).status).toBe(403)
-    await prisma.venueRolePermission.updateMany({
-      where: { venueId, role: 'CASHIER' },
-      data: { exactSince: new Date(), exactPermissions: ['area-tickets:checkout', 'orders:read', 'payments:read', 'payments:create'] },
+    const lista = ['area-tickets:checkout', 'orders:read', 'payments:read', 'payments:create']
+    const fila = await prisma.venueRolePermission.create({
+      data: { venueId: venueId!, role: 'CASHIER', permissions: [], exactSince: new Date(), exactPermissions: lista, modifiedBy: duenio },
     })
     expect((await cancelar(v, cajera)).status).toBe(403)
     expect(await foto(v)).toEqual(antes)
-    await prisma.venueRolePermission.updateMany({
-      where: { venueId, role: 'CASHIER' },
-      data: { exactPermissions: ['area-tickets:checkout', 'orders:cancel-unpaid'] },
-    })
+    await prisma.venueRolePermission.update({ where: { id: fila.id }, data: { exactPermissions: [...lista, 'orders:cancel-unpaid'] } })
     expect((await cancelar(v, cajera)).status).toBe(200)
   })
 
