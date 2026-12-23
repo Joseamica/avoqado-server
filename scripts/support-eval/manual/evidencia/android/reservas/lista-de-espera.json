@@ -301,9 +301,20 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "Sunmi D3 del laboratorio del Alien",
+    "version": "2.25.85-dev, copia de QA com.avoqado.pos.d5espera de b1096a353 (rama fix/hz446f6f48-d5-lista-de-espera, sale en la 2.25.86), contra el SERVIDOR local con Toxiproxy delante; con red lenta, colgada, cortada, sin respuesta y sin WiFi",
+    "apkSha256": "bc02c57d917cf819134b72cc400fe5f4db4f104b78ed34e579963f4446018491",
+    "fecha": "2026-12-23",
+    "fotos": [
+      "docs/audit/2026-12-23-lista-de-espera-repetida/full-testing/fotos/01-mandando-todo-apagado.png",
+      "docs/audit/2026-12-23-lista-de-espera-repetida/full-testing/fotos/03-respuesta-perdida.png",
+      "docs/audit/2026-12-23-lista-de-espera-repetida/full-testing/fotos/05-lista-llena.png",
+      "docs/audit/2026-12-23-lista-de-espera-repetida/full-testing/fotos/06-sin-wifi-tres-toques.png",
+      "docs/audit/2026-12-23-lista-de-espera-repetida/full-testing/fotos/07-lista-sin-wifi.png",
+      "docs/audit/2026-12-23-lista-de-espera-repetida/full-testing/fotos/08-cliente-guardado-mandando.png"
+    ],
+    "filasCreadas": ["lista de espera: 17 personas «FULLTEST-…» en la base local, que se borran al terminar"]
   },
   "codex": {
     "lote": 4,
