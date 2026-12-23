@@ -93,8 +93,8 @@ function describeNoShowUndo(plan: UndoNoShowPlan, done = false): string[] {
     const n = plan.creditToReconsume
     lines.push(
       plan.packName
-        ? `Se le ${done ? 'volvió' : 'vuelve'} a descontar ${n} de «${plan.packName}» (la clase que se le devolvió al marcar el «No asistió»).`
-        : `Se ${done ? 'volvió' : 'vuelve'} a descontar ${n} clase${n === 1 ? '' : 's'} del paquete del cliente (la que se le devolvió al marcar el «No asistió»).`,
+        ? `Se le ${done ? 'volvió' : 'vuelve'} a descontar ${n} de «${plan.packName}» (la clase que se le devolvió al marcar el «No se presentó»).`
+        : `Se ${done ? 'volvió' : 'vuelve'} a descontar ${n} clase${n === 1 ? '' : 's'} del paquete del cliente (la que se le devolvió al marcar el «No se presentó»).`,
     )
   }
   if (plan.clearFee) {
@@ -131,7 +131,7 @@ const RESERVATION_FIELD_LABELS: Record<string, string> = {
   autoConfirm: 'Confirmar automáticamente',
   maxAdvanceDays: 'Días máximos de anticipación',
   minNoticeMin: 'Aviso mínimo (min)',
-  noShowGraceMin: 'Gracia para no-show (min)',
+  noShowGraceMin: 'Gracia para «No se presentó» (min)',
   nightlyOutreachEnabled: 'Aviso nocturno de renovación',
   pacingMaxPerSlot: 'Máximo por slot',
   onlineCapacityPercent: 'Capacidad online (%)',
@@ -147,11 +147,11 @@ const RESERVATION_FIELD_LABELS: Record<string, string> = {
   allowCustomerReschedule: 'Permitir cambio de horario',
   minHoursBeforeCancel: 'Horas mínimas antes de cancelar',
   forfeitDeposit: 'Perder depósito al cancelar',
-  noShowFeePercent: 'Cargo por no-show (%)',
+  noShowFeePercent: 'Cargo por no presentarse (%)',
   creditRefundMode: 'Política de reembolso de créditos',
   creditFreeRefundHoursBefore: 'Reembolso 100% si cancela con (h)',
   creditLateRefundPercent: '% de reembolso si cancela tarde',
-  creditNoShowRefund: 'Devolver créditos en no-show',
+  creditNoShowRefund: 'Devolver créditos si no se presentó',
   waitlistEnabled: 'Lista de espera habilitada',
   waitlistMaxSize: 'Tamaño máximo de lista de espera',
   waitlistPriorityMode: 'Modo de prioridad de lista de espera',
@@ -895,7 +895,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
             requiresConfirmation: true,
             preview: plan,
             message:
-              `Vas a corregir el «No asistió» de la reserva ${confirmationCode}: pasará a «Sí llegó». ` +
+              `Vas a corregir el «No se presentó» de la reserva ${confirmationCode}: pasará a «Sí llegó». ` +
               `${describeNoShowUndo(plan).join(' ')} Nunca se devuelve dinero a la tarjeta desde aquí. ` +
               `Confirma con el operador y, sólo con su sí, vuelve a llamar con los mismos venueId, confirmationCode y reason más este confirmationToken (vale ${CONFIRMATION_TTL / 60} minutos).`,
             confirmationToken: issueConfirmation(scope, 'undo_no_show', binding),

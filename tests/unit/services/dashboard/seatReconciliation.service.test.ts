@@ -1272,7 +1272,6 @@ describe('seatReconciliation.service', () => {
       })
 
       it.each<[string, () => unknown]>([
-        ['el tope es el de Gratis (nada nuevo manda)', () => mandan.mockResolvedValue(new Map())],
         ['su plan nuevo no tiene límite', () => conPlanNuevo(null)],
         ['está exento', () => conPlanNuevo(2, 1, true)],
       ])('no va cuando %s, y la respuesta sale igual', async (_caso, preparar) => {
@@ -1293,6 +1292,41 @@ describe('seatReconciliation.service', () => {
         conPlanNuevo(2)
         preparar()
         expect(await getVenueSeatStatus('venue_1')).toMatchObject(SIN_SABER_A_CUAL)
+      })
+
+      // Ensayo de la prueba final (H7): en Gratis se leía «Mejora a Pro» aunque Básico ya le alcanzaba.
+      const enGratis = (activos: number) => {
+        conPlanNuevo(2, activos)
+        mandan.mockResolvedValue(new Map())
+      }
+      it('🔴 en Gratis: el nombre que publicó la vigente y el primero que da más, con lugares libres y al llegar al límite', async () => {
+        conV2(d => (d.planes[0].displayName = 'Arranque'))
+        const limite = { plan: 'Arranque', sube: { plan: 'Básico', usuarios: 3 } }
+        enGratis(1)
+        expect(await getVenueSeatStatus('venue_1')).toMatchObject({ cap: 2, current: 1, allowed: true, limite })
+        enGratis(2)
+        expect(await getVenueSeatStatus('venue_1')).toMatchObject({ cap: 2, current: 2, allowed: false, limite })
+        conV2(d => d.planes.slice(1).forEach(p => (p.estado = 'RETIRADO')))
+        expect((await getVenueSeatStatus('venue_1')).limite).toEqual({ plan: 'Gratis', sube: null })
+      })
+
+      it.each<[string, () => unknown]>([
+        ['el interruptor está apagado', () => (mockListos = false)],
+        ['vende la v1', () => mockVigenteV2.mockResolvedValue(null)],
+        ['no se pudo leer la oferta', () => mockVigenteV2.mockRejectedValue(new Error('sin base'))],
+        [
+          'su tope es el de un Plan Básico de antes',
+          () =>
+            prismaMock.hybridContract.findMany.mockResolvedValueOnce([
+              { venueId: 'venue_1', publication: { definition: { basicPlan: true, seatCap: 3 } } },
+            ]),
+        ],
+      ])('en Gratis, como hoy (sin `limite`) porque %s', async (_caso, preparar) => {
+        enGratis(1)
+        preparar()
+        const status = await getVenueSeatStatus('venue_1')
+        expect(status).not.toHaveProperty('limite')
+        expect(status).toMatchObject({ active: 1, pending: 0, allowed: true })
       })
 
       it('🔴 si truena buscar a qué plan subir, igual dice el suyo, y queda en el log con su negocio', async () => {

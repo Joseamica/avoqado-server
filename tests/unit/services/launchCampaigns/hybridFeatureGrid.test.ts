@@ -46,6 +46,12 @@ const mockListas = jest.fn()
 jest.mock('@/services/planesLibres/compraDePlan.service', () => ({
   listasDeLaVersion: (_db: unknown, numero: number) => mockListas(numero),
 }))
+/** La oferta vigente: de ella sale si un plan que ya no se vende está oculto o retirado (H6). */
+const mockVigente = jest.fn()
+jest.mock('@/services/billing/nombresDeLosPlanes', () => ({
+  ...jest.requireActual('@/services/billing/nombresDeLosPlanes'),
+  vigenteV2ParaMostrar: () => mockVigente(),
+}))
 // P1: el estado de una titular de BASICO_2 (su contrato manda).
 const titularDe = (planId: string) => ({ manda: { fuente: 'HIBRIDO', planId, contratoId: 'hc_1' }, alFin: null, obligacion: null })
 import { getHybridFeatureGrid } from '@/services/launchCampaigns/hybridFeatureGrid.service'
@@ -90,6 +96,7 @@ beforeEach(() => {
   mockListas.mockReset().mockResolvedValue(null)
   // P1: sin contratos con tarjeta terminados (los candidatos de la gracia).
   mockEnGracia.mockReset().mockResolvedValue([])
+  mockVigente.mockReset().mockResolvedValue(null)
 })
 afterEach(() => {
   delete process.env.HYBRID_BILLING_ENABLED
@@ -395,7 +402,8 @@ describe('coherencia #7: la cuadrícula con los planes de la v2', () => {
     })
 
     const suya = (publicationId: string, price: number) => ({
-      ...view(publicationId, price, { kind: 'PLAN', name: 'Básico', includedFeatureCodes: ['LOYALTY_PROGRAM'] }),
+      // H6: su precio es el de la lista de su versión; `listPrice` lo dice, y el panel lo pinta «+ IVA» como los demás.
+      ...view(publicationId, price, { kind: 'PLAN', name: 'Básico', includedFeatureCodes: ['LOYALTY_PROGRAM'], listPrice: price }),
       fueraDeVenta: true,
       // B2-S2: su lista también dice su tope (el de su publicación).
       usuarios: 3,
@@ -413,6 +421,27 @@ describe('coherencia #7: la cuadrícula con los planes de la v2', () => {
       })
       // Codex P1 r1 #2: sólo los planes que pueden ser suyos, no el catálogo entero.
       expect(mockTitular).toHaveBeenCalledTimes(1)
+    })
+
+    // Ensayo de la prueba final (H6): quien entró con la liga de un plan oculto leía «Ya no se vende» desde el primer día.
+    it('🔴 un plan oculto no es un plan retirado: `oculto` sólo en el suyo, y `fueraDeVenta` se queda', async () => {
+      mockEstado.mockResolvedValue(titularDe('BASICO_2'))
+      mockTitular.mockImplementation(async (planId: string) => (planId === 'BASICO_2' ? 3 : null))
+      const definicion = jest.requireActual('@tests/__helpers__/planOfferFixtures').definicionV2DePrueba()
+      const basico = definicion.planes.find((p: { id: string }) => p.id === 'BASICO_2')
+      mockVigente.mockResolvedValue({ number: 9, definition: definicion })
+      basico.estado = 'OCULTO'
+      expect((await getHybridFeatureGrid('venue')).planesDeLaOferta).toEqual({
+        PRO: pro,
+        BASICO_2: { ...suya('pub_basico_v3', 499), oculto: true },
+        'BASICO_2:YEARLY': { ...suya('pub_basico_anual_v3', 4990), oculto: true },
+      })
+      basico.estado = 'RETIRADO'
+      expect((await getHybridFeatureGrid('venue')).planesDeLaOferta).toEqual({
+        PRO: pro,
+        BASICO_2: suya('pub_basico_v3', 499),
+        'BASICO_2:YEARLY': suya('pub_basico_anual_v3', 4990),
+      })
     })
 
     it('la titular en su gracia (su contrato con tarjeta ya terminó y su estado no lo nombra) también la ve', async () => {

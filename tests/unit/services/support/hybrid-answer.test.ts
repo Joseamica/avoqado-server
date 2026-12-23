@@ -2495,7 +2495,10 @@ describe('T-F13: Codex repros on the reservations guide: any real line the judge
   const checkIn: SupportDraft = {
     covered: true,
     intro: null,
-    steps: [open, { text: 'Cuando el cliente llegue, toca *Check-in*.', guideId: id, quote: 'Cuando el cliente llegue, toca *Check-in*.' }],
+    steps: [
+      open,
+      { text: 'Cuando el cliente llegue, toca *Marcar llegada*.', guideId: id, quote: 'Cuando el cliente llegue, toca *Marcar llegada*.' },
+    ],
   }
   const cancel: SupportDraft = {
     covered: true,

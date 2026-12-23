@@ -287,6 +287,7 @@ function estadoEnPesos(estado: EstadoDeLaOferta) {
     // A7: lo que acepta publish_plan_offer para planes libres (centavos sin IVA) y la liga de cada plan oculto, por su id.
     ...(estado.vigente.entradaV2 ? { entradaV2: estado.vigente.entradaV2 } : {}),
     ...(estado.vigente.ligasDeOcultos ? { ligasDeOcultos: estado.vigente.ligasDeOcultos } : {}),
+    ...(estado.vigente.ligasDelAlta ? { ligasDelAlta: estado.vigente.ligasDelAlta } : {}),
     reparto: estado.vigente.reparto,
     funcionesEditables: estado.funcionesEditables,
     funcionesEditablesListas: estado.funcionesEditablesListas,
@@ -311,7 +312,7 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
 
   server.tool(
     'get_plan_offer',
-    'Lee la oferta de los planes: por plan, nombre, si está en venta, si la prueba pide tarjeta, días de prueba y precio mensual y anual sin y con IVA, en pesos MXN, y las funciones que trae (código y nombre). Trae la revisión vigente (hay que pasarla al publicar), la entrada con la forma que acepta publish_plan_offer (esa sí en centavos sin IVA), la versión pendiente con su motivo si una publicación quedó a medias, el estado del interruptor con lo que le falta para prenderse y el renombre pendiente en Stripe y las funciones que el editor puede mover (funcionesEditables). Con planes libres trae también entradaV2 (todos los planes, la forma que acepta publish_plan_offer, en centavos sin IVA) y la liga de cada plan oculto (ligasDeOcultos). Sólo lectura. Sólo para Avoqado.',
+    'Lee la oferta de los planes: por plan, nombre, si está en venta, si la prueba pide tarjeta, días de prueba y precio mensual y anual sin y con IVA, en pesos MXN, y las funciones que trae (código y nombre). Trae la revisión vigente (hay que pasarla al publicar), la entrada con la forma que acepta publish_plan_offer (esa sí en centavos sin IVA), la versión pendiente con su motivo si una publicación quedó a medias, el estado del interruptor con lo que le falta para prenderse y el renombre pendiente en Stripe y las funciones que el editor puede mover (funcionesEditables). Con planes libres trae también entradaV2 (todos los planes, la forma que acepta publish_plan_offer, en centavos sin IVA) y la liga de cada plan oculto (ligasDeOcultos; ligasDelAlta es la dirección completa para compartir). Sólo lectura. Sólo para Avoqado.',
     {},
     async () => {
       if (!scope.isSuperAdmin) return forbidden()

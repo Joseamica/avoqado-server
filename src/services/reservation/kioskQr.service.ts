@@ -132,7 +132,7 @@ export async function consumeKioskQr(args: {
   now: Date
   ip?: string
 }): Promise<KioskQrCheckInResult> {
-  const notFound = () => new NotFoundError('No encontramos ese check-in', CHECK_IN_NOT_FOUND)
+  const notFound = () => new NotFoundError('No encontramos ese código de llegada', CHECK_IN_NOT_FOUND)
 
   exigirSesionProbada(args.sesion)
 
@@ -192,7 +192,7 @@ export async function consumeKioskQr(args: {
       const r = await prisma.kioskCheckInOp.findUnique({ where: { opId }, select: { reservationId: true } })
       return { outcome: 'ALREADY_CHECKED_IN', reservationId: r?.reservationId ?? ya.id }
     }
-    throw new NotFoundError('No encontramos una reservación tuya lista para check-in', CHECK_IN_NOT_FOUND)
+    throw new NotFoundError('No encontramos una reservación tuya lista para registrar tu llegada', CHECK_IN_NOT_FOUND)
   }
 
   const actor = { type: 'SERVICE', servicePrincipalId: 'kiosk' } as const

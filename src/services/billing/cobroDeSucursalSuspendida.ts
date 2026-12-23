@@ -114,6 +114,9 @@ async function conciliarSuscripcion(
   // reactivó a tiempo y le falló Stripe no se le termina el plan (a lo más, ese periodo no se cobra). Codex diseño r2 #2.
   const reactivadaATiempo = opera && !!inicio && !!venue.statusChangedAt && venue.statusChangedAt <= inicio
   if (inicio && inicio > marca.desde && !pagado && !reactivadaATiempo) {
+    // Stripe anula sola la factura de ese periodo (~1 h), pero sólo con la suscripción viva: cancelar antes la deja en borrador para siempre
+    // y ya no se le puede dar una cortesía. Reactivada en esa hora no se espera, y se queda: vería un plan vivo que se apaga una hora después.
+    if (!opera && factura?.status === 'draft') return
     await stripe.subscriptions.cancel(sub.id, { invoice_now: false, prorate: false }, STRIPE_DENTRO_DEL_CANDADO)
     return anotarCambioDelCobro(venueId, 'PLAN_ENDED_WHILE_SUSPENDED', sub.id)
   }

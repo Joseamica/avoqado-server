@@ -23,6 +23,7 @@ keywords:
   - ya tiene un cobro registrado
   - una promoción se mueve completa
   - volver a juntar las cuentas
+  - esta separación ya no se puede deshacer
   - me equivoqué al separar la cuenta
 ---
 
@@ -51,6 +52,8 @@ En *Mesas*, toca la mesa y luego *Ver cuenta*. Se separan productos que ya se en
 - «Quita los descuentos (o la recompensa) antes de separar la cuenta: su monto se calculó sobre la cuenta completa.»: trae una recompensa, una cortesía o un descuento de sólo algunos productos. En *Pagar*, toca *Quitar* junto a él, separa la cuenta y vuelve a ponerlo donde toca (una recompensa, desde el POS).
 - «Quita los cobros por servicio antes de separar la cuenta.»: trae uno puesto a mano. En *Pagar*, toca *Quitar* junto a él, separa la cuenta y vuelve a ponerlo.
 - «Una promoción se mueve completa a la otra cuenta: selecciona todos sus productos o ninguno.»: marca todos los productos del combo.
+- «La otra cuenta ya se cobró: esta separación ya no se puede deshacer.» (o «… ya se cerró: …»): no se movió nada. Cobra aparte, con *Pagar*, la que siga abierta.
+- «Una de las dos cuentas ya tiene pagos: cobra lo que falte de cada una por separado.»: con un cobro en cualquiera de las dos, la separación ya no se deshace. No se movió nada: cobra cada una con *Pagar*.
 - *Separar cuenta* sale en gris: todavía no se envía nada a cocina, o la mesa la atiende otro mesero y para ti es de solo lectura.
 - Quieres volver a juntarlas: la terminal no junta dos cuentas de la misma mesa. Hazlo en el POS (tablet o computadora), con el permiso de unir cuentas: abre esa mesa y toca *Acciones* › *Fusionar cuentas*. Si no usas el POS, cobra cada una aparte.
 - En versiones anteriores a la 2.21, al tocar la mesa sólo sale una de las dos cuentas; al cobrarla, sale la otra.
