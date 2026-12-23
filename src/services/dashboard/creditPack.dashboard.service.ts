@@ -25,7 +25,7 @@ import { productIdsDeLaReserva } from '@/services/reservation/loYaPagadoDeLaRese
 import { preguntarSiEsOtro, unaSolaVez } from '@/services/credits/llaveDelMovimiento'
 import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { UNLIMITED_LATE_CANCEL_MARK, UNLIMITED_QUANTITY, errorIlimitado, marcaDelRenglon } from '@/services/credits/ilimitado'
-import { conNombreJunto, listaDeNombres, otrasClases, OTRAS_NOMBRES } from '@/services/credits/coberturaDelSaldo'
+import { conNombreJunto, listaDeNombres, nombresQueCubre, otrasClases, OTRAS_NOMBRES } from '@/services/credits/coberturaDelSaldo'
 
 /** Lo que pide el panel por renglón (D679): un Ilimitado no trae cantidad; el editor viejo no trae `unlimited`. */
 type RenglonPedido = { productId: string; quantity?: number; unlimited?: boolean }
@@ -637,11 +637,9 @@ async function conLaClaseQuePago<
   const loQuePago = (m: M) => {
     const reserva = reservas.find(r => r.id === reservaQuePago(m))
     if (!reserva) return undefined
-    const { productId, product, alsoCovers } = m.creditItemBalance
-    const deLaCita = productIdsDeLaReserva(reserva)
     const nombres = reserva.classSession
       ? [reserva.classSession.product.name]
-      : [{ productId, product }, ...alsoCovers].filter(c => deLaCita.includes(c.productId)).map(c => c.product.name)
+      : nombresQueCubre(m.creditItemBalance, productIdsDeLaReserva(reserva))
     return { name: listaDeNombres(nombres), startsAt: (reserva.classSession ?? reserva).startsAt.toISOString() }
   }
   return movimientos.map(m => {
@@ -776,6 +774,7 @@ async function canjear(
     where: { id: balanceId },
     include: {
       product: { select: { name: true } },
+      ...OTRAS_NOMBRES,
       creditPackPurchase: {
         select: { id: true, venueId: true, customerId: true, status: true, expiresAt: true },
       },
@@ -869,6 +868,7 @@ async function ajustarSaldo(
     where: { id: balanceId },
     include: {
       product: { select: { name: true } },
+      ...OTRAS_NOMBRES,
       creditPackPurchase: {
         select: { id: true, venueId: true, customerId: true, status: true },
       },

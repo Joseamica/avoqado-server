@@ -42,7 +42,7 @@ describe('Descuentos de clases a la vez y devolución de un «No asistió» (int
 
   /**
    * Corre `llamadas` mientras otra transacción tiene la fila del saldo, y suelta cuando todas ya esperan: la primera en su escritura y la segunda
-   * detrás de ella, en el candado por clienta y servicio (`preguntarSiEsOtro`, hz:16b4e757:D3).
+   * detrás de ella, en el candado por clienta (`preguntarSiEsOtro`, hz:16b4e757:D3).
    */
   const aLaVez = (balanceId: string, llamadas: Array<() => Promise<unknown>>): Promise<PromiseSettledResult<unknown>[]> =>
     enFila(

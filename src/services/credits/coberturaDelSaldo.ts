@@ -75,6 +75,13 @@ export function listaDeNombres(nombres: string[], type: Union = 'conjunction'): 
   return enLista(enOrden(nombres), type)
 }
 
+type ConNombre = { productId: string; product: { name: string } }
+
+/** De los servicios de una cita, los que cubre el saldo que la pagó: los demás no los pagó él. Lee OTRAS_NOMBRES. */
+export function nombresQueCubre(saldo: ConNombre & { alsoCovers: ConNombre[] }, productIds: string[]): string[] {
+  return [saldo, ...(saldo.alsoCovers ?? [])].filter(c => productIds.includes(c.productId)).map(c => c.product.name)
+}
+
 // Las tres formas quitan `alsoCovers`, y lo de UNA sola clase sale idéntico a como salía antes de que existiera.
 
 /** Lo comprado: sólo cambia `product.name`, con TODAS. Lee OTRAS_NOMBRES. */
