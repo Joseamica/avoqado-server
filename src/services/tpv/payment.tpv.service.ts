@@ -4141,7 +4141,11 @@ export async function recordOrderPayment(
   // S11: la terminal que cobra sola no dice qué saldo vio; lo que cobró, sí.
   const loQueVio = {
     cents: paymentData.amount,
-    version: enteroQueVio('recordOrderPayment: versionVista', paymentData.versionVista, { venueId, orderId }),
+    // La versión es de la cuenta que pidió: con la de otra no se compara.
+    version:
+      orderId === cuentaPedida
+        ? enteroQueVio('recordOrderPayment: versionVista', paymentData.versionVista, { venueId, orderId })
+        : undefined,
     aparato: paymentData.authenticatedTerminalSerial,
   }
   try {

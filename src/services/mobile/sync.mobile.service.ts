@@ -2819,7 +2819,11 @@ async function applyPayCash(
     ...(antesCents !== undefined ? { saldoEsperadoSinRed: { antesCents, deviceId: deviceId ?? null } } : {}),
     loQueVio: {
       saldoCents: antesCents,
-      version: enteroQueVio('PAY_CASH: versionVista', intent.payload.versionVista, { venueId, intentId: intent.id }),
+      // La versión es de la cuenta que pidió: con la de otra no se compara.
+      version:
+        orderId === cuentaPedida
+          ? enteroQueVio('PAY_CASH: versionVista', intent.payload.versionVista, { venueId, intentId: intent.id })
+          : undefined,
       aparato: deviceId ?? null,
     },
     ...marcaDeMesaAjena,

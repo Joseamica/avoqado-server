@@ -77,9 +77,28 @@ async function juntadas() {
   await mergeOrders(f.venueId, cuentas.o, cuentas.k, f.staffId)
   return cuentas
 }
+/** «Mesa 4»: Tacos $120 y Refresco $100, sin separar. */
+async function completa() {
+  const { id } = await f.nuevaVenta(0)
+  await renglon(id, 'Tacos', 120, 0, 1)
+  const refresco = await renglon(id, 'Refresco', 100, 0, 2)
+  await recalcular(id)
+  return { o: id, refresco }
+}
 type Registro = Parameters<Fixture['registroDeLaTerminal']>[0]
 const registrar = (orderId: string, registro: Registro, extra: object = {}) =>
   recordOrderPayment(f.venueId, orderId, { ...f.registroDeLaTerminal(registro), ...extra }, f.staffId)
+/** Lo que el servidor le contesta a la terminal. */
+async function contestado(orderId: string, body: object) {
+  const res = { status: jest.fn().mockReturnThis(), json: jest.fn() }
+  const next = jest.fn()
+  const authContext = { userId: f.staffId, orgId: f.venueId, terminalSerialNumber: f.serial }
+  const req = { params: { venueId: f.venueId, orderId }, body: { ...body }, authContext }
+  await recordPayment(req as unknown as Request, res as unknown as Response, next)
+  expect(next).not.toHaveBeenCalled()
+  expect(res.status).toHaveBeenCalledWith(201)
+  return res.json.mock.calls[0][0].data
+}
 const pagos = () =>
   prisma.payment.findMany({ where: { venueId: f.venueId }, select: { id: true, orderId: true, status: true, amount: true }, take: 5 })
 const cuenta = (id: string) => prisma.order.findUniqueOrThrow({ where: { id } })
@@ -186,19 +205,48 @@ describe('Una tarjeta aprobada sobre una cuenta que se juntó queda donde están
   it('la respuesta a la terminal nombra la cuenta que ella cobró y, aparte, donde quedó; también al reintentar', async () => {
     const { o, k, folioDeO } = await juntadas()
     const body = f.registroDeLaTerminal({ attemptId: randomUUID() })
-    const contestado = async () => {
-      const res = { status: jest.fn().mockReturnThis(), json: jest.fn() }
-      const next = jest.fn()
-      const authContext = { userId: f.staffId, orgId: f.venueId, terminalSerialNumber: f.serial }
-      const req = { params: { venueId: f.venueId, orderId: k }, body: { ...body }, authContext }
-      await recordPayment(req as unknown as Request, res as unknown as Response, next)
-      expect(next).not.toHaveBeenCalled()
-      expect(res.status).toHaveBeenCalledWith(201)
-      return res.json.mock.calls[0][0].data
-    }
-    const primera = await contestado()
+    const primera = await contestado(k, body)
     expect(primera).toMatchObject({ orderId: k, cuentaAparte: { orderId: o, orderNumber: folioDeO } })
-    expect(await contestado()).toMatchObject({ id: primera.id, orderId: k, cuentaAparte: { orderId: o, orderNumber: folioDeO } })
+    expect(await contestado(k, body)).toMatchObject({ id: primera.id, orderId: k, cuentaAparte: { orderId: o, orderNumber: folioDeO } })
+  })
+
+  it('🔴 la deshicieron y volvieron a separar lo mismo: queda en la cuenta donde están hoy, y la respuesta la nombra', async () => {
+    const { o, refresco } = await completa()
+    const separar = async () => (await splitOrderItems(f.venueId, o, [refresco], f.staffId, { newLocalOrderId: randomUUID() })).created
+    const k = (await separar()).id
+    await mergeOrders(f.venueId, o, k, f.staffId, { porCuenta: true, deshacerSeparacion: true })
+    const otra = await separar()
+
+    const body = f.registroDeLaTerminal({ attemptId: randomUUID() })
+    const primera = await contestado(k, body)
+    const cuentaAparte = { orderId: otra.id, orderNumber: otra.orderNumber }
+    expect(primera).toMatchObject({ orderId: k, cuentaAparte })
+    expect(await contestado(k, body)).toMatchObject({ id: primera.id, orderId: k, cuentaAparte })
+    expect((await pagos()).map(p => [p.orderId, Number(p.amount)])).toEqual([[otra.id, 100]])
+    expect(Number((await cuenta(otra.id)).remainingBalance)).toBe(0)
+
+    // Otra tarjeta más sobre la misma: ya está pagada, así que se registra ahí y queda anotada como dinero de más.
+    await registrar(k, { attemptId: randomUUID() })
+    expect((await pagos()).map(p => p.orderId)).toEqual([otra.id, otra.id])
+    expect(await prisma.activityLog.count({ where: { venueId: f.venueId, action: 'SOBREPAGO_DETECTADO', entityId: otra.id } })).toBe(1)
+  })
+
+  it('🔴 la versión que leyó era de la que se juntó: no se compara con la de la cuenta donde quedó', async () => {
+    const { o, refresco } = await completa()
+    const cafe = await renglon(o, 'Café', 30, 0, 3)
+    const tacos = await renglon(o, 'Tacos', 120, 0, 4)
+    await recalcular(o)
+    const llevarse = async (...productos: string[]) =>
+      (await splitOrderItems(f.venueId, o, productos, f.staffId, { newLocalOrderId: randomUUID() })).created.id
+    const k = await llevarse(refresco, cafe)
+    const versionVista = (await cuenta(k)).version
+    await mergeOrders(f.venueId, o, k, f.staffId, { porCuenta: true, deshacerSeparacion: true })
+    const deOtros = await llevarse(refresco, tacos)
+    await prisma.orderItem.deleteMany({ where: { orderId: o, id: { not: cafe } } })
+    await recalcular(o)
+    await registrar(k, { attemptId: randomUUID(), amount: 13_000 }, { versionVista })
+    expect((await pagos()).map(p => p.orderId)).toEqual([o])
+    expect(await cuenta(deOtros)).toMatchObject({ mergedIntoOrderId: null, paymentStatus: 'PENDING' })
   })
 
   it('lo que no cambia: un cobro que ya estaba en la que se juntó, uno rechazado por el banco y el efectivo todavía por cobrar', async () => {
@@ -222,14 +270,6 @@ describe('Una tarjeta aprobada sobre una cuenta que se juntó queda donde están
 })
 
 describe('La terminal cobró la cuenta completa cuando otro aparato ya la había separado (S11)', () => {
-  /** «Mesa 4»: Tacos $120 y Refresco $100, sin separar. */
-  async function completa() {
-    const { id } = await f.nuevaVenta(0)
-    await renglon(id, 'Tacos', 120, 0, 1)
-    const refresco = await renglon(id, 'Refresco', 100, 0, 2)
-    await recalcular(id)
-    return { o: id, refresco }
-  }
   async function separada(newLocalOrderId = randomUUID()) {
     const { o, refresco } = await completa()
     const { created } = await splitOrderItems(f.venueId, o, [refresco], f.staffId, { newLocalOrderId })

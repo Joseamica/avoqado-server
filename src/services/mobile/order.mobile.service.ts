@@ -8075,6 +8075,8 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
       ...input,
       mesaAjena: undefined,
       separacionesRevisadas: undefined,
+      // La versión que leyó es de la cuenta que pidió: con la de otra no se compara.
+      loQueVio: input.loQueVio && { ...input.loQueVio, version: undefined },
       cuentaPedida,
     })
     return { ...cobro, orderId, cuentaAparte: cobro.cuentaAparte ?? { orderId: quedoEn.id, orderNumber: quedoEn.orderNumber } }
