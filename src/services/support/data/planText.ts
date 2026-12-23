@@ -12,8 +12,9 @@ import { checkRendered, template, type Rendered } from './check'
 /**
  * El estado del plan más el nombre de cada plan (el de la versión vigente del editor). `planesLibres` lo pone `plan_status` sólo con el
  * interruptor prendido: entonces un plan local que manda (`planLocal`) se dice por su nombre (coherencia B1 r1 #4).
+ * `pruebaSinTarjeta`: la suscripción empezó como prueba sin tarjeta (sigue así aunque después la ponga).
  */
-export type PlanData = PlanState & { nombres?: NombresDeLosPlanes; planesLibres?: true }
+export type PlanData = PlanState & { nombres?: NombresDeLosPlanes; planesLibres?: true; pruebaSinTarjeta?: true }
 
 /** Coherencia #4: hasta cuándo, según el tipo del plan local que manda (las mismas palabras que el panel: prueba, cortesía, pagado). */
 const HASTA_DEL_LOCAL: Record<string, (plan: Nombre, dia: Nombre) => string> = {
@@ -72,7 +73,11 @@ function planSentence(
     return state.state === 'trial'
       ? `Tu prueba termina el ${t.date(until)}. Si para entonces la sucursal sigue suspendida, no se te cobrará y el plan terminará.`
       : `Está pagado hasta el ${t.date(until)} y no se renovará mientras la sucursal esté suspendida.`
-  return state.state === 'trial' ? `Tu primer cobro será el ${t.date(until)}.` : `Se renueva el ${t.date(until)}.`
+  if (state.state !== 'trial') return `Se renueva el ${t.date(until)}.`
+  // Sin tarjeta no hay cobro: la frase es verdad la haya puesto ya o no.
+  return state.pruebaSinTarjeta
+    ? `Tu prueba termina el ${t.date(until)}. Ese día sólo se cobra si ya pusiste tu tarjeta en «Tu plan».`
+    : `Tu primer cobro será el ${t.date(until)}.`
 }
 
 /**

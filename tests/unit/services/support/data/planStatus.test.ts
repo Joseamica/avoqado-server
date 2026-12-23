@@ -4,8 +4,15 @@
  * `tests/integration/support/data/planStatus.integration.test.ts`.
  */
 // El bot lee los nombres por el servicio del panel (B4); aquí ese servicio pasa por el de los avisos, también fingido
+/** Lo que la misma lectura trae de la suscripción de Stripe (`null` sin suscripción o si Stripe no contestó). */
+let mockSuscripcion: { sinTarjeta: boolean } | null = null
 jest.mock('@/services/dashboard/planState.service', () => ({
   getPlanState: jest.fn(),
+  // El estado es el de `getPlanState` (así lo promete el servicio), y aparte la suscripción.
+  getPlanStateYSuscripcion: async (...a: unknown[]) => ({
+    planState: await jest.requireMock('@/services/dashboard/planState.service').getPlanState(...a),
+    suscripcion: mockSuscripcion,
+  }),
   nombresDeLosPlanesDeTuPlan: () => jest.requireMock('@/services/billing/nombresDeLosPlanes').nombresDeLosPlanes(),
   // Ola r6 (F): la puerta real (el interruptor Y una v2 vigente) se prueba en planState.service.test.ts; aquí, lo que conteste.
   planesLibresPrendidos: async () => jest.requireMock('@/services/billing/planesLibresListos').PLANES_LIBRES_LISTOS && mockConV2,
@@ -427,6 +434,44 @@ it('read asks the panel for the plan of the venue of the scope, without the paus
   // B4: el estado, más el nombre de cada plan de la versión vigente
   expect(await planStatus.read(scope, {})).toEqual({ ...state, nombres: { FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' } })
   expect(getPlanState).toHaveBeenCalledWith(scope.venueId, { stripeTimeoutMs: 3000, degradar: true })
+})
+
+// Sin tarjeta no hay primer cobro: la prueba termina ese día (todas las altas desde el 30-nov).
+describe('la prueba que empezó sin tarjeta', () => {
+  const prueba = (s: Partial<PlanState> = {}, o: Partial<PlanOrigin> = {}) =>
+    base({ state: 'trial', ...s }, { currentPeriodEnd: D('2026-11-20'), ...o })
+  const leido = async (state: PlanState) => {
+    ;(getPlanState as jest.Mock).mockResolvedValueOnce(state)
+    return text(await planStatus.read(scope, {}))
+  }
+  afterEach(() => {
+    mockSuscripcion = null
+  })
+
+  it('dice cuándo termina y que sólo se cobra con tarjeta, en vez de prometer un cobro', async () => {
+    mockSuscripcion = { sinTarjeta: true }
+    expect(await leido(prueba())).toBe(
+      `${PLAN_LINE} Tu prueba termina el 20-nov-2026. Ese día sólo se cobra si ya pusiste tu tarjeta en «Tu plan».`,
+    )
+  })
+
+  it('con tarjeta, o si Stripe no contestó, la frase de hoy', async () => {
+    for (const suscripcion of [{ sinTarjeta: false }, null]) {
+      mockSuscripcion = suscripcion
+      expect(await leido(prueba())).toBe(`${PLAN_LINE} Tu primer cobro será el 20-nov-2026.`)
+    }
+  })
+
+  it('cancelada o suspendida siguen con sus frases; ya cobrada, se renueva', async () => {
+    mockSuscripcion = { sinTarjeta: true }
+    expect(await leido(prueba({}, { cancelAt: D('2026-11-20') }))).toBe(
+      `${PLAN_LINE} Tu plan Pro sigue activo hasta el 20-nov-2026; después pasas a Gratis.`,
+    )
+    expect(await leido(prueba({ sucursalSuspendida: true }))).toBe(
+      `${PLAN_LINE} Tu prueba termina el 20-nov-2026. Si para entonces la sucursal sigue suspendida, no se te cobrará y el plan terminará.`,
+    )
+    expect(await leido(prueba({ state: 'active' }))).toBe(`${PLAN_LINE} Se renueva el 20-nov-2026.`)
+  })
 })
 
 it('render is renderPlan', () => {
