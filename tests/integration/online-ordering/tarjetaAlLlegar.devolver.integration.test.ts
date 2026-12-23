@@ -483,8 +483,10 @@ describe('hz:be9ff982:D1 · devolver un pedido pagado «al llegar» (integration
       const r = await devolver(p)
       expect(r.status).toBe('PENDING')
       await expect(llega(p)).resolves.toMatchObject({ outcome: 'CANCELADO' })
+      // Reservado no es devuelto: sin su renglón en el libro no se cierra.
+      await expect(cerrarComoDevuelto({ venueId: m.venueId, orderId: p.orderId, now: new Date(), staffId: null })).resolves.toBe(false)
       await sinMercancia(p)
-      expect(await pedidoDe(p)).toMatchObject({ arrivedAt: null, refundedAt: null })
+      expect(await pedidoDe(p)).toMatchObject({ status: 'AWAITING_ARRIVAL', arrivedAt: null, refundedAt: null })
 
       stripeDice(r.cardRefundId, 'SUCCEEDED')
       await expect(advanceCardRefund(r.cardRefundId)).resolves.toBe('RECORDED')
@@ -701,6 +703,19 @@ describe('hz:be9ff982:D1 · devolver un pedido pagado «al llegar» (integration
     expect(await foto()).toEqual(antes)
     expect(refundSpy).not.toHaveBeenCalled()
     await sinMercancia(p)
+  })
+
+  it('sin su reserva nadie lo cierra «Devuelto», ni el reconciliador lo toma', async () => {
+    const p = await pagado()
+    estadoNuevo = 'PENDING'
+    const r = await devolver(p)
+    const sinReserva = await prisma.onlineOrder.update({ where: { id: p.onlineOrderId }, data: { refundRequestedAt: null } })
+    stripeDice(r.cardRefundId, 'SUCCEEDED')
+    await expect(advanceCardRefund(r.cardRefundId)).resolves.toBe('RECORDED')
+    expect(await pedidoDe(p)).toEqual(sinReserva)
+    jest.mocked(cerrarComoDevueltoEnTx).mockClear()
+    await expect(cerrarDevueltosPendientes({ venueId: m.venueId }, new Date())).resolves.toBe(0)
+    expect(cerrarComoDevueltoEnTx).not.toHaveBeenCalled()
   })
 
   it('uno de salida queda intacto en la reserva, el cierre, el reconciliador y el retiro de la reserva', async () => {
