@@ -4,11 +4,12 @@
  * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
  *
  * Sin red, la tableta separó Refresco y Pozole de la Mesa 4 ($247.50) y cobró «Mesa 4 - 2» en efectivo: $128.70. Ese cobro sólo sabe la
- * llave de la cuenta nueva. Al volver la red: ya separada ⇒ su cuenta; separándose ⇒ espera; rechazada ⇒ la original, porque el dinero
- * que ya está en el cajón nunca se descarta, aunque sus productos ya no estén ahí; y si la cuenta se juntó con otra mientras viajaba, la
- * cuenta donde quedaron sus productos (S7). El dinero de más lo abre sólo el vigilante.
+ * llave de la cuenta nueva. Al volver la red: ya separada ⇒ su cuenta; separándose ⇒ espera; rechazada ⇒ donde estén hoy juntos los
+ * productos que pedía (S13) y, si no lo están, la original, porque el dinero que ya está en el cajón nunca se descarta; y si la cuenta se
+ * juntó con otra mientras viajaba, la cuenta donde quedaron sus productos (S7). El dinero de más lo abre sólo el vigilante.
  */
 import { randomUUID } from 'crypto'
+import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { moneyIntegrityWatchdogJob } from '@/jobs/money-integrity-watchdog.job'
 import { logAction } from '@/services/dashboard/activity-log.service'
@@ -64,6 +65,9 @@ const subirUno = async (m: Mesa, intent: SyncIntentInput): Promise<SyncIntentAck
 async function rechazar(m: Mesa, ...separaciones: SyncIntentInput[]) {
   for (const ack of await subir(m, separaciones, i => i.type !== 'SPLIT_ORDER')) expect(ack.status).toBe('REJECTED')
 }
+/** Otra tableta, con red, separa esos productos de «Mesa 4» con SU llave: la cuenta donde quedaron. */
+const llevarse = async (m: Mesa, ...productos: string[]) =>
+  (await splitOrderItems(m.venueId, m.orderId, productos, m.staffId, { newLocalOrderId: randomUUID() })).created.id
 const separarDirecto = async (m: Mesa) =>
   (await splitOrderItems(m.venueId, m.orderId, [m.refresco, m.pozole], m.staffId, { newLocalOrderId: m.llave })).created.id
 
@@ -90,6 +94,17 @@ async function vigilar(...mesas: Mesa[]) {
     if ((await prisma.moneyAnomaly.count({ where: { venueId: { in: mesas.map(m => m.venueId) } } })) > 0) return
   }
   throw new Error('El vigilante corrió 5 veces y no apareció ningún caso de dinero de estos negocios')
+}
+/** Ningún caso de dinero, de ninguna categoría. Corre junto con otra mesa a la que sí le sobra dinero: así se sabe que ya les tocó. */
+async function esperarSinCasos(...mesas: Mesa[]) {
+  const conDeMas = await mesa()
+  await subir(
+    conDeMas,
+    [24_750, 100].map(amountCents => intento('PAY_CASH', { orderId: conDeMas.orderId, amountCents })),
+  )
+  await vigilar(...mesas, conDeMas)
+  expect(await casos(conDeMas)).toHaveLength(1)
+  for (const m of mesas) expect(await casos(m)).toEqual([])
 }
 
 describe('La cuenta del efectivo de una separación', () => {
@@ -144,25 +159,26 @@ describe('La cuenta del efectivo de una separación', () => {
     expect([Number(original.paidAmount), Number(original.remainingBalance)]).toEqual([128.7, 118.8])
   })
 
-  it('otra tableta se llevó esos productos con otra llave: la separación se rechaza y el efectivo cae en «Mesa 4», $9.90 de más', async () => {
+  it('otra tableta se llevó esos productos con otra llave: su efectivo va a la cuenta de ella y las dos quedan exactas (S13)', async () => {
     const m = await mesa()
-    const deB = (await splitOrderItems(m.venueId, m.orderId, [m.refresco, m.pozole], m.staffId, { newLocalOrderId: randomUUID() })).created
-      .id
+    const deB = await llevarse(m, m.refresco, m.pozole)
     const [separada, cobrada] = await subir(m, [separar(m), cobrar(m.llave)])
     expect(separada).toMatchObject({ status: 'REJECTED', errorCode: 'ITEMS_NOT_RESOLVED' })
-    expect(cobrada).toMatchObject({ status: 'ACKED', result: { orderId: m.orderId } })
-    expect(await cobros(m)).toEqual([[m.orderId, 128.7]])
-    const original = await cuenta(m.orderId)
-    expect(original.paymentStatus).toBe('PAID')
-    expect([Number(original.paidAmount), Number(original.remainingBalance)]).toEqual([128.7, 0])
-    expect(Number((await dinero(m.orderId)).total)).toBe(118.8)
-    expect(await cuenta(deB)).toMatchObject({ paymentStatus: 'PENDING' })
-    expect(Number((await cuenta(deB)).remainingBalance)).toBe(128.7)
-    expect(await prisma.order.count({ where: { venueId: m.venueId } })).toBe(2)
-    await vigilar(m)
-    expect((await casos(m)).map(c => [c.category, (c.expectedState as { orderId: string }).orderId, c.amount?.toFixed(2)])).toEqual([
-      ['WATCHDOG_OVERPAYMENT', m.orderId, '9.90'],
+    expect(cobrada).toMatchObject({ status: 'ACKED', result: { orderId: deB } })
+    expect(await cuenta(deB)).toMatchObject({ paymentStatus: 'PAID' })
+    // «Mesa 4» sigue pidiendo sólo lo suyo.
+    expect(await cuenta(m.orderId)).toMatchObject({ paymentStatus: 'PENDING' })
+    expect(await subirUno(m, intento('PAY_CASH', { orderId: m.orderId, amountCents: 11_880 }))).toMatchObject({ status: 'ACKED' })
+    expect(await cobros(m)).toEqual([
+      [deB, 128.7],
+      [m.orderId, 118.8],
     ])
+    for (const id of [deB, m.orderId]) {
+      const { paymentStatus, paidAmount, remainingBalance } = await cuenta(id)
+      expect([paymentStatus, Number(paidAmount), Number(remainingBalance)]).toEqual(['PAID', Number((await dinero(id)).total), 0])
+    }
+    expect(await prisma.order.count({ where: { venueId: m.venueId } })).toBe(2)
+    await esperarSinCasos(m)
   })
 
   it('una ronda de la cuenta cuya separación se rechazó se queda en «Mesa 4», y cancelarla no cancela «Mesa 4» (9-j.1, 9-k)', async () => {
@@ -430,6 +446,86 @@ describe('La llave de una separación rechazada no es otro nombre de «Mesa 4» 
       ['REJECTED', 'INVALID_PAYLOAD', 'MERGE_ORDERS requiere el cheque destino y el origen (orderId/localOrderId)'],
       ['REJECTED', 'INVALID_PAYLOAD', 'CANCEL_ORDER requiere orderId/localOrderId'],
     ])
+  })
+})
+
+describe('El efectivo de una separación rechazada va a donde están sus productos (S13, hz:14c40593:D4)', () => {
+  const pedir = (m: Mesa, itemRefs: unknown[], llave = m.llave, origen: Record<string, string> = { orderId: m.orderId }) =>
+    intento('SPLIT_ORDER', { ...origen, itemRefs, newLocalOrderId: llave })
+
+  it('se los llevaron después del rechazo: el efectivo y una ronda de esa llave caen con ellos', async () => {
+    const m = await mesa()
+    const separacion = separar(m)
+    await rechazar(m, separacion)
+    const deB = await llevarse(m, m.refresco, m.pozole)
+    for (const toque of [agregarCafe(m.llave), cobrar(m.llave)]) {
+      expect(await subirUno(m, toque)).toMatchObject({ status: 'ACKED', result: { orderId: deB } })
+    }
+    expect(await cafes(m)).toEqual([deB])
+    expect(await cobros(m)).toEqual([[deB, 128.7]])
+    // Lo que se guardó para encontrarlos no sale en el acuse repetido del rechazo.
+    const repetido = await subirUno(m, separacion)
+    expect(repetido).toMatchObject({ status: 'REJECTED', errorCode: 'PERMISSION_DENIED' })
+    expect(repetido.result).toBeUndefined()
+  })
+
+  it('la tableta los nombra como los conocía antes de subirlos (`externalId`): igual', async () => {
+    const m = await mesa()
+    const externalId = randomUUID()
+    await prisma.orderItem.update({ where: { id: m.refresco }, data: { externalId } })
+    await rechazar(m, pedir(m, [{ externalId }, m.pozole]))
+    const deB = await llevarse(m, m.refresco, m.pozole)
+    expect(await subirUno(m, cobrar(m.llave))).toMatchObject({ status: 'ACKED', result: { orderId: deB } })
+  })
+
+  it('la otra tableta ya los cobró: queda con ellos y el vigilante ve que se cobraron dos veces', async () => {
+    const m = await mesa()
+    const deB = await llevarse(m, m.refresco)
+    await subirUno(m, intento('PAY_CASH', { orderId: deB, amountCents: 3_960 }))
+    const [separada, cobrada] = await subir(m, [pedir(m, [m.refresco]), cobrar(m.llave, 3_960)])
+    expect(separada.status).toBe('REJECTED')
+    expect(cobrada).toMatchObject({ status: 'ACKED', result: { orderId: deB } })
+    await vigilar(m)
+    expect((await casos(m)).map(c => [c.category, (c.expectedState as { orderId: string }).orderId, c.amount?.toFixed(2)])).toEqual([
+      ['WATCHDOG_OVERPAYMENT', deB, '39.60'],
+    ])
+  })
+
+  it('dos separaciones seguidas rechazadas: cada efectivo busca los productos de la suya', async () => {
+    const m = await mesa()
+    const segunda = randomUUID()
+    await rechazar(m, separar(m), pedir(m, [m.pozole], segunda, { localOrderId: m.llave }))
+    const deB = await llevarse(m, m.pozole)
+    expect(await subirUno(m, cobrar(segunda, 8_910))).toMatchObject({ status: 'ACKED', result: { orderId: deB } })
+    // Los de la primera ya no están juntos: «Mesa 4», como antes.
+    expect(await subirUno(m, cobrar(m.llave, 3_960))).toMatchObject({ status: 'ACKED', result: { orderId: m.orderId } })
+  })
+
+  it.each<[string, (m: Mesa) => Promise<unknown>]>([
+    ['quedaron repartidos en dos cuentas', m => llevarse(m, m.refresco)],
+    [
+      'uno ya se borró',
+      async m => {
+        await llevarse(m, m.refresco, m.pozole)
+        await prisma.orderItem.delete({ where: { id: m.refresco } })
+      },
+    ],
+    [
+      'la separación se rechazó antes de este cambio y no guardó cuáles eran',
+      async m => {
+        await prisma.posSyncIntent.updateMany({
+          where: { venueId: m.venueId, localRefCreado: m.llave },
+          data: { resultJson: Prisma.DbNull },
+        })
+        await llevarse(m, m.refresco, m.pozole)
+      },
+    ],
+  ])('%s: «Mesa 4», como antes', async (_que, despues) => {
+    const m = await mesa()
+    await rechazar(m, separar(m))
+    await despues(m)
+    expect(await subirUno(m, cobrar(m.llave))).toMatchObject({ status: 'ACKED', result: { orderId: m.orderId } })
+    expect(await cobros(m)).toEqual([[m.orderId, 128.7]])
   })
 })
 
@@ -738,15 +834,7 @@ describe('Tres comensales sin red: todo lo que mandó la tableta llega en un sol
       mesa: 'AVAILABLE',
       conOtroSaldo: [],
     })
-    // El vigilante corre junto con otra mesa a la que sí le sobra dinero: así se sabe que ya le tocó a ésta.
-    const conDeMas = await mesa()
-    await subir(
-      conDeMas,
-      [24_750, 100].map(amountCents => intento('PAY_CASH', { orderId: conDeMas.orderId, amountCents })),
-    )
-    await vigilar(m, conDeMas)
-    expect(await casos(conDeMas)).toHaveLength(1)
-    expect(await casos(m)).toEqual([])
+    await esperarSinCasos(m)
   })
 
   it('la segunda separación se rechaza y sus productos siguen en «Mesa 4»: $247.50 en dos cuentas exactas', async () => {
@@ -764,25 +852,21 @@ describe('Tres comensales sin red: todo lo que mandó la tableta llega en un sol
     })
   })
 
-  it('otro aparato se llevó el Refresco: no se rechaza ningún efectivo y el vigilante abre los $39.60 de más', async () => {
+  it('otro aparato se llevó el Refresco: su efectivo lo sigue, las tres cuentas quedan exactas y el vigilante sin casos (S13)', async () => {
     const m = await mesa()
     await splitOrderItems(m.venueId, m.orderId, [m.refresco], m.staffId, { newLocalOrderId: randomUUID() })
     expect(await subirTodo(m, tresComensales(m))).toEqual({
       porRevisar: [['SPLIT_ORDER', itemsSinResolver().message]],
       cobros: [89.1, 39.6, 118.8],
       cuentas: [
-        ['PAID', 118.8, 158.4, 0],
-        ['PENDING', 39.6, 0, 39.6],
+        ['PAID', 118.8, 118.8, 0],
+        ['PAID', 39.6, 39.6, 0],
         ['PAID', 89.1, 89.1, 0],
       ],
-      mesa: 'OCCUPIED',
-      conOtroSaldo: [
-        [39.6, 118.8],
-        [118.8, 79.2],
-      ],
+      mesa: 'AVAILABLE',
+      conOtroSaldo: [],
     })
-    await vigilar(m)
-    expect((await casos(m)).map(c => [c.category, c.amount?.toFixed(2)])).toEqual([['WATCHDOG_OVERPAYMENT', '39.60']])
+    await esperarSinCasos(m)
   })
 
   it('en cadena: se rechaza la primera, su efectivo es un abono de «Mesa 4» y con abono la segunda tampoco se separa', async () => {
@@ -888,14 +972,6 @@ describe('El dinero de más lo abre el vigilante (R6-9)', () => {
       idempotencyKey: randomUUID(),
       isOfflineReplay: true,
     })
-    // Otra mesa a la que sí le sobra dinero: así se sabe que el vigilante ya pasó por éstas.
-    const conDeMas = await mesa()
-    await subir(
-      conDeMas,
-      [24_750, 100].map(amountCents => intento('PAY_CASH', { orderId: conDeMas.orderId, amountCents })),
-    )
-    await vigilar(rechazada, aplicada, ...deshechas, conDeMas)
-    expect(await casos(conDeMas)).toHaveLength(1)
-    for (const m of [rechazada, aplicada, ...deshechas]) expect(await casos(m)).toEqual([])
+    await esperarSinCasos(rechazada, aplicada, ...deshechas)
   })
 })

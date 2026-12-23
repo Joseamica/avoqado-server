@@ -88,6 +88,23 @@ export async function renglonesDelNegocio(
   return { ids: [...directIds, ...ids], sinResolver: externalIds.length - ids.length }
 }
 
+/**
+ * S13 (hz:14c40593:D4): la cuenta donde están hoy TODOS los productos que pedía una separación rechazada, si es una sola. null = están
+ * repartidos, falta alguno o la fila no guardó cuáles eran.
+ */
+export async function dondeEstanJuntos(
+  db: Pick<Prisma.TransactionClient, 'orderItem'>,
+  venueId: string,
+  refs: unknown,
+  originalId: string,
+): Promise<string | null> {
+  const pedidos = await renglonesDelNegocio(db, venueId, refs, fila => fila.orderId === originalId)
+  if (!pedidos || pedidos.sinResolver > 0) return null
+  const ids = [...new Set(pedidos.ids)]
+  const filas = await db.orderItem.findMany({ where: { id: { in: ids }, order: { venueId } }, select: { orderId: true }, take: ids.length })
+  return filas.length === ids.length && filas.every(f => f.orderId === filas[0].orderId) ? filas[0].orderId : null
+}
+
 // ─── Lo que ya pasó con la llave ────────────────────────────────────────────
 
 /** Lo que `splitOrderItems` devuelve, armado de la respuesta que se guardó: el de la primera vez y el de cada repetición son el mismo. */

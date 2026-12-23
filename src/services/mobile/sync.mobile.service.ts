@@ -59,9 +59,11 @@ import * as tableService from '../tpv/table.tpv.service'
 import { nombreDeCuentaDe } from '../tpv/fichas.service'
 import { esperadoDeAnular, exigirQueNombreAlOrigen, formaDeEsperadoDeUnir } from '../shared/lugarEsperado'
 import { leerDeshacerSeparacion, permisoDeUnir } from './separarCuenta/unirPartes'
-import { desenlaceDeLaLlave, leerLlaveDeSeparar } from './separarCuenta/desenlaceDeLaLlave'
+import { desenlaceDeLaLlave, leerLlaveDeSeparar, PRODUCTOS_PEDIDOS } from './separarCuenta/desenlaceDeLaLlave'
+import { TOPE_DE_FILAS_AL_SEPARAR } from './separarCuenta/separacionCuadra'
 import {
   ackDeSeparar,
+  dondeEstanJuntos,
   itemsSinResolver,
   leerReferencias,
   llaveConOtrosProductos,
@@ -248,12 +250,12 @@ export function dejarHuellaCon(venueId: string, intentId: string, reclamo: Date,
  * Cierra la reserva con el rechazo de su separación DENTRO de su transacción (`conRechazoEnSuReserva`), si sigue siendo su turno.
  * Exportada para su prueba de integración; en producción sólo la usa processIntents.
  */
-export function cerrarRechazoCon(venueId: string, intentId: string, reclamo: Date): CerrarRechazo {
+export function cerrarRechazoCon(venueId: string, intentId: string, reclamo: Date, itemRefs?: unknown): CerrarRechazo {
   return async (tx, error) => {
     const ack = ackDelRechazo(intentId, error)
     const { count } = await tx.posSyncIntent.updateMany({
       where: { venueId, idempotencyKey: intentId, status: 'PROCESSING', createdAt: reclamo },
-      data: { status: ack.status, errorCode: ack.errorCode ?? null, resultJson: resultadoGuardado(ack) },
+      data: { status: ack.status, errorCode: ack.errorCode ?? null, resultJson: resultadoGuardado(ack, itemRefs) },
     })
     if (count !== 1) throw new ReservaPerdida(intentId)
   }
@@ -390,13 +392,18 @@ function ackDeFilaCerrada(
   intentId: string,
 ): SyncIntentAck {
   const status = fila.status as 'ACKED' | 'REJECTED'
-  const { [DETALLES_DEL_RECHAZO]: details, ...result } = (fila.resultJson as Record<string, unknown> | null) ?? {}
+  const {
+    [DETALLES_DEL_RECHAZO]: details,
+    [PRODUCTOS_PEDIDOS]: pedidos,
+    ...result
+  } = (fila.resultJson as Record<string, unknown> | null) ?? {}
+  const soloLoInterno = (details !== undefined || pedidos !== undefined) && Object.keys(result).length === 0
   return {
     id: intentId,
     status,
     errorCode: fila.errorCode ?? undefined,
     ...(status === 'REJECTED' ? { message: textoDelRechazoRepetido(fila.errorCode, fila.type) } : {}),
-    result: fila.resultJson == null || (details !== undefined && Object.keys(result).length === 0) ? undefined : result,
+    result: fila.resultJson == null || soloLoInterno ? undefined : result,
     // Ola 5 (r9 #5): el rechazo repetido trae los mismos `details` (p. ej. los `orderIds` de ORDER_MOVED).
     ...(status === 'REJECTED' && details !== undefined ? { details } : {}),
   }
@@ -405,10 +412,16 @@ function ackDeFilaCerrada(
 /** Dónde guarda la fila de un rechazo sus `details` (la tabla no tiene columna; `resultJson` se devuelve sin ella). */
 const DETALLES_DEL_RECHAZO = '__detallesDelRechazo'
 
-/** Lo que se guarda en `resultJson` al cerrar la reserva: el `result`, y en un rechazo también sus `details`. */
-function resultadoGuardado(ack: SyncIntentAck): Prisma.InputJsonValue | typeof Prisma.DbNull {
-  if (ack.status === 'REJECTED' && ack.details !== undefined)
-    return { ...(ack.result ?? {}), [DETALLES_DEL_RECHAZO]: ack.details } as Prisma.InputJsonValue
+/**
+ * Lo que se guarda en `resultJson` al cerrar la reserva: el `result`, y en un rechazo también sus `details` y, si es de una separación con
+ * llave, los productos que pedía (`itemRefs`, S13).
+ */
+function resultadoGuardado(ack: SyncIntentAck, itemRefs?: unknown): Prisma.InputJsonValue | typeof Prisma.DbNull {
+  const pedidos = Array.isArray(itemRefs) && itemRefs.length < TOPE_DE_FILAS_AL_SEPARAR ? itemRefs : undefined
+  if (ack.status === 'REJECTED' && (ack.details !== undefined || pedidos)) {
+    const interno = { [DETALLES_DEL_RECHAZO]: ack.details, [PRODUCTOS_PEDIDOS]: pedidos }
+    return { ...(ack.result ?? {}), ...interno } as Prisma.InputJsonValue
+  }
   return ack.result ? (ack.result as Prisma.InputJsonValue) : Prisma.DbNull
 }
 
@@ -921,7 +934,7 @@ export async function processIntents(params: {
           intent,
           localRefMap,
           dejarHuella,
-          cerrarRechazo: cerrarRechazoCon(venueId, intent.id, turno),
+          cerrarRechazo: cerrarRechazoCon(venueId, intent.id, turno, intent.payload?.itemRefs),
           authorizeIntent,
           terminalSerialNumber: params.terminalSerialNumber,
         })
@@ -1116,7 +1129,11 @@ async function cerrarReservaDeSeparar(
         const final = hecha ? ackDeSeparar(intent.id, hecha, llave, new Map()) : ack
         const { count } = await tx.posSyncIntent.updateMany({
           where: { venueId, idempotencyKey: intent.id, status: 'PROCESSING', createdAt: turno },
-          data: { status: final.status, errorCode: final.errorCode ?? null, resultJson: resultadoGuardado(final) },
+          data: {
+            status: final.status,
+            errorCode: final.errorCode ?? null,
+            resultJson: resultadoGuardado(final, intent.payload?.itemRefs),
+          },
         })
         return { hecha, cerrada: count === 1 }
       },
@@ -1890,9 +1907,8 @@ const SEPARACIONES_SEGUIDAS_MAX = 50
 
 /**
  * hz:cf2c4372:D4 (R6-8): de qué cuenta es el efectivo (o la ronda) que sólo sabe la llave de una separación. Ya separada ⇒ la nueva;
- * separándose ⇒ se espera; rechazada ⇒ la original: el dinero que ya está en el cajón nunca se descarta. Sus productos pueden ya no
- * estar ahí (otro aparato los separó con otra llave): el total de la mesa cuadra aunque el reparto entre sus cuentas no, y el de más lo
- * abre el vigilante.
+ * separándose ⇒ se espera; rechazada ⇒ donde estén hoy juntos los productos que pedía (S13: otro aparato pudo separarlos con otra llave)
+ * o, si no lo están, la original: el dinero que ya está en el cajón nunca se descarta, y el de más lo abre el vigilante.
  * Si la original también iba a nacer de una separación rechazada, se sigue con la suya, hasta `SEPARACIONES_SEGUIDAS_MAX`. null = no
  * viene de separar, o la cadena no llega a una cuenta: el rechazo visible de siempre.
  *
@@ -1904,6 +1920,7 @@ async function cuentaDeLaLlave(
   localRefMap: Map<string, string>,
 ): Promise<{ orderId: string } | { enCurso: true } | null> {
   let llave = llaveDelCobro
+  let itemRefs: unknown
   for (let salto = 0; salto < SEPARACIONES_SEGUIDAS_MAX; salto += 1) {
     const desenlace = await withDeadlockRetry(
       async tx => {
@@ -1915,8 +1932,9 @@ async function cuentaDeLaLlave(
     if (!desenlace || 'enCurso' in desenlace) return desenlace
     if ('aplicada' in desenlace) return { orderId: desenlace.aplicada.newOrderId }
     const { origenOrderId, origenLocalRef } = desenlace.cerrada
+    if (salto === 0) itemRefs = desenlace.cerrada.itemRefs // los de SU separación, no los de la que iba antes
     const original = await resolveOrderId(venueId, { orderId: origenOrderId, localOrderId: origenLocalRef }, localRefMap)
-    if (original) return { orderId: original }
+    if (original) return { orderId: (await dondeEstanJuntos(prisma, venueId, itemRefs, original)) ?? original }
     if (!origenLocalRef) return null
     llave = origenLocalRef
   }
