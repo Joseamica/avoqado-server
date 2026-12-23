@@ -6,7 +6,7 @@ category: personal
 task: cambiar-de-usuario
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: 81dcf3b7ffb7d8dc98210be534cca3a1d95f4346
+sourceRef: 8bc878ca21bd603aff606d275e03f575263a1ac5
 keywords:
   - cambiar usuario
   - cambiar de cajero
