@@ -6995,6 +6995,7 @@ export interface CuentaBajoCandado {
     discountAmount: Prisma.Decimal
     serviceChargeAmount: Prisma.Decimal
     status: OrderStatus
+    mergedIntoOrderId: string | null
     contratoDePrecio: ContratoDePrecio
     taxAmount: Prisma.Decimal
     originSystem: OriginSystem
@@ -7299,6 +7300,7 @@ export async function registrarAbonoEnTx(
       // P12 (Codex r2, r5): el saldo suma el IVA que va aparte y una cancelada no lo debe; sin estas tres el cobro
       // móvil daba por saldada con $100 una cuenta de $100 + $16.
       status: true,
+      mergedIntoOrderId: true,
       contratoDePrecio: true,
       taxAmount: true,
       // Tarea 6a: una cancelada de Avoqado se reabre con cualquier dinero ya capturado; una externa, sólo cuando hoy salía
@@ -7416,7 +7418,7 @@ export async function registrarAbonoEnTx(
   // hz:52819893:D6 (Codex r2 #1): este rechazo NO se recuerda: una cancelada se reabre con dinero ya capturado y ANDROID conserva la
   // llave en «Reintentar»; su reenvío de la cola con dinero real recibiría el 400 viejo.
   if (cobroNuevo && claseDeEstado(fresh.status) === 'CANCELADA') {
-    rechazarCobroNuevoSobreCancelada(fresh.status)
+    rechazarCobroNuevoSobreCancelada(fresh.status, fresh.mergedIntoOrderId)
   }
   // Codex r13 #1: ¿lo cobrado cubre lo que la cuenta debe TAL COMO ESTÁ? Es lo que hoy decide el cierre. Con el importe bruto:
   // el recorte al saldo (abajo) da el mismo `isFullyPaid`.
@@ -9175,7 +9177,7 @@ export async function prepararAbonoConSaldoEnTx(
       // pagar y se bloquea el sobre (E4: Order → sobre → turno; ruling 5). Después del turno no se toma ningún sobre.
       trasCandadoDeOrden: async (txCandado, cuenta) => {
         // Un cobro con saldo es un cobro NUEVO: sobre una cancelada no se registra (el núcleo la reabriría).
-        rechazarCobroNuevoSobreCancelada(cuenta.fresh.status)
+        rechazarCobroNuevoSobreCancelada(cuenta.fresh.status, cuenta.fresh.mergedIntoOrderId)
         // Rappi 2b (T7): releído bajo el candado (la lectura de arriba fue sin él).
         rechazarAccionDeCobroSobreRappiEnEfectivo(cuenta.fresh)
         // Codex #1 (cierre): el candado de la Order serializa escrituras, no el desenlace del banco. Con un cobro de terminal

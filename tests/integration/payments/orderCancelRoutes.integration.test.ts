@@ -707,7 +707,7 @@ describe('Fusión de cuentas (mergeOrders)', () => {
     expect((stable as { e: unknown }).e).toMatchObject({
       statusCode: 400,
       code: 'ORDER_CANCELLED_NO_EDIT',
-      message: 'Esta cuenta está cancelada, abre una nueva.',
+      message: 'Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.',
     })
     expect(await estadoCompletoOrdenes([a.id, b.id])).toEqual(committed)
     expect(referrals).toHaveBeenCalledTimes(1)

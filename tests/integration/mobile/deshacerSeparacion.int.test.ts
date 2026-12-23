@@ -419,6 +419,30 @@ describe('«Deshacer separación»: la pareja exacta, una vez', () => {
   })
 })
 
+describe('La cajera tiene abierta «Mesa 4 - 2» y otra tablet ya la deshizo', () => {
+  it.each<[que: string, code: string, tocar: (m: Mesa, cuenta: string) => Promise<unknown>]>([
+    [
+      'cobrar en efectivo',
+      'ORDER_CANCELLED_NO_NEW_CHARGE',
+      (m, cuenta) => payCashOrder(m.venueId, cuenta, { amount: 12_870, tip: 0, staffId: m.staffId, idempotencyKey: randomUUID() }),
+    ],
+    ['mandar una ronda', 'ORDER_CANCELLED_NO_EDIT', (m, cuenta) => cerveza(m.venueId, cuenta)],
+    ['poner un cupón', 'ORDER_CANCELLED_NO_EDIT', (m, cuenta) => applyCouponCode(m.venueId, cuenta, 'DIEZ', undefined)],
+  ])('%s le dice dónde seguir, no que abra otra; en una cancelada o borrada, lo de siempre', async (_que, code, tocar) => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    await deshacer(m, nueva)
+    const message = 'Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.'
+    await expect(tocar(m, nueva)).rejects.toMatchObject({ statusCode: 400, code, message })
+
+    for (const status of ['CANCELLED', 'DELETED'] as const) {
+      const { id } = await tercera(m, 100)
+      await prisma.order.update({ where: { id }, data: { status } })
+      await expect(tocar(m, id)).rejects.toMatchObject({ statusCode: 400, code, message: 'Esta cuenta está cancelada, abre una nueva.' })
+    }
+  })
+})
+
 describe('«Juntar cuentas»: las partes de una separación se funden con sus centavos', () => {
   it('juntar tras agregar $100 a la nueva da $346.50, lo mismo que sin separar', async () => {
     const m = await mesa4()
