@@ -8,7 +8,7 @@ describe('estadoDeCita', () => {
   it('cada estado de una cita en español, sin el enum', () => {
     expect(laCitaEsta('PENDING')).toBe('la cita está pendiente')
     expect(laCitaEsta('CONFIRMED')).toBe('la cita está confirmada')
-    expect(laCitaEsta('CHECKED_IN')).toBe('la cita ya está en curso')
+    expect(laCitaEsta('CHECKED_IN')).toBe('la cita ya está marcada como «Llegó»')
     expect(laCitaEsta('COMPLETED')).toBe('la cita ya está completada')
     expect(laCitaEsta('CANCELLED')).toBe('la cita ya está cancelada')
     expect(laCitaEsta('NO_SHOW')).toBe('la cita está marcada como «No se presentó»')

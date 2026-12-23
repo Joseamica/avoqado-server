@@ -31,6 +31,7 @@ keywords:
   - buscar un producto en el menú de la mesa
   - abrir una cuenta sin mesa
   - cuenta de barra
+  - ponerle nombre a la cuenta al abrirla
   - dónde están las cuentas con nombre
   - la mesa dice sin subir
   - último plano guardado
@@ -38,6 +39,7 @@ keywords:
   - falta cargar el resto de la cuenta
   - se quitó un producto de la ronda
   - ya no está disponible
+  - un producto no sale en el menú de la mesa
   - la cuenta se cerró sola
   - volver a mesas
 ---
@@ -60,9 +62,10 @@ En versiones anteriores a la 2.25.1: ajusta los *Comensales* y toca *Abrir mesa 
 
 - Te equivocaste antes de enviar: en la cuenta, en *Por enviar*, cambia la cantidad con − y + o toca *Quitar*. Lo ya enviado a cocina no se cambia ahí. En versiones anteriores no se puede corregir: sal de la mesa con *Descartar y salir* y captura otra vez.
 - «Cuenta de …. Sólo puedes verla.» o «Cuenta de …. Puedes cobrarla, no cambiarla.» (en versiones anteriores, «Mesa de … — solo lectura»): la mesa la atiende otro mesero y el negocio sólo deja cambiar su cuenta a quien la atiende.
-- Cuentas con nombre, sin mesa (la barra): en *Mesas*, toca la pestaña *Sin mesa*. Ahí salen las abiertas, y *Abrir cuenta* abre una nueva. Para ponerle nombre, en la cuenta toca *Más acciones* (los tres puntos de arriba) y *Nombre y personas*.
+- Cuentas con nombre, sin mesa (la barra): en *Mesas*, toca la pestaña *Sin mesa*. Ahí salen las abiertas, y *Abrir cuenta* abre una nueva: escribe el *Nombre (opcional)* y toca cuántas personas son. Para cambiarlo después, en la cuenta toca *Más acciones* (los tres puntos de arriba) y *Nombre y personas*; en versiones anteriores a la 2.25.1 el nombre sólo se pone ahí.
 - «La cuenta cambió en otro aparato y ya se actualizó. Revísala y envía otra vez.»: primero busca tus productos en las rondas de la cuenta. Si ya están, la ronda sí llegó: no la envíes otra vez. Si no están, toca *Enviar ronda*.
 - «No se pudo cargar la cuenta — puede que ya tenga productos.»: toca *Reintentar* antes de agregar productos.
+- Un producto no sale en el menú ni al buscarlo: en el panel lo apagaron o pausaron su categoría. Lo que ya está en una cuenta se cobra igual.
 - «… ya no está disponible: se quitó de la ronda.»: el negocio apagó ese producto en el menú mientras armabas la ronda. Lo demás sigue en *Por enviar*; ofrécele otra cosa al cliente.
 - «Esta cuenta ya está cobrada.», «Esta cuenta se canceló.» o «Esta cuenta se juntó con otra.», con *Volver a Mesas*: la cerraron desde otro aparato y ya no se le agrega nada. Si se juntó, sigue en la otra mesa. En versiones anteriores la cuenta parece abierta hasta que intentas cobrarla o enviar algo.
 - «Productos sin enviar» al salir de la mesa: lo que está en *Por enviar* todavía no llega a cocina. Toca *Volver a la cuenta* y luego *Enviar ronda*; con *Descartar y salir* se borra.
@@ -80,5 +83,5 @@ En versiones anteriores a la 2.25.1: ajusta los *Comensales* y toca *Abrir mesa 
 - «Lo que enviaste sin conexión está guardado en la terminal. Lo verás aquí en cuanto suba.»: la ronda está guardada aunque no salga en la lista. No la captures otra vez.
 - *Mesas* dice «Último plano guardado»: son las mesas como estaban la última vez que esa terminal tuvo conexión. Otra terminal pudo abrir o cobrar alguna después.
 - En el plano o en la lista, una mesa dice *Sin subir* en lugar de su importe: le falta subir una ronda o un cobro de esa terminal. Sube solo; no lo captures ni lo cobres otra vez.
-- Una mesa abierta sin conexión sale en el plano de esa terminal con «Abierta sin internet»; tócala y sigue en la misma cuenta con *Ver cuenta*. En las versiones anteriores sale *Libre*: no la abras otra vez, porque al volver la conexión quedarían dos cuentas. Las demás terminales la ven cuando esa terminal recupera la conexión.
+- Una mesa abierta sin conexión sale en el plano de esa terminal con «Abierta sin internet» o con el nombre que le pusiste; tócala y sigue en la misma cuenta con *Ver cuenta*. En las versiones anteriores sale *Libre*: no la abras otra vez, porque al volver la conexión quedarían dos cuentas. Las demás terminales la ven cuando esa terminal recupera la conexión.
 - «Tu ronda no se perdió: quedó en otra cuenta por $….»: mientras no había conexión, otra caja cobró o cerró esa cuenta, y la ronda quedó en una cuenta nueva de la misma mesa. Toca *Abrir cuenta aparte* para verla y cobrarla; no la captures otra vez.

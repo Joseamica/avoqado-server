@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - creditPacks:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: e23793d0332234247905245c98978847e5f4d47b
+sourceRef: ab32cca096e73a3a1531957bf5f49c4a56813ab0
 keywords:
   - crear paquete de clases
   - paquete para varias clases
@@ -38,6 +38,7 @@ keywords:
   - los días de mi paquete empiezan cuando reserva
   - vigencia desde la primera clase
   - empieza en tu primera clase
+  - empieza en tu primera cita
   - la compra no tiene fecha de vencimiento
   - quitar el máximo por cliente
   - cantidad a redimir
@@ -107,24 +108,24 @@ En cada renglón del paquete, al menos una de sus clases, productos o servicios 
 
 - Para un paquete de clases sin límite (como una membresía mensual), en el renglón del producto prende *Ilimitado*: la cantidad desaparece. Un paquete con un renglón Ilimitado necesita *Días de Validez*.
 - La clienta ve «Ilimitado · vence el …» en su cuenta, en el panel y en el POS, nunca un número de créditos. En la pestaña *Compras* (abre la compra con la flecha) y en la ficha de la clienta ves «Ilimitado · vence el … · usó N» (cuántas veces lo ha usado) o, si se reembolsó, «Ilimitado · reembolsado».
-- Es personal: cubre un lugar por clase, a su nombre. Aunque escriba otro nombre o teléfono al reservar, la reserva queda con los datos de su ficha. Los lugares de más (por ejemplo, para una amiga) se pagan aparte.
+- Es personal: cubre un lugar por clase o cita, a su nombre. Aunque escriba otro nombre o teléfono al reservar, la reserva queda con los datos de su ficha. Los lugares de más (por ejemplo, para una amiga) se pagan aparte.
 - Sólo sirve para clases que empiezan antes de que venza, también al cambiar de horario.
 - Puede reservar las clases que quiera, sin máximo por día.
 - Si cancela, no se le descuenta nada. Si cancela tarde o no llega, se cuenta como falta en su compra («Faltas: N sin llegar · N cancelaciones tardías»), sin castigo.
 - Mientras su Ilimitado esté vigente, ella no puede cambiar su nombre desde su cuenta; lo corriges tú desde la ficha de la clienta en *Clientes*.
 
-## Cómo funciona contar los días desde la primera clase
+## Cómo funciona contar los días desde la primera clase o cita
 
-- Debajo de *Días de Validez*, prende *Contar los días desde la primera clase reservada*. Sin días de validez sale apagado y dice «Pon primero los días de validez».
-- Con el interruptor prendido, los días no corren desde la compra sino desde la primera clase que la clienta reserva con ese paquete: si compra hoy y su primera clase es el 15 de enero, sus 30 días terminan el 14 de febrero. Si nunca reserva, no vence.
+- Debajo de *Días de Validez*, prende *Contar los días desde la primera clase reservada*. La palabra depende de lo que trae el paquete: si es sólo de citas, aquí y en los textos de abajo dice «primera cita»; si trae clases y citas, o todavía no eliges nada, «primera clase o cita». Sin días de validez sale apagado y dice «Pon primero los días de validez».
+- Con el interruptor prendido, los días no corren desde la compra sino desde la primera clase o cita que la clienta reserva con ese paquete: si compra hoy y su primera clase es el 15 de enero, sus 30 días terminan el 14 de febrero. Si nunca reserva, no vence.
 - Mientras no reserve, la compra no tiene fecha: la clienta ve «30 días desde tu primera clase» al comprar y «Empieza en tu primera clase · 30 días» en su correo de compra y en su cuenta. Con su primera reserva se fija la fecha y, antes de confirmar, ve «Tu paquete vencerá el 11 de febrero».
-- Si después reserva una clase más temprana, la fecha se adelanta: «Tu paquete vencerá el 9 de febrero en lugar del 14 de febrero». Si cancela su única clase, la compra vuelve a quedar sin fecha hasta que reserve otra.
+- Si después reserva una clase o cita más temprana, la fecha se adelanta: «Tu paquete vencerá el 9 de febrero en lugar del 14 de febrero». Si cancela la única, la compra vuelve a quedar sin fecha hasta que reserve otra.
 - Sólo aplica a las compras nuevas: lo que ya vendiste no cambia, aunque apagues el interruptor o cambies los días.
-- Si el paquete trae además algo que no es una clase, usar ese crédito también empieza los días; el interruptor lo avisa con «Usar otro crédito del paquete también los empieza».
+- Si el paquete trae algo que no es una clase, usar ese crédito también empieza los días; el interruptor lo avisa con «Usar otro crédito del paquete también los empieza».
 
 ## Problemas frecuentes
 
-- En una compra no sale fecha de vencimiento, sino «Empieza en su primera clase · 30 días»: el paquete cuenta los días desde la primera clase y la clienta todavía no reserva. No es un paquete sin vencimiento; la fecha aparece con su primera reserva.
+- En una compra no sale fecha de vencimiento, sino «Empieza en su primera clase · 30 días» (o «primera cita»): el paquete cuenta los días desde la primera clase o cita y la clienta todavía no reserva. No es un paquete sin vencimiento; la fecha aparece con su primera reserva.
 - En la lista sale «No se vende» junto al paquete: en uno de sus renglones ya no queda ninguna clase, producto o servicio que acepte paquetes. Debajo dice cuál («Lo frena «Yoga»…»). En su ficha prende *Acepta paquetes de créditos*; si lo borraste, quítalo del paquete o, si era el único, desactiva el paquete. Mientras tanto, el paquete no sale en la caja, en tu página de reservas ni en el kiosco. Quien ya lo compró conserva su saldo. Si el renglón sirve para varias clases y alguna todavía los acepta, el paquete se sigue vendiendo y sólo deja de servir para reservar la que apagaste.
 - En la lista sale «Sólo en caja» junto al paquete: en uno de sus renglones, nada de lo que acepta paquetes está *Disponible*. El paquete se sigue vendiendo en la caja, pero no sale en tu página de reservas ni en el kiosco. Debajo dice cuáles; para venderlo en línea, vuelve a marcar al menos una como *Disponible* en el menú.
 - «La clienta recibió 8 de cada clase en lugar de 8 en total»: el paquete tiene un renglón por clase. Edítalo: borra los demás renglones con el bote de basura y, en el que queda, marca todas en *Se puede usar en* y escribe la *Cantidad* total. Las compras nuevas ya salen bien; la que ya vendiste no cambia sola. Para corregirla, pide que lo revise una persona del equipo de Avoqado. No uses *Reembolsar*: si después cancela una clase que ya tenía reservada, no se le regresa.
@@ -159,7 +160,7 @@ En cada renglón del paquete, al menos una de sus clases, productos o servicios 
 - Si al cambiar el vencimiento sale «Queda 1 reserva después de esa fecha. No se canceló.», la clienta ya tenía una clase o cita reservada para después: la conserva. Si no debe ir, cancélala en *Reservaciones*. Si ya se le marcó la llegada, ahí no sale *Cancelar*.
 - «Este paquete cambió mientras lo editabas. Revisa la fecha de ahora y vuelve a intentar.»: otra persona lo cambió o la clienta lo usó mientras tenías la ventana abierta. No se guardó tu cambio; ábrela otra vez.
 - Si al cambiar el vencimiento sale «No supimos si quedó», toca *Guardar* otra vez: si ya se había cambiado, no pasa nada.
-- Un paquete que cuenta los días desde la primera clase deja de hacerlo cuando le pones una fecha a mano: sirve desde hoy hasta ese día.
+- Un paquete que cuenta los días desde la primera clase o cita deja de hacerlo cuando le pones una fecha a mano: sirve desde hoy hasta ese día.
 - En un Ilimitado no aparece *Ajustar Balance*: no tiene saldo que ajustar (desde una versión vieja sale «Un paquete Ilimitado no tiene saldo que ajustar.»). Si hace falta, reembolsa la compra o vende otra.
 - En el POS, en la ficha de la clienta, *Vender paquete* enseña un paquete en gris con «Ya compró el máximo»: ya llegó a su *Máximo por Cliente* y desde ahí no se le vende. Si aun así se cobra desde *Cobrar*, el paquete se le entrega: lo cobrado no se pierde. Sin internet sale «No se pudo revisar si ya lo compró»; vuelve a intentarlo con internet.
 - Si cambias un paquete (precio, productos o días) mientras una clienta lo está pagando en tu página de reservas, ella recibe el paquete como estaba cuando lo pagó. Las compras que empiezan después ya llevan el cambio.

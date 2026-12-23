@@ -12,6 +12,8 @@ keywords:
   - nueva categoría
   - crear categoría
   - pausar categoría
+  - no está a la venta su categoría está desactivada
+  - un producto no sale en la caja
   - borrar categoría
   - área de la categoría
   - ventas por área
@@ -43,7 +45,9 @@ Necesitas permiso para ver el menú. Para crear una categoría necesitas permiso
 
 ## Problemas frecuentes
 
-- Si quitas un producto (su ✕) y guardas, pasa a *Sin categoría* y se sigue vendiendo, con la impresora, horario, clave SAT y descuentos de esa categoría. Si la categoría estaba pausada, vuelve a venderse en línea.
+- Al pausar una categoría, sus productos dejan de salir en la caja, las mesas, la terminal y la tienda en línea, también al escanearlos. Lo que ya está en una cuenta se cobra igual. La caja se entera en unos 5 minutos. El POS anterior a la 2.25.86 y la terminal anterior a la 2.25.1 los siguen vendiendo.
+- «… no está a la venta: su categoría … está desactivada.» en la caja o en la terminal: actívala con el interruptor de la columna *Activa*, o pasa el producto a otra categoría.
+- Si quitas un producto (su ✕) y guardas, pasa a *Sin categoría* y se sigue vendiendo, con la impresora, horario, clave SAT y descuentos de esa categoría. Si la categoría estaba pausada, vuelve a venderse.
 - Sin nombre, *Siguiente* no avanza y sale «El nombre es requerido.»
 - Con la hora de inicio igual o después de la de cierre, *Siguiente* se apaga y sale «La hora de inicio debe ser anterior a la hora de cierre.»
 - *Guardar* se prende hasta que cambias algo.

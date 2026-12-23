@@ -111,7 +111,7 @@ describe('D5 · cada pantalla enseña un solo saldo con sus clases (integración
       { id: restaurativo, name: 'Restaurativo' },
       { id: vinyasa, name: 'Vinyasa' },
       { id: yin, name: 'Yin' },
-    ]
+    ].map(c => ({ ...c, type: 'CLASS' })) // hz:05efe1a4:D2: el panel elige con él «clase», «cita» o «créditos»
     expect(itemBalances[0].covers).toEqual(diceCuales ? covers : undefined)
   })
 

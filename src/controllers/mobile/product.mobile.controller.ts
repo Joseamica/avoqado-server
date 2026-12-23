@@ -155,6 +155,30 @@ export async function listProducts(req: Request, res: Response, next: NextFuncti
 // ---------------------------------------------------------------------------
 
 /**
+ * hz:310453f8:D14: el SKU o el código de barras ya es de otro producto (lo más común: el alta anterior, cuya respuesta se
+ * perdió). Antes era un 500. Dice cuál es y si se ve: «eliminar» sólo archiva y el código sigue ocupado. Se pregunta DESPUÉS
+ * de la transacción: la que chocó ya no contesta consultas.
+ */
+async function explicarCodigoRepetido(error: unknown, venueId: string, sku: string, gtin: string | undefined): Promise<never> {
+  const { code, meta } = error as { code?: string; meta?: { target?: unknown } }
+  const columnas = code === 'P2002' ? String(meta?.target) : ''
+  const porGtin = columnas.includes('gtin')
+  if (!porGtin && !columnas.includes('sku')) throw error
+
+  const otro = await prisma.product.findFirst({
+    where: porGtin ? { venueId, gtin } : { venueId, sku },
+    select: { name: true, active: true, deletedAt: true },
+  })
+  const codigo = porGtin ? `El código de barras «${gtin}»` : `El SKU «${sku}»`
+  if (otro?.deletedAt) throw new AppError(`${codigo} es de «${otro.name}», que está eliminado. Usa otro.`, 409)
+  if (otro && !otro.active) {
+    throw new AppError(`${codigo} es de «${otro.name}», que está apagado y no sale en la caja. Actívalo en el panel o usa otro.`, 409)
+  }
+  const dueno = otro ? `«${otro.name}»` : 'otro producto'
+  throw new AppError(`${codigo} ya lo tiene ${dueno}. Si lo acabas de guardar, búscalo en tu Catálogo.`, 409)
+}
+
+/**
  * Create a new product.
  * Requires `name`. Generates SKU if not provided.
  * Defaults: type FOOD_AND_BEV, taxRate 0.16.
@@ -165,6 +189,8 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
     const {
       name,
       price,
+      cost,
+      active,
       sku,
       gtin,
       categoryId,
@@ -190,6 +216,17 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
       return res.status(400).json({ success: false, message: NON_INVENTORIABLE_MESSAGE })
     }
 
+    // Un precio que no cabe en la base contestaba 500, y la caja lo leería como «no sé si se guardó».
+    if (price && !(Math.abs(parseFloat(price)) < 100_000_000)) {
+      return res.status(400).json({ success: false, message: 'El precio no es válido: el máximo es $99,999,999.99' })
+    }
+    // hz:8241b8ca:D2: el costo se tiraba sin avisar. Misma lectura que `updateProduct`; vacío o ausente = sin costo.
+    const textoDelCosto = String(cost ?? '').trim()
+    const costo = textoDelCosto ? parseFloat(textoDelCosto) : null
+    if (costo !== null && !(costo >= 0 && costo <= 99_999_999.99)) {
+      return res.status(400).json({ success: false, message: 'El costo no es válido: va de $0 a $99,999,999.99' })
+    }
+
     // Generate SKU if not provided
     const finalSku = sku || `SKU-${Date.now().toString(36).toUpperCase()}`
 
@@ -199,7 +236,7 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
 
     const actor = resolveLegacyCatalogActor(req.authContext!.userId, Boolean(req.authContext?.isImpersonating))
     let categoriaCreada: string | null = null
-    const product = await prisma.$transaction(async tx => {
+    const alta = prisma.$transaction(async tx => {
       // Plan 4: con un campo de IVA, la organización se bloquea PRIMERO (orden del catálogo), antes del cerco del negocio.
       if ([ivaTratamiento, taxRate].some(v => v !== undefined && v !== null)) await bloquearParaCambiarIva(tx, { venueId })
       await assertLegacyCatalogGovernanceForVenue(tx, {
@@ -229,6 +266,9 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
             categoryId: finalCategoryId,
             type: type || 'FOOD_AND_BEV',
             price: price ? parseFloat(price) : 0,
+            cost: costo,
+            // Sólo nace apagado si se pidió: quien no manda `active` (Cobrar, iOS, apps viejas) sigue creando activo.
+            active: active !== false,
             trackInventory: trackInventory ?? false,
             // Android e iOS mandan el método al crear; antes se tiraba y el producto nacía sin él.
             inventoryMethod: inventoryMethodForNewProduct(trackInventory, inventoryMethod),
@@ -272,6 +312,7 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
       }
       return created
     })
+    const product = await alta.catch((e: unknown) => explicarCodigoRepetido(e, venueId, finalSku, gtin?.trim()))
 
     if (categoriaCreada) {
       void logAction({

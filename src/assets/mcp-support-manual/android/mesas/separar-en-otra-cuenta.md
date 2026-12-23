@@ -23,6 +23,7 @@ keywords:
   - ya tiene un cobro registrado
   - una promoción se mueve completa
   - volver a juntar las cuentas
+  - esta separación ya no se puede deshacer
   - me equivoqué al separar la cuenta
 ---
 
@@ -53,6 +54,8 @@ keywords:
 - «Quita los descuentos (o la recompensa) antes de separar la cuenta: su monto se calculó sobre la cuenta completa.»: trae una recompensa, una cortesía puesta como descuento o un descuento de sólo algunos productos. En *Acciones* › *Descuentos*, quítalo de «Aplicados», separa la cuenta y vuelve a ponerlo donde toca.
 - «Quita los cobros por servicio antes de separar la cuenta.»: trae uno puesto a mano. Quítalo en *Acciones* › *Cobros por servicio*, separa la cuenta y vuelve a ponerlo.
 - «Una promoción se mueve completa a la otra cuenta: selecciona todos sus productos o ninguno.»: marca el combo completo.
+- «La otra cuenta ya se cobró: esta separación ya no se puede deshacer.» (o «… ya se cerró: …»): no se movió nada. Cobra aparte, con *Pagar*, la que siga abierta.
+- «Una de las dos cuentas ya tiene pagos: cobra lo que falte de cada una por separado.»: con un cobro en cualquiera de las dos, la separación ya no se deshace. No se movió nada: cobra cada una con *Pagar*.
 - *Unir*, en *Mesas*, junta mesas, no las dos cuentas de una mesa.
 
 ## Sin internet

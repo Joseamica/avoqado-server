@@ -1,25 +1,25 @@
 {
   "pagina": "dashboard/reservaciones/deshacer-llegada",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "546d312471c8dd1fa7a3dd3b79b1a63a6592f227",
+  "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910",
   "version": "develop + rama feat/deshacer-llegada (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1220,
+      "linea": 1230,
       "cita": "title: t('sidebar:routes.reservations'),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 179,
+      "linea": 180,
       "cita": "\"reservations\": \"Reservaciones\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 249,
+      "linea": 250,
       "cita": "\"overview\": \"Resumen\","
     },
     {
@@ -31,37 +31,37 @@
     {
       "paso": 1,
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 663,
+      "linea": 671,
       "cita": "{ path: ':reservationId', element: <ReservationDetail /> },"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 847,
+      "linea": 849,
       "cita": "\"button\": \"Deshacer llegada\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 472,
+      "linea": 483,
       "cita": "{t('undoCheckIn.button')}"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 883,
+      "linea": 915,
       "cita": "<AlertDialogTitle>{t('undoCheckIn.title', { name: guestName })}</AlertDialogTitle>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 849,
+      "linea": 851,
       "cita": "\"title\": \"¿Deshacer la llegada de {{name}}?\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 853,
+      "linea": 855,
       "cita": "\"success\": \"Llegada deshecha\","
     }
   ],

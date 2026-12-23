@@ -9,6 +9,7 @@
 
 import cuid from 'cuid'
 import prisma from '@/utils/prismaClient'
+import { parseBlumonError } from '@/utils/blumon-error-parser'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { createHash } from 'node:crypto'
 import { canonicalJson } from '@/services/customer-display/canonicalHash'
@@ -3793,9 +3794,18 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
     // se queda CHARGING (atorada pero segura) para reconciliación manual.
     const outcomeUnknown = error instanceof PaymentOutcomeUnknownError
     if (!outcomeUnknown) {
-      await prisma.checkoutSession
+      const suelta = await prisma.checkoutSession
         .updateMany({ where: { id: session.id, status: 'CHARGING' }, data: { status: 'PROCESSING' } })
         .catch(() => undefined)
+      // hz:77a30fe8:D6: el cliente lee el motivo en español; lo que mandó el proveedor se queda en el log.
+      if (error instanceof Error) {
+        logger.warn('[PaymentLink] El proveedor no hizo el cobro', { sessionId: session.sessionId, motivo: error.message })
+        const { message, action } = parseBlumonError(error)
+        error.message = `${message} ${action}`
+      }
+      // hz:77a30fe8:D4: con este código la página sabe que NO se cobró y olvida el intento. Sin él, un 400 también puede ser
+      // «ya fue procesado», y la página conserva el aviso de «Pago pendiente».
+      if (error instanceof BadRequestError && suelta?.count === 1) error.code = 'PAYMENT_NOT_CHARGED'
     } else {
       logger.error('🚨 [PaymentLink] Resultado del cobro DESCONOCIDO — sesión retenida en CHARGING para reconciliación', {
         sessionId: session.sessionId,

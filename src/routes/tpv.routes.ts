@@ -60,6 +60,7 @@ import { noInstrumentPinRateLimiter, pinLoginRateLimiter, pinMasterRateLimiter }
 import { touchTerminalHeartbeatMiddleware } from '../middlewares/touchTerminalHeartbeat.middleware'
 import { requireVenueMembership, validateVenueAccess } from '../middlewares/validateVenueAccess.middleware'
 import { permisoDeLiberacion } from '../middlewares/permisoDeLiberacion.middleware'
+import { permisoDeUnirCuentas } from '../middlewares/permisoDeUnirCuentas.middleware'
 import { checkTableOwnership } from '../middlewares/checkTableOwnership.middleware'
 import { validateRequest } from '../middlewares/validation'
 import { activateTerminalSchema } from '../schemas/activation.schema'
@@ -4559,13 +4560,14 @@ router.post(
 // cheques y cierra el origen. Antes pedía `orders:update` y el candado quedaba
 // aplicado en 2 de las 3 superficies POS — el mesero bloqueado en la tablet
 // caminaba a la PAX y fusionaba sin PIN. La TPV pide el PIN del gerente desde la
-// 2.25.1 (hz:9a3fa1e1:D4); en una más vieja el "no" es definitivo.
+// 2.25.1 (hz:9a3fa1e1:D4); en una más vieja el "no" es definitivo. «Deshacer separación»
+// (`deshacerSeparacion: true`) pide el de separar: `permisoDeUnirCuentas`.
 router.post(
   '/venues/:venueId/orders/:orderId/merge',
   authenticateTokenMiddleware,
   validateVenueAccess,
   checkFeatureAccess('TABLE_SERVICE'),
-  checkPermission('orders:merge'),
+  permisoDeUnirCuentas,
   orderTableController.mergeOrders,
 )
 

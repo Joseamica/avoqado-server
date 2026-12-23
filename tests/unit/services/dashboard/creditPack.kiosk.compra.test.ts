@@ -310,6 +310,25 @@ describe('fulfillPurchase · foto del recibo (código r1 #16 y r2 #16)', () => {
     expect(sendEmail).toHaveBeenCalledWith('mama@x.mx', expect.objectContaining({ timeZone: 'America/Tijuana' }))
   })
 
+  // hz:05efe1a4:D2: «Empieza en tu primera …» con la palabra de lo que trae el paquete; un renglón para varias cuenta todas.
+  it.each([
+    ['puras clases', 'CLASS', [], 'clase'],
+    ['puras citas', 'APPOINTMENTS_SERVICE', [], 'cita'],
+    ['una cita que también sirve para una clase', 'APPOINTMENTS_SERVICE', [{ productId: 'yoga' }], 'clase o cita'],
+  ])('el correo de %s', async (_caso, type, alsoCovers, reserva) => {
+    mockStripeCheckoutRetrieve.mockResolvedValue(sesionPagada({ source: 'kiosk', customerId: HIJA, customerPhone: '+525512345678' }))
+    prismaMock.customer.findFirst.mockResolvedValue({ id: HIJA, firstName: 'Ana' } as any)
+    prismaMock.creditPack.findFirst.mockResolvedValue({ ...PACK, items: [{ ...PACK.items[0], alsoCovers }] } as any)
+    prismaMock.product.findMany.mockResolvedValue([
+      { id: 'prod-1', name: 'Uno', type },
+      { id: 'yoga', name: 'Yoga', type: 'CLASS' },
+    ] as any)
+
+    await fulfillPurchase(SESSION, 'acct_1')
+
+    expect(sendEmail).toHaveBeenCalledWith('mama@x.mx', expect.objectContaining({ reserva }))
+  })
+
   it('🔴 guarda al entregar el nombre del paquete y de cada clase tal como se vendieron', async () => {
     mockStripeCheckoutRetrieve.mockResolvedValue(sesionPagada({ source: 'kiosk', customerId: HIJA, customerPhone: '+525512345678' }))
     prismaMock.customer.findFirst.mockResolvedValue({ id: HIJA, firstName: 'Ana' } as any)
@@ -373,7 +392,7 @@ describe('getKioskPurchaseForPhone (página del celular, contrato §3 + correcci
     creditPack: { name: 'Paquete 20', currency: 'MXN' },
     venue: { name: 'Un negocio', timezone: 'America/Tijuana' },
     customer: { firstName: 'Ana' },
-    itemBalances: [{ originalQuantity: 20, unlimited: false, product: { name: 'Clase de yoga' } }],
+    itemBalances: [{ originalQuantity: 20, unlimited: false, product: { name: 'Clase de yoga', type: 'CLASS' } }],
     ...extra,
   })
   const sesion = (extra: Record<string, unknown> = {}, metadata: Record<string, string> = {}) => ({
@@ -415,6 +434,7 @@ describe('getKioskPurchaseForPhone (página del celular, contrato §3 + correcci
         amountPaidCents: 125000,
         currency: 'MXN',
         expiresAt: null,
+        productTypes: ['CLASS'],
         purchasedAt: hace(5).toISOString(),
         venueName: 'Un negocio',
         timeZone: 'America/Tijuana',

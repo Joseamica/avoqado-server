@@ -268,6 +268,51 @@ describe('partirDescuento — lo guardado de cada renglón y hasta cuándo vale'
     expect(nueva.reparto.guardadoPorRenglon).toEqual({ refresco: 400, pozole: 900 })
     for (const parte of [queda, nueva]) expect(parte.reparto).not.toHaveProperty('basePorRenglon')
   })
+
+  // hz:14c40593:D4: lo que un producto dejó libre ya lo lleva otro de esa cuenta; partir lo de entonces lo contaría dos veces.
+  it('volver a separar un fijo parte lo de HOY, más lo que hoy no cabe entre los que les falta: Σ = lo guardado de antes', () => {
+    const fijo = (renglones: Record<string, number>, guardadoPorRenglon: Record<string, number>, mas: object = {}) =>
+      cupon({
+        type: 'FIXED_AMOUNT',
+        amount: suma(renglones) / 100,
+        reparto: { ...(cupon().reparto as object), alcance: 'DIRIGIDO', conPromociones: null, renglones, guardadoPorRenglon, ...mas },
+      })
+    const partes = (f: ReturnType<typeof fijo>) => {
+      const { queda, sale: nueva } = partirDescuento(f, new Set(['pozole']), {}, null)
+      return [queda, nueva].map(p => p.reparto)
+    }
+    // Cancelaron el Refresco: sus $4 ya los lleva el Pozole, con su IVA.
+    const [tacos, pozole] = partes(
+      fijo(
+        { tacos: 1200, pozole: 1300 },
+        { tacos: 1200, refresco: 400, pozole: 900 },
+        {
+          reduccionPorRenglon: { tacos: 0, pozole: 0 },
+          reduccionGuardadaPorRenglon: { tacos: 192, refresco: 64, pozole: 144 },
+        },
+      ),
+    )
+    expect([tacos.guardadoPorRenglon, pozole.guardadoPorRenglon]).toMatchObject([{ tacos: 1200 }, { pozole: 1300 }])
+    expect(suma({ ...tacos.guardadoPorRenglon, ...pozole.guardadoPorRenglon })).toBe(2500)
+    expect(pozole.reduccionGuardadaPorRenglon).toEqual({ pozole: 0 }) // la de hoy, no los 144 que iban con $9
+    // Al Pozole sólo le caben $5: de los $8 que no caben, la mitad le falta a él y la otra era del que ya no está.
+    // Con lo que no cabe se guarda también el IVA que restaba, para cuando vuelva a caber.
+    const iva = {
+      reduccionPorRenglon: { agua: 0, pozole: 0 },
+      reduccionGuardadaPorRenglon: { agua: 16, refresco: 64, pozole: 144 },
+    }
+    const [queda, sinLugar] = partes(fijo({ agua: 100, pozole: 500 }, { agua: 100, refresco: 400, pozole: 900 }, iva))
+    expect([queda.guardadoPorRenglon, sinLugar.guardadoPorRenglon]).toEqual([{ agua: 100, refresco: 400 }, { pozole: 900 }])
+    expect([queda.reduccionGuardadaPorRenglon, sinLugar.reduccionGuardadaPorRenglon]).toEqual([{ agua: 0, refresco: 64 }, { pozole: 144 }])
+  })
+
+  it('las dos partes recuerdan si el descuento incluía combos, también al volver a separar', () => {
+    const conCombos = cupon({ reparto: { ...(cupon().reparto as object), conPromociones: true } })
+    const { queda, sale: nueva } = partirDescuento(conCombos, sale, {})
+    expect([queda.reparto, nueva.reparto]).toMatchObject([{ conCombos: true }, { conCombos: true }])
+    expect(partirDescuento(nueva, new Set(['pozole']), {}).sale.reparto).toMatchObject({ conCombos: true })
+    expect(partirDescuento(cupon(), sale, {}).sale.reparto).not.toHaveProperty('conCombos')
+  })
 })
 
 describe('partirDescuento — la identidad de la aplicación viaja con las dos partes', () => {

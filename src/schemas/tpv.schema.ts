@@ -377,6 +377,9 @@ const recordPaymentBodyFields = z.object({
   // correlation key's length. (idempotencyKey above KEEPS min(8): we generate
   // it and its length protects the double-charge dedup.)
   terminalPaymentRequestId: z.string().min(1).max(64).optional(),
+  // S11: la versión de la cuenta que leyó la terminal antes de cobrar. La revisa el servicio (`enteroQueVio`): el dinero ya se cobró y una
+  // mal formada se ignora, nunca lo rechaza.
+  versionVista: z.unknown().optional(),
 })
 
 /**

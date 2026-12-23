@@ -12,17 +12,25 @@ import { randomUUID } from 'crypto'
 import cuid from 'cuid'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { applyOrderDiscount, removeOrderDiscount, splitOrderBySeat, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import {
+  applyOrderDiscount,
+  mergeOrders,
+  removeOrderDiscount,
+  splitOrderBySeat,
+  splitOrderItems,
+} from '@/services/mobile/order.mobile.service'
 import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
 import { applyCouponCode, applyManualDiscount, applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
 import { applyDiscount, compItems, voidItems } from '@/services/tpv/order.tpv.service'
 import { baseDeCargos, recalcularCargosPorServicio } from '@/services/shared/serviceCharges'
 import type { CentavosDelCargo } from '@/services/shared/cargoPorRenglones'
 import { buildItemDiscountRow } from '@/services/shared/discount.service'
+import { nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
 import { chargedTotalDe, leerCobradoDeLaOrden } from '@/services/fiscal/cobradoDeLaOrden'
 import {
   borrarLasMesas,
   cambiarCantidad,
+  cerveza,
   delCatalogo,
   dinero,
   mesa4,
@@ -222,9 +230,9 @@ async function descuentoPropio(orderId: string, itemId: string, pesos: number) {
   return fila.id
 }
 
-/** La cortesía de «Cobrar» (terminal) al Pozole y luego quitarla desde el POS. Devuelve la cuenta con la cortesía puesta. */
-async function cortesiaYQuitarla(m: { venueId: string; staffId: string; pozole: string }, orderId: string) {
-  await compItems(m.venueId, orderId, { itemIds: [m.pozole], reason: 'Tardó la cocina', staffId: m.staffId })
+/** La cortesía de «Cobrar» (terminal) a un producto (el Pozole) y luego quitarla desde el POS. Devuelve la cuenta con la cortesía puesta. */
+async function cortesiaYQuitarla(m: { venueId: string; staffId: string; pozole: string }, orderId: string, itemId = m.pozole) {
+  await compItems(m.venueId, orderId, { itemIds: [itemId], reason: 'Tardó la cocina', staffId: m.staffId })
   const conCortesia = await dinero(orderId)
   const comp = await prisma.orderDiscount.findFirstOrThrow({ where: { orderId, isComp: true }, select: { id: true } })
   await removeOrderDiscount(m.venueId, orderId, comp.id, m.staffId)
@@ -474,6 +482,117 @@ describe('Lo que cambia después de separar se cobra como en una cuenta sin sepa
     const nueva = await separarRefrescoYPozole(m)
     await cambiarCantidad(m.venueId, nueva, refresco, m.refresco, 2)
     expect(await lasDos(m, nueva)).toEqual([168.3, 118.8])
+  })
+})
+
+describe('$50 de descuento en una cuenta separada: se quedan completos en su cuenta (hz:14c40593:D4)', () => {
+  type Mesa = Awaited<ReturnType<typeof mesaConFijo>>
+  const cancelar = async (m: Mesa, orderId: string, itemId: string) => {
+    const { version } = await dinero(orderId)
+    await voidItems(m.venueId, orderId, { itemIds: [itemId], reason: 'Ya no lo quiso', staffId: m.staffId, expectedVersion: version })
+  }
+  const debe = async (...cuentas: string[]) => (await Promise.all(cuentas.map(dinero))).map(c => Number(c.total))
+
+  it('cancelan el Refresco de «Mesa 4 - 2»: sus $8 pasan al Pozole y debe $64; las dos, $160 como sin separar', async () => {
+    const m = await mesaConFijo()
+    const nueva = await separarRefrescoYPozole(m)
+    expect(await debe(nueva, m.orderId)).toEqual([104, 96])
+    await cancelar(m, nueva, m.refresco)
+    expect(await debe(nueva, m.orderId)).toEqual([64, 96])
+    const parte = await parteDeDescuento(nueva)
+    expect([Number(parte.amount), repartoDe(parte).renglones]).toEqual([26, { [m.pozole]: 2600 }])
+    // La mesa que nunca se separó, con el Refresco cancelado.
+    const entera = await mesaConFijo()
+    await cancelar(entera, entera.orderId, entera.refresco)
+    expect(await debe(entera.orderId)).toEqual([160])
+  })
+
+  it('cortesía al Refresco: debe $64; se la quitan y cada producto recupera sus centavos: $104', async () => {
+    const m = await mesaConFijo()
+    const nueva = await separarRefrescoYPozole(m)
+    expect(Number((await cortesiaYQuitarla(m, nueva, m.refresco)).total)).toBe(64)
+    expect(await debe(nueva, m.orderId)).toEqual([104, 96])
+    expect(repartoDe(await parteDeDescuento(nueva)).renglones).toEqual({ [m.refresco]: 800, [m.pozole]: 1800 })
+  })
+
+  it('llega una Cerveza de $100 a «Mesa 4 - 2»: siguen $26; cancelan todo lo demás y los $26 los lleva ella', async () => {
+    const m = await mesaConFijo()
+    const nueva = await separarRefrescoYPozole(m)
+    await cerveza(m.venueId, nueva)
+    expect(await debe(nueva, m.orderId)).toEqual([204, 96])
+    expect(await parteDeDescuento(nueva)).toMatchObject({ reparto: { renglones: { [m.refresco]: 800, [m.pozole]: 1800 } } })
+    await cancelar(m, nueva, m.refresco)
+    await cancelar(m, nueva, m.pozole)
+    expect(await debe(nueva, m.orderId)).toEqual([74, 96])
+  })
+
+  it('con el Refresco cancelado se vuelve a separar: las tres suman $160; juntas otra vez, $160 y los $50 en una sola fila', async () => {
+    const m = await mesaConFijo()
+    // El Pozole, en dos renglones de $45.
+    await prisma.orderItem.update({ where: { id: m.pozole }, data: { unitPrice: 45, total: 45 } })
+    const otro = await renglon(m.orderId, 'Pozole', 45, 0, 4)
+    await recalcular(m.orderId)
+    const nueva = (await splitOrderItems(m.venueId, m.orderId, [m.refresco, m.pozole, otro], m.staffId)).created.id
+    await cancelar(m, nueva, m.refresco)
+    expect(await debe(nueva, m.orderId)).toEqual([64, 96])
+    const tercera = (await splitOrderItems(m.venueId, nueva, [otro], m.staffId)).created.id
+    expect(await debe(tercera, nueva, m.orderId)).toEqual([32, 32, 96])
+
+    await mergeOrders(m.venueId, m.orderId, nueva, m.staffId)
+    await mergeOrders(m.venueId, m.orderId, tercera, m.staffId)
+    expect(await debe(m.orderId)).toEqual([160])
+    const filas = await prisma.orderDiscount.findMany({ where: { orderId: m.orderId }, select: { amount: true }, take: 10 })
+    expect(filas.map(f => Number(f.amount))).toEqual([50])
+  })
+
+  it('juntar con el Refresco ya cancelado (sin volver a separar): los $50 completos, $160', async () => {
+    const m = await mesaConFijo()
+    const nueva = await separarRefrescoYPozole(m)
+    await cancelar(m, nueva, m.refresco)
+    await mergeOrders(m.venueId, m.orderId, nueva, m.staffId)
+    expect(await debe(m.orderId)).toEqual([160])
+    expect(Number((await parteDeDescuento(m.orderId)).amount)).toBe(50)
+  })
+
+  it('IVA aparte: lo que pasó al Pozole resta también su IVA; las dos, $174 como sin separar', async () => {
+    const { venueId, staffId, tableId } = await negocio()
+    const armar = async () => {
+      const orden = await prisma.order.create({
+        data: {
+          venueId,
+          tableId,
+          orderNumber: randomUUID(),
+          servedById: staffId,
+          covers: 2,
+          subtotal: 250,
+          taxAmount: 40,
+          total: 290,
+          remainingBalance: 290,
+          contratoDePrecio: 'IVA_APARTE',
+        },
+        select: { id: true },
+      })
+      const [, pozole, agua] = [
+        await renglon(orden.id, 'Tacos', 100, 16, 1),
+        await renglon(orden.id, 'Pozole', 100, 16, 2),
+        await renglon(orden.id, 'Agua', 50, 8, 3),
+      ]
+      const reparto = { ...nuevoRepartoDeCuenta({ conPromociones: true }), reduceImpuesto: true } as unknown as Prisma.InputJsonValue
+      await prisma.orderDiscount.create({ data: { orderId: orden.id, type: 'FIXED_AMOUNT', name: '$50', value: 50, amount: 50, reparto } })
+      await recalcular(orden.id)
+      return { venueId, staffId, orderId: orden.id, pozole, agua } as unknown as Mesa & { agua: string }
+    }
+    const m = await armar()
+    expect(await debe(m.orderId)).toEqual([232]) // 250 − 50 + 40 − 8 de IVA
+    const nueva = (await splitOrderItems(venueId, m.orderId, [m.pozole, m.agua], staffId)).created.id
+    expect(await debe(nueva, m.orderId)).toEqual([139.2, 92.8])
+    await cancelar(m, nueva, m.agua)
+    expect(await debe(nueva, m.orderId)).toEqual([81.2, 92.8]) // 100 − 30 + 16 − 4.80
+    expect([Number((await dinero(nueva)).taxAmount), Number((await parteDeDescuento(nueva)).taxReduction)]).toEqual([11.2, 4.8])
+
+    const entera = await armar()
+    await cancelar(entera, entera.orderId, entera.agua)
+    expect(await debe(entera.orderId)).toEqual([174])
   })
 })
 
