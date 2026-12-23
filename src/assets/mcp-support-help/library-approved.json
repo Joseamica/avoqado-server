@@ -431,7 +431,14 @@
       "requiredPermissions": []
     },
     "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "29b150a35e07b449f11268460bc98352808e92a5ba9a0ce943c09da82a029b05",
+      "sha256": "b3f48ad01ad523450708c49bd5e63a1f8c9e54018932ea3c82f63e2679a769e6",
+      "requiredPermissions": [
+        "payments:create",
+        "orders:update"
+      ]
+    },
+    "android/pedidos-en-linea/pedidos-para-la-salida-de-una-clase": {
+      "sha256": "f55e5a5cbaf37e4f35d6cc162001357e81de3f6229505ca64622863bc27377bb",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -1162,7 +1169,7 @@
       ]
     },
     "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos": {
-      "sha256": "c7a109525cdb436cc984f767ebb67e8fb88b3f5d145878c1ecf943a24ce77132",
+      "sha256": "5a16e3befca20396469e27822c05cf06b14541ea4500a32c294356f0c4194514",
       "requiredPermissions": [
         "online-orders:manage"
       ],
@@ -1725,14 +1732,21 @@
       "gateKind": "FEATURE"
     },
     "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea": {
-      "sha256": "9aef8b87ccc56c8a0a926965d8694d466830fa4b531ad4bfa3e9b52e97ae96b2",
+      "sha256": "43316e0e5b8d2ae21a486ca00ca8046af4fb1b1989da781f615c00c9d8103624",
       "requiredPermissions": [
         "orders:update",
         "payments:create"
       ]
     },
     "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "3e9d26c980eed56c47837645f6094a7c5b7321dae2f8c942d5f759e83d8a8221",
+      "sha256": "042b06a8504f1b7778c5903be91b8ae15f73de88d4aed53bc7c5df41b8b1280e",
+      "requiredPermissions": [
+        "payments:create",
+        "orders:update"
+      ]
+    },
+    "tpv/pedidos-en-linea/pedidos-para-la-salida-de-una-clase": {
+      "sha256": "9e2690a2494e841798628445077c412b4dbb59789f3723888079bded4a56c1d6",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -2204,6 +2218,13 @@
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
       "sha256": "afcd642ba25cb4136fa10f0fc0b44dc425feceb8bd164bd92b743a14a02e81d1",
       "requiredPermissions": []
+    },
+    "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase": {
+      "sha256": "9895625580ed666b28d99189abee48c1ac3c736fe475a0e7f88076b11af3d145",
+      "requiredPermissions": [
+        "payments:create",
+        "orders:update"
+      ]
     },
     "windows/personal/bloqueo-de-pantalla": {
       "sha256": "2564165d9d18963cd64ab54902f87f77147175a3be6b88e58ccb73b05983ecbf",

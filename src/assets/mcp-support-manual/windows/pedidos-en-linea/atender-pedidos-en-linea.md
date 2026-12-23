@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: 217e15168f44865ee10b37b68ef282215d5f859d
+sourceRef: cbf6b96d234ecd0e8adf8925bc38817182809015
 keywords:
   - pedidos en línea
   - tienda en línea
@@ -37,6 +37,8 @@ keywords:
   - pide código de gerente
   - se necesita autorización
   - PIN de gerente en pedidos en línea
+  - salen solos a su hora
+  - preparar ya
 ---
 
 ## Antes de empezar
@@ -75,7 +77,8 @@ Si el negocio eligió «No, entran solos» y prendió «Pagar en línea», la cl
 - Si después de poner el código se pierde la respuesta y vuelves a tocar el mismo botón, no se pide otro código mientras siga en el aparato la misma persona. Si entra otra persona, se pide de nuevo.
 - Si aparece en *Más*, junto a *Pedidos en línea*, «Incluido en el Plan …», el plan del negocio no incluye los pedidos en línea.
 - Si la clienta ve «Este negocio no recibe pedidos en línea por el momento.» al pedir, la tienda está apagada en el panel o el plan del negocio no incluye los pedidos en línea.
-- Al abrir un pagado en línea, su comanda sale sola en un aparato con impresora. Si este POS no tiene impresora no avisa si salió en otra caja: confirma con cocina.
+- Al abrir un pagado en línea, su comanda sale sola en un aparato con impresora. Si este POS no tiene impresora no avisa si salió en otra caja: confirma con cocina. Los de la salida de una clase sí avisan: si llega su hora y su comanda no ha salido, arriba sale «La comanda del pedido … no salió en esta caja: prepáralo o avísale a quien lo prepara» con *Entendido*, aunque lo haya cobrado otra caja y este POS no tenga impresora.
+- Si en «Por entregar» un pedido está abajo, en «Salen solos a su hora», y dice «Pagado · sale sola a las …», es para la salida de una clase: su comanda sale sola a esa hora y todavía no tiene *Listo* ni *Entregado*. Si lo quiere antes, toca *Preparar ya* y confirma *Sí, preparar*. Desde la versión 2.25.86; para lo demás, ve la guía de pedidos para la salida de una clase.
 - Si en este POS no salen ni suenan los pagados en línea pero en otra caja sí: a tu usuario le falta el permiso de actualizar pedidos o el de cobrar (de fábrica, cocina no los ve). Si un pagado en línea dice «Pide a quien pueda atender pedidos que lo abra.», a tu usuario le falta el de actualizar pedidos.
 - Si su botón dice «Cobrándose en otra caja…», otra caja lo está abriendo: espera. Si al tocarlo sale «El pedido … ya está cerrado: no hay nada que abrir.», ya se entregó, se cerró o se devolvió.
 - El aviso de un pagado en línea suena con el sonido de notificaciones de Windows y no se silencia: suena hasta que una caja lo abre o hasta que se libera.
