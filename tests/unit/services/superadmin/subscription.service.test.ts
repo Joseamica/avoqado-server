@@ -160,7 +160,7 @@ describe('getSubscriptionsForSuperadmin', () => {
     expect(items[0]).toMatchObject({ state: 'none', mrr: 0, currentPeriodEnd: null, stripeSubscriptionId: null })
   })
 
-  it('DB-only trial (no Stripe sub) → MRR from VenueFeature.monthlyPrice', async () => {
+  it('prueba dada por Avoqado, sin suscripción de Stripe: $0, no su precio de lista (hz:126035cb:D11)', async () => {
     prismaMock.venue.findMany.mockResolvedValue([
       venueRow({
         features: [
@@ -177,8 +177,83 @@ describe('getSubscriptionsForSuperadmin', () => {
       }),
     ])
     const { items } = await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })
-    expect(items[0]).toMatchObject({ state: 'trial', mrr: 1158.84, stripeSubscriptionId: null, currentPeriodEnd: null })
+    expect(items[0]).toMatchObject({ state: 'trial', mrr: 0, stripeSubscriptionId: null, currentPeriodEnd: null })
     expect(items[0].trialEndsAt).toBe(future.toISOString())
+  })
+})
+
+// hz:126035cb:D11: el ingreso del mes es lo que Stripe cobra HOY; antes, sin importe se ponía el precio de lista de la fila.
+describe('ingreso del mes: sólo lo que Stripe cobra hoy', () => {
+  const plan = (over: object = {}) => {
+    const v = venueRow()
+    return { ...v, features: [{ ...v.features[0], ...over }] }
+  }
+  const stripeDice = (over: object = {}, unit_amount: number | null = 115884) =>
+    jest.fn().mockResolvedValue({
+      status: 'active',
+      cancel_at_period_end: false,
+      items: { data: [{ price: { id: 'price_m', unit_amount, recurring: { interval: 'month', interval_count: 1 } } }] },
+      ...over,
+    })
+  const leer = async (fila: object, retrieve: jest.Mock) => {
+    require('stripe').prototype.subscriptions = { retrieve }
+    prismaMock.venue.findMany.mockResolvedValue([fila] as never)
+    const { items } = await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })
+    return { fila: items[0], resumen: await getSubscriptionOverview() }
+  }
+
+  it('al corriente en Stripe: lo que cobra Stripe, no el precio de lista', async () => {
+    const { fila, resumen } = await leer(plan({ monthlyPrice: { toString: () => '1999' } }), stripeDice())
+    expect(fila).toMatchObject({ state: 'active', mrr: 1158.84 })
+    expect(resumen.mrr.total).toBe(1158.84)
+  })
+
+  it('plan regalado (activo, sin suscripción de Stripe): sigue activo y suma $0', async () => {
+    const retrieve = stripeDice()
+    const { fila, resumen } = await leer(plan({ stripeSubscriptionId: null }), retrieve)
+    expect(fila).toMatchObject({ state: 'active', mrr: 0 })
+    expect(fila.ilegible).toBeUndefined()
+    expect(resumen).toMatchObject({ mrr: { total: 0 }, counts: { active: 1 } })
+    expect(retrieve).not.toHaveBeenCalled()
+  })
+
+  it('en prueba en Stripe: $0 aunque su suscripción ya tenga precio, con o sin el fin de la prueba en la base', async () => {
+    const { fila, resumen } = await leer(plan({ endDate: future }), stripeDice({ status: 'trialing' }))
+    expect(fila).toMatchObject({ state: 'trial', mrr: 0 })
+    expect(resumen).toMatchObject({ mrr: { total: 0 }, counts: { trial: 1 } })
+    expect((await leer(plan(), stripeDice({ status: 'trialing' }))).fila.mrr).toBe(0)
+  })
+
+  it('una suscripción viva de $0 en Stripe vale $0', async () => {
+    expect((await leer(plan(), stripeDice({}, 0))).fila).toMatchObject({ state: 'active', mrr: 0 })
+  })
+
+  it('activa en la base pero terminada en Stripe: ya no cobra, $0', async () => {
+    expect((await leer(plan(), stripeDice({ status: 'canceled' }))).fila.mrr).toBe(0)
+  })
+
+  it('Stripe no contestó: la fila sale ilegible y el resumen la cuenta aparte; ni $0 callado ni precio de lista', async () => {
+    const { fila, resumen } = await leer(plan(), jest.fn().mockRejectedValue(new Error('timeout')))
+    expect(fila).toMatchObject({ mrr: 0, ilegible: true })
+    expect(resumen).toMatchObject({ mrr: { total: 0 }, ilegibles: 1, counts: { active: 0, total: 0 } })
+  })
+
+  it('Stripe no contestó, pero su prueba o su suspensión ya dicen $0: la fila se lee como siempre', async () => {
+    const caido = jest.fn().mockRejectedValue(new Error('timeout'))
+    for (const [over, state] of [
+      [{ endDate: future }, 'trial'],
+      [{ suspendedAt: new Date() }, 'suspended'],
+    ] as const) {
+      const { fila } = await leer(plan(over), caido)
+      expect(fila).toMatchObject({ state, mrr: 0 })
+      expect(fila.ilegible).toBeUndefined()
+    }
+  })
+
+  it('Stripe afirma que esa suscripción no existe: eso sí es una respuesta, $0 y legible', async () => {
+    const { fila } = await leer(plan(), jest.fn().mockRejectedValue({ code: 'resource_missing', statusCode: 404 }))
+    expect(fila).toMatchObject({ state: 'active', mrr: 0 })
+    expect(fila.ilegible).toBeUndefined()
   })
 })
 
