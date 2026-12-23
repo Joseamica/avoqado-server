@@ -1,6 +1,7 @@
 import { elegirFilaDelPlan } from '../access/filaDelPlan'
 import { exigirQueSePuedaConceder } from '../access/concederPlan'
 import prisma from '@/utils/prismaClient'
+import { retry } from '@/utils/retry'
 import { subscriptionPeriod } from '@/utils/stripeSubscriptionPeriod'
 import logger from '@/config/logger'
 import type Stripe from 'stripe'
@@ -313,7 +314,14 @@ async function mapVenueSubscription(v: VenueSubscriptionRow, nuevos?: PlanesNuev
   let seSabeCuanto = true
   if (vf?.stripeSubscriptionId) {
     try {
-      const sub = await suscripcionConTopeCorto(vf.stripeSubscriptionId, { expand: ['discounts.source.coupon.applies_to'] })
+      const id = vf.stripeSubscriptionId
+      // La lista y el resumen leen a la vez y se topan con el límite por segundo de Stripe: sólo ese rechazo se reintenta; un corte, no.
+      const sub = await retry(() => suscripcionConTopeCorto(id, { expand: ['discounts.source.coupon.applies_to'] }), {
+        retries: 3,
+        initialDelay: 500,
+        shouldRetry: err => err?.statusCode === 429,
+        context: 'superadmin.suscripciones',
+      })
       const { start, end } = subscriptionPeriod(sub)
       const fin = end?.getTime() ?? Date.now()
       const termina = noHabraCobro({ ...sub, pause_collection: null }, fin)

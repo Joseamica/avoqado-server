@@ -250,6 +250,41 @@ describe('ingreso del mes: sólo lo que Stripe cobra hoy', () => {
     }
   })
 
+  describe('Stripe contesta «demasiadas peticiones» (429)', () => {
+    const limite = Object.assign(new Error('Request rate limit exceeded'), { statusCode: 429 })
+    let espera: jest.SpyInstance
+    // Sin esperas reales: cada pausa del reintento termina al momento.
+    beforeEach(() => {
+      espera = jest.spyOn(global, 'setTimeout').mockImplementation(((fn: () => void) => (fn(), 0)) as never)
+    })
+    afterEach(() => espera.mockRestore())
+
+    it('y luego contesta: la fila se lee y suma', async () => {
+      const { fila, resumen } = await leer(plan(), stripeDice().mockRejectedValueOnce(limite).mockRejectedValueOnce(limite))
+      expect(fila).toMatchObject({ state: 'active', mrr: 1158.84 })
+      expect(fila.ilegible).toBeUndefined()
+      expect(resumen).toMatchObject({ mrr: { total: 1158.84 }, counts: { active: 1 } })
+      expect(resumen.ilegibles).toBeUndefined()
+    })
+
+    it('siempre: «No se pudo leer», sin sumar, tras pocos intentos', async () => {
+      const retrieve = jest.fn().mockRejectedValue(limite)
+      const { fila, resumen } = await leer(plan(), retrieve)
+      expect(fila).toMatchObject({ mrr: 0, ilegible: true })
+      expect(resumen).toMatchObject({ mrr: { total: 0 }, ilegibles: 1 })
+      expect(retrieve).toHaveBeenCalledTimes(2 * 4) // la lista y el resumen: un intento y tres reintentos cada uno
+    })
+
+    it('un corte de conexión no se reintenta: una sola llamada por lectura', async () => {
+      const retrieve = jest
+        .fn()
+        .mockRejectedValue(Object.assign(new Error('timeout'), { type: 'StripeConnectionError', code: 'ETIMEDOUT' }))
+      const { fila } = await leer(plan(), retrieve)
+      expect(fila).toMatchObject({ mrr: 0, ilegible: true })
+      expect(retrieve).toHaveBeenCalledTimes(2) // la lista y el resumen
+    })
+  })
+
   // Ronda 1: en pausa o con cupón, Stripe la sigue diciendo `active` con su precio de lista.
   const FIN = Math.floor(Date.now() / 1000) + 20 * 86400
   const conFin = (over: object = {}, precio: object = {}) =>
