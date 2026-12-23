@@ -418,7 +418,7 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       expect(res.status).toBe(400)
       expect(res.body).toMatchObject({
         code: 'CREDIT_UNLIMITED_ONE_SEAT',
-        message: 'Tu Ilimitado es personal: cubre 1 lugar por clase a tu nombre. Los demás lugares se pagan aparte.',
+        message: 'Tu Ilimitado es personal: cubre 1 lugar por reserva a tu nombre. Los demás lugares se pagan aparte.',
       })
       expect(await prisma.reservation.count({ where: { venueId: venue!.id, startsAt: enPunto(100) } })).toBe(0)
       expect(await saldo(balanceId)).toBe(99999)

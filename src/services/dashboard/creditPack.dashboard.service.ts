@@ -64,7 +64,7 @@ async function revisarClases(db: Pick<Prisma.TransactionClient, 'product'>, venu
   }
   const compartido = renglones.some(r => r.alsoProductIds?.length)
   if (compartido && ids.length > TOPE_CLASES_COMPARTIDAS) {
-    throw new BadRequestError(`Un paquete para varias clases puede incluir hasta ${TOPE_CLASES_COMPARTIDAS} en total.`)
+    throw new BadRequestError(`Un paquete para varias clases o citas puede incluir hasta ${TOPE_CLASES_COMPARTIDAS} en total.`)
   }
   const clases = await db.product.findMany({
     where: { id: { in: ids }, venueId },
@@ -100,7 +100,10 @@ function renglonesPorGuardar(
     return !pedido.alsoProductIds || mismaLista(pedido.alsoProductIds, otrasClases(actual))
   }
   if (pedidos.length === actuales.length && actuales.every(tieneSuIgual)) return undefined
-  throw new BadRequestError('Este paquete sirve para varias clases: cámbialo en el panel actualizado.', 'CREDIT_SHARED_EDIT_IN_PANEL')
+  throw new BadRequestError(
+    'Este paquete sirve para varias clases o citas: cámbialo en el panel actualizado.',
+    'CREDIT_SHARED_EDIT_IN_PANEL',
+  )
 }
 
 /** Un renglón nuevo. El de una sola clase se escribe con lo de siempre. */
