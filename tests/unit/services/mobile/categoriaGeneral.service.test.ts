@@ -19,7 +19,7 @@ describe('categoriaParaProductoSinCategoria — dónde cae un producto que llega
 
     expect(await categoriaParaProductoSinCategoria(tx as any, 'v1')).toEqual({ id: 'cat-bebidas', creada: false })
     expect(tx.menuCategory.findFirst).toHaveBeenCalledWith({
-      where: { venueId: 'v1', deletedAt: null }, // una eliminada no cuenta (encargo bc1dcc)
+      where: { venueId: 'v1', deletedAt: null, active: true }, // ni eliminada (encargo bc1dcc) ni apagada (hz:d5513640:D1)
       orderBy: { displayOrder: 'asc' },
       select: { id: true },
     })

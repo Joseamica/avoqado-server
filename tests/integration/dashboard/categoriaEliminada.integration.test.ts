@@ -252,11 +252,24 @@ describe('eliminar una categoría que sólo guarda archivados', () => {
     const general = await prisma.$transaction(tx => categoriaParaProductoSinCategoria(tx, x.venueId))
 
     expect(general).toEqual({ id: categoryId, creada: false })
-    expect((await categoria(categoryId)).deletedAt).toBeNull()
+    // Prendida: apagada, lo que entra no se vendería en la caja ni en la terminal (hz:d5513640:D1).
+    expect(await categoria(categoryId)).toMatchObject({ active: true, deletedAt: null })
     // Y el alta pasa el validador (antes de esto rebotaba con 404).
     await expect(
       prisma.$transaction(tx => assertLegacyProductReferencesForVenue(tx, { venueId: x.venueId, categoryId })),
     ).resolves.not.toThrow()
+  })
+
+  it('un producto sin categoría no cae en una apagada, aunque sea la primera (hz:d5513640:D1)', async () => {
+    const x = await negocio()
+    await prisma.menuCategory.create({ data: { venueId: x.venueId, name: 'Desayunos', slug: 'desayunos', active: false, displayOrder: 0 } })
+    const bebidas = await prisma.menuCategory.create({
+      data: { venueId: x.venueId, name: 'Bebidas', slug: 'bebidas', displayOrder: 5 },
+    })
+
+    const destino = await prisma.$transaction(tx => categoriaParaProductoSinCategoria(tx, x.venueId))
+
+    expect(destino).toEqual({ id: bebidas.id, creada: false })
   })
 })
 

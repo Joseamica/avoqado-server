@@ -13,9 +13,14 @@ export async function categoriaParaProductoSinCategoria(
   tx: Prisma.TransactionClient,
   venueId: string,
 ): Promise<{ id: string; creada: boolean }> {
-  // Una categoría eliminada (19-nov) no cuenta: el producto quedaría donde el dueño ya no ve nada.
+  // Una eliminada (19-nov) no cuenta: el producto quedaría donde el dueño ya no ve nada. Una apagada tampoco: lo suyo no se vende
+  // en la caja ni en la terminal (hz:d5513640:D1).
   const primera = () =>
-    tx.menuCategory.findFirst({ where: { venueId, deletedAt: null }, orderBy: { displayOrder: 'asc' }, select: { id: true } })
+    tx.menuCategory.findFirst({
+      where: { venueId, deletedAt: null, active: true },
+      orderBy: { displayOrder: 'asc' },
+      select: { id: true },
+    })
 
   const existente = await primera()
   if (existente) return { id: existente.id, creada: false }
@@ -33,8 +38,8 @@ export async function categoriaParaProductoSinCategoria(
     select: { id: true, deletedAt: true },
   })
   if (!general) throw new Error(`No se pudo leer la categoría General del negocio ${venueId}`)
-  // La «General» que el dueño eliminó vuelve a verse (como haría el producto que entra): si no, el validador del alta la rechaza
-  // por eliminada y el producto sin categoría ya no se podría dar de alta (Codex r3 B7).
-  if (general.deletedAt) await tx.menuCategory.update({ where: { id: general.id }, data: { deletedAt: null } })
+  // La «General» que el dueño eliminó vuelve a verse, prendida (como «Sin categoría»): si no, el validador del alta la rechaza por
+  // eliminada y el producto sin categoría ya no se podría dar de alta (Codex r3 B7), o quedaría dado de alta sin poder venderse.
+  if (general.deletedAt) await tx.menuCategory.update({ where: { id: general.id }, data: { active: true, deletedAt: null } })
   return { id: general.id, creada: count === 1 }
 }
