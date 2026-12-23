@@ -51,6 +51,8 @@ const YA_NO_SE_DESHACE = {
   SALDADA: 'La otra cuenta ya se cobró: esta separación ya no se puede deshacer.',
   ANULADA: 'La otra cuenta ya se cerró: esta separación ya no se puede deshacer.', // cancelada o juntada con otra
 }
+/** Con las dos abiertas, si una tiene un abono. */
+export const SEPARACION_CON_ABONO = 'Una de las dos cuentas ya tiene pagos: cobra lo que falte de cada una por separado.'
 
 /** Bajo el candado de las dos cuentas: la separación que hizo nacer `origenId` de `destinoId`, si no se ha deshecho y las dos siguen abiertas. */
 export async function laParejaSeparadaEnTx(
@@ -76,8 +78,8 @@ export async function laParejaSeparadaEnTx(
 
 /**
  * Al leer una cuenta abierta: de cuál salió, si esa separación no se ha deshecho, y por qué ya no se deshace si la original ya no está abierta
- * (si algo cambió después, lo contesta deshacer). La llave es para el aparato que la separó y no recibió la respuesta: sabe que es la suya y no
- * la cobra otra vez (hz:14c40593:D4).
+ * o una de las dos tiene un abono (el que la cabecera todavía no refleja, o lo que cambió después, lo contesta deshacer). La llave es para el
+ * aparato que la separó y no recibió la respuesta: sabe que es la suya y no la cobra otra vez (hz:14c40593:D4).
  */
 export async function separadaDe(
   db: Pick<Prisma.TransactionClient, 'separacionDeCuenta' | 'order'>,
@@ -92,7 +94,8 @@ export async function separadaDe(
   if (!suya) return null
   const { id: orderId, orderNumber } = respuestaGuardada(suya).source
   const original = await db.order.findFirst({ where: { id: orderId, venueId }, select: { status: true, paymentStatus: true } })
-  const noSePuedeDeshacer = YA_NO_SE_DESHACE[original ? estadoDeLaCuenta(original) : 'ANULADA']
+  const conAbono = [original, cuenta].some(c => c?.paymentStatus === 'PARTIAL')
+  const noSePuedeDeshacer = YA_NO_SE_DESHACE[original ? estadoDeLaCuenta(original) : 'ANULADA'] ?? (conAbono ? SEPARACION_CON_ABONO : null)
   return { orderId, orderNumber, newLocalOrderId: suya.newLocalOrderId, noSePuedeDeshacer }
 }
 

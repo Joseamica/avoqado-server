@@ -213,9 +213,14 @@ export function casosAlLeerLaCuenta(quien: string, getOrder: (venueId: string, o
     )
 
     // La CAJERA cobra la original y el MESERO, en la nueva, seguía viendo «Deshacer separación» prendido.
-    it.each<[string, (m: Mesa4) => Promise<unknown>, texto: string]>([
+    const abonar = (m: Mesa4, orderId: string) =>
+      payCashOrder(m.venueId, orderId, { amount: 5000, tip: 0, staffId: m.staffId, idempotencyKey: randomUUID() })
+    const CON_ABONO = 'Una de las dos cuentas ya tiene pagos: cobra lo que falte de cada una por separado.'
+    it.each<[string, (m: Mesa4, nueva: string) => Promise<unknown>, texto: string]>([
+      ['la original tiene un abono', m => abonar(m, m.orderId), CON_ABONO],
+      ['ésta tiene un abono', (m, nueva) => abonar(m, nueva), CON_ABONO],
       [
-        'se cobró',
+        'la original ya se cobró',
         async m => {
           const { total } = await prisma.order.findUniqueOrThrow({ where: { id: m.orderId }, select: { total: true } })
           await payCashOrder(m.venueId, m.orderId, {
@@ -228,26 +233,23 @@ export function casosAlLeerLaCuenta(quien: string, getOrder: (venueId: string, o
         'La otra cuenta ya se cobró: esta separación ya no se puede deshacer.',
       ],
       [
-        'se canceló',
+        'la original ya se canceló',
         m => prisma.order.update({ where: { id: m.orderId }, data: { status: 'CANCELLED' } }),
         'La otra cuenta ya se cerró: esta separación ya no se puede deshacer.',
       ],
       [
-        'se juntó con otra',
+        'la original ya se juntó con otra',
         async m => juntar(m, (await mesas.tercera(m, 100)).id, m.orderId),
         'La otra cuenta ya se cerró: esta separación ya no se puede deshacer.',
       ],
-    ])(
-      'si la original ya %s, la nueva sigue diciendo de cuál salió y con qué llave, y por qué ya no se deshace',
-      async (_que, cerrar, texto) => {
-        const m = await mesas.mesa4({ conCupon: false }) // con cupón, la original no se junta con otra
-        const nueva = await mesas.separarRefrescoYPozole(m)
-        const { separadaDe } = await parientes(m, nueva)
-        expect(separadaDe).toMatchObject({ orderId: m.orderId, noSePuedeDeshacer: null })
-        await cerrar(m)
-        expect(await parientes(m, nueva)).toEqual({ separadaDe: { ...separadaDe, noSePuedeDeshacer: texto }, juntadaCon: null })
-      },
-    )
+    ])('si %s, la nueva sigue diciendo de cuál salió y con qué llave, y por qué ya no se deshace', async (_que, cerrar, texto) => {
+      const m = await mesas.mesa4({ conCupon: false }) // con cupón, la original no se junta con otra
+      const nueva = await mesas.separarRefrescoYPozole(m)
+      const { separadaDe } = await parientes(m, nueva)
+      expect(separadaDe).toMatchObject({ orderId: m.orderId, noSePuedeDeshacer: null })
+      await cerrar(m, nueva)
+      expect(await parientes(m, nueva)).toEqual({ separadaDe: { ...separadaDe, noSePuedeDeshacer: texto }, juntadaCon: null })
+    })
 
     // Separó con mal internet y se perdió la respuesta: por la llave, su app sabe que ésta es la que ya cobró sin red y no la cobra otra vez.
     it('dice con qué llave nació: la del aparato que separó, ninguna si no la mandó, o la que le puso después la cola', async () => {

@@ -59,7 +59,7 @@
     {
       "ruta": "Fusionar cierra la otra cuenta (CANCELLED); su mesa queda libre sólo si no tiene otra cuenta abierta",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 6449
+      "linea": 6452
     },
     {
       "ruta": "La mesa de la otra cuenta: libre o con su cuenta hermana",
@@ -84,27 +84,27 @@
     {
       "ruta": "Problema: las dos cuentas traen descuentos o cargos distintos",
       "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
-      "linea": 258
+      "linea": 261
     },
     {
       "ruta": "Problema: si el cobro por servicio se quita en la cuenta que se queda, el que llega no cubre lo que ya tenía (guarda 0)",
       "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
-      "linea": 329
+      "linea": 332
     },
     {
       "ruta": "Problema: la cuenta que se queda se recalcula completa: lo que pasó toma su % y su servicio",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 6470
+      "linea": 6473
     },
     {
       "ruta": "Problema: la cuenta origen trae un descuento",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 6222
+      "linea": 6225
     },
     {
       "ruta": "Problema: si después de quitarlo en una vuelve a salir, la otra cuenta trae uno que ésta no tiene",
       "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
-      "linea": 228
+      "linea": 231
     },
     {
       "ruta": "Problema: la app enseña «Quitar» si el SERVIDOR no manda el cobro por servicio como automático",

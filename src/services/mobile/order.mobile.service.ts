@@ -79,6 +79,7 @@ import {
   partesQueSeJuntanEnTx,
   reglasDeSusSeparacionesEnTx,
   reponerLoDeAntesEnTx,
+  SEPARACION_CON_ABONO,
   separadaDe,
   type PedidoDeUnir,
 } from './separarCuenta/unirPartes'
@@ -891,7 +892,8 @@ export interface OrderDetailResponse {
   noSePuedeSeparar?: string | null
   /**
    * hz:14c40593:D4 (aditivo): de qué cuenta se separó ésta y con qué llave, para ofrecer «Deshacer separación» en cualquier aparato; null = de
-   * ninguna. `noSePuedeDeshacer`: por qué ya no, con el texto que contestaría deshacer (la otra ya se cobró o se cerró); null = sigue abierta.
+   * ninguna. `noSePuedeDeshacer`: por qué ya no, con el texto que contestaría deshacer (la otra ya se cobró o se cerró, o una de las dos tiene
+   * un abono); null = se puede.
    */
   separadaDe?: { orderId: string; orderNumber: string; newLocalOrderId: string | null; noSePuedeDeshacer: string | null } | null
   /** hz:14c40593:D4 (aditivo): la cuenta donde hoy se cobra lo de ésta, si se juntó con otra; null = no se juntó. */
@@ -6202,6 +6204,7 @@ export async function mergeOrdersInTransaction(
     }
     // D3 (Codex r4 #1): también con un cobro registrado que la cabecera aún no refleja (las dos, bajo el candado de arriba).
     if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, order))) {
+      if (separacion) throw new ConflictError(SEPARACION_CON_ABONO, 'SEPARACION_COBRADA')
       throw new BadRequestError(`La cuenta ${label} ya tiene pagos; no se puede fusionar. Cobra lo que falte de cada una por separado.`)
     }
   }

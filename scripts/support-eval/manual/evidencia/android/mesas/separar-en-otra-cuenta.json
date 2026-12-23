@@ -238,7 +238,7 @@
     {
       "ruta": "Problema: una promoción se mueve completa",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5639
+      "linea": 5641
     },
     {
       "ruta": "Con cobro por servicio: la app enseña «Quitar» si el SERVIDOR no lo manda como automático",
@@ -253,7 +253,7 @@
     {
       "ruta": "Problema: uno de los productos ya no está en la cuenta (otra persona lo movió o lo quitó): no se separa nada",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5617
+      "linea": 5619
     },
     {
       "ruta": "Problema: la otra cuenta ya se cobró: la separación ya no se deshace y no se mueve nada",
@@ -264,6 +264,11 @@
       "ruta": "Problema: la otra cuenta se canceló o se juntó con otra: la separación ya no se deshace y no se mueve nada",
       "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
       "linea": 52
+    },
+    {
+      "ruta": "Problema: una de las dos cuentas ya tiene pagos: la separación ya no se deshace y no se mueve nada",
+      "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
+      "linea": 55
     }
   ],
   "aparato": {

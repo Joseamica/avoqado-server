@@ -358,17 +358,19 @@ describe('«Deshacer separación»: la pareja exacta, una vez', () => {
     expect(await foto(m.orderId)).toEqual(antes)
   })
 
-  it('deshacer con un pago en la nueva rechaza con el texto de abono de hoy', async () => {
+  it('juntar esa misma pareja con un pago en una sigue diciendo lo de siempre', async () => {
     const m = await mesa4()
     const nueva = await separarRefrescoYPozole(m)
-    await payCashOrder(m.venueId, nueva, { amount: 5000, tip: 0, staffId: m.staffId, idempotencyKey: randomUUID() })
-    const message = 'La cuenta origen ya tiene pagos; no se puede fusionar. Cobra lo que falte de cada una por separado.'
-    await expect(deshacer(m, nueva)).rejects.toMatchObject({ statusCode: 400, message })
-    // Con el lugar en que las vio, igual: abonada sigue abierta y nadie la movió.
-    const body = { sourceOrderId: nueva, porCuenta: true, deshacerSeparacion: true, esperado: enSuMesa(m, nueva) }
-    expect(await post(unirEnElPos, m, m.orderId, body)).toMatchObject({ status: 400, body: { message } })
+    await abonar(m, nueva)
+    await expect(juntar(m, m.orderId, nueva)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'La cuenta origen ya tiene pagos; no se puede fusionar. Cobra lo que falte de cada una por separado.',
+    })
   })
 
+  const abonar = (m: Mesa, orderId: string) =>
+    payCashOrder(m.venueId, orderId, { amount: 5000, tip: 0, staffId: m.staffId, idempotencyKey: randomUUID() })
+  const CON_ABONO = 'Una de las dos cuentas ya tiene pagos: cobra lo que falte de cada una por separado.'
   const yaNo = (que: string) => `La otra cuenta ya se ${que}: esta separación ya no se puede deshacer.`
   const enSuMesa = (m: Mesa, nueva: string) => ({
     destino: { tableId: m.tableId },
@@ -385,6 +387,16 @@ describe('«Deshacer separación»: la pareja exacta, una vez', () => {
   // Nadie la movió de mesa: decía «Esa cuenta cambió de lugar; vuelve a elegirla.» (o «La cuenta destino ya está cerrada»).
   it.each<[string, (m: Mesa, nueva: string) => Promise<unknown>, message: string]>([
     ['cobraron la original', m => cobrar(m, m.orderId), yaNo('cobró')],
+    ['abonaron a la original', m => abonar(m, m.orderId), CON_ABONO],
+    ['abonaron a la nueva', (m, nueva) => abonar(m, nueva), CON_ABONO],
+    [
+      'abonaron a la original y su cabecera todavía no lo dice',
+      async m => {
+        await abonar(m, m.orderId)
+        await prisma.order.update({ where: { id: m.orderId }, data: { paymentStatus: 'PENDING', paidAmount: 0 } })
+      },
+      CON_ABONO,
+    ],
     ['cobraron la nueva', (m, nueva) => cobrar(m, nueva), yaNo('cobró')],
     ['cancelaron la original', m => prisma.order.update({ where: { id: m.orderId }, data: { status: 'CANCELLED' } }), yaNo('cerró')],
     ['juntaron la original con otra', async m => juntar(m, (await tercera(m, 100)).id, m.orderId), yaNo('cerró')],
