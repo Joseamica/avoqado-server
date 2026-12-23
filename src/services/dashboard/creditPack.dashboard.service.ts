@@ -30,6 +30,7 @@ import {
   listaDeNombres,
   otrasClases,
 } from '@/services/credits/coberturaDelSaldo'
+import { aceptaPaquetes } from '@/services/credits/paqueteVendible'
 
 /**
  * Lo que pide el panel por renglón (D679): un Ilimitado no trae cantidad; el editor viejo no trae `unlimited` ni `alsoProductIds` (las demás
@@ -138,7 +139,7 @@ function getStripe(): Stripe {
 export async function getCreditPacks(venueId: string) {
   // D679 (Codex código r2 #3): paquete y renglones en UNA foto de la base. El POS de ANDROID firma con esta lista la foto con la que
   // vende sin red; una lectura partida contra una edición daría un Ilimitado con la vigencia vieja (esa foto ya no se firma).
-  return prisma.$transaction(
+  const packs = await prisma.$transaction(
     tx =>
       tx.creditPack.findMany({
         where: { venueId },
@@ -157,6 +158,7 @@ export async function getCreditPacks(venueId: string) {
                   deletedAt: true,
                 },
               },
+              ...OTRAS_CLASES,
             },
           },
           _count: { select: { purchases: true } },
@@ -165,6 +167,8 @@ export async function getCreditPacks(venueId: string) {
       }),
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   )
+  // El nombre, sólo con las que aceptan paquetes: es lo que la CAJERA lee en la tablet antes de cobrar (hz:cf6cbc51:D5).
+  return packs.map(pack => ({ ...pack, items: pack.items.map(item => conTodasSusClases(item, aceptaPaquetes)) }))
 }
 
 export async function getCreditPackById(venueId: string, id: string) {

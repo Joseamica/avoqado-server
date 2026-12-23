@@ -54,6 +54,7 @@ import { UNLIMITED_LATE_CANCEL_MARK } from '../../../../src/services/credits/ili
 import { CreditPurchaseStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { PAQUETE_VENDIBLE_EN_LINEA } from '../../../../src/services/credits/paqueteVendible'
+import { OTRAS_CLASES } from '../../../../src/services/credits/coberturaDelSaldo'
 
 // ==========================================
 // HELPERS
@@ -203,8 +204,12 @@ describe('CreditPack Public Service', () => {
                   price: true,
                   imageUrl: true,
                   duration: true,
+                  allowCreditRedemption: true,
+                  active: true,
+                  deletedAt: true,
                 },
               },
+              ...OTRAS_CLASES,
             },
           },
         },

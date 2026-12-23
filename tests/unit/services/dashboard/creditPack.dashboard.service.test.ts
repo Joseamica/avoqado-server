@@ -181,6 +181,7 @@ describe('Credit Pack Dashboard Service', () => {
                   active: true,
                 },
               },
+              ...OTRAS_CLASES,
             },
           },
           _count: { select: { purchases: true } },

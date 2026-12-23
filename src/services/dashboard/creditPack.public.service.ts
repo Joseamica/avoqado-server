@@ -28,8 +28,8 @@ import { UNLIMITED_LATE_CANCEL_MARK, vigenciaAlEntregar } from '@/services/credi
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { LUGAR_DEL_PASE } from '@/services/credits/ilimitado'
 import { llegaAlHorario, veredictoDelSaldo } from '@/services/credits/veredictoDelSaldo'
-import { PAQUETE_VENDIBLE_EN_LINEA } from '@/services/credits/paqueteVendible'
-import { listaDeNombres, OTRAS_IDS, otrasClases } from '@/services/credits/coberturaDelSaldo'
+import { PAQUETE_VENDIBLE_EN_LINEA, seVendeEnLinea } from '@/services/credits/paqueteVendible'
+import { comoSeOfrece, listaDeNombres, OTRAS_CLASES, OTRAS_IDS, otrasClases } from '@/services/credits/coberturaDelSaldo'
 import { clasesAEntregar, crearSaldos, type RenglonVendido } from '@/services/credits/saldosDeLaCompra'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
 import { noAntesDe, recalcularVigencia, usosVivos } from '@/services/credits/vigenciaDesdePrimeraClase'
@@ -41,7 +41,7 @@ import {
   type CreditPackSnapshot,
 } from '@/services/shared/creditPacksOnPaidOrder'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
-import { versionDelPaquete } from '@/services/online-ordering/paqueteDeLaTienda'
+import { seUsaEnLaTienda, versionDelPaquete } from '@/services/online-ordering/paqueteDeLaTienda'
 
 /**
  * hz:e681e423:D1: un paquete pagado en línea que no se pudo entregar completo. No es `CREDIT_PACK_LINE_HELD`: ese lo cierra el folio
@@ -136,6 +136,7 @@ export async function getAvailablePacks(
         // Con `ids` ya los escogió la tienda con SU regla (`paquetesVendiblesEnTienda`): ahí una bebida agotada no saca su paquete.
         where: { venueId, active: true, ...(opts?.ids ? { id: { in: opts.ids } } : PAQUETE_VENDIBLE_EN_LINEA) },
         include: {
+          // Los renglones van sin tope: con uno, la `version` de un paquete enorme cambiaría y nunca se podría comprar (hz:cf6cbc51:D5).
           items: {
             include: {
               product: {
@@ -146,8 +147,12 @@ export async function getAvailablePacks(
                   price: true,
                   imageUrl: true,
                   duration: true,
+                  allowCreditRedemption: true,
+                  active: true,
+                  deletedAt: true,
                 },
               },
+              ...OTRAS_CLASES,
             },
           },
         },
@@ -157,10 +162,15 @@ export async function getAvailablePacks(
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   )
   // Un Ilimitado sin vigencia no se ofrece (ni en el POS ni en la tienda): siempre vence (la edición lo exige; esto cuida datos viejos).
-  const packs = leidos.filter(pack => pack.validityDays != null || !pack.items.some(item => item.unlimited))
+  const packs = leidos
+    .filter(pack => pack.validityDays != null || !pack.items.some(item => item.unlimited))
+    // hz:cf6cbc51:D5: un renglón para varias clases sólo nombra las que hoy se pueden usar, con la misma regla que lo puso a la venta.
+    .map(pack => ({ ...pack, items: pack.items.map(item => comoSeOfrece(item, opts?.ids ? seUsaEnLaTienda : seVendeEnLinea)) }))
+  const sirvePara = (id: string) => (item: (typeof packs)[number]['items'][number]) =>
+    item.covers ? item.covers.some(clase => clase.id === id) : item.productId === id
 
   // If productId filter, only return packs that include that product
-  const filtrados = productId ? packs.filter(pack => pack.items.some(item => item.productId === productId)) : packs
+  const filtrados = productId ? packs.filter(pack => pack.items.some(sirvePara(productId))) : packs
   if (!reserva) return filtrados
 
   // hz:58b8415a:D2: ¿la vigencia (entrega ahora + días) llega al horario, y paga esa reserva? Campos nuevos, sólo con el horario.
@@ -168,7 +178,7 @@ export async function getAvailablePacks(
   const ahora = Date.now()
   return filtrados.map(pack => {
     const llega = llegaAlHorario(pack, r.startsAt, ahora)
-    const renglon = r.productId ? pack.items.find(item => item.productId === r.productId) : undefined
+    const renglon = r.productId ? pack.items.find(sirvePara(r.productId)) : undefined
     const alcanza = !renglon || (renglon.unlimited ? (r.seats ?? 1) <= 1 : renglon.quantity >= (r.seats ?? 1))
     return { ...pack, llegaAlHorario: llega, sirveParaLaReserva: llega && alcanza }
   })
