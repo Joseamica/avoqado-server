@@ -397,6 +397,8 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   DeliveryConnectIntent: 'Orders, KDS & Cash',
   DeliveryStoreRevocation: 'Orders, KDS & Cash',
   PosSyncIntent: 'Orders, KDS & Cash',
+  // Separar cuenta (hz:cf2c4372:D4): el registro de cada separación aplicada; sin relaciones con Order, como PosSyncIntent.
+  SeparacionDeCuenta: 'Orders, KDS & Cash',
   // Vales por área (AREA_TICKETS): cuenta compartida entre áreas emisoras + entrega.
   // Cuelgan de Order/OrderItem/PrintStation, por eso van con sus hermanos de orden.
   FulfillmentArea: 'Orders, KDS & Cash',

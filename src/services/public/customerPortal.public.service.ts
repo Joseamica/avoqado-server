@@ -32,6 +32,7 @@ import {
 } from '@/services/online-ordering/card/estadoPublico'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
 import { ACTOR_DE_LA_CORTESIA } from '@/services/shared/llaveDelDescuentoDeMesa'
+import { usosSeparadosDeLaClienta } from '@/services/shared/aplicacionDelDescuento'
 import { generateCustomerSession, type ContactoProbado } from '@/jwt.service'
 import { normalizarTelefonoMx, phonesMatch } from '@/utils/phone'
 import { CLASE_CON_BANDERAS, comoSeOfrece, OTRAS_CLASES, saldosQueCubren } from '@/services/credits/coberturaDelSaldo'
@@ -738,16 +739,20 @@ const susUsos = Prisma.sql`COALESCE((SELECT u.n FROM usos u WHERE u."discountId"
  *    (una por cortesía sin tope dada en Mesas); si un negocio junta cientos de miles, el mismo contador lo resuelve.
  */
 function cteDeDescuentos(venueId: string, customerId: string, ahora: Date): Prisma.Sql {
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Una aplicación separada es UN uso de su beneficiaria, en la cuenta donde nació, como el motor y el descuento asignado.
   return Prisma.sql`
     WITH usos AS MATERIALIZED (
       SELECT o."discountId", count(DISTINCT o.id)::int AS n FROM (
         SELECT o.id, x."discountId"
         FROM "Order" o
         CROSS JOIN LATERAL (
-          SELECT od."discountId" FROM "OrderDiscount" od WHERE od."orderId" = o.id AND od."discountId" IS NOT NULL
-            AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true' OFFSET 0
+          SELECT od."discountId" FROM "OrderDiscount" od WHERE od."orderId" = o.id AND od."aplicacionId" IS NULL
+            AND od."discountId" IS NOT NULL AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true' OFFSET 0
         ) x
         WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId} AND o.status::text NOT IN ('CANCELLED', 'DELETED')
+        UNION ALL
+        ${usosSeparadosDeLaClienta(venueId, customerId, Prisma.sql`od."discountId" IS NOT NULL`)}
         UNION ALL
         SELECT o.id, split_part(ir.endpoint, '/', 4)
         FROM "IdempotencyRequest" ir

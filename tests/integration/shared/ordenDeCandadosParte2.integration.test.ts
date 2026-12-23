@@ -429,7 +429,7 @@ describe('X7 · recordCouponRedemption contra finalizeCouponsForOrder de otra ve
     const n = await negocio()
     const a = await venta(n)
     const b = await ventaPagadaConCupon(n)
-    // El canje manual toma el CouponCode y se detiene antes del Discount.
+    // El canje manual toma el asesor del descuento y el CouponCode, y se detiene antes del Discount.
     const barrera = aparcar({ modelo: 'discount', operacion: 'update' })
     const manual = manejada(recordCouponRedemption(n.venueId, n.couponId, a.id, 10))
     const pid = await aTiempo(barrera.pid, 15_000, 'el canje manual detenido con el CouponCode tomado').catch(e => {
@@ -437,8 +437,8 @@ describe('X7 · recordCouponRedemption contra finalizeCouponsForOrder de otra ve
       throw e
     })
     const finalizar = manejada(finalizeCouponsForOrder(n.venueId, b.id))
-    const espera = await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /"CouponCode"/, ms: 10_000 })
-    expect(espera).not.toBeNull() // la otra espera la fila del cupón: serializan, no se cruzan
+    const espera = await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /pg_advisory_xact_lock/, ms: 10_000 })
+    expect(espera).not.toBeNull() // la otra espera el asesor del descuento (rango 5): serializan, no se cruzan
     const res = await conIntentos(1, () => soltarYEsperar({ aparcada: { promesa: manual, barrera }, otra: finalizar }))
     expect(res.map(r => r.status)).toEqual(['fulfilled', 'fulfilled'])
     expect(huboInterbloqueo()).toBe(false)
@@ -812,60 +812,51 @@ describe('S11 · los cruces del folio de la tienda híbrida que canjea al crears
   })
 
   // ── X3 ──
-  describe('X3 (círculo real) · la creación COMPLETA de un folio de $0 con D automático y su cupón C contra recordCouponRedemption de C en otra venta', () => {
-    async function armar() {
-      const n = await tienda()
-      const d = await prisma.discount.create({
-        data: {
-          venueId: n.venueId,
-          name: 'Mitad',
-          type: 'FIXED_AMOUNT',
-          value: 50,
-          scope: 'ORDER',
-          isAutomatic: true,
-          isStackable: true,
-          active: true,
-        },
-      })
-      const codigo = `X3${randomUUID().slice(0, 8).toUpperCase()}`
-      const cc = await prisma.couponCode.create({ data: { discountId: d.id, code: codigo } })
-      const otra = await venta(n)
-      const c = await clienta(n)
-      // El canje manual: toma C (CouponCode) y se detiene antes de pedir D.
+  // Era un círculo real mientras el canje del panel tomaba C y luego D sin el asesor del descuento. Desde hz:cf2c4372:D4 pasa por
+  // `canjearCuponEnTx`, que lo toma primero igual que el folio: hacen fila ahí y el círculo ya no se forma. La red del folio ante un
+  // 40P01 la sigue probando X9.
+  it('X3 (prevención) · la creación COMPLETA de un folio de $0 con D automático y su cupón C contra recordCouponRedemption de C en otra venta: con 1 intento terminan las dos, sin warn', async () => {
+    const n = await tienda()
+    const d = await prisma.discount.create({
+      data: {
+        venueId: n.venueId,
+        name: 'Mitad',
+        type: 'FIXED_AMOUNT',
+        value: 50,
+        scope: 'ORDER',
+        isAutomatic: true,
+        isStackable: true,
+        active: true,
+      },
+    })
+    const codigo = `X3${randomUUID().slice(0, 8).toUpperCase()}`
+    const cc = await prisma.couponCode.create({ data: { discountId: d.id, code: codigo } })
+    const otra = await venta(n)
+    const c = await clienta(n)
+    await conIntentos(1, async () => {
+      // El canje manual: toma el asesor de D y C (CouponCode), y se detiene antes de pedir D.
       const barrera = aparcar({ modelo: 'discount', operacion: 'update' })
       const manual = manejada(recordCouponRedemption(n.venueId, cc.id, otra.id, 10))
-      const pid = await aTiempo(barrera.pid, 15_000, 'el canje manual detenido con C').catch(e => {
+      const pid = await aTiempo(barrera.pid, 15_000, 'el canje manual detenido con el asesor de D y con C').catch(e => {
         barrera.restaurar()
         throw e
       })
-      // El folio: D por el motor (50) + C de D (50) ⇒ $0; se cierra pagado y canjea C: con D tomado, pide C.
+      // El folio: D por el motor (50) + C de D (50) ⇒ $0; se cierra pagado y canjea C. Pide el asesor de D antes que la fila D.
       const nuevo = manejada(folio(n, c.id, { cupon: codigo }, '0.00'))
-      const espera = await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /"CouponCode"/, ms: 10_000 })
-      expect(espera).not.toBeNull() // el cruce SÍ ocurrió: el folio, con D, espera C
-      return { d, cc, cruce: { aparcada: { promesa: manual, barrera }, otra: nuevo } as Cruce }
-    }
-
-    it('rojo · con 1 intento una aborta con 40P01', async () => {
-      const { cruce } = await conIntentos(1, armar)
-      const res = await conIntentos(1, () => soltarYEsperar(cruce))
-      expect(res.filter(caidoPor40P01)).toHaveLength(1)
-      expect(res.filter(r => r.status === 'fulfilled')).toHaveLength(1)
-    })
-
-    it('verde · con 4 intentos el log trae el warn y las dos terminan: el folio nace pagado en $0 y C cuenta sus dos canjes', async () => {
-      const { d, cc, cruce } = await armar()
-      const [manual, nuevo] = await soltarYEsperar(cruce)
-      expect([manual.status, nuevo.status]).toEqual(['fulfilled', 'fulfilled'])
-      expect(huboInterbloqueo()).toBe(true)
-      expect((nuevo as PromiseFulfilledResult<{ total: string; status: string }>).value).toMatchObject({
+      const espera = await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /pg_advisory_xact_lock/, ms: 10_000 })
+      expect(espera).not.toBeNull() // el folio, sin D tomado, espera el asesor: serializan, no se cruzan
+      const res = await soltarYEsperar({ aparcada: { promesa: manual, barrera }, otra: nuevo })
+      expect(res.map(desenlace)).toEqual(['fulfilled', 'fulfilled'])
+      expect((res[1] as PromiseFulfilledResult<{ total: string; status: string }>).value).toMatchObject({
         total: '0.00',
         status: 'ACCEPTED',
       })
-      expect(await prisma.couponRedemption.count({ where: { couponCodeId: cc.id } })).toBe(2)
-      expect((await prisma.couponCode.findUniqueOrThrow({ where: { id: cc.id } })).currentUses).toBe(2)
-      // El motor sumó su uso automático y cada canje el suyo: 1 + 2.
-      expect((await prisma.discount.findUniqueOrThrow({ where: { id: d.id } })).currentUses).toBe(3)
     })
+    expect(huboInterbloqueo()).toBe(false)
+    expect(await prisma.couponRedemption.count({ where: { couponCodeId: cc.id } })).toBe(2)
+    expect((await prisma.couponCode.findUniqueOrThrow({ where: { id: cc.id } })).currentUses).toBe(2)
+    // El motor sumó su uso automático y cada canje el suyo: 1 + 2.
+    expect((await prisma.discount.findUniqueOrThrow({ where: { id: d.id } })).currentUses).toBe(3)
   })
 
   // ── X4 ──
