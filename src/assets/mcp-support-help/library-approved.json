@@ -404,7 +404,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/separar-en-otra-cuenta": {
-      "sha256": "fea1a141f098f045692014ca12805c17f242506e30636266e6882b0beb9507f9",
+      "sha256": "8e2ae77b634d523b1fcd06805219f6a19fe42e844da75457a3c0abf129c04bd3",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -1717,7 +1717,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/separar-cuenta": {
-      "sha256": "bb82227afc1c0b1c9d8383021cee737601a67564b1c780e26692871f41a079c4",
+      "sha256": "35a4aaad6c290cd341ea2dc08beabd2457c3b8a4e17a15154411cb1318e36928",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -2179,7 +2179,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/separar-en-otra-cuenta": {
-      "sha256": "605f633e938f75201f4ef586240c5a536eb2b5c5471d32dc6ac0fcc9d951538f",
+      "sha256": "610d1b880254ad1c3aeffbb820bac8b094d6892bb2e773ad285df4289a7eff57",
       "requiredPermissions": [
         "orders:update"
       ],

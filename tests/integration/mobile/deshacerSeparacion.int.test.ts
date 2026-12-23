@@ -36,6 +36,7 @@ import { sePuedeQuitarElCliente } from '@/services/shared/ligaDeClienteEnVenta'
 import { applyCouponCode } from '@/services/tpv/discount.tpv.service'
 import { voidItems } from '@/services/tpv/order.tpv.service'
 import * as activityLog from '@/services/dashboard/activity-log.service'
+import * as candado from '@/services/shared/tableOrderLock'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import {
   borrarLasMesas,
@@ -361,9 +362,97 @@ describe('«Deshacer separación»: la pareja exacta, una vez', () => {
     const m = await mesa4()
     const nueva = await separarRefrescoYPozole(m)
     await payCashOrder(m.venueId, nueva, { amount: 5000, tip: 0, staffId: m.staffId, idempotencyKey: randomUUID() })
-    await expect(deshacer(m, nueva)).rejects.toMatchObject({
-      statusCode: 400,
-      message: 'La cuenta origen ya tiene pagos; no se puede fusionar. Cobra lo que falte de cada una por separado.',
+    const message = 'La cuenta origen ya tiene pagos; no se puede fusionar. Cobra lo que falte de cada una por separado.'
+    await expect(deshacer(m, nueva)).rejects.toMatchObject({ statusCode: 400, message })
+    // Con el lugar en que las vio, igual: abonada sigue abierta y nadie la movió.
+    const body = { sourceOrderId: nueva, porCuenta: true, deshacerSeparacion: true, esperado: enSuMesa(m, nueva) }
+    expect(await post(unirEnElPos, m, m.orderId, body)).toMatchObject({ status: 400, body: { message } })
+  })
+
+  const yaNo = (que: string) => `La otra cuenta ya se ${que}: esta separación ya no se puede deshacer.`
+  const enSuMesa = (m: Mesa, nueva: string) => ({
+    destino: { tableId: m.tableId },
+    origenes: [{ orderId: nueva, tableId: m.tableId }],
+  })
+  const cobrar = async (m: Mesa, orderId: string) =>
+    payCashOrder(m.venueId, orderId, {
+      amount: Math.round((await total(orderId)) * 100),
+      tip: 0,
+      staffId: m.staffId,
+      idempotencyKey: randomUUID(),
+    })
+
+  // Nadie la movió de mesa: decía «Esa cuenta cambió de lugar; vuelve a elegirla.» (o «La cuenta destino ya está cerrada»).
+  it.each<[string, (m: Mesa, nueva: string) => Promise<unknown>, message: string]>([
+    ['cobraron la original', m => cobrar(m, m.orderId), yaNo('cobró')],
+    ['cobraron la nueva', (m, nueva) => cobrar(m, nueva), yaNo('cobró')],
+    ['cancelaron la original', m => prisma.order.update({ where: { id: m.orderId }, data: { status: 'CANCELLED' } }), yaNo('cerró')],
+    ['juntaron la original con otra', async m => juntar(m, (await tercera(m, 100)).id, m.orderId), yaNo('cerró')],
+  ])('si ya %s, deshacer dice eso por todas las puertas, una vez, y no mueve nada', async (_que, cerrar, message) => {
+    const m = await mesa4({ conCupon: false }) // con cupón, la original no se junta con otra
+    await prisma.venue.update({ where: { id: m.venueId }, data: { status: 'TRIAL' } }) // la cola, sin candados de plan
+    const nueva = await separarRefrescoYPozole(m)
+    await cerrar(m, nueva)
+    const antes = [await foto(m.orderId), await foto(nueva)]
+    const code = 'SEPARACION_COBRADA'
+    const rechazo = { status: 409, body: { code, message } }
+    const body = { sourceOrderId: nueva, porCuenta: true, deshacerSeparacion: true }
+    const esperado = enSuMesa(m, nueva)
+
+    for (const donde of [{}, { esperado }]) {
+      expect(await post(unirEnLaTpv, m, m.orderId, { ...body, ...donde })).toMatchObject(rechazo)
+      expect(await post(unirEnElPos, m, m.orderId, { ...body, ...donde })).toMatchObject(rechazo)
+      const intent = {
+        id: randomUUID(),
+        type: 'MERGE_ORDERS' as const,
+        payload: { orderId: m.orderId, sourceOrderId: nueva, porCuenta: true, deshacerSeparacion: true, ...donde },
+      }
+      const subir = async () =>
+        (
+          await processIntents({
+            venueId: m.venueId,
+            staffId: m.staffId,
+            deviceId: 'caja-1',
+            intents: [intent],
+            authorizeIntent: () => true,
+          })
+        )[0]
+      expect(await subir()).toMatchObject({ status: 'REJECTED', errorCode: code, message })
+      expect(await subir()).toMatchObject({ status: 'REJECTED', errorCode: code }) // decidido: no vuelve a la fila
+    }
+    // Con la llave del toque, el recibo contesta lo mismo aunque la app repita.
+    const conRecibo = { ...body, esperado, httpOperation: llaveDelToque() }
+    const primera = await post(unirEnElPos, m, m.orderId, conRecibo)
+    expect(primera).toMatchObject({ status: 409, body: { code, message, httpOperation: { outcome: 'REJECTED' } } })
+    expect(await post(unirEnElPos, m, m.orderId, conRecibo)).toEqual(primera)
+    expect([await foto(m.orderId), await foto(nueva)]).toEqual(antes)
+  })
+
+  it('si la cobran justo mientras deshacer espera su turno, también dice que ya se cobró', async () => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    await cobrar(m, m.orderId)
+    // El candado encontró la cuenta distinta de como la leyó al empezar.
+    jest.spyOn(candado, 'lockTableOrderScope').mockRejectedValueOnce(new candado.OrderTableTopologyChanged())
+    const body = { sourceOrderId: nueva, porCuenta: true, deshacerSeparacion: true, esperado: enSuMesa(m, nueva) }
+    expect(await post(unirEnElPos, m, m.orderId, body)).toEqual({
+      status: 409,
+      body: { code: 'SEPARACION_COBRADA', message: yaNo('cobró') },
+    })
+  })
+
+  it('si de verdad la movieron de mesa, deshacer sigue diciendo que cambió de lugar', async () => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    const mesa9 = await prisma.table.create({
+      data: { venueId: m.venueId, number: '9', capacity: 4, qrCode: randomUUID() },
+      select: { id: true },
+    })
+    await prisma.order.update({ where: { id: m.orderId }, data: { tableId: mesa9.id } })
+    const body = { sourceOrderId: nueva, porCuenta: true, deshacerSeparacion: true, esperado: enSuMesa(m, nueva) }
+    expect(await post(unirEnElPos, m, m.orderId, body)).toEqual({
+      status: 409,
+      body: { code: 'ORDER_MOVED', message: 'Esa cuenta cambió de lugar; vuelve a elegirla.' },
     })
   })
 

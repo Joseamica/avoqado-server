@@ -42,9 +42,17 @@ export const RECHAZOS_DE_DESHACER: ReadonlySet<string> = new Set([
   'SEPARACION_NO_ES_ESTA_PAREJA',
   'SEPARACION_YA_DESHECHA',
   'SEPARACION_CAMBIO',
+  'SEPARACION_COBRADA',
 ])
 
-/** Bajo el candado de las dos cuentas: la separación que hizo nacer `origenId` de `destinoId`, si todavía no se deshace. */
+/** Lo que dicen leer la cuenta (`separadaDe`) y deshacer cuando una de las dos ya no está abierta; con las dos abiertas, nada. */
+const YA_NO_SE_DESHACE = {
+  ABIERTA: null,
+  SALDADA: 'La otra cuenta ya se cobró: esta separación ya no se puede deshacer.',
+  ANULADA: 'La otra cuenta ya se cerró: esta separación ya no se puede deshacer.', // cancelada o juntada con otra
+}
+
+/** Bajo el candado de las dos cuentas: la separación que hizo nacer `origenId` de `destinoId`, si no se ha deshecho y las dos siguen abiertas. */
 export async function laParejaSeparadaEnTx(
   tx: TxConReintento,
   venueId: string,
@@ -56,18 +64,26 @@ export async function laParejaSeparadaEnTx(
     throw new ConflictError('Estas dos cuentas no salieron de la misma separación.', 'SEPARACION_NO_ES_ESTA_PAREJA')
   }
   if (separacion.deshechaAt) throw new ConflictError('Esta separación ya se deshizo.', 'SEPARACION_YA_DESHECHA')
+  const cuentas = await tx.order.findMany({
+    where: { id: { in: [destinoId, origenId] }, venueId },
+    select: { status: true, paymentStatus: true },
+    take: 2,
+  })
+  const porQueNo = cuentas.map(c => YA_NO_SE_DESHACE[estadoDeLaCuenta(c)]).find(Boolean)
+  if (porQueNo) throw new ConflictError(porQueNo, 'SEPARACION_COBRADA')
   return separacion
 }
 
 /**
- * Al leer una cuenta abierta: de cuál salió, si esa separación no se ha deshecho. Si se puede deshacer lo contesta deshacer. La llave es para el
- * aparato que la separó y no recibió la respuesta: sabe que es la suya y no la cobra otra vez (hz:14c40593:D4).
+ * Al leer una cuenta abierta: de cuál salió, si esa separación no se ha deshecho, y por qué ya no se deshace si la original ya no está abierta
+ * (si algo cambió después, lo contesta deshacer). La llave es para el aparato que la separó y no recibió la respuesta: sabe que es la suya y no
+ * la cobra otra vez (hz:14c40593:D4).
  */
 export async function separadaDe(
-  db: Pick<Prisma.TransactionClient, 'separacionDeCuenta'>,
+  db: Pick<Prisma.TransactionClient, 'separacionDeCuenta' | 'order'>,
   venueId: string,
   cuenta: Pick<Order, 'id' | 'status' | 'paymentStatus'>,
-): Promise<{ orderId: string; orderNumber: string; newLocalOrderId: string | null } | null> {
+): Promise<{ orderId: string; orderNumber: string; newLocalOrderId: string | null; noSePuedeDeshacer: string | null } | null> {
   if (estadoDeLaCuenta(cuenta) !== 'ABIERTA') return null
   const suya = await db.separacionDeCuenta.findFirst({
     where: { newOrderId: cuenta.id, venueId, deshechaAt: null },
@@ -75,7 +91,9 @@ export async function separadaDe(
   })
   if (!suya) return null
   const { id: orderId, orderNumber } = respuestaGuardada(suya).source
-  return { orderId, orderNumber, newLocalOrderId: suya.newLocalOrderId }
+  const original = await db.order.findFirst({ where: { id: orderId, venueId }, select: { status: true, paymentStatus: true } })
+  const noSePuedeDeshacer = YA_NO_SE_DESHACE[original ? estadoDeLaCuenta(original) : 'ANULADA']
+  return { orderId, orderNumber, newLocalOrderId: suya.newLocalOrderId, noSePuedeDeshacer }
 }
 
 type LoDeAntes = {

@@ -185,27 +185,27 @@
     {
       "ruta": "Problema: las dos cuentas traen descuentos o cargos distintos",
       "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
-      "linea": 240
+      "linea": 258
     },
     {
       "ruta": "Problema: si el cobro por servicio se quita en la cuenta que se queda, el que llega no cubre lo que ya tenía (guarda 0)",
       "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
-      "linea": 311
+      "linea": 329
     },
     {
       "ruta": "Problema: la cuenta que se queda se recalcula completa: lo que pasó toma su % y su servicio",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 6463
+      "linea": 6470
     },
     {
       "ruta": "Problema: la cuenta origen trae un descuento",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 6215
+      "linea": 6222
     },
     {
       "ruta": "Problema: si después de quitarlo en una vuelve a salir, la otra cuenta trae uno que ésta no tiene",
       "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
-      "linea": 210
+      "linea": 228
     },
     {
       "ruta": "Problema: la app enseña «Quitar» si el SERVIDOR no manda el cobro por servicio como automático",

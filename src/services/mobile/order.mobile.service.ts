@@ -24,7 +24,7 @@ import { rechazarLlaveDeCambio, WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO } from '..
 import { esLlaveDeRonda } from './llaveDeRonda'
 import { candadoDeLaLlave, rechazarSiLaLlaveSeCerroEnTx } from './pagarDespuesLlave'
 import type { ExchangeTxInput } from '../exchanges/exchange.service'
-import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
+import { lockTableOrderScope, OrderTableTopologyChanged } from '@/services/shared/tableOrderLock'
 import {
   ALIVE_ORDER_EXCLUDED_STATUSES,
   cuentaUnidaDeLaLlegada,
@@ -889,8 +889,11 @@ export interface OrderDetailResponse {
   }>
   /** hz:14c40593:D4 (aditivo): por qué esta cuenta no se puede separar, con el texto que contestaría separar; null = se puede. */
   noSePuedeSeparar?: string | null
-  /** hz:14c40593:D4 (aditivo): de qué cuenta se separó ésta y con qué llave, para ofrecer «Deshacer separación» en cualquier aparato; null = de ninguna. */
-  separadaDe?: { orderId: string; orderNumber: string; newLocalOrderId: string | null } | null
+  /**
+   * hz:14c40593:D4 (aditivo): de qué cuenta se separó ésta y con qué llave, para ofrecer «Deshacer separación» en cualquier aparato; null = de
+   * ninguna. `noSePuedeDeshacer`: por qué ya no, con el texto que contestaría deshacer (la otra ya se cobró o se cerró); null = sigue abierta.
+   */
+  separadaDe?: { orderId: string; orderNumber: string; newLocalOrderId: string | null; noSePuedeDeshacer: string | null } | null
   /** hz:14c40593:D4 (aditivo): la cuenta donde hoy se cobra lo de ésta, si se juntó con otra; null = no se juntó. */
   juntadaCon?: { orderId: string; orderNumber: string } | null
   payments: Array<{
@@ -6110,6 +6113,10 @@ export async function mergeOrdersInTransaction(
     const kdsOrderIds = [targetOrderId, ...(await cuentasDeSusComandas(tx, venueId, sourceOrderId))]
     scope = await lockTableOrderScope(tx, { venueId, orderIds: [targetOrderId, sourceOrderId], kdsOrderIds })
   } catch (error) {
+    // «Deshacer» que esperó mientras la cobraban: igual que abajo, la pareja se contesta antes que el lugar.
+    if (unir?.deshacerSeparacion && error instanceof OrderTableTopologyChanged) {
+      await laParejaSeparadaEnTx(tx, venueId, targetOrderId, sourceOrderId)
+    }
     // Ola 5: con `esperado`, la cuenta que desapareció o cambió de mesa mientras se tomaban los candados ⇒ ORDER_MOVED definitivo.
     if (esperados) await juzgarFalloDelCandado(tx, venueId, esperados, error)
     // Failed topology discovery performs no mutation; identify the original missing-side DTO.
@@ -6122,7 +6129,7 @@ export async function mergeOrdersInTransaction(
     throw error
   }
   // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
-  // «Deshacer»: la pareja se contesta antes que el lugar o una cuenta ya cancelada (la repetición sin recibo dice que ya se deshizo).
+  // «Deshacer»: la pareja se contesta antes que el lugar o una cuenta ya cancelada (ya se deshizo, o una de las dos ya se cobró o se cerró).
   const separacion = unir?.deshacerSeparacion ? await laParejaSeparadaEnTx(tx, venueId, targetOrderId, sourceOrderId) : null
   // Ola 4: bajo ese mismo candado y antes de escribir, el destino y el origen siguen vivos donde el POS los vio (409 ORDER_MOVED).
   if (esperados) await exigirLugarEsperado(tx, venueId, esperados)

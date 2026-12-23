@@ -11,7 +11,7 @@ import cuid from 'cuid'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
-import { mergeOrders, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { mergeOrders, payCashOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { nuevoRepartoDeCuenta, nuevoRepartoDirigido } from '@/services/shared/repartoDescuento'
 import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
@@ -201,11 +201,51 @@ export function casosAlLeerLaCuenta(quien: string, getOrder: (venueId: string, o
 
         const nueva = await mesas.separarRefrescoYPozole(m)
         const original = await nombrada(m.orderId)
-        expect(await parientes(m, nueva)).toEqual({ separadaDe: { ...original, newLocalOrderId: expect.any(String) }, juntadaCon: null })
+        expect(await parientes(m, nueva)).toEqual({
+          separadaDe: { ...original, newLocalOrderId: expect.any(String), noSePuedeDeshacer: null },
+          juntadaCon: null,
+        })
         expect(await parientes(m, m.orderId)).toEqual(NINGUNA) // la original no salió de ninguna
 
         await cerrar(m, nueva)
         expect(await parientes(m, nueva)).toEqual({ separadaDe: null, juntadaCon: seJunto ? original : null })
+      },
+    )
+
+    // La CAJERA cobra la original y el MESERO, en la nueva, seguía viendo «Deshacer separación» prendido.
+    it.each<[string, (m: Mesa4) => Promise<unknown>, texto: string]>([
+      [
+        'se cobró',
+        async m => {
+          const { total } = await prisma.order.findUniqueOrThrow({ where: { id: m.orderId }, select: { total: true } })
+          await payCashOrder(m.venueId, m.orderId, {
+            amount: Number(total) * 100,
+            tip: 0,
+            staffId: m.staffId,
+            idempotencyKey: randomUUID(),
+          })
+        },
+        'La otra cuenta ya se cobró: esta separación ya no se puede deshacer.',
+      ],
+      [
+        'se canceló',
+        m => prisma.order.update({ where: { id: m.orderId }, data: { status: 'CANCELLED' } }),
+        'La otra cuenta ya se cerró: esta separación ya no se puede deshacer.',
+      ],
+      [
+        'se juntó con otra',
+        async m => juntar(m, (await mesas.tercera(m, 100)).id, m.orderId),
+        'La otra cuenta ya se cerró: esta separación ya no se puede deshacer.',
+      ],
+    ])(
+      'si la original ya %s, la nueva sigue diciendo de cuál salió y con qué llave, y por qué ya no se deshace',
+      async (_que, cerrar, texto) => {
+        const m = await mesas.mesa4({ conCupon: false }) // con cupón, la original no se junta con otra
+        const nueva = await mesas.separarRefrescoYPozole(m)
+        const { separadaDe } = await parientes(m, nueva)
+        expect(separadaDe).toMatchObject({ orderId: m.orderId, noSePuedeDeshacer: null })
+        await cerrar(m)
+        expect(await parientes(m, nueva)).toEqual({ separadaDe: { ...separadaDe, noSePuedeDeshacer: texto }, juntadaCon: null })
       },
     )
 
